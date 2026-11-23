@@ -14,11 +14,7 @@ const OTHER_PORTAL = "0x1111111111111111111111111111111111111111"
 const TOKEN = "0x2222222222222222222222222222222222222222"
 const ROW_TOKEN = "0x3333333333333333333333333333333333333333"
 
-const config = vi.hoisted(() => ({
-  network: "testnet" as string,
-  nodeUrl: "http://node.invalid",
-  nodeApiKey: "node-key",
-}))
+const config = { network: "testnet" as string }
 const nowSeconds = () => BigInt(Math.floor(Date.now() / 1000))
 /** An Aztec node as the reference sees it; `synced` is read on every call. */
 const makeNode = (chainId = 11155111) => {
@@ -34,13 +30,9 @@ const makeNode = (chainId = 11155111) => {
   node.synced = "now"
   return node
 }
-const nodes = vi.hoisted(() => ({ preBoot: undefined as unknown }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  createNode: vi.fn(() => nodes.preBoot),
-}))
-const reads = vi.hoisted(() => [] as { address: string; functionName: string }[])
-const client = vi.hoisted(() => ({
+const nodes = { preBoot: undefined as unknown }
+const reads = [] as { address: string; functionName: string }[]
+const client = {
   getChainId: async () => 11155111,
   blockAgeSeconds: 0n,
   getBlock: async () => ({
@@ -57,13 +49,12 @@ const client = vi.hoisted(() => ({
       decimals: 18,
     }[functionName]
   },
-}))
-const tuple = vi.hoisted(() => ({
+}
+const tuple = {
   fail: false,
   chainId: "11155111" as string | undefined,
   underlying: undefined as string | undefined,
-}))
-vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => client }))
+}
 const fetchFailed = new Error()
 /** The page wallet: pending until a test boots it. */
 const wallet = memoryStore<ServiceState<{ node: unknown }>>({ status: "pending" })
@@ -93,10 +84,18 @@ const page = {
   }),
 } as unknown as Pick<Session["page"], "config" | "chain" | "capacity">
 
-/** The module over fresh mocks, and a page registry over it. */
+/** The module, and a page registry over the fake client and pre-boot node. */
 const load = async () => {
   const { capacityRegistry } = await import("../../../../src/features/deposit/capacityRegistry")
-  page.capacity = capacityRegistry(config as never, wallet as never, testQuery())
+  page.capacity = capacityRegistry(
+    {
+      l1Client: () => client as never,
+      preBootNode: () => nodes.preBoot as never,
+      sandbox: config.network === "sandbox",
+    },
+    wallet as never,
+    testQuery(),
+  )
   return import("../../../../src/features/deposit/capacityStore")
 }
 const key = (portal: string, chainId = CHAIN) => ({ chainId, portal, token: TOKEN } as never)
@@ -201,11 +200,9 @@ describe("capacityStore", () => {
   })
 
   it("bounds reads with the pre-boot node, then with the node the wallet booted", async () => {
-    const { createNode } = await import("@obsidion/sdk")
     const { depositCapacityStore } = await load()
     const store = depositCapacityStore(page, key(PORTAL))
     expect((await store.retry()).status).toBe("fresh")
-    expect(createNode).toHaveBeenCalledWith(config.nodeUrl, config.nodeApiKey)
     const preBoot = nodes.preBoot as ReturnType<typeof makeNode>
     expect(preBoot.getSyncedL1Timestamp).toHaveBeenCalled()
 

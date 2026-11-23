@@ -11,6 +11,7 @@ import {
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
+import { DEMO_L1_CHAIN_ID } from "../../../src/dev/demoProfile"
 import { DEMO_TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
 import { ORIGIN_PORTAL } from "./processing-origin"
 
@@ -109,11 +110,11 @@ export const depositCapacityStore: typeof actual.depositCapacityStore = (page, k
   return store
 }
 
-/** The demo tuple has no chain id; the demo's configured L1 chain stands in. */
+/** The demo tuple has no chain id; the demo profile's L1 chain stands in. */
 export const activeCapacityKey: typeof actual.activeCapacityKey = async (page, rowToken) => {
   if (!isDemoMode()) return actual.activeCapacityKey(page, rowToken)
   return portalCapacityKey({
-    chainId: page.config.l1ChainId,
+    chainId: DEMO_L1_CHAIN_ID,
     portal: DEMO_OXIDE_TUPLE.portal,
     token: DEMO_OXIDE_TUPLE.token,
   })

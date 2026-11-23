@@ -32,7 +32,13 @@ import {
   type DepositTokens,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
-import { createNode, TokenService, type FpcRefuelService, type ObsidionWallet } from "@obsidion/sdk"
+import {
+  createNode,
+  Network,
+  TokenService,
+  type FpcRefuelService,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
 import { sessionTasks } from "@obsidion/wallet-features/engine/sessionTasks"
 import type { Config } from "wagmi"
 import { createPublicClient, type Address } from "viem"
@@ -41,6 +47,7 @@ import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
 import { l1ChainFor, l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
+import { isDemoMode } from "../dev/demoFlag"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { pageBackupReminder, type BackupReminder } from "../features/backupPasskey/backupReminder"
@@ -106,7 +113,7 @@ import {
   type PageLoaders,
   type PageReads,
 } from "./pageChain"
-import type { ArrivalGrid } from "../features/deposit/depositArrival"
+import type { ArrivalGrid } from "../features/deposit/arrivalGrid"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "../features/deposit/depositStart"
@@ -275,7 +282,15 @@ export function openPage(
     teeSignerSource,
     wagmi,
     l1Wallet: devL1Wallet?.({ pace, wagmi }) ?? openL1Wallet({ wagmi }),
-    capacity: capacityRegistry(config, wallet, query),
+    capacity: capacityRegistry(
+      {
+        l1Client: () => l1PublicClient(config),
+        preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
+        sandbox: config.network === Network.SANDBOX,
+      },
+      wallet,
+      query,
+    ),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet),
     chainClock: chainClock(query, wallet),
@@ -315,7 +330,9 @@ export function openPage(
         createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
       threshold: config.fpcRefuelThreshold,
     }),
-    sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
+    // Demo mode has no L1 chain to read.
+    sipaProcessingObserver: (deposits) =>
+      import.meta.env.DEV && isDemoMode() ? undefined : sipaProcessingObserver(page, deposits),
     ...createPageReads({ config, chain }, query, {
       bridgeOut: chain.bridgeOut,
       bridgeInProvider,

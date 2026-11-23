@@ -10,6 +10,8 @@ import type { ResolveBootConfigInput } from "../config/env"
 import { DEMO_ACROSS_EXIT, DEMO_OXIDE_TUPLE } from "./demoFixtures"
 
 export const DEMO_PROFILE_ID = "demo"
+/** The L1 chain the demo profile names. */
+export const DEMO_L1_CHAIN_ID = 31337
 export const DEMO_PROFILE_URL = "http://demo.invalid/profiles/demo.json"
 const DEMO_FEATURES_URL = "http://demo.invalid/features/demo.json"
 
@@ -20,7 +22,11 @@ export function demoProfile(): Record<string, unknown> {
     profileId: DEMO_PROFILE_ID,
     network: "sandbox",
     publishedAt: "2026-01-01T00:00:00.000Z",
-    shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: DEMO_OXIDE_TUPLE.rollupVersion },
+    shared: {
+      l1ChainId: DEMO_L1_CHAIN_ID,
+      xmtpEnv: "local",
+      rollupVersion: DEMO_OXIDE_TUPLE.rollupVersion,
+    },
     current: "0.0.1",
     versions: {
       "0.0.1": {

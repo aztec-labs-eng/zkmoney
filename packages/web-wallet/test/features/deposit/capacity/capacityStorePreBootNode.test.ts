@@ -4,32 +4,27 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { memoryStore, type PortalCapacityState } from "@obsidion/front-core"
+import { createNode } from "@obsidion/sdk"
 import { testQuery } from "../../../support/query"
 
-const config = vi.hoisted(() => ({
-  network: "testnet",
-  nodeUrl: "http://node.invalid",
-  nodeApiKey: "node-key",
-}))
-const portal = vi.hoisted(() => ({
+const config = { nodeUrl: "http://node.invalid", nodeApiKey: "node-key" }
+const portal = {
   chainId: 11155111,
   portal: "0xabcdef0123456789abcdef0123456789abcdef01",
   token: "0x2222222222222222222222222222222222222222",
-}))
-vi.mock("../../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({
-    getChainId: async () => portal.chainId,
-    getBlock: async () => ({ number: 10n, timestamp: BigInt(Math.floor(Date.now() / 1000)) }),
-    readContract: async ({ functionName }: { functionName: string }) =>
-      ({
-        UNDERLYING: portal.token,
-        RATE: 1n,
-        GLOBAL_LIMIT: 100n,
-        getCurrentAvailable: 40n,
-        decimals: 18,
-      }[functionName]),
-  }),
-}))
+}
+const l1Client = {
+  getChainId: async () => portal.chainId,
+  getBlock: async () => ({ number: 10n, timestamp: BigInt(Math.floor(Date.now() / 1000)) }),
+  readContract: async ({ functionName }: { functionName: string }) =>
+    ({
+      UNDERLYING: portal.token,
+      RATE: 1n,
+      GLOBAL_LIMIT: 100n,
+      getCurrentAvailable: 40n,
+      decimals: 18,
+    }[functionName]),
+}
 
 /** The node behind `config.nodeUrl`: answers JSON-RPC batches, or, while `silent`, never answers. */
 const node = {
@@ -59,10 +54,14 @@ const nodeFetch = async (url: string, init: { body: string; headers: Record<stri
   }
 }
 
-/** The registry, over fresh mocks, of a page whose wallet never boots. */
+/** The registry of a page whose wallet never boots, its pre-boot node built as the page builds it. */
 const load = async () =>
   (await import("../../../../src/features/deposit/capacityRegistry")).capacityRegistry(
-    config as never,
+    {
+      l1Client: () => l1Client as never,
+      preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
+      sandbox: false,
+    },
     memoryStore({ status: "pending" }) as never,
     testQuery(),
   )

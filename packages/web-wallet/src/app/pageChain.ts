@@ -55,7 +55,7 @@ import { swapQuotes } from "../features/withdraw/swapQuotes"
 import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge } from "../session/walletChains"
-import type { ArrivalGrid } from "../features/deposit/depositArrival"
+import type { ArrivalGrid } from "../features/deposit/arrivalGrid"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
 import { activeCapacityKey } from "../features/deposit/capacityStore"
@@ -65,12 +65,12 @@ export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut |
 
 const paylinkSource = () => import("../features/paylink/paylinkSource")
 const withdrawalFee = () => import("../features/withdraw/withdrawalFee")
-const depositArrival = () => import("../features/deposit/depositArrival")
+const arrivalGrid = () => import("../features/deposit/arrivalGrid")
 
 /** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
 export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>
   query<[], ArrivalGrid>("slotGrid", {
-    load: async () => (await depositArrival()).loadArrivalGrid(node()),
+    load: async () => (await arrivalGrid()).loadArrivalGrid(node()),
   })()
 
 /** How long the accepted tokens wait before a failed read is read again, doubling to 5 min. */
@@ -132,7 +132,7 @@ export function createPageChain(
   // A failed key retries on the capacity poll's interval, doubling to 5 min, so a failed manifest
   // fetch does not stick until a reload.
   const capacityKeys = query<[string | undefined], PortalCapacityKey>("capacityKey", {
-    load: (rowToken) => activeCapacityKey({ config, chain: reads }, rowToken),
+    load: (rowToken) => activeCapacityKey({ chain: reads }, rowToken),
     retry: { baseMs: DEFAULT_PORTAL_CAPACITY_POLICY.refreshMs, maxMs: 300_000 },
   })
   const paylinkTuples = query<[string], OxideEnvTuple>("paylinkTuple", {
