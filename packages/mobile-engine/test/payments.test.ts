@@ -265,6 +265,20 @@ describe("sending to a name", () => {
       expect(page.waited()).toBe(waited)
     },
   )
+
+  it("reads the receipt once more when one wait outlasts the five minutes", async () => {
+    // A page iOS suspended mid-wait wakes past the limit with its last read still pending.
+    let clock = NOW
+    const states: Receipt[] = ["pending", "mined"]
+    const page = payments({
+      receipts: () => states.shift() ?? "mined",
+      now: () => clock,
+      pace: { wait: () => Promise.resolve(void (clock += 6 * 60_000)) },
+    })
+    const ended = await (await page.made.send({ amount: "5", tag: "bob" })).included
+    expect(ended).toBe("mined")
+    expect(states).toEqual([])
+  })
 })
 
 describe("a paylink", () => {

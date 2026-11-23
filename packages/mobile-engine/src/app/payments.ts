@@ -96,13 +96,20 @@ export function openPayments(deps: PaymentsDeps): Payments {
   const included = async (txHash: string): Promise<Inclusion> => {
     const hash = TxHash.fromString(txHash)
     const started = deps.now()
-    while (deps.now() - started < INCLUDED_WAIT_MS) {
+    /** How the transaction ended, once the node's receipt says it has. */
+    const ended = async (): Promise<Inclusion | undefined> => {
       const receipt = await bestEffort("unknown", node.getTxReceipt(hash))
       if (receipt?.isMined()) return "mined"
       if (receipt?.isDropped() && deps.now() - started > DROPPED_AFTER_MS) return "dropped"
+      return undefined
+    }
+    while (deps.now() - started < INCLUDED_WAIT_MS) {
+      const inclusion = await ended()
+      if (inclusion) return inclusion
       await deps.pace.wait(INCLUDED_POLL_MS)
     }
-    return "unknown"
+    // A page suspended through the wait wakes past it with no read since.
+    return (await ended()) ?? "unknown"
   }
 
   /** The SponsorFPC pays for any account, but mainnet's holds no funds to pay with. */
