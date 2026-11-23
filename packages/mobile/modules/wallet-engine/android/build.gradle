@@ -15,8 +15,6 @@ android {
 }
 
 dependencies {
-  // The web view's message listener and document-start script.
-  implementation "androidx.webkit:webkit:1.18.0"
   // The passkey sheet, with Google Play services as the provider on phones before Android 14.
   implementation "androidx.credentials:credentials:1.6.0"
   implementation "androidx.credentials:credentials-play-services-auth:1.6.0"

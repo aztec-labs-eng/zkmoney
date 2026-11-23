@@ -3,6 +3,7 @@
 import "@aztec-foundation/react-native"
 import "./hermesGlobals"
 import { prfSalts, selectWebPasskeyRpId } from "@obsidion/passkey-web"
+import { Platform } from "react-native"
 import WalletEngine from "../../modules/wallet-engine"
 import { openEngine } from "../../../mobile-engine/src/app/open"
 import { watch } from "../../../mobile-engine/src/app/serve"
@@ -40,7 +41,7 @@ function open() {
     env,
     build: "hermes",
     rpId,
-    userAgent: "zk.money iOS",
+    userAgent: Platform.OS === "ios" ? "zk.money iOS" : "zk.money Android",
     prefs: memoryStorage,
     reload: () =>
       setTimeout(() => {

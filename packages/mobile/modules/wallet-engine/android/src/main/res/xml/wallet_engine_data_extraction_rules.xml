@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12 and later. A transfer to a new phone ignores allowBackup, so only these rules keep
-     the web view's storage out of it. -->
+     the PXE's store out of it. -->
 <data-extraction-rules>
   <cloud-backup>
-    <exclude domain="root" path="app_webview" />
+    <exclude domain="file" path="aztec" />
   </cloud-backup>
   <device-transfer>
-    <exclude domain="root" path="app_webview" />
+    <exclude domain="file" path="aztec" />
   </device-transfer>
 </data-extraction-rules>

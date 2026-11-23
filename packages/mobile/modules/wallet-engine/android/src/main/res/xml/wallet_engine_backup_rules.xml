@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 11 and earlier. -->
 <full-backup-content>
-  <exclude domain="root" path="app_webview" />
+  <exclude domain="file" path="aztec" />
 </full-backup-content>

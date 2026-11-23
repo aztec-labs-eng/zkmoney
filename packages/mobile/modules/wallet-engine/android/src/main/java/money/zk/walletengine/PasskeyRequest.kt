@@ -1,13 +1,11 @@
 package money.zk.walletengine
 
-import android.content.Context
-import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * What the app asks a passkey with, read from the `passkey.json` that the page's build writes
- * beside the page (docs/mobile/README.md, "Signing in").
+ * What the app asks a passkey with, which the engine gives when it starts (docs/mobile/README.md,
+ * "Signing in").
  */
 internal class PasskeyRequest(
   val rpId: String,
@@ -16,28 +14,17 @@ internal class PasskeyRequest(
   val prfSecondSalt: ByteArray,
 ) {
   companion object {
-    private var read = false
-    private var cached: PasskeyRequest? = null
+    /** The engine's, which `configure` sets when it starts. No passkey sheet opens before. */
+    @Volatile var bundled: PasskeyRequest? = null
 
-    /** Null when the app was built without the page, or with a page whose file is not this shape. */
-    @Synchronized
-    fun bundled(context: Context): PasskeyRequest? {
-      if (read) return cached
-      read = true
-      cached = try {
-        val text = context.assets.open("${EnginePage.FOLDER}/passkey.json")
-          .bufferedReader().use { it.readText() }
-        val fields = JSONObject(text)
-        PasskeyRequest(
-          fields.getString("rpId"),
-          bytes(fields.getJSONArray("prfFirstSalt")),
-          bytes(fields.getJSONArray("prfSecondSalt")),
-        )
-      } catch (e: Exception) {
-        if (WalletEngineModule.debuggable(context)) Log.w(TAG, "passkey.json: $e")
-        null
-      }
-      return cached
+    /** The request `text`, a `passkey.json`, holds. */
+    fun parse(text: String): PasskeyRequest {
+      val fields = JSONObject(text)
+      return PasskeyRequest(
+        fields.getString("rpId"),
+        bytes(fields.getJSONArray("prfFirstSalt")),
+        bytes(fields.getJSONArray("prfSecondSalt")),
+      )
     }
 
     private fun bytes(values: JSONArray) = ByteArray(values.length()) { i ->

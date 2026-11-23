@@ -19,7 +19,7 @@ internal class EngineException(code: String, message: String) : CodedException(c
 class WalletEngineModule : Module() {
   companion object {
     /**
-     * One for the process. Reloading the app's JavaScript makes a new module, and a second page
+     * One for the process. Reloading the app's JavaScript makes a new module, and a second engine
      * could not open the PXE's data while the first holds it.
      */
     private var host: EngineHost? = null
@@ -38,29 +38,44 @@ class WalletEngineModule : Module() {
       runCatching { JSONObject(reply).optBoolean("ok") }.getOrDefault(false)
 
     private fun started(): EngineHost =
-      host ?: throw EngineException("WalletEngineNotStarted", "The wallet page has not started.")
+      host ?: throw EngineException("WalletEngineNotStarted", "The wallet engine has not started.")
   }
 
   private val context: Context
     get() = appContext.reactContext ?: throw EngineException(
-      "WalletEngineNoContext", "The app has no context to host the wallet page yet.")
+      "WalletEngineNoContext", "The app has no context yet.")
 
   private fun activity(): Activity = appContext.currentActivity ?: throw EngineException(
-    "WalletEngineNoWindow", "The app has no window to hold the wallet page yet.")
+    "WalletEngineNoWindow", "The app has no window to show a passkey sheet in.")
 
   override fun definition() = ModuleDefinition {
     Name("WalletEngine")
 
-    Events("onState")
+    Events("onState", "onEngineRequest", "onEngineLifecycle")
 
-    /** Starts the page if it is not running. Resolves with the page's last state, as JSON, or null. */
+    /** Resolves with the engine's last state, as JSON, or null before its first. */
     AsyncFunction("start") Coroutine { ->
       withContext(Dispatchers.Main) {
-        val host = host ?: makeHost()
-        appContext.currentActivity?.let(host::attach)
+        val host = host()
         host.onState = { json -> sendEvent("onState", bundleOf("state" to json)) }
         host.state
       }
+    }
+
+    /** The engine's passkey request and signing policy, which it gives when it starts. */
+    Function("configure") { passkey: String, signing: String ->
+      PasskeyRequest.bundled = PasskeyRequest.parse(passkey)
+      SigningPolicy.bundled = SigningPolicy.parse(signing)
+    }
+
+    AsyncFunction("engineMessage") Coroutine { message: Map<String, Any?> ->
+      withContext(Dispatchers.Main) {
+        host().message(message["kind"] as? String, message["body"] as? String)
+      }
+    }
+
+    AsyncFunction("engineReply") Coroutine { id: String, answer: String?, error: String? ->
+      withContext(Dispatchers.Main) { host?.reply(id, answer, error) }
     }
 
     AsyncFunction("request") Coroutine { method: String, params: String ->
@@ -90,7 +105,7 @@ class WalletEngineModule : Module() {
     AsyncFunction("requestSigned") Coroutine { method: String, params: String ->
       withContext(Dispatchers.Main) {
         val host = started()
-        if (SigningPolicy.bundled(context)?.signs(method, params) != true) {
+        if (SigningPolicy.bundled?.signs(method, params) != true) {
           throw EngineException("WalletEngineRefused", "$method takes no signature.")
         }
         host.signer.approving { host.request(method, params) }
@@ -115,7 +130,7 @@ class WalletEngineModule : Module() {
 
     /** The bundled page's passkey domain, null when it names none. */
     Function("passkeyDomain") {
-      PasskeyRequest.bundled(context)?.rpId
+      PasskeyRequest.bundled?.rpId
     }
 
     /** The account the phone remembers, `{ tag, credentialId }` in JSON, or null. Read at once, so
@@ -155,7 +170,7 @@ class WalletEngineModule : Module() {
     AsyncFunction("signInWithPasskey") Coroutine { credentialId: String? ->
       withContext(Dispatchers.Main) {
         val host = started()
-        val request = PasskeyRequest.bundled(context) ?: throw EngineException(
+        val request = PasskeyRequest.bundled ?: throw EngineException(
           "WalletEnginePasskeyUnavailable", "This build cannot ask Android for a passkey.")
         val allowed = credentialId?.let {
           runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull()
@@ -171,12 +186,6 @@ class WalletEngineModule : Module() {
         reply
       }
     }
-
-    /** An activity made again, as after Android ended it in the background, takes the web view. */
-    OnActivityEntersForeground {
-      val activity = appContext.currentActivity ?: return@OnActivityEntersForeground
-      host?.attach(activity)
-    }
   }
 
   /** Remembers the account a sign-in by `credential` opened, as its reply says. */
@@ -185,18 +194,10 @@ class WalletEngineModule : Module() {
     RememberedAccount.write(context, RememberedAccount.after(reply, credential, remembered))
   }
 
-  private fun makeHost(): EngineHost {
-    val activity = activity()
-    if (!EnginePage.bundled(activity.assets)) {
-      throw EngineException(
-        "WalletEnginePageMissing",
-        "The app was built without the wallet page. Run `pnpm engine:sync`, then build it again.")
-    }
-    if (!EngineHost.supported()) {
-      throw EngineException(
-        "WalletEngineWebViewOutdated",
-        "This phone's Android System WebView is too old to host the wallet. Update it from Google Play.")
-    }
-    return EngineHost(activity).also { host = it }
-  }
+  /** Made by the engine's first message or the app's `start`, whichever comes first. */
+  private fun host(): EngineHost = host ?: EngineHost(
+    context,
+    activity = { appContext.currentActivity },
+    send = { name, body -> sendEvent(name, bundleOf(*body.toList().toTypedArray())) },
+  ).also { host = it }
 }
