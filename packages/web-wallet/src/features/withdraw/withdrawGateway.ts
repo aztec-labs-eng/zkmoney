@@ -53,6 +53,7 @@ import {
   accountKitOf,
   type AccountKit,
   type Session,
+  tokenMetadata,
 } from "@obsidion/front-core"
 import type {
   Task,
@@ -66,7 +67,6 @@ import type {
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { tokenMetadata } from "../sipa/loadDepositFacts"
 import { portalDomainOfToken } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"

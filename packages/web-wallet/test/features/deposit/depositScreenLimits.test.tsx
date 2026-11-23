@@ -9,7 +9,7 @@ import type { Hex } from "viem"
 import { testScreenings } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
-const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
+const MANIFEST_TOKEN = vi.hoisted(() => "0x00000000000000000000000000000000000000bb" as Hex)
 const primed = { tuple: { token: MANIFEST_TOKEN } as never }
 
 const loadDepositDisplayFacts = vi.hoisted(() => vi.fn())
@@ -38,7 +38,7 @@ const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
 // The sandbox's one coin, or a case's own table.
-vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mockLoadDepositFacts, pinnedSavingsRowTokens, singleToken, twoRowTokens } = await import(
     "../../support/depositTokens"
   )

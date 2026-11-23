@@ -22,6 +22,10 @@ import {
   type QueryEntry,
   type QueryFactory,
   type RegistryTagResolution,
+  type DepositTokens,
+  loadDepositDisplayFacts,
+  loadDepositTokens,
+  recordedRowToken,
 } from "@obsidion/front-core"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
@@ -52,7 +56,6 @@ import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdr
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge } from "../session/walletChains"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
-import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
 import { activeCapacityKey } from "../features/deposit/capacityStore"
@@ -60,7 +63,6 @@ import { activeCapacityKey } from "../features/deposit/capacityStore"
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
 export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
 
-const depositFacts = () => import("../features/sipa/loadDepositFacts")
 const paylinkSource = () => import("../features/paylink/paylinkSource")
 const withdrawalFee = () => import("../features/withdraw/withdrawalFee")
 const depositArrival = () => import("../features/deposit/depositArrival")
@@ -81,7 +83,7 @@ export const DEPOSIT_TOKENS_RETRY_MS = 5_000
 export const depositTokenReads = (
   query: QueryFactory,
   page: PageFacts,
-  load = async (intent: SipaIntentName) => (await depositFacts()).loadDepositTokens(page, intent),
+  load = (intent: SipaIntentName) => loadDepositTokens(page, intent),
 ) =>
   query<[SipaIntentName], DepositTokens>("depositTokens", {
     load,
@@ -116,7 +118,7 @@ export function createPageChain(
         return createPublicClient({ chain, transport: l1Transport(config) })
       },
       recordedRowToken: async (pinned, intent, token) =>
-        (await depositFacts()).recordedRowToken(config, pinned, intent, token),
+        recordedRowToken(config, pinned, intent, token),
     },
     core,
   )
@@ -288,8 +290,7 @@ export function createPageReads(
     }),
     /** The deposit fee of the row for `token`, decimal in its token, read again on every read. */
     rowDepositFee: query<[Address], string>("rowDepositFee", {
-      load: async (token) =>
-        (await (await depositFacts()).loadDepositDisplayFacts(facts, { settlesIn: token })).fee,
+      load: async (token) => (await loadDepositDisplayFacts(facts, { settlesIn: token })).fee,
       stale: 0,
     }),
     ...bridgeOutQueries(query, facts, {

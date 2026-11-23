@@ -7,6 +7,7 @@ import {
   type DepositAdmission,
   type PortalCapacityStore,
   type ReadonlyStore,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
@@ -23,8 +24,6 @@ import {
   type WalletPromptToken,
 } from "../../../session/walletPrompt"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
-import type { DepositAddress, DepositTarget } from "../../sipa/depositTarget"
-import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import { browserSubmission, holdEnds, type FundDepositParams } from "../fundDeposit"
 import { FundingPreflightError, runFundingPreflight, UNKNOWN_CAPACITY } from "../fundingPreflight"
 import { saveSendingWallet, type SavedWallets } from "../sendingWallet"
@@ -37,6 +36,7 @@ import {
   type FundState,
 } from "./fundFromWalletTransition"
 import type { FundStart } from "../depositStart"
+import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 
 /** How long a wallet that said it switched chains has to report the new chain. */
 export const SWITCH_WAIT_MS = 60_000

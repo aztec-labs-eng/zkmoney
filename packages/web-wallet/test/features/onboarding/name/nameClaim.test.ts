@@ -126,17 +126,17 @@ describe("requireNameClaim against a terms-less cache", () => {
     await openTestSession().nameClaims.put(cachedClaim())
     mocks.signDomain.mockResolvedValue(priced("1"))
 
-    expect((await requireNameClaim(openTestSession(), { ...RECORD, fee: "1" }, KEYS)).signature).toBe(
-      "0xbeef",
-    )
+    expect(
+      (await requireNameClaim(openTestSession(), { ...RECORD, fee: "1" }, KEYS)).signature,
+    ).toBe("0xbeef")
     expect(mocks.signDomain).toHaveBeenCalledTimes(1)
   })
 
   it("serves a cache priced at the record's fee without a request", async () => {
     await openTestSession().nameClaims.put(cachedClaim(withTerms("1")))
-    expect((await requireNameClaim(openTestSession(), { ...RECORD, fee: "1" }, KEYS)).signature).toBe(
-      "0xcafe",
-    )
+    expect(
+      (await requireNameClaim(openTestSession(), { ...RECORD, fee: "1" }, KEYS)).signature,
+    ).toBe("0xcafe")
     expect(mocks.signDomain).not.toHaveBeenCalled()
   })
 
@@ -183,7 +183,9 @@ describe("requireNameClaim refusal handling", () => {
     mocks.signDomain.mockRejectedValue(refusal(409, "name_reserved"))
     const onNotice = vi.fn()
 
-    await expect(requireNameClaim(openTestSession(), RECORD, KEYS, { onNotice })).rejects.toMatchObject({
+    await expect(
+      requireNameClaim(openTestSession(), RECORD, KEYS, { onNotice }),
+    ).rejects.toMatchObject({
       code: "registration.claimUnrefreshed",
       data: { reason: "refused" },
     })

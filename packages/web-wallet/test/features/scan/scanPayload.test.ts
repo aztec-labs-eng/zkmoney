@@ -112,15 +112,27 @@ describe("scanPayload", () => {
     expect(JSON.stringify(result)).not.toContain("/send")
   })
   it.each([
-    { name: "Deleted wallet", address: PEER_L1, addressKind: "ethereum-l1", l1Wallet: { provider: "manual", deletedAt: 123 } },
+    {
+      name: "Deleted wallet",
+      address: PEER_L1,
+      addressKind: "ethereum-l1",
+      l1Wallet: { provider: "manual", deletedAt: 123 },
+    },
     { name: "Mint", tag: "alice", address: `0x${"00".repeat(32)}` },
     { name: "Pending", tag: "alice", address: PEER_L2, addressKind: "pending-handshake" },
-  ] as Contact[])("does not treat hidden directory entry $name as a saved recipient", async (contact) => {
-    expect(await scanPayload(contact.address, { ...identity, contacts: [contact] })).toMatchObject({ kind: "error" })
-    if (contact.tag) {
-      expect(await scanPayload(`@${contact.tag}`, { ...identity, contacts: [contact] })).toEqual(destination("/contacts", { searchTag: contact.tag }))
-    }
-  })
+  ] as Contact[])(
+    "does not treat hidden directory entry $name as a saved recipient",
+    async (contact) => {
+      expect(
+        await scanPayload(contact.address, { ...identity, contacts: [contact] }),
+      ).toMatchObject({ kind: "error" })
+      if (contact.tag) {
+        expect(await scanPayload(`@${contact.tag}`, { ...identity, contacts: [contact] })).toEqual(
+          destination("/contacts", { searchTag: contact.tag }),
+        )
+      }
+    },
+  )
   it.each([
     "@bob",
     identity.ownL2Address,

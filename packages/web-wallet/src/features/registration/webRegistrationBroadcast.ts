@@ -38,13 +38,13 @@ import {
   composeWireNameHash,
   type RegistrationBroadcaster,
   type RegistrationBroadcastPayload,
+  readSipaDeployed,
+  getSipaSweepRoutes,
 } from "@obsidion/front-core"
 
 import { claimSponsorContext, type ClaimSponsorDeps } from "./claimSponsorship"
 import { RAIL_REGISTRATION_BROADCAST } from "./rails"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { readSipaDeployed } from "../sipa/sipaSweep"
-import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import type { WebWalletConfig } from "../../config/env"
 import type { PageChain } from "../../session/pageChain"
 import { bridgeUnderlying } from "@obsidion/core/oxide"

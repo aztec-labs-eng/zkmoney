@@ -12,6 +12,7 @@ import {
   type SipaFundingToken,
   type Session,
   type L1ExitStage,
+  SweepRefusedError,
 } from "@obsidion/front-core"
 import {
   isPasskeyCancelled,
@@ -34,9 +35,9 @@ import { reusePasskeyAccount } from "@obsidion/wallet-features/engine/identity/p
 import { signInDeps } from "../../identity/signInDeps"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
-import { selfSweep, SweepRefusedError } from "../../sipa/sipaSweep"
 import { recoverDeposit } from "../recovery/sipaRecovery"
 import copy from "./DepositExitModal.copy"
+import { selfSweep } from "@obsidion/wallet-features/engine/sipa/selfSweep"
 
 /** Which exit the user is running. */
 export type ExitAction = "sweep" | "recover"

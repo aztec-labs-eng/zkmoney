@@ -45,8 +45,10 @@ const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 
 const { SELF_BROADCAST_RESWEEPABLE, buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } =
   await import("@obsidion/sdk")
-const { selfSweepDeposit, sweepChannel, sweepDeployArgs, sweepManifestFrom, SweepRefusedError } =
-  await import("../../../../src/features/sipa/sipaSweep")
+const { selfSweepDeposit, sweepDeployArgs, sweepManifestFrom, SweepRefusedError } = await import(
+  "@obsidion/front-core"
+)
+const { sweepChannel } = await import("@obsidion/wallet-features/engine/sipa/selfSweep")
 const { encodeErrorResult, toFunctionSelector } = await import("viem")
 const { STUCK_SWEEP_MS } = await import("../../../../src/features/deposit/recovery/sipaRecovery")
 

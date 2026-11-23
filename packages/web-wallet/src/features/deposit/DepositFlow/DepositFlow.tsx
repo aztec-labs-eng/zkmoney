@@ -26,9 +26,9 @@ import { CoinBalance } from "../CoinBalance/CoinBalance"
 import { coinPricing } from "../coinBalance"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPrivacyDisclaimer"
 import walletCopy from "../ChangeWalletPicker/ChangeWalletPicker.copy"
-import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import copy from "./DepositFlow.copy"
 import styles from "./DepositFlow.module.css"
+import type { DepositTokenOption } from "@obsidion/front-core"
 
 type Step = "pick" | "intro" | "method" | "privacy"
 export type DepositFlowStep = Step

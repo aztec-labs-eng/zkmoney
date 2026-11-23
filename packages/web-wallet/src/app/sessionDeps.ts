@@ -29,6 +29,7 @@ import {
   createSignupStash,
   type SignupStash,
   type TokenServices,
+  type DepositTokens,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import { createNode, TokenService, type FpcRefuelService, type ObsidionWallet } from "@obsidion/sdk"
@@ -49,7 +50,6 @@ import { createPastUser, type PastUser } from "../features/registration/pastUser
 import { createClaims, type Claims } from "../features/paylink/claims"
 import { verifyTag } from "../features/contacts/registryResolution"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
-import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
@@ -104,13 +104,13 @@ import {
   type PageReads,
 } from "./pageChain"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
-import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "../features/deposit/depositStart"
 import type { WithdrawStart } from "../features/withdraw/WithdrawFlow/withdrawStart"
 import type { PayStart } from "../features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
+import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
 export interface Page extends EnginePage, PageSessions, PageReads {

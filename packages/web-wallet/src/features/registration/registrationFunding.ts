@@ -6,13 +6,13 @@ import {
   type PendingRegistrationRecord,
   type QueryState,
   type RegistrationFunding,
+  sipaFundingTokens,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { readFundingTransfers } from "@obsidion/sdk"
 import type { PageFacts } from "../../session/pageChain"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { useSession } from "../../session/session"
-import { sipaFundingTokens } from "../sipa/loadDepositFacts"
 
 const UNREAD = memoryStore<QueryState<RegistrationFunding | null>>({
   status: "pending",

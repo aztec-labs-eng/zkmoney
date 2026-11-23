@@ -1,9 +1,8 @@
 // @vitest-environment node
 /** The accepted tokens: a failure retries while shown, a late reader reads the table again, intents stay apart. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { DEPLOYMENT_TABLE_TTL_MS, type QueryEntry } from "@obsidion/front-core"
+import { DEPLOYMENT_TABLE_TTL_MS, type QueryEntry, type DepositTokens } from "@obsidion/front-core"
 import { DEPOSIT_TOKENS_RETRY_MS, depositTokenReads } from "../../src/app/pageChain"
-import type { DepositTokens } from "../../src/features/sipa/loadDepositFacts"
 import type { PageFacts } from "../../src/session/pageChain"
 import { ROW_DAI, ROW_USDC, singleToken } from "../support/depositTokens"
 import { testQuery } from "../support/query"

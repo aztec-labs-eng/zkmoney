@@ -16,6 +16,7 @@ import {
   type BridgeInQuoteRequest,
   type DepositLanding,
   type UsdValuation,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import type { L1WalletView } from "../../../src/session/l1Wallet"
 import { createWalletPrompt } from "../../../src/session/walletPrompt"
@@ -24,7 +25,6 @@ import { openFundFlow } from "../../../src/features/deposit/DepositFromWalletMod
 import { openBridgeInFlow } from "../../../src/features/deposit/BridgeInModal/bridgeInFlow"
 import { bridgeInStart } from "../../../src/features/deposit/BridgeInModal/bridgeInTransition"
 import { FundingPreflightError } from "../../../src/features/deposit/fundingPreflight"
-import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
 import { FAKE_ACTIVE_KEY, fakeCapacityStore } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
 

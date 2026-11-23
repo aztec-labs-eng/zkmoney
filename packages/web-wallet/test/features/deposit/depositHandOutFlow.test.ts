@@ -24,9 +24,9 @@ import {
   type SipaAddresses,
 } from "../../../src/features/deposit/sipaAddresses"
 import type { SipaKeys } from "../../../src/features/deposit/sipaRail"
-import type { DepositAddress } from "../../../src/features/sipa/depositTarget"
 import { defaultConfig } from "../../support/page"
 import { answered } from "../../support/query"
+import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
 const ADDRESS = "0x00000000000000000000000000000000000000c1" as Address

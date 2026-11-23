@@ -73,7 +73,13 @@ describe("holdOrder", () => {
   const tags = (rows: readonly ContactRow[]) => rows.map((r) => r.tag)
 
   it.each([
-    ["keeps shown rows in place when the ranking changes", [ada, bob], [bob, ada], 2, ["ada", "bob"]],
+    [
+      "keeps shown rows in place when the ranking changes",
+      [ada, bob],
+      [bob, ada],
+      2,
+      ["ada", "bob"],
+    ],
     ["keeps a shown row that fell out of the ranking", [ada, bob], [cleo, dan], 2, ["ada", "bob"]],
     ["gives a free slot to a person found later", [ada], [cleo, ada], 3, ["ada", "cleo"]],
     ["fills an empty list in ranked order", [], [cleo, ada, bob], 2, ["cleo", "ada"]],

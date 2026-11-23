@@ -14,7 +14,6 @@ import { setIdentity, seedOnboarded } from "../../support/identity"
 import type { Address } from "viem"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
-import { mockLoadDepositFacts, singleToken } from "../../support/depositTokens"
 import { fmt } from "../../../src/lib/fmt"
 import copy from "../../../src/features/requests/RequestLandingScreen.copy"
 import { requesterMismatch } from "../../../src/features/requests/accountlessRequestErrors"
@@ -66,9 +65,10 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, unknown>, key: string) => tuple[key],
   l1PublicClient: () => "l1-client",
 }))
-vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
-  mockLoadDepositFacts(importOriginal, () => singleToken(L1_TOKEN as Address)),
-)
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
+  return mockLoadDepositFacts(importOriginal, () => singleToken(L1_TOKEN as Address))
+})
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readPortalChainIdentity: portal,

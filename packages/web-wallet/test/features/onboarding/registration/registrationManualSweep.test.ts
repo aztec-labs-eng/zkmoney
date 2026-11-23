@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
-import {
-  canManualRegistrationSweep,
-  type PendingRegistrationRecord,
-} from "@obsidion/front-core"
+import { canManualRegistrationSweep, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { assertScreened } from "../../../../src/features/registration/registrationSweep"
 import { registrationRecordForSipa } from "../../../../src/features/registration/webRegistration"
 import { openTestSession } from "../../../support/session"
@@ -75,7 +72,10 @@ describe("registrationRecordForSipa", () => {
   it("finds the pending registration behind a rail-tracked SIPA, case-insensitively", async () => {
     await accountRecords.upsert(ACCOUNT, {}, record())
     expect(registrationRecordForSipa(openTestSession().registrations, SIPA)?.tag).toBe("alice")
-    expect(registrationRecordForSipa(openTestSession().registrations, SIPA.toUpperCase() as Address)?.tag).toBe("alice")
+    expect(
+      registrationRecordForSipa(openTestSession().registrations, SIPA.toUpperCase() as Address)
+        ?.tag,
+    ).toBe("alice")
   })
 
   it("finds a registration the earned quote replaced, closed to any sweep; a live record wins", async () => {

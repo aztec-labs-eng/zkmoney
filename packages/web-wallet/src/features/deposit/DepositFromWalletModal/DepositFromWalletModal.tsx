@@ -10,6 +10,8 @@ import {
   floorToTypeable,
   type DepositLanding,
   type UsdValuation,
+  settlementOf,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
@@ -36,11 +38,8 @@ import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useCopy } from "../../../ui/hooks"
 import { amountExceedsBalance } from "../l1DepositTokenBalance"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
-import { settlementOf, type DepositTokenOption } from "../../sipa/loadDepositFacts"
 import { useSession } from "../../../session/session"
 import type { DepositStage } from "../sipaAddresses"
-import type { DepositAddress } from "../../sipa/depositTarget"
-import type { DepositTarget } from "../../sipa/depositTarget"
 import { useL1TokenBalance } from "../useL1TokenBalance"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
 import { useFundingCapacity } from "../useFundingCapacity"
@@ -57,6 +56,7 @@ import { openFundFlow, type FundInputs } from "./fundFromWalletFlow"
 import type { FundNote } from "./fundFromWalletTransition"
 import { selectFeeChanged, selectShortfall } from "../fundFromWalletView"
 import { useDepositTokens } from "../../sipa/useDepositTokens"
+import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": sheetCopy.stages.minting,

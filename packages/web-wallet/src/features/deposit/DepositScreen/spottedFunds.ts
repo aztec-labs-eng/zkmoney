@@ -1,4 +1,4 @@
-import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
+import type { DepositTokenOption } from "@obsidion/front-core"
 
 /**
  * Spotted funds in the coin the rail saw reach the address, which need not be the one picked. The

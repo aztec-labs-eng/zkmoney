@@ -10,9 +10,9 @@ import { Modal } from "../../../ui/Modal"
 import { usePickerDismiss } from "../../../ui/usePickerDismiss"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { useSession } from "../../../session/session"
-import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import copy from "./DepositCoinModal.copy"
 import styles from "./DepositCoinModal.module.css"
+import type { DepositTokenOption } from "@obsidion/front-core"
 
 /** The coin the user sends, with what the deposit costs and its least amount, before the address. */
 export function DepositCoinModal({

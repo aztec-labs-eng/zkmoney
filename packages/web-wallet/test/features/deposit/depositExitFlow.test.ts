@@ -13,6 +13,7 @@ import {
   type PendingRegistrationRecord,
   type SipaDeposit,
   type SipaProcessingState,
+  SweepRefusedError,
 } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
@@ -25,7 +26,6 @@ import {
   type ExitAction,
 } from "../../../src/features/deposit/DepositExitModal/depositExitFlow"
 import { GateCancelledError } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
-import { SweepRefusedError } from "../../../src/features/sipa/sipaSweep"
 import { closeSession } from "../../../src/session/session"
 import { WalletPromptOpenError } from "../../../src/session/walletPrompt"
 import { seedRegistration } from "../../support/registrationFixtures"

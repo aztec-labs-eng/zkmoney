@@ -219,7 +219,7 @@ describe("seeded session", () => {
       window.history.replaceState({}, "", "/?demo=onboarding")
       await seed("onboarding")
       const { openTestSession } = await import("../support/session")
-      const { loadDepositTokens } = await import("../../src/features/sipa/loadDepositFacts")
+      const { loadDepositTokens } = await import("@obsidion/front-core")
       const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
       expect(openTestSession({ config }).identity.get().value).toBeNull()
       expect(window.ethereum).toBe(provider)
@@ -434,7 +434,7 @@ describe("recovery scenario", () => {
 
   it("carries the manifest surface the sweep binds its CREATE2 args to", async () => {
     await seed("recovery")
-    const { sweepManifestFrom } = await import("../../src/features/sipa/sipaSweep")
+    const { sweepManifestFrom } = await import("@obsidion/front-core")
     const tuple = await seeded.chain.oxideTuple.read()
     // Thin fixtures would fail here, naming the field — not at the wallet prompt.
     expect(sweepManifestFrom(tuple).sipaFactory).toBe(tuple.sipaFactory)
@@ -783,7 +783,7 @@ describe("fake L1", () => {
     window.history.replaceState({}, "", "/?demo=fresh")
     await seed("fresh")
     const { createPublicClient, custom, erc20Abi } = await import("viem")
-    const { loadDepositTokens } = await import("../../src/features/sipa/loadDepositFacts")
+    const { loadDepositTokens } = await import("@obsidion/front-core")
     const { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS } = await import("../../src/dev/fakeL1Rpc")
     const client = createPublicClient({ transport: custom(window.ethereum!) })
 
@@ -812,7 +812,7 @@ describe("fake L1", () => {
     window.history.replaceState({}, "", "/?demo=fresh")
     await seed("fresh")
     const { decodeAbiParameters, encodeFunctionData, parseAbi } = await import("viem")
-    const { loadDepositTokens } = await import("../../src/features/sipa/loadDepositFacts")
+    const { loadDepositTokens } = await import("@obsidion/front-core")
     const { DEMO_DEPOSIT_FEE, DEMO_TX_AMOUNT_CAP, DEMO_TOKEN_DECIMALS } = await import(
       "../../src/dev/fakeL1Rpc"
     )

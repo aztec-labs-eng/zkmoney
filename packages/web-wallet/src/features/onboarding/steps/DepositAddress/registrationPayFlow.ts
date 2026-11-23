@@ -12,6 +12,7 @@ import {
   type RegistrationPayRun,
   type SubmittedTx,
   type Session,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import { l1ChainFor } from "../../../../config/env"
 import type { PageFacts } from "../../../../session/pageChain"
@@ -29,7 +30,6 @@ import { FundingPreflightError, runFundingPreflight } from "../../../deposit/fun
 import { readL1DepositTokenBalance } from "../../../deposit/l1DepositTokenBalance"
 import { WalletPromptOpenError } from "../../../../session/walletPrompt"
 import type { WalletPromptToken } from "../../../../session/walletPrompt"
-import type { DepositTokenOption } from "../../../sipa/loadDepositFacts"
 import type { PayTarget } from "./DepositAddress"
 import copy from "./DepositAddress.copy"
 import { L1_RECEIPT_POLL_MS } from "../../../sipa/l1ExitChannels"

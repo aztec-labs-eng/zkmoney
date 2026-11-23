@@ -36,7 +36,7 @@ const loadDepositDisplayFacts = vi.hoisted(() =>
     txAmountCap: 5166n * 10n ** 18n,
   })),
 )
-vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const tokens = singleToken("0x00000000000000000000000000000000000000bb", "TEST")
   return mockLoadDepositFacts(importOriginal, () => tokens, loadDepositDisplayFacts)
@@ -44,7 +44,9 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) =>
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // A test's own target stands in for the registration's.
 const targeted = vi.hoisted(() => ({
-  target: undefined as import("../../../src/features/sipa/depositTarget").DepositTarget | undefined,
+  target: undefined as
+    | import("@obsidion/wallet-features/sipa/depositTarget").DepositTarget
+    | undefined,
 }))
 vi.mock("../../../src/features/registration/registrationDepositTarget", async (importOriginal) => {
   const real = await importOriginal<
