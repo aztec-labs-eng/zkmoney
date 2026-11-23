@@ -126,8 +126,8 @@
   --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
   --border-selected: rgba(var(--ink-rgb), 0.3); /* a selected outlined filter chip */
   --border-field: rgba(76, 94, 160, 0.5); /* the side navigation's search field */
-  /* A text field while it is typed in: a 3px ring in the indigo accent, around every input alike. */
-  --shadow-field-focus: 0 0 0 3px var(--accent-indigo);
+  /* A text field while it is typed in: a 1px ring in the indigo accent, around every input alike. */
+  --shadow-field-focus: 0 0 0 1px var(--accent-indigo);
   --border-empty: rgba(var(--ink-rgb), 0.12); /* an EmptyState's dashed outline */
   --border-accent: #254a88; /* the side navigation's rule under the search field */
 

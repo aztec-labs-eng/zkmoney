@@ -218,7 +218,8 @@ export function SidebarLayout({
     },
     onDestination: handoff,
   })
-  // New request opened from the top bar's code button shows no back arrow: the bar stays in reach.
+  // New request opened from the top bar's code button shows no back arrow on a desktop, where the bar
+  // stays in reach; a phone keeps it.
   const receive = useCallback(
     (state?: typeof RECEIVE_FROM_TOP_BAR) => {
       setNotificationsOpen(false)
@@ -254,13 +255,13 @@ export function SidebarLayout({
     setMenuKey(shellKey)
     setAccountMenuOpen(false)
   }
-  // The phone header's glass shows as much as the page has slid under it, so a page that scrolls a
-  // few pixels past the screen never flashes it. The page starts one content gap below the pinned
-  // header. While the notifications sheet is open, the header has no glass.
+  // The pinned header's glass shows as much as the page has slid under it, so a page that scrolls a
+  // few pixels past the screen never flashes it. The page starts one content gap below the header.
+  // While the phone's notifications sheet is open, the header has no glass.
   useDomLayoutEffect(() => {
     const scroller = main.current
     const bar = header.current
-    if (!phone || notificationsOpen || !scroller || !bar?.parentElement) return
+    if ((phone && notificationsOpen) || !scroller || !bar?.parentElement) return
     const start =
       parseFloat(getComputedStyle(bar.parentElement).rowGap) +
       parseFloat(getComputedStyle(bar).marginBottom)
@@ -474,15 +475,7 @@ export function SidebarLayout({
 
   return (
     <ShellActionsContext.Provider value={shellActions}>
-      <div
-        className={[
-          "ww-shell",
-          phone && location.pathname === PORTFOLIO_PATH ? "ww-shell--home" : "",
-          tabBar ? "ww-shell--tabbar" : "",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      >
+      <div className={["ww-shell", tabBar ? "ww-shell--tabbar" : ""].filter(Boolean).join(" ")}>
         <div className="ww-shell__glow" aria-hidden />
         {!phone && navigation}
         <main ref={main} className="ww-main" tabIndex={-1}>

@@ -9,6 +9,6 @@ outline. Every input attribute reaches the `<input>` and a ref forwards to it, s
 `suffix` shows muted text after the input, such as ".zk.money" on a tag search. It sits in
 `SideNav`'s `search` slot on wide screens and in `TopBar`'s `leading` slot on a phone.
 
-While it is typed in, it draws the shared text-field focus, a 3px `--shadow-field-focus` ring in the
+While it is typed in, it draws the shared text-field focus, a 1px `--shadow-field-focus` ring in the
 indigo accent (#5762EA), the same as `TextField` and every other input. The ring is also the
 keyboard focus indicator.
