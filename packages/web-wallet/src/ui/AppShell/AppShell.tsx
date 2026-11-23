@@ -50,7 +50,6 @@ import { useStore } from "@obsidion/front-core/react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useReceivedRequestCount } from "../../features/requests/receivedRequestCount"
-import { useSavingsAvailable } from "../../features/savings/useSavings"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
 import {
@@ -181,7 +180,6 @@ export function SidebarLayout({
   // above the locked pane.
   const unlocked =
     useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || isDemoMode()
-  const savings = useSavingsAvailable()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const setNoticeSlot = useContext(NoticeSlot)
   const noticeHost = <div ref={setNoticeSlot} className={styles.noticeHost} />
@@ -469,7 +467,7 @@ export function SidebarLayout({
           },
         )}
       </SideNavExpandable>
-      {savings && navItem(NAV.savings)}
+      {navItem(NAV.savings)}
       {navItem(NAV.invest, { comingSoon: copy.nav.comingSoon })}
     </SideNav>
   )
@@ -479,11 +477,10 @@ export function SidebarLayout({
     !phone &&
     accountPill(() => navigate("/settings"), fmt(copy.accountSettings, { identity: identityLabel }))
 
-  const tabs = NAV_TABS.filter((item) => item !== NAV.savings || savings)
   const tabBar = phone && unlocked && !pageHeader && (
     <nav className="ww-tabbar" aria-label={copy.quickNav}>
       <TabBar
-        tabs={tabs.map((item) => ({ name: item.path, label: item.label, icon: item.icon }))}
+        tabs={NAV_TABS.map((item) => ({ name: item.path, label: item.label, icon: item.icon }))}
         activeTab={WALLET_PAGES.includes(active) ? WALLET_PATH : active}
         onTabChange={go}
         gap={0}

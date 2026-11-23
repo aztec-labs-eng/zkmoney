@@ -31,7 +31,7 @@ import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFun
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
-import { useSavings } from "../../../features/savings/useSavings"
+import { useSavings, useSavingsAvailable } from "../../../features/savings/useSavings"
 import { useAccountTotals } from "../../../features/portfolio/accountTotals"
 import {
   ESTIMATE_TITLE,
@@ -284,7 +284,8 @@ function Home() {
   )
   const { pathname } = useLocation()
   // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
-  const account: SavingsAccount = savings.available && pathname === "/savings" ? "savings" : "main"
+  const account: SavingsAccount = pathname === "/savings" ? "savings" : "main"
+  const savingsOffered = useSavingsAvailable()
   const setAccount = (next: SavingsAccount) =>
     navigate(next === "savings" ? "/savings" : WALLET_PATH)
   const [sheet, setSheet] = useState<
@@ -374,20 +375,19 @@ function Home() {
     phoneIcon: "tray-withdraw",
     run: () => guard("withdraw", () => navigate("/withdraw")),
   }
+  const addToSavings: HomeAction = {
+    title: copy.actions.addToSavings,
+    icon: "earn",
+    phoneIcon: "earn",
+    run: () => openMove("in"),
+  }
+  const moveOut: HomeAction = {
+    title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveToMain,
+    icon: "payments-arrows-horizontal",
+    run: () => openMove("out"),
+  }
   const actions: HomeAction[] = onSavings
-    ? [
-        {
-          title: copy.actions.addToSavings,
-          icon: "earn",
-          phoneIcon: "earn",
-          run: () => openMove("in"),
-        },
-        {
-          title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveToMain,
-          icon: "payments-arrows-horizontal",
-          run: () => openMove("out"),
-        },
-      ]
+    ? [...(savingsOffered ? [addToSavings] : []), ...(savings.lines.length > 0 ? [moveOut] : [])]
     : phone
     ? [
         { title: copy.actions.deposit, icon: "coins", phoneIcon: "coins", run: openDeposit },
@@ -407,7 +407,7 @@ function Home() {
     <section className={styles.homeWallet}>
       <div className="ww-home__balance">
         <div className={styles.homeBalanceLabel}>
-          {savings.available ? (
+          {savings.available || onSavings ? (
             <AccountSwitcher
               selected={account}
               onSelect={setAccount}
