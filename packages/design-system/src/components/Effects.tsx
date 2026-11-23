@@ -52,7 +52,10 @@ export interface DoubleCheckIconProps {
 }
 
 /** "✓✓" delivered/settled marker (MicroDoubleCheckIconShape). */
-export function DoubleCheckIcon({ color = "var(--accent-green)", size = 14 }: DoubleCheckIconProps) {
+export function DoubleCheckIcon({
+  color = "var(--accent-green)",
+  size = 14,
+}: DoubleCheckIconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-hidden="true">
       <path

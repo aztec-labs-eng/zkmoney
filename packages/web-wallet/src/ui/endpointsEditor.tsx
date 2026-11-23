@@ -236,7 +236,7 @@ export function EndpointFields({
               <input
                 id={id}
                 type="url"
-                className="ww-endpoints__input"
+                className="zkm-field-focus ww-endpoints__input"
                 placeholder={host ? `Default: ${host}` : field.placeholder}
                 value={values[field.kind]}
                 autoComplete="off"
@@ -267,7 +267,7 @@ export function EndpointFields({
                 <input
                   id="endpoint-nodeApiKey"
                   type="text"
-                  className="ww-endpoints__input ww-endpoints__input--secret"
+                  className="zkm-field-focus ww-endpoints__input ww-endpoints__input--secret"
                   placeholder="Leave blank if your node needs no key"
                   value={apiKey}
                   autoComplete="off"

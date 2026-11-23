@@ -227,6 +227,7 @@ export function ScannerModal(props: ScannerModalProps) {
           <div className="ww-scan__paste-row">
             <input
               id={fieldId}
+              className="zkm-field-focus"
               type="text"
               value={text}
               onChange={(event) => setText(event.target.value)}

@@ -21,9 +21,21 @@ export interface ContactAvatarProps {
 export function ContactAvatar({ kind, name, src, size = 44 }: ContactAvatarProps) {
   if (kind === "friend") return <GradientInitialAvatar name={name} colors={BRAND} size={size} />
   if (kind === "logo" && src)
-    return <img className="zkm-contact-avatar zkm-contact-avatar--logo" src={src} alt="" width={size} height={size} />
+    return (
+      <img
+        className="zkm-contact-avatar zkm-contact-avatar--logo"
+        src={src}
+        alt=""
+        width={size}
+        height={size}
+      />
+    )
   return (
-    <span className="zkm-contact-avatar zkm-contact-avatar--wallet" style={{ width: size, height: size }} aria-hidden>
+    <span
+      className="zkm-contact-avatar zkm-contact-avatar--wallet"
+      style={{ width: size, height: size }}
+      aria-hidden
+    >
       <Icon name="wallet-line" size={Math.round(size * 0.45)} />
     </span>
   )

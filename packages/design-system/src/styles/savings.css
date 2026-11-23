@@ -260,14 +260,13 @@
   font-weight: 600;
 }
 
-/* SectionHeader's "View all" as an underlined link. */
+/* SectionHeader's "View all" as an underlined link. A text link takes no hover fill: a pointer over
+   it only dims its color. */
 .zkm-section-header__link {
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  /* The side padding gives the hover fill room; the margin keeps the text where it was. */
-  margin-inline: calc(-1 * var(--space-8));
-  padding: 6px var(--space-8);
+  padding-block: 6px;
   border-radius: var(--radius-8);
   font-family: var(--font-body);
   font-size: var(--font-size-14);
@@ -277,6 +276,11 @@
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
+}
+@media (hover: hover) {
+  .zkm-section-header__link:hover {
+    color: var(--text-secondary);
+  }
 }
 .zkm-section-header__link:focus-visible {
   outline: 2px solid var(--blue-400);

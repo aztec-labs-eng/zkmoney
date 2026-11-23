@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom"
 import {
   ActivityFeedRow,
   ActivityFeedSkeleton,
+  EmptyState,
   PageHeader,
   PillButton,
   type TransactionRowAction,
@@ -54,12 +55,14 @@ function Paylinks() {
         }
       />
       {!feed.hydrated && <ActivityFeedSkeleton rows={2} label={false} />}
-      {feed.hydrated && (
+      {feed.hydrated && links.length === 0 && (
+        <EmptyState icon="link" title={copy.emptyTitle} body={copy.emptyBody} />
+      )}
+      {feed.hydrated && links.length > 0 && (
         <div className={styles.list} aria-label={copy.label}>
           {links.map((item) => (
             <PaylinkEntry key={item.id} item={item} host={host} phone={phone} />
           ))}
-          {links.length === 0 && <span className={styles.empty}>{copy.empty}</span>}
         </div>
       )}
     </div>

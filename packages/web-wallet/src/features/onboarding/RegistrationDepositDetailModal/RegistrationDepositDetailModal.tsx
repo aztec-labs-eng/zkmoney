@@ -528,7 +528,7 @@ export function ManualSweepAction({
       )}
       {stage === "destination" && (
         <input
-          className="ww-manual-sweep__destination"
+          className="ww-manual-sweep__destination zkm-field-focus"
           placeholder={copy.destination}
           value={destination}
           onChange={(e) => setDestination(e.target.value)}

@@ -46,7 +46,7 @@ export function PastUserAddressInput(props: {
       <p className="ww-verify-field__label">
         {state.kind === "found" ? copy.label.found : copy.label.check}
       </p>
-      <div className="ww-verify-field__input" data-error={bad || undefined}>
+      <div className="ww-verify-field__input zkm-field-focus" data-error={bad || undefined}>
         {showRaw ? (
           <input
             ref={inputRef}

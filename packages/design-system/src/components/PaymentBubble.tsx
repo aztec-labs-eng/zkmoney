@@ -88,7 +88,10 @@ export function PaymentBubble({
           ))}
         </span>
       )}
-      <span className="zkm-payment-bubble__meta" data-tone={metaTone === "error" ? "error" : undefined}>
+      <span
+        className="zkm-payment-bubble__meta"
+        data-tone={metaTone === "error" ? "error" : undefined}
+      >
         {meta}
       </span>
     </div>

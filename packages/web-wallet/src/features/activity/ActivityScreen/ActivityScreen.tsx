@@ -29,6 +29,7 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
+import { PAYLINKS_PATH } from "../../paylink/PaylinksScreen/PaylinksScreen"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { useNonContactInbox } from "../../requests/NonContactRequestsScreen"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
@@ -48,7 +49,6 @@ import {
   NO_FILTERS,
   removeFilter,
   selectActivity,
-  withPaylinks,
   type ActiveFilter,
   type ActivityFilters as Filters,
 } from "../activityView"
@@ -298,7 +298,7 @@ function Activity({ pages }: { pages: TransferPages }) {
                 />
               ) : undefined
             }
-            onClick={() => setFilters(withPaylinks(filters))}
+            onClick={() => navigate(PAYLINKS_PATH)}
             testId="activity-paylinks"
             tight
             wrap

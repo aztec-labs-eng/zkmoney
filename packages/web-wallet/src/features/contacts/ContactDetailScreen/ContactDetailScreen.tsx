@@ -727,7 +727,11 @@ function ContactDetail() {
               <TwoPartyAmountCard
                 role="youRequest"
                 cornerStyle="top"
-                className={[styles.requestCard, requestAmountError && styles.chatRequestCardError]
+                className={[
+                  "zkm-field-focus",
+                  styles.requestCard,
+                  requestAmountError && styles.chatRequestCardError,
+                ]
                   .filter(Boolean)
                   .join(" ")}
                 person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
