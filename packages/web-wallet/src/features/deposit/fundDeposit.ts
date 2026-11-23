@@ -27,7 +27,7 @@ import { InsufficientL1BalanceError, type L1TokenBalance } from "./l1DepositToke
 import type { DepositDisplayFacts, DepositTokenOption } from "../sipa/loadDepositFacts"
 import type { DepositStage } from "./sipaAddresses"
 import type { DepositAddress } from "../sipa/depositTarget"
-import { L1_RECEIPT_POLL_MS } from "../sipa/l1ExitChannels"
+import { L1_RECEIPT_POLL_MS, waitForL1Receipt } from "../sipa/l1ExitChannels"
 
 /** The sandbox token's open mint (faucet convenience; a real sender already holds funds). */
 const SANDBOX_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -67,7 +67,7 @@ async function confirmed(
   hash: Hex,
   pollingInterval: number,
 ): Promise<void> {
-  const receipt = await publicClient.waitForTransactionReceipt({ hash, pollingInterval })
+  const receipt = await waitForL1Receipt(publicClient, hash, pollingInterval)
   if (receipt.status !== "success")
     throw new WalletError("deposit.fundingReverted", undefined, { data: { hash } })
 }
