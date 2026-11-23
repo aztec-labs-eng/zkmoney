@@ -39,6 +39,7 @@ import {
   isNativeEth,
   NATIVE_ETH,
   type SipaFundingToken,
+  type Page,
   type Session,
   healRegistrationDeposits,
   type RegistrationSeedStores,
@@ -525,7 +526,7 @@ export async function readStrandedToken(
  */
 async function rederiveRegistrationDeposit(
   own: RegistrationSeedStores,
-  page: PageFacts,
+  page: PageFacts & Pick<Page, "now">,
   networkId: string,
   sipa: Address,
 ) {

@@ -17,6 +17,7 @@ import {
   accountKitOf,
   type AccountKit,
   type Session,
+  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { parseUnits } from "viem"
@@ -29,7 +30,6 @@ import {
   xmtpUnavailableCode,
 } from "../../platform/xmtp/xmtpLifecycle"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 

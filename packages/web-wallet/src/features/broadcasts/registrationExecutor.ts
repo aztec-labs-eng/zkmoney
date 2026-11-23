@@ -16,7 +16,9 @@ import {
   type OxideResumeDeps,
   type RegistrationBroadcastPayload,
   type Service,
+  type Session,
   type Task,
+  createRegistrationBroadcaster,
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
@@ -29,7 +31,6 @@ import {
   knownRegistrations,
   type DetectionStores,
 } from "../registration/webRegistration"
-import { createWebRegistrationBroadcaster } from "../registration/webRegistrationBroadcast"
 
 /** When the sweep stops accepting the payload: its claim's deadline, or its signed terms' if sooner. */
 export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number {
@@ -42,10 +43,12 @@ export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number
 export type RegistrationPayloads = Map<string, RegistrationBroadcastPayload>
 
 /** What a session's registration broadcasts read: the payloads it signed, and its stores. */
-export interface RegistrationBroadcastStores extends DetectionStores, SponsorParts {
-  registrationPayloads: RegistrationPayloads
-  accountRecord: Pick<AccountRecord, "get"> | null
-}
+export type RegistrationBroadcastStores = DetectionStores &
+  SponsorParts &
+  Pick<Session, "auth"> & {
+    registrationPayloads: RegistrationPayloads
+    accountRecord: Pick<AccountRecord, "get"> | null
+  }
 
 /**
  * Owe a registration's broadcast. `payload` is the session's own, so the first attempt reuses it;
@@ -163,7 +166,7 @@ export function registrationExecutor(
         record,
         session,
       )
-      const broadcast = createWebRegistrationBroadcaster({
+      const broadcast = createRegistrationBroadcaster({
         wallet,
         account,
 

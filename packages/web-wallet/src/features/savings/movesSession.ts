@@ -50,6 +50,7 @@ import {
   type openMoves,
   type vaultSwapQuotes,
   type Session,
+  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import {
   buildBurnReleaseArgs,
@@ -69,7 +70,6 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
 import type { SavingsLine } from "./savingsLine"
 import {
   assertWithinWithdrawalLimit,

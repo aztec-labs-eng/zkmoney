@@ -41,6 +41,8 @@ import {
   predictSipaCandidate,
   type SipaDiscovery,
   type SipaKeys,
+  RegistrationPendingError,
+  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import type { WebWalletConfig } from "../../config/env"
@@ -48,8 +50,6 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { ExecutorSession } from "./rotationBroadcastExecutor"
 import { deriveSipa, sipaPoolDeployment } from "../deposit/sipaAddresses"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
-import { RegistrationPendingError } from "../registration/registrationRail"
-import { RAIL_REGISTERED } from "../registration/rails"
 
 /** What a broadcast publishes for one address. */
 export interface SipaPublishInputs {

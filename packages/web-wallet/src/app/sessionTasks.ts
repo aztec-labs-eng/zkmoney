@@ -78,6 +78,7 @@ import {
   resolverDeployments,
   openSipaDiscovery,
   openSipaKeys,
+  createSubscriptionChecks,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -131,7 +132,6 @@ import {
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding } from "../features/registration/registrationFunding"
-import { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
 import { admissionRules } from "../features/registration/askRules"
 import { generationAddresses } from "../features/registration/generationAddresses"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"

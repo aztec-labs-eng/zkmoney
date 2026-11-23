@@ -1,5 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
-import { getWebOxideToken } from "../../config/classArtifacts"
+import { getOxideToken } from "../../oxide/oxideTokenContract"
 /**
  * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the
  * one-shot `registration-broadcast` rail, so the tx that subscribes against the NameClaim also pays
@@ -34,22 +34,21 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import {
-  composeWireNameHash,
-  requireTupleField,
-  type RegistrationBroadcaster,
-  type RegistrationBroadcastPayload,
-  readSipaDeployed,
-  getSipaSweepRoutes,
-  type RegistrationPageChain,
-} from "@obsidion/front-core"
+import { composeWireNameHash } from "../../core/services/wireDomain"
+import { requireTupleField, type RegistrationPageChain } from "./registrationFacts"
+import type {
+  RegistrationBroadcaster,
+  RegistrationBroadcastPayload,
+} from "../../oxide/oxideRegistration"
 
-import { claimSponsorContext, type ClaimSponsorDeps } from "./claimSponsorship"
-import { RAIL_REGISTRATION_BROADCAST } from "./rails"
+import type { ClaimSponsorDeps } from "../sponsorship/claimSponsorship"
+import { RAIL_REGISTRATION_BROADCAST } from "../sponsorship/rails"
+import { readSipaDeployed } from "../deposits/sipaSweep"
+import { getSipaSweepRoutes } from "../deposits/sipaSweepRoutes"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
-export interface WebRegistrationBroadcasterDeps {
+export interface RegistrationBroadcasterDeps {
   wallet: ObsidionWallet
   account: ObsidionAccount
   contractService: ContractService
@@ -65,7 +64,7 @@ export interface WebRegistrationBroadcasterDeps {
  * registration's broadcast, wherever it is sent.
  */
 export async function cacheFreshClaim(
-  deps: Pick<WebRegistrationBroadcasterDeps, "account" | "handle" | "session">,
+  deps: Pick<RegistrationBroadcasterDeps, "account" | "handle" | "session">,
   payload: RegistrationBroadcastPayload,
 ): Promise<void> {
   const tuple = await deps.session.page.chain.oxideTuple.read()
@@ -122,7 +121,7 @@ export async function registeredBroadcaster(
  * Refuses an address the subsidy would not sweep.
  */
 export async function registrationBroadcastCalls(
-  deps: Omit<WebRegistrationBroadcasterDeps, "account" | "handle">,
+  deps: Omit<RegistrationBroadcasterDeps, "account" | "handle">,
   payload: RegistrationBroadcastPayload,
 ): Promise<ContractFunctionInteraction[]> {
   const { wallet, contractService } = deps
@@ -152,7 +151,7 @@ export async function registrationBroadcastCalls(
       return deployed
     }),
     registeredBroadcaster(chain, wallet, tuple),
-    getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
+    getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
     routes,
   ])
   return buildSipaSweepBroadcasts(token, broadcaster, {
@@ -185,15 +184,15 @@ export async function registrationBroadcastCalls(
  * A {@link RegistrationBroadcaster} bound to this session's wallet + account. Resolves with the tx
  * hash once the node took it; a throw is the ledger's to retry, so this never swallows failures.
  */
-export function createWebRegistrationBroadcaster(
-  deps: WebRegistrationBroadcasterDeps,
+export function createRegistrationBroadcaster(
+  deps: RegistrationBroadcasterDeps,
 ): RegistrationBroadcaster {
   const { session, wallet, account, contractService } = deps
   return async (payload: RegistrationBroadcastPayload, attempt = {}) => {
     const address = account.getAddress()
     await cacheFreshClaim(deps, payload)
     const [sponsor, broadcastCalls] = await Promise.all([
-      claimSponsorContext(
+      session.page.sponsors.context(
         { session, wallet, account, contractService },
         RAIL_REGISTRATION_BROADCAST,
       ),

@@ -4,7 +4,7 @@
  * instance is picked yet, so the current instance answers (it reports no subscription).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { RegistrationPendingError } from "../../../src/features/registration/registrationRail"
+import { RegistrationPendingError } from "@obsidion/front-core"
 
 const { claimSponsorContext, claimSponsorRail, readClaimFpcAllowance } = vi.hoisted(() => ({
   claimSponsorContext: vi.fn(),

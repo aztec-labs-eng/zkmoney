@@ -10,6 +10,7 @@ import {
   serviceStatus,
   signerKitOf,
   type Session,
+  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -35,7 +36,6 @@ import {
   noteSubscribed,
   type ClaimSponsorDeps,
 } from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
 import { shortRequestUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { useSession } from "../../session/session"
 import type { Operations, ReceiveCode } from "@obsidion/front-core"

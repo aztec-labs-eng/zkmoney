@@ -22,15 +22,13 @@ import {
   type ClaimFpcGateWitness,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import {
-  deriveBootstrapKey,
-  registrationKeyProof,
-  type OnboardingKeys,
-  type RegistrationPage,
-  type VerifiedOxideIdentity,
-} from "@obsidion/front-core"
+import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
+import { registrationKeyProof } from "../../oxide/metadataMigrationBinding"
+import type { OnboardingKeys } from "../registration/onboardingKeys"
+import type { RegistrationPage } from "../registration/registrationFacts"
+import type { VerifiedOxideIdentity } from "../../oxide/oxideIdentityGeneration"
 import type { Hex } from "viem"
-import { rollupScanFloor } from "../../config/oxideTuple"
+import { rollupScanFloor } from "../../oxide/deploymentScanRange"
 
 export interface RegistrationRailDeps {
   wallet: ObsidionWallet

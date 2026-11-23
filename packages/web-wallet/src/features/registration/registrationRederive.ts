@@ -11,6 +11,7 @@ import {
   deriveBootstrapKey,
   deriveRegistrationAddress,
   legacyRegistrationSalt,
+  type Page,
   type SipaDeposits,
 } from "@obsidion/front-core"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -29,7 +30,7 @@ export interface RegistrationCandidates {
 }
 
 export async function registrationCandidates(
-  page: PageFacts,
+  page: PageFacts & Pick<Page, "now">,
   networkId: string,
   secret: Fr,
   handle: string,

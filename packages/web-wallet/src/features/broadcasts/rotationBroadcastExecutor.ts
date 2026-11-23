@@ -28,6 +28,8 @@ import {
   type Session,
   readSipaDeployed,
   getSipaSweepRoutes,
+  RAIL_REGISTERED,
+  registeredBroadcaster,
 } from "@obsidion/front-core"
 import {
   buildClaimSponsorPayload,
@@ -47,16 +49,14 @@ import {
   noteSubscribed,
   type SponsorParts,
 } from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
-import { registeredBroadcaster } from "../registration/webRegistrationBroadcast"
 
 /** The session whose ledger owes a rotation's broadcast, and whose broadcasts task sends it. */
 export type RotationSession = Pick<Session, "sipaDeposits" | "tasks" | "wake">
 
 /** The session's stores its executors send over: a visitor has no rotations. */
 export type ExecutorSession = SponsorParts &
-  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService">
+  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService" | "auth">
 
 /**
  * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
