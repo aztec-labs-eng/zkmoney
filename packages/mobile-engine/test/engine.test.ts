@@ -561,6 +561,55 @@ describe("engine payments", () => {
     expect(page.balance()?.atomic).toBe("7")
   })
 
+  it("posts a payment's block only with the balance read after it", async () => {
+    vi.useFakeTimers()
+    let include!: (inclusion: Inclusion) => void
+    const included = new Promise<Inclusion>((resolve) => (include = resolve))
+    let reads = 0
+    const held = account({
+      send: () => Promise.resolve({ ...SENT, included }),
+      // The read after the block takes a second to land.
+      balance: () =>
+        ++reads === 1
+          ? Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 })
+          : new Promise((resolve) =>
+              setTimeout(() => resolve({ atomic: 7n, symbol: "DAI", decimals: 18 }), 1_000),
+            ),
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("send", PAYMENT)
+    include("mined")
+    await vi.advanceTimersByTimeAsync(2_000)
+    const settled = page.states.filter((state) => state.account?.payment?.step === "settled")
+    expect(settled).not.toEqual([])
+    expect(settled.map((state) => state.account?.balance?.atomic)).not.toContain(ATOMIC.toString())
+  })
+
+  it("posts a payment's block when the balance after it cannot be read", async () => {
+    vi.useFakeTimers()
+    let include!: (inclusion: Inclusion) => void
+    const included = new Promise<Inclusion>((resolve) => (include = resolve))
+    let reads = 0
+    const held = account({
+      send: () => Promise.resolve({ ...SENT, included }),
+      balance: () =>
+        ++reads === 1
+          ? Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 })
+          : new Promise(() => {}),
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("send", PAYMENT)
+    include("mined")
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(page.states.at(-1)?.account?.payment?.step).toBe("settled")
+  })
+
   it("lists the transfer a payment made once it is in a block, ahead of the scan's cadence", async () => {
     vi.useFakeTimers()
     let include!: (inclusion: Inclusion) => void

@@ -1,4 +1,4 @@
-import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import {
   createCatchUp,
   createMilestones,
@@ -354,13 +354,15 @@ export function createEngine(deps: EngineDeps): Engine {
     try {
       const { included, ...made } = await deps.lifecycle.backgroundWork(reason, () => run(held))
       deps.payment.hear({ kind: "sent", txHash: made.txHash })
-      void included.then((inclusion) => {
-        paying = false
-        deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion })
-        // The figure and the activity move only now.
+      void included.then(async (inclusion) => {
+        // The figure and the activity move only now. The app hears the block with the figure
+        // after it, or without it once that read fails or runs past a poll.
         balance().refresh()
         void runtime.wake(transfers)
         void runtime.wake(links)
+        await bestEffort("balance.unread", within(balance().read(), "balance", { ms: BALANCE_MS }))
+        paying = false
+        deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion })
       })
       return made as unknown as T
     } catch (e) {
