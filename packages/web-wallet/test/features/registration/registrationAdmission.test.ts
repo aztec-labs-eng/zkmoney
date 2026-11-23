@@ -4,7 +4,7 @@ import {
   admissionFloor,
   depositAdmitted,
   refundedEntry,
-} from "../../../src/features/registration/admission"
+} from "@obsidion/wallet-features/registration/admission"
 import { admissionRules } from "../../../src/features/registration/askRules"
 import { pendingRecord, SIPA } from "../../support/registrationFixtures"
 

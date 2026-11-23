@@ -7,7 +7,7 @@ import { Modal } from "../../../ui/Modal"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { TagAvailabilityNotes } from "../TagAvailabilityNotes/TagAvailabilityNotes"
 import { openTagPickFlow, type TagPickDeps } from "../tagPickFlow"
-import copy from "./TagPickSheet.copy"
+import copy from "@obsidion/wallet-features/registration/TagPickSheet/TagPickSheet.copy"
 import styles from "./TagPickSheet.module.css"
 
 type Flow = ReturnType<typeof openTagPickFlow>

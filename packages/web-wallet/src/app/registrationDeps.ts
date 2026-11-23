@@ -23,7 +23,7 @@ import { generationAddresses } from "../features/registration/generationAddresse
 import { readRegistrationStage } from "../features/registration/openRegistration"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
 import { unlockedSessionKeys } from "../features/registration/registrationResume"
-import type { RegistrationDeps } from "../features/registration/registrationTasks"
+import type { RegistrationDeps } from "@obsidion/wallet-features/registration/registrationTasks"
 import { saveIdentity } from "../session/account"
 import { signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
@@ -82,7 +82,7 @@ export function pageRegistrationDeps(): RegistrationDeps {
   }
 }
 
-declare module "../features/registration/registrationTasks" {
+declare module "@obsidion/wallet-features/registration/registrationTasks" {
   interface RegistrationTerms {
     session: CatchUpSession
   }

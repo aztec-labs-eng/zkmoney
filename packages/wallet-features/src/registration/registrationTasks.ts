@@ -29,7 +29,7 @@ import type {
   valueOf,
   within,
 } from "@obsidion/front-core/headless"
-import type { CatchUpDeps, CatchUpSession } from "../../app/movedAccountCatchUp"
+import type { CatchUpDeps, CatchUpSession } from "../engine/registration/movedAccountCatchUp"
 import {
   depositAdmitted,
   depositShown,
@@ -255,6 +255,7 @@ export function registrationEntry(
   own: EntryReads & {
     registrations: Pick<RegistrationStore, "view">
     linkFunds(record: PendingRegistrationRecord): boolean
+    now(): number
     confirmTag(record: PendingRegistrationRecord): Promise<void>
   },
 ): Task {
@@ -276,7 +277,7 @@ export function registrationEntry(
       if (expectsEarned(record)) prices.push(own.sweepFee)
       if (signedWithoutSchedule(record.terms)) prices.push(own.registrationSchedule)
       await Promise.all(prices.map((r) => r.read(signal)))
-      if (!pendingEntry(engine, own, record, Date.now(), own.linkFunds).settles) return
+      if (!pendingEntry(engine, own, record, own.now(), own.linkFunds).settles) return
       await engine.within(own.confirmTag(record), "registrationEntry", { signal })
     },
   })
@@ -310,6 +311,7 @@ export function registrationIdentity(
     identity: ReadonlyStore<IdentityView>
     signedIn(): boolean
     save(identity: WalletIdentity): Promise<void>
+    now(): number
   },
 ): Task {
   return engine.task("registrationIdentity", {
@@ -333,7 +335,7 @@ export function registrationIdentity(
       const saved = own.save({
         handle: record.tag,
         address: record.l2Address,
-        claimedAt: Date.now(),
+        claimedAt: own.now(),
         ...(record.phase === "confirmed" ? {} : { pending: true }),
       })
       await engine.within(saved, "registrationIdentity", { signal })

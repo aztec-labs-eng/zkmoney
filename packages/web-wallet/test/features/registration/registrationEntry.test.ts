@@ -14,7 +14,7 @@ import {
 } from "@obsidion/front-core"
 import { createPace } from "@obsidion/core/cadence"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { registrationEntry } from "../../../src/features/registration/registrationTasks"
+import { registrationEntry } from "@obsidion/wallet-features/registration/registrationTasks"
 import { pageRegistrationDeps } from "../../../src/app/registrationDeps"
 import {
   pendingRecord,
@@ -94,6 +94,7 @@ async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
       registrationSchedule: schedule.entry,
       linkFunds,
       confirmTag,
+      now: () => Date.now(),
     }),
   )
   const record = async (sipa = pendingRecord().sipaAddress) =>

@@ -16,13 +16,13 @@ import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
 import { readRegistrationSchedule } from "./registrationTerms"
 import { askRules } from "./askRules"
-import { reportShortAsk } from "./registrationAsk"
+import { reportShortAsk } from "@obsidion/wallet-features/registration/registrationAsk"
 import type { PastUser } from "./pastUser"
 import type { fundingTransfers } from "./registrationFunding"
 import type { registrationRecovery } from "./registrationRecovery"
 import type { SignupStash } from "./signupStash"
 import type { RailQuery } from "./sponsoredRailReadiness"
-import type { createSubscriptionChecks } from "./subscriptionChecks"
+import type { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
 
 const BACKOFF = { baseMs: 2_000, maxMs: 30_000 }
 

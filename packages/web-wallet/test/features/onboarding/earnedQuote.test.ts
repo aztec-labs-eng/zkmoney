@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { askRules } from "../../../src/features/registration/askRules"
-import { assertEarnedQuote } from "../../../src/features/registration/earnedQuote"
+import { assertEarnedQuote } from "@obsidion/wallet-features/registration/earnedQuote"
 import { PAID, RANDOM, RANDOM_ASK } from "../../support/registrationPrices"
 
 describe("earned registration quote", () => {

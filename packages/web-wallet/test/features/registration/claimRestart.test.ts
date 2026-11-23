@@ -10,7 +10,7 @@ import {
   type Session,
 } from "@obsidion/front-core"
 import { claimWith, type ClaimRequest } from "../../../src/features/onboarding/oxideOnboarding"
-import { hasDepositAdmission } from "../../../src/features/registration/admission"
+import { hasDepositAdmission } from "@obsidion/wallet-features/registration/admission"
 import { admissionRules } from "../../../src/features/registration/askRules"
 import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import { registrationRecordForSipa } from "../../../src/features/registration/webRegistration"

@@ -19,7 +19,7 @@ import { usePastUserCheck } from "../pastUser"
 import { openVerifyPastUserFlow } from "../verifyPastUserFlow"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import copy from "./VerifyPastUserModal.copy"
+import copy from "@obsidion/wallet-features/registration/VerifyPastUserModal/VerifyPastUserModal.copy"
 import { WalletError } from "@obsidion/core/errors"
 import { errorMessage } from "../../../errors/catalog"
 

@@ -90,7 +90,7 @@ import {
 } from "../../registration/registrationTerms"
 import { askRules } from "../../registration/askRules"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
-import { pendingEntry } from "../../registration/registrationTasks"
+import { pendingEntry } from "@obsidion/wallet-features/registration/registrationTasks"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./OnboardingScreen.copy"

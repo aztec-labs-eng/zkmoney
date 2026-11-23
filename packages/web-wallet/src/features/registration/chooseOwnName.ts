@@ -14,7 +14,7 @@ import {
   registrationTagConfirmed,
   type RegistrationReads,
 } from "./openRegistration"
-import { hasCustody } from "./admission"
+import { hasCustody } from "@obsidion/wallet-features/registration/admission"
 
 /** Claims `tag` over `replaced`, at a new address. */
 export type ClaimOver = (

@@ -17,9 +17,12 @@ import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { flush, later, sessions, table } from "../../../front-core/test/engine/taskTable"
-import { catchUpMovedAccount, movedAccountCatchUp } from "../../src/app/movedAccountCatchUp"
+import {
+  catchUpMovedAccount,
+  movedAccountCatchUp,
+} from "@obsidion/wallet-features/engine/registration/movedAccountCatchUp"
 import { pageRegistrationDeps } from "../../src/app/registrationDeps"
-import type { RegistrationDeps } from "../../src/features/registration/registrationTasks"
+import type { RegistrationDeps } from "@obsidion/wallet-features/registration/registrationTasks"
 import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
 import { isCommittedFailure } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"

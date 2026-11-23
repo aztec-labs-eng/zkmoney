@@ -96,7 +96,7 @@ import {
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
-import { movedAccountCatchUp } from "./movedAccountCatchUp"
+import { movedAccountCatchUp } from "@obsidion/wallet-features/engine/registration/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
@@ -115,7 +115,7 @@ import {
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
-import { createSubscriptionChecks } from "../features/registration/subscriptionChecks"
+import { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
 import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
@@ -127,7 +127,7 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-} from "../features/registration/registrationTasks"
+} from "@obsidion/wallet-features/registration/registrationTasks"
 import { healRegistrationDeposits } from "../features/registration/registrationDepositSeed"
 import {
   registrationCandidates,
@@ -703,6 +703,7 @@ export function sessionFront(
       return storageId === namespace.id && msk !== null
     },
     save: (identity) => saveIdentity(deps.page, identity),
+    now: session.page.now,
   })
   const recovery = registrationRecovery(registrationBroadcasts)
   const refunds = registrationRefunds(engine, { ...registrationBroadcasts, recovery })
@@ -729,6 +730,7 @@ export function sessionFront(
     registrationRecovery: recovery,
     linkFunds: (record) => claimPublishesAddress(record),
     confirmTag,
+    now: session.page.now,
   })
   const gate = broadcastGate(page.prover)
   const broadcasts = sipaBroadcasts<ObsidionWallet>({

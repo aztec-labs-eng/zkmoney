@@ -102,7 +102,11 @@ import {
   saveTicketSignupAccount,
 } from "../../paylink/ticketSignupAccount"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
-import { expectsEarned, hasCustody, hasDepositAdmission } from "../../registration/admission"
+import {
+  expectsEarned,
+  hasCustody,
+  hasDepositAdmission,
+} from "@obsidion/wallet-features/registration/admission"
 import { admissionRules } from "../../registration/askRules"
 import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"

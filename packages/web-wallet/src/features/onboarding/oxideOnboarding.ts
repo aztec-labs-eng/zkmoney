@@ -12,9 +12,9 @@
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
 import type { PageFacts } from "../../session/pageChain"
-import { refundedEntry } from "../registration/admission"
+import { refundedEntry } from "@obsidion/wallet-features/registration/admission"
 import { askRules } from "../registration/askRules"
-import { assertEarnedQuote } from "../registration/earnedQuote"
+import { assertEarnedQuote } from "@obsidion/wallet-features/registration/earnedQuote"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"

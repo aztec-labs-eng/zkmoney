@@ -11,7 +11,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
 import { loadDepositTokens, sipaFundingTokens, tokenMetadata } from "../sipa/loadDepositFacts"
-import { admissionFloor, refundedEntry } from "./admission"
+import { admissionFloor, refundedEntry } from "@obsidion/wallet-features/registration/admission"
 import { askRules } from "./askRules"
 import { healRegistrationDeposits, type RegistrationSeedStores } from "./registrationDepositSeed"
 

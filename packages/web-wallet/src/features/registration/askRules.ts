@@ -6,8 +6,8 @@ import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@obsidion/cor
 import { WalletError } from "@obsidion/core/errors"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { formatUnits, parseUnits } from "viem"
-import type { AdmissionRules } from "./admission"
-import type { AskRules } from "./registrationAsk"
+import type { AdmissionRules } from "@obsidion/wallet-features/registration/admission"
+import type { AskRules } from "@obsidion/wallet-features/registration/registrationAsk"
 
 function bigintEnv(raw: string | undefined, fallback: bigint): bigint {
   if (!raw) return fallback

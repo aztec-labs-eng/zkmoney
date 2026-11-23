@@ -1,7 +1,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import { memoryStore, queries } from "@obsidion/front-core"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
-import { createSubscriptionChecks } from "../../src/features/registration/subscriptionChecks"
+import { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
 
 /**
  * A session's sponsor parts over an auth that records no account, so every batch pays with its

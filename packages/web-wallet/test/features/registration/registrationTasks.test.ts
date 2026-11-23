@@ -29,7 +29,7 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-} from "../../../src/features/registration/registrationTasks"
+} from "@obsidion/wallet-features/registration/registrationTasks"
 import { seedRegistrationCandidates } from "../../../src/features/registration/registrationRederive"
 import { pageRegistrationDeps } from "../../../src/app/registrationDeps"
 import type { WebDetectionDeps } from "../../../src/features/registration/webRegistration"
@@ -373,6 +373,7 @@ describe("registrationIdentity", () => {
         identity,
         signedIn: signed,
         save: (value) => page.write(async (w) => stageIdentity(w, "a.", value)),
+        now: () => Date.now(),
       }),
     )
     return { h, record, identity, signed }

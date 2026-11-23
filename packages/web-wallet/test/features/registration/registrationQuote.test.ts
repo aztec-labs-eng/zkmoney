@@ -16,7 +16,7 @@ import {
   wireTermsFundTicket,
   termsUnpriced,
 } from "../../../src/features/registration/registrationTerms"
-import { reportShortAsk } from "../../../src/features/registration/registrationAsk"
+import { reportShortAsk } from "@obsidion/wallet-features/registration/registrationAsk"
 import { askRules } from "../../../src/features/registration/askRules"
 import { PAID_ASK, RANDOM, RANDOM_ASK } from "../../support/registrationPrices"
 import { dai } from "../../support/registrationFixtures"

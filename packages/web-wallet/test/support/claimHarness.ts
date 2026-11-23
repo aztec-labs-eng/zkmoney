@@ -4,7 +4,7 @@ import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type He
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createRegistrationRecovery, type Session } from "@obsidion/front-core"
 import type { ClaimDeps } from "../../src/features/onboarding/oxideOnboarding"
-import { admissionFloor, refundedEntry } from "../../src/features/registration/admission"
+import { admissionFloor, refundedEntry } from "@obsidion/wallet-features/registration/admission"
 import { askRules } from "../../src/features/registration/askRules"
 import { makeRegistrationDepositSeeder } from "../../src/features/registration/registrationDepositSeed"
 

@@ -17,16 +17,13 @@ import type {
   Task,
   TransferScanDeps,
   WalletIdentity,
+  WalletPlatform,
   deriveBootstrapKey,
   rerootPending,
   resolveOxideIdentity,
   task,
 } from "@obsidion/front-core/headless"
-import {
-  markMovedAccount,
-  movedAccount,
-  sameAddress,
-} from "@obsidion/wallet-features/engine/identity/movedAccount"
+import { markMovedAccount, movedAccount, sameAddress } from "../identity/movedAccount"
 import {
   accountSaved,
   adoptRecoveredAccount,
@@ -36,7 +33,7 @@ import {
   type AdoptedKey,
   type AdoptionAuth,
   type SignInDeps,
-} from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+} from "../identity/passkeyAccount"
 
 type ValueOf<S> = S extends Service<infer V> ? V : never
 type ObsidionWallet = ValueOf<TransferScanDeps["wallet"]>
@@ -73,7 +70,7 @@ export interface CatchUpSession
   extends Pick<Session, "identity" | "backupRotations" | "accountRecord"> {
   auth: CatchUpAuth
   device: ReadonlyStore<{ credentialId?: string | null }>
-  page: Session["page"]
+  page: Session["page"] & { platform: Pick<WalletPlatform, "errors" | "storage"> }
   sessionLock<T>(run: () => Promise<T>): Promise<T>
 }
 

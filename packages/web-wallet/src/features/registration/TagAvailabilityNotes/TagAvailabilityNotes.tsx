@@ -2,7 +2,7 @@ import { Spinner } from "@obsidion/web-ds"
 import { tagError } from "../tagError"
 import { nameIsUnavailable, type NameAvailability } from "../nameAvailability"
 import { fmt } from "../../../lib/fmt"
-import copy from "./TagAvailabilityNotes.copy"
+import copy from "@obsidion/wallet-features/registration/TagAvailabilityNotes/TagAvailabilityNotes.copy"
 
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
 

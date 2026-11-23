@@ -19,7 +19,7 @@ import { useDepositShown } from "../admission"
 import { useRegistrationPublishStalled } from "../webRegistration"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import copy from "./RegistrationAskLine.copy"
+import copy from "@obsidion/wallet-features/registration/RegistrationAskLine/RegistrationAskLine.copy"
 
 export interface RegistrationAsk {
   /** The asked total, undefined while it is read. */

@@ -34,7 +34,7 @@ export {
   wireTermsFundTicket,
   type RegistrationOffer,
   type RegistrationQuote,
-} from "./registrationAsk"
+} from "@obsidion/wallet-features/registration/registrationAsk"
 import { askRules } from "./askRules"
 import {
   registrationOffer,
@@ -42,7 +42,7 @@ import {
   signedSchedule,
   wireTermsFundLink,
   wireTermsFundTicket,
-} from "./registrationAsk"
+} from "@obsidion/wallet-features/registration/registrationAsk"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
 export const PAYLINK_TICKET_REFUSED_MESSAGE = errorWords["registration.ticketRefused"]
