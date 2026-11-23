@@ -70,7 +70,7 @@ export function VaultCard({
   return (
     <button
       type="button"
-      className="zkm-btn-reset zkm-pressable zkm-vault-card zkm-vault-card--button"
+      className="zkm-btn-reset zkm-pressable zkm-hover zkm-vault-card zkm-vault-card--button"
       aria-label={ariaLabel}
       data-testid={testId}
       onClick={onClick}

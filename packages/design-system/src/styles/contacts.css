@@ -238,7 +238,6 @@ button.zkm-privacy-rating:focus-visible {
 }
 /* end of contacts */
 
-
 /* MenuListRow: a chip beside the title, and a row whose value and control drop under it on a phone. */
 .zkm-menu-row__head {
   display: flex;
@@ -277,6 +276,7 @@ button.zkm-privacy-rating:focus-visible {
 
 /* PillButton: the brand-gradient tone, and its disabled state. */
 .zkm-shell-pill--brand {
+  --zkm-hover-base: var(--gradient-brand);
   border-color: transparent;
   background: var(--gradient-brand);
   backdrop-filter: none;
@@ -285,4 +285,3 @@ button.zkm-privacy-rating:focus-visible {
   opacity: 0.6;
   cursor: default;
 }
-

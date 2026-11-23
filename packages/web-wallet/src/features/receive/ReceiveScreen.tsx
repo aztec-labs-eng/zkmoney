@@ -294,7 +294,10 @@ export function ReceiveScreen() {
 
   return (
     <div className="ww-panel ww-panel--form ww-receive">
-      <PageHeader title={screenCopy.title} back={{ label: screenCopy.back, onClick: back }} />
+      <PageHeader
+        title={screenCopy.title}
+        back={phone ? { label: screenCopy.back, onClick: back } : undefined}
+      />
       <div className="ww-panel__scroll ww-receive__body">{content}</div>
 
       {full &&

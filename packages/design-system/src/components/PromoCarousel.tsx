@@ -12,8 +12,6 @@ import { Icon } from "./Icon"
 export interface PromoCarouselProps {
   /** `PromoCard`s. */
   children: ReactNode
-  nextLabel: string
-  previousLabel: string
   ariaLabel: string
 }
 
@@ -22,14 +20,9 @@ const DRAG_SLOP = 6
 
 /**
  * A row of `PromoCard`s that scrolls sideways: by touch or trackpad, by dragging with a mouse, and
- * one card per press of its round buttons.
+ * by keyboard as focus moves from card to card. A fade marks each edge with more to scroll.
  */
-export function PromoCarousel({
-  children,
-  nextLabel,
-  previousLabel,
-  ariaLabel,
-}: PromoCarouselProps) {
+export function PromoCarousel({ children, ariaLabel }: PromoCarouselProps) {
   const trackRef = useRef<HTMLUListElement>(null)
   const [edges, setEdges] = useState({ canPrevious: false, canNext: false })
 
@@ -94,14 +87,6 @@ export function PromoCarousel({
     setTimeout(settle, 600)
   }
 
-  const scrollByCard = (direction: 1 | -1) => {
-    const track = trackRef.current
-    const card = track?.firstElementChild as HTMLElement | null
-    if (!track || !card) return
-    const gap = parseFloat(getComputedStyle(track).columnGap) || 0
-    track.scrollBy({ left: direction * (card.offsetWidth + gap), behavior: "smooth" })
-  }
-
   return (
     <section className="zkm-promo-carousel" aria-label={ariaLabel}>
       <ul
@@ -119,33 +104,10 @@ export function PromoCarousel({
         ))}
       </ul>
       {edges.canPrevious && (
-        <>
-          <span
-            className="zkm-promo-carousel__fade zkm-promo-carousel__fade--previous"
-            aria-hidden
-          />
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable zkm-promo-carousel__nav zkm-promo-carousel__nav--previous"
-            aria-label={previousLabel}
-            onClick={() => scrollByCard(-1)}
-          >
-            <Icon name="arrow-right-s-line" size={32} style={{ transform: "scaleX(-1)" }} />
-          </button>
-        </>
+        <span className="zkm-promo-carousel__fade zkm-promo-carousel__fade--previous" aria-hidden />
       )}
       {edges.canNext && (
-        <>
-          <span className="zkm-promo-carousel__fade zkm-promo-carousel__fade--next" aria-hidden />
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable zkm-promo-carousel__nav zkm-promo-carousel__nav--next"
-            aria-label={nextLabel}
-            onClick={() => scrollByCard(1)}
-          >
-            <Icon name="arrow-right-s-line" size={32} />
-          </button>
-        </>
+        <span className="zkm-promo-carousel__fade zkm-promo-carousel__fade--next" aria-hidden />
       )}
     </section>
   )

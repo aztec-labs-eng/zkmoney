@@ -63,7 +63,7 @@ export interface MenuListRowProps {
   stack?: boolean
   /** "brand" puts the glyph on the brand gradient tile, as the Portfolio account rows do. */
   iconTone?: "neutral" | "brand"
-  /** A section not open yet: this label on a neutral pill at the end, no chevron, not interactive. */
+  /** A section not open yet: this label on a neutral pill at the end, its labels at 60%, no chevron, not interactive. */
   comingSoon?: string
 }
 
@@ -175,6 +175,7 @@ export function MenuListRow({
   const className = [
     "zkm-menu-row",
     dimmed && "zkm-menu-row--dimmed",
+    comingSoon && "zkm-menu-row--coming-soon",
     wrap && "zkm-menu-row--wrap",
     tight && "zkm-menu-row--tight",
     footer !== undefined && "zkm-menu-row--footer",
@@ -187,7 +188,7 @@ export function MenuListRow({
       {interactive ? (
         <button
           type="button"
-          className={`zkm-btn-reset ${className} zkm-menu-row--button`}
+          className={`zkm-btn-reset zkm-hover ${className} zkm-menu-row--button`}
           aria-label={ariaLabel}
           onClick={onClick}
         >

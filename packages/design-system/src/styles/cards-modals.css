@@ -1483,6 +1483,11 @@
   color: var(--text-secondary);
   font-family: var(--font-body);
   cursor: text;
+  transition: border-color 0.15s ease;
+}
+/* Typing in it lights the border instead of drawing a ring; that border is the keyboard focus too. */
+.zkm-search-field:focus-within {
+  border-color: var(--border-field-focus);
 }
 .zkm-search-field__glyph {
   flex: none;
@@ -1595,6 +1600,7 @@
   -webkit-backdrop-filter: none;
 }
 .zkm-top-nav-icon--brand {
+  --zkm-hover-base: var(--gradient-brand);
   background: var(--gradient-brand);
   box-shadow: none;
 }
@@ -1724,7 +1730,6 @@
 .zkm-side-nav-expandable__select:focus-visible,
 .zkm-side-nav-expandable__toggle:focus-visible,
 .zkm-side-nav-footer:focus-visible,
-.zkm-search-field:focus-within,
 .zkm-top-nav-icon:focus-visible,
 .zkm-account-pill:focus-visible {
   outline: 2px solid var(--blue-400);
@@ -1783,7 +1788,6 @@
   --size-qr-card-code-phone: 132px; /* the same tile on a phone */
   --shadow-tile: 0 0 22px rgba(0, 0, 0, 0.05); /* a large quick-action tile */
   --shadow-promo: 0 12px 32px rgba(0, 0, 0, 0.55); /* the golden ticket card */
-  --shadow-promo-nav: 0 0 12px 3px rgba(0, 0, 0, 0.1); /* the carousel's round buttons */
   /* Promo card palettes: the same in every theme. */
   --promo-gold-1: #ffeba6;
   --promo-gold-2: #e3c258;
@@ -2136,19 +2140,21 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-8);
-  height: 34px;
-  padding: 0 var(--space-14);
+  /* Figma 2601:39557: a 30px capsule, 6px over and under an 18px line, 20px either side. */
+  padding: var(--space-6) var(--space-20);
   border-radius: var(--radius-full);
   background: var(--surface-icon);
   color: var(--text-primary);
   font-size: var(--font-size-14);
   font-weight: 500;
+  line-height: 18px;
   white-space: nowrap;
 }
 .zkm-invite-card__action-icon {
   color: var(--text-secondary);
 }
 .zkm-invite-card__action--share {
+  --zkm-hover-base: var(--gradient-brand);
   background: var(--gradient-brand);
   color: var(--on-brand-text-primary);
 }
@@ -2206,12 +2212,6 @@
   width: 100%;
   min-height: 72px;
   padding: var(--space-16);
-}
-.zkm-menu-row--button {
-  transition: background 0.15s ease;
-}
-.zkm-menu-row--button:hover {
-  background: rgba(var(--ink-rgb), 0.04);
 }
 .zkm-menu-row__icon {
   display: flex;
@@ -2287,6 +2287,11 @@
   width: 72px;
 }
 .zkm-menu-row--dimmed .zkm-menu-row__value {
+  opacity: 0.6;
+}
+/* Figma 2601:39086 draws Invest and Pots with their labels at 60%; the icon and pill stay full. */
+.zkm-menu-row--coming-soon .zkm-menu-row__labels,
+.zkm-menu-row--coming-soon .zkm-menu-row__value {
   opacity: 0.6;
 }
 
@@ -2472,8 +2477,9 @@
 .zkm-shell-pill--md,
 .zkm-shell-pill--md.zkm-shell-pill--leading,
 .zkm-shell-pill--md.zkm-shell-pill--plain {
-  gap: var(--space-4);
-  padding: var(--space-8) var(--space-24);
+  /* Figma's Button (2601:39557, 3297:4729): 6px over and under, 20px either side, 8px gap. */
+  gap: var(--space-8);
+  padding: var(--space-6) var(--space-20);
   font-family: var(--font-display);
   font-size: var(--font-size-14);
   font-weight: 500;
@@ -2622,26 +2628,6 @@
   left: calc(-1 * var(--space-4));
   background: linear-gradient(to left, rgba(var(--canvas-rgb), 0), rgb(var(--canvas-rgb)));
 }
-.zkm-promo-carousel__nav {
-  position: absolute;
-  top: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin-top: -22px;
-  border-radius: var(--radius-full);
-  background: var(--gradient-brand);
-  box-shadow: var(--shadow-promo-nav);
-  color: var(--on-brand-text-primary);
-}
-.zkm-promo-carousel__nav--next {
-  right: var(--space-12);
-}
-.zkm-promo-carousel__nav--previous {
-  left: var(--space-12);
-}
 
 .zkm-promo-card {
   --ink-rgb: var(--on-brand-ink-rgb);
@@ -2781,6 +2767,58 @@
   color: var(--text-secondary);
 }
 
+/* ---- EmptyState ---- */
+.zkm-empty-state {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-48) var(--space-24);
+  border-radius: var(--radius-16);
+  background: var(--surface-empty);
+  text-align: center;
+}
+/* Figma's 6px dashes and gaps, which border-style: dashed cannot set. The 2px stroke is half
+   clipped by the box, leaving a 1px line; the token colors it through the mask. */
+.zkm-empty-state::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--border-empty);
+  pointer-events: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='100%25' height='100%25' rx='16' ry='16' fill='none' stroke='%23000' stroke-width='2' stroke-dasharray='6 6'/%3E%3C/svg%3E");
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='100%25' height='100%25' rx='16' ry='16' fill='none' stroke='%23000' stroke-width='2' stroke-dasharray='6 6'/%3E%3C/svg%3E");
+}
+.zkm-empty-state__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: var(--space-8);
+  border-radius: var(--radius-full);
+  background: var(--surface-empty-icon);
+  color: var(--text-secondary);
+}
+.zkm-empty-state__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-18);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-empty-state__body {
+  max-width: 400px;
+  margin: 0;
+  font-size: var(--font-size-14);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+
 /* ---- Focus ---- */
 :root {
   --focus-ring: 2px solid var(--blue-400);
@@ -2788,8 +2826,7 @@
 .zkm-page-header__toggle:focus-visible,
 .zkm-shell-pill:focus-visible,
 .zkm-feature-card--button:focus-visible,
-.zkm-promo-card:focus-visible,
-.zkm-promo-carousel__nav:focus-visible {
+.zkm-promo-card:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;
 }

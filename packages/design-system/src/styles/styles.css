@@ -45,6 +45,12 @@
     0.05
   ); /* a segmented control's track, an idle filter chip */
   --surface-segment-selected: rgba(var(--ink-rgb), 0.14); /* the selected segment or filter chip */
+  --surface-hover: rgba(
+    var(--ink-rgb),
+    0.04
+  ); /* what a pointer lays over a clickable surface: .zkm-hover */
+  --surface-empty: rgba(var(--ink-rgb), 0.02); /* an EmptyState box */
+  --surface-empty-icon: rgba(var(--ink-rgb), 0.06); /* the disc behind an EmptyState glyph */
   --surface-disc: rgba(var(--ink-rgb), 0.2); /* the disc behind a settings row's glyph */
   --surface-menu: #060606; /* a dropdown menu over the page */
   /* An activity row's glyph tile: funds out, funds in, a move between accounts, waiting on the user. */
@@ -120,6 +126,8 @@
   --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
   --border-selected: rgba(var(--ink-rgb), 0.3); /* a selected outlined filter chip */
   --border-field: rgba(76, 94, 160, 0.5); /* the side navigation's search field */
+  --border-field-focus: var(--blue-400); /* a search field's border while it is being typed in */
+  --border-empty: rgba(var(--ink-rgb), 0.12); /* an EmptyState's dashed outline */
   --border-accent: #254a88; /* the side navigation's rule under the search field */
 
   /* ---- Gradients ---- */
@@ -350,6 +358,7 @@
   ) {
   --ink-rgb: var(--on-brand-ink-rgb);
   --ink: rgb(var(--ink-rgb));
+  --surface-hover: rgba(var(--ink-rgb), 0.04);
   --text-primary: var(--on-brand-text-primary);
   --text-secondary: var(--on-brand-text-secondary);
   color: var(--text-primary);
@@ -487,6 +496,26 @@
 .zkm-pressable:active:where(:not(:disabled, [aria-disabled="true"])) {
   transform: scale(0.97);
   opacity: 0.7;
+}
+
+/* Hover: the one fill a pointer lays over anything clickable (a row, a tile, a capsule, a card, a
+   top-bar button). It is an image layer over the element's own background, so a tinted card keeps
+   its tint; an element painted with a gradient names it in --zkm-hover-base to keep it underneath.
+   Pointer devices only, so a tap never leaves a row lit. */
+.zkm-hover:where(:not(:disabled, [aria-disabled="true"])) {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .zkm-hover:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background-image: linear-gradient(var(--surface-hover), var(--surface-hover)),
+      var(--zkm-hover-base, none);
+  }
+  /* Where the pointer target is a button inside a card, the card takes the fill: a feed row's
+     whole card, a quick action's tile rather than tile and caption together. */
+  .zkm-feed-row:has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover),
+  .zkm-quick-action:not(:disabled, .zkm-quick-action--disabled):hover .zkm-quick-action__tile {
+    background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
+  }
 }
 
 /* A large tappable card: a glow underneath, lifting on hover and on keyboard focus of the card or a
