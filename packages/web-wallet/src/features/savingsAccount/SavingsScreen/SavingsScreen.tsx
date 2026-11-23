@@ -178,6 +178,7 @@ function Savings() {
   const { database, device, page, vaultSwapTargets } = session
   const hidden = useStore(device, (s) => s.hideBalances)
   const savings = useSavings(session)
+  const savingsOffered = useSavingsAvailable(session)
   const { feed } = useActivityHost()
   const totals = useAccountTotals(feed)
   const { items, hydrated } = feed.savings
@@ -187,7 +188,8 @@ function Savings() {
   )
   const rows = selectHoldingRows(savings, page.config.holdingCopy, feed.arriving.vaultSwapping)
   // A move in needs a vault the profile still lists; with none, only a move out can go.
-  const canAdd = savings.lines.length === 0 || moveInLine(savings) !== undefined
+  const canAdd = savingsOffered && (savings.lines.length === 0 || moveInLine(savings) !== undefined)
+  const held = savings.lines.some((l) => (l.shares ?? 0n) > 0n)
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const openMove = (direction: SavingsDirection) => guard("savings", () => setSheet(direction))
   const openVaultMove = (move: SavingsDirection, holdingId: string) =>
@@ -197,11 +199,15 @@ function Savings() {
     ...(canAdd
       ? [{ title: copy.actions.add, icon: "arrow-down-line", onClick: () => openMove("in") }]
       : []),
-    {
-      title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveOut,
-      icon: "arrow-left-right-fill",
-      onClick: () => openMove("out"),
-    },
+    ...(held
+      ? [
+          {
+            title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveOut,
+            icon: "arrow-left-right-fill",
+            onClick: () => openMove("out"),
+          },
+        ]
+      : []),
   ]
 
   return (
@@ -233,24 +239,24 @@ function Savings() {
           className={styles.section}
           data-testid="savings-holdings"
           data-hydrated={rows.length > 0 || undefined}
-          aria-busy={rows.length === 0}
+          aria-busy={savingsOffered && rows.length === 0}
         >
           <SectionHeader title={copy.vaults} />
           <div className={styles.vaults}>
-            {rows.length > 0 ? (
-              rows.map((row) => (
-                <SavingsVaultCard
-                  key={row.id}
-                  row={row}
-                  hidden={hidden}
-                  onOpen={() => setSheet({ vault: row.id })}
-                />
-              ))
-            ) : (
-              <Shimmer active>
-                <SkeletonBlock width="100%" height={178} radius={16} />
-              </Shimmer>
-            )}
+            {rows.length > 0
+              ? rows.map((row) => (
+                  <SavingsVaultCard
+                    key={row.id}
+                    row={row}
+                    hidden={hidden}
+                    onOpen={() => setSheet({ vault: row.id })}
+                  />
+                ))
+              : savingsOffered && (
+                  <Shimmer active>
+                    <SkeletonBlock width="100%" height={178} radius={16} />
+                  </Shimmer>
+                )}
           </div>
         </section>
         <section className={styles.section}>
