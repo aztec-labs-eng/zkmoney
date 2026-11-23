@@ -98,14 +98,50 @@ export class Admission {
   }
 }
 
-/** The methods of a JSON-RPC call or batch, or undefined when `content` is neither. */
-function rpcMethods(content: Uint8Array): unknown[] | undefined {
+const KEY_END = /[\t\n\r ]*:/y
+
+/**
+ * Whether an object in `json`, which `JSON.parse` accepts, repeats a key. Case is ignored, as some
+ * parsers ignore it.
+ */
+function repeatsKey(json: string): boolean {
+  /** The keys of each open object; undefined for an array. */
+  const open: (Set<string> | undefined)[] = []
+  for (let i = 0; i < json.length; i++) {
+    const char = json[i]
+    if (char === "{") open.push(new Set())
+    else if (char === "[") open.push(undefined)
+    else if (char === "}" || char === "]") open.pop()
+    else if (char === '"') {
+      const start = i
+      for (i++; json[i] !== '"'; i++) if (json[i] === "\\") i++
+      KEY_END.lastIndex = i + 1
+      // Only a key has a colon after it.
+      if (!KEY_END.test(json)) continue
+      const keys = open.at(-1)!
+      const key = (JSON.parse(json.slice(start, i + 1)) as string).toLowerCase()
+      if (keys.has(key)) return true
+      keys.add(key)
+    }
+  }
+  return false
+}
+
+/**
+ * The methods of a JSON-RPC call or batch, or undefined when `content` is neither. With
+ * `uniqueKeys`, a body that repeats a key is neither: the upstream gets the client's bytes, and
+ * its parser may read another of the key's values.
+ */
+function rpcMethods(content: Uint8Array, uniqueKeys: boolean): unknown[] | undefined {
+  let text: string
   let body: unknown
   try {
-    body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(content))
+    text = new TextDecoder("utf-8", { fatal: true }).decode(content)
+    body = JSON.parse(text)
   } catch {
     return undefined
   }
+  if (uniqueKeys && repeatsKey(text)) return undefined
   const calls = Array.isArray(body) ? body : [body]
   if (calls.length === 0) return undefined
   return calls.map((call: unknown) =>
@@ -115,7 +151,7 @@ function rpcMethods(content: Uint8Array): unknown[] | undefined {
 
 /** The body's calls. A batch over the cap, or a method the target does not list, is refused. */
 function checkJsonRpc({ maxBatch, methods }: JsonRpc, content: Uint8Array): number | Forwarded {
-  const called = rpcMethods(content)
+  const called = rpcMethods(content, methods !== undefined)
   if (!called) return refusal("malformed")
   if (called.length > maxBatch) return refusal("tooLarge")
   const listed = (m: unknown) => typeof m === "string" && (!methods || methods.test(m))

@@ -175,6 +175,19 @@ describe("refusals", () => {
     ["a call without a method", '[{"method":"eth_call"},{"id":1}]', 403],
     ["a body that is not JSON-RPC", "eth_call", 400],
     ["an empty batch", "[]", 400],
+    ["a repeated key", '{"method":"debug_traceTransaction","method":"eth_call"}', 400],
+    ["a key repeated in another case", '{"method":"eth_call","Method":"trace_block"}', 400],
+    ["a key repeated as an escape", '{"\\u006dethod":"trace_block","method":"eth_call"}', 400],
+    [
+      "a key repeated inside a call",
+      '{"method":"eth_call","params":[{"to":"0x1","to":"0x2"}]}',
+      400,
+    ],
+    [
+      "a key that another object or a string holds too",
+      '[{"method":"eth_call","params":[{"method":"x"},"\\"method\\":"]},{"method":"eth_call"}]',
+      200,
+    ],
     [
       "a batch at the cap of listed methods",
       '[{"method":"eth_call"},{"method":"eth_chainId"}]',
