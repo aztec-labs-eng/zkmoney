@@ -35,6 +35,7 @@ import {
   type WithdrawalRecord,
   type Withdrawals,
   type WithdrawalWiring,
+  type Session,
 } from "@obsidion/front-core"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
@@ -45,7 +46,6 @@ import {
   type L1ExitStage,
 } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import type { Session } from "../../session/session"
 
 /** Said whenever the withdrawal turns out to be released already, from either check. */
 const ALREADY_RELEASED =

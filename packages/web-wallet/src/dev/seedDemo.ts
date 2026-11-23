@@ -21,6 +21,7 @@ import {
   type TokenTransaction,
   type Transaction,
   type WithdrawalRecord,
+  type Session,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import type { WebBootConfig } from "../config/env"
@@ -40,7 +41,6 @@ import {
   sessionLoaded,
   signedInAccount,
 } from "../session/session"
-import type { Session } from "../session/session"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,

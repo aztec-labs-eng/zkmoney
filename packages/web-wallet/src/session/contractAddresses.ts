@@ -161,3 +161,9 @@ async function addressGroups(
     { title: "Aztec protocol", rows: nodeRows },
   ]
 }
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    contractAddresses: ReturnType<typeof contractAddresses>
+  }
+}

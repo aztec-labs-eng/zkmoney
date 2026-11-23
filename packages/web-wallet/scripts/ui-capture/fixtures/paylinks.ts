@@ -5,7 +5,7 @@ import { linkIdFor, linkedActivity, operationRows, valueOf, type PaylinkTransact
 import { ROLLUP, TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
 import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/dev/demoFixtures"
-import type { OperationHandle } from "../../../src/features/operations/operations"
+import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { captureSession, fixtureState, inOperation, operation, pause } from "./control"
 
 /** The deps' payer: its override, else the session's account. */

@@ -1,5 +1,6 @@
-import { runOperation, type OperationHandle } from "../operations/operations"
-import type { Session } from "../../session/session"
+import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
+import type { Session } from "@obsidion/front-core"
 import { linkIdentity } from "./linkIdentity"
 
 /** A link's burn to L1 under the link's one operation: a second burn of the link is refused. */
@@ -10,5 +11,10 @@ export function runLinkBurn<T>(
   run: (op: OperationHandle) => Promise<T>,
 ): Promise<T> {
   const operationId = `paylink-claim-l1:${linkIdentity(fragment)}`
-  return runOperation(session, { operationId, flow: "paylink-claim-l1", summary }, run)
+  return runOperation(
+    session,
+    isFlowCancelled,
+    { operationId, flow: "paylink-claim-l1", summary },
+    run,
+  )
 }

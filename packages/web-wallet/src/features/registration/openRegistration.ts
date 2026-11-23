@@ -16,9 +16,10 @@ import {
   type RecordSet,
   type RegistrationStage,
   type SipaDeposit,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 import {
   isTagPresentationPending,
   loadedRegistrations,

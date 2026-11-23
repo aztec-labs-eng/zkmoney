@@ -14,6 +14,7 @@ import {
   type OxideIdentityDeps,
   type Service,
   type Task,
+  type Session,
 } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 import type {
@@ -40,7 +41,7 @@ import { unlockedSessionKeys } from "../features/registration/registrationResume
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import { saveIdentity, type OnboardingKeys } from "../session/account"
 import type { PageFacts } from "../session/pageChain"
-import { signedInAccount, type Session } from "../session/session"
+import { signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
 import { stillCommitted } from "../session/stillCommitted"
 

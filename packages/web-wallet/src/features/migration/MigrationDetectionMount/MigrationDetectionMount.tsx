@@ -34,6 +34,7 @@ import {
   paylinkRefundEligibility,
   type ResidualItem,
   WalletSyncCoordinator,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore, useResource } from "@obsidion/front-core/react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -79,14 +80,15 @@ import {
   watchForFreeze,
 } from "../freezeWatch"
 import { itemNote, lockedUntil, money } from "../residualNotes"
-import { useSession, type Session } from "../../../session/session"
+import { useSession } from "../../../session/session"
+import { runListedOperation } from "@obsidion/wallet-features/operations/operations"
 import {
-  isFlowCancelled,
-  runListedOperation,
-  useBusyLabel,
+  useCurrentOperation,
   useLeavingLosesTransaction,
   useUserFlowActive,
-} from "../../operations/operations"
+} from "../../operations/useOperations"
+import { isFlowCancelled } from "../../operations/flowCancelled"
+import { busyLabelOf } from "../../operations/operationCopy"
 import { upgradeVerdict } from "../../actionGate"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
@@ -246,7 +248,7 @@ export function MigrationDetectionMount() {
   // Its Reload would end a running proof, so the prompt waits for the transaction to settle.
   const losesTransaction = useLeavingLosesTransaction()
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const [resumeSource, setResumeSource] = useState<OxideEnvTuple | null>(null)
   const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
   // The approvals of every run of the upgrade, counted as one; unset, the shown run's own count.
@@ -1732,6 +1734,7 @@ export function MigrationDetectionMount() {
         }
         const sent = await runListedOperation(
           session,
+          isFlowCancelled,
           {
             operationId: `migration_${crypto.randomUUID()}`,
             flow: "migration",

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
-import type { OnNetwork, Transaction } from "@obsidion/front-core"
-import type { Session } from "../../../src/session/session"
+import type { OnNetwork, Transaction, Session } from "@obsidion/front-core"
 
 const m = vi.hoisted(() => ({
   typeAhead: vi.fn(),

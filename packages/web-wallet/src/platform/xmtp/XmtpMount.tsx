@@ -19,9 +19,10 @@ import {
   type Contacts,
   type XmtpCursors,
   type XmtpInbox,
+  type Session,
 } from "@obsidion/front-core"
 import { useAfter, useStore } from "@obsidion/front-core/react"
-import { useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 import {
   createRequestBindingResolver,
   createRequestSenderPolicy,

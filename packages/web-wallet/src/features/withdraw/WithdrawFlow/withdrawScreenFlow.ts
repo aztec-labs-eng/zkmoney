@@ -9,6 +9,7 @@ import {
   type QueryState,
   type ReadonlyStore,
   type WithdrawalRecord,
+  type Session,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import type { BridgeOutToken } from "@obsidion/sdk"
@@ -16,11 +17,10 @@ import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import type { L1Wallet } from "../../../session/l1Wallet"
 import { ETHERFI_PROVIDER, type SavedL1Wallet } from "../../../session/savedL1Wallets"
-import type { Session } from "../../../session/session"
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
 import type { useProvingOutcome } from "../../../ui/hooks"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
-import { failureCodeOf } from "../../operations/operations"
+import { failureCodeOf } from "@obsidion/wallet-features/operations/operations"
 import { submitBridgeOut } from "../bridgeOut"
 import {
   answerFloor,

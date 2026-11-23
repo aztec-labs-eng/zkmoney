@@ -2,12 +2,12 @@ name: Build the @obsidion package graph
 description: >-
   The SDK dependency closure (the vendored @oxide adapter and the e2e harness the sdk's sandbox
   tests import included), restored from cache or built on a miss. `scope: web` widens it to
-  config-client, passkey-web and front-core.
+  config-client, passkey-web, front-core and wallet-features.
 
 # One action for every job that needs this graph, so the path list and the key live in one place.
 # Two scopes because the sets genuinely differ: widening the sdk scope to the web superset would
 # make sdk-tests, fpc-helpers, front-core and profile-consumers miss on every front-core edit and
-# build more than they need. `web` adds four paths (blank lines in a cache `path` are ignored) and
+# build more than they need. `web` adds five paths (blank lines in a cache `path` are ignored) and
 # selects its own key shape.
 #
 # Deliberately a cache rather than a producer job the consumers depend on: consumers already run
@@ -28,7 +28,7 @@ description: >-
 inputs:
   scope:
     description:
-      "`sdk` for the SDK closure; `web` to also cache config-client, passkey-web and front-core."
+      "`sdk` for the SDK closure; `web` to also cache config-client, passkey-web, front-core and wallet-features."
     default: sdk
   oxide-sha:
     description: Vendored oxide commit, from init-oxide-submodule.sh.
@@ -73,6 +73,7 @@ runs:
           ${{ inputs.scope == 'web' && 'packages/config-client/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/passkey-web/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/front-core/dist' || '' }}
+          ${{ inputs.scope == 'web' && 'packages/wallet-features/dist' || '' }}
         # Two key shapes, not one templated string: the scopes cache different path sets, and a key
         # must name exactly the inputs that can change what its scope restores.
         key:
@@ -93,6 +94,8 @@ runs:
           'packages/e2e-harness/package.json', 'packages/e2e-harness/tsconfig.json',
           'packages/front-core/src/**',
           'packages/front-core/package.json', 'packages/front-core/tsconfig.json', 'packages/front-core/tsconfig.build.json',
+          'packages/wallet-features/src/**',
+          'packages/wallet-features/package.json', 'packages/wallet-features/tsconfig.json', 'packages/wallet-features/tsconfig.build.json',
           'packages/oxide-build/package.json', 'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json',
           'packages/lint-config/tsconfig.strict.json', 'pnpm-lock.yaml')) ||
           format('sdk-build-{0}-{1}-{2}', inputs.oxide-sha, inputs.aztec-version,

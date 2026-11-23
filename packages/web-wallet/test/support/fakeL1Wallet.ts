@@ -1,9 +1,8 @@
 /** The page's connected L1 wallet as a memory Store a test writes, in place of wagmi's. */
 import type { Hex } from "viem"
 import { WalletError } from "@obsidion/core/errors"
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore, type Session } from "@obsidion/front-core"
 import type { L1Wallet, L1WalletView } from "../../src/session/l1Wallet"
-import type { Session } from "../../src/session/session"
 
 export const DISCONNECTED: L1WalletView = {
   account: null,

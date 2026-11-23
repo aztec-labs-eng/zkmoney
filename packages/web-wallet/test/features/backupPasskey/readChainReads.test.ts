@@ -2,9 +2,8 @@
 /** The entry's chain reads, which need the session's keys. */
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
-import { fixed } from "@obsidion/front-core"
+import { fixed, type Session } from "@obsidion/front-core"
 import { readChainReads } from "../../../src/features/backupPasskey/backupPasskeyFacts"
-import type { Session } from "../../../src/session/session"
 
 describe("readChainReads", () => {
   it("refuses to read while the session holds no keys, and reads nothing off the wallet", async () => {

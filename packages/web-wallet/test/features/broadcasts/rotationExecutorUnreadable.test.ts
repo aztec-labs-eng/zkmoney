@@ -2,8 +2,10 @@
 import { describe, expect, it } from "vitest"
 import { BroadcastDeferred, memoryBackend, type BroadcastJobOf } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { rotationExecutor } from "../../../src/features/broadcasts/rotationBroadcastExecutor"
-import type { ExecutorSession } from "../../../src/session/session"
+import {
+  rotationExecutor,
+  type ExecutorSession,
+} from "../../../src/features/broadcasts/rotationBroadcastExecutor"
 import { OWNER, SIPA, signedRecord, testRotations } from "../../support/backupAdd"
 
 const job = {

@@ -11,15 +11,11 @@ import {
   scannedRow,
   type Database,
   type MemoryBackend,
-} from "@obsidion/front-core"
-import {
-  closeSession,
   openSession,
-  openedSession,
-  switchSession,
   type Namespace,
   type Session,
-} from "../../src/session/session"
+} from "@obsidion/front-core"
+import { closeSession, openedSession, switchSession } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { testPage } from "../support/page"
 

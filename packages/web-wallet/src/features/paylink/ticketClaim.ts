@@ -10,11 +10,12 @@ import {
   type OperationRecord,
   type Service,
   type Task,
+  type Session,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { claimVerdictNow } from "../actionGate"
-import { retryableFailure } from "../operations/operations"
+import { retryableFailure } from "@obsidion/wallet-features/operations/operations"
 import {
   CLAIM_IO,
   claimFailureReason,
@@ -32,7 +33,6 @@ import { linkClaimed, type PaylinkSession, type SponsoredPaylinkDeps } from "./s
 import type { ReadyPaylinkDeps } from "./sponsoredPaylink"
 import { ticketSignupContinuation, type TicketActivation } from "./ticketContinuation"
 import type { PaymentLink } from "./types"
-import type { Session } from "../../session/session"
 
 const TICKET_CLAIM_MS = 5_000
 

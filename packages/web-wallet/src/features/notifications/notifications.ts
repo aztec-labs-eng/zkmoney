@@ -219,3 +219,9 @@ export function bell(
     }),
   )
 }
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    bell: ReadonlyStore<Bell>
+  }
+}

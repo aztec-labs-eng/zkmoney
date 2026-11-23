@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore, type Session } from "@obsidion/front-core"
 import type { SignInRoute } from "@obsidion/core/types"
 import {
   type DevicePosture,
@@ -13,7 +13,7 @@ import {
   routeForChoice,
 } from "@obsidion/passkey-web"
 import { signUpSheetOptions } from "./signUpSheetOptions"
-import { useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 
 /**
  * The moment before a passkey ceremony. Every flow that can end in one awaits the gate its screen

@@ -1,10 +1,15 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { stageIdentity, type IdentityView, type WalletIdentity } from "@obsidion/front-core"
+import {
+  stageIdentity,
+  type IdentityView,
+  type WalletIdentity,
+  type Session,
+} from "@obsidion/front-core"
 import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
-import { activeNamespace, type Session } from "./session"
+import { activeNamespace } from "./session"
 
 /** Where the page's identity writes go: the committed account's namespace. */
 type IdentityPage = Pick<Session["page"], "database" | "device" | "config">

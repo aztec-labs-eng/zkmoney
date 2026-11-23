@@ -10,6 +10,7 @@ import {
   type RecoveryReason,
   type SipaDeposit,
   type SipaFundingToken,
+  type Session,
 } from "@obsidion/front-core"
 import {
   isPasskeyCancelled,
@@ -21,7 +22,7 @@ import { showErrorModal, showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { isWalletRejection } from "../../../session/l1Wallet"
-import { signedInAccount, type Session } from "../../../session/session"
+import { signedInAccount } from "../../../session/session"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { WalletPromptOpenError, type WalletPromptToken } from "../../../session/walletPrompt"
 import { isGateCancelled, type CeremonyGate } from "../../identity/ceremonyGate"

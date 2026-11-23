@@ -6,6 +6,7 @@ import {
   valueOf,
   WalletError,
   type RegistrationTerms,
+  type Session,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
@@ -15,7 +16,6 @@ import { showErrorModal, showReportableError } from "../../../errors/errorModal"
 import { errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { fmt } from "../../../lib/fmt"
-import type { Session } from "../../../session/session"
 import type { WithdrawStage } from "../../withdraw/withdrawGateway"
 import type { ClaimBeat, ClaimStage } from "../ClaimLinkModal"
 import type { ClaimToL1Choice } from "../ClaimToL1Modal"
@@ -44,7 +44,7 @@ import { committedProverTip } from "../../registration/registrationTerms"
 import { paylinkSignupQuote, type PaylinkSignupQuote } from "../paylinkSignupQuote"
 import type { PaymentLink } from "../types"
 import type { LinkFunding } from "../claims"
-import { failureCodeOf, retryableFailure } from "../../operations/operations"
+import { failureCodeOf, retryableFailure } from "@obsidion/wallet-features/operations/operations"
 import copy from "./ClaimLinkSheet.copy"
 
 /** Home's claim sheet for one stashed link. */

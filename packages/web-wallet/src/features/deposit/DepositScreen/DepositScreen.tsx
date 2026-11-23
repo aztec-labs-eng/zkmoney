@@ -26,7 +26,7 @@ import {
   Spinner,
 } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
-import { useUserFlowActive } from "../../operations/operations"
+import { useUserFlowActive } from "../../operations/useOperations"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { writeClipboard } from "../../../ui/hooks"
