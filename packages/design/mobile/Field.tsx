@@ -29,6 +29,18 @@ export interface FieldProps
   autoCorrect?: boolean
 }
 
+/**
+ * Keyboards with no return key. Over one, iOS puts a bar with a Done button when the field sets a
+ * return key type.
+ */
+const NUMBER_PADS = new Set<TextInputProps["keyboardType"]>([
+  "number-pad",
+  "decimal-pad",
+  "numeric",
+  "phone-pad",
+  "ascii-capable-number-pad",
+])
+
 /** A text field: its label over a tile, which a rim marks while it has focus. */
 export function Field({
   label,
@@ -75,7 +87,7 @@ export function Field({
           {...input}
           accessibilityLabel={label}
           autoCorrect={autoCorrect}
-          returnKeyType="done"
+          returnKeyType={NUMBER_PADS.has(input.keyboardType) ? undefined : "done"}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           placeholderTextColor={color.textSecondary}

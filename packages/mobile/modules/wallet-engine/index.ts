@@ -32,6 +32,18 @@ declare class WalletEngineModule extends NativeModule<Events> {
   /** Forgets the account the phone remembers. */
   forgetRememberedAccount(): void
   /**
+   * The look the app's Settings picked, `{ theme, background }` as the JSON the app wrote, or null.
+   * Read at once, so the app draws it on its first frame.
+   */
+  appearance(): string | null
+  /**
+   * Keeps the look the app's Settings picked, so the next launch opens in its theme before the app
+   * draws, Android 12's splash screen included. Throws for anything but a JSON object.
+   */
+  setAppearance(json: string): void
+  /** The app's version and build number: its bundle's on iOS, its package's on Android. */
+  appVersion(): { version: string; build: string }
+  /**
    * Asks iOS for a passkey and hands its answer to the page's `signIn`, once the page has loaded.
    * With `credentialId`, the remembered account's, iOS offers that passkey alone. Resolves with
    * the page's reply, or null when the user dismissed the sheet. Rejects when iOS could not ask,

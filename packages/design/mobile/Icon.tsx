@@ -27,6 +27,7 @@ const glyphs = {
   "wallet": redesignIcons.wallet,
   "shield-check": redesignIcons["shield-check"],
   "eye": phoneIcons.eye,
+  "settings": phoneIcons.settings,
   "eye-off": icons["eye-off"],
   "person": redesignIcons.user,
   "check": redesignIcons["check-bold"],
