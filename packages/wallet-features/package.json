@@ -21,7 +21,8 @@
   "dependencies": {
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
-    "@obsidion/sdk": "workspace:*"
+    "@obsidion/sdk": "workspace:*",
+    "viem": "2.57.1"
   },
   "devDependencies": {
     "@obsidion/lint-config": "workspace:*",
