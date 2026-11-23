@@ -1,5 +1,5 @@
 import { Icon } from "@obsidion/web-ds"
-import { useState } from "react"
+import { useId, useState } from "react"
 import { useLeavingLosesTransaction } from "../features/operations/operations"
 import { formatUtcDate } from "../lib/date"
 import { reloadPage } from "../platform/storage/walletStorage"
@@ -20,6 +20,7 @@ interface NoticeStripProps {
  */
 function NoticeStrip({ tone, children, action }: NoticeStripProps) {
   const [dismissed, setDismissed] = useState(false)
+  const textId = useId()
   if (dismissed) return null
   return (
     <div className={`ww-config-notice ww-config-notice--${tone}`} role="status">
@@ -28,12 +29,15 @@ function NoticeStrip({ tone, children, action }: NoticeStripProps) {
         size={18}
         color={tone === "danger" ? "var(--accent-pink)" : "var(--accent-gold)"}
       />
-      <span className="ww-config-notice__text">{children}</span>
+      <span id={textId} className="ww-config-notice__text">
+        {children}
+      </span>
       {action}
       <button
         type="button"
         className="zkm-btn-reset ww-config-notice__dismiss"
         aria-label="Dismiss"
+        aria-describedby={textId}
         onClick={() => setDismissed(true)}
       >
         <Icon name="x" size={14} strokeWidth={2.5} />
@@ -138,4 +142,36 @@ export function CustomProfileNotice({ url, settingsPath }: CustomProfileNoticePr
 /** Shown while the profile has the wallet on a stand-in relay: one that zk.money runs. */
 export function RelayDegradedNotice() {
   return <NoticeStrip tone="warning">{relayCopy.notice}</NoticeStrip>
+}
+
+export interface ConfigNoticesProps {
+  bakedProfile?: Pick<BakedProfileNoticeProps, "publishedAt" | "forced" | "expired"> | undefined
+  customProfileUrl?: string | undefined
+  relayDegraded: boolean
+  /** The host's settings page. */
+  settingsPath?: string | undefined
+}
+
+/** The notices that apply, stacked along the bottom edge. The relay one shows beside the others. */
+export function ConfigNotices({
+  bakedProfile,
+  customProfileUrl,
+  relayDegraded,
+  settingsPath,
+}: ConfigNoticesProps) {
+  return (
+    <div className="ww-config-notices">
+      {bakedProfile ? (
+        <BakedProfileNotice
+          publishedAt={bakedProfile.publishedAt}
+          forced={bakedProfile.forced}
+          expired={bakedProfile.expired}
+          settingsPath={settingsPath}
+        />
+      ) : customProfileUrl ? (
+        <CustomProfileNotice url={customProfileUrl} settingsPath={settingsPath} />
+      ) : null}
+      {relayDegraded && <RelayDegradedNotice />}
+    </div>
+  )
 }
