@@ -17,6 +17,12 @@ locals {
         target_group_arn_suffix = module.zkmoney_api[0].target_group_arn_suffix
       }
     } : {},
+    var.enable_ohttp_gateway ? {
+      ohttp-gateway = {
+        service_name            = module.ohttp_gateway[0].service_name
+        target_group_arn_suffix = module.ohttp_gateway[0].target_group_arn_suffix
+      }
+    } : {},
   )
 
   ecs_service_alarms = merge([for key, service in local.observable_ecs_services : {
@@ -217,6 +223,7 @@ locals {
   api_edge_distributions = merge(
     { account-service = module.account_service_cloudfront.distribution_id },
     var.enable_zkmoney_api ? { zkmoney-api = module.zkmoney_api_cloudfront[0].distribution_id } : {},
+    var.enable_ohttp_gateway ? { ohttp-gateway = module.ohttp_gateway_cloudfront[0].distribution_id } : {},
   )
 
   edge_distributions = merge(
@@ -290,6 +297,7 @@ locals {
     local.database_alarms,
     local.web_wallet_alarms,
     local.posthog_alarms,
+    local.ohttp_gateway_alarms,
   )
 
   backend_edge_metrics = concat([for key, distribution_id in local.api_edge_distributions : [
@@ -448,6 +456,7 @@ module "observability" {
   alarms                 = local.backend_alarms
   dashboard_alarm_arns   = try(values(module.edge_observability[0].alarm_arns), [])
   log_metric_filters = merge(
+    local.ohttp_gateway_log_metric_filters,
     var.enable_zkmoney_api ? {
       posthog-forward-dropped = {
         log_group_name = module.zkmoney_api[0].log_group_name

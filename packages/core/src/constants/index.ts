@@ -696,6 +696,7 @@ export const SERVICE_PORTS = {
   accountService: 8060,
   zkmoneyApi: 5070,
   configService: 8083,
+  ohttpGateway: 5080,
 } as const
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──

@@ -167,6 +167,14 @@ module "app_tier" {
   # The tiers have registered task definitions; CI roll jobs own the image.
   zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, true)
 
+  # Off until a relay vendor forwards to it.
+  enable_ohttp_gateway               = false
+  ohttp_gateway_image_tag            = var.ohttp_gateway_image_tag
+  ohttp_gateway_track_deployed_image = coalesce(var.ohttp_gateway_track_deployed_image, false)
+  ohttp_gateway_autoscale = (
+    var.environment == "prod" ? { min = 2, max = 6, target_cpu = 50 } : { min = 1, max = 1, target_cpu = 60 }
+  )
+
   web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
 
   observability_enabled                     = true

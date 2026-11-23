@@ -1,0 +1,88 @@
+[
+  {
+    "name": "node",
+    "origin": "https://node.example",
+    "routes": [{ "method": "POST", "path": "/" }],
+    "headers": { "x-api-key": { "env": "AZTEC_NODE_API_KEY" } },
+    "maxRequestBytes": 1048576,
+    "maxResponseBytes": 4128768,
+    "timeoutMs": 30000,
+    "concurrency": 24,
+    "ratePerMinute": 60000,
+    "jsonRpc": { "maxBatch": 100 }
+  },
+  {
+    "name": "l1",
+    "origin": "https://l1.example",
+    "upstream": { "env": "L1_RPC_URL" },
+    "routes": [{ "method": "POST", "path": "/" }],
+    "maxRequestBytes": 1048576,
+    "maxResponseBytes": 1032192,
+    "timeoutMs": 20000,
+    "concurrency": 32,
+    "ratePerMinute": 30000,
+    "jsonRpc": { "maxBatch": 100, "methods": "eth_[A-Za-z0-9]+" }
+  },
+  {
+    "name": "account",
+    "origin": "https://account.example",
+    "routes": [
+      { "method": "GET", "path": "/domain/info" },
+      { "method": "GET", "path": "/domain/available\\?nameHash=0x[0-9a-fA-F]{64}" },
+      {
+        "method": "GET",
+        "path": "/domain/invite(/status)?\\?keyId=0x[0-9a-f]{40}&timestamp=[0-9]{1,12}"
+      },
+      { "method": "POST", "path": "/domain/available", "enabled": false },
+      { "method": "POST", "path": "/domain/draw", "enabled": false },
+      { "method": "POST", "path": "/domain/reservation", "enabled": false },
+      { "method": "POST", "path": "/domain/sign", "enabled": false },
+      { "method": "POST", "path": "/domain/golden-ticket", "enabled": false },
+      { "method": "POST", "path": "/domain/eligibility/grant", "enabled": false },
+      { "method": "POST", "path": "/domain/eligibility/claim", "enabled": false },
+      { "method": "POST", "path": "/domain/invite/attribute", "enabled": false }
+    ],
+    "requestHeaders": ["x-obsidion-bootstrap-signature"],
+    "maxRequestBytes": 61440,
+    "maxResponseBytes": 61440,
+    "timeoutMs": 45000,
+    "concurrency": 16,
+    "ratePerMinute": 6000
+  },
+  {
+    "name": "predicate",
+    "origin": "https://api.predicate.io",
+    "routes": [{ "method": "POST", "path": "/v2/attestation" }],
+    "headers": { "x-api-key": { "env": "PREDICATE_API_KEY" } },
+    "maxRequestBytes": 4096,
+    "maxResponseBytes": 61440,
+    "timeoutMs": 15000,
+    "concurrency": 16,
+    "ratePerMinute": 600
+  },
+  {
+    "name": "resolver",
+    "origin": "https://resolver.example",
+    "routes": [
+      { "method": "GET", "path": "/0x[0-9a-f]{40}/0x[0-9a-fA-F]{8,16384}\\.json" },
+      { "method": "POST", "path": "/" }
+    ],
+    "maxRequestBytes": 16384,
+    "maxResponseBytes": 61440,
+    "timeoutMs": 15000,
+    "concurrency": 16,
+    "ratePerMinute": 6000
+  },
+  {
+    "name": "optimism",
+    "origin": "https://optimism-rpc.publicnode.com",
+    "upstream": { "env": "OPTIMISM_RPC_URL" },
+    "routes": [{ "method": "POST", "path": "/" }],
+    "maxRequestBytes": 4096,
+    "maxResponseBytes": 4096,
+    "timeoutMs": 10000,
+    "concurrency": 8,
+    "ratePerMinute": 600,
+    "jsonRpc": { "maxBatch": 1, "methods": "eth_call" }
+  }
+]

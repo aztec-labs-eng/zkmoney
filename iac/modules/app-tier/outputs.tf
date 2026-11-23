@@ -41,6 +41,7 @@ output "backend_services" {
   value = sort(compact([
     "account-service",
     var.enable_zkmoney_api ? "zkmoney-api" : "",
+    var.enable_ohttp_gateway ? "ohttp-gateway" : "",
   ]))
 }
 
@@ -208,6 +209,11 @@ output "account_service_url" {
 output "zkmoney_api_url" {
   description = "Stable zkmoney-api DNS, not the CloudFront domain. Null unless the tier runs it."
   value       = var.enable_zkmoney_api ? "https://${local.zkmoney_api_host}" : null
+}
+
+output "ohttp_gateway_url" {
+  description = "Stable ohttp-gateway DNS, the origin a build pins. Null unless the tier runs it."
+  value       = var.enable_ohttp_gateway ? "https://${local.ohttp_gateway_host}" : null
 }
 
 output "cloud_console_reader" {

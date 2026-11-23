@@ -21,7 +21,7 @@ Terraform's [`service-secret`](../modules/lib/service-secret) module only comput
 | --- | --- |
 | `common/*` | Every service |
 | `deploy/*` | The contracts deploy only |
-| `account-service/*`, `zkmoney-api/*` | That service's task role only |
+| `account-service/*`, `zkmoney-api/*`, `ohttp-gateway/*` | That service's task role only |
 | `web-wallet/*` | The svc proxy Lambda |
 | `launch-campaign-facts/*` | The campaign's facts forwarder (staging, prod) |
 

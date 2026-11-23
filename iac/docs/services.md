@@ -10,8 +10,9 @@ What each backend service needs to run, how to check it, and its service-specifi
 | --- | --- | --- | --- | --- |
 | [account-service](#account-service) | ECS service, FARGATE only | 5060 | `account_service` | `account.<zone>` |
 | [zkmoney-api](#zkmoney-api) | ECS service | 5070 | `zkmoney_api` | `api.<zone>` |
+| [ohttp-gateway](#ohttp-gateway) | ECS service, FARGATE only | 5080 | none | `gateway.<zone>` |
 
-Both services boot the same way: load every SSM parameter under `/obsidion/<env>/common/` and `/obsidion/<env>/<service>/` into the environment (`OBSIDION_SECRETS_SOURCE=aws`), fetch the config profile if they use one, and refuse to start if anything required is missing. A crash loop is almost always a missing secret or a profile mismatch, and the first lines of the log say which.
+Every service boots the same way: load every SSM parameter under `/obsidion/<env>/<service>/` (shared values arrive there as mirrors) into the environment (`OBSIDION_SECRETS_SOURCE=aws`), fetch the config profile if they use one, and refuse to start if anything required is missing. A crash loop is almost always a missing secret or a profile mismatch, and the first lines of the log say which.
 
 ## account-service
 
@@ -220,6 +221,36 @@ The scheduled backend is retired: it has no image recipe, ECS task, hourly sched
 
 Apply the prod account root's Sentinel subscription removal before applying the app tier removal, so the subscription no longer refers to the cron log group. The app apply updates `backend/services` in SSM to exclude the cron; backend CI reads that fact. Apply this infrastructure change before running backend-only deployments from this source against an existing tier. Cron-scoped SSM secret copies and the old fingerprint state are not Terraform-owned and may be removed separately after retirement; the deploy gate no longer requires those mirrors.
 
+## ohttp-gateway
+
+The wallet's Oblivious HTTP gateway (RFC 9458). A relay posts each sealed request to `/gateway` or `/.well-known/ohttp-gateway`. The gateway opens it, sends it to an allow-listed target with the API keys the bundle does not carry, and seals the answer. No tier enables it yet (`enable_ohttp_gateway`).
+
+### Configuration
+
+| Variable | Source | Notes |
+| --- | --- | --- |
+| `KEY_SEED` | SSM, generated | 32 bytes of hex. Builds pin its key, so never `--rotate` it; see [OHTTP gateway keys](#ohttp-gateway-keys) |
+| `KEY_SEED_NEXT` | SSM | Set only during a rotation (`openssl rand -hex 32`) |
+| `TARGETS` | SSM | The JSON allow-list. Start from [`targets.example.json`](../../packages/backend/ohttp-gateway/targets.example.json) and set the tier's origins. A secret is a `{ "env": "NAME" }` reference to a variable below. A standard SSM parameter holds 4 KB |
+| `AZTEC_NODE_API_KEY`, `L1_RPC_URL` | SSM | Mirrors of `deploy/AZTEC_NODE_API_KEY` and `common/L1_RPC_URL` |
+| `PREDICATE_API_KEY` | SSM | Its own value, not a mirror of `web-wallet/PREDICATE_API_KEY` |
+| `OPTIMISM_RPC_URL` | SSM | Alchemy's OP Mainnet URL, key in its path: `https://opt-mainnet.g.alchemy.com/v2/<key>` |
+| `MEMORY_BUDGET_BYTES` | Terraform | Half of `ohttp_gateway_memory`. Default 256 MiB |
+| `MAX_IN_FLIGHT`, `MAX_CONNECTIONS` | Defaults | 256 requests in flight, 1024 open connections |
+| `PORT` | Terraform | 5080 |
+
+The comments on `targetSchema` in [`src/config.ts`](../../packages/backend/ohttp-gateway/src/config.ts) say what each `TARGETS` field means. Keep the account-service POSTs `"enabled": false`: they are not idempotent and the gateway keeps no replay cache, so a relay could replay a claim.
+
+The gateway refuses to boot unless `MEMORY_BUDGET_BYTES` holds four copies of every target's `concurrency` × padded `maxResponseBytes`, of 64 KiB per `MAX_IN_FLIGHT`, and of the largest padded request. Raising a cap, a concurrency or `MAX_IN_FLIGHT` may need more `ohttp_gateway_memory`.
+
+Every request comes from a relay, so the WAF limits all callers together, not per IP. Keep its rate rules in count mode (`ohttp_gateway_waf_count_mode`) until `ohttp_gateway_relay_egress_cidrs` holds the relay's egress ranges: in block mode, one direct caller could use up the shared limit.
+
+### Logs and alarms
+
+The gateway logs no single request. Each minute it writes one JSON line per target that had traffic (`event: ohttp.minute`): counts per status class and per outcome, rounded byte totals, and p50 and p95 latency. The tier alarms on each target's 4xx, 5xx and p95 latency, and on refused key ids and undecryptable requests.
+
+When every wallet gets `ohttp.rejected`, the gateway usually lacks the key the build pins. Compare `GET https://gateway.$ZONE/ohttp-keys` with the pin.
+
 ## OHTTP gateway keys
 
 A wallet build pins its OHTTP gateway, keys and relays: `vite build` bakes `packages/config-client/ohttp/<profileId>.json`, which holds the gateway origin, its `application/ohttp-keys` list (base64) and the relays. One relay is the primary, run by a third party. Any others are stand-ins we run, marked `independent: false`. A profile with no pin file sends every request direct. No profile has one yet.
@@ -228,9 +259,9 @@ The live profile can only pick one of the build's stand-ins by name. To pick one
 
 A build uses the first usable key in its pin and never refetches keys. A gateway without that key answers 4xx, which the wallet shows as `ohttp.rejected` until the user updates. To rotate:
 
-1. Give the gateway the next key beside the current one, and check that `GET /ohttp-keys` serves both.
+1. Set `KEY_SEED_NEXT`, re-roll, and check that `GET /ohttp-keys` serves both keys.
 2. Put the new key first in the pin and release.
-3. Remove the old key from the gateway once the oldest supported Desktop build that pins it is retired.
+3. Once the oldest supported Desktop build that pins the old key is retired, copy `KEY_SEED_NEXT` into `KEY_SEED`, delete `KEY_SEED_NEXT`, and re-roll. A key id is derived from its seed, so the promoted key keeps its id.
 
 A relay or gateway URL moves the same way: change the pin, release, and keep the old URL serving until the builds that pin it are retired.
 

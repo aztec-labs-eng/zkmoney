@@ -238,6 +238,95 @@ variable "zkmoney_api_track_deployed_image" {
   default     = false
 }
 
+# ─── ohttp-gateway ───────────────────────────────────────────────────────────
+
+variable "enable_ohttp_gateway" {
+  description = "Stand up the OHTTP gateway (+ its secret bundle, WAF and alarms) at gateway.<zone>. Tiers only: a deployment's two listener priorities have no room for it."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_ohttp_gateway || var.listener_priority == null
+    error_message = "enable_ohttp_gateway is for tiers only; a deployment has no listener priority for it."
+  }
+}
+
+variable "ohttp_gateway_image_tag" {
+  description = "Container tag for ohttp-gateway. CI sets this to the commit SHA; used on bring-up while track_deployed_image is false."
+  type        = string
+  default     = "latest"
+}
+
+variable "ohttp_gateway_track_deployed_image" {
+  description = "Reuse the live task-def image (true) or pin ohttp_gateway_image_tag (false). Bring up a brand-new family with false, then flip to true so CI roll jobs own the image."
+  type        = bool
+  default     = false
+}
+
+variable "ohttp_gateway_cpu" {
+  description = "Fargate CPU units for ohttp-gateway."
+  type        = number
+  default     = 256
+}
+
+variable "ohttp_gateway_memory" {
+  description = "Fargate memory in MiB for ohttp-gateway. Half is MEMORY_BUDGET_BYTES, which must hold TARGETS' concurrency × response caps and the request reserve; the gateway refuses to boot otherwise."
+  type        = number
+  default     = 2048
+}
+
+variable "ohttp_gateway_autoscale" {
+  description = "Replica bounds and CPU target for ohttp-gateway."
+  type = object({
+    min        = number
+    max        = number
+    target_cpu = number
+  })
+  default = { min = 1, max = 1, target_cpu = 60 }
+}
+
+variable "ohttp_gateway_relay_egress_cidrs" {
+  description = "The relay vendor's published egress CIDRs. When set, the WAF refuses every other caller. Empty adds no rule."
+  type        = list(string)
+  default     = []
+}
+
+variable "ohttp_gateway_rate_limit_per_5min" {
+  description = "Requests over 300 seconds to the gateway routes, across all callers (every request comes from the relay)."
+  type        = number
+  default     = 300000
+}
+
+variable "ohttp_gateway_keys_rate_limit_per_5min" {
+  description = "Requests over 300 seconds to /ohttp-keys, across all callers. Clients pin keys in the build, so only operators and probes read it."
+  type        = number
+  default     = 1000
+}
+
+variable "ohttp_gateway_waf_count_mode" {
+  description = "Count the gateway's rate rules instead of blocking. Keep true until ohttp_gateway_relay_egress_cidrs is set: the rules count every caller together, so blocking lets one direct caller shut out every user."
+  type        = bool
+  default     = true
+}
+
+variable "ohttp_gateway_target_names" {
+  description = "The target names in the gateway's TARGETS. Each gets 4xx, 5xx and p95 latency alarms."
+  type        = list(string)
+  default     = ["node", "l1", "account", "predicate", "resolver", "optimism"]
+}
+
+variable "ohttp_gateway_4xx_alarm_per_5min" {
+  description = "4xx answers per target over five minutes that raise a warning. It counts the target's own 4xx too."
+  type        = number
+  default     = 100
+}
+
+variable "ohttp_gateway_p95_alarm_ms" {
+  description = "Per-minute p95 latency per target, in ms, whose fifteen-minute mean raises a warning."
+  type        = number
+  default     = 5000
+}
+
 # ─── web wallet ──────────────────────────────────────────────────────────────
 
 variable "enable_web_wallet" {
