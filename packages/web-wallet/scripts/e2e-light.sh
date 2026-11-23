@@ -4,9 +4,9 @@
 #
 #   scripts/e2e-light.sh [playwright args]     e.g. scripts/e2e-light.sh e2e/onboarding/smoke.spec.ts
 #
-# Runs Playwright only. What it runs against is built by the repository's Makefile (`make wallet-dist`, or
-# ./bootstrap.sh): the world snapshot (E2E_WORLD_SNAPSHOT, default .test-all/e2e-world), the wallet built against its
-# placeholder profile, and Playwright's browser.
+# Runs Playwright only. What it runs against is built by the repository's Makefile (`make wallet-dist`,
+# `make wallet-dist-ohttp`, or ./bootstrap.sh): the world snapshot (E2E_WORLD_SNAPSHOT, default
+# .test-all/e2e-world), the wallet built against its placeholder profile, and Playwright's browser.
 set -euo pipefail
 WALLET=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=$(cd "$WALLET/../.." && pwd)
@@ -14,8 +14,9 @@ export E2E_WORLD_SNAPSHOT=${E2E_WORLD_SNAPSHOT:-$ROOT/.test-all/e2e-world}
 # Playwright's own Chromium: the checkout's, unless PLAYWRIGHT_BROWSERS_PATH names one (CI3's devbox image).
 export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$ROOT/.pw-browsers}
 
-if [ ! -f "$E2E_WORLD_SNAPSHOT/profile-placeholder.json" ] || [ ! -f "$WALLET/dist/index.html" ]; then
-  echo "No E2E world or wallet build: run \`make wallet-dist\` (or ./bootstrap.sh) from the repository root." >&2
+# The spec's server names a missing wallet build.
+if [ ! -f "$E2E_WORLD_SNAPSHOT/profile-placeholder.json" ]; then
+  echo "No E2E world: run \`make e2e-world\` (or ./bootstrap.sh) from the repository root." >&2
   exit 1
 fi
 

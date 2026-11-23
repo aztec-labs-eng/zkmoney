@@ -16,6 +16,7 @@
     "skipLibCheck": true
   },
   "include": [
+    "mock-ohttp-relay/*.ts",
     "mock-oxide-tee/index.ts",
     "scripts/deployContracts.ts",
     "scripts/e2e-world/*.ts",

@@ -15,6 +15,7 @@ import {
   bakeOhttpPin,
   bakedConfigProfile,
   renderBakedProfileModule,
+  sandboxOhttpPinDir,
 } from "../../bakedConfigProfile"
 import { sandboxProfile, serve, testnetProfile } from "../fixtures/sandboxProfile"
 
@@ -330,6 +331,23 @@ describe("the vite plugin", () => {
     await expect((plugin.buildStart as Hook)() as Promise<void>).rejects.toThrow(
       /pins OHTTP but bakes no profile/,
     )
+  })
+})
+
+describe("sandboxOhttpPinDir", () => {
+  it("reads the sandbox's pin from the mock relay's directory", () => {
+    expect(sandboxOhttpPinDir({ ...ENV, OHTTP_SANDBOX_PIN_DIR: "/pins" })).toBe("/pins")
+    expect(sandboxOhttpPinDir(ENV)).toBeUndefined()
+  })
+
+  it("refuses it for any other profile", () => {
+    const env = {
+      ...ENV,
+      VITE_CONFIG_EXPECTED_PROFILE_ID: "testnet-v5",
+      OHTTP_SANDBOX_PIN_DIR: "/p",
+    }
+
+    expect(() => sandboxOhttpPinDir(env)).toThrow(/not the sandbox's/)
   })
 })
 

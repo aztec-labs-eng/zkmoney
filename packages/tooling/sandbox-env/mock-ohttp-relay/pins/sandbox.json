@@ -1,0 +1,11 @@
+{
+  "gatewayOrigin": "https://gateway.e2e.invalid",
+  "keyConfigs": "AEoEABAEEppPRXayMm2+QuTvxSt9Gr9DvzXQHPFLMITF6UuYEhIiwS6GEmEbV9Z3zufDpuWlKJBV/Zkbk6u7q2m8MQp+lAAEAAEAAQ==",
+  "relays": [
+    {
+      "name": "sandbox",
+      "url": "https://relay.e2e.invalid/",
+      "independent": true
+    }
+  ]
+}

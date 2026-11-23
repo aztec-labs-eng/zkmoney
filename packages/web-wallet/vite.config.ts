@@ -13,7 +13,7 @@ import {
 } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, gateBasicAuth, isPublicPath } from "./basicAuth.js"
-import { bakedConfigProfile } from "./bakedConfigProfile.js"
+import { bakedConfigProfile, sandboxOhttpPinDir } from "./bakedConfigProfile.js"
 import { bbWasmAsset } from "./bbWasmAsset.js"
 import { resolveBuildCommit } from "./buildCommit.js"
 import { desktopSettingsGuard } from "./desktopSettingsGuard.js"
@@ -222,7 +222,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
       wasmContentType,
       basicAuthGate,
       // Bakes the config profile into the bundle and emits build-target.json.
-      bakedConfigProfile(),
+      bakedConfigProfile({ ohttpPinDir: sandboxOhttpPinDir(local) }),
       desktopSettingsGuard(),
       l1RpcCapability(),
       startupImages(env),

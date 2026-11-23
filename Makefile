@@ -15,7 +15,8 @@
 #   deps ─┬─ oxide-build ─┬─ web-deps ─┬─ unit-tests (also waits for desktop-deps)
 #         │               │            └─ app-builds
 #         ├─ contracts ───┴─ e2e-runtime ─┬─ chain-tests (also waits for web-deps)
-#         │               │               ├─ e2e-world (also waits for web-deps) ── wallet-dist ── e2e-tests
+#         │               │               ├─ e2e-world (also waits for web-deps) ─┬─ wallet-dist ───────┬─ e2e-tests
+#         │               │               │                                       └─ wallet-dist-ohttp ─┘
 #         │               │               └─ v5-tests (full only; also waits for web-deps and v5-deps)
 #         │               └─ v5-deps (its runner fetch imports @oxide/migration-lib)
 #         ├─ isolated-tests (full only)
@@ -66,7 +67,7 @@ fast: unit-tests chain-tests e2e-tests app-builds
 
 full: fast v5-tests isolated-tests
 
-build: oxide-build web-deps desktop-deps e2e-runtime e2e-world wallet-dist app-builds
+build: oxide-build web-deps desktop-deps e2e-runtime e2e-world wallet-dist wallet-dist-ohttp app-builds
 
 #==============================================================================
 # BUILD STEPS
@@ -106,6 +107,10 @@ e2e-world: web-deps e2e-runtime
 wallet-dist: e2e-world
 	$(call build,$@,wallet_dist)
 
+# The same build, pinned to the world's mock OHTTP relay.
+wallet-dist-ohttp: e2e-world
+	$(call build,$@,wallet_dist_ohttp)
+
 # The v5 migration suite's v5 bundle and Oxide's pinned v5 source runner, fetched with the tokens its container lacks.
 v5-deps: oxide-build
 	$(call build,$@,v5_deps)
@@ -123,7 +128,7 @@ chain-tests: web-deps e2e-runtime
 	$(call test,$@,chain)
 
 # The web wallet E2E tests and sandbox-env's sandbox suites, each in its own world.
-e2e-tests: wallet-dist
+e2e-tests: wallet-dist wallet-dist-ohttp
 	$(call test,$@,e2e)
 
 # The reader provisioner's suites, in a container of their own that installs psql and a server.
@@ -134,6 +139,6 @@ isolated-tests: deps
 v5-tests: web-deps e2e-runtime v5-deps
 	$(call test,$@,v5)
 
-.PHONY: fast full build deps desktop-deps contracts oxide-build web-deps app-builds e2e-runtime e2e-world wallet-dist \
+.PHONY: fast full build deps desktop-deps contracts oxide-build web-deps app-builds e2e-runtime e2e-world wallet-dist wallet-dist-ohttp \
 	v5-deps \
 	unit-tests chain-tests e2e-tests v5-tests isolated-tests

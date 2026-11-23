@@ -318,3 +318,9 @@ Because idempotency is against the chain, a restarted sandbox is handled on the 
 ## L1 block timestamp interval
 
 The node's L1 deploy gives anvil a block timestamp interval of one Ethereum slot, and under automine every L1 transaction is its own block. A burst of L1 transactions while the sequencer is proposing then moves L1 time out of the slot it built for: the Rollup rejects the propose (`Publishing checkpoint at slot N failed with no error message`), the node rolls the proposed block back, and a PXE anchored on it fails with `Reference block … not found`. `pnpm sandbox:up` and the CI sandbox jobs (`.github/scripts/wait-for-sandbox.sh`) remove the interval once the node answers, and `scripts/destinationRollup.sh` removes it again after rollup 2's deploy, so L1 time follows the wall clock between the sequencer's own slot warps. The removal goes once the Aztec pin moves to a release that stops setting the interval under the local network.
+
+## Mock OHTTP relay
+
+`mock-ohttp-relay/` stands in for the third-party relay and our gateway, so a wallet build that pins OHTTP runs in the E2E world, at `https://relay.e2e.invalid`. `pnpm sandbox:up` does not start it: a pin's relay URL must be https.
+
+`pins/sandbox.json` is that relay's pin, and `bootstrap.sh`'s `wallet-dist-ohttp` builds the wallet with it. After a change to the sandbox key or the relay URL, regenerate it with `pnpm exec tsx mock-ohttp-relay/writePin.ts mock-ohttp-relay/pins https://relay.e2e.invalid/`; `test/mockOhttpRelay.test.ts` fails until you do.

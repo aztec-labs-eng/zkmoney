@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit && eslint scripts/e2e-world scripts/holdings test/holdings scripts/lib/etherplan.ts scripts/lib/holdingFeatures.ts scripts/lib/sandboxHoldings.ts scripts/lib/sandboxMultiStep.ts scripts/sandboxVaultKnobs.ts test/sandboxHoldings.test.ts",
+    "typecheck": "tsc --noEmit && eslint scripts/e2e-world mock-ohttp-relay scripts/holdings test/holdings scripts/lib/etherplan.ts scripts/lib/holdingFeatures.ts scripts/lib/sandboxHoldings.ts scripts/lib/sandboxMultiStep.ts scripts/sandboxVaultKnobs.ts test/sandboxHoldings.test.ts",
     "test": "vitest run && node --test test/dev-env/*.test.mjs",
     "test:native": "node --test test/native/*.test.mjs && forge test --root contracts",
     "test:sandbox": "vitest run --config vitest.sandbox.config.ts",
@@ -57,6 +57,8 @@
     "@obsidion/account-service": "workspace:*",
     "@obsidion/config-service-host": "workspace:*",
     "@obsidion/lint-config": "workspace:*",
+    "@obsidion/ohttp": "workspace:*",
+    "@obsidion/ohttp-gateway": "workspace:*",
     "@openzeppelin/contracts": "5.6.1",
     "@types/node": "^22.19.6",
     "eslint": "^9.36.0",

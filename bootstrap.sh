@@ -369,7 +369,7 @@ function v5_deps {
 # The web wallet built against the world's placeholder profile, which the build bakes in, so one build serves every
 # world. Read from its workspace packages' dists (web-deps).
 function build_wallet_dist {
-  local env_sh
+  local out=${1:-dist} env_sh
   env_sh=$(mktemp)
   (cd packages/web-wallet && node --input-type=module -e '
     import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
@@ -377,10 +377,12 @@ function build_wallet_dist {
   # shellcheck disable=SC1090
   local bake_route=$root/packages/tooling/sandbox-env/scripts/e2e-world/bake-route.mjs
   (. "$env_sh" && cd packages/web-wallet &&
+    # A pinned build refuses an Optimism RPC URL: it asks a fixed origin through its gateway.
+    { [ -z "${OHTTP_SANDBOX_PIN_DIR:-}" ] || unset VITE_OPTIMISM_RPC_URL; } &&
     export VITE_CONFIG_PROFILE_URL=http://config.e2e.invalid/profiles/sandbox.json \
       E2E_BAKED_PROFILE_FILE="$E2E_WORLD_SNAPSHOT/profile-placeholder.json" VITE_PROVER_ENABLED=false &&
     # As `pnpm build`, whose own NODE_OPTIONS would drop the preload.
-    NODE_OPTIONS="--max-old-space-size=8192 --import $bake_route" npx vite build --sourcemap hidden)
+    NODE_OPTIONS="--max-old-space-size=8192 --import $bake_route" npx vite build --sourcemap hidden --outDir "$out")
   rm -f "$env_sh"
 }
 function wallet_dist_outputs {
@@ -388,6 +390,17 @@ function wallet_dist_outputs {
 }
 function wallet_dist {
   cached wallet-dist "${WALLET_DIST_HASH:-$(hash_of wallet_dist_patterns)}" build_wallet_dist wallet_dist_outputs
+}
+# The same build, pinned to the world's mock OHTTP relay, for the privacy spec.
+function build_wallet_dist_ohttp {
+  OHTTP_SANDBOX_PIN_DIR=$root/packages/tooling/sandbox-env/mock-ohttp-relay/pins build_wallet_dist dist-ohttp
+}
+function wallet_dist_ohttp_outputs {
+  echo packages/web-wallet/dist-ohttp
+}
+function wallet_dist_ohttp {
+  cached wallet-dist-ohttp "${WALLET_DIST_HASH:-$(hash_of wallet_dist_patterns)}" build_wallet_dist_ohttp \
+    wallet_dist_ohttp_outputs
 }
 
 ### TESTS ##############################################################################################################

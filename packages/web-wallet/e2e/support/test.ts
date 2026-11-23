@@ -29,7 +29,7 @@ const SNAPSHOT = process.env.E2E_WORLD_SNAPSHOT
 if (SNAPSHOT) setFlagsFromString("--no-wasm-code-gc")
 /** Where this worker serves the built wallet from disk, once its server is up. */
 let walletOrigin: string | undefined
-const PLACEHOLDER_ORIGIN = /^http:\/\/[a-z0-9-]+\.e2e\.invalid(?=\/|$)/
+const PLACEHOLDER_ORIGIN = /^https?:\/\/[a-z0-9-]+\.e2e\.invalid(?=\/|$)/
 
 /**
  * In a world every wallet poll waits for the world's signal, sent on each change of its chains, and never for a
@@ -155,6 +155,11 @@ export function worldAccountDb(): E2EWorld["accountDb"] | undefined {
   return current?.accountDb
 }
 
+/** The origins the world's mock OHTTP gateway has forwarded to, for the privacy spec. */
+export function worldRelayedOrigins(): string[] | undefined {
+  return current?.relayedOrigins()
+}
+
 async function routeToWorld(context: BrowserContext): Promise<void> {
   if (routed.has(context)) return
   routed.add(context)
@@ -179,13 +184,16 @@ async function routeToWorld(context: BrowserContext): Promise<void> {
 }
 
 export const test = SNAPSHOT
-  ? base.extend<{ world: E2EWorld }, { routedBrowser: Browser; warmWorld: void; wallet: string }>({
+  ? base.extend<
+      { world: E2EWorld },
+      { routedBrowser: Browser; warmWorld: void; wallet: string; walletDist: string }
+    >({
+      // The wallet build a spec runs: `dist`, or `dist-ohttp`, pinned to the mock OHTTP relay.
+      walletDist: ["dist", { scope: "worker", option: true }],
       // The built wallet at an origin of its own, for every context in this worker.
       wallet: [
-        // Playwright reads a fixture's needs from its first parameter's pattern, which may not be empty.
-        async ({ playwright }, use) => {
-          void playwright
-          const { origin, close } = await serveDist()
+        async ({ walletDist }, use) => {
+          const { origin, close } = await serveDist(walletDist)
           walletOrigin = origin
           await use(origin)
           walletOrigin = undefined

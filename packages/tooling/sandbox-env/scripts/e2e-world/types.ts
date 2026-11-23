@@ -8,6 +8,8 @@ export interface E2EWorld {
   onChange(listener: () => void): () => void
   /** account-service's database, for a spec that seeds it directly. */
   accountDb: { query(sql: string, params?: unknown[]): Promise<{ rows: unknown[] }> }
+  /** The origins the mock OHTTP gateway has forwarded a request to. */
+  relayedOrigins(): string[]
   stop(): Promise<void>
 }
 

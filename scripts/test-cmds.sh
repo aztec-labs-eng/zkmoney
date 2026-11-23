@@ -136,7 +136,7 @@ const listed = execFileSync("npx", ["playwright", "test", "-c", "playwright.ligh
   encoding: "utf8",
   env: { ...process.env, E2E_WORLD_SNAPSHOT: process.env.E2E_WORLD_SNAPSHOT ?? `${root}/.test-all/e2e-world` },
 })
-for (const m of listed.matchAll(/^\s+\[wallet\] › (\S+?\.spec\.ts):(\d+):\d+ › /gm))
+for (const m of listed.matchAll(/^\s+\[(?:wallet|privacy)\] › (\S+?\.(?:spec|privacy)\.ts):(\d+):\d+ › /gm))
   slow.push(`:ISOLATE=1:CPUS=4:TMPFS_SIZE=4g ${runTest("packages/web-wallet", `e2e/${m[1]}:${m[2]}`)}`)
 // sandbox-env's sandbox suites, each file in an E2E world of its own.
 for (const file of await vitestFiles(`${root}/packages/tooling/sandbox-env`, ["-c", "vitest.world.config.ts"]))

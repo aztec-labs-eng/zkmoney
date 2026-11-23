@@ -19,3 +19,11 @@ The features document beside the profile is trusted the same way, including the 
 ## TA-3 The user's device is trusted
 
 The wallet trusts the device it runs on: its operating system, browser, browser extensions and passkey authenticator. A finding that needs malware, a malicious extension or access to the unlocked device is out of scope. Other websites, and any link, paylink or message the user opens, are not trusted.
+
+## TA-4 The OHTTP relay and gateway do not collude
+
+A build that pins OHTTP sends its data-plane requests through a third party's relay to zk.money's gateway ([OHTTP](../architecture/edge-and-network.md#a-pinned-wallet-request-ohttp)). The relay sees the user's IP address but not the requests. The gateway sees the requests but not the address. The wallet trusts that the two do not combine what they see. A finding that needs them to share logs is out of scope.
+
+The build fixes the gateway, its key and the relays, so every user of a build shares them. A build or a config profile served to one user alone could still single that user out; that is [TA-2](#ta-2-the-operators-build-and-config-profile-are-trusted).
+
+OHTTP does not hide timing, size or request count from the gateway. It does not cover a stand-in relay, which zk.money runs and the wallet marks degraded, an endpoint set in Settings, or the flows under [egress outside OHTTP](../architecture/edge-and-network.md#egress-outside-ohttp). A report that one of these shows the user's IP address describes documented behavior.

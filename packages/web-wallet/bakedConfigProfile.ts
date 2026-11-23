@@ -194,6 +194,22 @@ export function bakeOhttpPin(env: Env, dir = OHTTP_PIN_DIR): BakedOhttpPin | und
   return { payload, pin }
 }
 
+/**
+ * The mock relay's pin directory (`OHTTP_SANDBOX_PIN_DIR`), for a sandbox build only: any other
+ * profile's pin must be the committed one.
+ */
+export function sandboxOhttpPinDir(env: Env): string | undefined {
+  const dir = env.OHTTP_SANDBOX_PIN_DIR
+  if (!dir) return undefined
+  if (env.VITE_CONFIG_EXPECTED_PROFILE_ID !== "sandbox") {
+    throw new WalletError(
+      "config.invalid",
+      "OHTTP_SANDBOX_PIN_DIR is set, but the build's profile is not the sandbox's",
+    )
+  }
+  return dir
+}
+
 async function fetchProfile(
   profileUrl: string,
   fetchImpl: typeof fetch | undefined,

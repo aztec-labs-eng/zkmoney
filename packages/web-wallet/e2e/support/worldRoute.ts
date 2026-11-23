@@ -57,7 +57,7 @@ async function fulfillAt(route: Route, url: string): Promise<void> {
   }
 }
 
-const DIST = resolve(dirname(fileURLToPath(import.meta.url)), "../../dist")
+const WALLET = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const TYPES: Record<string, string> = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -77,12 +77,22 @@ const distBody = (file: string): Buffer =>
   bodies.get(file) ?? bodies.set(file, readFileSync(file)).get(file)!
 
 /**
- * The built wallet on a free port, as `vite preview` serves it: its isolation headers, index.html for app routes.
- * A server, not a route: a routed response crosses the DevTools protocol base64-encoded, a bundle's every file, which
- * a busy host stretches to seconds per page. Resolves to its origin (localhost, a secure context for passkeys) and
- * its close.
+ * The wallet built into `distDir` on a free port, as `vite preview` serves it: its isolation headers, index.html for
+ * app routes. A server, not a route: a routed response crosses the DevTools protocol base64-encoded, a bundle's every
+ * file, which a busy host stretches to seconds per page. Resolves to its origin (localhost, a secure context for
+ * passkeys) and its close.
  */
-export async function serveDist(): Promise<{ origin: string; close: () => Promise<void> }> {
+export async function serveDist(
+  distDir = "dist",
+): Promise<{ origin: string; close: () => Promise<void> }> {
+  const DIST = resolve(WALLET, distDir)
+  if (!existsSync(join(DIST, "index.html"))) {
+    throw new Error(
+      `no wallet build in ${DIST}: run \`make wallet-dist ${
+        distDir === "dist" ? "" : "wallet-dist-ohttp"
+      }\``,
+    )
+  }
   const server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname)
     let file = resolve(DIST, `.${path}`)
