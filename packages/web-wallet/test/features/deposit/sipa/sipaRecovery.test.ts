@@ -8,6 +8,8 @@ import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { zeroAddress, type Address, type Hex } from "viem"
 import {
+  depositAmounts,
+  isNativeEth,
   sipaDepositTransition,
   type SipaDeposit,
   type SipaDepositEvent,
@@ -403,7 +405,14 @@ describe("desktopBridgeChannel", () => {
 describe("unsweepableCopy", () => {
   const ONE_DAI = "1000000000000000000"
   const TX_AMOUNT_CAP = 5166n * 10n ** 18n
-  const copy = (patch: Partial<SipaDeposit>) => unsweepableCopy(record(patch), TX_AMOUNT_CAP)
+  const copy = (patch: Partial<SipaDeposit>) => {
+    const r = record(patch)
+    return unsweepableCopy(r, {
+      amounts: depositAmounts(r),
+      nativeEth: isNativeEth(r.tokenAddress),
+      txAmountCap: TX_AMOUNT_CAP,
+    })
+  }
 
   it("names the fee when the deposit is at or below the floor", () => {
     for (const amount of ["0.4", "1"]) {
@@ -429,7 +438,9 @@ describe("unsweepableCopy", () => {
     expect(copy({ amount: "5166" })).not.toContain("larger than the network")
     expect(copy({ amount: "5167" })).toContain("larger than the network")
     // An unread cap names no cause at that end.
-    expect(unsweepableCopy(record({ amount: "8400", fee: ONE_DAI }))).not.toContain(
+    const r = record({ amount: "8400", fee: ONE_DAI })
+    const amounts = depositAmounts(r)
+    expect(unsweepableCopy(r, { amounts, nativeEth: isNativeEth(r.tokenAddress) })).not.toContain(
       "larger than the network",
     )
   })
