@@ -13,7 +13,7 @@ export type DemoEntry = { kind: "hold"; ms: number } | { kind: "link" }
 
 /**
  * The way in's entry to the demo, which the App Review notes describe: press and hold the sheet's
- * title for 2 seconds. `{ kind: "link" }` shows a Try the demo link in its place.
+ * title for 2 seconds, then let go. `{ kind: "link" }` shows a Try the demo link in its place.
  */
 export const DEMO_ENTRY: DemoEntry = { kind: "hold", ms: 2_000 }
 

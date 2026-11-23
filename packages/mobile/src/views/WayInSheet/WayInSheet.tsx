@@ -1,5 +1,5 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
-import type { ReactNode } from "react"
+import { useRef, type ReactNode } from "react"
 import { Alert, Linking, Pressable, StyleSheet, View } from "react-native"
 import {
   Announced,
@@ -54,6 +54,7 @@ export function WayInSheet({
   onForget,
   onDemo,
 }: Props) {
+  const held = useRef(false)
   const off = !route
   const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
   const create = () => Alert.alert(copy.signUp.title, copy.signUp.body)
@@ -159,8 +160,15 @@ export function WayInSheet({
   return (
     <Sheet>
       {onDemo && DEMO_ENTRY.kind === "hold" ? (
-        // Nothing shows the hold: the App Review notes describe it.
-        <Pressable accessible={false} delayLongPress={DEMO_ENTRY.ms} onLongPress={onDemo}>
+        // Nothing shows the hold: the App Review notes describe it. The demo opens as the finger
+        // lifts: a sheet taken down under a touch leaves iOS to drop the next tap.
+        <Pressable
+          accessible={false}
+          delayLongPress={DEMO_ENTRY.ms}
+          onPressIn={() => (held.current = false)}
+          onLongPress={() => (held.current = true)}
+          onPressOut={() => held.current && onDemo()}
+        >
           {head}
         </Pressable>
       ) : (
