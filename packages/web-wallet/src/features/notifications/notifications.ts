@@ -6,9 +6,11 @@ import {
   type Transfers,
   derived,
   memoryStore,
+  mergedRows,
   reorgEvent,
   type After,
   type ConfirmationOutcome,
+  type FeedBase,
   type Milestones,
   type NotificationEvent,
   type Notifications,
@@ -25,8 +27,6 @@ import {
   type Transaction,
   type UpgradePricing,
 } from "@obsidion/front-core"
-import { mergedRows } from "../../ui/activity/feedSources"
-import type { FeedBase } from "../../ui/activity/feedSources"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import { listsEnding } from "@obsidion/wallet-features/operations/operationEntries"
 
