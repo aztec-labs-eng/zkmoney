@@ -38,7 +38,7 @@ A saved URL must be an absolute http(s) URL, scheme and `//` included, without e
 
 ## The private relay
 
-On a build that pins OHTTP ([edge and network](../architecture/edge-and-network.md#a-pinned-wallet-request-ohttp)), the default node and the default Ethereum RPC are reached through the relay. A node or Ethereum RPC saved in the editor is reached directly, so its operator sees the user's IP address; the editor says so under those two fields. Routing and that note read one list, `RELAYED_KINDS` in `packages/web-wallet/src/config/endpointOverrides.ts`. The old-network node and the enclave are always dialed directly.
+On a build that pins OHTTP ([edge and network](../architecture/edge-and-network.md#a-pinned-wallet-request-ohttp)), the default node and the default Ethereum RPC are reached through the relay. A node or Ethereum RPC saved in the editor that is not the default is reached directly, so its operator sees the user's IP address; the editor says so under those two fields. A saved URL that matches the default still goes through the relay. Routing and that note read one list, `RELAYED_KINDS` in `packages/web-wallet/src/config/endpointOverrides.ts`. The old-network node and the enclave are always dialed directly.
 
 A pinned build takes its default node and Ethereum RPC from the profile it baked, not the live one, and carries no key for the default node, since the gateway injects one. Settings → Advanced shows a read-only "Private relay" row that names the relay, or "Degraded" on a stand-in.
 
