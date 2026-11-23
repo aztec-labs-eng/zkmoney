@@ -11,7 +11,7 @@ import {
   type OxideIdentityDeps,
   type ResolvedMsk,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
+import { ohttpFetchOf, type WebWalletConfig } from "../../config/env"
 import { AmbiguousPasskeyError, NoWalletForPasskeyError } from "@obsidion/passkey-web"
 import { bootstrapKeyProvider } from "../registration/registrationDeps"
 
@@ -57,6 +57,7 @@ export function reservedNameHashes(
 ): Promise<Hex[]> {
   return new AccountServiceClient(config.accountServiceUrl, {
     bootstrapProvider: bootstrapKeyProvider(bootstrap),
+    fetchImpl: ohttpFetchOf(config),
   }).claimedNames({ timeoutMs: RESERVATION_TIMEOUT_MS })
 }
 
@@ -84,6 +85,7 @@ export async function boundNameGrantOwner(
   const details = await new AccountServiceClient(config.accountServiceUrl, {
     readOnly: true,
     timeoutMs: RESERVATION_TIMEOUT_MS,
+    fetchImpl: ohttpFetchOf(config),
   }).availableNameDetails(nameHash, token, bootstrap.address)
   return details.grantBound === true && details.grantValid === true
 }

@@ -10,7 +10,7 @@ import {
 } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 import type { DrawnNameResponse } from "@obsidion/core/types"
-import type { WebWalletConfig } from "../../config/env"
+import { ohttpFetchOf, type WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import type { SignupStash } from "./signupStash"
@@ -37,7 +37,11 @@ function isStatus(value: unknown): value is "available" | "reserved" | "blocked"
 
 /** Credential-free: the probe is an open route, and typing a name must not need keys. */
 const accountServiceReader = (config: WebWalletConfig) =>
-  new AccountServiceClient(config.accountServiceUrl, { readOnly: true, timeoutMs: TIMEOUT_MS })
+  new AccountServiceClient(config.accountServiceUrl, {
+    readOnly: true,
+    timeoutMs: TIMEOUT_MS,
+    fetchImpl: ohttpFetchOf(config),
+  })
 
 export type NameProbe = { status: NameAvailability; grantValid: boolean; grantBound: boolean }
 
@@ -52,9 +56,10 @@ async function readAvailability(page: PageFacts, handle: string, grantToken?: st
 /** A tag the claim server draws for a visitor with no passkey yet, with the grant its claim spends. */
 export async function drawTag({ config, chain }: PageFacts): Promise<DrawnNameResponse> {
   const tuple = await chain.oxideTuple.read()
-  return new AccountServiceClient(config.accountServiceUrl, { readOnly: true }).drawName(
-    requireTupleField(tuple, "ensDomain"),
-  )
+  return new AccountServiceClient(config.accountServiceUrl, {
+    readOnly: true,
+    fetchImpl: ohttpFetchOf(config),
+  }).drawName(requireTupleField(tuple, "ensDomain"))
 }
 
 /** A route grant is usable until revoked, including after it is bound to a passkey. */

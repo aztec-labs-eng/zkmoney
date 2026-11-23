@@ -13,7 +13,7 @@ import {
   type Task,
 } from "@obsidion/front-core"
 import { FpcRefuelService, type FpcRefuelTarget, type ObsidionWallet } from "@obsidion/sdk"
-import { l1ChainFor, l1Transport, type WebWalletConfig } from "../../config/env"
+import { ccipRead, l1ChainFor, l1Transport, type WebWalletConfig } from "../../config/env"
 
 /** The least time between two bursts of checks: the flows owing one meanwhile share the next. */
 export const REFUEL_COOLDOWN_MS = 60_000
@@ -30,7 +30,11 @@ export const pageFpcRefuel = (
       new FpcRefuelService(
         w,
         w.node,
-        createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
+        createPublicClient({
+          chain: l1ChainFor(config.l1ChainId),
+          transport: l1Transport(config),
+          ccipRead: ccipRead(config),
+        }),
         { threshold: config.fpcRefuelThreshold },
       ),
   )

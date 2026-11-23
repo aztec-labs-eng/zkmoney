@@ -36,7 +36,7 @@ import {
   type Withdrawals,
   type WithdrawalWiring,
 } from "@obsidion/front-core"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
+import { ccipRead, l1Transport, type WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import {
   desktopBridgeChannel,
@@ -296,7 +296,10 @@ export async function selfFinalize(
   opts: SelfFinalizeOptions,
 ): Promise<Hex> {
   const { config, chain } = opts.session.page
-  const publicClient = createPublicClient({ transport: l1Transport(config) })
+  const publicClient = createPublicClient({
+    transport: l1Transport(config),
+    ccipRead: ccipRead(config),
+  })
   const wiring =
     recordWiring(record) ??
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await chain.oxideTuple.read())))

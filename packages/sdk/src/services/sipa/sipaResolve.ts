@@ -12,7 +12,16 @@
  * a contract call.
  */
 
-import { BaseError, HttpRequestError, type Address, type PublicClient } from "viem"
+import {
+  BaseError,
+  HttpRequestError,
+  isHex,
+  stringify,
+  type Address,
+  type CcipRequestParameters,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { resolveName } from "@oxide/l1-contracts"
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
@@ -51,6 +60,74 @@ export async function resolveSipaAddress(
     throw new Error(`SIPA resolve returned the zero address for "${name}"`)
   }
   return address
+}
+
+/**
+ * A `ccipRead` option that sends the CCIP-read (EIP-3668) gateway request through `fetchImpl`;
+ * viem's own request calls the global fetch. A throw from `fetchImpl` ends the lookup as itself,
+ * so a wallet error code stays in the cause chain. Each gateway request, body included, ends after
+ * `timeoutMs`, as viem's HTTP transport does, so a stalled relay fails the lookup.
+ */
+export function ccipReadOver(
+  fetchImpl: typeof fetch,
+  timeoutMs = 10_000,
+): {
+  request: (parameters: CcipRequestParameters) => Promise<Hex>
+} {
+  return {
+    request: async ({ data, sender, urls, requestOptions }) => {
+      let error: Error = new Error("CCIP-read: no gateway URL")
+      const caller = requestOptions?.signal
+      for (const url of urls) {
+        if (caller?.aborted) throw caller.reason
+        const deadline = AbortSignal.timeout(timeoutMs)
+        const signal = caller ? AbortSignal.any([caller, deadline]) : deadline
+        const post = !url.includes("{data}")
+        const body = post ? { data, sender } : undefined
+        const response = await fetchImpl(
+          url.replace("{sender}", sender.toLowerCase()).replace("{data}", data),
+          {
+            method: post ? "POST" : "GET",
+            ...(post
+              ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } }
+              : {}),
+            signal,
+          },
+        )
+        let result: unknown
+        try {
+          result = response.headers.get("content-type")?.startsWith("application/json")
+            ? ((await response.json()) as { data?: unknown } | null)?.data
+            : await response.text()
+        } catch (cause) {
+          error = new HttpRequestError({
+            body,
+            details: (cause as Error).message,
+            ...(response.ok ? {} : { status: response.status }),
+            url,
+          })
+          continue
+        }
+        if (!response.ok) {
+          const reason = (result as { error?: unknown } | undefined)?.error
+          error = new HttpRequestError({
+            body,
+            details: reason ? stringify(reason) : response.statusText,
+            headers: response.headers,
+            status: response.status,
+            url,
+          })
+          continue
+        }
+        if (!isHex(result)) {
+          error = new Error(`CCIP-read gateway ${url} answered without hex data`)
+          continue
+        }
+        return result
+      }
+      throw error
+    },
+  }
 }
 
 /**

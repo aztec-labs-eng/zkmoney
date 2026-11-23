@@ -26,15 +26,26 @@ export interface TeeSignerSource {
 /** Connects a signer for the domain of the L1 portal `portal` over the enclave fleet at `fleetUrl`. */
 export type FleetSignerConnector = (fleetUrl: string, portal: Hex) => Promise<RegisteredTeeSigner>
 
-/** Connects fresh `FleetSigner`s, reading each portal's `TeeRegistry` over `l1RpcUrl`. */
-export function fleetSignerConnector(l1RpcUrl: string, l1Chain: Chain): FleetSignerConnector {
+/**
+ * Connects fresh `FleetSigner`s, reading each portal's `TeeRegistry` over `l1RpcUrl`, through
+ * `l1Fetch` when given. viem does not retry `l1Fetch`, and never follows a CCIP-read.
+ */
+export function fleetSignerConnector(
+  l1RpcUrl: string,
+  l1Chain: Chain,
+  l1Fetch?: typeof fetch,
+): FleetSignerConnector {
   // `ViemClient` requires `FallbackTransport<HttpTransport[]>`, and the `as unknown` bridges the readonly-vs-mutable
   // tuple mismatch between this viem copy and the one the sdk uses. The http `timeout` bounds the L1 reads (the portal
   // domain and the `TeeRegistry` registration) that `FleetSigner.connect()` makes outside its own AbortController.
   const client = () =>
     createPublicClient({
       chain: l1Chain,
-      transport: fallback([http(l1RpcUrl, { timeout: 10_000 })]),
+      transport: fallback(
+        [http(l1RpcUrl, { timeout: 10_000, fetchFn: l1Fetch })],
+        l1Fetch ? { retryCount: 0 } : {},
+      ),
+      ccipRead: false,
     }) as unknown as Parameters<typeof loadTeeSigner>[2]
   return (fleetUrl, portal) => loadTeeSigner(fleetUrl, portal, client())
 }

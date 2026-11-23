@@ -1,6 +1,8 @@
 import { createAztecNodeClient, type AztecNode } from "@aztec-labs/aztec.js/node"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
-import { defaultFetch } from "@aztec-labs/foundation/json-rpc/client"
+import { jsonStringify } from "@aztec-labs/foundation/json-rpc"
+import { defaultFetch, type JsonRpcFetch } from "@aztec-labs/foundation/json-rpc/client"
+import { NoRetryError } from "@aztec-labs/foundation/retry"
 import { AZTEC_API_KEY_HEADER } from "@obsidion/core/constants"
 
 /**
@@ -60,6 +62,11 @@ function withNodeMemo(node: AztecNode): AztecNode {
   }) as AztecNode
 }
 
+export interface CreateNodeOptions {
+  /** The fetch every JSON-RPC request goes through. Each request is sent once, with no retry. */
+  fetchImpl?: typeof fetch
+}
+
 /**
  * The single node-client factory for the monorepo, so API-key threading lives in one place.
  *
@@ -70,11 +77,48 @@ function withNodeMemo(node: AztecNode): AztecNode {
  * request as {@link AZTEC_API_KEY_HEADER}, injected by wrapping the client's fetch. Passing no
  * key produces a plain unauthenticated client, which is what an open node (sandbox) wants.
  */
-export function createNode(url: string, apiKey?: string, batchWindowMS?: number): AztecNode {
-  const fetch: typeof defaultFetch | undefined = apiKey
+export function createNode(
+  url: string,
+  apiKey?: string,
+  batchWindowMS?: number,
+  { fetchImpl }: CreateNodeOptions = {},
+): AztecNode {
+  const keyHeader: Record<string, string> = apiKey ? { [AZTEC_API_KEY_HEADER]: apiKey } : {}
+  const fetch: JsonRpcFetch | undefined = fetchImpl
+    ? jsonRpcFetch(fetchImpl, keyHeader)
+    : apiKey
     ? (host, body, extraHeaders = {}, noRetry = false) =>
-        defaultFetch(host, body, { ...extraHeaders, [AZTEC_API_KEY_HEADER]: apiKey }, noRetry)
+        defaultFetch(host, body, { ...extraHeaders, ...keyHeader }, noRetry)
     : undefined
 
   return withNodeMemo(createAztecNodeClient(url, { fetch, batchWindowMS }))
+}
+
+/**
+ * stdlib's `defaultFetch` over `fetchImpl`, held to it by a parity test. A throw from `fetchImpl`
+ * passes through unwrapped, so its wallet error code survives.
+ */
+function jsonRpcFetch(fetchImpl: typeof fetch, keyHeader: Record<string, string>): JsonRpcFetch {
+  return async (host, body, extraHeaders = {}, noRetry = false) => {
+    const response = await fetchImpl(host, {
+      method: "POST",
+      body: jsonStringify(body),
+      headers: { "content-type": "application/json", ...extraHeaders, ...keyHeader },
+    })
+    const text = await response.text()
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      throw new Error(`Node ${host} answered ${response.status} with a body that is not JSON`)
+    }
+    if (!response.ok) {
+      const message = (parsed as { error?: { message?: unknown } } | null)?.error?.message
+      const error = `Node ${host} answered ${response.status}: ${String(message ?? text)}`
+      if (noRetry || (response.status >= 400 && response.status < 500))
+        throw new NoRetryError(error)
+      throw new Error(error)
+    }
+    return { response: parsed, headers: response.headers }
+  }
 }

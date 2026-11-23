@@ -191,6 +191,12 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
+  /** The OHTTP relay could not be reached or redirected, or it or the gateway was down or busy. */
+  | "ohttp.relayUnreachable"
+  /** The OHTTP relay or gateway refused the request. */
+  | "ohttp.rejected"
+  /** The OHTTP response could not be read. */
+  | "ohttp.invalidResponse"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
@@ -217,10 +223,22 @@ export class WalletError extends Error {
   }
 }
 
-/** `e` as a failure: a `WalletError` keeps its code, anything else takes `fallback`. */
+/** The first `WalletError` in `e`'s cause chain, `e` included: clients wrap what fetch throws. */
+export function walletErrorIn(e: unknown): WalletError | undefined {
+  const seen = new Set<unknown>()
+  for (let at = e; typeof at === "object" && at !== null && !seen.has(at); ) {
+    if (at instanceof WalletError) return at
+    seen.add(at)
+    const { cause, data } = at as { cause?: unknown; data?: unknown }
+    at = data instanceof WalletError ? data : cause
+  }
+  return undefined
+}
+
+/** `e` as a failure: the first `WalletError` in its causes keeps its code, else `fallback`. */
 export function toFailure(e: unknown, fallback: ErrorCode = "unknown"): Failure {
-  if (e instanceof WalletError)
-    return e.detail ? { code: e.code, detail: e.detail } : { code: e.code }
+  const found = walletErrorIn(e)
+  if (found) return found.detail ? { code: found.code, detail: found.detail } : { code: found.code }
   return { code: fallback, detail: e instanceof Error ? e.message : String(e) }
 }
 

@@ -609,6 +609,9 @@ importers:
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
+      '@obsidion/ohttp':
+        specifier: workspace:*
+        version: link:../ohttp
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../sdk

@@ -1,5 +1,10 @@
 import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
-import { Network, createClassArtifactResolver } from "@obsidion/sdk"
+import {
+  Network,
+  ccipReadOver,
+  createClassArtifactResolver,
+  type CreateNodeOptions,
+} from "@obsidion/sdk"
 import {
   createArtifactCatalog,
   retiredRollupNodes,
@@ -32,7 +37,15 @@ import type { SavingsPortal } from "@obsidion/core/oxide"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { loadWalletFeatures } from "./walletFeatures"
-import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
+import {
+  PredicateScreeningService,
+  WalletError,
+  createOhttpFetch,
+  passThroughScreener,
+  type AddressScreener,
+  type OhttpFetchOptions,
+  type PredicateScreeningConfig,
+} from "@obsidion/front-core"
 import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
@@ -49,6 +62,9 @@ export interface EndpointProvenance {
   source: EndpointSource
   isDefault: boolean
 }
+
+/** Where the wallet's OHTTP relay and gateway are, and the gateway's keys. */
+export type OhttpConfig = Omit<OhttpFetchOptions, "fetchImpl">
 
 export type WebWalletConfig = {
   network: Network
@@ -153,6 +169,10 @@ export type WebWalletConfig = {
   portals: { main: readonly string[]; savings: readonly SavingsPortal[] } | undefined
   /** Empty where the profile carries none. */
   holdingCopy: HoldingCopy
+  /** The build's OHTTP relay and gateway. Absent, every request goes direct. */
+  ohttp?: OhttpConfig
+  /** The page's one OHTTP fetch, which boot builds from `ohttp`. Read it through `ohttpFetchOf`. */
+  ohttpFetch?: typeof fetch
 }
 
 /** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
@@ -323,6 +343,8 @@ export type BaseWebWalletConfig = Omit<
   | "holdings"
   | "portals"
   | "holdingCopy"
+  | "ohttp"
+  | "ohttpFetch"
 >
 
 export function loadConfig(
@@ -371,6 +393,8 @@ export interface ResolveBootConfigInput {
   bakedFeatures?: unknown
   /** Demo mode: its own partition and an in-memory wallet database; nothing persistent is touched. */
   demoStorage?: boolean
+  /** The build's OHTTP relay and gateway; absent, every request goes direct. */
+  ohttp?: OhttpConfig
 }
 
 export interface WebBootConfig {
@@ -638,7 +662,9 @@ export async function resolveBootConfig(
   })
   const resolveClassArtifact = createClassArtifactResolver(artifacts.resolvePin, input.fetchImpl)
   return {
-    config: merged,
+    config: input.ohttp
+      ? { ...merged, ohttp: input.ohttp, ohttpFetch: createOhttpFetch(input.ohttp) }
+      : merged,
     contractServiceOptions: {
       source: "profile",
       config: boot.snapshot,
@@ -660,9 +686,64 @@ export async function resolveBootConfig(
 }
 
 /**
+ * The page's OHTTP fetch, or undefined when the build names no relay. A config that names a relay
+ * but holds no fetch is refused, so no client goes direct by mistake.
+ */
+export function ohttpFetchOf(config: WebWalletConfig): typeof fetch | undefined {
+  if (!config.ohttp) return undefined
+  if (!config.ohttpFetch) {
+    throw new WalletError("invariant", "the build names an OHTTP relay, but the page has no fetch")
+  }
+  return config.ohttpFetch
+}
+
+/** The OHTTP fetch for an endpoint the build or profile chose. A URL the user set goes direct. */
+export function endpointFetch(
+  config: WebWalletConfig,
+  kind: EndpointKind,
+): typeof fetch | undefined {
+  const fetchImpl = ohttpFetchOf(config)
+  return fetchImpl && config.endpoints[kind].isDefault ? fetchImpl : undefined
+}
+
+export function nodeOptions(config: WebWalletConfig): CreateNodeOptions {
+  return { fetchImpl: endpointFetch(config, "node") }
+}
+
+/**
+ * The page's address screener. Over OHTTP the gateway reaches Predicate and adds its key, so a
+ * same-origin proxy base is dropped for the service's absolute default.
+ */
+export function addressScreener(config: WebWalletConfig): AddressScreener {
+  if (!config.predicate) return passThroughScreener
+  const fetchImpl = ohttpFetchOf(config)
+  if (!fetchImpl) return new PredicateScreeningService(config.predicate)
+  const { baseUrl, ...rest } = config.predicate
+  const absolute = baseUrl !== undefined && /^https?:\/\//i.test(baseUrl)
+  return new PredicateScreeningService(absolute ? config.predicate : rest, fetchImpl)
+}
+
+/** The gateway's `l1` batch cap: the most calls one relayed JSON-RPC body may carry. */
+const OHTTP_L1_BATCH_SIZE = 100
+
+/**
  * The L1 transport every browser-side public client shares — one seam for endpoint policy.
  * Same-tick requests coalesce into one JSON-RPC batch, so parallel reads cost one round trip.
+ * Over OHTTP a batch fits the gateway's cap, and viem never retries: the caller's backoff does.
  */
 export function l1Transport(config: WebWalletConfig) {
-  return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
+  const fetchFn = endpointFetch(config, "l1Rpc")
+  if (!fetchFn) return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
+  return http(config.l1RpcUrl, {
+    timeout: 15_000,
+    batch: { batchSize: OHTTP_L1_BATCH_SIZE },
+    retryCount: 0,
+    fetchFn,
+  })
+}
+
+/** A public client's `ccipRead` option: the CCIP-read gateway request goes over OHTTP too. */
+export function ccipRead(config: WebWalletConfig) {
+  const fetchImpl = ohttpFetchOf(config)
+  return fetchImpl ? ccipReadOver(fetchImpl) : undefined
 }

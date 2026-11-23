@@ -185,5 +185,10 @@ export default {
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",
+  // Proposed copy for the three private-relay failures, pending review.
+  "ohttp.relayUnreachable":
+    "The request didn't get through the private relay. Try again in a moment.",
+  "ohttp.rejected": "The private relay refused the request.",
+  "ohttp.invalidResponse": "The private relay sent an answer the wallet can't read. Try again.",
   "unknown": "Something went wrong. Try again.",
 } as const satisfies Partial<Record<ErrorCode, string>>

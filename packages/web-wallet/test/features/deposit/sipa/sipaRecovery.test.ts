@@ -395,7 +395,11 @@ describe("desktopBridgeChannel", () => {
     })
 
     await expect(channel.waitForReceipt(HASH)).resolves.toBe(true)
-    expect(waitForTransactionReceipt).toHaveBeenCalledWith({ hash: HASH, pollingInterval: 4_000 })
+    expect(waitForTransactionReceipt).toHaveBeenCalledWith({
+      hash: HASH,
+      pollingInterval: 4_000,
+      timeout: 180_000,
+    })
     expect(stages).toEqual(["awaiting-browser", "confirming"])
   })
 })

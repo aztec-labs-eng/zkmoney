@@ -79,6 +79,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 vi.mock("../../../../src/config/env", () => ({
   l1ChainFor: () => ({ name: "Sepolia" }),
+  endpointFetch: () => undefined,
 }))
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),

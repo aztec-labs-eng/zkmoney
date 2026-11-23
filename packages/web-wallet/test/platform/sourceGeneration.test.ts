@@ -14,6 +14,7 @@ vi.mock("@obsidion/sdk", () => ({
   }),
   WebAuthnAlphaAuthProvider: class {},
 }))
+vi.mock("../../src/config/env", () => ({ nodeOptions: () => ({}) })) // debt-check-ignore: the real config/env cannot load under this file's @obsidion/sdk mock
 const config = {
   nodeUrl: "https://v6.rpc.example",
   nodeApiKey: "key",

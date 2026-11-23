@@ -1,5 +1,5 @@
 export { OhttpError, type OhttpErrorCode } from "./errors.js"
-export { MEDIA_TYPE_KEYS, MEDIA_TYPE_REQUEST, MEDIA_TYPE_RESPONSE } from "./suite.js"
+export { MEDIA_TYPE_KEYS, MEDIA_TYPE_REQUEST, MEDIA_TYPE_RESPONSE, REFUSAL_FIELD } from "./suite.js"
 export {
   type KeyConfig,
   type SymmetricAlgorithm,

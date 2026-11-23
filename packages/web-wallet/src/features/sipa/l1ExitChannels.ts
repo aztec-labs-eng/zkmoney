@@ -4,10 +4,19 @@
  * the launcher hands the prepared transaction to a helper page in the user's default browser and
  * the funds go to an address the user types (any EOA can submit — only `target` is paid).
  */
-import type { Address, Hex, PublicClient } from "viem"
+import {
+  HttpRequestError,
+  RpcError,
+  RpcRequestError,
+  TimeoutError,
+  type Address,
+  type Hex,
+  type PublicClient,
+  type TransactionReceipt,
+} from "viem"
 import type { Config } from "wagmi"
 import type { Pace } from "@obsidion/core/cadence"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, walletErrorIn } from "@obsidion/core/errors"
 import { l1ChainFor, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { submitViaDesktopBridge } from "../../platform/desktopBridge"
@@ -16,6 +25,49 @@ import copy from "./l1ExitChannels.copy"
 
 /** A live L1 receipt wait's interval. viem keeps its own timer, which no pace wake reaches. */
 export const L1_RECEIPT_POLL_MS = 4_000
+
+/** The longest a receipt is waited for: viem's default. */
+const L1_RECEIPT_TIMEOUT_MS = 180_000
+
+/**
+ * What viem's transport retries (`shouldRetry` in viem's `utils/buildRequest.ts`, not exported),
+ * less 403 and 413, which a later read would get again. -1 is viem's code for a batch answered
+ * with one error object, such as a node's rate limit.
+ */
+const RETRIED_STATUSES: ReadonlySet<number> = new Set([408, 429, 500, 502, 503, 504])
+const RETRIED_CODES: ReadonlySet<number> = new Set([-1, 429, -32005, -32007, -32603])
+
+/** A failed read that a later one may get past. */
+function transient(e: unknown): boolean {
+  const walletError = walletErrorIn(e)
+  if (walletError) return walletError.code === "ohttp.relayUnreachable"
+  if (e instanceof TimeoutError) return true
+  if (e instanceof HttpRequestError) return !e.status || RETRIED_STATUSES.has(e.status)
+  return (e instanceof RpcError || e instanceof RpcRequestError) && RETRIED_CODES.has(e.code)
+}
+
+/**
+ * A sent transaction's receipt. viem ends its wait on any failed read but "not found", so a
+ * transient one is waited through, within the one timeout.
+ */
+export async function waitForL1Receipt(
+  client: Pick<PublicClient, "waitForTransactionReceipt">,
+  hash: Hex,
+  pollingInterval: number,
+): Promise<TransactionReceipt> {
+  const deadline = Date.now() + L1_RECEIPT_TIMEOUT_MS
+  let timeout = L1_RECEIPT_TIMEOUT_MS
+  for (;;) {
+    try {
+      return await client.waitForTransactionReceipt({ hash, pollingInterval, timeout })
+    } catch (e) {
+      if (!transient(e)) throw e
+      await new Promise((resolve) => setTimeout(resolve, pollingInterval))
+      timeout = deadline - Date.now()
+      if (timeout <= 0) throw e
+    }
+  }
+}
 
 /** Progress of one L1 submission — shared by both exits. */
 export type L1ExitStage = "signing" | "awaiting-browser" | "confirming"
@@ -76,10 +128,11 @@ export async function injectedWalletChannel(
     },
     waitForReceipt: async (hash) => {
       opts.onStage?.("confirming")
-      const receipt = await publicClient.waitForTransactionReceipt({
+      const receipt = await waitForL1Receipt(
+        publicClient,
         hash,
-        pollingInterval: opts.pace.foreignMs(L1_RECEIPT_POLL_MS),
-      })
+        opts.pace.foreignMs(L1_RECEIPT_POLL_MS),
+      )
       return receipt.status === "success"
     },
   }
@@ -121,10 +174,11 @@ export function desktopBridgeChannel(params: DesktopBridgeChannelParams): L1Exit
     },
     waitForReceipt: async (hash) => {
       params.onStage?.("confirming")
-      const receipt = await params.publicClient.waitForTransactionReceipt({
+      const receipt = await waitForL1Receipt(
+        params.publicClient,
         hash,
-        pollingInterval: params.pace.foreignMs(L1_RECEIPT_POLL_MS),
-      })
+        params.pace.foreignMs(L1_RECEIPT_POLL_MS),
+      )
       return receipt.status === "success"
     },
   }

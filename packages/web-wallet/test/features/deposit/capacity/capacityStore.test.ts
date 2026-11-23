@@ -206,7 +206,9 @@ describe("capacityStore", () => {
     const { depositCapacityStore } = await load()
     const store = depositCapacityStore(page, key(PORTAL))
     expect((await store.retry()).status).toBe("fresh")
-    expect(createNode).toHaveBeenCalledWith(config.nodeUrl, config.nodeApiKey)
+    expect(createNode).toHaveBeenCalledWith(config.nodeUrl, config.nodeApiKey, undefined, {
+      fetchImpl: undefined,
+    })
     const preBoot = nodes.preBoot as ReturnType<typeof makeNode>
     expect(preBoot.getSyncedL1Timestamp).toHaveBeenCalled()
 

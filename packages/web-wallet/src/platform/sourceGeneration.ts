@@ -6,7 +6,7 @@ import {
 } from "@obsidion/core/types"
 import { toFailure, WalletError } from "@obsidion/core/errors"
 import { createNode, WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
-import type { WebWalletConfig } from "../config/env"
+import { nodeOptions, type WebWalletConfig } from "../config/env"
 import { iosSettings } from "./barretenberg"
 import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
 
@@ -22,8 +22,9 @@ const identities = new Map<string, Promise<{ major: string; rollupAddress: strin
 function nodeIdentity(config: WebWalletConfig, nodeUrl: string) {
   let identity = identities.get(nodeUrl)
   if (!identity) {
-    const apiKey = nodeUrl === config.nodeUrl ? config.nodeApiKey : config.sourceRollupApiKey
-    identity = createNode(nodeUrl, apiKey)
+    const active = nodeUrl === config.nodeUrl
+    const apiKey = active ? config.nodeApiKey : config.sourceRollupApiKey
+    identity = createNode(nodeUrl, apiKey, undefined, active ? nodeOptions(config) : undefined)
       .getNodeInfo()
       .then((info) => ({
         major: majorOf(info.nodeVersion),
