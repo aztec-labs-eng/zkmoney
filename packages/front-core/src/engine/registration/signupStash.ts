@@ -1,8 +1,7 @@
 import { bestEffortSync } from "@obsidion/core/errors"
-import { memoryStore, normalizeTag } from "@obsidion/front-core"
-import type { TabKey, tabStash } from "../../platform/storage/tabStash"
-
-type TabStash = typeof tabStash
+import { normalizeTag } from "../../utils/normalizeTag"
+import type { TabStash } from "../page/page"
+import { memoryStore } from "../store/store"
 
 const KEYS = {
   token: "obsidion.name-grant",
@@ -31,8 +30,8 @@ export interface SignupStashState {
 
 /** A tab key's value, parsed; undefined when absent or unreadable. */
 export function readStash<T = string>(
-  stash: TabStash,
-  key: TabKey,
+  stash: Pick<TabStash, "get">,
+  key: string,
   parse = (raw: string) => raw as T,
 ) {
   try {
@@ -44,7 +43,7 @@ export function readStash<T = string>(
 }
 
 /** The drawn tag a reload resumes, read before the page opens. */
-export const readDrawnOffer = (stash: TabStash) => readStash(stash, KEYS.drawnOffer)
+export const readDrawnOffer = (stash: Pick<TabStash, "get">) => readStash(stash, KEYS.drawnOffer)
 
 /** The tag a claim route names, if the path is one. */
 function claimRouteHandle(pathname: string): string | undefined {
@@ -69,9 +68,9 @@ export function createSignupStash(stash: TabStash) {
     chosenTag: readStash<ChosenTag>(stash, KEYS.chosenTag, JSON.parse),
     tagDraft: readStash(stash, KEYS.tagDraft) ?? "",
   })
-  const put = (key: TabKey, value: string | undefined) =>
+  const put = (key: string, value: string | undefined) =>
     value ? stash.set(key, value) : stash.remove(key)
-  const write = (next: Partial<SignupStashState>, keys: [TabKey, string | undefined][]) => {
+  const write = (next: Partial<SignupStashState>, keys: [string, string | undefined][]) => {
     state.set({ ...state.get(), ...next })
     // Without tab storage the page keeps the values.
     bestEffortSync(() => {

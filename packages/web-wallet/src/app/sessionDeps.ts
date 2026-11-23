@@ -26,6 +26,8 @@ import {
   type TeeSignerSource,
   type WithdrawalSpeedupEstimator,
   valueOf,
+  createSignupStash,
+  type SignupStash,
   type TokenServices,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
@@ -46,7 +48,6 @@ import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "../features/paylink/claims"
 import { verifyTag } from "../features/contacts/registryResolution"
-import { createSignupStash, type SignupStash } from "../features/registration/signupStash"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"

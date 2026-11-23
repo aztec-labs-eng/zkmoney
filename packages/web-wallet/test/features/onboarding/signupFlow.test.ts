@@ -1,6 +1,6 @@
 // The signup flow over a real session: its passkey attempts, its lifecycle and its exits.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
-import { fixed } from "@obsidion/front-core"
+import { fixed, loadRegistrationTerms } from "@obsidion/front-core"
 
 import {
   createPasskeyTelemetry,
@@ -26,7 +26,6 @@ import {
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
 import { peekTicketSignup, stashTicketSignup } from "../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import type { PaylinkKit } from "../../../src/features/paylink/usePaylinkDeps"
 import { openTestSession } from "../../support/session"
 import { setIdentity } from "../../support/identity"

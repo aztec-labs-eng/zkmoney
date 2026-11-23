@@ -13,6 +13,7 @@ import {
   type NameClaims,
   type PendingRegistrationRecord,
   type RegistrationStore,
+  type SignupStash,
 } from "@obsidion/front-core"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
@@ -20,7 +21,6 @@ import type { OnboardingKeys } from "../../session/account"
 import type { PageFacts } from "../../session/pageChain"
 import { accountServiceFor } from "./registrationDeps"
 import { rememberReissuedClaim } from "./registrationTerms"
-import type { SignupStash } from "./signupStash"
 
 /** Shown while a self-clearing refusal is waited out: nothing has failed yet. */
 export const CLAIM_WAIT_NOTICE = "Waiting for this name's reservation to clear…"

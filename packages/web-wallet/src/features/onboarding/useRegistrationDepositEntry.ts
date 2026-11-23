@@ -10,6 +10,8 @@ import {
   registrationAt,
   type PendingRegistrationRecord,
   type Session,
+  registrationDepositCredit,
+  registrationDepositGross,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
@@ -20,8 +22,6 @@ import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
 import { useDepositAdmission, useDepositShown } from "../registration/admission"
 import {
   quotedRegistrationKind,
-  registrationDepositCredit,
-  registrationDepositGross,
   registrationQuote,
   scheduleForRecord,
   signedWithoutSchedule,

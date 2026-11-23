@@ -5,16 +5,12 @@ import type { PendingRegistrationRecord, RegistrationTerms, Session } from "@obs
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import {
-  commitRegistrationProverTip,
-  loadRegistrationTerms,
   registrationOffer,
   rememberReissuedClaim,
 } from "../../../src/features/registration/registrationTerms"
 import { releaseLinkDeposit } from "../../../src/features/paylink/ticketContinuation"
 import { checkpointRegistrationTerms } from "../../../src/features/onboarding/oxideOnboarding"
-import { testWalletDbs } from "../../support/fakeWalletDb"
 import {
-  ACCOUNT,
   SIPA,
   dai,
   earnedTerms,
@@ -23,8 +19,6 @@ import {
   seedRegistration,
   storedRegistration,
 } from "../../support/registrationFixtures"
-
-const OTHER_SIPA = "0x00000000000000000000000000000000000000c9"
 
 /** The session each test opens. */
 let session: Session
@@ -176,47 +170,6 @@ describe("a link-funded registration's binding", () => {
       kind: "registration",
       state: "queued",
     })
-  })
-})
-
-describe("the terms actions", () => {
-  it("commit a review's tip and speed with the withdrawal fee that priced them", async () => {
-    const terms = { deadline: 1 }
-    expect(
-      await after(terms, (r) =>
-        commitRegistrationProverTip(session.registrations, r, 4n, "faster", 7n),
-      ),
-    ).toEqual({
-      deadline: 1,
-      proverTip: "4",
-      speed: "faster",
-      withdrawalFee: "7",
-    })
-  })
-
-  it("resolve a tip's commit once it is saved, and reject when the save fails", async () => {
-    const { registrations } = session
-    const record = pendingRecord({ terms: { deadline: 1 } })
-    await seedRegistration(record)
-    await commitRegistrationProverTip(registrations, record, 4n, "faster", 7n)
-    expect(loadRegistrationTerms(registrations, ACCOUNT)).toMatchObject({ proverTip: "4" })
-    testWalletDbs().onApply = () => {
-      throw new Error("disk full")
-    }
-    await expect(
-      commitRegistrationProverTip(registrations, record, 5n, "faster", 7n),
-    ).rejects.toThrow()
-    testWalletDbs().onApply = undefined
-  })
-
-  it("are read by both halves of what the quote priced, never by the account alone", async () => {
-    await seedRegistration(pendingRecord({ tag: "taga", terms: { deadline: 1 } }))
-    await seedRegistration(
-      pendingRecord({ tag: "tagb", sipaAddress: OTHER_SIPA, startTime: 1, terms: { deadline: 2 } }),
-    )
-    expect(loadRegistrationTerms(session.registrations, ACCOUNT, "taga")).toEqual({ deadline: 1 })
-    expect(loadRegistrationTerms(session.registrations, ACCOUNT, "tagb")).toEqual({ deadline: 2 })
-    expect(loadRegistrationTerms(session.registrations, undefined, "taga")).toBeNull()
   })
 })
 

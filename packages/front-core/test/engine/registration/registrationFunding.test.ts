@@ -7,13 +7,14 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { createPace } from "@obsidion/core/cadence"
-import { memoryStore, queries } from "@obsidion/front-core"
 import {
   fundingTransfers,
   registrationFunding,
   type RegistrationFunding,
-} from "../../../../src/features/registration/registrationFunding"
-import { fakeClock, flush } from "../../../../../front-core/test/engine/taskTable"
+} from "../../../src/engine/registration/registrationFunding"
+import { queries } from "../../../src/engine/runtime/query"
+import { memoryStore } from "../../../src/engine/store/store"
+import { fakeClock, flush } from "../taskTable"
 
 const dai = { address: `0x${"d4".repeat(20)}` as Address, symbol: "DAI", decimals: 18 }
 const usdc = { address: `0x${"a0".repeat(20)}` as Address, symbol: "USDC", decimals: 6 }

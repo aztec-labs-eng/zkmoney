@@ -7,6 +7,8 @@ import {
   normalizeTag,
   pendingRecordState,
   selectPendingEntry,
+  claimTerms,
+  reservedUntil,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -78,10 +80,8 @@ import {
   PAYLINK_TICKET_PAUSED_MESSAGE,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   askedTotal,
-  claimTerms,
   quotedRegistrationKind,
   registrationQuote,
-  reservedUntil,
   scheduleForRecord,
   signedSchedule,
   signedWithoutSchedule,

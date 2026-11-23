@@ -1,11 +1,20 @@
 // @vitest-environment node
 /** The registration sweep fee, as the deployment's forwarding table prices it on L1. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { decodeFunctionData, encodeFunctionResult, getAddress, parseAbi, type Hex } from "viem"
+import {
+  createPublicClient,
+  decodeFunctionData,
+  encodeFunctionResult,
+  getAddress,
+  http,
+  parseAbi,
+  type Hex,
+} from "viem"
+import { foundry } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { OxideSipaIntent } from "@obsidion/sdk"
-import { chainPricing } from "../../../src/features/registration/registrationPricing"
-import { defaultConfig, testPage } from "../../support/page"
+import type { RegistrationFacts } from "../../../src/engine/registration/registrationFacts"
+import { chainPricing } from "../../../src/engine/registration/registrationPricing"
 
 const TABLE = `0x${"aa".repeat(20)}` as const
 const FEE_TOKEN = `0x${"fe".repeat(20)}` as const
@@ -37,14 +46,18 @@ function l1Node() {
 
 describe("chainPricing", () => {
   it("reads the sweep fee off the fee token's registration row: its fee plus its tip", async () => {
-    const page = testPage(undefined, defaultConfig, {
-      tuple: {
-        rollupVersion: "1",
-        forwardingTable: TABLE,
-        token: `0x${"22".repeat(20)}`,
-        feeToken: FEE_TOKEN,
-      } as OxideEnvTuple,
-    })
+    const tuple = {
+      rollupVersion: "1",
+      forwardingTable: TABLE,
+      token: `0x${"22".repeat(20)}`,
+      feeToken: FEE_TOKEN,
+    } as OxideEnvTuple
+    const page = {
+      chain: {
+        oxideTuple: { read: async () => tuple },
+        l1Client: () => createPublicClient({ chain: foundry, transport: http("http://l1.test") }),
+      },
+    } as unknown as RegistrationFacts
     const rows = l1Node()
     await expect(chainPricing(() => page).sweepFee()).resolves.toBe(7n)
     expect(rows).toEqual([[getAddress(FEE_TOKEN), OxideSipaIntent.Registration]])

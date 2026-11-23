@@ -1,45 +1,26 @@
 /** The sweep fee and the deployment's schedule: one read per session, made once something asks. */
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { OxideSipaIntent, readDepositFee } from "@obsidion/sdk"
 import {
-  deploymentSipaRoute,
   memoryStore,
   type PendingRegistrationRecord,
+  type PricingReads,
   type QueryEntry,
   type QueryFactory,
   type QueryState,
   type Task,
+  type fundingTransfers,
+  type SignupStash,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { l1PublicClient } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
-import { readRegistrationSchedule } from "./registrationTerms"
 import { askRules } from "./askRules"
 import { reportShortAsk } from "@obsidion/wallet-features/registration/registrationAsk"
 import type { PastUser } from "./pastUser"
-import type { fundingTransfers } from "./registrationFunding"
 import type { registrationRecovery } from "./registrationRecovery"
-import type { SignupStash } from "./signupStash"
 import type { RailQuery } from "./sponsoredRailReadiness"
 import type { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
 
 const BACKOFF = { baseMs: 2_000, maxMs: 30_000 }
-
-export interface PricingReads {
-  /** The relayer's cut on a registration sweep: what a free tag still costs. */
-  sweepFee(): Promise<bigint>
-  schedule(): Promise<RegistrationSchedule>
-}
-
-export const chainPricing = (page: () => PageFacts): PricingReads => ({
-  sweepFee: async () =>
-    readDepositFee(
-      l1PublicClient(page().config),
-      deploymentSipaRoute(await page().chain.oxideTuple.read(), OxideSipaIntent.Registration),
-    ),
-  schedule: () => readRegistrationSchedule(page()),
-})
 
 export interface RegistrationPricing {
   sweepFee: QueryEntry<bigint>

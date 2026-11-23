@@ -18,6 +18,10 @@ import {
   type RegistrationRoute,
   chainOf,
   type Session,
+  commitRegistrationProverTip,
+  feeField,
+  loadRegistrationTerms,
+  type ChosenTag,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
@@ -111,14 +115,7 @@ import { admissionRules } from "../../registration/askRules"
 import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
-import {
-  commitRegistrationProverTip,
-  feeField,
-  loadRegistrationTerms,
-  rememberReissuedClaim,
-  wireTermsFundTicket,
-} from "../../registration/registrationTerms"
-import type { ChosenTag } from "../../registration/signupStash"
+import { rememberReissuedClaim, wireTermsFundTicket } from "../../registration/registrationTerms"
 import {
   abandonPendingRegistration,
   buildWebDetectionDeps,

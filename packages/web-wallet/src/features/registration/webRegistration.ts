@@ -29,10 +29,12 @@ import {
   type ResumeOptions,
   type WalletIdentity,
   type Session,
+  scheduleSource,
+  type SignupStash,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
-import { scheduleSource, signedSchedule } from "./registrationTerms"
+import { signedSchedule } from "./registrationTerms"
 import { hasCustody } from "@obsidion/wallet-features/registration/admission"
 import type { Address, Hex, PublicClient } from "viem"
 
@@ -43,7 +45,6 @@ import type { PageFacts, PageChain } from "../../session/pageChain"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { useSession } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
-import type { SignupStash } from "./signupStash"
 
 /** A session's registrations, as the reads below take them. */
 export type Registrations = Pick<RegistrationStore, "view">

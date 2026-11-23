@@ -1,7 +1,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import { bestEffort } from "@obsidion/front-core"
+import { bestEffort, commitRegistrationProverTip } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fmt } from "../../../lib/fmt"
@@ -11,10 +11,7 @@ import { useActionGuard, useActionVerdict } from "../../actionGate"
 import { balanceMovingCopy } from "../../backupPasskey/backupPasskeyCopy"
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
-import {
-  commitRegistrationProverTip,
-  useRegistrationTerms,
-} from "../../registration/registrationTerms"
+import { useRegistrationTerms } from "../../registration/registrationTerms"
 import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { usePolledChainSeconds } from "../chainTime"

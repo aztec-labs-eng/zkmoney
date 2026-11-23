@@ -41,6 +41,8 @@ import {
   type SipaSweepSubject,
   type SubmittedTx,
   type Session,
+  readRegistrationSchedule,
+  seededRegistrationSalt,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
@@ -61,9 +63,7 @@ import {
   type L1ExitStage,
 } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
-import { seededRegistrationSalt } from "./registrationDepositSeed"
 import type { OnboardingKeys } from "../../session/account"
 
 /** A blocked verdict throws Predicate's own reason, stopping the sweep before signing. */

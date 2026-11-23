@@ -65,6 +65,9 @@ import {
   valueOf,
   createOxideL1Reader,
   MAX_PASSKEY_CANDIDATES,
+  fundingTransfers,
+  chainPricing,
+  healRegistrationDeposits,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -117,7 +120,7 @@ import {
 } from "../features/notifications/notifications"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
-import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
+import { chainFunding } from "../features/registration/registrationFunding"
 import { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
 import { admissionRules } from "../features/registration/askRules"
 import { generationAddresses } from "../features/registration/generationAddresses"
@@ -125,7 +128,7 @@ import { loadOxideGenerations } from "../features/registration/oxideGenerations"
 import { unlockedSessionKeys } from "../features/registration/registrationResume"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
-import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
+import { registrationPricing } from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
 import {
   registrationDetection,
@@ -135,7 +138,6 @@ import {
   registrationRederive,
   registrationRefunds,
 } from "@obsidion/wallet-features/engine/registration/registrationTasks"
-import { healRegistrationDeposits } from "../features/registration/registrationDepositSeed"
 import {
   registrationCandidates,
   seedRegistrationCandidates,

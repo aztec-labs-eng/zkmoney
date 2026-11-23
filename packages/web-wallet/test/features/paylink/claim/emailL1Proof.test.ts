@@ -20,17 +20,16 @@ vi.mock("../../../../src/platform/storage/MskWebCryptoProvider", () => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/sdk")>()
   return {
+    ...actual,
     assertJwtEmailMatchesCommitment: mocks.assertEmail,
     PaylinkService: { computeNonce: mocks.nonce },
     EmailMismatchError: class extends Error {},
-    paylinkL1Caller: actual.paylinkL1Caller,
-    plainUserPayload: actual.plainUserPayload,
-    stablecoinUserPayload: actual.stablecoinUserPayload,
   }
 })
-vi.mock("@obsidion/front-core", () => ({
-  generateZkJwtProof: mocks.generate,
-}))
+vi.mock("@obsidion/front-core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@obsidion/front-core")>()
+  return { generateZkJwtProof: mocks.generate, requireTupleField: actual.requireTupleField }
+})
 const { emailL1Caller, obtainEmailL1Proof } = await import(
   "../../../../src/features/paylink/emailClaim"
 )
