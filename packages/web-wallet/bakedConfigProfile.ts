@@ -255,7 +255,9 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
         ohttpPin = bakeOhttpPin(env, options.ohttpPinDir)
         baked = await bakeConfigProfile(env, options.fetchImpl, ohttpPin?.pin)
         // A pinned build reads its OHTTP targets' URLs from the baked profile.
-        if (ohttpPin && !baked) throw new Error("the build pins OHTTP but bakes no profile")
+        if (ohttpPin && !baked) {
+          throw new WalletError("config.invalid", "the build pins OHTTP but bakes no profile")
+        }
       } catch (e) {
         throw new Error(`cannot bake the config profile: ${(e as Error).message}`)
       }
