@@ -84,7 +84,8 @@ import {
   useSavedEtherfiAddress,
 } from "../etherfi"
 import etherfiCopy from "../etherfi.copy"
-import { isEtherfiCash, useEtherfiAddressVerdict } from "../etherfiCheck"
+import { isEtherfiCash } from "../etherfiCheck"
+import { useEtherfiAddressVerdict } from "../useEtherfiAddressVerdict"
 import type { EtherfiAddressVerdict } from "../etherfiCheck"
 import {
   networkHasSwapStack,
@@ -103,11 +104,8 @@ import { isEtherfiContact, useSavedL1Wallets } from "../../../session/savedL1Wal
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
 import { FEE_UNAVAILABLE_COPY, useSwapSimulation } from "../withdrawQuote"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
-import {
-  mainTransferAsset,
-  WITHDRAWAL_RECEIVE_ASSETS,
-  withdrawalReceiveAsset,
-} from "../withdrawAssets"
+import { mainTransferAsset, receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
+import { WITHDRAWAL_RECEIVE_ASSETS } from "../withdrawAssets"
 import { useOxideTuple } from "../useOxideTuple"
 import type { WithdrawalReceiveAsset } from "../withdrawAssets"
 import { breakdown, FeeInfoButton } from "../../../ui/FeeBreakdown/FeeBreakdown"
@@ -386,7 +384,8 @@ export function WithdrawFlow({
   useStore(step === "review" && heldAsk ? flow.bridgeReview(heldAsk) : UNREAD)
   const quotes = { ...ctx, swap: quote, gasless: gaslessSimulated, bridge: bridgeLookup }
   const v = selectWithdrawQuote(s, quotes, balance)
-  const { onL1, coin, asset, fundsAtomic, receivedAtomic, toDecimals } = v
+  const { onL1, coin, fundsAtomic, receivedAtomic, toDecimals } = v
+  const coinLogo = { icon: receiveAssetIcon(coin) }
 
   const networks: PickerNetwork[] = [
     { chainId: l1ChainId, name: chainsCopy.ethereum },
@@ -396,7 +395,7 @@ export function WithdrawFlow({
     v.offered(id).map((symbol) => ({
       symbol,
       name: tokenName(symbol),
-      icon: <CoinIcon token={withdrawalReceiveAsset(symbol)} size={32} />,
+      icon: <CoinIcon token={{ icon: receiveAssetIcon(symbol) }} size={32} />,
       // Only the connected wallet's balances: a typed or saved address is not read.
       trailing: recipient && same(recipient, connected) && (
         <RecipientCoinBalance
@@ -955,7 +954,7 @@ export function WithdrawFlow({
             ? { error: copy.amount.quoteFailed }
             : "unknown",
           asset: {
-            icon: <CoinIcon token={asset} size={32} badge={coinBadge} />,
+            icon: <CoinIcon token={coinLogo} size={32} badge={coinBadge} />,
             symbol: coin,
             detail: network.name,
             onPick: openPicker,
@@ -1100,7 +1099,7 @@ export function WithdrawFlow({
       copy.title,
       <>
         <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
-          <CoinIcon token={asset} badge={coinBadge} />
+          <CoinIcon token={coinLogo} badge={coinBadge} />
           <GradientText size={24} weight={700}>
             {copy.title}
           </GradientText>
@@ -1113,14 +1112,15 @@ export function WithdrawFlow({
               hops={[
                 {
                   label: "DAI",
-                  icon: (
-                    <img src={withdrawalReceiveAsset("DAI").icon} alt="" width={16} height={16} />
-                  ),
+                  icon: <img src={receiveAssetIcon("DAI")} alt="" width={16} height={16} />,
                 },
                 ...(coin === "DAI"
                   ? []
                   : [
-                      { label: coin, icon: <img src={asset.icon} alt="" width={16} height={16} /> },
+                      {
+                        label: coin,
+                        icon: <img src={coinLogo.icon} alt="" width={16} height={16} />,
+                      },
                     ]),
               ]}
             />
@@ -1353,7 +1353,7 @@ export function WithdrawFlow({
           ring={RING_PHASE[view]}
           // The flip lands on the network, the landing icon.
           front={<ChainIcon chainId={p.chainId} name={chain} size={RING_TOKEN_SIZE} />}
-          back={<CoinIcon token={withdrawalReceiveAsset(p.coin)} size={RING_TOKEN_SIZE} />}
+          back={<CoinIcon token={{ icon: receiveAssetIcon(p.coin) }} size={RING_TOKEN_SIZE} />}
           landing={<ChainIcon chainId={p.chainId} name={chain} size={RING_TOKEN_SIZE} />}
           blocks={blocks}
         />

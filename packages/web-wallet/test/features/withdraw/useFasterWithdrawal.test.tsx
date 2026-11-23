@@ -17,10 +17,11 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   quoteWithdrawalProverTip: sdkQuote,
 }))
-vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 
 const { DEFAULT_BURN_LANDING } = await import("../../../src/features/withdraw/burnTiming")
-const { loadFasterWithdrawal } = await import("../../../src/features/withdraw/useFasterWithdrawal")
+const { loadFasterWithdrawal } = await import(
+  "../../../src/features/withdraw/fasterWithdrawalQuote"
+)
 
 const TIP = 42n * 10n ** 16n
 const speedup = (speedupSeconds: number): WithdrawalSpeedupEstimate => ({
@@ -48,7 +49,7 @@ describe("loadFasterWithdrawal", () => {
     const result = await loadFasterWithdrawal(
       createBurnDurations({ db: openDatabase(memoryBackend()) }),
       {
-        config: { network: "mainnet", l1ChainId: 1 },
+        config: { l1ChainId: 1, l1RpcUrl: "http://l1.test" },
         chain: { oxideTuple: answered({ proverSubsidy: PROVER_SUBSIDY }) },
         speedupEstimator: fixed("speedupEstimator", { estimate }),
       } as never,

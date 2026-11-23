@@ -1,10 +1,4 @@
-import {
-  bestEffort,
-  type ReportedPhases,
-  type WithdrawFunnel,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
-import { fireEvent, type AnalyticsEvent, type AnalyticsProps } from "../../lib/analytics"
+import type { ReportedPhases, WithdrawalRecord } from "@obsidion/front-core"
 
 /**
  * L1-leg funnel reporting for withdrawals. The tracker's phases and timestamps live in the
@@ -33,18 +27,21 @@ export function withdrawKind(r: WithdrawalRecord): "withdraw" | "savings" | "pay
 const isUserWithdrawal = (r: WithdrawalRecord) =>
   withdrawKind(r) === "withdraw" && !r.intent && r.groupLeg !== "gas"
 
+/** Durations in ms; undefined where a timestamp is missing. */
+type FunnelProps = Record<string, number | undefined>
+
 export interface FunnelEvent {
-  event: Extract<AnalyticsEvent, `withdraw_final${string}`>
-  props: AnalyticsProps
+  event: "withdraw_finalization_ready" | "withdraw_finalized"
+  props: FunnelProps
 }
 
-function readyProps(r: WithdrawalRecord): AnalyticsProps {
+function readyProps(r: WithdrawalRecord): FunnelProps {
   return {
     since_confirm_ms: r.phaseEnteredAt !== undefined ? r.phaseEnteredAt - r.startTime : undefined,
   }
 }
 
-function finalizedProps(r: WithdrawalRecord): AnalyticsProps {
+function finalizedProps(r: WithdrawalRecord): FunnelProps {
   return {
     l1_wait_ms:
       r.endTime !== undefined && r.phaseEnteredAt !== undefined
@@ -84,19 +81,4 @@ export function withdrawTransitions(
     }
   }
   return { events, next }
-}
-
-/** Diff the records against their saved phases, save the new ones, and emit what's owed once saved. */
-export async function reportWithdrawFunnel(
-  records: readonly WithdrawalRecord[],
-  funnel: WithdrawFunnel,
-): Promise<void> {
-  const events = await bestEffort(
-    "unknown",
-    funnel.report(
-      records.map((r) => r.localId),
-      (reported) => withdrawTransitions(records, reported),
-    ),
-  )
-  for (const e of events ?? []) fireEvent(e.event, e.props)
 }

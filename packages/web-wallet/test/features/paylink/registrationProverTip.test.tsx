@@ -11,7 +11,7 @@ import {
   type RegistrationSpeed,
 } from "../../../src/features/paylink/registrationProverTip"
 import { fasterOffers } from "../../../src/features/withdraw/fasterOffers"
-import type { FasterWithdrawalQuote } from "../../../src/features/withdraw/useFasterWithdrawal"
+import type { FasterWithdrawalQuote } from "../../../src/features/withdraw/fasterWithdrawalQuote"
 import { closeSession } from "../../../src/session/session"
 import { testQuery } from "../../support/query"
 import { openTestSession } from "../../support/session"

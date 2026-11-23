@@ -27,8 +27,11 @@ vi.mock("viem", async (importOriginal) => ({
   }),
 }))
 
-const { checkEtherfiAddress, ETHERFI_FACTORY, useEtherfiAddressVerdict } = await import(
+const { checkEtherfiAddress, ETHERFI_FACTORY } = await import(
   "../../../src/features/withdraw/etherfiCheck"
+)
+const { useEtherfiAddressVerdict } = await import(
+  "../../../src/features/withdraw/useEtherfiAddressVerdict"
 )
 const { openTestSession } = await import("../../support/session")
 const { closeSession } = await import("../../../src/session/session")

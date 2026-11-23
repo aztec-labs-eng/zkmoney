@@ -3,12 +3,8 @@
  * choice, prices its fee with `pricedTip`, then settles the tip it burns against what it can afford.
  */
 import { useState } from "react"
-import {
-  fasterIsWorthIt,
-  useFasterWithdrawal,
-  type FasterWithdrawal,
-  type WithdrawalEta,
-} from "./useFasterWithdrawal"
+import { fasterIsWorthIt, type FasterWithdrawal, type WithdrawalEta } from "./fasterWithdrawal"
+import { useFasterWithdrawal } from "./useFasterWithdrawal"
 import { WithdrawalSpeedChecking, WithdrawalSpeedPicker } from "./WithdrawalSpeedPicker"
 import type { WithdrawalSpeed } from "./withdrawalSpeed"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"

@@ -14,9 +14,9 @@ import { fasterOffers } from "../../../src/features/withdraw/fasterOffers"
 import {
   shownOffer,
   type FasterWithdrawal,
-  type FasterWithdrawalQuote,
   type QuotedOffer,
-} from "../../../src/features/withdraw/useFasterWithdrawal"
+} from "../../../src/features/withdraw/fasterWithdrawal"
+import type { FasterWithdrawalQuote } from "../../../src/features/withdraw/fasterWithdrawalQuote"
 import {
   SWAP_QUOTE_MAX_AGE_MS,
   SWAP_QUOTE_REFRESH_MS,

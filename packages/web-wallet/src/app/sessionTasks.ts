@@ -143,8 +143,8 @@ import {
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { admissionRules, askRules } from "../features/registration/askRules"
-import { fasterOffers } from "../features/withdraw/fasterOffers"
-import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
+import { fasterOffers, type FasterOffer } from "../features/withdraw/fasterOffers"
+import { loadFasterWithdrawal } from "../features/withdraw/fasterWithdrawalQuote"
 import { registrationPricing } from "@obsidion/wallet-features/engine/registration/registrationPricing"
 import { registrationRecovery } from "@obsidion/wallet-features/engine/registration/registrationRecovery"
 import {
@@ -1015,6 +1015,7 @@ declare module "@obsidion/front-core" {
     registrationPayloads: RegistrationPayloads
     oweRegistrationBroadcast: NonNullable<OxideResumeDeps["oweBroadcast"]>
     holdBroadcast: (address: string) => () => void
+    fasterOffer: FasterOffer
   }
   interface SessionTasks {
     sipaBroadcasts: Task

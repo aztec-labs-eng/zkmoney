@@ -6,10 +6,8 @@ import {
   type ReportedPhases,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import {
-  reportWithdrawFunnel,
-  withdrawTransitions,
-} from "../../../src/features/withdraw/withdrawFunnel"
+import { reportWithdrawFunnel } from "../../../src/app/withdrawReports"
+import { withdrawTransitions } from "../../../src/features/withdraw/withdrawFunnel"
 import { fireEvent } from "../../../src/lib/analytics"
 
 vi.mock("../../../src/lib/analytics", async (importOriginal) => ({

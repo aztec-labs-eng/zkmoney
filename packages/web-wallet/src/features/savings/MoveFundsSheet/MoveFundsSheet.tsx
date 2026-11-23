@@ -49,7 +49,7 @@ import { useCurrentOperation, useUserFlowActive } from "../../operations/useOper
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
-import { mainTransferAsset } from "../../withdraw/withdrawAssets"
+import { mainTransferAsset } from "../../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import { LimitNotice } from "../../limits/publicLimit"
 import {
   sharesBurnLimitProblem,

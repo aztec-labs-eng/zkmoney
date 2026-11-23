@@ -18,6 +18,7 @@ import { PrivacyBadge, PrivacyPopover, PrivacyRatedModal } from "../PrivacyBadge
 import { useWalletPrivacy } from "../useWalletPrivacy"
 import { isEtherfiContact, useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "../withdrawAssets"
+import { receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
 import type { BridgeOutChain } from "../bridgeOutQuote"
 import { preferredBridgeChain } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
 import { useOxideTuple } from "../useOxideTuple"
@@ -257,7 +258,11 @@ export function WithdrawMethodScreen({
                   >
                     <IconStack front>
                       {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
-                        <CoinIcon key={asset.id} token={asset} size={26} />
+                        <CoinIcon
+                          key={asset.id}
+                          token={{ icon: receiveAssetIcon(asset.id) }}
+                          size={26}
+                        />
                       ))}
                     </IconStack>
                   </MethodOption>

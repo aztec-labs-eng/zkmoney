@@ -36,7 +36,7 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "../withdrawGateway"
-import type { SwapQuote } from "../withdrawQuote"
+import type { SwapQuote } from "../routeQuote"
 import { ACTIVE_SOURCE, type SwapKey } from "../swapQuotes"
 import {
   CENT,

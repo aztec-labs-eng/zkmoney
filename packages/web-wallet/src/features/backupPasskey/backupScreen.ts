@@ -53,7 +53,7 @@ import {
 import type { EntryFacts } from "./backupPasskeyFacts"
 import type { BackupRotationState } from "./backupRotations"
 import type { FundFit } from "./fundFitFlow"
-import { fasterIsWorthIt, type FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
+import { fasterIsWorthIt, type FasterWithdrawal } from "../withdraw/fasterWithdrawal"
 
 /** A passkey on the account, as the key list read it. */
 export interface BackupKey {

@@ -5,15 +5,17 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 import { formatUnits, type Address } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { ProtocolFeeNote } from "../../../src/features/withdraw/withdrawQuote"
 import {
-  ProtocolFeeNote,
   directQuote,
-  settledFloor,
   simulateSwapForTuple,
+  type WithdrawalQuoteState,
+} from "../../../src/features/withdraw/routeQuote"
+import {
+  settledFloor,
   swapTipIsHigh,
   withdrawalFeeDisplay,
-  type WithdrawalQuoteState,
-} from "../../../src/features/withdraw/withdrawQuote"
+} from "../../../src/features/withdraw/swapQuotes"
 
 const TIP = 3n * 10n ** 18n
 /** The source executor's withdrawal fee. */

@@ -99,7 +99,7 @@ import {
   networkReadiness,
   type NetworkReady,
 } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
-import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
+import { pageSpeedupEstimator } from "../features/withdraw/fasterWithdrawalQuote"
 import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
 import { wagmiConfig } from "../session/wagmi"

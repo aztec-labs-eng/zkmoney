@@ -17,7 +17,7 @@ import {
   type SwapKey,
   type SwapQuoteDeps,
 } from "../../../src/features/withdraw/swapQuotes"
-import type { SwapQuote } from "../../../src/features/withdraw/withdrawQuote"
+import type { SwapQuote } from "../../../src/features/withdraw/routeQuote"
 
 const fee = (swapRelayerTip: bigint) => ({
   withdrawalFee: 1n,

@@ -7,15 +7,9 @@
  * balance.
  */
 import type { QueryFactory } from "@obsidion/front-core"
-import { useLookup } from "@obsidion/front-core/react"
 import { bestEffort } from "@obsidion/core/errors"
 import { makeBackoff, retry } from "@aztec-labs/foundation/retry"
-import { createPublicClient, http, parseAbi, type Address, type PublicClient } from "viem"
-import { mainnet, optimism } from "viem/chains"
-import { Network } from "@obsidion/core/constants"
-import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { useSession } from "../../session/session"
+import { parseAbi, type Address, type PublicClient } from "viem"
 
 /** ether.fi's factory: TopUpSourceFactory on Ethereum mainnet, EtherFiSafeFactory on Optimism. */
 export const ETHERFI_FACTORY: Address = "0xF4e147Db314947fC1275a8CbB6Cde48c510cd8CF"
@@ -37,23 +31,22 @@ export type EtherfiAddressVerdict =
 export const isEtherfiCash = (kind: EtherfiAddressVerdict["kind"]) =>
   kind === "confirmed" || kind === "account"
 
-type Reader = Pick<PublicClient, "readContract">
+export type EtherfiReader = Pick<PublicClient, "readContract">
 
 export interface EtherfiCheckDeps {
-  mainnet: Reader
-  optimism: Reader
+  mainnet: EtherfiReader
+  optimism: EtherfiReader
   /** Seconds between attempts at a failed read. */
   retryDelaysS?: readonly number[]
 }
 
-const DEBOUNCE_MS = 300
 const RETRY_DELAYS_S = [0.5, 1]
 
 export async function checkEtherfiAddress(
   address: Address,
   deps: EtherfiCheckDeps,
 ): Promise<EtherfiAddressVerdict> {
-  const ask = (client: Reader, functionName: "isTopUpContract" | "isEtherFiSafe") =>
+  const ask = (client: EtherfiReader, functionName: "isTopUpContract" | "isEtherFiSafe") =>
     retry(
       () =>
         client.readContract({
@@ -77,61 +70,13 @@ export async function checkEtherfiAddress(
   return { kind: "rejected" }
 }
 
-/** Open RPCs that serve browsers from any origin, for builds that name none of their own. */
-export const PUBLIC_MAINNET_RPC_URL = "https://ethereum-rpc.publicnode.com"
-export const PUBLIC_OPTIMISM_RPC_URL = "https://optimism-rpc.publicnode.com"
-
-/**
- * The mainnet client to ask: the wallet's own L1 client on mainnet, else a mainnet RPC of its own,
- * since a testnet or sandbox build's L1 client points at another chain.
- * `VITE_ETHEREUM_MAINNET_RPC_URL` names that RPC; the public one stands in otherwise.
- */
-export function etherfiFactoryClient(config: WebWalletConfig): Reader {
-  if (config.network === Network.MAINNET) return l1PublicClient(config)
-  const url = import.meta.env.VITE_ETHEREUM_MAINNET_RPC_URL || PUBLIC_MAINNET_RPC_URL
-  return createPublicClient({ chain: mainnet, transport: http(url, { timeout: 15_000 }) })
-}
-
-/** `VITE_OPTIMISM_RPC_URL` names the Optimism RPC; the public one stands in otherwise. */
-export function etherfiOptimismClient(): Reader {
-  const url = import.meta.env.VITE_OPTIMISM_RPC_URL || PUBLIC_OPTIMISM_RPC_URL
-  return createPublicClient({ chain: optimism, transport: http(url, { timeout: 15_000 }) })
-}
-
-const liveDeps = (config: WebWalletConfig): EtherfiCheckDeps => ({
-  mainnet: etherfiFactoryClient(config),
-  optimism: etherfiOptimismClient(),
-})
-
 /** Each address's verdict, read again on every read; a read that throws is `unknown`. */
-export function etherfiVerdicts(query: QueryFactory, config: WebWalletConfig) {
+export function etherfiVerdicts(query: QueryFactory, deps: () => EtherfiCheckDeps) {
   return query<[Address], EtherfiAddressVerdict>("etherfiVerdict", {
     load: (address) =>
-      bestEffort("unknown", checkEtherfiAddress(address, liveDeps(config))).then(
+      bestEffort("unknown", checkEtherfiAddress(address, deps())).then(
         (v) => v ?? { kind: "unknown" },
       ),
     stale: 0,
   })
-}
-
-/**
- * The verdict for the address in the field: `idle` while there is none, `checking` through the
- * debounce and the read, and a result only for the address still there. With `waitMs`, a read
- * still running by then reads `unknown` until its answer lands. `retry` reads again.
- */
-export function useEtherfiAddressVerdict(
-  address: Address | null,
-  waitMs?: number,
-): EtherfiAddressVerdict & { retry(): void } {
-  const { etherfiVerdict } = useSession().page
-  const lookup = useLookup(address ?? undefined, etherfiVerdict, {
-    delayMs: DEBOUNCE_MS,
-    lateMs: waitMs,
-  })
-  const { retry } = lookup
-  if (!address) return { kind: "idle", retry }
-  if (lookup.status === "answered") return { ...lookup.value, retry }
-  return lookup.status === "waiting" && lookup.late
-    ? { kind: "unknown", retry }
-    : { kind: "checking", retry }
 }

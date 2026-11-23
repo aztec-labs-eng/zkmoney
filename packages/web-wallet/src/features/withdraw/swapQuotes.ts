@@ -1,6 +1,8 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Query, QueryFactory, QueryState } from "@obsidion/front-core"
-import type { SwapArgs, SwapQuote, WithdrawalQuoteState } from "./withdrawQuote"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { formatUnits } from "viem"
+import type { SwapArgs, SwapQuote, WithdrawalQuoteState } from "./routeQuote"
 
 /** How often a priced route is re-simulated: the relayer's own re-quote cadence. */
 export const SWAP_QUOTE_REFRESH_MS = 30_000
@@ -80,4 +82,52 @@ export function shownQuote(typed: RouteKey, held: Read, before?: Read): Withdraw
   if (!sameRoute(key, typed)) return { status: "loading" }
   const carried = before && sameRoute(before.key, typed) ? feeOf(before.state) : undefined
   return { status: "loading", fee: feeOf(state) ?? carried }
+}
+
+/** A new input holds this long first, so typing simulates only the amount it settles on. */
+export const SWAP_DEBOUNCE_MS = 300
+
+/** A floor that moves by less than this between quotes is kept: one cent of the wallet asset. */
+export const FLOOR_SETTLE_ATOMIC = 10n ** 16n
+
+/**
+ * The floor a burn carries once a route has priced it. The burn is the typed amount plus the floor,
+ * and the floor comes from pricing that very burn, so each quote could re-key the next; a swap tip
+ * that jitters by atomic units (the simulator feeds the last tip into its gas estimate) would then
+ * never settle. A move under {@link FLOOR_SETTLE_ATOMIC} keeps the floor the burn already carries;
+ * an unpriced route keeps it too, so an unavailable state can settle instead of restarting the read.
+ */
+export function settledFloor(previous: bigint, learned: bigint | undefined): bigint {
+  if (learned === undefined || previous === 0n) return learned ?? previous
+  const delta = learned > previous ? learned - previous : previous - learned
+  return delta < FLOOR_SETTLE_ATOMIC ? previous : learned
+}
+
+/**
+ * The atomic floor an amount has to clear to leave anything behind: the executor's fee, the withdrawal
+ * relayer tip and the prover tip on any route, plus the relayer tip a swap commits to, so `planSwapOnWithdraw`
+ * has something left to swap. Zero until the route is priced — the form then only applies its own
+ * minimum, and a too-small swap would still be caught at plan time.
+ */
+export function swapFloorAtomic(state: WithdrawalQuoteState): bigint {
+  return state.fee?.floorAtomic ?? 0n
+}
+
+/**
+ * The all-in fee for a route, as a decimal display string in the burned asset: everything the
+ * recipient does not receive. Undefined while the route is unpriced, which is not a figure to
+ * round down to one component of it.
+ */
+export function withdrawalFeeDisplay(state: WithdrawalQuoteState): string | undefined {
+  return state.fee ? formatUnits(state.fee.floorAtomic, DEFAULT_DECIMALS) : undefined
+}
+
+/** True when the relayer tip would eat more than a fifth of the amount. */
+export function swapTipIsHigh(state: WithdrawalQuoteState, amountAtomic?: bigint): boolean {
+  return (
+    state.fee !== undefined &&
+    amountAtomic !== undefined &&
+    amountAtomic > 0n &&
+    state.fee.swapRelayerTip * 5n > amountAtomic
+  )
 }

@@ -57,14 +57,15 @@ import {
   type WebBridgeOut,
 } from "../features/withdraw/bridgeOutQuote"
 import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
+import { etherfiDeps } from "../features/withdraw/etherfiClients"
 import {
   simulateSwapForTuple,
   type ExecutorTerms,
   type SwapArgs,
   type SwapQuote,
-} from "../features/withdraw/withdrawQuote"
+} from "../features/withdraw/routeQuote"
 import { swapQuotes } from "../features/withdraw/swapQuotes"
-import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
+import type { FasterWithdrawalQuote } from "../features/withdraw/fasterWithdrawalQuote"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge, bridgeChainFor } from "../session/walletChains"
 import { resolveTagViaRegistry } from "@obsidion/wallet-features/engine/contacts/registryResolution"
@@ -337,7 +338,7 @@ export function createPageReads(
           load: loaders.etherfiVerdict,
           stale: 0,
         })
-      : etherfiVerdicts(query, config),
+      : etherfiVerdicts(query, () => etherfiDeps(config)),
     /** The swap simulations a withdrawal prices its route with, keyed by its inputs. */
     swapQuote: swapQuotes(query, {
       active: (signal) => chain.oxideTuple.read(signal),

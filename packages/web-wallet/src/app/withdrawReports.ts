@@ -1,13 +1,16 @@
 /** The analytics a session owes from its withdrawals: the withdraw funnel and link claims. */
 import {
+  bestEffort,
   task,
   type OwedClaims,
   type Task,
   type WithdrawFunnel,
+  type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
+import { fireEvent } from "../lib/analytics"
 import { reportPaylinkClaims } from "../features/paylink/paylinkClaimReport"
-import { reportWithdrawFunnel } from "../features/withdraw/withdrawFunnel"
+import { withdrawTransitions } from "../features/withdraw/withdrawFunnel"
 
 /**
  * Reports both each time the withdrawals change, once they are read: before that, an expired claim
@@ -36,4 +39,19 @@ export function withdrawReports({
       ])
     },
   })
+}
+
+/** Diff the records against their saved phases, save the new ones, and emit what's owed once saved. */
+export async function reportWithdrawFunnel(
+  records: readonly WithdrawalRecord[],
+  funnel: WithdrawFunnel,
+): Promise<void> {
+  const events = await bestEffort(
+    "unknown",
+    funnel.report(
+      records.map((r) => r.localId),
+      (reported) => withdrawTransitions(records, reported),
+    ),
+  )
+  for (const e of events ?? []) fireEvent(e.event, e.props)
 }

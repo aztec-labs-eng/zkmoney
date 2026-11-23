@@ -15,7 +15,7 @@ import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import type { BackupStep } from "../../../src/features/backupPasskey/backupFailure"
 import type { EntryFacts } from "../../../src/features/backupPasskey/backupPasskeyFacts"
-import type { FasterWithdrawal } from "../../../src/features/withdraw/useFasterWithdrawal"
+import type { FasterWithdrawal } from "../../../src/features/withdraw/fasterWithdrawal"
 import {
   pendingRecord,
   promptsLine,
