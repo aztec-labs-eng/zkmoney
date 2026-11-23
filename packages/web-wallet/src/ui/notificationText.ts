@@ -34,7 +34,8 @@ import {
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
 import { fmt } from "../lib/fmt"
-import { fixedCents, shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
+import { shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
+import { fixedCents } from "@obsidion/wallet-features/money"
 import copy from "./notifications.copy"
 import { withdrawalFailureText } from "../features/withdraw/withdrawalFailure"
 

@@ -12,7 +12,7 @@ import {
   type ChatRole,
   type Contact,
 } from "@obsidion/front-core"
-import { usdCents } from "../../ui/screens/activityView"
+import { usdCents } from "@obsidion/wallet-features/money"
 import copy from "@obsidion/wallet-features/contacts/contactChat.copy"
 
 /** One chat bubble. */

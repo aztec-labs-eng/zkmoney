@@ -1,6 +1,7 @@
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { fixedCents, floorToCents, parseAmount } from "../../../ui/format"
+import { floorToCents, parseAmount } from "../../../ui/format"
+import { fixedCents } from "@obsidion/wallet-features/money"
 import { Modal } from "../../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"

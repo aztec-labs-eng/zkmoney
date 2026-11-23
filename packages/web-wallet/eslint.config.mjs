@@ -125,7 +125,6 @@ export default migrated({
     "test/ui/configNotice.test.tsx",
     "test/features/deposit/depositScreenFlow.test.ts",
     "test/features/deposit/depositExitFlow.test.ts",
-    "test/ui/fixedCents.test.ts",
     "test/platform/storage/opfsBackend.test.ts",
     "test/platform/storage/sealedProofs.test.ts",
     "test/features/operations/keepOpenNotice.test.tsx",
