@@ -102,7 +102,14 @@ function checkRequestFields({ headers, trailers, content }: BhttpRequest): void 
   }
 }
 
+/**
+ * Fields in one section. Each decoded field costs far more memory than its bytes, so a section of
+ * tiny fields must not be bounded by size alone.
+ */
+const MAX_FIELDS = 256
+
 function encodeFields(fields: readonly Field[]): Uint8Array {
+  if (fields.length > MAX_FIELDS) throw new OhttpError("bhttp.malformed", "too many fields")
   return prefixed(
     concat(
       ...fields.map((field) => {
@@ -117,6 +124,7 @@ function readFields(r: Reader): Field[] {
   const section = new Reader(r.prefixed(), "bhttp.malformed")
   const fields: Field[] = []
   while (section.remaining > 0) {
+    if (fields.length === MAX_FIELDS) throw new OhttpError("bhttp.malformed", "too many fields")
     const field: Field = [decodeString(section.prefixed()), decodeString(section.prefixed())]
     checkField(field)
     fields.push(field)

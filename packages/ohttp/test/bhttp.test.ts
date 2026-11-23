@@ -3,6 +3,7 @@ import {
   type BhttpRequest,
   type BhttpResponse,
   DEFAULT_PADDING_BUCKETS,
+  type Field,
   decodeRequest,
   decodeResponse,
   encodeRequest,
@@ -191,6 +192,19 @@ describe("binary HTTP", () => {
   ])("accepts %s", (_, change) => {
     const ok = { ...request, ...change }
     expect(decodeRequest(encodeRequest(ok, []))).toEqual(ok)
+  })
+
+  it("decodes up to 256 fields in a section, and refuses more either way", () => {
+    // Each field is `x:`, 3 bytes, so the section length is a 2-byte varint.
+    const withFields = (n: number) =>
+      hex(
+        `00 03474554 056874747073 0161 012f ${(0x4000 | (3 * n)).toString(16)}` +
+          `${"017800".repeat(n)} 00 00`,
+      )
+    expect(decodeRequest(withFields(256)).headers).toHaveLength(256)
+    expect(() => decodeRequest(withFields(257))).toThrow(code("bhttp.malformed"))
+    const headers = Array.from({ length: 257 }, (): Field => ["x", ""])
+    expect(() => encodeRequest({ ...request, headers }, [])).toThrow(code("bhttp.malformed"))
   })
 
   it("freezes the default padding buckets", () => {
