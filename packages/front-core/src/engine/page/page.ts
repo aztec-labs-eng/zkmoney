@@ -27,8 +27,10 @@ import { createClock } from "../store/clock"
 import { openDatabase, type Database, type DatabaseBackend, type Write } from "../store/database"
 import { memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createTurn, type Turn } from "../store/turns"
-import type { Namespace, Session } from "../session/session"
+import type { Namespace, Session, SessionParts } from "../session/session"
 import type { PrimedReads } from "../../oxide/chainFacts"
+import type { RetiredDatabase } from "../../core/migration/historicActivityImport"
+import type { IStorageAdapter } from "../../core/storages/adapter"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
   l1PublicClient,
@@ -80,7 +82,7 @@ export interface SessionHolder {
   /** The committed account's record, read from the session that serves it. */
   signedInAccount(session: Session): AccountRecord
   /** Whether `session` still serves the account the device committed. */
-  stillCommitted(session: Session): boolean
+  stillCommitted(session: CommittedSession): boolean
   /** Whether the device committed an account this page does not serve. */
   servesAnotherAccount(device: ReadonlyStore<unknown>): boolean
   /** Saves the committed account's identity; it stops once `stillOwns` says the page moved on. */
@@ -116,11 +118,34 @@ export interface Navigation {
  */
 export type Navigate = (to: string, options?: { replace?: boolean; state?: unknown }) => void
 
+/** What tells whether a session still serves the committed account: its namespace, and the front's device. */
+export type CommittedSession = Pick<Session, "namespace"> &
+  (SessionParts extends { device: infer D } ? { device: D } : unknown)
+
 /** This tab's stash, which outlives its reload; it throws where the tab has no storage. */
 export interface TabStash {
   get(key: string): string | null
   set(key: string, value: string): void
   remove(key: string): void
+}
+
+/**
+ * The device's key-value store over the wallet database. A read answers at once, from the copy a
+ * write updates at once; a commit resolves once its write is saved.
+ */
+export interface WalletKeyValue {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+  commitItem(key: string, value: string): Promise<void>
+  /** Writes every pair at once; a null value removes its key. */
+  commitTransaction(ops: readonly (readonly [key: string, value: string | null])[]): Promise<void>
+}
+
+/** The committed account's storage, and the databases this device kept for earlier rollups. */
+export interface AccountStorage extends IStorageAdapter {
+  /** Each other rollup's database, read through `read`; a database it cannot read fails the read. */
+  readOtherDatabases<T>(read: (db: RetiredDatabase) => T): Promise<T[]>
 }
 
 /** How the front shows a failure, and the errors its screens tell apart. */
@@ -320,7 +345,7 @@ export interface WalletPlatform {
   passkey: PasskeyPolicy
   session: SessionHolder
   navigation: Navigation
-  storage: { tabStash: TabStash }
+  storage: { tabStash: TabStash; wallet: WalletKeyValue; account: AccountStorage }
   errors: PlatformErrors
   telemetry: PlatformTelemetry
   links: LinkOrigins
