@@ -36,6 +36,9 @@ const amount = (text: string): EngineAmount => ({
 export const demoLink = (kind: "paylink" | "request", id: number) =>
   `${copy.linkOrigin}/${kind}/${id}`
 
+/** Whether a link is one the demo made, which opens nothing. */
+export const isDemoLink = (url: string) => url.startsWith(`${copy.linkOrigin}/`)
+
 /** Every payment to this name fails once the node would have it, as a dropped one does. */
 export const FAILING_TAG = "unlucky-lou"
 

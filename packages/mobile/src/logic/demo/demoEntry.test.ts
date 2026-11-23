@@ -4,12 +4,14 @@ import { dirname, join, relative, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import type { EngineState } from "@obsidion/mobile-engine/protocol"
+import { copy as rowCopy } from "../../views/ActivityItemRow/ActivityItemRow.copy.ts"
 import { copy as payCopy } from "../../views/PaySheet/PaySheet.copy.ts"
 import { createAppearance, type AppearanceChoice } from "../appearance/appearance.ts"
 import { signInRoute } from "../passkey/passkey.ts"
 import type { WalletSheet } from "../walletFirst/walletFirst.ts"
 import { STEPS, type DemoClock } from "./demoEngine.ts"
 import { DEMO_ENTRY, offersDemo, startDemo } from "./demoEntry.ts"
+import { isDemoLink } from "./demoState.ts"
 
 const VIEWS = resolve(dirname(fileURLToPath(import.meta.url)), "../../views")
 const LOOK: AppearanceChoice = { theme: "light", background: "fine" }
@@ -119,6 +121,28 @@ test("the demo's passkey step is simulated, says so, and asks for no passkey", a
   assert.ok((await sent).ok)
   assert.deepEqual(steps.slice(0, 5), ["preparing", "passkey", "proving", "sending", "sent"])
   assert.match(payCopy.demo.passkey.line, /^In the real app, your passkey approves this/)
+})
+
+test("a demo paylink says it's a demo when shared again from Wallet, Activity or its detail sheet", async () => {
+  const { clock, tick } = manualClock()
+  const { engine } = startDemo(LOOK, () => undefined, clock)
+  const made = engine.requestSigned("createPaylink", { amount: "4.00" })
+  await tick(STEPS.length)
+  const reply = await made
+  assert.ok(reply.ok)
+  assert.ok(isDemoLink(reply.value.url))
+  assert.equal(isDemoLink("https://zk.money/pay/1"), false)
+  assert.match(rowCopy.demo.shareText, /demo paylink .+\. It opens nothing\.$/)
+  // A row's Share and the detail sheet's both send through sharePaylink, which reads the link.
+  const files = views()
+  assert.match(
+    files.get(join("ActivityItemRow", "ActivityItemRow.tsx"))!,
+    /isDemoLink\(url\) \? copy\.demo\.shareText : copy\.shareText/,
+  )
+  assert.match(
+    files.get(join("TxDetailSheet", "TxDetailSheet.tsx"))!,
+    /sharePaylink\(url, amount\)/,
+  )
 })
 
 test("the demo's look starts as the phone's, and changes in memory alone", () => {
