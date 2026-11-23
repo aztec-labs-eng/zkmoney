@@ -1,4 +1,4 @@
-import * as actual from "../../../src/features/deposit/capacityStore"
+import * as actual from "@obsidion/front-core"
 import { createPace } from "@obsidion/core/cadence"
 import {
   createPortalCapacityStore,
@@ -14,6 +14,7 @@ import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { DEMO_L1_CHAIN_ID } from "../../../src/dev/demoProfile"
 import { DEMO_TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
 import { ORIGIN_PORTAL } from "./processing-origin"
+export * from "@obsidion/front-core"
 
 const STATES = ["fits", "low", "short", "empty", "unavailable", "clock-ahead", "clears"] as const
 type CapacityState = (typeof STATES)[number]

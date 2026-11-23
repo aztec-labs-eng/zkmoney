@@ -33,9 +33,7 @@ const capacity = vi.hoisted(() => ({
 vi.mock("../../../src/features/deposit/depositArrival", () => ({
   useDepositArrivalMinutes: () => 5,
 }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
-)
+const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
@@ -87,7 +85,7 @@ const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
-    openTestSession({ wallet: aztec.obsidionWallet, contractService: {}, sipaAddresses: gateway })
+    openTestSession({ capacity: capacityFake, wallet: aztec.obsidionWallet, contractService: {}, sipaAddresses: gateway })
       .registrations.ready,
 )
 afterEach(closeSession)

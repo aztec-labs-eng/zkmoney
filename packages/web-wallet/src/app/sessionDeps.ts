@@ -30,6 +30,9 @@ import {
   type SignupStash,
   type TokenServices,
   type DepositTokens,
+  type ArrivalGrid,
+  depositCapacityRegistry,
+  depositProcessingObserver,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -51,7 +54,6 @@ import { isDemoMode } from "../dev/demoFlag"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { pageBackupReminder, type BackupReminder } from "../features/backupPasskey/backupReminder"
-import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
 import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "@obsidion/front-core"
@@ -91,7 +93,6 @@ import { bindTestDatabase } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
 import { browserPlatform, type BrowserPlatform } from "../platform/browserPlatform"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
-import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import { chainClock, type ChainClock } from "@obsidion/front-core"
 import {
   networkReadiness,
@@ -113,7 +114,6 @@ import {
   type PageLoaders,
   type PageReads,
 } from "./pageChain"
-import type { ArrivalGrid } from "../features/deposit/arrivalGrid"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "../features/deposit/depositStart"
@@ -282,7 +282,7 @@ export function openPage(
     teeSignerSource,
     wagmi,
     l1Wallet: devL1Wallet?.({ pace, wagmi }) ?? openL1Wallet({ wagmi }),
-    capacity: capacityRegistry(
+    capacity: depositCapacityRegistry(
       {
         l1Client: () => l1PublicClient(config),
         preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
@@ -332,7 +332,7 @@ export function openPage(
     }),
     // Demo mode has no L1 chain to read.
     sipaProcessingObserver: (deposits) =>
-      import.meta.env.DEV && isDemoMode() ? undefined : sipaProcessingObserver(page, deposits),
+      import.meta.env.DEV && isDemoMode() ? undefined : depositProcessingObserver(page, deposits),
     ...createPageReads({ config, chain }, query, {
       bridgeOut: chain.bridgeOut,
       bridgeInProvider,

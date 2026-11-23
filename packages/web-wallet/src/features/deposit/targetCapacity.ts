@@ -21,10 +21,10 @@ import {
   type PortalCapacityStore,
   type RequiredCredit,
   type SipaDeposit,
+  depositCapacityStore,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { depositCapacityStore } from "./capacityStore"
 
 export type CapacityTarget =
   /** An address derived from the active deployment in this session, funded with `token`'s row when named. */

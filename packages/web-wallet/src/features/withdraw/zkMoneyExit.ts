@@ -5,14 +5,17 @@
  */
 import type { Address, Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { runMetadataMigration, type OldVersionWithdrawal } from "@obsidion/front-core"
+import {
+  runMetadataMigration,
+  type OldVersionWithdrawal,
+  type RefundedMoves,
+} from "@obsidion/front-core"
 import { FrozenMetadataMigrationSource, planFrozenSelfRefunds } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { Pace } from "@obsidion/core/cadence"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
 import type { FrozenExitRead } from "./frozenExitRun"
-import type { RefundedMoves } from "../deposit/recovery/refundedMoves"
 import {
   getOldVersionWithdrawalStore,
   pendingRefundIds,

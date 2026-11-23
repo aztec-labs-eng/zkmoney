@@ -441,7 +441,6 @@ rank features/identity/OpenInBrowser/OpenInBrowser.tsx -> features/paylink/claim
 rank features/limits/aboutLimitsFacts.ts -> features/deposit/fundingCapacity.ts  # ZKM-1881
 rank features/limits/aboutLimitsView.ts -> features/deposit/fundingCapacity.ts  # ZKM-1881
 rank features/limits/capacitySources.ts -> features/deposit/targetCapacity.ts  # ZKM-1881
-rank features/limits/useAboutLimitsCapacity.ts -> features/deposit/capacityStore.ts  # ZKM-1881
 rank features/limits/useAboutLimitsCapacity.ts -> features/deposit/fundingCapacity.ts  # ZKM-1881
 rank features/migration/MigrationDetectionMount/MigrationDetectionMount.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
 rank features/migration/probeAccountResiduals.ts -> features/paylink/chainTime.ts  # ZKM-1881

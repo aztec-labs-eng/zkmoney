@@ -47,6 +47,7 @@ import {
   recoveryProbeTokens,
   emptiedError,
   readSipaDeployed,
+  predictSipaCandidate,
 } from "@obsidion/front-core"
 import {
   predictAccountAddress,
@@ -66,7 +67,6 @@ import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
 import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
-import { predictSipaCandidate } from "../sipaPredict"
 import { loadSourceGeneration } from "../../../platform/sourceGeneration"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 import { findFrozenDeposit, type FrozenDeposit } from "./frozenDepositRefund"

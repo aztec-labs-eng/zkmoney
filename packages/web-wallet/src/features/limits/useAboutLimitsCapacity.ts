@@ -4,10 +4,10 @@ import {
   UNREAD,
   type PortalCapacityKey,
   type PortalCapacityState,
+  depositCapacityStore,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { depositCapacityStore } from "../deposit/capacityStore"
 import { fundingCapacityView } from "../deposit/fundingCapacity"
 import { capacityFacts } from "./aboutLimitsFacts"
 import type { CapacityFacts } from "./aboutLimitsView"

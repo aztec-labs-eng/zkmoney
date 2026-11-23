@@ -15,9 +15,7 @@ const SECOND = `0x${"b2".repeat(20)}`
 
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
-)
+const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 const pool = vi.hoisted(() => ({ next: [] as string[] }))
 const gateway = {
   // An open with nothing queued stays resolving.
@@ -153,7 +151,7 @@ const { openTestSession } = await import("../../support/session")
 const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
 beforeEach(
   () =>
-    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
+    openTestSession({ capacity: capacityFake, wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
       .ready,
 )
 /** The address as discovery recorded it: its own casing, not the pool's. */
@@ -251,7 +249,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     `${activeNamespace(testCore().device).prefix}acct/unresolved-send/send`
   /** Another send's hold, saved after this screen mounted. */
   const holdOther = (send: { address: string; at: number; submission: string }) =>
-    act(() => openTestSession().unresolvedSends.apply({ type: "held", send }))
+    act(() => openTestSession({ capacity: capacityFake }).unresolvedSends.apply({ type: "held", send }))
 
   beforeEach(async () => {
     // Copy hands the sheet to the waiting state only when the clipboard took the address.
@@ -265,7 +263,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await openSaved()
     // The session reads the database just opened.
     closeSession()
-    await openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
+    await openTestSession({ capacity: capacityFake, wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
       .ready
     // Discovery records every published address before anything is sent to it.
     await seedSipaDeposit({

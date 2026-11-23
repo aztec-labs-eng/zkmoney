@@ -31,9 +31,7 @@ const capacity = vi.hoisted(() => ({
   epoch: 0,
   rowTokens: [] as (string | undefined)[],
 }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
-)
+const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
@@ -77,7 +75,7 @@ const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
-    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway, primed })
+    openTestSession({ capacity: capacityFake, wallet: {}, contractService: {}, sipaAddresses: gateway, primed })
       .registrations.ready,
 )
 afterEach(closeSession)

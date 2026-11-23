@@ -24,6 +24,7 @@ import {
   sipaDeploymentTag,
   type RequestInlinePacket,
   type SipaLinkPreimage,
+  predictSipaCandidate,
 } from "@obsidion/front-core"
 import {
   readDepositFee,
@@ -35,7 +36,6 @@ import {
 } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
 import { withTimeout } from "@obsidion/front-core"
-import { predictSipaCandidate } from "../deposit/sipaPredict"
 import {
   RequestDecimalsMismatchError,
   RequesterNotUpgradedError,

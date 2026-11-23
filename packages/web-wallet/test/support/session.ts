@@ -6,6 +6,7 @@ import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { PrimedReads } from "@obsidion/front-core"
+import { fakeCapacityOn, type CapacityFake } from "./fakeCapacity"
 
 /** What a screen reads from the session beside its stores; each a fake of the real value. */
 export interface SessionValues {
@@ -44,6 +45,8 @@ export interface SessionValues {
   backupAddRelease?: unknown
   vaultSwapTargets?: unknown
   vaultSwapQuote?: unknown
+  /** The page's capacity stores and active key; the network's otherwise. */
+  capacity?: CapacityFake
 }
 
 /** Values the session holds as they are, not as services. */
@@ -95,9 +98,11 @@ export function sessionPage(auth?: unknown, over: Partial<Page> = {}, primed?: P
  */
 export function openTestSession(values: SessionValues = {}): Session {
   const page = sessionPage(values.auth, values.config && { config: values.config }, values.primed)
+  if (values.capacity) fakeCapacityOn(page, values.capacity)
   const session = page.switchTo(activeNamespace(testCore().device))
   for (const [name, value] of Object.entries(values)) {
-    if (value === undefined || name === "config" || name === "primed") continue
+    if (value === undefined || name === "config" || name === "primed" || name === "capacity")
+      continue
     Object.defineProperty(session, name, {
       configurable: true,
       value:

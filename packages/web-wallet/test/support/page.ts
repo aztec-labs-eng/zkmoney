@@ -21,6 +21,7 @@ import {
   type Database,
   type PrimedReads,
   createSignupStash,
+  depositCapacityRegistry,
 } from "@obsidion/front-core"
 import { createNode, Network } from "@obsidion/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
@@ -50,7 +51,6 @@ import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/st
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
-import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
 import { chainClock } from "@obsidion/front-core"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
 import { networkReadiness } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
@@ -208,7 +208,7 @@ export function testPage(
     ...wallet,
     contractService: never("contractService"),
     manifestGate: never("manifestGate"),
-    capacity: capacityRegistry(
+    capacity: depositCapacityRegistry(
       {
         l1Client: () => l1PublicClient(config),
         preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),

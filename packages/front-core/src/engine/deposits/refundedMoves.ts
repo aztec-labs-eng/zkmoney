@@ -1,5 +1,6 @@
-import { bestEffort, noteRefundedMoves, type Session } from "@obsidion/front-core"
+import { bestEffort } from "@obsidion/core/errors"
 import type { Address, Hash } from "viem"
+import { noteRefundedMoves, type MoveStore } from "../moves/moves"
 
 /** Marks the retired moves an old version's refund returned. */
 export interface RefundedMoves {
@@ -12,8 +13,8 @@ export interface RefundedMoves {
 
 /** The marks only label rows: a refund that moved funds never fails on them. */
 export const refundedMoves = (session: {
-  moves: Session["moves"]
-  page: Pick<Session["page"], "now">
+  moves: Pick<MoveStore, "view" | "apply">
+  page: { now: () => number }
 }): RefundedMoves => ({
   note: async (deposits, to, txHash) =>
     void (await bestEffort(

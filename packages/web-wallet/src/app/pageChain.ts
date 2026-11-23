@@ -26,6 +26,9 @@ import {
   loadDepositDisplayFacts,
   loadDepositTokens,
   recordedRowToken,
+  type ArrivalGrid,
+  activeCapacityKey,
+  loadArrivalGrid,
 } from "@obsidion/front-core"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
@@ -55,22 +58,19 @@ import { swapQuotes } from "../features/withdraw/swapQuotes"
 import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge } from "../session/walletChains"
-import type { ArrivalGrid } from "../features/deposit/arrivalGrid"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
-import { activeCapacityKey } from "../features/deposit/capacityStore"
 
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
 export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
 
 const paylinkSource = () => import("../features/paylink/paylinkSource")
 const withdrawalFee = () => import("../features/withdraw/withdrawalFee")
-const arrivalGrid = () => import("../features/deposit/arrivalGrid")
 
 /** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
 export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>
   query<[], ArrivalGrid>("slotGrid", {
-    load: async () => (await arrivalGrid()).loadArrivalGrid(node()),
+    load: () => loadArrivalGrid(node()),
   })()
 
 /** How long the accepted tokens wait before a failed read is read again, doubling to 5 min. */

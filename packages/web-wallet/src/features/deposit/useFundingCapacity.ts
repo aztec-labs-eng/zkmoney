@@ -7,7 +7,6 @@ import type {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { depositCapacityStore } from "./capacityStore"
 import {
   fundingCapacityView,
   fundingEligibility,
@@ -15,6 +14,7 @@ import {
   type FundingMode,
   type UnknownCapacityPolicy,
 } from "./fundingCapacity"
+import { depositCapacityStore } from "@obsidion/front-core"
 
 const noSubscribe = () => () => {}
 const noState = () => undefined

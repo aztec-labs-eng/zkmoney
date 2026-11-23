@@ -1,4 +1,5 @@
-import { upsertDepositL1WalletContact, type Contacts } from "@obsidion/front-core"
+import type { Contacts } from "../contacts/contacts"
+import { upsertDepositL1WalletContact } from "../contacts/l1WalletContacts"
 
 /** The saved wallets a deposit's sending wallet joins; none for a visitor. */
 export type SavedWallets = Pick<Contacts, "upsertL1WalletContact">

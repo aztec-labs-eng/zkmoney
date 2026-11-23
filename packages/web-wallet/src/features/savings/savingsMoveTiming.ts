@@ -12,9 +12,9 @@ import {
   savingsMoveEta,
   serviceStatus,
   type Session,
+  loadArrivalGrid,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { loadArrivalGrid } from "../deposit/arrivalGrid"
 import { etaLabel } from "../withdraw/WithdrawalSpeedPicker"
 import { useSession } from "../../session/session"
 
