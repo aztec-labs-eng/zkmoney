@@ -17,9 +17,9 @@ import daiIcon from "../../../assets/deposit/dai.svg"
 import { OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { depositTokenIcon } from "../../../ui/CoinIcon/coinIcons"
 import { bridgeCredit } from "../bridgeChains"
-import { bridgeInPhase } from "../bridgeInView"
-import sendCopy from "../sendFromWallet.copy"
-import copy from "./BridgeInStatus.copy"
+import { bridgeInPhase } from "@obsidion/wallet-features/deposit/bridgeInView"
+import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import copy from "@obsidion/wallet-features/deposit/BridgeInStatus/BridgeInStatus.copy"
 import {
   RING_TOKEN_SIZE,
   RingStage,

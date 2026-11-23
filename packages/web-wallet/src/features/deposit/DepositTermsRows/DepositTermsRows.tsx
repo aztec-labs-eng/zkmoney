@@ -6,7 +6,7 @@ import { usdBalance } from "../../../ui/format"
 import { LimitLine } from "../../limits/publicLimit"
 import { formatDepositDue } from "../../registration/depositAmounts"
 import { fmt } from "../../../lib/fmt"
-import copy from "./DepositTermsRows.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositTermsRows/DepositTermsRows.copy"
 import type { DepositTokens } from "@obsidion/front-core"
 
 /** Amount in the token's display units, trimmed. */

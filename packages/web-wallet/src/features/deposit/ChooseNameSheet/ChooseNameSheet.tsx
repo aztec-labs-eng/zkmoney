@@ -18,8 +18,8 @@ import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/Veri
 import { TagPickSheet } from "../../registration/TagPickSheet/TagPickSheet"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import copy from "./ChooseNameSheet.copy"
-import { confirmsAtPick } from "./nameChoice"
+import copy from "@obsidion/wallet-features/deposit/ChooseNameSheet/ChooseNameSheet.copy"
+import { confirmsAtPick } from "@obsidion/wallet-features/deposit/ChooseNameSheet/nameChoice"
 
 export const PAY_PRICE = usdFigure(formatUnits(askedTotal("standard"), 18))
 const CHOSEN_ROUTES: Record<"invite" | "past-user" | "pay", string> = {

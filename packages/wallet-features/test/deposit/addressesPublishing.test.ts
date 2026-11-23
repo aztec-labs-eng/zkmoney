@@ -5,7 +5,7 @@ import type { BroadcastJob } from "@obsidion/front-core/headless"
 import {
   AddressesPublishingError,
   addressesPublishing,
-} from "../../../src/features/deposit/addressesPublishing"
+} from "../../src/deposit/addressesPublishing"
 
 const job = (patch: Partial<BroadcastJob> = {}): BroadcastJob => ({
   address: `0x${"11".repeat(20)}`,

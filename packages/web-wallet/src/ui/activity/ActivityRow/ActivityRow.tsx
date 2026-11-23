@@ -33,7 +33,7 @@ import { contactDisplayName } from "../../../features/contacts/contactsView"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow/SavingsMoveRow"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
-import { bridgeInPaid } from "../../../features/deposit/bridgeInView"
+import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import {
   oldVersionRefundOffer,

@@ -8,7 +8,7 @@ import { whenLabel } from "../../../ui/detailRows"
 import { processingCopy } from "../processingCopy"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import copy from "./DepositProcessingNotice.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositProcessingNotice/DepositProcessingNotice.copy"
 import styles from "./DepositProcessingNotice.module.css"
 
 export function DepositProcessingNotice({

@@ -15,7 +15,7 @@ import {
   unresolvedSendState,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { AddressesPublishingError } from "../../../src/features/deposit/addressesPublishing"
+import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import type { L1WalletView } from "../../../src/session/l1Wallet"
 import {
   COPIED_MS,

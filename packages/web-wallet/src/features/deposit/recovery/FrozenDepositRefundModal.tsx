@@ -16,7 +16,7 @@ import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelle
 import { ManualExitSheet } from "../../withdraw/ManualExitSheet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
-import copy from "./FrozenDepositRefundModal.copy"
+import copy from "@obsidion/wallet-features/deposit/recovery/FrozenDepositRefundModal.copy"
 import { refundFrozenDeposit } from "./frozenDepositRefund"
 import type { StrandedFrozenDeposit } from "./sipaRecovery"
 import { desktopBridgeChannel, injectedWalletChannel } from "../../sipa/l1ExitChannels"

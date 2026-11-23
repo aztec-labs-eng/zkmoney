@@ -86,7 +86,7 @@ import {
 import speedCopy from "../../../src/features/withdraw/WithdrawalSpeedPicker.copy"
 import { fasterOffers } from "../../../src/features/withdraw/fasterOffers"
 import { fmt } from "../../../src/lib/fmt"
-import { EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
+import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import { closeSession } from "../../../src/session/session"

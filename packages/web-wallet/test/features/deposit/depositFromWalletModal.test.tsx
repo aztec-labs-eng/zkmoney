@@ -23,7 +23,7 @@ import {
 } from "../../support/depositTokens"
 import { fmt } from "../../../src/lib/fmt"
 import { tokenFigure } from "../../../src/ui/format"
-import sendCopy from "../../../src/features/deposit/sendFromWallet.copy"
+import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import amountCopy from "../../../src/ui/flow/AmountStep/AmountStep.copy"
 import flowCopy from "../../../src/ui/flow/flow.copy"
 import { LIMIT, LIMIT_USD, typed } from "../../support/publicLimit"

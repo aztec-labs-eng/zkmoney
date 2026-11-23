@@ -24,7 +24,7 @@ import { handOffAccount, useSession } from "../../../session/session"
 import { Opened, useScreenFlow } from "../../../ui/useScreenFlow"
 import { useSponsoredAllowance } from "../../allowance/useSponsoredAllowance"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
-import { EmptyDepositError } from "../../deposit/depositReadErrors"
+import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
 import type { StrandedToken } from "../../deposit/recovery/sipaRecovery"
 import {
   useSponsoredRailPending,

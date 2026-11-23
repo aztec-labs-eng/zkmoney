@@ -13,7 +13,7 @@ import {
   RotationRouteNotLiveError,
 } from "@obsidion/sdk"
 import { errorMessage } from "../../errors/catalog"
-import { DepositReadError } from "../deposit/depositReadErrors"
+import { DepositReadError } from "@obsidion/wallet-features/deposit/depositReadErrors"
 import { BackupStepError, LeftoverPasskeyError, passkeyDeclined } from "./backupPasskeyAdd"
 import { panelCopy } from "./backupPasskeyCopy"
 

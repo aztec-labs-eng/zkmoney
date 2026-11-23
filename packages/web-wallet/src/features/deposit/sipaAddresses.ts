@@ -46,7 +46,10 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { RegistrationPendingError } from "../registration/registrationRail"
 import { railPendingOf, type RailQuery } from "../registration/sponsoredRailReadiness"
-import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
+import {
+  AddressesPublishingError,
+  addressesPublishing,
+} from "@obsidion/wallet-features/deposit/addressesPublishing"
 import { pinnedToken, windowKeys, type SipaDiscovery, type SipaKeys } from "./sipaRail"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 

@@ -1,5 +1,5 @@
 import { fmt } from "../../../lib/fmt"
-import copy from "./WalletPromptNote.copy"
+import copy from "@obsidion/wallet-features/deposit/WalletPromptNote/WalletPromptNote.copy"
 
 /** The stall note under a sheet's wallet stage, with the way back to its form. */
 export function WalletPromptNote({

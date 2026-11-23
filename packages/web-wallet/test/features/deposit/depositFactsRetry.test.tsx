@@ -32,7 +32,7 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError }))
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const noClaim = () => async () => {}
 const { default: depositCopy } = await import(
-  "../../../src/features/deposit/DepositScreen/DepositScreen.copy"
+  "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
 )
 const { setIdentity } = await import("../../support/identity")
 const { usdFigure } = await import("../../../src/ui/format")

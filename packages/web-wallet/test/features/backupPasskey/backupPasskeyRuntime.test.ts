@@ -28,7 +28,7 @@ import { savedIdentity, setIdentity } from "../../support/identity"
 import {
   DepositReadError,
   EmptyDepositError,
-} from "../../../src/features/deposit/depositReadErrors"
+} from "@obsidion/wallet-features/deposit/depositReadErrors"
 import { closeSession } from "../../../src/session/session"
 import {
   OWNER as RECORD_OWNER,

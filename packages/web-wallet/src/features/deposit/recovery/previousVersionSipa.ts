@@ -23,7 +23,7 @@ import { webStorage } from "../../../platform/storage/WebStorageAdapter"
 import { sourceChain } from "../../../platform/sourceChain"
 import { readSourceHistory } from "@obsidion/wallet-features/engine/migration/sourceHistoryReplay"
 import { sourceResolverKeys } from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
-import copy from "./sipaRecovery.copy"
+import copy from "@obsidion/wallet-features/deposit/recovery/sipaRecovery.copy"
 
 /** Copies `sipa`'s record from the previous generation into this rollup's store, when it has one. */
 export async function findPreviousVersionDeposit(session: Session, sipa: Address): Promise<void> {

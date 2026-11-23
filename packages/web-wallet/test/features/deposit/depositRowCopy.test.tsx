@@ -19,7 +19,7 @@ import {
   fundingAssetsLabel,
   swapAssetsLabel,
 } from "../../../src/features/deposit/DepositTermsRows/DepositTermsRows"
-import copy from "../../../src/features/deposit/DepositTermsRows/DepositTermsRows.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositTermsRows/DepositTermsRows.copy"
 import { settlementToken } from "@obsidion/front-core"
 
 describe("what a row's token credits", () => {

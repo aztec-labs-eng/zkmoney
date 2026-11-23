@@ -70,7 +70,7 @@ const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { AddressesPublishingError } = await import(
-  "../../../src/features/deposit/addressesPublishing"
+  "@obsidion/wallet-features/deposit/addressesPublishing"
 )
 const { defaultConfig } = await import("../../support/page")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")

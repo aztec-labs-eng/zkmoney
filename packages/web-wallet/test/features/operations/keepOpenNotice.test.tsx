@@ -22,7 +22,7 @@ import {
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { fundingSummary } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import { withdrawingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
-import refundCopy from "../../../src/features/deposit/recovery/FrozenDepositRefundModal.copy"
+import refundCopy from "@obsidion/wallet-features/deposit/recovery/FrozenDepositRefundModal.copy"
 import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { migrationSummary } from "../../../src/features/migration/upgradeCopy"
 import { cashOutSummary } from "../../../src/features/paylink/paylinkExit"

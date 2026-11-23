@@ -30,7 +30,7 @@ import {
 } from "../../../src/features/backupPasskey/backupFailure"
 import { LeftoverPasskeyError } from "../../../src/features/backupPasskey/backupPasskeyAdd"
 import { panelCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
-import { DepositReadError } from "../../../src/features/deposit/depositReadErrors"
+import { DepositReadError } from "@obsidion/wallet-features/deposit/depositReadErrors"
 import { sent, signedRecord } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
