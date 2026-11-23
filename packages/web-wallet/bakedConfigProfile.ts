@@ -146,7 +146,8 @@ function assertPinnedTargetUrls(env: Env, resolved: ResolvedWalletProfile): void
   const urls = { VITE_NODE_URL: resolved.nodeUrl, VITE_L1_RPC_URL: resolved.version.l1RpcUrl }
   for (const [key, url] of Object.entries(urls)) {
     if (env[key] && env[key] !== url) {
-      throw new Error(
+      throw new WalletError(
+        "config.invalid",
         `${key} must be unset or ${url}: profile "${resolved.profile.profileId}" pins OHTTP`,
       )
     }
@@ -184,7 +185,8 @@ export function bakeOhttpPin(env: Env, dir = OHTTP_PIN_DIR): BakedOhttpPin | und
   }
   const keyed = GATEWAY_INJECTED_KEYS.filter((key) => env[key])
   if (keyed.length > 0) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       `${keyed.join(" and ")} must be unset: profile "${profileId}" pins OHTTP, and its gateway ` +
         "injects the key",
     )
