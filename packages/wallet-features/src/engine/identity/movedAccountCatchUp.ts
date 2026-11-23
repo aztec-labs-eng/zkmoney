@@ -13,7 +13,6 @@ import {
   task,
   unlockedSessionKeys,
   type BackupRotationRecord,
-  type BoundedAuthKeys,
   type KeyedSession,
   type OnboardingKeys,
   type OxideIdentityDeps,
@@ -43,7 +42,6 @@ type ValueOf<S> = S extends Service<infer V> ? V : never
 type ObsidionWallet = ValueOf<TransferScanDeps["wallet"]>
 type ObsidionAccount = ValueOf<TransferScanDeps["account"]>
 type ContractService = ValueOf<TransferScanDeps["contractService"]>
-type Address = `0x${string}`
 
 /** The tag's user record as the account service holds it: the key it names, and its set and slot. */
 export interface RecordedKey {
@@ -77,7 +75,7 @@ export interface CatchUpSession
   device: ReadonlyStore<{ credentialId?: string | null }>
   page: Session["page"] &
     RegistrationPage &
-    Pick<Page, "oxideGenerations"> & {
+    Pick<Page, "oxideGenerations" | "readAuthKeys"> & {
       platform: Pick<WalletPlatform, "errors" | "storage" | "generations">
     }
   sessionLock<T>(run: () => Promise<T>): Promise<T>
@@ -91,8 +89,6 @@ export type SavedRotations = readonly BackupRotationRecord[] | "loading" | "unre
  * They are not in front-core yet, so the front's Task builder hands them over; a test passes fakes.
  */
 export interface CatchUpDeps<S extends CatchUpSession = CatchUpSession> {
-  /** At most `MAX_PASSKEY_CANDIDATES` of the account's installed keys, with its total count. */
-  readAuthKeys: (page: S["page"], account: Address) => Promise<BoundedAuthKeys>
   /** The session's saved backup rotations, as the backup passkey domain reads them. */
   savedRotations: (session: S) => SavedRotations
   /** Whether the device's committed account is still the session's, so work begun under it may write. */
@@ -217,7 +213,7 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
     accounts: outcome.accounts,
     record,
     msk: keys.secretKey,
-    readAuthKeys: (account) => deps.readAuthKeys(page, account),
+    readAuthKeys: (account) => page.readAuthKeys(account),
     derive: (msk, passkeys) => deriveAddressWith(wallet, passkeys)(msk),
   })
   if (!moved) return

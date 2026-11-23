@@ -12,6 +12,8 @@ import {
   openDatabase,
   pageSponsors,
   loadOxideGenerations,
+  createOxideL1Reader,
+  MAX_PASSKEY_CANDIDATES,
   highFees,
   pageTokenServices,
   passThroughScreener,
@@ -180,6 +182,8 @@ export function testPage(
     sponsors: pageSponsors({ sessionChanged: () => page.platform.errors.sessionChanged() }),
     oxideGenerations: (wallet, contractService) =>
       loadOxideGenerations(wallet, contractService, { chain }),
+    readAuthKeys: (account) =>
+      createOxideL1Reader(chain.l1Client()).readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
     landingRate: query<[], { rate: undefined }>("landingRate", {
       load: async () => ({ rate: undefined }),
     })(),

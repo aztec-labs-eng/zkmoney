@@ -66,8 +66,6 @@ import {
   type SponsoredAllowance,
   type UpgradePricing,
   valueOf,
-  createOxideL1Reader,
-  MAX_PASSKEY_CANDIDATES,
   fundingTransfers,
   chainPricing,
   healRegistrationDeposits,
@@ -535,11 +533,6 @@ export function sessionFront(
           contractService,
         },
         {
-          readAuthKeys: (page, account) =>
-            createOxideL1Reader(l1PublicClient(page.config)).readAuthKeysCounted(
-              account,
-              MAX_PASSKEY_CANDIDATES,
-            ),
           savedRotations: (session) => savedRotations(rotationView(session).get()),
           stillCommitted,
           signInDeps,

@@ -1,8 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import {
-  MAX_PASSKEY_CANDIDATES,
   authKeyPubkeyHex,
-  createOxideL1Reader,
   deriveBootstrapKey,
   envelopeSlot,
   parseKeyMetadata,
@@ -19,7 +17,6 @@ import {
 } from "@obsidion/front-core"
 import { isPhysicalOnly, providerNameFor } from "@obsidion/passkey-web"
 import type { Address } from "viem"
-import { l1PublicClient } from "../../config/oxideTuple"
 import {
   authenticatorFor,
   type AuthenticatorRecord,
@@ -87,9 +84,7 @@ async function readAccountKeys(
   // that could not conclude is a failed read, so it gets a retry rather than that verdict.
   if (identity.kind === "unverified" || identity.kind === "none") return "unverified"
   if (identity.kind !== "verified") throw new WalletError("unknown", `identity ${identity.kind}`)
-  const { entries, authKeyCount } = await createOxideL1Reader(
-    l1PublicClient(page.config),
-  ).readAuthKeysCounted(identity.identity.account, MAX_PASSKEY_CANDIDATES)
+  const { entries, authKeyCount } = await page.readAuthKeys(identity.identity.account)
   const rows = entries.map((entry): Row => {
     const pubkeyHex = authKeyPubkeyHex(entry) ?? `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`
     return {

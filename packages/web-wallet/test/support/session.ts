@@ -19,6 +19,8 @@ export interface SessionValues {
   sponsors?: Partial<Page["sponsors"]>
   /** The page's identity generations read; the page's own otherwise. */
   oxideGenerations?: Page["oxideGenerations"]
+  /** The page's read of an account's installed keys; the page's own otherwise. */
+  readAuthKeys?: Page["readAuthKeys"]
   wallet?: unknown
   contractService?: unknown
   account?: unknown
@@ -107,7 +109,9 @@ export function openTestSession(values: SessionValues = {}): Session {
   for (const [name, value] of Object.entries(values)) {
     if (
       value === undefined ||
-      ["config", "primed", "capacity", "sponsors", "oxideGenerations"].includes(name)
+      ["config", "primed", "capacity", "sponsors", "oxideGenerations", "readAuthKeys"].includes(
+        name,
+      )
     )
       continue
     Object.defineProperty(session, name, {
@@ -130,6 +134,7 @@ export function openTestSession(values: SessionValues = {}): Session {
   const pageOver = {
     ...(values.sponsors && { sponsors: { ...session.page.sponsors, ...values.sponsors } }),
     ...(values.oxideGenerations && { oxideGenerations: values.oxideGenerations }),
+    ...(values.readAuthKeys && { readAuthKeys: values.readAuthKeys }),
   }
   if (Object.keys(pageOver).length)
     Object.defineProperty(session, "page", {
