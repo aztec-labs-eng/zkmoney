@@ -1,6 +1,5 @@
 import { bestEffortSync } from "@obsidion/core/errors"
-import type { AccountServiceClient } from "@obsidion/front-core"
-import { deviceStorage } from "../../platform/storage/rollupStorage"
+import type { AccountServiceClient, DeviceStash } from "@obsidion/front-core"
 
 /** A code's shape; account-service checks the exact format. A tag invite (`@tag`) names none. */
 const INVITE_CODE = /^[a-z0-9]{4,16}$/
@@ -12,20 +11,24 @@ export const INBOUND_INVITE_TTL_MS = 60 * 60 * 1000
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const FINAL_REFUSALS = new Set([400, 403, 404, 409])
 
-/** Keeps the code from `?invite=`; runs before routing, which can drop the query. */
-export function captureInboundInvite(href = window.location.href, now = Date.now()): void {
+/** Keeps the code from `href`'s `?invite=`; runs before routing, which can drop the query. */
+export function captureInboundInvite(
+  stash: Pick<DeviceStash, "set">,
+  href: string,
+  now: number,
+): void {
   // Without storage the invite is not credited.
   bestEffortSync(() => {
     const code = new URL(href).searchParams.get("invite")
     if (code && INVITE_CODE.test(code)) {
-      deviceStorage.setItem(STORAGE_KEY, JSON.stringify({ code, at: now }))
+      stash.set(STORAGE_KEY, JSON.stringify({ code, at: now }))
     }
   }, undefined)
 }
 
-export function inboundInvite(now = Date.now()): string | undefined {
+export function inboundInvite(stash: Pick<DeviceStash, "get">, now: number): string | undefined {
   try {
-    const raw = deviceStorage.getItem(STORAGE_KEY)
+    const raw = stash.get(STORAGE_KEY)
     if (!raw) return undefined
     const { code, at } = JSON.parse(raw) as { code: string; at: number }
     return now - at < INBOUND_INVITE_TTL_MS && INVITE_CODE.test(code) ? code : undefined
@@ -34,9 +37,9 @@ export function inboundInvite(now = Date.now()): string | undefined {
   }
 }
 
-function forget(): void {
+function forget(stash: Pick<DeviceStash, "remove">): void {
   // Without storage there is nothing to forget.
-  bestEffortSync(() => deviceStorage.removeItem(STORAGE_KEY), undefined)
+  bestEffortSync(() => stash.remove(STORAGE_KEY), undefined)
 }
 
 /**
@@ -45,18 +48,19 @@ function forget(): void {
  * final refusal drops the code, anything else keeps it for the next claim.
  */
 export async function attributeInboundInvite(
+  stash: Pick<DeviceStash, "get" | "remove">,
   client: Pick<AccountServiceClient, "attributeInvite">,
-  now = Date.now(),
+  now: number,
 ): Promise<void> {
-  const code = inboundInvite(now)
+  const code = inboundInvite(stash, now)
   if (!code) return
   try {
     await client.attributeInvite(code)
-    forget()
+    forget(stash)
   } catch (err) {
     // AccountServiceError's status, read without its class: main.tsx imports this module, and the
     // boot bundle stays free of front-core.
     const status = (err as { status?: unknown } | undefined)?.status
-    if (typeof status === "number" && FINAL_REFUSALS.has(status)) forget()
+    if (typeof status === "number" && FINAL_REFUSALS.has(status)) forget(stash)
   }
 }
