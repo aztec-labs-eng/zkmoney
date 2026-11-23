@@ -1,12 +1,7 @@
-import {
-  AccountServiceClient,
-  WalletError,
-  type QueryEntry,
-  type QueryFactory,
-  type QueryState,
-} from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
-import { isBaseUnits } from "@obsidion/wallet-features/paylink/ticketThreshold"
+import { isBaseUnits } from "@obsidion/core/constants"
+import { AccountServiceClient } from "../../oxide/accountServiceClient"
+import { WalletError } from "../errors"
+import type { QueryEntry, QueryFactory } from "../runtime/query"
 
 /** What the claim server offers a paylink signup: the threshold and the reduced schedule it buys. */
 export interface GoldenTicketOffer {
@@ -19,8 +14,10 @@ export interface GoldenTicketOffer {
  * schedule in `/domain/info`: without the schedule the wallet cannot price the slice before
  * spending a ticket, so the link is claimed on Home after an ordinary signup instead.
  */
-async function fetchGoldenTicketOffer(config: WebWalletConfig): Promise<GoldenTicketOffer | null> {
-  const info = await new AccountServiceClient(config.accountServiceUrl, {
+async function fetchGoldenTicketOffer(
+  accountServiceUrl: string,
+): Promise<GoldenTicketOffer | null> {
+  const info = await new AccountServiceClient(accountServiceUrl, {
     readOnly: true,
   }).domainInfo()
   const ticket = info.goldenTicket
@@ -34,23 +31,12 @@ async function fetchGoldenTicketOffer(config: WebWalletConfig): Promise<GoldenTi
 /** The page's offer, read again by each view that opens after the last one closed. */
 export function pageTicketOffer(
   query: QueryFactory,
-  config: WebWalletConfig,
+  accountServiceUrl: string,
 ): QueryEntry<GoldenTicketOffer | null> {
   return query<[], GoldenTicketOffer | null>("goldenTicketOffer", {
-    load: () => fetchGoldenTicketOffer(config),
+    load: () => fetchGoldenTicketOffer(accountServiceUrl),
     stale: 0,
   })()
 }
 
 export type PageTicketOffer = ReturnType<typeof pageTicketOffer>
-
-/**
- * The offer a view shows: none while it is read again or after a failed re-read, so a stale read
- * never wins.
- */
-export const shownOffer = (s: QueryState<GoldenTicketOffer | null>) =>
-  s.status === "ready" && !s.refreshing && s.error === undefined ? s.value : undefined
-
-/** The last read failed, first or again: nothing is confirmed either way. */
-export const offerFailed = (s: QueryState<GoldenTicketOffer | null>) =>
-  s.status === "failed" || s.error !== undefined

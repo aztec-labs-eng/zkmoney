@@ -1,11 +1,10 @@
+import { isBaseUnits } from "@obsidion/core/constants"
+
 /**
  * Whether a link's note may start a new ticket signup. `unknown` is an amount or threshold not read
  * yet, or not a base-unit integer: no signup starts on it. The redeem checks the live threshold again.
  */
 export type TicketEligibility = "eligible" | "below_threshold" | "unknown"
-
-export const isBaseUnits = (value: string | undefined): value is string =>
-  value !== undefined && /^\d+$/.test(value)
 
 /** Both figures in base units; a note equal to the threshold is eligible. */
 export function ticketEligibility(
