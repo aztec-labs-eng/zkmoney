@@ -46,6 +46,7 @@ import {
   type SipaKeys,
   type openSipaDiscovery,
   type openSipaKeys,
+  type RegistrationReads,
 } from "@obsidion/front-core"
 import {
   migrationDirectCommitment,
@@ -58,7 +59,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { fireEvent } from "../../lib/analytics"
-import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
+import { registrationScheduleForSipa } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import type { createSipaAddresses } from "./sipaAddresses"
 import type { fundDeposit, FundDepositParams } from "./fundDeposit"
@@ -111,7 +112,7 @@ export function passQueue() {
 
 export interface SipaPipelineDeps {
   store: SipaDeposits
-  registrations: Registrations
+  registrations: RegistrationReads
   db: Pick<Database, "get" | "write">
   wallet: Service<ObsidionWallet>
   keys: Service<SipaKeys>

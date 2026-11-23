@@ -6,8 +6,8 @@ import {
   type PendingRegistrationRecord,
   type RegistrationStage,
   type RegistrationTerms,
+  registrationAddressPublished,
 } from "@obsidion/front-core"
-import { registrationAddressPublished } from "../../registration/webRegistration"
 
 /** What the registration deposit's detail offers: a refund, the publishing row, the pay block. */
 export function registrationDepositState(

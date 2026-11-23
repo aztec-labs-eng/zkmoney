@@ -148,7 +148,8 @@ import {
   seedRegistrationCandidates,
 } from "../features/registration/registrationRederive"
 import { sponsoredRail, type RailQuery } from "../features/registration/sponsoredRailReadiness"
-import { buildWebDetectionDeps, runDetectionTick } from "../features/registration/webRegistration"
+import { buildWebDetectionDeps } from "../features/registration/webRegistration"
+import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"

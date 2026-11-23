@@ -9,11 +9,11 @@ import {
   type PendingRegistrationRecord,
   type Session,
   loadRegistrationTerms,
+  registrationRecordForSipa,
 } from "@obsidion/front-core"
 import { claimWith, type ClaimRequest } from "../../../src/features/onboarding/oxideOnboarding"
 import { hasDepositAdmission } from "@obsidion/wallet-features/registration/admission"
 import { admissionRules } from "../../../src/features/registration/askRules"
-import { registrationRecordForSipa } from "../../../src/features/registration/webRegistration"
 import { setIdentity } from "../../support/identity"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"

@@ -15,6 +15,8 @@ import {
   type SipaProcessingState,
   quoteExpired,
   reservedUntil,
+  registrationRecordForSipa,
+  loadedRegistrations,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { railStage, type RailStage } from "./railStage"
@@ -24,7 +26,6 @@ import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import rowCopy from "../../../ui/activity/ActivityRow.copy"
-import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { usePolledChainSeconds } from "../../paylink/chainTime"
 import { useClaimCountdown } from "../../paylink/claimWindow"
@@ -43,7 +44,6 @@ import { openTicketClaimReview, ticketActivation } from "../../paylink/ticketCon
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import {
-  loadedRegistrations,
   useRegistrationEscalated,
   useRegistrationPublishStalled,
 } from "../../registration/webRegistration"

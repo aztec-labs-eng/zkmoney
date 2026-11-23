@@ -13,6 +13,7 @@ import {
   type Session,
   type L1ExitStage,
   SweepRefusedError,
+  registrationRecordForSipa,
 } from "@obsidion/front-core"
 import {
   isPasskeyCancelled,
@@ -34,7 +35,6 @@ import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { signInDeps } from "../../identity/signInDeps"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
-import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { recoverDeposit } from "../recovery/sipaRecovery"
 import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { selfSweep } from "@obsidion/wallet-features/engine/sipa/selfSweep"

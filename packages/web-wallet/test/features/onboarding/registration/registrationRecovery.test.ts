@@ -6,7 +6,6 @@ import type { Address, Hex } from "viem"
 import type { PendingRegistrationRecord, SipaDeposit, SipaRecoveryDeps } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
-  pending: null as PendingRegistrationRecord | null,
   derive: vi.fn(),
   makeDeriver: vi.fn(),
   run: vi.fn<(deps: SipaRecoveryDeps) => Promise<Hex>>(),
@@ -29,11 +28,6 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ readContract: h.readContract }),
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
 }))
-vi.mock("../../../../src/features/registration/webRegistration", () => ({
-  registrationRecordForSipa: () => h.pending,
-  getPendingStore: () => ({ get: () => null, upsert: vi.fn() }),
-  runDetectionTick: vi.fn(),
-}))
 const fakeAuth = () => ({
   getSecretKey: async () => secret,
   sessionKeys: async () => ({ secretKey: secret, authProvider: {} }),
@@ -54,6 +48,7 @@ vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (im
 const { recoverDeposit } = await import("../../../../src/features/deposit/recovery/sipaRecovery")
 const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
+const { seedRegistration } = await import("../../../support/registrationFixtures")
 let session: ReturnType<typeof openTestSession>
 const env = { tuple: h.tuple, env: {}, publicClient: { readContract: h.readContract } }
 beforeEach(() => {
@@ -89,9 +84,10 @@ const deposit: SipaDeposit = {
   startTime: 1,
 }
 
+let pending: PendingRegistrationRecord
 beforeEach(() => {
   vi.clearAllMocks()
-  h.pending = {
+  pending = {
     account: owner,
     tag: "demo",
     nameHash,
@@ -118,7 +114,8 @@ describe("registration recovery derivation", () => {
     "uses the stored fee %s and beneficiary for the original address",
     async (fee) => {
       h.readDeployed.mockResolvedValueOnce(false)
-      h.pending!.fee = fee
+      pending.fee = fee
+      await seedRegistration(pending)
       await expect(
         recoverDeposit(deposit, { session, wagmi: WAGMI, destination: owner }),
       ).resolves.toBe(nameHash)
@@ -140,7 +137,8 @@ describe("registration recovery derivation", () => {
   it.each(["fee", "beneficiary"] as const)(
     "does not invent a registration candidate when the stored %s is absent",
     async (field) => {
-      delete h.pending![field]
+      delete pending[field]
+      await seedRegistration(pending)
       await recoverDeposit(deposit, { session, wagmi: WAGMI, destination: owner })
       expect(h.makeDeriver).not.toHaveBeenCalled()
       expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([])

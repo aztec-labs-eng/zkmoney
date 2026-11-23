@@ -3,10 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
 import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useSession } from "../../../session/session"
-import {
-  acknowledgeLostRegistration,
-  lostRegistrationNotice,
-} from "../../registration/webRegistration"
+import { acknowledgeLostRegistration, lostRegistrationNotice } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
 import copy from "./LostRegistrationNoticeCard.copy"
 

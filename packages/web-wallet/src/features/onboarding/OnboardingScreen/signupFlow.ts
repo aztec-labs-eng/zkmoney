@@ -23,6 +23,9 @@ import {
   loadRegistrationTerms,
   type ChosenTag,
   type OnboardingKeys,
+  cacheConfirmedNameClaim,
+  closeRegistration,
+  loadedRegistrations,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
@@ -112,14 +115,9 @@ import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameA
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
 import { rememberReissuedClaim, wireTermsFundTicket } from "../../registration/registrationTerms"
-import {
-  abandonPendingRegistration,
-  buildWebDetectionDeps,
-  cacheConfirmedNameClaim,
-  closeRegistration,
-  loadedRegistrations,
-  runDetectionTick,
-} from "../../registration/webRegistration"
+import { abandonPendingRegistration } from "@obsidion/wallet-features/engine/registration/abandonRegistration"
+import { buildWebDetectionDeps } from "../../registration/webRegistration"
+import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 import {
   claimTag,
   getClaimStatus,

@@ -5,7 +5,7 @@ import { isDemoMode } from "../../../dev/demoFlag"
 import { ANALYTICS_CONSENT_COPY } from "../../../lib/analytics"
 import { saveSetting } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
-import { isTagPresentationPending } from "../../registration/webRegistration"
+import { isTagPresentationPending } from "@obsidion/front-core"
 import copy from "./AnalyticsConsentModal.copy"
 import { useDomEffect } from "../../../ui/useDomEffect"
 

@@ -22,6 +22,8 @@ import {
   settlementDecimals,
   settlementSymbol,
   settlementToken,
+  type RecoveryReason,
+  registrationRecordForSipa,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -40,8 +42,6 @@ import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { PasskeyRefusal } from "../../identity/PasskeyRefusal"
 import { GateStep } from "../../identity/PhoneSteps"
-import type { RecoveryReason } from "@obsidion/front-core"
-import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
