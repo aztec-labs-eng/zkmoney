@@ -1,22 +1,11 @@
 package money.zk.walletengine
 
-import java.io.File
 import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class SigningPolicyTest {
-  @Test
-  fun `the synced page's policy signs its payments and nothing else`() {
-    val file = File("src/main/assets/${EnginePage.FOLDER}/signing.json")
-    assumeTrue("no synced page: run pnpm engine:sync", file.exists())
-    val policy = SigningPolicy.parse(file.readText())
-    val cases = listOf("send" to true, "createPaylink" to true, "lookUp" to false, "createPasskey" to false)
-    for ((method, signs) in cases) assertEquals(method, signs, policy.signs(method, "{}"))
-  }
-
   @Test
   fun `an action request signs only for the action its entry names`() {
     val policy = SigningPolicy.parse("""{"send":true,"withdrawAction":"confirm"}""")

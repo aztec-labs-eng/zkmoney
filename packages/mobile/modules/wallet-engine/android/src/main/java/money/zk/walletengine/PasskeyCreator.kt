@@ -55,7 +55,7 @@ internal class PasskeyCreator {
       throw EngineException("WalletEngineRefused", "no confirmed sign-up is waiting for a passkey")
     }
     approvedUntil = null
-    val request = PasskeyRequest.bundled(context)
+    val request = PasskeyRequest.bundled
     if (request == null || activity == null) {
       throw EngineException("WalletEngineRefused", "this build cannot ask Android for a passkey")
     }
@@ -85,7 +85,7 @@ internal class PasskeyCreator {
     if (named != created.base64url()) {
       throw EngineException("WalletEngineRefused", "the page named another passkey than the one just created")
     }
-    val request = PasskeyRequest.bundled(context)
+    val request = PasskeyRequest.bundled
     if (request == null || activity == null) {
       throw EngineException("WalletEngineRefused", "this build cannot ask Android for a passkey")
     }

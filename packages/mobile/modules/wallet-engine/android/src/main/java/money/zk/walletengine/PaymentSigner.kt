@@ -33,7 +33,7 @@ internal class PaymentSigner {
   suspend fun sign(hash: String, activity: () -> Activity?, context: Context): String =
     window.sign({ inFront(activity()) }, { deadline -> awaitFront(activity, deadline) }) {
       val credential = credential
-      val request = PasskeyRequest.bundled(context)
+      val request = PasskeyRequest.bundled
       val bytes = hash.hexToBytes()
       val front = activity()
       if (credential == null || request == null || front == null || bytes?.size != 32) {
