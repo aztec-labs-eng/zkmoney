@@ -102,7 +102,7 @@ import { etaLabel } from "../WithdrawalSpeedPicker"
 import { isEtherfiContact, useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
 import { FEE_UNAVAILABLE_COPY, useSwapSimulation } from "../withdrawQuote"
-import { tokenName } from "../../token/tokenName"
+import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import {
   mainTransferAsset,
   WITHDRAWAL_RECEIVE_ASSETS,

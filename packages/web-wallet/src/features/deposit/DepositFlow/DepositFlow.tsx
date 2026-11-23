@@ -18,7 +18,7 @@ import {
 } from "../../../platform/storage/lastDepositNetwork"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import { useSession } from "../../../session/session"
-import { tokenName } from "../../token/tokenName"
+import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { firstDepositNetwork, tokenAddress } from "../bridgeChains"
 import type { BridgeRoute } from "../bridgeChains"
 import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"

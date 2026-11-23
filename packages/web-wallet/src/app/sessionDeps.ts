@@ -3,6 +3,7 @@ import {
   createOxideTeeSignerSource,
   ensAddresses,
   openPage as openEnginePage,
+  pageTokenServices,
   passThroughScreener,
   PredicateScreeningService,
   screenings,
@@ -22,6 +23,7 @@ import {
   type TeeSignerSource,
   type WithdrawalSpeedupEstimator,
   valueOf,
+  type TokenServices,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import { createNode, TokenService, type FpcRefuelService, type ObsidionWallet } from "@obsidion/sdk"
@@ -79,7 +81,6 @@ import { pagePace } from "../platform/pagePace"
 import { browserPlatform } from "../platform/browserPlatform"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { capacityRegistry } from "../features/deposit/capacityRegistry"
-import { pageTokenServices, type TokenServices } from "../features/token/tokenServices"
 import { chainClock, type ChainClock } from "../features/paylink/chainClock"
 import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
 import { highFees, type HighFees } from "../features/fees/highFees"

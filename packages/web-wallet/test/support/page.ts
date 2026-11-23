@@ -10,6 +10,7 @@ import {
   ensAddresses,
   memoryStore,
   openDatabase,
+  pageTokenServices,
   passThroughScreener,
   queries,
   screenings,
@@ -55,7 +56,6 @@ import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEsti
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
 import { highFees } from "../../src/features/fees/highFees"
 import { l1Balances } from "../../src/features/deposit/l1Balances"
-import { pageTokenServices } from "../../src/features/token/tokenServices"
 import { pageBackupReminder } from "../../src/features/backupPasskey/backupReminder"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */

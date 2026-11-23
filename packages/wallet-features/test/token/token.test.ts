@@ -1,9 +1,8 @@
-// @vitest-environment node
 /** The token domain: a token's name, and the shared service per token. */
 import { expect, it } from "vitest"
-import type { TokenServices } from "../../../src/features/token/tokenServices"
-import { l2TokenService } from "../../../src/features/token/l2TokenService"
-import { tokenName } from "../../../src/features/token/tokenName"
+import type { TokenServices } from "@obsidion/front-core/headless"
+import { l2TokenService } from "../../src/token/l2TokenService"
+import { tokenName } from "../../src/token/tokenName"
 
 it("names a token the wallet knows, and keeps the symbol of one it does not", () => {
   expect(tokenName("USDC")).not.toBe("USDC")

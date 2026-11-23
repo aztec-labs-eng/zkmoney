@@ -106,7 +106,7 @@ import {
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { balanceAccount } from "../coinBalance"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
-import { tokenName } from "../../token/tokenName"
+import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import {
   DepositAddressSheet,

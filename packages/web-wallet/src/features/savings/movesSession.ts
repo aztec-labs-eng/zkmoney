@@ -72,7 +72,7 @@ import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/clai
 import { RAIL_REGISTERED } from "../registration/rails"
 import type { SavingsLine } from "./savingsLine"
 import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../limits/withdrawalLimit"
-import { l2TokenService } from "../token/l2TokenService"
+import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { portalContract } from "@obsidion/front-core"
 import { l1ExitChannel, walletRecoverer, type MoveSendWatch } from "../withdraw/swapRecovery"
 import {

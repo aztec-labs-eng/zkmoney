@@ -64,7 +64,6 @@ vi.mock("../../../src/features/backupPasskey/backupMoveTokens", () => ({
   moveCap: async (_reads: unknown, token: string) =>
     h.caps[token === SAVINGS_L2 ? SAVINGS_PORTAL : h.feeTuple.portal!] ?? 10n ** 19n,
 }))
-vi.mock("../../../src/features/token/l2TokenService", () => ({ l2TokenService: h.l2TokenService }))
 vi.mock("../../../src/features/registration/claimSponsorship", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
   claimSponsorContext: h.sponsor,
@@ -247,6 +246,11 @@ beforeEach(() => {
   h.pipeline.passFor.mockReset().mockResolvedValue({ completed: true })
   h.pipeline.historyFor.mockReset().mockResolvedValue({ completed: true })
   const session = openTestSession({ auth: fakeAuth(), contractService: { contracts: true } })
+  Object.assign(session.page, {
+    tokenServices: (account: unknown, l2Token: string) => ({
+      ready: () => h.l2TokenService(session.page, account, l2Token),
+    }),
+  })
   assignReads(session.page.chain, {
     feeTokenBridgeTuple: async () => h.feeTuple,
     teeSignerOfToken: async () => ({ signer: true }),
