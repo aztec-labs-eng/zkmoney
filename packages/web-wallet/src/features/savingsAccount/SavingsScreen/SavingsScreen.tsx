@@ -19,7 +19,6 @@ import type { SavingsDirection } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
-import { BackupNudge } from "../../backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
@@ -231,15 +230,14 @@ function Savings() {
           actions={actions}
         >
           <UpgradeBanner />
-          <BackupNudge />
           {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
           <MovedAccountLine />
         </SavingsHero>
         <section
           className={styles.section}
           data-testid="savings-holdings"
-          data-hydrated={rows.length > 0 || undefined}
-          aria-busy={savingsOffered && rows.length === 0}
+          data-hydrated={savings.hydrated || undefined}
+          aria-busy={!savings.hydrated}
         >
           <SectionHeader title={copy.vaults} />
           <div className={styles.vaults}>
@@ -252,7 +250,7 @@ function Savings() {
                     onOpen={() => setSheet({ vault: row.id })}
                   />
                 ))
-              : savingsOffered && (
+              : !savings.hydrated && (
                   <Shimmer active>
                     <SkeletonBlock width="100%" height={178} radius={16} />
                   </Shimmer>
