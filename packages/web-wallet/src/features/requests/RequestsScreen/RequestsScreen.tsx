@@ -79,9 +79,7 @@ function Requests() {
                 ),
               )}
               <NonContactRequestsEntry title={copy.notInContacts} />
-              {received.length === 0 && others === 0 && (
-                <EmptyState icon={EMPTY_ICON} body={copy.emptyReceived} />
-              )}
+              {received.length === 0 && others === 0 && <EmptyState body={copy.emptyReceived} />}
             </div>
           </section>
           <section className={styles.section} aria-label={copy.sent}>
@@ -99,7 +97,7 @@ function Requests() {
                   <ActivityRow key={item.id} item={item} />
                 ),
               )}
-              {sent.length === 0 && <EmptyState icon={EMPTY_ICON} body={copy.emptySent} />}
+              {sent.length === 0 && <EmptyState body={copy.emptySent} />}
             </div>
           </section>
         </>

@@ -257,7 +257,9 @@ export function SidebarLayout({
   }
   // The pinned header's glass shows as much as the page has slid under it, so a page that scrolls a
   // few pixels past the screen never flashes it. The page starts one content gap below the header.
-  // While the phone's notifications sheet is open, the header has no glass.
+  // While the phone's notifications sheet is open, the header has no glass. The scroller carries the
+  // amount, so a desktop's scrollbar strip beside the bar takes it too; data-glass draws the glass
+  // layer only while there is any.
   useDomLayoutEffect(() => {
     const scroller = main.current
     const bar = header.current
@@ -265,15 +267,19 @@ export function SidebarLayout({
     const start =
       parseFloat(getComputedStyle(bar.parentElement).rowGap) +
       parseFloat(getComputedStyle(bar).marginBottom)
+    scroller.style.setProperty("--ww-header-height", `${bar.offsetHeight}px`)
     const update = () => {
-      const under = scroller.scrollTop - start
-      bar.style.setProperty("--ww-header-glass", `${Math.min(Math.max(under / GLASS_RAMP, 0), 1)}`)
+      const glass = Math.min(Math.max((scroller.scrollTop - start) / GLASS_RAMP, 0), 1)
+      scroller.style.setProperty("--ww-header-glass", `${glass}`)
+      bar.toggleAttribute("data-glass", glass > 0)
     }
     update()
     scroller.addEventListener("scroll", update, { passive: true })
     return () => {
       scroller.removeEventListener("scroll", update)
-      bar.style.removeProperty("--ww-header-glass")
+      scroller.style.removeProperty("--ww-header-glass")
+      scroller.style.removeProperty("--ww-header-height")
+      bar.removeAttribute("data-glass")
     }
   }, [phone, pageHeader, notificationsOpen, location.pathname])
   // Focus lost to a layout switch moves to the same control in the new layout, else to the page.

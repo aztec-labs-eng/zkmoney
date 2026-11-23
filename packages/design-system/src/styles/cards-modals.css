@@ -1474,17 +1474,13 @@
   height: 44px;
   flex: none;
   padding: 0 var(--space-16);
-  border: 1px solid var(--border-field);
+  /* Its edge and focus ring are the shared input edge (styles.css, "The one input edge"). */
+  --field-edge: var(--border-field);
   border-radius: var(--radius-12);
   background: var(--surface-faint);
   color: var(--text-secondary);
   font-family: var(--font-body);
   cursor: text;
-  transition: box-shadow 0.15s ease;
-}
-/* The same focus ring as every text field (--shadow-field-focus); it is the keyboard focus too. */
-.zkm-search-field:focus-within {
-  box-shadow: var(--shadow-field-focus);
 }
 .zkm-search-field__glyph {
   flex: none;

@@ -1,6 +1,6 @@
 /* A resolved address rated High, or the ether.fi address: the field turns green. */
 .resolved {
-  box-shadow: inset 0 0 0 1px var(--accent-green);
+  --field-edge: var(--accent-green);
 }
 .address {
   flex: 1;

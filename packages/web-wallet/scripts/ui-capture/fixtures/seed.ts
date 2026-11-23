@@ -16,6 +16,7 @@ import {
   DEMO_CREDENTIAL_ID,
   DEMO_L2_ADDRESS,
   DEMO_L2_TOKEN,
+  demoRequests,
 } from "../../../src/dev/demoFixtures"
 import { saveIdentity } from "../../../src/session/account"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
@@ -94,6 +95,13 @@ export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => 
       undefined,
       WALLET_TOKEN_SYMBOL,
     )
+  }
+  // `?requestsFixture=sent`: only the demo's own requests, so Requests' Received side is empty.
+  const requests = query.get("requestsFixture")
+  if (requests) {
+    if (requests !== "sent") throw new Error(`Unknown requests fixture: ${requests}`)
+    for (const request of demoRequests(Date.now(), config.network))
+      if (request.direction === "outgoing") await session.requests.add(request)
   }
   // A visitor holds no Savings: its landing reads the fixture's vaults alone.
   if (savings && !session.balanceStore) answerSavingsReads(config.l1RpcUrl, savings)

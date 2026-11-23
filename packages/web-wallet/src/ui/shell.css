@@ -237,20 +237,47 @@
       (100cqi - min(100cqi, var(--shell-content-width) + 160px)) / 2 + var(--shell-gutter)
     );
     margin: calc(-1 * var(--ww-content-top)) calc(-1 * var(--ww-column-inset)) 0;
+    --ww-header-glass-color: var(--glass-header-desktop);
   }
-  .ww-shell-header::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: rgba(29, 10, 58, 0.6);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-    opacity: var(--ww-header-glass, 0);
+}
+/* The strip a mouse's scrollbar keeps beside the desktop bar takes the bar's glass too, so the glass
+   reaches the window's edge. The strip sits outside .ww-main's content, which no child can paint
+   over, so .ww-main's own background tints it, under a track left clear so the strip reads as the
+   bar's own color. Nothing scrolls under the strip, so a tint without the blur matches the bar. */
+@media (min-width: 641px) and (hover: hover) and (pointer: fine) {
+  .ww-main {
+    background: linear-gradient(
+        color-mix(
+          in srgb,
+          var(--glass-header-desktop) calc(var(--ww-header-glass, 0) * 100%),
+          transparent
+        ),
+        color-mix(
+          in srgb,
+          var(--glass-header-desktop) calc(var(--ww-header-glass, 0) * 100%),
+          transparent
+        )
+      )
+      right top / var(--scrollbar-size) var(--ww-header-height, 0) no-repeat border-box;
   }
-  :root[data-theme="light"] .ww-shell-header::before {
-    background: rgba(var(--canvas-rgb), 0.65);
+  .ww-main::-webkit-scrollbar-track {
+    background: transparent;
   }
+}
+/* The pinned header's glass, on a phone and a desktop alike, as opaque as SidebarLayout's
+   --ww-header-glass says. Its blur exists only while the page has slid under the bar (data-glass), so
+   no backdrop-filter layer sits composited at opacity 0 along the bar's edges, where it drew a line. */
+.ww-shell-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--ww-header-glass-color, var(--glass-header));
+  opacity: var(--ww-header-glass, 0);
+}
+.ww-shell-header[data-glass]::before {
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
 }
 
 /* Focused only as the landing spot when a layout switch removes the focused control. */
@@ -1157,12 +1184,11 @@
   gap: 8px;
   padding: 12px;
   box-sizing: border-box;
-  border: 1px solid transparent;
   border-radius: 12px;
   background: rgba(var(--ink-rgb), 0.05);
 }
 .ww-verify-field__input[data-error] {
-  border-color: var(--accent-pink);
+  --field-edge: var(--accent-pink);
   background: rgba(var(--accent-pink-rgb), 0.05);
 }
 .ww-verify-field__input input {
@@ -1609,20 +1635,6 @@ dialog.ww-modal-overlay[data-closing] {
     padding: calc(16px + var(--ww-safe-area-top)) calc(var(--ww-page-x) + var(--ww-safe-area-right))
       16px calc(var(--ww-page-x) + var(--ww-safe-area-left));
   }
-  .ww-shell-header::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: rgba(29, 10, 58, 0.6);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-    opacity: var(--ww-header-glass, 0);
-  }
-  /* Light frosts the page in its own color, as the modal scrim does. */
-  :root[data-theme="light"] .ww-shell-header::before {
-    background: rgba(var(--canvas-rgb), 0.65);
-  }
   /* Figma 2646:56982: account, search, code and bell, 16px apart. */
   .ww-topbar {
     position: relative;
@@ -1640,16 +1652,6 @@ dialog.ww-modal-overlay[data-closing] {
     right: 0;
     width: auto;
     max-width: none;
-  }
-  .ww-topbar .ww-notifications__toast .zkm-toast__message {
-    flex: 1;
-    min-width: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .ww-topbar .ww-notifications__toast > svg,
-  .ww-topbar .ww-notifications__toast > button {
-    flex-shrink: 0;
   }
   /* The results panel spans the whole row, not the field; the topbar is the positioned ancestor. */
   .ww-shell .ww-topbar .ww-search-field {
@@ -2502,8 +2504,9 @@ dialog.ww-modal-overlay[data-closing] {
   width: 100%;
   margin-bottom: 8px;
   padding: 8px 10px;
+  border: none;
   border-radius: 8px;
-  border: 1px solid var(--border-subtle, rgba(var(--ink-rgb), 0.15));
+  --field-edge: var(--border-subtle, rgba(var(--ink-rgb), 0.15));
   background: transparent;
   color: var(--text-primary);
   font-size: 13px;
@@ -3183,11 +3186,14 @@ dialog.ww-modal-overlay[data-closing] {
   box-sizing: border-box;
   width: 100%;
   background: rgba(var(--ink-rgb), 0.05);
-  border: 1px solid rgba(var(--ink-rgb), 0.1);
   font-size: 12px;
   color: var(--text-secondary);
 }
+.ww-deposit__facts {
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+}
 .ww-deposit__input {
+  --field-edge: rgba(var(--ink-rgb), 0.1);
   display: flex;
   flex-shrink: 0;
   align-items: center;
@@ -5989,16 +5995,6 @@ details[open] .ww-withdraw__warning-chevron {
   animation: ww-fade-in 160ms ease-out;
 }
 /* The toast carries failure reasons too: wrap them at every width instead of clipping to one line. */
-:is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast .zkm-toast__message {
-  flex: 1;
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-:is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast > svg,
-:is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast > button {
-  flex-shrink: 0;
-}
 :is(.ww-shell, .ww-invite) .ww-notifications__item {
   display: flex;
   align-items: center;
@@ -6364,7 +6360,7 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
 }
 .ww-endpoints__input[aria-invalid="true"] {
-  outline: 1px solid var(--accent-pink);
+  --field-edge: var(--accent-pink);
 }
 .ww-endpoints__input--secret:not(:placeholder-shown) {
   -webkit-text-security: disc;
