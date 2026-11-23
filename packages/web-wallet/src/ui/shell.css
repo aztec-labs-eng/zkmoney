@@ -225,15 +225,31 @@
   gap: 16px;
   flex: none;
 }
-/* Desktop: the top bar runs along the top of the content area, 24px above the page, from the
-   content's left edge so a banner in it centers between the rail and the controls, its last
-   control on the page's right edge at every width. */
+/* Desktop (Figma 565:1036): the top bar is pinned across the whole content area, its controls on
+   the right, and the page starts 40px under it. It reaches past the centered column to both edges of
+   .ww-main, and its glass fades in as the page slides under it, as on a phone. */
 @media (min-width: 641px) {
   .ww-shell-header {
-    margin: -40px 0 -16px calc(-1 * var(--shell-gutter));
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    --ww-column-inset: calc(
+      (100cqi - min(100cqi, var(--shell-content-width) + 160px)) / 2 + var(--shell-gutter)
+    );
+    margin: calc(-1 * var(--ww-content-top)) calc(-1 * var(--ww-column-inset)) 0;
   }
-  .ww-shell-header .zkm-top-bar {
-    padding-right: 0;
+  .ww-shell-header::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: rgba(29, 10, 58, 0.6);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    opacity: var(--ww-header-glass, 0);
+  }
+  :root[data-theme="light"] .ww-shell-header::before {
+    background: rgba(var(--canvas-rgb), 0.65);
   }
 }
 
@@ -244,9 +260,14 @@
 .ww-main {
   flex: 1;
   min-width: 0;
-  /* The page's side gutter, read by the content and by the top bar that reaches across it. */
+  /* The page's side gutter, read by the content and by the top bar that reaches across it. The
+     scrollbar's kept room counts toward the width, so a 1280 window keeps 565:1036's 80px. */
   container-type: inline-size;
-  --shell-gutter: clamp(20px, calc((100cqi - var(--shell-content-width)) / 2), 80px);
+  --shell-gutter: clamp(
+    20px,
+    calc((100cqi + var(--scrollbar-size) - var(--shell-content-width)) / 2),
+    80px
+  );
   /* The bar's room is kept, so a page that grows past the window does not shift sideways. */
   scrollbar-gutter: stable;
   height: 100vh;
@@ -257,9 +278,10 @@
 
 /* The page column keeps the frame's 820px, its gutters easing from 80px at 1280 down to 20px. */
 .ww-content {
+  --ww-content-top: 40px;
   max-width: calc(var(--shell-content-width) + 160px);
   margin: 0 auto;
-  padding: 40px var(--shell-gutter) 80px;
+  padding: var(--ww-content-top) var(--shell-gutter) 80px;
   box-sizing: border-box;
   min-height: 100%;
   display: flex;
@@ -1510,11 +1532,9 @@ dialog.ww-modal-overlay[data-closing] {
 /* Mid-width layouts retain desktop navigation without compressing the content below phone width. */
 @media (min-width: 641px) and (max-width: 960px) {
   .ww-content {
-    padding-block: 24px 48px;
+    --ww-content-top: 24px;
+    padding-block: var(--ww-content-top) 48px;
     gap: 24px;
-  }
-  .ww-shell-header {
-    margin: -24px 0 0 calc(-1 * var(--shell-gutter));
   }
   .ww-topbar {
     flex-wrap: wrap;
@@ -1538,11 +1558,16 @@ dialog.ww-modal-overlay[data-closing] {
     flex: none;
     overscroll-behavior-y: none;
   }
+  /* Figma 2685:42709: the page's sides equal the top bar's 16px padding, and every page starts 32px
+     under the bar. The shell owns both, so no page sets its own. */
+  .ww-shell {
+    --ww-page-x: 16px;
+  }
   .ww-content {
     min-height: 100svh;
-    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
-      calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
-    gap: 24px;
+    padding: calc(15px + var(--ww-safe-area-top)) calc(var(--ww-page-x) + var(--ww-safe-area-right))
+      calc(40px + var(--ww-safe-area-bottom)) calc(var(--ww-page-x) + var(--ww-safe-area-left));
+    gap: 32px;
   }
   /* Every page's last item stops 32px above the docked bar: the shell owns that padding, so no page
      adds its own. The bar is 75px above the safe area. */
@@ -1577,11 +1602,12 @@ dialog.ww-modal-overlay[data-closing] {
     position: sticky;
     top: 0;
     z-index: 10;
-    margin: calc(-15px - var(--ww-safe-area-top)) calc(-24px - var(--ww-safe-area-right)) -16px calc(-24px -
-          var(--ww-safe-area-left));
+    margin: calc(-15px - var(--ww-safe-area-top))
+      calc(-1 * var(--ww-page-x) - var(--ww-safe-area-right)) 0
+      calc(-1 * var(--ww-page-x) - var(--ww-safe-area-left));
     /* Figma 2646:56983: 16px above and below the row; the top adds the safe area above it. */
-    padding: calc(16px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right)) 16px
-      calc(24px + var(--ww-safe-area-left));
+    padding: calc(16px + var(--ww-safe-area-top)) calc(var(--ww-page-x) + var(--ww-safe-area-right))
+      16px calc(var(--ww-page-x) + var(--ww-safe-area-left));
   }
   .ww-shell-header::before {
     content: "";
@@ -1637,9 +1663,6 @@ dialog.ww-modal-overlay[data-closing] {
   }
   .ww-shell .ww-topbar .zkm-search-field__input {
     min-width: 3ch;
-  }
-  .ww-shell--home .ww-content {
-    gap: 39px;
   }
   /* A plain dim: a blur would repaint the screen on every frame of the sheet's slide. The sheet scrolls
      within itself, so the overlay is clipped: a dialog scrolls to reveal what it focuses, which would
@@ -4239,10 +4262,12 @@ dialog.ww-modal-overlay[data-closing] {
   .ww-method-banners {
     display: flex;
     width: auto;
-    margin: -2px calc(-24px - var(--ww-safe-area-right)) 0 calc(-24px - var(--ww-safe-area-left));
-    padding: 2px calc(24px + var(--ww-safe-area-right)) 0 calc(24px + var(--ww-safe-area-left));
+    margin: -2px calc(-1 * var(--ww-page-x) - var(--ww-safe-area-right)) 0
+      calc(-1 * var(--ww-page-x) - var(--ww-safe-area-left));
+    padding: 2px calc(var(--ww-page-x) + var(--ww-safe-area-right)) 0
+      calc(var(--ww-page-x) + var(--ww-safe-area-left));
     overflow-x: auto;
-    scroll-padding-left: calc(24px + var(--ww-safe-area-left));
+    scroll-padding-left: calc(var(--ww-page-x) + var(--ww-safe-area-left));
     scroll-snap-type: x mandatory;
     scrollbar-width: none;
   }
@@ -7324,6 +7349,9 @@ details[open] .ww-withdraw__warning-chevron {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.ww-receive__rows > .zkm-sheet-link {
+  align-self: center;
 }
 .ww-receive__who {
   margin-bottom: calc(var(--space-12) * -1);

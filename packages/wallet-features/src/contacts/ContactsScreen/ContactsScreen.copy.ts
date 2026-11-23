@@ -1,7 +1,6 @@
 export default {
   title: "Contacts",
   add: "Add contact",
-  scan: "Scan QR code",
   emptyTitle: "No contacts yet",
   emptyBody: "Add contacts by searching for your friends @tags",
   filterLabel: "Show contacts",

@@ -8,7 +8,7 @@ as a pasted Ethereum address. `suffix` is fixed text after the value, such as ".
 tag. `onClear` shows a small clear button while the field holds a value. `trailing` takes any other
 control, such as a paste chip.
 
-While it is typed in, the box draws a 3px ring in the indigo accent (#5762EA), the
+While it is typed in, the box draws a 1px ring in the indigo accent (#5762EA), the
 `--shadow-field-focus` token. That ring is the one text-field focus in the wallet and also its
 keyboard focus indicator: `SearchField` draws it, and any other text box gets it by carrying the
 `zkm-field-focus` class, as the wallet's amount, address, tag, note and settings boxes do. On a

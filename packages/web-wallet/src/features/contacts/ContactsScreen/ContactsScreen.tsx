@@ -12,11 +12,8 @@ import {
   PrivacyRating,
   SectionHeader,
   StatusBadge,
-  TopNavIconButton,
   contactRowLabels,
 } from "@obsidion/web-ds"
-import { useShellActions } from "../../../ui/AppShell/AppShell"
-import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import badgeCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
 import { useWalletPrivacy } from "../../../session/useWalletPrivacy"
@@ -87,8 +84,6 @@ function ContactList({
 export function ContactsScreen() {
   const [adding, setAdding] = useState(false)
   const { contacts } = useContactDirectory()
-  const phone = usePhoneLayout()
-  const { openScanner, scannerAvailable } = useShellActions()
   const [filter, setFilter] = useState<ContactFilter>("all")
   const rated = useWalletPrivacy(useSavedL1Wallets(ALL_WALLETS))
   const notUpgraded = useNotUpgradedTags(
@@ -105,14 +100,6 @@ export function ContactsScreen() {
         title={copy.title}
         trailing={
           <span className={styles.actions}>
-            {phone && scannerAvailable && (
-              <TopNavIconButton
-                variant="outline"
-                icon="qr-code-line"
-                ariaLabel={copy.scan}
-                onClick={() => openScanner()}
-              />
-            )}
             <PillButton
               label={copy.add}
               trailingIcon="add-large-line"
