@@ -33,6 +33,9 @@ import type { PrimedReads } from "../../oxide/chainFacts"
 import type { RetiredDatabase } from "../../core/migration/historicActivityImport"
 import type { IStorageAdapter } from "../../core/storages/adapter"
 import type { OxideIdentityDeps } from "../../oxide/oxideIdentityGeneration"
+import type { BoundedAuthKeys } from "../../oxide/oxideRegistration"
+import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
+import { MAX_PASSKEY_CANDIDATES } from "../../oxide/passkeyCredentialByTag"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
   l1PublicClient,
@@ -419,6 +422,8 @@ export interface Page extends PageWallet {
     wallet: ObsidionWallet,
     contractService: ContractService,
   ): Promise<OxideIdentityDeps>
+  /** At most `MAX_PASSKEY_CANDIDATES` of `account`'s installed passkey keys, with its total count. */
+  readAuthKeys(account: Address): Promise<BoundedAuthKeys>
 }
 
 /**
@@ -470,5 +475,7 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     sponsors: pageSponsors(platform.errors),
     oxideGenerations: (wallet, contractService) =>
       loadOxideGenerations(wallet, contractService, { chain }),
+    readAuthKeys: (account) =>
+      createOxideL1Reader(chain.l1Client()).readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
   }
 }
