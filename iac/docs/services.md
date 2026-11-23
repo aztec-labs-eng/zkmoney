@@ -239,7 +239,7 @@ The wallet's Oblivious HTTP gateway (RFC 9458). A relay posts each sealed reques
 | `MAX_IN_FLIGHT`, `MAX_CONNECTIONS` | Defaults | 256 requests in flight, 1024 open connections |
 | `PORT` | Terraform | 5080 |
 
-The comments on `targetSchema` in [`src/config.ts`](../../packages/backend/ohttp-gateway/src/config.ts) say what each `TARGETS` field means. Keep the account-service POSTs `"enabled": false`: they are not idempotent and the gateway keeps no replay cache, so a relay could replay a claim.
+The comments on `targetSchema` in [`src/config.ts`](../../packages/backend/ohttp-gateway/src/config.ts) say what each `TARGETS` field means. Keep two groups of account-service routes `"enabled": false`, as `targets.example.json` has them. The POSTs are not idempotent and the gateway keeps no replay cache, so a relay could replay a claim. The GETs limited per viewer (`/domain/available`, `/domain/invite`, `/domain/invite/status`) would share one budget, since every OHTTP user reaches the account service from the gateway's NAT.
 
 The gateway refuses to boot unless `MEMORY_BUDGET_BYTES` holds four copies of every target's `concurrency` × padded `maxResponseBytes`, of 64 KiB per `MAX_IN_FLIGHT`, and of the largest padded request. Raising a cap, a concurrency or `MAX_IN_FLIGHT` may need more `ohttp_gateway_memory`.
 
@@ -248,6 +248,8 @@ Every request comes from a relay, so the WAF limits all callers together, not pe
 ### Logs and alarms
 
 The gateway logs no single request. Each minute it writes one JSON line per target that had traffic (`event: ohttp.minute`): counts per status class and per outcome, rounded byte totals, and p50 and p95 latency. The tier alarms on each target's 4xx, 5xx and p95 latency, and on refused key ids and undecryptable requests.
+
+`ohttp-canary` (`enable_ohttp_canary`) sends a node, an L1 and an account-service read through the relay and the gateway every five minutes. `ohttp-canary-failed` and `ohttp-canary-silent` alarm on it.
 
 When every wallet gets `ohttp.rejected`, the gateway usually lacks the key the build pins. Compare `GET https://gateway.$ZONE/ohttp-keys` with the pin.
 
@@ -264,6 +266,15 @@ A build uses the first usable key in its pin and never refetches keys. A gateway
 3. Once the oldest supported Desktop build that pins the old key is retired, copy `KEY_SEED_NEXT` into `KEY_SEED`, delete `KEY_SEED_NEXT`, and re-roll. A key id is derived from its seed, so the promoted key keeps its id.
 
 A relay or gateway URL moves the same way: change the pin, release, and keep the old URL serving until the builds that pin it are retired. A pinned build also takes the node, L1 RPC and account-service URLs from the profile it baked, so changing one of those is a release too.
+
+### Before a tier's first pin
+
+- Delete `WEB_WALLET_NODE_API_KEY` and `WEB_WALLET_PREVIEW_NODE_API_KEY` from the tier's GitHub environment. The gateway injects the node and Predicate keys, and a pinned build that sets `VITE_NODE_API_KEY` or `VITE_PREDICATE_API_KEY` fails.
+- Unset `WEB_WALLET_NODE_URL`, `WEB_WALLET_L1_RPC_URL` and `WEB_WALLET_PREVIEW_L1_RPC_URL`, or set them to the profile's URLs. A pinned build fails on any other URL. A keyed L1 URL belongs in the gateway's `L1_RPC_URL`.
+- Get a key from Aztec that is scoped to the v5 archive node alone, and set it as `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` (and the preview's). The archive node is dialed directly, so its key ships in the bundle. Without one, v5 balance reads and v5 refunds fail on a pinned build.
+- Commit the pin of a new profile id with a full deploy. A pinned build bakes the published profile, so a web-only deploy, a preview or a Desktop build fails until one is published.
+- Have each downstream allow or raise the tier's NAT addresses, which every OHTTP user's requests come from: Aztec (node), Alchemy (a gateway-only app, since the gateway sends no `Origin`), Predicate, and Oxide (the resolver's `ip-rate` WAF rule).
+- Keep the `/svc/predicate` route and `web-wallet/PREDICATE_API_KEY` while any tier builds without a pin.
 
 ## Add a backend service
 

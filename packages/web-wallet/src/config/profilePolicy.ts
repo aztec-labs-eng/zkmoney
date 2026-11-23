@@ -7,6 +7,7 @@
 import {
   assertProfileUrlShape,
   ohttpKeyConfigBytes,
+  selectOhttpRelay,
   type ConfigOhttpBlock,
   type ConfigVersion,
   type OhttpPin,
@@ -87,6 +88,25 @@ export function assertProfilePolicy(boot: PolicyInput, network: Network): OxideE
   return { ...oxide }
 }
 
+/**
+ * Build values that hold a key the OHTTP gateway injects, which a pinned build must not ship in its
+ * bundle. A pinned build asks Optimism at a fixed origin, so its RPC URL only ever carries a key.
+ */
+export const GATEWAY_INJECTED_KEYS = [
+  "VITE_NODE_API_KEY",
+  "VITE_PREDICATE_API_KEY",
+  "VITE_OPTIMISM_RPC_URL",
+] as const
+
+/** `env` with the gateway-injected keys unset, as a pinned build reads it. */
+export function withoutGatewayKeys(
+  env: Record<string, string | undefined>,
+): Record<string, string | undefined> {
+  const keyless = { ...env }
+  for (const key of GATEWAY_INJECTED_KEYS) delete keyless[key]
+  return keyless
+}
+
 /** The relay and gateway the page's OHTTP fetch uses. */
 export interface OhttpRoute {
   relayUrl: string
@@ -108,8 +128,6 @@ export function resolveOhttpRoute(
   conflict: (why: string) => void,
 ): OhttpRoute | undefined {
   if (!pin) return undefined
-  const primary = pin.relays.find((r) => r.independent)
-  if (!primary) throw new WalletError("invariant", "the OHTTP pin has no independent relay")
   if (live && live.gatewayOrigin !== pin.gatewayOrigin) {
     conflict(`names the OHTTP gateway ${live.gatewayOrigin}; this build pins ${pin.gatewayOrigin}`)
   }
@@ -119,11 +137,9 @@ export function resolveOhttpRoute(
       conflict(`defines the OHTTP relay "${relay.name}" otherwise than this build's pin`)
     }
   }
-  let relay = primary
-  if (live?.relay && live.relay !== primary.name) {
-    const standIn = pin.relays.find((r) => r.name === live.relay && !r.independent)
-    if (standIn) relay = standIn
-    else conflict(`picks the OHTTP relay "${live.relay}", which is not a stand-in of this build`)
+  const { relay, refused } = selectOhttpRelay(pin, live?.relay)
+  if (refused) {
+    conflict(`picks the OHTTP relay "${live?.relay}", which is not a stand-in of this build`)
   }
   return {
     relayUrl: relay.url,

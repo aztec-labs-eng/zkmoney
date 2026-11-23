@@ -357,6 +357,31 @@ describe("bakeOhttpPin", () => {
     expect(() => bakeOhttpPin(env, pinDir("sandbox", contents))).toThrow(message)
   })
 
+  it.each([
+    [{ VITE_NODE_API_KEY: "k" }, /VITE_NODE_API_KEY must be unset/],
+    [{ VITE_PREDICATE_API_KEY: "k" }, /VITE_PREDICATE_API_KEY must be unset/],
+    [{ VITE_OPTIMISM_RPC_URL: "https://opt.example/v2/k" }, /VITE_OPTIMISM_RPC_URL must be unset/],
+    [
+      { VITE_NODE_API_KEY: "k", VITE_PREDICATE_API_KEY: "k" },
+      /VITE_NODE_API_KEY and VITE_PREDICATE_API_KEY must be unset/,
+    ],
+  ])("refuses a pinned build that sets %j, a key the gateway injects", (keys, message) => {
+    const dir = pinDir("sandbox", JSON.stringify(PIN))
+
+    expect(() => bakeOhttpPin({ ...ENV, ...keys }, dir)).toThrow(message)
+  })
+
+  it("pins a build whose keys are empty or the v5 archive node's own", () => {
+    const env = {
+      ...ENV,
+      VITE_NODE_API_KEY: "",
+      VITE_PREDICATE_API_KEY: "",
+      VITE_V5_ARCHIVE_NODE_API_KEY: "archive-key",
+    }
+
+    expect(bakeOhttpPin(env, pinDir("sandbox", JSON.stringify(PIN)))?.pin).toEqual(PIN)
+  })
+
   it("bakes a fetched or a file profile without its stand-in pick", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "profile-")), "sandbox.json")
     writeFileSync(
@@ -375,6 +400,28 @@ describe("bakeOhttpPin", () => {
       expect(JSON.parse(baked!.payload).ohttp).toEqual(PIN)
     }
   })
+
+  it.each<[Record<string, string>, RegExp | undefined]>([
+    [{ VITE_NODE_URL: "", VITE_L1_RPC_URL: "" }, undefined],
+    [
+      { VITE_NODE_URL: "http://profile-node.test", VITE_L1_RPC_URL: "http://profile-l1.test" },
+      undefined,
+    ],
+    [
+      { VITE_L1_RPC_URL: "https://eth.example/v2/secret" },
+      /VITE_L1_RPC_URL must be unset or http:\/\/profile-l1.test:/,
+    ],
+    [{ VITE_NODE_URL: "https://user:secret@node.example/" }, /VITE_NODE_URL must be unset/],
+  ])(
+    "bakes a pinned build with %j only if its target URLs are the profile's",
+    async (urls, error) => {
+      const baked = bakeConfigProfile({ ...ENV, ...urls }, serve(sandboxProfile()), PIN)
+
+      if (error) await expect(baked).rejects.toThrow(error)
+      else await expect(baked).resolves.toBeDefined()
+      await baked.catch((e: Error) => expect(e.message).not.toMatch(/secret/))
+    },
+  )
 
   it.each([
     ["names another gateway", { ...PIN, gatewayOrigin: "https://other.example" }, /gateway/],

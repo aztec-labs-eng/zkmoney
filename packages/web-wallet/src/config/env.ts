@@ -47,6 +47,7 @@ import {
   parseNetwork,
   pinOhttpTargets,
   resolveOhttpRoute,
+  withoutGatewayKeys,
   type OhttpRoute,
 } from "./profilePolicy"
 import { loadWalletFeatures } from "./walletFeatures"
@@ -86,12 +87,14 @@ export type WebWalletConfig = {
    * Key for a gateway-fronted node, sent as `x-api-key` on every JSON-RPC request. The build's key
    * ships in the public bundle by design, so the gateway key must be origin-restricted or
    * disposable. Empty means the node is open, which is what sandbox is. A key goes only to the URL
-   * it came with: the build's to the default node, a Settings key to the node saved beside it.
+   * it came with: the build's to the default node, a Settings key to the node saved beside it. A
+   * build that pins OHTTP carries no key for the default node: its gateway injects one.
    */
   nodeApiKey?: string
   /**
    * The build's key alone, for the profile's retired rollup nodes: they sit behind the same gateway
-   * as the default node, and a Settings key never leaves the node it was saved beside.
+   * as the default node, and a Settings key never leaves the node it was saved beside. A pinned
+   * build reads only `VITE_V5_ARCHIVE_NODE_API_KEY`, as these nodes are dialed directly.
    */
   sourceRollupApiKey?: string
   /**
@@ -666,10 +669,10 @@ export async function resolveBootConfig(
     console.warn("[bootConfig] the profile names an OHTTP gateway this build does not pin; direct")
   }
 
-  const base = loadConfig(env)
+  const keyEnv = ohttp ? withoutGatewayKeys(env) : env
   const merged = mergeProfileConfig(
-    env,
-    base,
+    keyEnv,
+    loadConfig(keyEnv),
     ohttp ? withPinnedTargets(env, boot, input.bakedProfile, request, ignored) : boot,
     features.features,
     input.readEndpointOverrides ?? readEndpointOverrides,

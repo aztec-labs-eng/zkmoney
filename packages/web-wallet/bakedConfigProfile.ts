@@ -16,9 +16,15 @@ import {
   resolveWalletProfileDocument,
   type ConfigProfile,
   type OhttpPin,
+  type ResolvedWalletProfile,
 } from "@obsidion/config-client"
 import { WalletError } from "@obsidion/core/errors"
-import { assertProfilePolicy, parseNetwork, resolveOhttpRoute } from "./src/config/profilePolicy.js"
+import {
+  GATEWAY_INJECTED_KEYS,
+  assertProfilePolicy,
+  parseNetwork,
+  resolveOhttpRoute,
+} from "./src/config/profilePolicy.js"
 
 /**
  * Bakes the config profile into the bundle so the wallet can boot when the config service is
@@ -112,6 +118,7 @@ export async function bakeConfigProfile(
     network,
   })
   assertProfilePolicy(resolved, network)
+  if (ohttpPin) assertPinnedTargetUrls(env, resolved)
   // A stand-in pick belongs to the emergency it was published for, not to the bundle's lifetime.
   if (profile.ohttp?.relay !== undefined) payload = withoutRelayPick(payload)
   resolveOhttpRoute(ohttpPin, profile.ohttp && { ...profile.ohttp, relay: undefined }, (why) => {
@@ -131,13 +138,32 @@ export async function bakeConfigProfile(
   }
 }
 
+/**
+ * Every `VITE_` value ships in the bundle, so a pinned build's target URL must be the profile's
+ * own: a keyed upstream URL belongs in the gateway. The message never echoes the value.
+ */
+function assertPinnedTargetUrls(env: Env, resolved: ResolvedWalletProfile): void {
+  const urls = { VITE_NODE_URL: resolved.nodeUrl, VITE_L1_RPC_URL: resolved.version.l1RpcUrl }
+  for (const [key, url] of Object.entries(urls)) {
+    if (env[key] && env[key] !== url) {
+      throw new WalletError(
+        "config.invalid",
+        `${key} must be unset or ${url}: profile "${resolved.profile.profileId}" pins OHTTP`,
+      )
+    }
+  }
+}
+
 function withoutRelayPick(payload: string): string {
   const doc = JSON.parse(payload) as { ohttp: Record<string, unknown> }
   delete doc.ohttp.relay
   return JSON.stringify(doc)
 }
 
-/** The expected profile's committed OHTTP pin, if any. A pin with no usable key fails the build. */
+/**
+ * The expected profile's committed OHTTP pin, if any. A pin with no usable key fails the build, and
+ * so does a pinned build that sets a key the gateway injects.
+ */
 export function bakeOhttpPin(env: Env, dir = OHTTP_PIN_DIR): BakedOhttpPin | undefined {
   const profileId = env.VITE_CONFIG_EXPECTED_PROFILE_ID
   if (!profileId) return undefined
@@ -150,13 +176,22 @@ export function bakeOhttpPin(env: Env, dir = OHTTP_PIN_DIR): BakedOhttpPin | und
   const file = join(dir, `${profileId}.json`)
   if (!existsSync(file)) return undefined
   const payload = readFileSync(file, "utf8")
+  let pin: OhttpPin
   try {
-    const pin = parseOhttpPin(JSON.parse(payload))
+    pin = parseOhttpPin(JSON.parse(payload))
     selectKeyConfig(parseKeyConfigs(ohttpKeyConfigBytes(pin)))
-    return { payload, pin }
   } catch (e) {
     throw new WalletError("config.invalid", `${file}: ${(e as Error).message}`, { cause: e })
   }
+  const keyed = GATEWAY_INJECTED_KEYS.filter((key) => env[key])
+  if (keyed.length > 0) {
+    throw new WalletError(
+      "config.invalid",
+      `${keyed.join(" and ")} must be unset: profile "${profileId}" pins OHTTP, and its gateway ` +
+        "injects the key",
+    )
+  }
+  return { payload, pin }
 }
 
 async function fetchProfile(

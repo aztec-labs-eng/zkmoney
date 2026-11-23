@@ -298,6 +298,7 @@ locals {
     local.web_wallet_alarms,
     local.posthog_alarms,
     local.ohttp_gateway_alarms,
+    local.ohttp_canary_alarms,
   )
 
   backend_edge_metrics = concat([for key, distribution_id in local.api_edge_distributions : [
@@ -457,6 +458,7 @@ module "observability" {
   dashboard_alarm_arns   = try(values(module.edge_observability[0].alarm_arns), [])
   log_metric_filters = merge(
     local.ohttp_gateway_log_metric_filters,
+    local.ohttp_canary_log_metric_filters,
     var.enable_zkmoney_api ? {
       posthog-forward-dropped = {
         log_group_name = module.zkmoney_api[0].log_group_name

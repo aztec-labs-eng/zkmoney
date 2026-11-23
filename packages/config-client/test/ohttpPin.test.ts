@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { ohttpKeyConfigBytes, parseConfigProfile, parseOhttpPin } from "../src/schema.js"
+import {
+  ohttpKeyConfigBytes,
+  parseConfigProfile,
+  parseOhttpPin,
+  selectOhttpRelay,
+} from "../src/schema.js"
 import { stagingDoc } from "./fixture.js"
 
 const KEYS =
@@ -48,6 +53,16 @@ describe("the OHTTP pin", () => {
 
   it("refuses a live pick in the committed pin", () => {
     expect(() => parseOhttpPin({ ...pin(), relay: "vendor" })).toThrow(/relay/)
+  })
+
+  it.each<[string, string | undefined, string, boolean]>([
+    ["no pick", undefined, "vendor", false],
+    ["a pick of the primary", "vendor", "vendor", false],
+    ["a pick of the stand-in", "standin", "standin", false],
+    ["a pick the pin lacks", "other", "vendor", true],
+  ])("routes %s to its relay", (_, pick, name, refused) => {
+    const selected = selectOhttpRelay(parseOhttpPin(pin()), pick)
+    expect([selected.relay.name, selected.refused]).toEqual([name, refused])
   })
 })
 

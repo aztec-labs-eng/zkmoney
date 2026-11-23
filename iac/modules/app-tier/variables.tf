@@ -327,6 +327,23 @@ variable "ohttp_gateway_p95_alarm_ms" {
   default     = 5000
 }
 
+variable "enable_ohttp_canary" {
+  description = "Run the OHTTP canary every five minutes, with its failing and silent alarms. Requires enable_ohttp_gateway and enable_config_service."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_ohttp_canary || (var.enable_ohttp_gateway && var.enable_config_service)
+    error_message = "enable_ohttp_canary requires enable_ohttp_gateway and enable_config_service: it reads the tier's profile and checks its gateway."
+  }
+}
+
+variable "ohttp_canary_relay" {
+  description = "The tier pin's primary or a stand-in for the canary to use, in place of the profile's pick. Null follows the wallets."
+  type        = string
+  default     = null
+}
+
 # ─── web wallet ──────────────────────────────────────────────────────────────
 
 variable "enable_web_wallet" {

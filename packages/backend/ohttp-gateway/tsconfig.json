@@ -13,5 +13,5 @@
     "noUncheckedIndexedAccess": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "app.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts", "app.ts", "canary.ts", "test/**/*.ts"]
 }

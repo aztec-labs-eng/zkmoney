@@ -15,7 +15,7 @@ resource "aws_cloudwatch_log_group" "this" {
   tags              = var.tags
 }
 
-# ─── Task role (read SSM secrets, decrypt via KMS) ───────────────────────────
+# ─── Task role (read SSM secrets, decrypt via KMS; no policy without secrets) ─
 
 data "aws_iam_policy_document" "task_assume" {
   statement {
@@ -34,6 +34,8 @@ resource "aws_iam_role" "task" {
 }
 
 data "aws_iam_policy_document" "task" {
+  count = length(var.runtime_secret_arns) > 0 ? 1 : 0
+
   statement {
     actions = [
       "ssm:GetParameter",
@@ -56,9 +58,10 @@ data "aws_iam_policy_document" "task" {
 }
 
 resource "aws_iam_role_policy" "task" {
+  count  = length(var.runtime_secret_arns) > 0 ? 1 : 0
   name   = "${local.full_name}-task"
   role   = aws_iam_role.task.id
-  policy = data.aws_iam_policy_document.task.json
+  policy = data.aws_iam_policy_document.task[0].json
 }
 
 # ─── Task definition ─────────────────────────────────────────────────────────

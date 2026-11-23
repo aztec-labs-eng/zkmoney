@@ -28,10 +28,15 @@
     "origin": "https://account.example",
     "routes": [
       { "method": "GET", "path": "/domain/info" },
-      { "method": "GET", "path": "/domain/available\\?nameHash=0x[0-9a-fA-F]{64}" },
       {
         "method": "GET",
-        "path": "/domain/invite(/status)?\\?keyId=0x[0-9a-f]{40}&timestamp=[0-9]{1,12}"
+        "path": "/domain/available\\?nameHash=0x[0-9a-fA-F]{64}",
+        "enabled": false
+      },
+      {
+        "method": "GET",
+        "path": "/domain/invite(/status)?\\?keyId=0x[0-9a-f]{40}&timestamp=[0-9]{1,12}",
+        "enabled": false
       },
       { "method": "POST", "path": "/domain/available", "enabled": false },
       { "method": "POST", "path": "/domain/draw", "enabled": false },

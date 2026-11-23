@@ -7,10 +7,12 @@
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit && eslint --max-warnings 0",
     "start": "tsx app.ts",
+    "canary": "tsx canary.ts",
     "dev": "tsx watch app.ts",
     "test": "vitest run"
   },
   "dependencies": {
+    "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/ohttp": "workspace:*",
     "@obsidion/service-runtime": "workspace:*",

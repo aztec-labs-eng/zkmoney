@@ -375,6 +375,48 @@ describe("the build's OHTTP pin at boot", () => {
     })
   })
 
+  describe("the build's API keys", () => {
+    const KEYED = {
+      VITE_NODE_API_KEY: "node-key",
+      VITE_PREDICATE_API_KEY: "predicate-key",
+      VITE_PREDICATE_VERIFICATION_HASH: "hash",
+      VITE_PREDICATE_CHAIN: "ethereum-sepolia",
+    }
+
+    it("are dropped on a pinned build, whose gateway injects them", async () => {
+      const unpinned = await boot(undefined, undefined, { env: KEYED })
+      const pinned = await boot(PIN, undefined, { env: KEYED })
+
+      expect([unpinned.nodeApiKey, unpinned.predicate?.apiKey]).toEqual([
+        "node-key",
+        "predicate-key",
+      ])
+      expect([pinned.nodeApiKey, pinned.predicate?.apiKey]).toEqual([undefined, undefined])
+      expect(pinned.predicate?.verificationHash).toBe("hash")
+    })
+
+    it("leave the v5 archive node only its own key on a pinned build", async () => {
+      const fallback = await boot(PIN, undefined, { env: KEYED })
+      const own = await boot(PIN, undefined, {
+        env: { ...KEYED, VITE_V5_ARCHIVE_NODE_API_KEY: "archive-key" },
+      })
+
+      expect(fallback.sourceRollupApiKey).toBeUndefined()
+      expect(own.sourceRollupApiKey).toBe("archive-key")
+    })
+
+    it("keep a Settings key with the custom node it was saved beside", async () => {
+      const node = "https://my-node.example/"
+      const config = await boot(PIN, undefined, {
+        env: KEYED,
+        overrides: { node, nodeApiKey: "user-key" },
+      })
+
+      expect(config.nodeApiKey).toBe("user-key")
+      expect(endpointFetch(config, "node")).toBeUndefined()
+    })
+  })
+
   it("goes direct, whatever the profile names, on a build with no pin", async () => {
     const config = await boot(undefined, { ...PIN, relay: "standin" })
 

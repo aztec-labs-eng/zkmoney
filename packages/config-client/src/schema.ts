@@ -339,6 +339,23 @@ export function ohttpKeyConfigBytes(pin: Pick<OhttpPin, "keyConfigs">): Uint8Arr
   return Uint8Array.from(atob(pin.keyConfigs), (c) => c.charCodeAt(0))
 }
 
+export type OhttpRelay = OhttpPin["relays"][number]
+
+/**
+ * The relay a wallet on `pin` uses: the stand-in `pick` names, else the independent relay.
+ * `refused` is set when `pick` names neither, which a wallet ignores.
+ */
+export function selectOhttpRelay(
+  pin: OhttpPin,
+  pick: string | undefined,
+): { relay: OhttpRelay; refused: boolean } {
+  const primary = pin.relays.find((r) => r.independent)
+  if (!primary) throw new Error("the OHTTP pin has no independent relay")
+  if (!pick || pick === primary.name) return { relay: primary, refused: false }
+  const standIn = pin.relays.find((r) => r.name === pick && !r.independent)
+  return standIn ? { relay: standIn, refused: false } : { relay: primary, refused: true }
+}
+
 const baseSchema = z.strictObject({
   profileId,
   network: z.enum(PROFILE_NETWORKS),
