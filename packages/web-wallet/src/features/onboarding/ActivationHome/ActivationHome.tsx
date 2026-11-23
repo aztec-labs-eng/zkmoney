@@ -4,7 +4,7 @@ import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAv
 import { formatUnits } from "viem"
 import { depositOwed, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
+import { BackButton, GradientHeroCard, GradientSpinner, Icon } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fireOnboardingEvent } from "../../../lib/analytics"
 import pastUserArt from "../../../assets/onboarding/past-user-banner.webp"
@@ -77,7 +77,7 @@ function ActivationSteps(props: {
     <section className="ww-activation" data-testid={props.testId}>
       {props.onBack && (
         <span className="ww-activation__back">
-          <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={props.onBack} />
+          <BackButton label={copy.back} onClick={props.onBack} />
         </span>
       )}
       <header className="ww-activation__head">

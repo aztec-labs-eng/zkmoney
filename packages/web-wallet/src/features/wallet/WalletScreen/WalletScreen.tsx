@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom"
 import {
   ActivityFeedSkeleton,
   CountBadge,
+  EmptyState,
   LiquidGlassPill,
   MenuList,
   MenuListRow,
@@ -208,9 +209,7 @@ function Wallet() {
                   source={{ vaults: vaultNames, config: page.config, ensNames: page.chain.ensName }}
                 />
               ))}
-              {transactions.length === 0 && (
-                <span className={styles.empty}>{copy.noTransactions}</span>
-              )}
+              {transactions.length === 0 && <EmptyState body={copy.noTransactions} />}
             </div>
           )}
         </Section>

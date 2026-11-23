@@ -46,7 +46,7 @@ export interface ConfirmationSheetHeaderProps {
   onClose?: () => void
 }
 
-/** Confirmation-sheet header: centered title with a back arrow in a 40px glass circle at the left. */
+/** Confirmation-sheet header: centered title with a back chevron in a 40px glass circle at the left. */
 export function ConfirmationSheetHeader({ title, onClose }: ConfirmationSheetHeaderProps) {
   return (
     <div className="zkm-confirm-sheet-header">
@@ -56,7 +56,7 @@ export function ConfirmationSheetHeader({ title, onClose }: ConfirmationSheetHea
           ariaLabel="Back"
           className="zkm-confirm-sheet-header__back"
         >
-          <Icon name="arrow-left" size={16} color="var(--ink)" />
+          <Icon name="chevron-left" size={16} color="var(--ink)" />
         </GlassCircleButton>
       )}
       <span className="zkm-confirm-sheet-header__title">{title}</span>

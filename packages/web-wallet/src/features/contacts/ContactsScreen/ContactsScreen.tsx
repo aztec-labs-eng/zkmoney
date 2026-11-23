@@ -135,7 +135,7 @@ export function ContactsScreen() {
                   rated={rated}
                 />
               ) : (
-                <p className={styles.none}>{copy.none[filter]}</p>
+                <EmptyState body={copy.none[filter]} />
               )}
             </Section>
           </>

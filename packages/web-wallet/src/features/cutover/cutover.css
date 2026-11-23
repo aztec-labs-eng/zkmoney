@@ -375,10 +375,6 @@ button.ww-cutover__account {
   flex-direction: column;
   gap: 8px;
 }
-.ww-cutover__txns-empty {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
 .ww-cutover__stamp {
   position: absolute;
   top: -12px;

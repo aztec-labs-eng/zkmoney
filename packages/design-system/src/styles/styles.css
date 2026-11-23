@@ -182,6 +182,7 @@
   --space-24: 24px;
   --space-32: 32px;
   --space-40: 40px;
+  --space-28: 28px; /* under a phone contact's Request and Send (Figma 2643:55394) */
   --space-48: 48px; /* between the earnings calculator's inputs and its chart */
   /* Between a page's sections, and from a section's title to its content (Figma 2601:53463). */
   --section-gap: var(--space-24);

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { BackButton } from "./BackButton"
 import { Icon } from "./Icon"
 
 export interface PageHeaderProps {
@@ -40,16 +41,7 @@ export function PageHeader({ title, currency, hideBalance, trailing, back }: Pag
     )
   return (
     <div className={back ? "zkm-page-header zkm-page-header--back" : "zkm-page-header"}>
-      {back && (
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable zkm-page-header__back"
-          aria-label={back.label}
-          onClick={back.onClick}
-        >
-          <Icon name="arrow-left" size={16} />
-        </button>
-      )}
+      {back && <BackButton label={back.label} onClick={back.onClick} />}
       <h1 className="zkm-page-header__heading">
         <span className="zkm-page-header__title">{title}</span>
         {currency && <span className="zkm-page-header__currency">{currency}</span>}

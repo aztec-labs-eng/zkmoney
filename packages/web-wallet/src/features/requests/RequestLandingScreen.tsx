@@ -30,12 +30,12 @@ import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import {
+  BackButton,
   Card,
   Icon,
   PrimaryGradientButton,
   ScreenNavBar,
   Spinner,
-  TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { fireEvent, reportLanding } from "../../lib/analytics"
@@ -594,7 +594,7 @@ function AccountlessRequest({
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         {own && (
           <span className="ww-invite__back">
-            <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={back} />
+            <BackButton label="Back" onClick={back} />
           </span>
         )}
         <PaySummary packet={packet} />
