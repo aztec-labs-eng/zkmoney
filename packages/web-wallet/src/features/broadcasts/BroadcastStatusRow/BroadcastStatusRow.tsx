@@ -8,8 +8,8 @@ import { selectSipaDeposit } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Spinner } from "@obsidion/web-ds"
 import { useSession } from "../../../session/session"
-import { broadcastStatus } from "../broadcastStatus"
-import copy from "./BroadcastStatusRow.copy"
+import { broadcastStatus } from "@obsidion/wallet-features/broadcasts/broadcastStatus"
+import copy from "@obsidion/wallet-features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.copy"
 
 const STAGE: Record<ProvingStage, string> = {
   [ProvingStage.Simulating]: copy.stage.preparing,

@@ -83,6 +83,7 @@ import {
   registrationCandidates,
   seedRegistrationCandidates,
   chainFunding,
+  broadcastState,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -111,7 +112,6 @@ import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { rotationView } from "../features/backupPasskey/backupRotations"
 import { signInDeps } from "../features/identity/signInDeps"
-import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
   oweRegistrationBroadcast,
   registrationExecutor,
