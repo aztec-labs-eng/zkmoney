@@ -88,6 +88,11 @@ describe("wallet-features lint", () => {
       "src/engine/",
       'import { sessionTasks } from "../engine/sessionTasks"\n\nexport const tasks = sessionTasks\n',
     ],
+    ["viem", 'import { formatUnits } from "viem"\n\nexport const format = formatUnits\n'],
+    [
+      "a viem subpath",
+      'import { normalize } from "viem/ens"\n\nexport const normalizeName = normalize\n',
+    ],
   ])("rejects a value import of %s outside src/engine/", async (_, code) => {
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(IMPORT)
   })
@@ -105,6 +110,7 @@ describe("wallet-features lint", () => {
       "src/engine/",
       'import type { FrontWork } from "../engine/sessionTasks"\n\nexport type Work = FrontWork\n',
     ],
+    ["viem", 'import type { Address } from "viem"\n\nexport type Payee = Address\n'],
   ])("accepts a type import of %s outside src/engine/", async (_, code) => {
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toEqual([])
   })
@@ -115,12 +121,13 @@ describe("wallet-features lint", () => {
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(IMPORT)
   })
 
-  it("accepts a value import of front-core's ./headless and the SDK in src/engine/", async () => {
+  it("accepts a value import of front-core's ./headless, the SDK and viem in src/engine/", async () => {
     const code = [
       'import { memoryStore } from "@obsidion/front-core/headless"',
       'import { PaylinkService } from "@obsidion/sdk"',
+      'import { formatUnits } from "viem"',
       "",
-      "export const parts = { memoryStore, PaylinkService }",
+      "export const parts = { memoryStore, PaylinkService, formatUnits }",
       "",
     ].join("\n")
     expect(await rulesFor("src/engine/demo/demoTask.ts", code)).toEqual([])
@@ -151,6 +158,7 @@ describe("wallet-features lint", () => {
       'export const load = () => import("@obsidion/front-core/headless")\n',
     ],
     ["the SDK", 'export const load = () => import("@obsidion/sdk")\n'],
+    ["viem", 'export const load = () => import("viem")\n'],
   ])("rejects a dynamic import of %s outside src/engine/", async (_, code) => {
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(DYNAMIC)
   })

@@ -1290,6 +1290,9 @@ importers:
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../sdk
+      viem:
+        specifier: 2.57.1
+        version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
       '@obsidion/lint-config':
         specifier: workspace:*
