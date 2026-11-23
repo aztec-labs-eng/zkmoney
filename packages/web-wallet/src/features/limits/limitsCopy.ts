@@ -27,6 +27,35 @@ export const CAPACITY_FRESH = "Capacity up to date"
 export const CAPACITY_STALE = "Capacity out of date"
 export const CAPACITY_UNSUPPORTED = "Capacity can't be checked on this network."
 
+// What a funding surface says about capacity for its amount
+
+export const CAPACITY_FITS = "Fits the current capacity."
+export const CAPACITY_LOW = "Network capacity is low."
+export const CAPACITY_NONE = "No network capacity is available right now."
+export const notCurrent = (figure: string) => `${figure} (not current)`
+export const CAPACITY_AGED = "This capacity reading is out of date."
+export const CAPACITY_OLD_HEAD = "The capacity reading looks out of date."
+export const CHECK_DEVICE_CLOCK =
+  "Check that your device's date and time are correct, then check again."
+export const CAPACITY_STALLED_HEAD = "The network's latest data has not changed for a while."
+export const CAPACITY_BEHIND_HEAD = "The network answered with older data."
+export const CHECK_AGAIN_SOON = "Check again in a moment."
+export const CAPACITY_NOT_CHECKABLE = "Capacity can't be checked for this deposit."
+export const capacityNotCheckableFor = (symbol: string) =>
+  `Capacity can't be checked for ${symbol} deposits right now.`
+export const OVER_CEILING =
+  "This amount can't fit the network's deposit capacity, even when it is full."
+export const capacityNeeds = (what: "deposit" | "payment", needs: string, available: string) =>
+  `${
+    what === "payment" ? "This payment" : "This deposit"
+  } needs ${needs}; ${available} is available now.`
+export const NO_AUTOMATIC_REFILL = "No automatic refill is configured."
+export const REFILL_UNDER_A_MINUTE =
+  "Enough capacity in less than 1 minute, if no one else uses it."
+export const refillInMinutes = (minutes: string) =>
+  `Enough capacity in about ${minutes} min, if no one else uses it.`
+export const REFILLS_CONTINUOUSLY = "Capacity refills continuously. Check again later."
+
 export const CAPACITY_ROW = {
   available: "Available",
   total: "Total capacity",

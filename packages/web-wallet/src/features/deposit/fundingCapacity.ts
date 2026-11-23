@@ -3,7 +3,7 @@
  * connected deposit form, address surfaces and the limits sheet word the same state the same way.
  */
 import { formatUnits } from "viem"
-import { CAPACITY_CHECKING, CAPACITY_UNAVAILABLE } from "../limits/limitsCopy"
+import * as copy from "../limits/limitsCopy"
 import {
   capacityFinding,
   floorToTypeable,
@@ -14,10 +14,6 @@ import {
 
 /** `editable`: the user types the amount. `fixed`: a request fixes it. `address`: no amount; never gates sharing. */
 export type FundingMode = "editable" | "fixed" | "address"
-
-export const CAPACITY_FITS = "Fits the current capacity."
-export const CAPACITY_LOW = "Network capacity is low."
-export const CAPACITY_NONE = "No network capacity is available right now."
 
 export interface FundingCapacityInput {
   eligibility: CapacityEligibility
@@ -58,30 +54,28 @@ export function capacityAmount(atomic: bigint, decimals: number, symbol: string)
 
 /** The capacity row's text for a store state. The limits sheet uses the same words. */
 export function capacityStateLabel(state: PortalCapacityState | undefined, symbol: string): string {
-  if (!state || state.status === "loading") return CAPACITY_CHECKING
-  if (state.status === "unsupported") return "Unavailable"
+  if (!state || state.status === "loading") return copy.CAPACITY_CHECKING
+  if (state.status === "unsupported") return copy.UNAVAILABLE
   if (state.status === "unavailable") {
     return state.lastSnapshot
-      ? `${capacityAmount(
-          state.lastSnapshot.availableAtomic,
-          state.lastSnapshot.decimals,
-          symbol,
-        )} (not current)`
-      : "Unavailable"
+      ? copy.notCurrent(
+          capacityAmount(state.lastSnapshot.availableAtomic, state.lastSnapshot.decimals, symbol),
+        )
+      : copy.UNAVAILABLE
   }
   const figure = capacityAmount(state.snapshot.availableAtomic, state.snapshot.decimals, symbol)
-  return state.status === "stale" ? `${figure} (not current)` : figure
+  return state.status === "stale" ? copy.notCurrent(figure) : figure
 }
 
 function refillText(estimate: { status: string; seconds?: bigint }): string {
-  if (estimate.status === "none") return "No automatic refill is configured."
+  if (estimate.status === "none") return copy.NO_AUTOMATIC_REFILL
   if (estimate.status === "supported" && estimate.seconds !== undefined) {
     const minutes = (estimate.seconds + 59n) / 60n
     return estimate.seconds < 60n
-      ? "Enough capacity in less than 1 minute, if no one else uses it."
-      : `Enough capacity in about ${minutes} min, if no one else uses it.`
+      ? copy.REFILL_UNDER_A_MINUTE
+      : copy.refillInMinutes(minutes.toString())
   }
-  return "Capacity refills continuously. Check again later."
+  return copy.REFILLS_CONTINUOUSLY
 }
 
 export function fundingCapacityView(input: FundingCapacityInput): FundingCapacityView {
@@ -106,23 +100,20 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
     case "checking":
       return { tone: "checking", canFund: false, offerRetry: false }
     case "stale":
-      if (eligibility.reason === "age") return blocked("This capacity reading is out of date.")
+      if (eligibility.reason === "age") return blocked(copy.CAPACITY_AGED)
       if (eligibility.head.cause === "old") {
-        return blocked(
-          "The capacity reading looks out of date.",
-          "Check that your device's date and time are correct, then check again.",
-        )
+        return blocked(copy.CAPACITY_OLD_HEAD, copy.CHECK_DEVICE_CLOCK)
       }
       return blocked(
         eligibility.head.cause === "stalled"
-          ? "The network's latest data has not changed for a while."
-          : "The network answered with older data.",
-        "Check again in a moment.",
+          ? copy.CAPACITY_STALLED_HEAD
+          : copy.CAPACITY_BEHIND_HEAD,
+        copy.CHECK_AGAIN_SOON,
       )
     case "unavailable":
-      return blocked(CAPACITY_UNAVAILABLE)
+      return blocked(copy.CAPACITY_UNAVAILABLE)
     case "unsupported":
-      return blocked("Capacity can't be checked for this deposit.", undefined, false)
+      return blocked(copy.CAPACITY_NOT_CHECKABLE, undefined, false)
     case "exceeds-operation-cap":
       // The amount form names this limit; refill cannot help, so nothing is added here.
       return { tone: "blocked", canFund: false, offerRetry: false }
@@ -130,29 +121,21 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
       if (eligibility.zero) {
         return {
           tone: "warn",
-          statusText: CAPACITY_NONE,
+          statusText: copy.CAPACITY_NONE,
           canFund: false,
           offerRetry: true,
         }
       }
       if (mode !== "address" && !input.exactCredit) {
-        return blocked(
-          `Capacity can't be checked for ${input.sentSymbol} deposits right now.`,
-          undefined,
-          false,
-        )
+        return blocked(copy.capacityNotCheckableFor(input.sentSymbol), undefined, false)
       }
       return eligibility.low
-        ? { tone: "warn", statusText: CAPACITY_LOW, canFund: false, offerRetry: false }
+        ? { tone: "warn", statusText: copy.CAPACITY_LOW, canFund: false, offerRetry: false }
         : { tone: "ok", canFund: false, offerRetry: false }
     }
     case "exceeds-ceiling":
       return {
-        ...blocked(
-          "This amount can't fit the network's deposit capacity, even when it is full.",
-          undefined,
-          false,
-        ),
+        ...blocked(copy.OVER_CEILING, undefined, false),
         // eslint-disable-next-line react-hooks/rules-of-hooks -- ZKM-1940
         availableAmount: useAvailable(
           input,
@@ -164,10 +147,9 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
       const { snapshot } = eligibility
       const needs = capacityAmount(eligibility.requiredAtomic, snapshot.decimals, symbol)
       const available = capacityAmount(snapshot.availableAtomic, snapshot.decimals, symbol)
-      const what = mode === "fixed" ? "This payment" : "This deposit"
       return {
         ...blocked(
-          `${what} needs ${needs}; ${available} is available now.`,
+          copy.capacityNeeds(mode === "fixed" ? "payment" : "deposit", needs, available),
           refillText(eligibility.estimate),
         ),
         // eslint-disable-next-line react-hooks/rules-of-hooks -- ZKM-1940
@@ -178,12 +160,12 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
       return eligibility.low
         ? {
             tone: "warn",
-            statusText: CAPACITY_FITS,
-            detailText: CAPACITY_LOW,
+            statusText: copy.CAPACITY_FITS,
+            detailText: copy.CAPACITY_LOW,
             canFund: true,
             offerRetry: false,
           }
-        : { tone: "ok", statusText: CAPACITY_FITS, canFund: true, offerRetry: false }
+        : { tone: "ok", statusText: copy.CAPACITY_FITS, canFund: true, offerRetry: false }
   }
 }
 

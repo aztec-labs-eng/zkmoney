@@ -8,7 +8,7 @@ import {
   type ProductLimitFacts,
   type SponsorshipFacts,
 } from "../../../src/features/limits/aboutLimitsView"
-import { CAPACITY_LOW, CAPACITY_NONE } from "../../../src/features/deposit/fundingCapacity"
+import { CAPACITY_LOW, CAPACITY_NONE } from "../../../src/features/limits/limitsCopy"
 import * as copy from "../../../src/features/limits/limitsCopy"
 import { LIMIT, grouped } from "../../support/publicLimit"
 
