@@ -49,7 +49,7 @@ const page = {
 } as unknown as SessionPage
 
 /** A session whose front builds the account's scan and sweep when `signedIn`. */
-function open(signedIn: boolean, parts: FrontWork["parts"] = {}) {
+function open(signedIn: boolean, parts = {} as FrontWork["parts"]) {
   let account: AccountScan | undefined
   let shared: SharedWork | undefined
   const detection = task("registrationDetection", { needs: {}, every: "once", run: async () => {} })
@@ -86,7 +86,7 @@ it("leaves a part the front builds on its first read unbuilt until it is read", 
       return ++built
     },
   }
-  const { features } = open(false, parts)
+  const { features } = open(false, parts as unknown as FrontWork["parts"])
   expect(built).toBe(0)
   expect((features.parts as unknown as typeof parts).feed).toBe(1)
 })
