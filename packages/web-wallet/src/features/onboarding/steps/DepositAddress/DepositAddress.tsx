@@ -41,7 +41,6 @@ import { fundingCapacityView, type FundingCapacityView } from "../../../deposit/
 import { OneTimeAddressWarning } from "../../../deposit/OneTimeAddressWarning"
 import { useWalletPromptStall } from "../../../../session/walletPrompt"
 import { WalletPromptNote } from "../../../deposit/WalletPromptNote/WalletPromptNote"
-import { formatPublicLimit } from "../../../limits/publicLimit"
 import {
   DEPOSIT_TERMS_PENDING,
   depositTermsSplit,
@@ -56,6 +55,7 @@ import copy from "./DepositAddress.copy"
 import { openRegistrationPayFlow, pickedAmount } from "./registrationPayFlow"
 import { useDepositTokensRead } from "../../../sipa/useDepositTokens"
 import { depositTokenIcon } from "../../../../ui/CoinIcon/coinIcons"
+import { formatPublicLimit } from "../../../limits/publicLimitWords"
 
 type OverLimit = "public" | "protocol"
 

@@ -73,7 +73,6 @@ import { AddressLimitsDetail } from "../AddressLimits"
 import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "../../limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
-import { formatPublicLimit, usdFigureGrouped } from "../../limits/publicLimit"
 import { sourceFromTarget } from "../../limits/capacitySources"
 import { useTargetCapacity } from "../targetCapacity"
 import { fundingCapacityView } from "../fundingCapacity"
@@ -134,6 +133,7 @@ import styles from "./DepositScreen.module.css"
 import type { DepositStart } from "../depositStart"
 import { useDepositTokensRead } from "../../sipa/useDepositTokens"
 import { depositCreditNote } from "@obsidion/wallet-features/sipa/depositCredit"
+import { formatPublicLimit, usdFigureGrouped } from "../../limits/publicLimitWords"
 
 /** A sent deposit in these phases shows its detail and its Recover action, not its status. */
 const SENT_ENDED: SIPADepositPhase[] = ["recoverable", "recovered"]

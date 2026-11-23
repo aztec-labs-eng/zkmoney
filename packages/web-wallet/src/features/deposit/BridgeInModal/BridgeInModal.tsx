@@ -57,9 +57,10 @@ import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useFundingCapacity } from "../useFundingCapacity"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
 import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
-import { LimitNotice, usdFigureGrouped, type LimitProblem } from "../../limits/publicLimit"
+import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
+import { usdFigureGrouped, type LimitProblem } from "../../limits/publicLimitWords"
 
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<BridgeInStep, number> = {

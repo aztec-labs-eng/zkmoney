@@ -11,7 +11,7 @@ import {
   withdrawalLimits,
   withdrawalMax,
 } from "@obsidion/front-core"
-import { formatPublicLimit, type LimitProblem } from "./publicLimit"
+import { formatPublicLimit, type LimitProblem } from "./publicLimitWords"
 
 /** The first limit a burn of `debitAtomic` breaks; undefined when it fits. */
 export function withdrawalLimitProblem(

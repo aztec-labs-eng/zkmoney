@@ -14,7 +14,6 @@ import type { BridgeOutToken } from "@obsidion/sdk"
 import { parseUnits } from "viem"
 import { amountError, chargedAmount } from "../../ui/format"
 import { withdrawalLimitProblem } from "../limits/withdrawalLimit"
-import type { LimitProblem } from "../limits/publicLimit"
 import type { BridgeOutChoice } from "./bridgeOut"
 import {
   bridgeOutDecimals,
@@ -28,6 +27,7 @@ import { fasterIsWorthIt, type FasterWithdrawal, type WithdrawalEta } from "./us
 import type { WithdrawalSpeed } from "./WithdrawalSpeedPicker"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import type { WithdrawalQuoteState } from "./withdrawQuote"
+import type { LimitProblem } from "../limits/publicLimitWords"
 
 /** How the burn leaves: straight to the recipient, through a swap escrow, or across a bridge. */
 export type WithdrawRoute =

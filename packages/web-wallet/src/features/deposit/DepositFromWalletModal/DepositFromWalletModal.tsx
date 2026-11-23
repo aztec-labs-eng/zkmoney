@@ -45,7 +45,7 @@ import { FundingCapacityPanel } from "../FundingCapacityPanel"
 import { useFundingCapacity } from "../useFundingCapacity"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
-import { LimitNotice, usdFigureGrouped, type LimitProblem } from "../../limits/publicLimit"
+import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
@@ -57,6 +57,7 @@ import type { FundNote } from "./fundFromWalletTransition"
 import { selectFeeChanged, selectShortfall } from "../fundFromWalletView"
 import { useDepositTokens } from "../../sipa/useDepositTokens"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
+import { usdFigureGrouped, type LimitProblem } from "../../limits/publicLimitWords"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": sheetCopy.stages.minting,

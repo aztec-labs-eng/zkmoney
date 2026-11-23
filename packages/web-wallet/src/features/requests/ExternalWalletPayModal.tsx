@@ -62,7 +62,6 @@ import { sourceFromTarget } from "../limits/capacitySources"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import { useTargetCapacity } from "../deposit/targetCapacity"
 import { fundingCapacityView } from "../deposit/fundingCapacity"
-import { formatPublicLimit } from "../limits/publicLimit"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "@obsidion/wallet-features/engine/requests/requestLink"
 import { clearPayment, holdPayment, paymentHeld } from "./unresolvedPayment"
@@ -75,6 +74,7 @@ import payCopy from "./ExternalWalletPayModal.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"
 import { useDepositTokens } from "../sipa/useDepositTokens"
+import { formatPublicLimit } from "../limits/publicLimitWords"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
