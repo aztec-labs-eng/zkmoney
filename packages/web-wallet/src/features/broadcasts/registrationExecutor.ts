@@ -20,11 +20,12 @@ import {
   type Task,
   createRegistrationBroadcaster,
   type SponsorParts,
+  registrationBroadcastSeen,
+  unlockedSessionKeys,
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { buildRetrySignDeps } from "../registration/registrationDeps"
-import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
 import { rememberReissuedClaim } from "../registration/registrationTerms"
 import {
   buildWebDetectionDeps,

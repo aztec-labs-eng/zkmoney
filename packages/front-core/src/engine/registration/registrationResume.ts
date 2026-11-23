@@ -3,19 +3,15 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { fetchSipaEvents, type ObsidionWallet } from "@obsidion/sdk"
 import { WalletError } from "@obsidion/core/errors"
-import type {
-  PendingRegistrationRecord,
-  SipaDeposits,
-  Session,
-  OnboardingKeys,
-} from "@obsidion/front-core"
-
-import type { PageFacts } from "../../session/pageChain"
-import { requireTupleField } from "../../config/oxideTuple"
+import { pubkeyHexFrom } from "../../oxide/oxideWebAuthn"
+import type { SipaDeposits } from "../deposits/sipaDeposits"
+import type { KeyedSession, OnboardingKeys } from "./onboardingKeys"
+import { requireTupleField, type RegistrationPage } from "./registrationFacts"
+import type { PendingRegistrationRecord } from "./registrationRecord"
 
 /** The unlocked session's keys without a ceremony; undefined while locked. */
 export async function unlockedSessionKeys(
-  session: Pick<Session, "auth">,
+  session: KeyedSession,
   wallet: ObsidionWallet,
 ): Promise<OnboardingKeys | undefined> {
   const keys = await session.auth.sessionKeys()
@@ -26,7 +22,7 @@ export async function unlockedSessionKeys(
     account: await wallet.createObsidionAccount(secretKey, authProvider),
     secretKey,
     authProvider,
-    pubkeyHex: `0x${Buffer.concat([x, y]).toString("hex")}`,
+    pubkeyHex: pubkeyHexFrom(x, y),
   }
 }
 
@@ -38,7 +34,7 @@ export async function unlockedSessionKeys(
 export async function registrationBroadcastSeen(
   deposits: Pick<SipaDeposits, "get">,
   record: PendingRegistrationRecord,
-  { chain }: PageFacts,
+  { chain }: Pick<RegistrationPage, "chain">,
   wallet: ObsidionWallet,
   sinceBlock?: number,
 ): Promise<boolean> {

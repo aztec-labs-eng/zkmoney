@@ -45,7 +45,8 @@ import catalogCopy from "../../../src/errors/catalog.copy"
 // What the flow's dependencies read off the session and the other services, set per test.
 const fakes = vi.hoisted(() => ({
   store: {} as unknown,
-  keys: undefined as unknown,
+  /** The unlocked session's signer and the account its wallet builds for it. */
+  keys: undefined as { authProvider: unknown; account: unknown } | undefined,
   sponsor: { fpcAddress: { fpc: true }, fpcArtifact: { artifact: true } },
   tokenService: {
     setTeeSigner: vi.fn(),
@@ -101,16 +102,6 @@ vi.mock("../../../src/features/backupPasskey/rotationPublish", async (importOrig
   ...(await importOriginal<typeof import("../../../src/features/backupPasskey/rotationPublish")>()),
   seedRotationDeposit: fakes.seed,
 }))
-vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => {
-  const real = await importOriginal<
-    typeof import("../../../src/features/registration/registrationResume")
-  >()
-  return {
-    ...real,
-    unlockedSessionKeys: (async (...args) =>
-      fakes.keys ?? real.unlockedSessionKeys(...args)) as typeof real.unlockedSessionKeys,
-  }
-})
 vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/classArtifacts")>()),
   getWebOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
@@ -209,6 +200,35 @@ const view = (records: () => unknown[]) => ({
   get: () => ({ records: records(), loaded: true, failed: false }),
   subscribe: () => () => {},
 })
+/**
+ * Unlocks the session over `root`: its auth hands out `secretKey` and a signer over the key, and its
+ * wallet builds `account` for that signer.
+ */
+const unlock = (
+  root: { qx: string; qy: string },
+  account: unknown = {},
+  secretKey: unknown = {},
+) => {
+  const authProvider = {
+    getPubkeys: async () => [
+      Buffer.from(root.qx.slice(2), "hex"),
+      Buffer.from(root.qy.slice(2), "hex"),
+    ],
+  }
+  fakes.keys = { authProvider, account }
+  Object.assign(h.auth, { sessionKeys: async () => ({ secretKey, authProvider }) })
+}
+
+/** `wallet`, building the unlocked session's account for its signer. */
+const sessionWallet = (wallet: unknown) =>
+  Object.assign(Object.create(wallet as object), {
+    createObsidionAccount: (secretKey: unknown, provider: unknown) => {
+      const keys = fakes.keys
+      if (keys && provider === keys.authProvider) return keys.account
+      return (wallet as ObsidionWallet).createObsidionAccount(secretKey as never, provider as never)
+    },
+  })
+
 /** The open session over `wallet`, with the paylink and operation rows this file drives, over `rotations`. */
 const sessionWith = (rotations: unknown = fakes.store, wallet: unknown = {}): Session => {
   const open = openSession()
@@ -217,7 +237,7 @@ const sessionWith = (rotations: unknown = fakes.store, wallet: unknown = {}): Se
     // The listed rows are the test's; the writes stay the store's, for the funding's operation.
     operations: { ...open.operations, view: view(() => fakes.ops) },
     backupRotations: rotations,
-    wallet: fixed("wallet", wallet),
+    wallet: fixed("wallet", sessionWallet(wallet)),
   })
 }
 
@@ -333,12 +353,7 @@ describe("the route check", () => {
 
   const setup = async () => {
     const root = storedRotation().expectedKeys[0]!.key
-    fakes.keys = {
-      secretKey: {},
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: {},
-      authProvider: {},
-    }
+    unlock(root)
     fakes.store = testRotations()
     openSession({ contractService: {} })
     const wallet = {
@@ -390,12 +405,7 @@ describe("the move's send", () => {
     const rotation = storedRotation()
     const root = rotation.expectedKeys[0]!.key
     const source = rotation.builtOver.l2Address
-    fakes.keys = {
-      secretKey: {},
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: { getAddress: () => ({ toString: () => source }) },
-      authProvider: {},
-    }
+    unlock(root, { getAddress: () => ({ toString: () => source }) })
     const store = testRotations()
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
@@ -461,12 +471,7 @@ describe("the move's paylinks", () => {
 
   const linkDeps = async () => {
     const root = rotation.expectedKeys[0]!.key
-    fakes.keys = {
-      secretKey: {},
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: { getAddress: () => ({ toString: () => source }) },
-      authProvider: {},
-    }
+    unlock(root, { getAddress: () => ({ toString: () => source }) })
     const store = testRotations()
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
@@ -576,12 +581,7 @@ describe("the move's tokens", () => {
     fakes.savings = savings
     const rotation = storedRotation()
     const root = rotation.expectedKeys[0]!.key
-    fakes.keys = {
-      secretKey: {},
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: { getAddress: () => rotation.builtOver.l2Address },
-      authProvider: {},
-    }
+    unlock(root, { getAddress: () => rotation.builtOver.l2Address })
     const store = testRotations()
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
@@ -680,12 +680,7 @@ describe("the funding", () => {
    */
   const fundDeps = async (plan: Plan) => {
     const root = rotation.expectedKeys[0]!.key
-    fakes.keys = {
-      secretKey: {},
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: { getAddress: () => ({ toString: () => source }) },
-      authProvider: {},
-    }
+    unlock(root, { getAddress: () => ({ toString: () => source }) })
     const store = testRotations()
     await store.put(signedRecord({ phase: "published", plan }))
     fakes.store = store
@@ -881,12 +876,7 @@ describe("the stranded deposit's recovery", () => {
     await store.put(record)
     const root = storedRotation().expectedKeys[0]!.key
     fakes.store = store
-    fakes.keys = {
-      secretKey,
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: {},
-      authProvider: {},
-    }
+    unlock(root, {}, secretKey)
     fakes.client = { getBlockNumber: async () => 99n }
     fakes.tuple = tuple
     fakes.envFactory = envFactory
@@ -1038,12 +1028,7 @@ describe("the re-root", () => {
     Object.assign(openSession({ auth: fakeAuth(), sponsors }).page.chain, READS)
     await setIdentity({ handle: "taga", address: source })
     const root = storedRotation().expectedKeys[0]!.key
-    fakes.keys = {
-      secretKey: {},
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: { getAddress: () => ({ toString: () => source }) },
-      authProvider: {},
-    }
+    unlock(root, { getAddress: () => ({ toString: () => source }) })
     fakes.store = testRotations()
     openSession({ contractService: {} })
     Object.assign(h.auth, {

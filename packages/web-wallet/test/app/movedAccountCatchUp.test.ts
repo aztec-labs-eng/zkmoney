@@ -9,7 +9,6 @@ import {
   memoryStore,
   startRuntime,
   type BackupRotationRecord,
-  type OnboardingKeys,
   type OxideIdentityDeps,
   type RecordSet,
   type Session,
@@ -117,7 +116,6 @@ type WebCatchUpSession = Pick<
 
 /** The web's adapters, with the chain reads and the page's writes faked. */
 const deps: CatchUpDeps<WebCatchUpSession> = {
-  sessionKeys: async () => h.unlocked as OnboardingKeys | undefined,
   readAuthKeys: (_page, account) => h.authKeys(account),
   savedRotations: (session) => savedRotations(rotationView(session).get()),
   stillCommitted,
@@ -151,11 +149,16 @@ const listing = (keys: string[], authKeyCount = keys.length) => ({
   })),
   authKeyCount,
 })
-const sessionKeys = () => ({
-  account: accountAt(OLD),
+/** The session's master secret and its signer over `passkeys`, whose key is the record's root. */
+const sessionKeys = (passkeys: readonly string[] = [ROOT]) => ({
   secretKey: msk,
-  authProvider: {} as AlphaAuthProvider,
-  pubkeyHex: `0x${ROOT}`,
+  authProvider: {
+    getPubkeys: async () => [
+      Buffer.from(ROOT.slice(0, 64), "hex"),
+      Buffer.from(ROOT.slice(64), "hex"),
+    ],
+    passkeys,
+  } as unknown as AlphaAuthProvider,
 })
 const oldRecord = () => ({
   credentialId: "cred",
@@ -184,6 +187,7 @@ const pendingReroot = () =>
 
 const fakeAuth = () => ({
   rpId: "localhost",
+  sessionKeys: async () => h.unlocked as ReturnType<typeof sessionKeys> | undefined,
   accountRecord: async (address: string) =>
     (h.record as { l2Address?: string } | undefined)?.l2Address === address ? h.record : undefined,
   providerFor: h.providerFor,
@@ -226,7 +230,7 @@ const run = (signal = new AbortController().signal) =>
 
 /** The session on the two-key account with its record rewritten under it. */
 const switchedToNew = () => {
-  h.unlocked = { ...sessionKeys(), account: accountAt(NEW) }
+  h.unlocked = sessionKeys([ROOT, BACKUP])
   h.record = { ...oldRecord(), l2Address: NEW, passkeySet: [ROOT, BACKUP] }
 }
 
@@ -366,7 +370,7 @@ describe("catchUpMovedAccount", () => {
     expect(h.reload).not.toHaveBeenCalled()
     // The next run finds the session on the two-key account and its record, snapshot and identity
     // row still naming the one before.
-    h.unlocked = { ...sessionKeys(), account: accountAt(NEW) }
+    h.unlocked = sessionKeys([ROOT, BACKUP])
     await run()
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
     expect(h.recordRecoveryMetadata).toHaveBeenCalledTimes(2)

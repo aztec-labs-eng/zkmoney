@@ -25,6 +25,7 @@ import {
   type TxOutcome,
   RAIL_REGISTERED,
   type SponsorParts,
+  unlockedSessionKeys,
 } from "@obsidion/front-core"
 import {
   normalizePubkeyHex,
@@ -37,7 +38,6 @@ import {
 } from "@obsidion/sdk"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { usdAtomicFloor } from "../../ui/format"
-import { unlockedSessionKeys } from "../registration/registrationResume"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { backupMoveTokens, moveCap } from "./backupMoveTokens"
 import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
