@@ -70,9 +70,6 @@ vi.mock("../../../src/session/account", async (importOriginal) => ({
   saveIdentity: h.saveIdentity,
 }))
 vi.mock("../../../src/features/paylink/claimStash", () => ({ peekClaimStash: () => h.claimStash }))
-vi.mock("@obsidion/wallet-features/engine/paylink/linkIdentity", () => ({
-  linkIdentity: (f: string) => `id:${f}`,
-}))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../../../src/lib/analytics", () => ({
