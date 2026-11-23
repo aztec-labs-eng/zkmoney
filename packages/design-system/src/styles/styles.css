@@ -38,7 +38,7 @@
   --glass-secondary-tint: rgba(36, 36, 36, 0.75); /* the "secondary" capsule's charcoal glass */
   /* The pinned top bar's glass once the page slides under it: a phone's, and a desktop's lighter one. */
   --glass-header: rgba(29, 10, 58, 0.6);
-  --glass-header-desktop: rgba(29, 10, 58, 0.35);
+  --glass-header-desktop: rgba(29, 10, 58, 0.15);
   --brand-disabled-base: #1a1a1a; /* under a disabled brand-gradient button's dimmed gradient */
   --brand-disabled-text: rgba(255, 255, 255, 0.5);
   --surface-chip: rgba(var(--ink-rgb), 0.15); /* the neutral coming-soon pill */
@@ -183,6 +183,9 @@
   --space-32: 32px;
   --space-40: 40px;
   --space-48: 48px; /* between the earnings calculator's inputs and its chart */
+  /* Between a page's sections, and from a section's title to its content (Figma 2601:53463). */
+  --section-gap: var(--space-24);
+  --section-title-gap: var(--space-12);
   --space-80: 80px;
 
   /* ---- Type scale: sizes the type helper classes and components read ---- */
@@ -291,7 +294,7 @@
   --glass-tint: rgba(var(--ink-rgb), 0.06);
   --glass-secondary-tint: rgba(var(--ink-rgb), 0.06);
   --glass-header: rgba(var(--canvas-rgb), 0.65);
-  --glass-header-desktop: rgba(var(--canvas-rgb), 0.45);
+  --glass-header-desktop: rgba(var(--canvas-rgb), 0.2);
   --brand-disabled-base: #ffffff;
   --brand-disabled-text: rgba(var(--ink-rgb), 0.45);
 

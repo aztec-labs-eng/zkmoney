@@ -5,6 +5,7 @@ import {
   MenuList,
   MenuListRow,
   PageHeader,
+  Section,
   SectionHeader,
 } from "@obsidion/web-ds"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
@@ -34,7 +35,7 @@ export function PaymentsScreen() {
           action={{ label: copy.link.action, onClick: open("link", "/links/new") }}
         />
       </FeatureCardRow>
-      <section className={styles.section}>
+      <Section>
         <SectionHeader title={copy.otherTypes} />
         <MenuList ariaLabel={copy.otherTypes}>
           <MenuListRow
@@ -66,7 +67,7 @@ export function PaymentsScreen() {
             onClick={open("withdraw", "/withdraw")}
           />
         </MenuList>
-      </section>
+      </Section>
     </div>
   )
 }

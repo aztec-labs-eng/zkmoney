@@ -225,6 +225,7 @@ export {
   type MenuListProps,
   type MenuListRowProps,
 } from "./components/MenuList"
+export { Section } from "./components/Section"
 export { SectionHeader, type SectionHeaderProps } from "./components/SectionHeader"
 export { AvatarStack, type AvatarStackProps } from "./components/AvatarStack"
 export { CountBadge, type CountBadgeProps } from "./components/CountBadge"
@@ -256,6 +257,7 @@ export {
   type ActivityAmountTone,
   type ActivityTileTone,
 } from "./components/ActivityFeedRow"
+export { TileBadge, type TileBadgeProps, type TileBadgeState } from "./components/TileBadge"
 
 // ---- end shell content ----
 

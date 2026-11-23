@@ -8,6 +8,7 @@ import {
   PageHeader,
   PrimaryGradientButton,
   ProgressSpinner,
+  Section,
   SectionHeader,
   Spinner,
 } from "@obsidion/web-ds"
@@ -184,7 +185,7 @@ function Wallet() {
         {hydrated && lock.state === "released" && (
           <OldVersionLeftoversNotice left={oldVersionLeft} />
         )}
-        <section className={styles.section}>
+        <Section>
           <SectionHeader
             title={copy.transactions}
             action={
@@ -212,7 +213,7 @@ function Wallet() {
               )}
             </div>
           )}
-        </section>
+        </Section>
         <div className={styles.cards}>
           <MenuList ariaLabel={copy.requests.title}>
             <MenuListRow

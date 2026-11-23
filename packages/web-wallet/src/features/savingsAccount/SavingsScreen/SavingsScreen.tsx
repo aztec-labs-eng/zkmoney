@@ -8,6 +8,7 @@ import {
   MenuListRow,
   PageHeader,
   RatePill,
+  Section,
   SectionHeader,
   Shimmer,
   SkeletonBlock,
@@ -231,8 +232,7 @@ function Savings() {
           {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
           <MovedAccountLine />
         </SavingsHero>
-        <section
-          className={styles.section}
+        <Section
           data-testid="savings-holdings"
           data-hydrated={savings.hydrated || undefined}
           aria-busy={!savings.hydrated}
@@ -254,9 +254,9 @@ function Savings() {
                   </Shimmer>
                 )}
           </div>
-        </section>
+        </Section>
         {(!hydrated || items.length > 0) && (
-          <section className={styles.section}>
+          <Section>
             <SectionHeader
               title={copy.activity}
               action={
@@ -277,7 +277,7 @@ function Savings() {
                 ))}
               </div>
             )}
-          </section>
+          </Section>
         )}
         <div className={styles.calculator}>
           <MenuList ariaLabel={copy.calculator.title}>

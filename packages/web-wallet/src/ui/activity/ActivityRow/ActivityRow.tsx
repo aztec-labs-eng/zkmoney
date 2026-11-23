@@ -3,7 +3,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   ActivityListRow,
   GradientInitialAvatar,
-  Icon,
+  TileBadge,
   avatarColors,
   type IconName,
   type StatusLabel,
@@ -566,11 +566,9 @@ function BridgeAvatar({
   badge: IconName
 }) {
   return (
-    <span className={`${styles.avatar} ww-badged`}>
+    <span className={styles.avatar}>
       <ChainIcon chainId={chainId} name={name} size={44} />
-      <span className={`zkm-avatar__disc ${styles.badge}`}>
-        <Icon name={badge} size={12} color="#fff" />
-      </span>
+      <TileBadge state="brand" icon={badge} />
     </span>
   )
 }

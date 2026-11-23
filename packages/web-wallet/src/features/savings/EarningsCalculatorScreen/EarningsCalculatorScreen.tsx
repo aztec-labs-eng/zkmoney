@@ -9,7 +9,7 @@ import {
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { SAVINGS_PATH } from "../../../ui/navPaths"
-import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+import { useMediaQuery, usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { EarningsCalculator } from "../EarningsCalculator"
 import { MoveFundsSheet } from "../MoveFundsSheet/MoveFundsSheet"
 import { moveInLine, savingsTotal, selectOfferedRate, selectSavingsRate } from "../savingsLine"
@@ -33,6 +33,8 @@ function Calculator() {
   const navigate = useNavigate()
   const guard = useActionGuard()
   const phone = usePhoneLayout()
+  // Below 960px the form and the chart no longer fit side by side, so they stack as on a phone.
+  const stacked = useMediaQuery("(max-width: 959px)")
   const { balances } = useSession()
   const balance = useStore(balances.view)
   const savings = useSavings()
@@ -55,7 +57,7 @@ function Calculator() {
             savings: savingsTotal(savings),
             main: balance.known ? balance.main?.atomic ?? 0n : undefined,
           }}
-          phone={phone}
+          phone={phone || stacked}
           onAdd={
             moveInLine(savings)
               ? (amount) => guard("savings", () => setAdding(amount > 0 ? String(amount) : ""))

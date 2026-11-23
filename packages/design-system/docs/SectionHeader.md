@@ -10,5 +10,6 @@ color, 10px above its content, for a group label over a list, as Contacts' "zk.m
 "View all" that opens the full list (Figma 3256:2391). As a text link it takes no hover fill: a
 pointer over it dims its color to the secondary text color.
 
-Put it directly above the `MenuList`, `PromoCarousel` or list it names. The page's own title is
-`PageHeader`.
+Put it directly above the `MenuList`, `PromoCarousel` or list it names, inside a `Section`, which
+adds no gap of its own, so the title's 12px stays smaller than the page's 24px between sections. The
+page's own title is `PageHeader`.

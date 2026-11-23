@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
   /** The router's path from the last render, and a Back press. */
   path: "",
   back: null as (() => void) | null,
+  go: null as ((to: string) => void) | null,
 }))
 vi.mock("../../src/features/actionGate", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../src/features/actionGate")>()
@@ -165,6 +166,7 @@ function Location() {
   const navigate = useNavigate()
   state.path = useLocation().pathname
   state.back = () => navigate(-1)
+  state.go = (to) => navigate(to)
   state.sheets = useMigrationDialogRequest()
   return null
 }
@@ -366,5 +368,22 @@ describe("tab bar", () => {
     expect(state.path).toBe("/deposit")
     back()
     expect(state.path).toBe("/")
+  })
+})
+
+describe("page scroll", () => {
+  const go = (to: string) => act(() => state.go!(to))
+  const scroller = () => host.querySelector<HTMLElement>(".ww-main")!
+
+  it("opens a new page at its top, and keeps the place on a change within the page", () => {
+    state.phone = false
+    render()
+    go("/settings")
+    scroller().scrollTop = 400
+    go("/activity")
+    expect(scroller().scrollTop).toBe(0)
+    scroller().scrollTop = 400
+    go("/activity?filter=sent")
+    expect(scroller().scrollTop).toBe(400)
   })
 })

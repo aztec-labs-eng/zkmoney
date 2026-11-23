@@ -1,13 +1,9 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-24);
+  gap: var(--section-gap);
   width: 100%;
   max-width: var(--shell-content-width);
-}
-.section {
-  display: flex;
-  flex-direction: column;
 }
 .version {
   color: var(--text-secondary);

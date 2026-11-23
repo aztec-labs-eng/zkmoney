@@ -3,13 +3,14 @@ import { useNavigate } from "react-router-dom"
 import type { ContactRow as DirectoryRow } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
 import {
-  FilterChips,
   EmptyState,
+  FilterChips,
   MenuList,
   MenuListRow,
   PageHeader,
   PillButton,
   PrivacyRating,
+  Section,
   SectionHeader,
   StatusBadge,
   contactRowLabels,
@@ -124,7 +125,7 @@ export function ContactsScreen() {
                 { value: "wallets", label: copy.filters.wallets },
               ]}
             />
-            <section className={styles.section}>
+            <Section>
               <SectionHeader title={copy.sections[filter]} tone="muted" />
               {shown.length > 0 ? (
                 <ContactList
@@ -136,7 +137,7 @@ export function ContactsScreen() {
               ) : (
                 <p className={styles.none}>{copy.none[filter]}</p>
               )}
-            </section>
+            </Section>
           </>
         ) : (
           <EmptyState icon="contacts-book-line" title={copy.emptyTitle} body={copy.emptyBody} />

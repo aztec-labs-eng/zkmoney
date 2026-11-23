@@ -6,6 +6,7 @@ import {
   EmptyState,
   PageHeader,
   PillButton,
+  Section,
   SectionHeader,
 } from "@obsidion/web-ds"
 import {
@@ -62,7 +63,7 @@ function Requests() {
       )}
       {hydrated && !nothing && (
         <>
-          <section className={styles.section} aria-label={copy.received}>
+          <Section aria-label={copy.received}>
             <SectionHeader
               title={copy.received}
               as="h3"
@@ -81,8 +82,8 @@ function Requests() {
               <NonContactRequestsEntry title={copy.notInContacts} />
               {received.length === 0 && others === 0 && <EmptyState body={copy.emptyReceived} />}
             </div>
-          </section>
-          <section className={styles.section} aria-label={copy.sent}>
+          </Section>
+          <Section aria-label={copy.sent}>
             <SectionHeader
               title={copy.sent}
               as="h3"
@@ -99,7 +100,7 @@ function Requests() {
               )}
               {sent.length === 0 && <EmptyState body={copy.emptySent} />}
             </div>
-          </section>
+          </Section>
         </>
       )}
     </div>

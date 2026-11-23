@@ -255,6 +255,10 @@ export function SidebarLayout({
     setMenuKey(shellKey)
     setAccountMenuOpen(false)
   }
+  // A new page opens at its top; a change within the page, such as a filter or tab, keeps its place.
+  useDomLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = 0
+  }, [location.pathname])
   // The pinned header's glass shows as much as the page has slid under it, so a page that scrolls a
   // few pixels past the screen never flashes it. The page starts one content gap below the header.
   // While the phone's notifications sheet is open, the header has no glass. The scroller carries the
