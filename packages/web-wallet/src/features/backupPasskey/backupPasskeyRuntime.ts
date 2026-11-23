@@ -92,7 +92,13 @@ import {
 } from "../withdraw/withdrawGateway"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { readBackupAddTakesMs } from "./backupAddTime"
-import { backupMoveTokens, moveCap, moveCount, readMoveBalances } from "./backupMoveTokens"
+import {
+  backupMoveTokens,
+  moveCap,
+  moveCount,
+  readMoveBalances,
+  spendShapes,
+} from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
 import { fundingSummary } from "./backupPasskeyCopy"
 import { rerootToPasskeySet, sessionChanged, type RerootDeps } from "./rerootToPasskeySet"
@@ -638,7 +644,7 @@ export async function buildBackupFlowDeps(input: {
         }),
         liveFunding(0n),
         readBackupAddTakesMs(session.burnDurations, session.page, wallet.node),
-        readMoveBalances(chain, wallet, contractService, keys.account.getAddress()),
+        readMoveBalances(chain, spendShapes(wallet, contractService, keys.account.getAddress())),
         client.getBlockNumber(),
         linksOf(keys.account.getAddress().toString()).then(({ open }) => open),
       ])

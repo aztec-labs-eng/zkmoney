@@ -13,15 +13,6 @@ const h = vi.hoisted(() => ({
   shapes: {} as Record<string, unknown>,
 }))
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  getOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
-}))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  readSpendShape: async (_wallet: unknown, { token }: { token: string }) => h.shapes[token],
-}))
-
 const { backupMoveTokens, moveCap, moveCount, readMoveBalances } = await import(
   "../../../src/features/backupPasskey/backupMoveTokens"
 )
@@ -67,7 +58,7 @@ describe("readMoveBalances and moveCount", () => {
   it("reads every moved balance under its own cap, and counts the sends they take", async () => {
     h.holdings = Promise.resolve(holdingsOf(SAVINGS))
     h.shapes = { "0xmain": shape(3n * DAI), "0xsavings": shape(10n * DAI) }
-    const balances = await readMoveBalances(reads, {} as never, {} as never, {} as never)
+    const balances = await readMoveBalances(reads, async (token) => h.shapes[token] as SpendShape)
     expect(balances).toEqual([
       { token: "0xmain", shape: shape(3n * DAI), cap: 2n * DAI },
       { token: "0xsavings", shape: shape(10n * DAI), cap: 7n * DAI },
