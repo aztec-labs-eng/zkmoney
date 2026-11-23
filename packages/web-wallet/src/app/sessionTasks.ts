@@ -63,6 +63,8 @@ import {
   type SponsoredAllowance,
   type UpgradePricing,
   valueOf,
+  createOxideL1Reader,
+  MAX_PASSKEY_CANDIDATES,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -87,6 +89,7 @@ import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAcc
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { rotationView } from "../features/backupPasskey/backupRotations"
+import { signInDeps } from "../features/identity/signInDeps"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
   oweRegistrationBroadcast,
@@ -116,6 +119,10 @@ import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
 import { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
+import { admissionRules } from "../features/registration/askRules"
+import { generationAddresses } from "../features/registration/generationAddresses"
+import { loadOxideGenerations } from "../features/registration/oxideGenerations"
+import { unlockedSessionKeys } from "../features/registration/registrationResume"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
 import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
@@ -127,7 +134,7 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-} from "@obsidion/wallet-features/registration/registrationTasks"
+} from "@obsidion/wallet-features/engine/registration/registrationTasks"
 import { healRegistrationDeposits } from "../features/registration/registrationDepositSeed"
 import {
   registrationCandidates,
@@ -152,6 +159,9 @@ import {
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
+import { signedInAccount } from "../session/session"
+import { reloadIfSessionSwitched } from "../session/sessionReload"
+import { stillCommitted } from "../session/stillCommitted"
 import { acrossBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
@@ -522,7 +532,22 @@ export function sessionFront(
           account,
           contractService,
         },
-        page.registrationDeps.catchUp,
+        {
+          sessionKeys: unlockedSessionKeys,
+          generations: loadOxideGenerations,
+          readAuthKeys: (page, account) =>
+            createOxideL1Reader(l1PublicClient(page.config)).readAuthKeysCounted(
+              account,
+              MAX_PASSKEY_CANDIDATES,
+            ),
+          generationAddresses,
+          savedRotations: (session) => savedRotations(rotationView(session).get()),
+          stillCommitted,
+          signInDeps,
+          applySnapshot: (session, snapshot) => signedInAccount(session).apply(snapshot),
+          saveIdentity,
+          reload: reloadIfSessionSwitched,
+        },
       ),
       ...(metadataRecordState
         ? [oldVersionsByRecord({ account, record: metadataRecordState, milestones })]
@@ -686,15 +711,13 @@ export function sessionFront(
   const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
     buildWebDetectionDeps(session.page.config, registrationBroadcasts),
   )
-  const engine = page.registrationDeps
   const detection = registrationDetection(
-    engine,
     session.registrations,
     registrationReads,
     session.page.now,
     runDetectionTick,
   )
-  const entering = registrationIdentity(engine, {
+  const entering = registrationIdentity(admissionRules, {
     registrations: session.registrations,
     sipaDeposits,
     identity: session.identity,
@@ -706,7 +729,7 @@ export function sessionFront(
     now: session.page.now,
   })
   const recovery = registrationRecovery(registrationBroadcasts)
-  const refunds = registrationRefunds(engine, { ...registrationBroadcasts, recovery })
+  const refunds = registrationRefunds({ ...registrationBroadcasts, recovery })
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(
     page.query,
@@ -722,7 +745,7 @@ export function sessionFront(
     await session.registrations.confirmTag(record.sipaAddress)
     wakeBroadcasts()
   }
-  const entry = registrationEntry(engine, {
+  const entry = registrationEntry(admissionRules, {
     ...pricing,
     registrations: session.registrations,
     sipaDeposits,
@@ -789,10 +812,10 @@ export function sessionFront(
     entry,
     ...(account
       ? [
-          registrationRederive(engine, { wallet }, registrationBroadcasts, (...args) =>
+          registrationRederive({ wallet }, registrationBroadcasts, (...args) =>
             registrationCandidates(...args).then((c) => seedRegistrationCandidates(c)),
           ),
-          registrationHeal(engine, { wallet }, registrationBroadcasts, healRegistrationDeposits),
+          registrationHeal({ wallet }, registrationBroadcasts, healRegistrationDeposits),
         ]
       : []),
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),

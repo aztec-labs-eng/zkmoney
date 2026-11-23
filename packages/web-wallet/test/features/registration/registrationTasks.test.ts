@@ -29,9 +29,9 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-} from "@obsidion/wallet-features/registration/registrationTasks"
+} from "@obsidion/wallet-features/engine/registration/registrationTasks"
 import { seedRegistrationCandidates } from "../../../src/features/registration/registrationRederive"
-import { pageRegistrationDeps } from "../../../src/app/registrationDeps"
+import { admissionRules } from "../../../src/features/registration/askRules"
 import type { WebDetectionDeps } from "../../../src/features/registration/webRegistration"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"
@@ -47,7 +47,6 @@ import {
   type Step,
 } from "../../../../front-core/test/engine/taskTable"
 fakeClock()
-const engine = pageRegistrationDeps()
 const ends: (() => void)[] = []
 afterEach(() => {
   for (const end of ends.splice(0)) end()
@@ -81,7 +80,7 @@ describe("detectionCadence", () => {
     ["no record", null, 0, 45_000],
     ["a tick asking for longer", pendingRecord(funded), 30_000, 30_000],
   ])("waits for %s", (_label, record, nextMs, wait) => {
-    expect(detectionCadence(engine, record, nextMs, Date.now())).toBe(wait)
+    expect(detectionCadence(record, nextMs, Date.now())).toBe(wait)
   })
 })
 
@@ -93,13 +92,7 @@ describe("registrationDetection", () => {
     const start = vi.fn(() => fixed("registrationReads", {} as WebDetectionDeps))
     const tick = vi.fn(async () => ({ outcome: "pending" as const, nextMs: 0 }))
     h.tasks.push(
-      registrationDetection(
-        engine,
-        { view: registrations.readonly },
-        start,
-        () => Date.now(),
-        tick,
-      ),
+      registrationDetection({ view: registrations.readonly }, start, () => Date.now(), tick),
     )
     return { h, registrations, start, tick }
   }
@@ -236,7 +229,7 @@ describe("the seeding tasks", () => {
     const own = { identity, auth: { getSecretKey: secret }, config: () => ({}) } as never
     // No candidates for the rederive to seed; the heal's count is unread.
     const work = vi.fn(async () => ({ salts: [], fees: [] } as never))
-    h.tasks.push(factory(engine, { wallet: wallet.service }, own, work))
+    h.tasks.push(factory({ wallet: wallet.service }, own, work))
     return { h, ready: () => wallet.ready(WALLET), identity, secret, work }
   }
   const FACTORIES = [
@@ -341,7 +334,7 @@ describe("registrationRederive", () => {
       config: () => ({}),
     } as never
     h.tasks.push(
-      registrationRederive(engine, { wallet: wallet.service }, own, async () =>
+      registrationRederive({ wallet: wallet.service }, own, async () =>
         seedRegistrationCandidates(candidates as never),
       ),
     )
@@ -367,7 +360,7 @@ describe("registrationIdentity", () => {
     })
     const signed = vi.fn(() => signedIn)
     h.tasks.push(
-      registrationIdentity(engine, {
+      registrationIdentity(admissionRules, {
         registrations: { view: view([record]).readonly },
         sipaDeposits: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
         identity,
@@ -422,7 +415,7 @@ describe("registrationRefunds", () => {
     const h = harness()
     const reconcile = vi.fn(async () => {})
     h.tasks.push(
-      registrationRefunds(engine, {
+      registrationRefunds({
         registrations: { view: view(records).readonly },
         sipaDeposits: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
         recovery: { reconcile },

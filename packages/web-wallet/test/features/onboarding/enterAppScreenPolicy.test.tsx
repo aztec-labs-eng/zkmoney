@@ -231,7 +231,7 @@ async function openPage() {
     recordsStale: () => h.recordsStale === true,
   }
   // The session of the account the device names, as boot opens it; its account tasks left out.
-  // A stand-in contract service, as the page would build it.
+  // A stand-in contract service, built here so the page and the engine share one front-core.
   const page = sessionPage(auth, {
     config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
     contractService: fixed("contractService", {} as never),

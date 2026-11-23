@@ -14,8 +14,8 @@ import {
 } from "@obsidion/front-core"
 import { createPace } from "@obsidion/core/cadence"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { registrationEntry } from "@obsidion/wallet-features/registration/registrationTasks"
-import { pageRegistrationDeps } from "../../../src/app/registrationDeps"
+import { registrationEntry } from "@obsidion/wallet-features/engine/registration/registrationTasks"
+import { admissionRules } from "../../../src/features/registration/askRules"
 import {
   pendingRecord,
   registrationTerms,
@@ -31,7 +31,6 @@ import {
 } from "../../../../front-core/test/engine/taskTable"
 
 fakeClock()
-const engine = pageRegistrationDeps()
 
 /** A price whose read lands once the test sets it. */
 function later<T>(name: string) {
@@ -85,7 +84,7 @@ async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
     registrations.confirmTag(record.sipaAddress).then(() => {}),
   )
   h.tasks.push(
-    registrationEntry(engine, {
+    registrationEntry(admissionRules, {
       registrations,
       sipaDeposits,
       withdrawals: { list: memoryStore({ records: [], hydrated: true }).readonly } as never,

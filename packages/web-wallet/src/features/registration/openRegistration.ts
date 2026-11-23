@@ -7,7 +7,6 @@ import {
   currentRegistration,
   depositOwed,
   derived,
-  registrationStage,
   routeConfirmsTag,
   type FundingBurn,
   type Loaded,
@@ -25,50 +24,14 @@ import {
   loadedRegistrations,
   registrationAddressPublished,
 } from "./webRegistration"
-
-/** What a stage reads: the session's deposits and withdrawals. */
-type StageReads = Pick<Session, "sipaDeposits" | "withdrawals">
+import {
+  readRegistrationStage,
+  stageOf,
+  type StageReads,
+} from "@obsidion/wallet-features/engine/registration/registrationStage"
 
 /** What the open registration reads. */
 export type RegistrationReads = StageReads & Pick<Session, "registrations" | "identity">
-
-/**
- * Undefined until the session's deposits load, and while its withdrawals load and the stage would
- * read `reserved`: a funding burn may be among them. A caller passing `burns` passes loaded ones,
- * and reads the deposits as they are.
- */
-export function readRegistrationStage(
-  own: StageReads,
-  record: PendingRegistrationRecord,
-): RegistrationStage | undefined
-export function readRegistrationStage(
-  own: StageReads,
-  record: PendingRegistrationRecord,
-  burns: readonly FundingBurn[],
-): RegistrationStage
-export function readRegistrationStage(
-  own: StageReads,
-  record: PendingRegistrationRecord,
-  burns?: readonly FundingBurn[],
-): RegistrationStage | undefined {
-  const deposits = own.sipaDeposits.view.get()
-  if (burns) return stageOf(record, deposits, { records: burns, hydrated: true })
-  if (!deposits.loaded || deposits.failed) return undefined
-  return stageOf(record, deposits, own.withdrawals.list.get())
-}
-
-function stageOf(
-  record: PendingRegistrationRecord,
-  deposits: RecordSet<SipaDeposit>,
-  list: Loaded<FundingBurn>,
-): RegistrationStage | undefined {
-  const id = record.sipaAddress.toLowerCase()
-  const stage = registrationStage(record, {
-    deposit: deposits.records.find((d) => d.sipaAddress.toLowerCase() === id) ?? null,
-    burns: list.records,
-  })
-  return stage === "reserved" && !list.hydrated ? undefined : stage
-}
 
 /** The open registration, or `failed` while the records cannot be read: never none. */
 export type OpenRegistration =

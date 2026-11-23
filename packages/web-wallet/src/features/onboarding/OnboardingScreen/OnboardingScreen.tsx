@@ -88,9 +88,9 @@ import {
   termsUnpriced,
   useRegistrationTerms,
 } from "../../registration/registrationTerms"
-import { askRules } from "../../registration/askRules"
+import { admissionRules, askRules } from "../../registration/askRules"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
-import { pendingEntry } from "@obsidion/wallet-features/registration/registrationTasks"
+import { pendingEntry } from "@obsidion/wallet-features/engine/registration/registrationTasks"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./OnboardingScreen.copy"
@@ -805,8 +805,7 @@ export function OnboardingScreen({
   const entrySettles = mock
     ? settles
     : record !== null &&
-      pendingEntry(rendered.page.registrationDeps, rendered, record, nowMs, claimPublishesAddress)
-        .settles
+      pendingEntry(admissionRules, rendered, record, nowMs, claimPublishesAddress).settles
   const pendingAddressShown =
     step === "pending" && entrySettles && gateState.kind !== "awaiting-action"
 

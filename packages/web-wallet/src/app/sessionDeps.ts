@@ -50,7 +50,6 @@ import { createSignupStash, type SignupStash } from "../features/registration/si
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
-import type { RegistrationDeps } from "@obsidion/wallet-features/registration/registrationTasks"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
@@ -75,7 +74,6 @@ import {
   type PageSessions,
 } from "../session/session"
 import { browserHost } from "./browserHost"
-import { pageRegistrationDeps } from "./registrationDeps"
 import { sessionFront } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device, type DeviceState } from "../platform/storage/deviceKeys"
@@ -190,8 +188,6 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   ticketOffer: PageTicketOffer
   theme: PageTheme
   platform: BrowserPlatform
-  /** What the registration domain runs of front-core, core and this front. */
-  registrationDeps: RegistrationDeps
 }
 
 /** Where each screen of a demo page opens. */
@@ -276,7 +272,6 @@ export function openPage(
     ticketOffer: pageTicketOffer(query, config),
     theme: platform.theme,
     platform,
-    registrationDeps: pageRegistrationDeps(),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource,
     wagmi,

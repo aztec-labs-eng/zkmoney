@@ -11,6 +11,7 @@ import {
   type BackupRotationRecord,
   type OxideIdentityDeps,
   type RecordSet,
+  type Session,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, type AlphaAuthProvider } from "@obsidion/sdk"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
@@ -20,13 +21,17 @@ import { flush, later, sessions, table } from "../../../front-core/test/engine/t
 import {
   catchUpMovedAccount,
   movedAccountCatchUp,
+  type CatchUpDeps,
 } from "@obsidion/wallet-features/engine/registration/movedAccountCatchUp"
-import { pageRegistrationDeps } from "../../src/app/registrationDeps"
-import type { RegistrationDeps } from "@obsidion/wallet-features/registration/registrationTasks"
 import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
 import { isCommittedFailure } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
+import { rotationView, savedRotations } from "../../src/features/backupPasskey/backupRotations"
+import { signInDeps } from "../../src/features/identity/signInDeps"
+import { generationAddresses } from "../../src/features/registration/generationAddresses"
 import type { OnboardingKeys } from "../../src/session/account"
+import { signedInAccount } from "../../src/session/session"
+import { stillCommitted } from "../../src/session/stillCommitted"
 import { giveAccountRecord } from "../support/accountRecord"
 import { signedRecord, storedRotation } from "../support/backupAdd"
 import { setIdentity } from "../support/identity"
@@ -97,11 +102,30 @@ const generations = (): OxideIdentityDeps => ({
   ],
 })
 
-const deps: RegistrationDeps["catchUp"] = {
-  ...pageRegistrationDeps().catchUp,
+/** The session the web runs the catch-up over. */
+type WebCatchUpSession = Pick<
+  Session,
+  | "auth"
+  | "device"
+  | "database"
+  | "namespace"
+  | "page"
+  | "identity"
+  | "backupRotations"
+  | "accountRecord"
+  | "sessionLock"
+>
+
+/** The web's adapters, with the chain reads and the page's writes faked. */
+const deps: CatchUpDeps<WebCatchUpSession> = {
   sessionKeys: async () => h.unlocked as OnboardingKeys | undefined,
   generations: h.generations,
   readAuthKeys: (_page, account) => h.authKeys(account),
+  generationAddresses,
+  savedRotations: (session) => savedRotations(rotationView(session).get()),
+  stillCommitted,
+  signInDeps,
+  applySnapshot: (session, snapshot) => signedInAccount(session).apply(snapshot),
   saveIdentity: h.saveIdentity,
   reload: h.reload,
 }

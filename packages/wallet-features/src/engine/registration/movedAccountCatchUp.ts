@@ -5,23 +5,23 @@
  */
 import { WalletError } from "@obsidion/core/errors"
 import type { PrfSlot } from "@obsidion/core/types"
-import type {
-  AnchoredKey,
-  BackupRotationRecord,
-  BoundedAuthKeys,
-  L2AddressOn,
-  OxideIdentityDeps,
-  ReadonlyStore,
-  Service,
-  Session,
-  Task,
-  TransferScanDeps,
-  WalletIdentity,
-  WalletPlatform,
+import {
   deriveBootstrapKey,
   rerootPending,
   resolveOxideIdentity,
   task,
+  type AnchoredKey,
+  type BackupRotationRecord,
+  type BoundedAuthKeys,
+  type L2AddressOn,
+  type OxideIdentityDeps,
+  type ReadonlyStore,
+  type Service,
+  type Session,
+  type Task,
+  type TransferScanDeps,
+  type WalletIdentity,
+  type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import { markMovedAccount, movedAccount, sameAddress } from "../identity/movedAccount"
 import {
@@ -86,14 +86,10 @@ export interface SessionKeys {
 export type SavedRotations = readonly BackupRotationRecord[] | "loading" | "unreadable"
 
 /**
- * What the catch-up runs of front-core, and reads of the chain and writes of the page through its
- * front: `S` is the session the front passes. A test passes fakes.
+ * The chain reads and session writes the catch-up runs over `S`, the session its front passes.
+ * They are not in front-core yet, so the front's Task builder hands them over; a test passes fakes.
  */
 export interface CatchUpDeps<S extends CatchUpSession = CatchUpSession> {
-  task: typeof task
-  deriveBootstrapKey: typeof deriveBootstrapKey
-  resolveOxideIdentity: typeof resolveOxideIdentity
-  rerootPending: typeof rerootPending
   /** The unlocked session's keys; undefined while locked. */
   sessionKeys: (session: S, wallet: ObsidionWallet) => Promise<SessionKeys | undefined>
   generations: (
@@ -159,7 +155,7 @@ export function movedAccountCatchUp<S extends CatchUpSession>(
       return generations
     },
   }
-  return deps.task("movedAccountCatchUp", {
+  return task("movedAccountCatchUp", {
     needs: { wallet: needs.wallet, account: needs.account, contractService: needs.contractService },
     after: { firstBalance: true },
     every: RECHECK_MS,
@@ -191,7 +187,7 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
   const current = keys.account.getAddress().toString()
   const saved = deps.savedRotations(session)
   if (saved === "loading") throw new WalletError("wallet.notReady", "backup rotations not read")
-  if (saved === "unreadable" || deps.rerootPending(saved, current)) return
+  if (saved === "unreadable" || rerootPending(saved, current)) return
   const { credentialId } = device.get()
   if (!credentialId) return
   // The record is read at the address it names: the one before, when the run that committed the
@@ -208,13 +204,13 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
       deps.stillCommitted(session) &&
       device.get().credentialId === credentialId &&
       typeof now !== "string" &&
-      !deps.rerootPending(now, current)
+      !rerootPending(now, current)
     )
   }
   const { page } = session
   const generations = await deps.generations(wallet, contractService, page)
-  const bootstrap = deps.deriveBootstrapKey(keys.secretKey).address
-  const outcome = await deps.resolveOxideIdentity(
+  const bootstrap = deriveBootstrapKey(keys.secretKey).address
+  const outcome = await resolveOxideIdentity(
     generations,
     bootstrap,
     recorded,
