@@ -1,5 +1,5 @@
 import { decodeLinkFragment, decodePaylinkInline, LinkKind } from "@obsidion/sdk"
-import { decodeRequestInline } from "@obsidion/front-core"
+import { decodeRequestInline } from "@obsidion/front-core/headless"
 import { bestEffortSync } from "@obsidion/core/errors"
 
 /**

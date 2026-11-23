@@ -1,9 +1,17 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { encodeRequestInline } from "@obsidion/front-core"
-import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
-import { pastedLinkRoute } from "../../../src/features/paylink/pastedLink"
-import { PAYLINK_FRAGMENT as VALID } from "../../fixtures/scanPayloads"
+import { encodeRequestInline } from "@obsidion/front-core/headless"
+import { encodeLinkFragment, encodePaylinkInline, Fr, LinkKind } from "@obsidion/sdk"
+import { pastedLinkRoute } from "../../../src/engine/paylink/pastedLink"
+
+const VALID = encodePaylinkInline({
+  secret: new Fr(1n),
+  paylinkType: "paylinkDirect",
+  classId: new Fr(2n),
+  chainId: 31337,
+  fallbackKeyHash: new Fr(3n),
+  rollupVersion: 1,
+})
 
 const REQUEST_FRAGMENT = encodeRequestInline({
   requestId: `0x${"0a".repeat(32)}`,

@@ -53,7 +53,7 @@ import { cashOutLink, planCashOutSwap } from "./paylinkExit"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import { CLOSED_LINK_COPY } from "./claimWindow"
 import { senderLine } from "./senderLine"
-import type { PaymentLink } from "./types"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../session/session"
 import { useOpened } from "../../ui/useScreenFlow"
 

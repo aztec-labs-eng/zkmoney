@@ -16,7 +16,7 @@ import {
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { SendScreen } from "../../contacts/SendScreen/SendScreen"
-import type { CreateStage, PaymentLink } from "../types"
+import type { CreateStage, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
@@ -54,7 +54,7 @@ import {
 import { paylinkRowUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { useSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
-import copy from "./NewLinkScreen.copy"
+import copy from "@obsidion/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import { fmt } from "../../../lib/fmt"
 import { useOpened } from "../../../ui/useScreenFlow"

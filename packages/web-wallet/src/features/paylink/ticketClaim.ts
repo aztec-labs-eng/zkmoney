@@ -31,7 +31,7 @@ import { seededLink } from "./linkStatus"
 import { linkClaimed, type PaylinkSession, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { LinkPage, ReadyPaylinkDeps } from "./sponsoredPaylink"
 import { ticketSignupContinuation, type TicketActivation } from "./ticketContinuation"
-import type { PaymentLink } from "./types"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 
 const TICKET_CLAIM_MS = 5_000
 

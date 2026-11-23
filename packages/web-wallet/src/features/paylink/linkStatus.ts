@@ -5,10 +5,10 @@ import { tabStash, type TabKey } from "../../platform/storage/tabStash"
 import { latestChainSeconds } from "./chainTime"
 import { peekClaimStash, peekTicketSignup } from "./claimStash"
 import { withExpiry } from "./claimWindow"
-import { linkIdentity } from "./linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import type { WebWalletConfig } from "../../config/env"
 import { decodeLink, viewLink, type LinkPage, type ViewLinkDeps } from "./sponsoredPaylink"
-import type { PaymentLink } from "./types"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 
 const NOTE_RETRY_MS = 5_000
 const NOTE_RETRIES = 12

@@ -12,14 +12,14 @@ import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { closedLinkMessage, LINK_STATUS_LABEL } from "./claimWindow"
-import type { CreateStage, LinkStatus, PaymentLink } from "./types"
+import type { CreateStage, LinkStatus, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import type { EmailClaimStage } from "./emailClaim"
 import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { WORKING_WARNING } from "../contacts/PayWorking"
 import { actionUpgradeTitle, claimUpgradeLead } from "../migration/upgradeCopy"
-import copy from "./ClaimLinkModal.copy"
+import copy from "@obsidion/wallet-features/paylink/ClaimLinkModal/ClaimLinkModal.copy"
 
 export type ClaimStage = CreateStage | EmailClaimStage
 

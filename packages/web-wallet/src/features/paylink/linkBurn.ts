@@ -1,7 +1,7 @@
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { isFlowCancelled } from "../operations/flowCancelled"
 import type { Session } from "@obsidion/front-core"
-import { linkIdentity } from "./linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 
 /** A link's burn to L1 under the link's one operation: a second burn of the link is refused. */
 export function runLinkBurn<T>(

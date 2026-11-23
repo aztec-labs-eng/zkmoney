@@ -42,10 +42,10 @@ import {
   ticketSignupSpent,
 } from "../ticketContinuation"
 import { paylinkSignupQuote, type PaylinkSignupQuote } from "../paylinkSignupQuote"
-import type { PaymentLink } from "../types"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import type { LinkFunding } from "../claims"
 import { failureCodeOf, retryableFailure } from "@obsidion/wallet-features/operations/operations"
-import copy from "./ClaimLinkSheet.copy"
+import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
 
 /** Home's claim sheet for one stashed link. */
 export interface ClaimState {
