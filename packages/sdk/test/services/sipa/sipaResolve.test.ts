@@ -154,6 +154,32 @@ describe("ccipReadOver", () => {
     expect(err).toBeInstanceOf(HttpRequestError)
     expect((err as HttpRequestError).details).toContain("no such name")
   })
+
+  const cancelSoon = () => {
+    const controller = new AbortController()
+    setTimeout(() => controller.abort(new Error("cancelled")), 5)
+    return controller.signal
+  }
+
+  it.each([
+    ["the deadline when the caller gives no signal", undefined, 20, "TimeoutError"],
+    ["the caller's cancellation", cancelSoon, 60_000, "Error"],
+  ])("ends a stalled gateway request at %s", async (_, callerSignal, timeoutMs, name) => {
+    const signal = callerSignal?.()
+    const stalled: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) =>
+        init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)),
+      )
+    const err = await ccipReadOver(stalled, timeoutMs)
+      .request({
+        data: "0x1234",
+        sender: SENDER,
+        urls: ["https://a.test/lookup"],
+        ...(signal ? { requestOptions: { signal } } : {}),
+      })
+      .catch((e: unknown) => e)
+    expect((err as Error).name).toBe(name)
+  })
 })
 
 describe("resolveSipaAddress over ccipReadOver and a viem client", () => {

@@ -65,17 +65,23 @@ export async function resolveSipaAddress(
 /**
  * A `ccipRead` option that sends the CCIP-read (EIP-3668) gateway request through `fetchImpl`;
  * viem's own request calls the global fetch. A throw from `fetchImpl` ends the lookup as itself,
- * so a wallet error code stays in the cause chain.
+ * so a wallet error code stays in the cause chain. Each gateway request, body included, ends after
+ * `timeoutMs`, as viem's HTTP transport does, so a stalled relay fails the lookup.
  */
-export function ccipReadOver(fetchImpl: typeof fetch): {
+export function ccipReadOver(
+  fetchImpl: typeof fetch,
+  timeoutMs = 10_000,
+): {
   request: (parameters: CcipRequestParameters) => Promise<Hex>
 } {
   return {
     request: async ({ data, sender, urls, requestOptions }) => {
       let error: Error = new Error("CCIP-read: no gateway URL")
+      const caller = requestOptions?.signal
       for (const url of urls) {
-        const signal = requestOptions?.signal
-        if (signal?.aborted) throw signal.reason
+        if (caller?.aborted) throw caller.reason
+        const deadline = AbortSignal.timeout(timeoutMs)
+        const signal = caller ? AbortSignal.any([caller, deadline]) : deadline
         const post = !url.includes("{data}")
         const body = post ? { data, sender } : undefined
         const response = await fetchImpl(
@@ -85,7 +91,7 @@ export function ccipReadOver(fetchImpl: typeof fetch): {
             ...(post
               ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } }
               : {}),
-            ...(signal ? { signal } : {}),
+            signal,
           },
         )
         let result: unknown
