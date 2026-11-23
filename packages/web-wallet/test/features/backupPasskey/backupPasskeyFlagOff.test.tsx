@@ -68,9 +68,6 @@ vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) })
 vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({ kind: "generations" }),
 }))
-vi.mock("../../../src/features/registration/generationAddresses", () => ({
-  generationAddresses: () => () => ({}),
-}))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys })
 vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
   buildBackupAddDeps: h.buildBackupAddDeps,

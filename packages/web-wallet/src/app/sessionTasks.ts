@@ -133,7 +133,6 @@ import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding } from "../features/registration/registrationFunding"
 import { admissionRules } from "../features/registration/askRules"
-import { generationAddresses } from "../features/registration/generationAddresses"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
 import { unlockedSessionKeys } from "../features/registration/registrationResume"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
@@ -545,7 +544,6 @@ export function sessionFront(
               account,
               MAX_PASSKEY_CANDIDATES,
             ),
-          generationAddresses,
           savedRotations: (session) => savedRotations(rotationView(session).get()),
           stillCommitted,
           signInDeps,

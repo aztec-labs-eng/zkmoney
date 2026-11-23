@@ -15,6 +15,7 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type Session,
+  generationAddresses,
 } from "@obsidion/front-core"
 import { isPhysicalOnly, providerNameFor } from "@obsidion/passkey-web"
 import type { Address } from "viem"
@@ -23,7 +24,6 @@ import {
   authenticatorFor,
   type AuthenticatorRecord,
 } from "../../platform/auth/WebPasskeyIdentityMap"
-import { generationAddresses } from "../registration/generationAddresses"
 import { loadOxideGenerations } from "../registration/oxideGenerations"
 import type { AccountHistory } from "./accountHistory"
 import type { backupAddReleases } from "./backupAddTime"
