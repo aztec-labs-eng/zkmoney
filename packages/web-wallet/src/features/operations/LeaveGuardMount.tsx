@@ -13,7 +13,7 @@ import { useTabBoundOperation } from "./operations"
 
 export function LeaveGuardMount(): null {
   const flow = useTabBoundOperation()?.flow
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!flow) return
     let confirmed = false

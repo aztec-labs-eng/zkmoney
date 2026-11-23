@@ -68,6 +68,7 @@ async function createLeaderClient(
 ): Promise<XmtpClientHandle> {
   const allowNonContactRequests = () => device.get().allowNonContactRequests
   const msk = await auth.getSecretKey()
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!msk) throw new Error("wallet locked — cannot derive the XMTP identity")
   const client = await WebXmtpClient.create({
     msk,
@@ -78,6 +79,7 @@ async function createLeaderClient(
   })
   if (signal.aborted) {
     client.close()
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("xmtp client construction abandoned")
   }
   // Sends are usable the moment the client exists — don't hold them behind the catch-up drain
@@ -129,6 +131,7 @@ async function mountReceivePipeline(
   const deviceSyncAvailable = xmtpEnv !== "local"
   if (deviceSyncAvailable && client.isFirstInstallation) {
     await importHistory(client, console)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (signal.aborted) throw new Error("xmtp client construction abandoned")
   }
 
@@ -173,6 +176,7 @@ async function mountReceivePipeline(
     XmtpInboxReceiverDriver.resetInstance()
     // The driver's first poll is already queued; a closed client is what stops it.
     client.close()
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("xmtp client construction abandoned")
   }
   const stopImporter = deviceSyncAvailable ? startHistoryImporter(client, console) : null
@@ -181,6 +185,7 @@ async function mountReceivePipeline(
     .pollNow()
     .catch((err) => console.warn("[XmtpMount] catch-up drain failed", err))
   void withTimeout(drain, XMTP_CATCH_UP_TIMEOUT_MS, "xmtp catch-up drain")
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     .catch(() => {}) // a wedged drain flips "ready" anyway; it keeps running in the background
     .then(() => {
       if (disposed) return
@@ -208,7 +213,7 @@ export function XmtpMount(): null {
   const session = useSession()
   const ready = useAfter(session.milestones, AFTER)
   const networkId = useStore(session.page.networkId)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (messagingCapability() !== "ok") {
       setXmtpUiState("unsupported")

@@ -1,0 +1,17 @@
+{
+  "scenario": "onboarding",
+  "bootstrap": "/?demo=onboarding&flowFixture=success&savingsFixture=fresh",
+  "path": "/?demo=onboarding&flowFixture=success&savingsFixture=fresh",
+  "ready": {
+    "text": "SAVINGS UP TO",
+    "exact": true
+  },
+  "steps": [
+    {
+      "action": "screenshot",
+      "file": "landing-fresh.png",
+      "state": "Landing over Sky and the USDC vault, before any account"
+    }
+  ],
+  "finalScreenshot": false
+}

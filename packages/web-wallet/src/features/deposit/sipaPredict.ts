@@ -13,6 +13,7 @@ export async function predictSipaCandidate(
       to: candidate.sipaFactory,
       data: candidate.deployCall,
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!data) throw new Error(`${candidate.sipaFactory} returned no SIPA address`)
     return decodeAbiParameters([{ type: "address" }], data)[0]
   }

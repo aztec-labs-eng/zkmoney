@@ -102,7 +102,7 @@ import { isFlowCancelled, runOperation, type OperationHandle } from "../operatio
 import { chainOf } from "../../session/session"
 import type { Chain, ChainSession, Session, SessionDeps } from "../../session/session"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
-import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
+import { deadline, TimeoutError, withTimeout } from "@obsidion/front-core"
 import {
   firePaylinkEvent,
   paylinkAmountBucket,
@@ -596,6 +596,7 @@ function emitPaylinkStage(
         paylink_ph: ph,
       }),
     )
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     .catch(() => {})
 }
 
@@ -745,6 +746,7 @@ async function createSponsoredLinkFlow(
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
   // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
   // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
+  // eslint-disable-next-line local/no-swallow -- ZKM-1671
   const voucherRail = voucher ? await voucherSponsor(deps).catch(() => undefined) : undefined
   await redeemPendingDeposits(deps.session, deps)
 
@@ -756,6 +758,7 @@ async function createSponsoredLinkFlow(
       DEFAULT_CONTRACTS.oidcKeyRegistry,
     )
     if (!registryAddress) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
         "Identity registry not available — email links can't be created on this network",
       )
@@ -784,6 +787,7 @@ async function createSponsoredLinkFlow(
     ? BigInt(GRACE_PERIOD_OVERRIDE)
     : PAYLINK_GRACE_PERIOD_SECONDS
   if (windowSeconds <= graceSeconds) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `paylink grace period (${graceSeconds}s) must be shorter than the claim window (${windowSeconds}s)`,
     )
@@ -861,6 +865,7 @@ async function createSponsoredLinkFlow(
     if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     onStage?.("submitting")
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!link) throw new Error("sponsored paylink create never prepared its link")
     // The link now carries the tx-bearing URL: later copies let a claimer read the memo.
     link = { ...linkShape(network, encodePaylinkInline(params), amount, flavor, email), memo }
@@ -945,6 +950,7 @@ async function claimSponsoredLinkFlow(
   const params = decodePaylinkInline(fragment)
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("This link is locked to an email — sign in first to prove ownership")
   }
   // The operation's row is up already; the note read fills it in. The payload names the link, so
@@ -1117,6 +1123,7 @@ export async function claimRail(
   if (fundRegistration) {
     const voucherRail = await linkVoucher(deps, params, REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS)
     if (!voucherRail)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("this link's voucher is spent, so it cannot pay for the account")
     return { sponsor: voucherRail, voucherRail }
   }
@@ -1304,6 +1311,7 @@ async function registrationPublish(
         if (!noted) throw err
         await noted
         await withTimeout(broadcastAttemptEnded(store.view, address), PUBLISH_SETTLE_MS).catch(
+          // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
           () => {},
         )
         if (job()?.state !== "landed") throw err
@@ -1405,6 +1413,7 @@ async function seedRegistrationBurn(
       try {
         const receipt = await deps.wallet.node
           .getTxReceipt(TxHash.fromString(txHash))
+          // eslint-disable-next-line local/no-swallow -- ZKM-1671
           .catch(() => undefined)
         if (receipt?.blockNumber !== undefined) {
           await store.apply(localId, {
@@ -1490,6 +1499,7 @@ export async function planLinkClaimSwap(
 ): Promise<PlannedLeg | undefined> {
   const chain = await chainOf(session)
   const { note, tuple } = await readPaylinkSource(chain, fragment, session.page)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   return planPayoutLeg(
     session.page.chain,
@@ -1545,6 +1555,7 @@ async function claimLinkToL1Flow(
   // bridge screens on its destination chain.
   const verdict = await screener.screen(recipient, bridge?.chain.chainId)
   if (!verdict.compliant) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
@@ -1733,6 +1744,7 @@ export async function refundDepsForRow(
   const { config, chain } = deps.session.page
   const historic = await findHistoricTuple(config, tokenAddress)
   if (!historic) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`The refund token ${tokenAddress} has no available deployment`)
   }
   const context = await historicTokenContext(chain, deps.wallet, deps.account, historic)
@@ -1758,6 +1770,7 @@ async function recoverSponsoredLinkFlow(
   const now = await latestChainSeconds(liveDeps.wallet.node)
   // The escrow pays only its creator: another account's refund would fail after proving.
   if (row && !linkMadeBy(row, liveDeps.account.getAddress().toString())) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Only the account that made this link can take it back")
   }
   const { deps, tuple } = await refundDepsForRow(liveDeps, row)
@@ -1888,7 +1901,9 @@ export function emitLinkOpened(rollupAddress: string, fragment: string): void {
           paylink_ph: ph,
         }),
       )
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       .catch(() => {})
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Malformed fragment: the screen shows its own error card; nothing to report.
   }

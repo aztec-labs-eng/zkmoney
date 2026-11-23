@@ -138,6 +138,7 @@ export function lockNativePasskeyApi(
                   )
                 )
                   kept[name] = own.value
+                // eslint-disable-next-line @typescript-eslint/no-unused-vars, no-restricted-syntax -- ZKM-1671
               } catch (_error) {
                 // Not kept.
               }
@@ -158,11 +159,12 @@ export function lockNativePasskeyApi(
             enumerable: desc.enumerable,
           })
           record[name] = "applied"
-        } catch (_error) {
+        } catch {
           record[name] = "lost_race"
         }
       }
     }
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars, no-restricted-syntax -- ZKM-1671
   } catch (_error) {
     // The lock never breaks page load.
   }
@@ -174,6 +176,7 @@ export function lockNativePasskeyApi(
       configurable: false,
       enumerable: false,
     })
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars, no-restricted-syntax -- ZKM-1671
   } catch (_error) {
     // Nothing to record it on.
   }
@@ -184,6 +187,7 @@ export function lockNativePasskeyApi(
       configurable: false,
       enumerable: false,
     })
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars, no-restricted-syntax -- ZKM-1671
   } catch (_error) {
     // Nothing kept.
   }

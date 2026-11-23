@@ -159,7 +159,7 @@ debt rules over what HEAD adds since its merge base with the target branch (CI3'
 else `main`), or since HEAD's parent on that branch. CI3's clone holds one commit, so the check
 fetches the branch and deepens both histories until they meet. Its result depends on that branch,
 not only on the tree, so its line carries `disabled-cache` and CI3 never serves it from its test
-cache. It runs its own tests first (`scripts/debtTags.test.mjs` and the others it uses). A file runs under the package's vitest and a script through pnpm, unless the package
+cache. It runs every `scripts/*.test.mjs` first. A file runs under the package's vitest and a script through pnpm, unless the package
 has a `scripts/run_test.sh` of its own: the few with needs of their own (a config per kind of file,
 a database) do, and pass on what they do not handle.
 `scripts/run_vitest.sh` holds the flags every vitest file runs with. `test-all.sh` runs the commands

@@ -60,7 +60,7 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
-import { withTimeout } from "../../lib/withTimeout"
+import { withTimeout } from "@obsidion/front-core"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
@@ -157,6 +157,7 @@ export function walletOutcomeNode(wallet: ObsidionWallet): OutcomeNode {
     },
     finalizedTimestampMs: async () => {
       const block = await wallet.node.getBlockData("finalized")
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!block) throw new Error("no finalized block")
       return Number(block.header.globalVariables.timestamp) * 1000
     },
@@ -166,6 +167,7 @@ export function walletOutcomeNode(wallet: ObsidionWallet): OutcomeNode {
 /** The session's root key as the flows name it: 64 bytes x‖y, hex, no prefix. */
 async function sessionRootKey(session: Pick<Session, "auth">, wallet: ObsidionWallet) {
   const keys = await unlockedSessionKeys(session, wallet)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!keys) throw new Error("wallet locked")
   return { keys, rootPubkeyHex: keys.pubkeyHex.slice(2) }
 }
@@ -248,6 +250,7 @@ export function signedChangeFor(
     | undefined,
   rootPubkeyHex: string,
 ): { source: string; add: string } {
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!rotation) throw new Error("nothing signed to move")
   const root = rotation.expectedKeys[0]?.key
   if (!root || !sameHex(keyHex(root), rootPubkeyHex)) throw new RootPasskeyRequiredError()
@@ -327,6 +330,7 @@ export async function buildBackupFlowDeps(input: {
   const client = l1PublicClient(config)
   const { auth, device } = session
   const { credentialId } = device.get()
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!credentialId) throw new Error("wallet locked")
   const rootKey = await sessionRootKey(session, wallet)
   const { keys, rootPubkeyHex } = rootKey
@@ -383,6 +387,7 @@ export async function buildBackupFlowDeps(input: {
       })
     const account = await oneKey
     if (!sameHex(account.getAddress().toString(), source)) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("the one-key account is not the signed change's")
     }
     return account
@@ -393,6 +398,7 @@ export async function buildBackupFlowDeps(input: {
     const change = signedChangeFor(record?.rotation, rootPubkeyHex)
     const destination = await twoKeyAddress(wallet, rootKey, change.add)
     if (!record?.plan || !sameHex(destination.toString(), record.plan.address)) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("the signed change names another address")
     }
     return { ...change, destination }
@@ -400,6 +406,7 @@ export async function buildBackupFlowDeps(input: {
   /** The deposit address's sweeps and recoveries since `fromBlock`. */
   const observeDeposit = async (sipa: Address, fromBlock: number) => {
     const commitment = (await store.get(owner))?.rotation?.intent.recipientCommitment
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!commitment) throw new Error("no signed rotation to read the deposit address for")
     const head = await client.getBlockNumber()
     const { observed } = await observeSipas(client, {
@@ -410,6 +417,7 @@ export async function buildBackupFlowDeps(input: {
     })
     // A subject the observation could not read is left out of `observed`: that is no answer.
     const seen = observed.get(sipa.toLowerCase())
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!seen) throw new Error("the deposit address read did not complete")
     return seen
   }
@@ -425,6 +433,7 @@ export async function buildBackupFlowDeps(input: {
     if (predicts(env.env.factory)) return env.env.factory
     const generations = await loadOxideGenerations(wallet, contractService, session.page)
     const found = generationFactories(generations).find(predicts)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!found) throw new Error("no account factory predicts the account from this wallet's keys")
     return found
   }
@@ -599,8 +608,10 @@ export async function buildBackupFlowDeps(input: {
 
     prepare: async (record) => {
       const envelopeHex = record.backup.envelopeHex
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!envelopeHex) throw new Error("the backup's envelope has left the record")
       const identity = session.identity.get().value
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!identity) throw new Error("no wallet identity")
       const add: BackupPasskeyAdd = {
         pubkey: pubkeyToR1KeyArg(record.backup.pubkeyHex),
@@ -672,6 +683,7 @@ export async function buildBackupFlowDeps(input: {
       ),
     sign: async (prepared) => {
       const passkey = await oxideAccountPasskey(keys.authProvider)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!passkey) throw new Error("the session key is not a passkey")
       const recipient = await twoKeyAddress(wallet, rootKey, addPubkeyHex(prepared.add))
       return signAccountUserOp(
@@ -707,6 +719,7 @@ export async function buildBackupFlowDeps(input: {
     fund: async (record, funding, onTxHash) => {
       const plan = record.plan
       const sipa = record.rotation?.sipa
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!plan || !sipa) throw new Error("nothing signed to fund")
       const amount = BigInt(plan.fundingAmount)
       const proverTip = BigInt(plan.proverTip ?? 0)

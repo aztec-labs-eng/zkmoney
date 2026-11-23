@@ -16,7 +16,7 @@ import {
 } from "@obsidion/front-core"
 import { selectHoldingRows } from "../../../src/features/savings/holdingRows"
 import { selectSavingsLine } from "../../../src/features/savings/savingsLine"
-import type { SavingsPriceRead } from "../../../src/session/pageChain"
+import type { SavingsPriceRead } from "@obsidion/front-core"
 
 const SCOPE = "sandbox:0xacc"
 const WAD = 10n ** 18n
@@ -125,7 +125,12 @@ describe("selectHoldingRows", () => {
   })
 
   it("lists nothing until every line's shares and the prices are read", () => {
-    expect(rows({ status: "pending" }, { [SKY.l2Token]: WAD, [NEW_VAULT.l2Token]: 0n })).toEqual([])
+    expect(
+      rows(
+        { status: "pending", refreshing: false },
+        { [SKY.l2Token]: WAD, [NEW_VAULT.l2Token]: 0n },
+      ),
+    ).toEqual([])
     expect(rows(ready([skyPrice, usdcPrice(NEW_VAULT)]), { [SKY.l2Token]: WAD })).toEqual([])
   })
 })

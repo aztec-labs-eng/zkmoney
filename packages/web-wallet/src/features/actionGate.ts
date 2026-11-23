@@ -214,7 +214,7 @@ export function useActionGuard(): (
   const state = useRef<ActionState>(undefined as never)
   state.current = useActionState()
   const mounted = useRef(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     mounted.current = true
     return () => {

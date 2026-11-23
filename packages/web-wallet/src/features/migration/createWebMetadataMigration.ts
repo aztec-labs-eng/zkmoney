@@ -26,7 +26,7 @@ import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../../session/account"
 import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
-import { portalContract } from "../token/oxideToken"
+import { portalContract } from "@obsidion/front-core"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
@@ -240,6 +240,7 @@ export async function createWebMetadataMigration(params: {
           context.destination.operationExecutor,
         )
         if (!route && !params.withdrawal)
+          // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
           throw new Error(
             `The new version lists no migration route for ${params.historic.portal} yet`,
           )

@@ -2,7 +2,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { portalContract } from "../token/oxideToken"
+import { portalContract } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 
 /** How often a live portal of another generation is checked for its freeze. */
@@ -23,6 +23,7 @@ export function watchForFreeze(
 ): () => void {
   let stopped = false
   const poll = async () => {
+    // eslint-disable-next-line local/no-swallow -- ZKM-1671
     const frozen = await Promise.all(tuples.map((t) => isFrozen(t).catch(() => false)))
     if (stopped || !frozen.some(Boolean)) return
     stop()

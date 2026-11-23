@@ -3,6 +3,7 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { createPageWallet } from "@obsidion/front-core"
 import type { CreateWallet, PxeTarget } from "../../src/platform/wallet"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { resetModulesAsActiveTab } from "../support/activeTab"
@@ -63,8 +64,8 @@ async function page(create: CreateWallet) {
   await storage.openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: false })
   const wallet = await import("../../src/platform/wallet")
   const tab = await import("../../src/platform/storage/activeTab")
-  const pageWallet = wallet.createPageWallet({} as never)
-  pageWallet.openWallet({} as AztecNode, TARGET, create)
+  const pageWallet = createPageWallet({ contractService: {} as never })
+  pageWallet.openWallet(wallet.pxeBoot({} as AztecNode, TARGET, create))
   pageWallet.wantWallet()
   return {
     built: pageWallet.wallet,

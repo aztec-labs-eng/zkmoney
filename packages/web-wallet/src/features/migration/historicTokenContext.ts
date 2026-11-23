@@ -15,7 +15,7 @@ import type { Address } from "viem"
 import type { WebWalletConfig } from "../../config/env"
 import type { PageChain } from "../../session/pageChain"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { portalContract } from "../token/oxideToken"
+import { portalContract } from "@obsidion/front-core"
 import { openSourceRollupWallet, type SourceRollupWallet } from "../../platform/sourceRollupWallet"
 import { isOtherGeneration, openSourceGenerationSession } from "../../platform/sourceGeneration"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
@@ -50,6 +50,7 @@ export async function sourceChain(
   if (historic.rollupVersion === current.rollupVersion) return { kind: "pxe", ...active }
   const nodeUrl = config.sourceRollupNodes?.get(historic.portal.toLowerCase())
   if (!nodeUrl)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`No node is configured for the network of portal ${historic.portal}`)
   if (await isOtherGeneration(config, nodeUrl))
     return {

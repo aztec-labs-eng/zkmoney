@@ -1,25 +1,15 @@
-import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
+import { createPageWallet } from "@obsidion/front-core"
 import { describe, expect, it, vi } from "vitest"
 import { resetModulesAsActiveTab } from "../support/activeTab"
 
 // The first test loads the whole session module graph.
 vi.setConfig({ testTimeout: 30_000 })
 
-const pxeBoot = {
-  kind: "pxe" as const,
-  store: {} as AztecSQLiteOPFSStore,
-  identity: { l1ChainId: 1, rollupVersion: "1", rollupAddress: "0xa", inboxAddress: "0xb" },
-  bootStartedAt: 0,
-  attempts: 1,
-}
-
 /** A fresh page with its session open; `order` records each stop as it happens. */
 async function openPage() {
   await resetModulesAsActiveTab()
   const { openTestSession } = await import("../support/session")
   const { stopPageWork } = await import("../../src/app/sessionDeps")
-  const { createPageWallet } = await import("../../src/platform/wallet")
   const order: string[] = []
   const session = openTestSession()
   const close = session.close.bind(session)
@@ -27,17 +17,17 @@ async function openPage() {
     order.push("session")
     close()
   })
-  const pageWallet = createPageWallet({} as never)
+  const pageWallet = createPageWallet({ contractService: {} as never })
   /** Starts the page's PXE boot, which finishes once `booted` resolves. */
   const boot = async (booted: Promise<void> = Promise.resolve()) => {
     const pxe = { stop: async () => void order.push("pxe") }
-    const create = vi.fn(async () => {
+    const open = vi.fn(async () => {
       await booted
       return { node: {}, pxe } as never
     })
-    pageWallet.openWallet({} as AztecNode, pxeBoot, create)
+    pageWallet.openWallet(open)
     pageWallet.wantWallet()
-    await vi.waitFor(() => expect(create).toHaveBeenCalled())
+    await vi.waitFor(() => expect(open).toHaveBeenCalled())
     return pageWallet.wallet
   }
   return { order, boot, stopPageWork: () => stopPageWork(pageWallet) }

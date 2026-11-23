@@ -414,7 +414,7 @@ export function MigrationDetectionMount() {
         console.warn("[migration] re-probe failed:", error)
         if (error instanceof ManifestUnavailableError && scan === scans.current) {
           clearTimeout(probeRetry.current)
-          // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+          // eslint-disable-next-line local/timer-in-view -- ZKM-1625
           probeRetry.current = setTimeout(() => void refresh({ ifIdle: true }), FREEZE_POLL_MS)
         }
         return

@@ -1,4 +1,4 @@
-import { convertSavingsMoves, type SavedMovesChain } from "../../storageMigrations/savingsMoves"
+import { convertRetiredMoves, type SkyHoldingRef } from "../../storageMigrations/savingsMoves"
 export type { SkyHoldingRef } from "../../storageMigrations/savingsMoves"
 import type { Address, Hash } from "viem"
 import type { Database, Write } from "../store/database"
@@ -35,10 +35,12 @@ const VERSION_KEY = "acct/meta/moves"
  */
 const VERSION = 2
 
-/** What the first open needs to convert an older build's Savings moves. */
-export interface SavedMovesSource extends SavedMovesChain {
+/** What the first open needs to convert the retired moves an older build carried. */
+export interface SavedMovesSource {
   /** The withdrawals store's open: the conversion reads each move's burn after its migration. */
   withdrawals: Promise<unknown>
+  /** The Sky holding the moves count in, read only when there are moves to convert. */
+  sky: () => Promise<SkyHoldingRef | undefined>
 }
 
 export function createMoveStore(db: Database, saved?: SavedMovesSource): MoveStore {
@@ -48,7 +50,7 @@ export function createMoveStore(db: Database, saved?: SavedMovesSource): MoveSto
     (async () => {
       await saved.withdrawals
       const [version] = await db.getMany([VERSION_KEY])
-      return version === undefined ? convertSavingsMoves(db, saved) : undefined
+      return version === undefined ? convertRetiredMoves(db, saved.sky) : undefined
     })()
   const store = persistentStore<MoveRecord>(db, {
     prefix: PREFIX,

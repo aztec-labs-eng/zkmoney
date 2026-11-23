@@ -35,6 +35,7 @@ export function sessionLock(): SessionLock {
   let turn: Promise<unknown> = Promise.resolve()
   return (fn) => {
     const run = turn.then(fn)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     turn = run.catch(() => {})
     return run
   }
@@ -104,6 +105,7 @@ function parseCachedMsk(raw: string | null): CachedMsk | null {
         msk: parsed.msk,
       }
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Not JSON: no cache.
   }

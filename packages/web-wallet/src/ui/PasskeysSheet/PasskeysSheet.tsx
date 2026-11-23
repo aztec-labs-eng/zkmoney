@@ -5,6 +5,7 @@ import type { EntryAction } from "../../features/backupPasskey/backupPasskeyEntr
 import { LogoutPrompt, type LogoutKind } from "../../features/identity/LogoutPrompt/LogoutPrompt"
 import { openMigrationDialog } from "../../features/migration/migrationDialog"
 import { isLogoutBlockedByRegistration } from "../../features/registration/webRegistration"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import { PasskeysModal } from "../PasskeysModal"
 

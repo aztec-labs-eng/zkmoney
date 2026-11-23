@@ -52,7 +52,7 @@ When adding or moving tests, follow [write-tests](.claude/skills/write-tests/SKI
 
 ## Workflow rule: wallet code follows the wallet guidelines
 
-Before changing code in `web-wallet`, `front-core` or `passkey-web`, read [the wallet architecture and coding guidelines](./docs/conventions/wallet-architecture.md). They are the reference for its **Stores**, **Services**, **Queries**, **Tasks**, errors, tests and layout, and they win over any other document. A refactor slice also follows the [preamble](./docs/proposals/web-wallet-refactor-preamble.md)'s process.
+Before changing code in `web-wallet`, `wallet-features`, `front-core` or `passkey-web`, read [the wallet architecture and coding guidelines](./docs/conventions/wallet-architecture.md). They are the reference for its **Stores**, **Services**, **Queries**, **Tasks**, errors, tests and layout, and they win over any other document. A refactor slice also follows the [preamble](./docs/proposals/web-wallet-refactor-preamble.md)'s process.
 
 ## Workflow rule: public wallet export
 
@@ -189,6 +189,7 @@ packages/
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
+  wallet-features/   — Each wallet domain's view Selectors, screen flows, Tasks and copy, written once for the web wallet and the mobile app (@obsidion/wallet-features). No React, DOM or browser globals; takes front-core only through `./headless`. Holds no domain yet.
   front-core/        — Shared front-end library (published as @obsidion/front-core). Its `./opfs` entry opens the PXE store and the wallet database over OPFS for the browser fronts; `./headless` never reaches it.
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
@@ -231,7 +232,7 @@ This monorepo enforces a strict dependency layering. Pick the right package for 
 _kind_ of code it is, not by who happens to import it first. The rules below are load-bearing — past
 merges that put the wrong thing in the wrong package cost real time to undo.
 
-### The five layers
+### The six layers
 
 Listed bottom-up; each layer may import from any layer below it, never from a layer above. The
 numbering is a strict ordering — `core` is the deepest, `web-wallet` is the shallowest, and the
@@ -260,8 +261,15 @@ the [wallet guidelines](./docs/conventions/wallet-architecture.md#the-engine). I
 holds the browser-only code the browser fronts share, the openers of the PXE store and the wallet
 database over OPFS; `./headless` never reaches it, so a node front loads no OPFS code.
 
-**5. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
-Its folders follow the guidelines' [App layout](./docs/conventions/wallet-architecture.md#app-layout).
+**5. `@obsidion/wallet-features`** — Each wallet domain's view **Selectors**, screen flows,
+**Tasks** and copy, which the web wallet and the mobile app both run, the app in Hermes. It sits on
+front-core, through `./headless` only. It has no React, DOM or browser globals
+and no barrels, and a domain's copy file imports nothing. Its domains keep web-wallet's feature
+ranking, and nothing in it imports web-wallet. It holds no domain yet: each moves in from
+`web-wallet/src/features/`.
+
+**6. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
+Its folders follow the guidelines' [Repository structure](./docs/conventions/wallet-architecture.md#repository-structure).
 
 ### Where the config-client leaf sits
 
@@ -307,6 +315,8 @@ new code touches .nr / Noir / contract codegen / artifact loader
 calls contract.methods.X() or models on-chain types         → sdk
 persists state, talks to an HTTP backend, or transforms
   data without contract calls                               → front-core
+a domain's view Selector, screen flow, Task or copy that
+  the mobile app also runs                                  → wallet-features
 opens the PXE store or the wallet database over OPFS        → front-core/opfs
 browser-only runtime adapters or wallet UI                  → web-wallet
 deploys or funds L2 contracts as an operator                → tooling/l2-contracts-deployer

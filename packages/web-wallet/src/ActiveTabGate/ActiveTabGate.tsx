@@ -33,7 +33,7 @@ import {
   openWalletStore,
   reloadPage,
 } from "../platform/storage/walletStorage"
-import { createWallet } from "../platform/wallet"
+import { createWallet, pxeBoot } from "../platform/wallet"
 import { BootErrorScreen } from "../ui/BootErrorScreen"
 import {
   BootSplash,
@@ -159,7 +159,9 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
         stageIdentity(w, activeNamespace(page.device).prefix, null),
       )
       await page.auth.findRetiredSession()
-      page.openWallet(opened.node, opened.pxeBoot, createWallet(config, page.pace, page.prover))
+      page.openWallet(
+        pxeBoot(opened.node, opened.pxeBoot, createWallet(config, page.pace, page.prover)),
+      )
       bindWalletAuth(page.auth, page.wallet, accountsOfSession)
       const session = page.switchTo(activeNamespace(page.device))
       // The tag's pending state derives from these stores, and the first render reads them. A
@@ -294,7 +296,7 @@ function TabNotice({ title, children }: { title: string; children: ReactNode }) 
 function BootFailure({ error, page }: { error: unknown; page: Page }) {
   const { config, activeTab } = page
   const shown = useRef(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (shown.current) return
     shown.current = true

@@ -113,7 +113,7 @@ describe("what a view shows of the offer's read", () => {
       undefined,
       true,
     ],
-    ["a failed first read", { status: "failed", error: down }, undefined, true],
+    ["a failed first read", { status: "failed", error: down, refreshing: false }, undefined, true],
   ] as const)("shows %s as offer %o, failed %s", (_, state, offer, failed) => {
     expect(shownOffer(state)).toEqual(offer)
     expect(offerFailed(state)).toBe(failed)

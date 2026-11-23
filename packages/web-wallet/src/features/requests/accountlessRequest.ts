@@ -34,7 +34,7 @@ import {
   SipaNameUndepositableError,
 } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
-import { withTimeout } from "../../lib/withTimeout"
+import { withTimeout } from "@obsidion/front-core"
 import { predictSipaCandidate } from "../deposit/sipaPredict"
 import {
   RequestDecimalsMismatchError,
@@ -242,6 +242,7 @@ async function resolveSipaViaCcip(
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       () => reject(new Error("Address resolution timed out — try again")),
       timeoutMs,
     )
