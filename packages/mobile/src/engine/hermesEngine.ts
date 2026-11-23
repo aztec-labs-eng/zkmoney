@@ -1,7 +1,7 @@
 // The wallet engine in the app's Hermes, on Aztec's native stack, in place of a hidden web view.
 // The module relays the app's requests to it, and its messages to the module's handlers.
 import "@aztec-foundation/react-native"
-import "./nodeGlobals"
+import "./hermesGlobals"
 import { prfSalts, selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import WalletEngine from "../../modules/wallet-engine"
 import { openEngine } from "../../../mobile-engine/src/app/open"
