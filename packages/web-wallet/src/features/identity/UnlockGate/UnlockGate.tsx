@@ -38,7 +38,7 @@ import {
   type RouteRefusal,
 } from "../PasskeyRefusal"
 import { KeyCards } from "../KeyCards"
-import { signOut } from "@obsidion/wallet-features/identity/signOut"
+import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
 import { useSession } from "../../../session/session"
 
 /** Another key of the session's wallet: one this browser holds a record for, or the way to find it. */

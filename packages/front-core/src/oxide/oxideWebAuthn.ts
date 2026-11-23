@@ -35,6 +35,11 @@ function lowS(s: bigint): bigint {
   return s > n / 2n ? n - s : s
 }
 
+/** The passkey's public key as the `0x`-prefixed 64-byte (x‖y) hex the claim steps send. */
+export function pubkeyHexFrom(x: Buffer, y: Buffer): string {
+  return `0x${Buffer.concat([x, y]).toString("hex")}`
+}
+
 /** Split the stored `x ‖ y` passkey public key (0x + 128 hex) into oxide `R1PublicKeyArg{qx,qy}`. */
 export function pubkeyToR1KeyArg(pubkeyHex: string): R1PublicKeyArg {
   const raw = pubkeyHex.startsWith("0x") ? pubkeyHex.slice(2) : pubkeyHex

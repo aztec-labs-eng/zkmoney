@@ -1,5 +1,6 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
+  pubkeyHexFrom,
   stageIdentity,
   type IdentityView,
   type WalletIdentity,
@@ -68,10 +69,6 @@ export interface OnboardingKeys {
   authProvider: AlphaAuthProvider
   /** 0x-prefixed 64-byte (x‖y) passkey R1 pubkey. */
   pubkeyHex: string
-}
-
-export function pubkeyHexFrom(x: Buffer, y: Buffer): string {
-  return `0x${Buffer.concat([x, y]).toString("hex")}`
 }
 
 type SessionAuth = { auth: Pick<Session["auth"], "sessionKeys"> }

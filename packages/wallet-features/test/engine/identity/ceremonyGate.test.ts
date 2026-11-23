@@ -1,20 +1,18 @@
 /**
- * The ceremony gate runs headless over the deps a front hands it: a phone's sign-in goes straight
- * to the ceremony, a laptop's holds its sheet until the tap, a creation asks the browser first and
+ * The ceremony gate runs headless over the passkey policy a front hands it: a phone's sign-in goes
+ * straight to the ceremony, a laptop's holds its sheet until the tap, a creation asks the browser first and
  * is refused where no phone is reachable, and a cancel or an unmount ends a held call as a cancel.
  */
 import { describe, expect, it } from "vitest"
-import { memoryStore } from "@obsidion/front-core/headless"
+import type { PasskeyPolicy } from "@obsidion/front-core/headless"
 import {
   isGateCancelled,
   openCeremonyGate,
-  type CeremonyGateDeps,
   type GateScreen,
-} from "../../src/identity/ceremonyGate"
+} from "../../../src/engine/identity/ceremonyGate"
 
 const unreachable = new Error("no phone in reach")
-const deps: CeremonyGateDeps = {
-  memoryStore,
+const passkey: PasskeyPolicy = {
   unprobed: { reach: "unknown", creation: { local: false } },
   mayStartLaptopCeremony: (reach) => reach !== "unreachable",
   phoneUnreachable: () => unreachable,
@@ -42,14 +40,14 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe("the ceremony gate", () => {
   it("hands a phone's sign-in its attempt at once", async () => {
-    const machine = openCeremonyGate(deps)
+    const machine = openCeremonyGate(passkey)
     const result = await machine.gate(undefined, screen(false))
     expect(result.signal.aborted).toBe(false)
     expect(machine.state.get()).toEqual({ kind: "idle" })
   })
 
   it("holds a laptop's sign-in on its sheet until the tap", async () => {
-    const machine = openCeremonyGate(deps)
+    const machine = openCeremonyGate(passkey)
     const call = machine.gate(undefined, screen(true))
     await settled()
     const held = machine.state.get()
@@ -61,7 +59,7 @@ describe("the ceremony gate", () => {
   })
 
   it("asks the browser before a creation, and routes the option the user picked", async () => {
-    const machine = openCeremonyGate(deps)
+    const machine = openCeremonyGate(passkey)
     const call = machine.gate({ purpose: "create" }, screen(true))
     await settled()
     const held = machine.state.get()
@@ -81,7 +79,7 @@ describe("the ceremony gate", () => {
   })
 
   it("refuses a laptop's creation with the front's error where no phone is reachable", async () => {
-    const machine = openCeremonyGate(deps)
+    const machine = openCeremonyGate(passkey)
     await expect(machine.gate({ purpose: "create" }, screen(true, "unreachable"))).rejects.toBe(
       unreachable,
     )
@@ -89,7 +87,7 @@ describe("the ceremony gate", () => {
   })
 
   it("ends a held call as a cancel, and aborts its attempt, on the user's cancel", async () => {
-    const machine = openCeremonyGate(deps)
+    const machine = openCeremonyGate(passkey)
     const call = machine.gate(undefined, screen(true))
     await settled()
     machine.cancel()
@@ -98,7 +96,7 @@ describe("the ceremony gate", () => {
   })
 
   it("drops a held sheet when its screen unmounts", async () => {
-    const machine = openCeremonyGate(deps)
+    const machine = openCeremonyGate(passkey)
     const call = machine.gate({ purpose: "create" }, screen(true))
     await settled()
     machine.unmount()

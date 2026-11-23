@@ -6,7 +6,8 @@ import {
   openCeremonyGate,
   type CeremonyGate,
   type GateState,
-} from "@obsidion/wallet-features/identity/ceremonyGate"
+} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../platform/browserPlatform"
 
 /**
  * The ceremony gate of the screen that calls it, from its mount to its unmount, over the open
@@ -17,15 +18,15 @@ export function useCeremonyGate(
   posture: () => DevicePosture = currentDevicePosture,
   { holdsSignIn = true }: { holdsSignIn?: boolean } = {},
 ): {
-  gate: CeremonyGate
-  state: GateState
+  gate: CeremonyGate<BrowserPasskey>
+  state: GateState<BrowserPasskey>
   /** The user's cancel: the held sheet goes, and so does the attempt behind it. */
   cancel: () => void
   /** The sheet goes — the screen is moving on — but an attempt past its prompt runs on. */
   dismiss: () => void
 } {
   const { auth, device, page } = useSession()
-  const [machine] = useState(() => openCeremonyGate(page.identityDeps))
+  const [machine] = useState(() => openCeremonyGate(page.platform.passkey))
   const state = useStore(machine.state)
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1944
@@ -34,7 +35,7 @@ export function useCeremonyGate(
     return machine.unmount
   }, [machine])
 
-  const gate = useCallback<CeremonyGate>(
+  const gate = useCallback<CeremonyGate<BrowserPasskey>>(
     (options) =>
       machine.gate(options, {
         auth,

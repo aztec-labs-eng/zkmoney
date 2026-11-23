@@ -24,8 +24,12 @@ import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { isWalletRejection } from "../../../session/l1Wallet"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { WalletPromptOpenError, type WalletPromptToken } from "../../../session/walletPrompt"
-import { isGateCancelled, type CeremonyGate } from "@obsidion/wallet-features/identity/ceremonyGate"
-import { reusePasskeyAccount } from "@obsidion/wallet-features/identity/passkeyAccount"
+import {
+  isGateCancelled,
+  type CeremonyGate,
+} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../../platform/browserPlatform"
+import { reusePasskeyAccount } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { signInDeps } from "../../identity/signInDeps"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
@@ -99,7 +103,7 @@ export interface DepositExitInputs {
   sweepable: boolean
   /** The deposit funds a registration, as the sheet read it. */
   registered: boolean
-  gate: CeremonyGate
+  gate: CeremonyGate<BrowserPasskey>
   cancelGate: () => void
   onRecovered?: (hash: Hex) => void
   onClose: () => void

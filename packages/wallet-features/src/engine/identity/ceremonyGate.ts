@@ -1,5 +1,5 @@
-import type { SignInRoute } from "@obsidion/core/types"
-import type { memoryStore } from "@obsidion/front-core/headless"
+import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
+import { memoryStore, type PasskeyPolicy } from "@obsidion/front-core/headless"
 
 /**
  * The moment before a passkey ceremony. Every flow that can end in one awaits the gate its screen
@@ -19,33 +19,21 @@ import type { memoryStore } from "@obsidion/front-core/headless"
 export type CeremonyPurpose = "create" | "sign-in"
 
 /**
- * The passkey policy's and the passkey service's types, which this domain passes through without
- * reading them: what a probe says, the creation sheet's options, a recovery's result, a tag's
- * account and its keys, and the scope a request is reported under. A front names its own by
- * declaration merging; one it leaves unnamed falls back to what this domain reads of it.
- */
-export interface PasskeyTerms {}
-
-type Reach = PasskeyTerms extends { reach: infer T } ? T : string
-type Creation = PasskeyTerms extends { creation: infer T } ? T : unknown
-type Choice = PasskeyTerms extends { choice: infer T extends string } ? T : string
-type Reopen = PasskeyTerms extends { reopen: infer T } ? T : string
-
-/**
  * What the gate resolves with: the attempt signal, the option a creation picked and the route it
- * asks for, and what the probes said. Only a creation carries `creation`.
+ * asks for, and what the probes said. Only a creation carries `creation`. `P` is the front's
+ * passkey policy's terms, handed back as its policy named them.
  */
-export type GateResult = {
+export type GateResult<P extends PasskeyTypes = PasskeyTypes> = {
   signal: AbortSignal
-  choice?: Choice
+  choice?: P["choice"]
   route?: SignInRoute
-  reach: Reach
-  creation?: Creation
+  reach: P["reach"]
+  creation?: P["creation"]
 }
 
 export type GatePrompt = "phone-steps" | "sign-in" | "approve-again"
 
-export type GateState =
+export type GateState<P extends PasskeyTypes = PasskeyTypes> =
   | { kind: "idle" }
   | { kind: "probing" }
   /**
@@ -58,17 +46,20 @@ export type GateState =
   | {
       kind: "awaiting-action"
       prompt: GatePrompt
-      reach: Reach
-      creation: Creation
-      openOn?: Choice
-      reopened?: Reopen
-      proceed: (choice?: Choice) => void
+      reach: P["reach"]
+      creation: P["creation"]
+      openOn?: P["choice"]
+      reopened?: P["reopen"]
+      proceed: (choice?: P["choice"]) => void
     }
 
 /** A pick the screen's own sheet took, with the managers its Supported passkeys listed. */
-export type UnheldPick = { choice: Choice; supported: readonly string[] }
+export type UnheldPick<P extends PasskeyTypes = PasskeyTypes> = {
+  choice: P["choice"]
+  supported: readonly string[]
+}
 
-export type GateOptions = {
+export type GateOptions<P extends PasskeyTypes = PasskeyTypes> = {
   /** What the ceremony is for; a sign-in shows the "Sign in" sheet, a creation the phone steps. Default sign-in. */
   purpose?: CeremonyPurpose
   /** The attempt whose second passkey prompt this gate precedes. */
@@ -79,17 +70,22 @@ export type GateOptions = {
    * offer that option with the same managers. Otherwise it holds the sheet on where the pick now
    * lands, so the user taps again.
    */
-  unheld?: UnheldPick
+  unheld?: UnheldPick<P>
   /** Hold the creation sheet on this option: a refusal's way back, or a closed prompt's. */
-  openOn?: Choice
+  openOn?: P["choice"]
   /** Why the sheet re-opens after a creation made nothing. */
-  reopened?: Reopen
+  reopened?: P["reopen"]
 }
 
 export const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i])
 
-export type CeremonyGate = (options?: GateOptions) => Promise<GateResult>
+export type CeremonyGate<P extends PasskeyTypes = PasskeyTypes> = (
+  options?: GateOptions<P>,
+) => Promise<GateResult<P>>
+
+/** What a ceremony asks of a gate: the attempt before its first prompt, and the tap before a second. */
+export type AttemptGate = (options?: { again?: AbortSignal }) => Promise<{ signal: AbortSignal }>
 
 export class GateCancelledError extends Error {
   constructor() {
@@ -102,70 +98,61 @@ export function isGateCancelled(err: unknown): boolean {
   return err instanceof Error && err.name === "GateCancelledError"
 }
 
-const IDLE: GateState = { kind: "idle" }
+const IDLE = { kind: "idle" } as const
 
 /** What the browser said: whether it reaches a phone, and whether this computer may create. */
-type Probed = { reach: Reach; creation: Creation }
-
-/** What the gate runs of front-core, and the passkey policy it asks: each front's own. */
-export interface CeremonyGateDeps {
-  memoryStore: typeof memoryStore
-  /** What a sign-in, a phone, or a failed probe says: no phone reach known, and no laptop creation. */
-  unprobed: Probed
-  /** Whether a laptop may start a creation, with what the browser said about reaching a phone. */
-  mayStartLaptopCeremony(reach: Reach): boolean
-  /** The refusal of a creation on a laptop that cannot reach a phone. */
-  phoneUnreachable(): Error
-  /** The route a creation's pick asks for. */
-  routeForChoice(choice: Choice): SignInRoute
-  /** The creation sheet's options for what the probes said, with the page's own reads taken now. */
-  sheetOptions(input: Probed & { preferred?: Choice; refusals: number }): {
-    options: readonly { id: Choice; supported: readonly string[] }[]
-    selected: Choice
-  }
-}
+type Probed<P extends PasskeyTypes> = { reach: P["reach"]; creation: P["creation"] }
 
 /** What the gate asks the auth service: the browser's two probes. */
-export interface GateAuth {
-  probePhoneReach(): Promise<Reach>
-  probeLaptopCreation(): Promise<Creation>
+export interface GateAuth<P extends PasskeyTypes = PasskeyTypes> {
+  probePhoneReach(): Promise<P["reach"]>
+  probeLaptopCreation(): Promise<P["creation"]>
 }
 
 /** One gate() call; `reject` points at whatever the call is currently waiting on. */
 type Attempt = { reject: (err: Error) => void }
 
-async function probeReach(deps: Pick<CeremonyGateDeps, "unprobed">, auth: GateAuth) {
+async function probeReach<P extends PasskeyTypes>(passkey: PasskeyPolicy<P>, auth: GateAuth<P>) {
   try {
     return await auth.probePhoneReach()
   } catch {
-    return deps.unprobed.reach
+    return passkey.unprobed.reach
   }
 }
 
-async function probeCreation(deps: Pick<CeremonyGateDeps, "unprobed">, auth: GateAuth) {
+async function probeCreation<P extends PasskeyTypes>(passkey: PasskeyPolicy<P>, auth: GateAuth<P>) {
   try {
     return await auth.probeLaptopCreation()
   } catch {
-    return deps.unprobed.creation
+    return passkey.unprobed.creation
   }
 }
 
 /** Both probes for one attempt, so a creation sheet never opens on half an answer. */
-async function probe(deps: Pick<CeremonyGateDeps, "unprobed">, auth: GateAuth): Promise<Probed> {
-  const [reach, creation] = await Promise.all([probeReach(deps, auth), probeCreation(deps, auth)])
+async function probe<P extends PasskeyTypes>(
+  passkey: PasskeyPolicy<P>,
+  auth: GateAuth<P>,
+): Promise<Probed<P>> {
+  const [reach, creation] = await Promise.all([
+    probeReach(passkey, auth),
+    probeCreation(passkey, auth),
+  ])
   return { reach, creation }
 }
 
-/** A creation sheet's own probes, per showing (useScreenFlow): `answers` is unset until both land. */
-export function openCreationProbe(
-  deps: Pick<CeremonyGateDeps, "memoryStore" | "unprobed">,
-  auth: GateAuth,
+/**
+ * A creation sheet's own probes, per showing (useScreenFlow), over the front's passkey policy:
+ * `answers` is unset until both land.
+ */
+export function openCreationProbe<P extends PasskeyTypes>(
+  passkey: PasskeyPolicy<P>,
+  auth: GateAuth<P>,
 ) {
-  const answers = deps.memoryStore<Probed | undefined>(undefined)
+  const answers = memoryStore<Probed<P> | undefined>(undefined)
   return {
     answers: answers.readonly,
     start: (signal: AbortSignal) =>
-      void probe(deps, auth).then((probed) => signal.aborted || answers.set(probed)),
+      void probe(passkey, auth).then((probed) => signal.aborted || answers.set(probed)),
   }
 }
 
@@ -173,8 +160,8 @@ export function openCreationProbe(
  * What the gate reads of the screen that owns it, as of the call: its session's auth, the device's
  * refusals and posture, and whether the screen's own buttons are the tap before a sign-in.
  */
-export interface GateScreen {
-  auth: GateAuth
+export interface GateScreen<P extends PasskeyTypes = PasskeyTypes> {
+  auth: GateAuth<P>
   /** The device's `localRefusals`. */
   refusals(): number
   onLaptop(): boolean
@@ -187,11 +174,11 @@ export interface GateScreen {
 }
 
 /**
- * The gate a screen owns, from its mount to its unmount. `state` is what the screen renders;
- * `gate` takes the screen as of each call.
+ * The gate a screen owns, from its mount to its unmount, over the front's passkey policy. `state`
+ * is what the screen renders; `gate` takes the screen as of each call.
  */
-export function openCeremonyGate(deps: CeremonyGateDeps) {
-  const state = deps.memoryStore<GateState>(IDLE)
+export function openCeremonyGate<P extends PasskeyTypes>(passkey: PasskeyPolicy<P>) {
+  const state = memoryStore<GateState<P>>(IDLE)
   let pending: Attempt | undefined
   let attempt: AbortController | undefined
   let mounted = true
@@ -215,37 +202,37 @@ export function openCeremonyGate(deps: CeremonyGateDeps) {
    * laptop is refused.
    */
   const hold = async (
-    screen: GateScreen,
+    screen: GateScreen<P>,
     params: {
       prompt: GatePrompt
       purpose: CeremonyPurpose
       probeFirst: boolean
       /** The screen's own sheet already took the tap: resolve straight after the probe, no sheet. */
-      unheld?: UnheldPick
-      openOn?: Choice
-      reopened?: Reopen
+      unheld?: UnheldPick<P>
+      openOn?: P["choice"]
+      reopened?: P["reopen"]
     },
-  ): Promise<Probed & { choice?: Choice }> => {
+  ): Promise<Probed<P> & { choice?: P["choice"] }> => {
     // The waiter is registered before any async work, so a cancel during a probe that never settles
     // still ends the call at once.
     const waiter: Attempt = { reject: () => {} }
     const cancelled = new Promise<never>((_, reject) => (waiter.reject = reject))
     pending = waiter
-    let probed: Probed = deps.unprobed
+    let probed: Probed<P> = passkey.unprobed
     let openOn = params.openOn
     if (params.probeFirst) {
       state.set({ kind: "probing" })
-      probed = await Promise.race([probe(deps, screen.auth), cancelled])
+      probed = await Promise.race([probe(passkey, screen.auth), cancelled])
       if (pending !== waiter) throw new GateCancelledError()
-      if (params.purpose === "create" && !deps.mayStartLaptopCeremony(probed.reach)) {
+      if (params.purpose === "create" && !passkey.mayStartLaptopCeremony(probed.reach)) {
         pending = undefined
         state.set(IDLE)
-        throw deps.phoneUnreachable()
+        throw passkey.phoneUnreachable()
       }
       if (params.unheld && !openOn) {
         const { choice, supported } = params.unheld
         const refusals = screen.refusals()
-        const fresh = deps.sheetOptions({ ...probed, preferred: choice, refusals })
+        const fresh = passkey.sheetOptions({ ...probed, preferred: choice, refusals })
         const now = fresh.options.find((o) => o.id === choice)
         if (now && sameList(now.supported, supported)) {
           pending = undefined
@@ -255,10 +242,10 @@ export function openCeremonyGate(deps: CeremonyGateDeps) {
         }
         // The pick no longer means what the user saw: the sheet again, never another device in
         // silence. The same option behind other managers is a new pick, so the sheet opens fresh.
-        openOn = now ? deps.sheetOptions({ ...probed, refusals }).selected : fresh.selected
+        openOn = now ? passkey.sheetOptions({ ...probed, refusals }).selected : fresh.selected
       }
     }
-    const choice = await new Promise<Choice | undefined>((resolve, reject) => {
+    const choice = await new Promise<P["choice"] | undefined>((resolve, reject) => {
       waiter.reject = reject
       state.set({
         kind: "awaiting-action",
@@ -281,15 +268,15 @@ export function openCeremonyGate(deps: CeremonyGateDeps) {
   }
 
   const gate = async (
-    options: GateOptions | undefined,
-    screen: GateScreen,
-  ): Promise<GateResult> => {
+    options: GateOptions<P> | undefined,
+    screen: GateScreen<P>,
+  ): Promise<GateResult<P>> => {
     const purpose = options?.purpose ?? "sign-in"
     if (options?.again) {
       const signal = options.again
       if (signal.aborted || !mounted) throw new GateCancelledError()
       await hold(screen, { prompt: "approve-again", purpose, probeFirst: false })
-      return { signal, reach: deps.unprobed.reach }
+      return { signal, reach: passkey.unprobed.reach }
     }
     cancel()
     const controller = new AbortController()
@@ -298,8 +285,8 @@ export function openCeremonyGate(deps: CeremonyGateDeps) {
     // here; a phone otherwise resolves at once, its own passkey the only route the policy accepts.
     const signIn = purpose === "sign-in"
     if (signIn && !screen.holdsSignIn)
-      return { signal: controller.signal, reach: deps.unprobed.reach }
-    if (!screen.onLaptop()) return { signal: controller.signal, reach: deps.unprobed.reach }
+      return { signal: controller.signal, reach: passkey.unprobed.reach }
+    if (!screen.onLaptop()) return { signal: controller.signal, reach: passkey.unprobed.reach }
     const { choice, reach, creation } = await hold(screen, {
       prompt: signIn ? "sign-in" : "phone-steps",
       purpose,
@@ -314,7 +301,7 @@ export function openCeremonyGate(deps: CeremonyGateDeps) {
     })
     return {
       signal: controller.signal,
-      ...(choice ? { choice, route: deps.routeForChoice(choice) } : {}),
+      ...(choice ? { choice, route: passkey.routeForChoice(choice) } : {}),
       reach,
       ...(signIn ? {} : { creation }),
     }

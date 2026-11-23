@@ -4,7 +4,7 @@ import { useSession } from "../../../session/session"
 import {
   clearMovedAccountMark,
   movedAccountMark,
-} from "@obsidion/wallet-features/identity/movedAccount"
+} from "@obsidion/wallet-features/engine/identity/movedAccount"
 import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
 
 /**
@@ -15,8 +15,8 @@ import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccou
 export function MovedAccountLine() {
   const session = useSession()
   const [mark] = useState(() => {
-    const mark = movedAccountMark(session.page.identityDeps)
-    clearMovedAccountMark(session.page.identityDeps)
+    const mark = movedAccountMark(session.page.platform.storage)
+    clearMovedAccountMark(session.page.platform.storage)
     return mark
   })
   const [dismissed, setDismissed] = useState(false)

@@ -17,7 +17,8 @@ import { useStore } from "@obsidion/front-core/react"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { useSession } from "../../session/session"
 import { TipRow } from "../../ui/TipRow"
-import type { GateState } from "@obsidion/wallet-features/identity/ceremonyGate"
+import type { GateState } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../platform/browserPlatform"
 import { SignUpChoiceSelect } from "./SignUpChoiceSelect"
 import { PHONE_CREATION, SIGN_UP_ICONS, signUpSheetOptions } from "./signUpSheetOptions"
 
@@ -428,7 +429,7 @@ export function GateStep({
   tag,
   onPick,
 }: {
-  state: Extract<GateState, { kind: "awaiting-action" }>
+  state: Extract<GateState<BrowserPasskey>, { kind: "awaiting-action" }>
   onCancel?: () => void
   cancelLabel?: string
   /** A creation's payment split, shown on its sheet. */

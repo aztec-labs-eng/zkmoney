@@ -20,9 +20,9 @@ import {
   type Database,
   type PrimedReads,
 } from "@obsidion/front-core"
-import { pageIdentityDeps } from "../../src/app/identityDeps"
+import { browserHost } from "../../src/app/browserHost"
 import type { Page } from "../../src/app/sessionDeps"
-import type { IdentityDeps } from "@obsidion/wallet-features/identity/identityDeps"
+import type { BrowserPlatform } from "../../src/platform/browserPlatform"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
@@ -124,13 +124,13 @@ export const testWagmi = createConfig({
 export const defaultConfig = (globalThis as { [TEST_CONFIG]?: WebWalletConfig })[TEST_CONFIG]!
 
 /**
- * The page's identity deps, built on their first read: a suite that stubs a module they name and
- * never reaches the identity domain never builds them.
+ * The page's platform, built on its first read: a suite that stubs a module its host names and
+ * never reaches the host never builds it.
  */
-function lazyIdentityDeps(): IdentityDeps {
-  let built: IdentityDeps | undefined
-  return new Proxy({} as IdentityDeps, {
-    get: (_, key) => (built ??= pageIdentityDeps())[key as keyof IdentityDeps],
+function lazyPlatform(build: () => BrowserPlatform): BrowserPlatform {
+  let built: BrowserPlatform | undefined
+  return new Proxy({} as BrowserPlatform, {
+    get: (_, key) => (built ??= build())[key as keyof BrowserPlatform],
   })
 }
 
@@ -151,6 +151,7 @@ export function testPage(
   const visible = memoryStore(true).readonly
   const now = () => Date.now()
   const query = queries({ pace, visible, now })
+  const theme = pageTheme({ dataset: {} })
   const chain = createPageChain(
     config,
     { query, database: testCore().database, now },
@@ -188,8 +189,17 @@ export function testPage(
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
     ticketOffer: pageTicketOffer(query, config),
-    theme: pageTheme({ dataset: {} }),
-    identityDeps: lazyIdentityDeps(),
+    theme,
+    platform: lazyPlatform(() => ({
+      ...browserHost(),
+      databaseBackend: opfsBackend,
+      contractStorage: {} as never,
+      visible,
+      pace,
+      now,
+      startedAt: performance.timeOrigin,
+      theme,
+    })),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },

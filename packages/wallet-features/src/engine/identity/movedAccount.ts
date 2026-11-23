@@ -4,33 +4,20 @@
  * tag's user record names another address than the record's.
  */
 import { bestEffortSync } from "@obsidion/core/errors"
-import type {
-  AnchoredKey,
-  BoundedAuthKeys,
-  MAX_PASSKEY_CANDIDATES,
-  OxideIdentityDeps,
-  VerifiedOxideIdentity,
+import {
   authKeyPubkeyHex,
+  MAX_PASSKEY_CANDIDATES,
   resolveOxideIdentity,
+  type AnchoredKey,
+  type BoundedAuthKeys,
+  type OxideIdentityDeps,
+  type VerifiedOxideIdentity,
+  type WalletPlatform,
 } from "@obsidion/front-core/headless"
+import { normalizePubkeyHex } from "@obsidion/sdk"
 
 type Fr = AnchoredKey["msk"]
 type Address = Parameters<typeof resolveOxideIdentity>[1]
-
-/** What the check runs of front-core and the SDK, and the front's tab stash its mark is kept in. */
-export interface MovedAccountDeps {
-  resolveOxideIdentity: typeof resolveOxideIdentity
-  authKeyPubkeyHex: typeof authKeyPubkeyHex
-  maxPasskeyCandidates: typeof MAX_PASSKEY_CANDIDATES
-  /** The SDK's `normalizePubkeyHex`. */
-  normalizePubkeyHex(pubkey: string): string
-  /** This tab's stash, which outlives its reload; it throws where the tab has no storage. */
-  tabStash: {
-    get(key: string): string | null
-    set(key: string, value: string): void
-    remove(key: string): void
-  }
-}
 
 export interface MovedAccountCheck {
   generations: OxideIdentityDeps
@@ -63,27 +50,24 @@ export const sameAddress = (left: string, right: string) =>
  * key that is not 64 bytes, or a derived address the user record does not name on this rollup.
  * Read failures propagate.
  */
-export async function movedAccount(
-  deps: Omit<MovedAccountDeps, "tabStash">,
-  check: MovedAccountCheck,
-): Promise<MovedAccount | undefined> {
-  const own = deps.normalizePubkeyHex(check.record.pubkey)
-  const set = (check.record.passkeySet ?? [own]).map(deps.normalizePubkeyHex)
+export async function movedAccount(check: MovedAccountCheck): Promise<MovedAccount | undefined> {
+  const own = normalizePubkeyHex(check.record.pubkey)
+  const set = (check.record.passkeySet ?? [own]).map(normalizePubkeyHex)
   if (check.accounts.length !== 1 || set.length !== 1 || set[0] !== own) return undefined
   const [account] = check.accounts
   const { entries, authKeyCount } = await check.readAuthKeys(account)
-  const listed = entries.slice(0, deps.maxPasskeyCandidates)
+  const listed = entries.slice(0, MAX_PASSKEY_CANDIDATES)
   if (authKeyCount > listed.length) return undefined
   const keys: string[] = []
   for (const entry of listed) {
-    const key = deps.authKeyPubkeyHex(entry)
+    const key = authKeyPubkeyHex(entry)
     if (!key) return undefined
     if (!keys.includes(key)) keys.push(key)
   }
   if (keys.length !== 2 || !keys.includes(own)) return undefined
   const address = await check.derive(check.msk, keys)
   // The current rollup alone: a retired rollup's record derives another address from the same keys.
-  const outcome = await deps.resolveOxideIdentity(
+  const outcome = await resolveOxideIdentity(
     { ...check.generations, admissibleRollupVersions: new Set([check.generations.rollupVersion]) },
     check.bootstrap,
     address,
@@ -95,18 +79,19 @@ export async function movedAccount(
 
 const MARK = "zkm.once.movedAccount"
 
-type Stash = Pick<MovedAccountDeps, "tabStash">
+/** The front's storage, whose tab stash keeps the mark across the reload. */
+type Storage = WalletPlatform["storage"]
 
 /** Leaves the reloaded page the account the wallet moved to; a tab without storage shows no line. */
-export function markMovedAccount(deps: Stash, address: string): void {
-  bestEffortSync(() => deps.tabStash.set(MARK, address), undefined)
+export function markMovedAccount(storage: Storage, address: string): void {
+  bestEffortSync(() => storage.tabStash.set(MARK, address), undefined)
 }
 
 /** The account the mark names; undefined without one, or without storage. */
-export function movedAccountMark(deps: Stash): string | undefined {
-  return bestEffortSync(() => deps.tabStash.get(MARK) ?? undefined, undefined)
+export function movedAccountMark(storage: Storage): string | undefined {
+  return bestEffortSync(() => storage.tabStash.get(MARK) ?? undefined, undefined)
 }
 
-export function clearMovedAccountMark(deps: Stash): void {
-  bestEffortSync(() => deps.tabStash.remove(MARK), undefined)
+export function clearMovedAccountMark(storage: Storage): void {
+  bestEffortSync(() => storage.tabStash.remove(MARK), undefined)
 }

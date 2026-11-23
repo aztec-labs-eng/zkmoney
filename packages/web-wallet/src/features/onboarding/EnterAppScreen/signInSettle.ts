@@ -30,7 +30,7 @@ import {
   STORED_ADDRESS_MISMATCH,
   type RouteRefusal,
 } from "../../identity/PasskeyRefusal"
-import { isCommittedFailure } from "@obsidion/wallet-features/identity/passkeyAccount"
+import { isCommittedFailure } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { PasskeyMismatchError } from "../../identity/passkeyMismatch"
 import {
   BY_TAG_FAILURE_CODES,

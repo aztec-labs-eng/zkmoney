@@ -71,12 +71,13 @@ import {
   GateCancelledError,
   type CeremonyGate,
   isGateCancelled,
-} from "@obsidion/wallet-features/identity/ceremonyGate"
+} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../platform/browserPlatform"
 import {
   markMovedAccount,
   movedAccount,
   type MovedAccount,
-} from "@obsidion/wallet-features/identity/movedAccount"
+} from "@obsidion/wallet-features/engine/identity/movedAccount"
 import {
   adoptRecoveredAccount,
   attemptFrom,
@@ -87,7 +88,7 @@ import {
   settleRecovery,
   type CeremonyRequest,
   type InstalledKey,
-} from "@obsidion/wallet-features/identity/passkeyAccount"
+} from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { PasskeyMismatchError } from "../identity/passkeyMismatch"
 import type { WebSignIn } from "../identity/signInDeps"
 import type { OnboardingKeys } from "../../session/account"
@@ -338,7 +339,7 @@ function signInRequest(options: {
  */
 async function enterKeyMaterial(options: {
   auth: WebAlphaAuthService
-  gate: CeremonyGate
+  gate: CeremonyGate<BrowserPasskey>
   chooser?: boolean
   phone?: boolean
   hints?: SignInHints
@@ -797,7 +798,7 @@ export async function enterWithPasskey(
     contractService: ContractService
     tiers?: AnchorTier[]
     grantToken?: string
-    gate: CeremonyGate
+    gate: CeremonyGate<BrowserPasskey>
     chooser?: boolean
     /** Steer a laptop's prompt to the phone, the wrong-key card's way on. */
     phone?: boolean
@@ -847,7 +848,6 @@ async function enterOnce(
   void bestEffort("unknown", generationsRead)
 
   const { auth } = options.signIn.session
-  const deps = options.signIn.session.page.identityDeps
   const material = await enterKeyMaterial({ ...options, auth })
   if (!material) return { entered: false, reason: "ceremony-required" }
   const { recovered: begun, attempt } = material
@@ -942,7 +942,7 @@ async function enterOnce(
   const movedPast = async (accounts: readonly Address[]) => {
     if (recovered.expectedAddress === undefined || recovered.staleSet) return undefined
     try {
-      return await movedAccount(deps, {
+      return await movedAccount({
         generations,
         bootstrap: deriveBootstrapKey(msk).address,
         accounts,
@@ -1003,7 +1003,7 @@ async function enterOnce(
       undefined,
       active,
     )
-    if (moved) markMovedAccount(deps, derived)
+    if (moved) markMovedAccount(options.signIn.session.page.platform.storage, derived)
     // The commit stands, but a scope that ended while the account was persisted hands nothing back:
     // no result reaches a screen the user left.
     throwIfEnded()

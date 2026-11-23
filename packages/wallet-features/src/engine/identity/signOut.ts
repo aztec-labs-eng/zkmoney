@@ -1,31 +1,21 @@
-import type {
-  Database,
-  Namespace,
-  ReadonlyStore,
+import {
   stageIdentity,
+  type Database,
+  type ReadonlyStore,
+  type WalletPlatform,
 } from "@obsidion/front-core/headless"
 
-type Write = Parameters<typeof stageIdentity>[0]
-
-/** What a sign-out runs of front-core, and of the front's own session storage. */
-export interface SignOutDeps {
-  stageIdentity: typeof stageIdentity
-  /** The namespace the device's pointers name: where the session's identity is saved. */
-  activeNamespace(device: ReadonlyStore<unknown>): Namespace
-  /** Removes the session from every other rollup's database, and any copy an older build left. */
-  clearSessionEverywhere(rollupVersion: string): Promise<void>
-  /** Stages the device's session as signed out: the cached key alone when the pointers stay. */
-  stageSignedOutKeys(w: Write, keepPointers: boolean): void
-}
-
-/** The page's auth service, database, device keys and session lock: the session a sign-out ends. */
+/**
+ * The page's auth service, database, device keys and session lock: the session a sign-out ends,
+ * and the front's session holder that keeps it.
+ */
 export interface SignOutPage {
   config: { profileRollupVersion: string }
   auth: { lockOut(): void }
   database: Database
   device: ReadonlyStore<unknown>
   sessionLock<T>(run: () => Promise<T>): Promise<T>
-  identityDeps: SignOutDeps
+  platform: Pick<WalletPlatform, "session">
 }
 
 export type SignOutOptions = {
@@ -45,13 +35,13 @@ export type SignOutOptions = {
  * under them.
  */
 export async function signOut(page: SignOutPage, options: SignOutOptions = {}): Promise<void> {
-  const deps = page.identityDeps
+  const { session } = page.platform
   page.auth.lockOut()
   await page.sessionLock(async () => {
-    if (!options.localOnly) await deps.clearSessionEverywhere(page.config.profileRollupVersion)
+    if (!options.localOnly) await session.clearSessionEverywhere(page.config.profileRollupVersion)
     await page.database.write(async (w) => {
-      deps.stageIdentity(w, deps.activeNamespace(page.device).prefix, null)
-      deps.stageSignedOutKeys(w, options.keepPointers === true)
+      stageIdentity(w, session.activeNamespace(page.device).prefix, null)
+      session.stageSignedOutKeys(w, options.keepPointers === true)
     })
   })
 }

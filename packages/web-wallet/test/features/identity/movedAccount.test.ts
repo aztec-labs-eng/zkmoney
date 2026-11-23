@@ -4,16 +4,16 @@ import { deriveBootstrapKey, type OxideIdentityDeps } from "@obsidion/front-core
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { pageIdentityDeps } from "../../../src/app/identityDeps"
+import { browserHost } from "../../../src/app/browserHost"
 import {
   clearMovedAccountMark,
   markMovedAccount,
   movedAccount,
   movedAccountMark,
   type MovedAccountCheck,
-} from "@obsidion/wallet-features/identity/movedAccount"
+} from "@obsidion/wallet-features/engine/identity/movedAccount"
 
-const identityDeps = pageIdentityDeps()
+const { storage } = browserHost()
 
 const msk = Fr.random()
 const BOOTSTRAP = deriveBootstrapKey(msk).address
@@ -87,7 +87,7 @@ type Over = {
 
 const run = (over: Over = {}) => {
   const readAuthKeys = vi.fn(async () => (over.list ?? listing([ROOT, BACKUP])) as never)
-  const result = movedAccount(identityDeps, {
+  const result = movedAccount({
     generations: generations(chain(over.chain)),
     bootstrap: BOOTSTRAP,
     accounts: over.accounts ?? [ACCOUNT],
@@ -164,7 +164,7 @@ describe("movedAccount", () => {
       throw failure
     })
     await expect(
-      movedAccount(identityDeps, {
+      movedAccount({
         generations: generations(chain()),
         bootstrap: BOOTSTRAP,
         accounts: [ACCOUNT],
@@ -184,10 +184,10 @@ describe("the moved-account mark", () => {
   })
 
   it("holds the address until cleared", () => {
-    markMovedAccount(identityDeps, NEW)
-    expect(movedAccountMark(identityDeps)).toBe(NEW)
-    clearMovedAccountMark(identityDeps)
-    expect(movedAccountMark(identityDeps)).toBeUndefined()
+    markMovedAccount(storage, NEW)
+    expect(movedAccountMark(storage)).toBe(NEW)
+    clearMovedAccountMark(storage)
+    expect(movedAccountMark(storage)).toBeUndefined()
   })
 
   it("swallows a storage that throws", () => {
@@ -195,8 +195,8 @@ describe("the moved-account mark", () => {
       throw new Error("blocked")
     }
     vi.stubGlobal("sessionStorage", { getItem: blocked, setItem: blocked, removeItem: blocked })
-    expect(() => markMovedAccount(identityDeps, NEW)).not.toThrow()
-    expect(movedAccountMark(identityDeps)).toBeUndefined()
-    expect(() => clearMovedAccountMark(identityDeps)).not.toThrow()
+    expect(() => markMovedAccount(storage, NEW)).not.toThrow()
+    expect(movedAccountMark(storage)).toBeUndefined()
+    expect(() => clearMovedAccountMark(storage)).not.toThrow()
   })
 })

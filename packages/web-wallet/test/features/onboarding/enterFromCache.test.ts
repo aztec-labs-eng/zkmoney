@@ -102,8 +102,10 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
-const { reusePasskeyAccount } = await import("@obsidion/wallet-features/identity/passkeyAccount")
-const { isGateCancelled } = await import("@obsidion/wallet-features/identity/ceremonyGate")
+const { reusePasskeyAccount } = await import(
+  "@obsidion/wallet-features/engine/identity/passkeyAccount"
+)
+const { isGateCancelled } = await import("@obsidion/wallet-features/engine/identity/ceremonyGate")
 
 const ADDR = `0x${"aa".repeat(32)}`
 /** The two-key account a backup add on another browser moved the wallet to. */

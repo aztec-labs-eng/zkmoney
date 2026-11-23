@@ -1,15 +1,8 @@
-import type { Service, Store } from "@obsidion/front-core/headless"
-import { signOut, type SignOutDeps, type SignOutPage } from "./signOut"
+import type { Service, Store, WalletPlatform } from "@obsidion/front-core/headless"
+import { signOut, type SignOutPage } from "./signOut"
 
-/** What a logout runs of the front beside its sign-out: its session holder, its exit and its report. */
-export interface LogoutDeps extends SignOutDeps {
-  /** Stops the open session's tasks. */
-  stopSession(): void
-  /** Leaves for sign-in with a full reload. */
-  leavePage(): Promise<void>
-  /** Reports a logout that failed; `retry` runs the failed step again. */
-  logoutFailed(error: unknown, retry?: () => void): void
-}
+/** What a logout reads of the front beside its sign-out: its session holder, its exit and its report. */
+type LogoutPlatform = Pick<WalletPlatform, "session" | "navigation" | "errors">
 
 /** Stops the page's PXE, if it booted. */
 export async function stopPageWallet({
@@ -29,30 +22,30 @@ export async function stopPageWallet({
  * it reloads, so a failed shutdown is reported with a retry.
  */
 export async function logout(
-  page: SignOutPage & { leaving: Store<boolean>; identityDeps: LogoutDeps },
+  page: SignOutPage & { leaving: Store<boolean>; platform: LogoutPlatform },
   stopPxe: () => Promise<void>,
 ): Promise<void> {
-  const deps = page.identityDeps
+  const { platform } = page
   // The cleared identity must not route this page to /claim before the reload does.
   page.leaving.set(true)
   try {
     await signOut(page)
   } catch (e) {
     page.leaving.set(false)
-    deps.logoutFailed(e)
+    platform.errors.logoutFailed(e)
     return
   }
   // Before the PXE stops: a task that ran against a stopped PXE would fail and save a backoff.
-  deps.stopSession()
-  await leave(deps, stopPxe)
+  platform.session.stopSession()
+  await leave(platform, stopPxe)
 }
 
-async function leave(deps: LogoutDeps, stopPxe: () => Promise<void>): Promise<void> {
+async function leave(platform: LogoutPlatform, stopPxe: () => Promise<void>): Promise<void> {
   try {
     await stopPxe()
   } catch (e) {
-    deps.logoutFailed(e, () => void leave(deps, stopPxe))
+    platform.errors.logoutFailed(e, () => void leave(platform, stopPxe))
     return
   }
-  await deps.leavePage()
+  await platform.navigation.leavePage()
 }

@@ -2,15 +2,18 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { pageIdentityDeps } from "../../../src/app/identityDeps"
+import { browserHost } from "../../../src/app/browserHost"
 import { MovedAccountLine } from "../../../src/features/identity/MovedAccountLine/MovedAccountLine"
-import { markMovedAccount, movedAccountMark } from "@obsidion/wallet-features/identity/movedAccount"
+import {
+  markMovedAccount,
+  movedAccountMark,
+} from "@obsidion/wallet-features/engine/identity/movedAccount"
 import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
 import { setIdentity } from "../../support/identity"
 import { seedDeviceKeys } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
-const identityDeps = pageIdentityDeps()
+const { storage } = browserHost()
 
 const ADDRESS = `0x${"bb".repeat(32)}`
 
@@ -41,10 +44,10 @@ describe("MovedAccountLine", () => {
   })
 
   it("shows the copy once for the session's account and clears the mark", async () => {
-    markMovedAccount(identityDeps, ADDRESS.toUpperCase())
+    markMovedAccount(storage, ADDRESS.toUpperCase())
     await show()
     expect(line()?.textContent).toContain(copy.body)
-    expect(movedAccountMark(identityDeps)).toBeUndefined()
+    expect(movedAccountMark(storage)).toBeUndefined()
   })
 
   it("renders nothing without a mark", async () => {
@@ -53,14 +56,14 @@ describe("MovedAccountLine", () => {
   })
 
   it("renders nothing for a mark naming another account, and clears it", async () => {
-    markMovedAccount(identityDeps, `0x${"cc".repeat(32)}`)
+    markMovedAccount(storage, `0x${"cc".repeat(32)}`)
     await show()
     expect(line()).toBeNull()
-    expect(movedAccountMark(identityDeps)).toBeUndefined()
+    expect(movedAccountMark(storage)).toBeUndefined()
   })
 
   it("OK hides the line", async () => {
-    markMovedAccount(identityDeps, ADDRESS)
+    markMovedAccount(storage, ADDRESS)
     await show()
     const button = container.querySelector<HTMLButtonElement>(
       '[data-testid="moved-account-dismiss"]',

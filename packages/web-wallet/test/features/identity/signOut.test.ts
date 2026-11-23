@@ -4,8 +4,8 @@
  * user-initiated sign-out also clears the tuple out of other rollups' databases.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { pageIdentityDeps } from "../../../src/app/identityDeps"
-import { signOut } from "@obsidion/wallet-features/identity/signOut"
+import { browserHost } from "../../../src/app/browserHost"
+import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import {
@@ -18,13 +18,13 @@ import { testWalletDbs } from "../../support/fakeWalletDb"
 import { testPage, committed, testCore } from "../../support/page"
 import { savedIdentity, setIdentity } from "../../support/identity"
 
-const identityDeps = pageIdentityDeps()
+const platform = browserHost()
 
 const deviceDb = testPage().database
 const lockOut = vi.fn()
 const { device, sessionLock } = testCore()
 const config = { profileRollupVersion: sandboxProfile().shared.rollupVersion }
-const page = { auth: { lockOut }, config, database: deviceDb, device, sessionLock, identityDeps }
+const page = { auth: { lockOut }, config, database: deviceDb, device, sessionLock, platform }
 
 const cache = { v: 1 as const, storageId: "s", credentialId: "c", msk: `0x${"11".repeat(32)}` }
 
