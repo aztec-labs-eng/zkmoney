@@ -56,7 +56,8 @@ import { WalletPromptOpenError } from "../session/walletPrompt"
 /**
  * The browser's passkey policy, the session holder and the tab's storage, the page's exits, the
  * failures it shows and the errors the screens tell apart, its analytics and the backup sign-in's
- * report, and the origins a shared link opens on.
+ * report, and the origins a shared link opens on. Each member reads its module's export when it is
+ * called, so a suite that mocks or spies on that module after the page opens is the one it calls.
  */
 export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1"> {
   return {
@@ -73,13 +74,14 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1"> {
       stageSignedOutKeys: (w, keepPointers) =>
         stageDeviceKeys(w, keepPointers ? { msk: null } : NO_SESSION),
       stopSession,
-      handOff: handOffAccount,
-      signedInAccount,
-      stillCommitted,
-      servesAnotherAccount,
-      saveIdentity,
-      enteredIdentity,
-      reloadIfSessionSwitched,
+      handOff: (session, account) => handOffAccount(session, account),
+      signedInAccount: (session) => signedInAccount(session),
+      stillCommitted: (session) => stillCommitted(session),
+      servesAnotherAccount: (...args: Parameters<typeof servesAnotherAccount>) =>
+        servesAnotherAccount(...args),
+      saveIdentity: (page, identity, stillOwns) => saveIdentity(page, identity, stillOwns),
+      enteredIdentity: (identity, passkeyMap, rpId) => enteredIdentity(identity, passkeyMap, rpId),
+      reloadIfSessionSwitched: (session, l2Address) => reloadIfSessionSwitched(session, l2Address),
     },
     navigation: { leavePage: () => leavePage("/claim"), leaveTo: (path) => leavePage(path) },
     storage: { tabStash },
@@ -91,10 +93,10 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1"> {
         }),
       sessionChanged: () => new SessionChangedError(),
       passkeyMismatch: () => new PasskeyMismatchError(),
-      report: showReportableError,
-      notice: showErrorModal,
-      message: errorMessage,
-      words: errorCopy,
+      report: (error, context, options) => showReportableError(error, context, options),
+      notice: (notice) => showErrorModal(notice),
+      message: (error) => errorMessage(error),
+      words: (error) => errorCopy(error),
     },
     telemetry: {
       keyCommitted: ({
@@ -106,12 +108,13 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1"> {
       }) => {
         if (backupFacts) noteBackupSignIn("succeeded", backupFacts)
       },
-      event: fireEvent,
-      onboardingEvent: fireOnboardingEvent,
-      landing: reportLanding,
-      failureCode,
-      firstInTab,
-      lapTimer,
+      event: (...args: Parameters<typeof fireEvent>) => fireEvent(...args),
+      onboardingEvent: (...args: Parameters<typeof fireOnboardingEvent>) =>
+        fireOnboardingEvent(...args),
+      landing: (...args: Parameters<typeof reportLanding>) => reportLanding(...args),
+      failureCode: (error) => failureCode(error),
+      firstInTab: (name) => firstInTab(name),
+      lapTimer: () => lapTimer(),
     },
     links: {
       // Read when a link is built: a suite that stubs `location` does so after the page opens.
