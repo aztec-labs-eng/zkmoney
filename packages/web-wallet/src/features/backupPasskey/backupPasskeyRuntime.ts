@@ -64,7 +64,7 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
-import { withTimeout } from "@obsidion/front-core"
+import { generationFactories, withTimeout } from "@obsidion/front-core"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import {
   DepositReadError,
@@ -73,7 +73,6 @@ import {
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { saveIdentity } from "../../session/account"
 import { markCreatedHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
-import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
@@ -436,7 +435,7 @@ export async function buildBackupFlowDeps(input: {
     const predicts = (factory: Address) =>
       sameHex(predictAccountAddressLocally(factory, bootstrap), owner)
     if (predicts(env.env.factory)) return env.env.factory
-    const generations = await loadOxideGenerations(wallet, contractService, session.page)
+    const generations = await session.page.oxideGenerations(wallet, contractService)
     const found = generationFactories(generations).find(predicts)
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!found) throw new Error("no account factory predicts the account from this wallet's keys")

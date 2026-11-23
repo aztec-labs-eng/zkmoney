@@ -17,6 +17,8 @@ export interface SessionValues {
   primed?: PrimedReads
   /** The page's sponsor reads given here; the page's own otherwise. */
   sponsors?: Partial<Page["sponsors"]>
+  /** The page's identity generations read; the page's own otherwise. */
+  oxideGenerations?: Page["oxideGenerations"]
   wallet?: unknown
   contractService?: unknown
   account?: unknown
@@ -105,10 +107,7 @@ export function openTestSession(values: SessionValues = {}): Session {
   for (const [name, value] of Object.entries(values)) {
     if (
       value === undefined ||
-      name === "config" ||
-      name === "primed" ||
-      name === "capacity" ||
-      name === "sponsors"
+      ["config", "primed", "capacity", "sponsors", "oxideGenerations"].includes(name)
     )
       continue
     Object.defineProperty(session, name, {
@@ -128,10 +127,14 @@ export function openTestSession(values: SessionValues = {}): Session {
       configurable: true,
       value: { ...session.page, networkId: memoryStore(networkId).readonly },
     })
-  if (values.sponsors)
+  const pageOver = {
+    ...(values.sponsors && { sponsors: { ...session.page.sponsors, ...values.sponsors } }),
+    ...(values.oxideGenerations && { oxideGenerations: values.oxideGenerations }),
+  }
+  if (Object.keys(pageOver).length)
     Object.defineProperty(session, "page", {
       configurable: true,
-      value: { ...session.page, sponsors: { ...session.page.sponsors, ...values.sponsors } },
+      value: { ...session.page, ...pageOver },
     })
   // The session's own read sees its own services, not the values given here.
   const keys = accountKeys(session.page.query, session)

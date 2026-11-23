@@ -31,7 +31,7 @@ export function flowFixturePlugin(walletDir) {
       ["features/invite/useInvite.ts", "invite.ts"],
       ["features/backupPasskey/backupScreen.ts", "backup-screen.ts"],
       ["features/backupPasskey/accountKeys.ts", "account-keys.ts"],
-      ["features/registration/oxideGenerations.ts", "oxide-generations.ts"],
+      ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
       ["config/features.ts", "features.ts"],
       ["features/savings/savingsLine.ts", "savings.ts"],
     ].map(([source, fixture]) => [

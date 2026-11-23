@@ -10,6 +10,7 @@ import type {
   IContractServiceStorage,
   Network,
   ObsidionAccount,
+  ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
@@ -31,6 +32,7 @@ import type { Namespace, Session, SessionParts } from "../session/session"
 import type { PrimedReads } from "../../oxide/chainFacts"
 import type { RetiredDatabase } from "../../core/migration/historicActivityImport"
 import type { IStorageAdapter } from "../../core/storages/adapter"
+import type { OxideIdentityDeps } from "../../oxide/oxideIdentityGeneration"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
   l1PublicClient,
@@ -38,6 +40,7 @@ import {
   type PageChainConfig,
   type PageChainCore,
 } from "./pageChain"
+import { loadOxideGenerations } from "./oxideGenerations"
 
 /**
  * The front's passkey policy, which a ceremony gate asks before it holds a sheet, and how a
@@ -411,6 +414,11 @@ export interface Page extends PageWallet {
   chain: PageChainCore
   /** Who pays each sponsored batch, over the auth service of the session it runs in. */
   sponsors: PageSponsors
+  /** The identity generations an account resolves over: this rollup's ClaimFPC catalog and the retired rollups the manifest names. */
+  oxideGenerations(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+  ): Promise<OxideIdentityDeps>
 }
 
 /**
@@ -434,6 +442,12 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
     registerSponsorFpc: false,
   })
+  const chain = openPageChain(
+    config,
+    { query, database, client: () => l1PublicClient(config) },
+    config.contractServiceOptions.resolveClassArtifact,
+    primed,
+  )
   return {
     platform,
     database,
@@ -452,12 +466,9 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     manifestGate: manifestGate(contractService),
     registrationTurn: createTurn(),
     config,
-    chain: openPageChain(
-      config,
-      { query, database, client: () => l1PublicClient(config) },
-      config.contractServiceOptions.resolveClassArtifact,
-      primed,
-    ),
+    chain,
     sponsors: pageSponsors(platform.errors),
+    oxideGenerations: (wallet, contractService) =>
+      loadOxideGenerations(wallet, contractService, { chain }),
   }
 }

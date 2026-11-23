@@ -49,6 +49,8 @@ import {
   type OnboardingKeys,
   type RegistrationPage,
   generationAddresses,
+  generationFactories,
+  type Page,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
@@ -111,7 +113,6 @@ import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { backupPasskeyOutcomeFor } from "../../lib/backupPasskeyTelemetry"
 import { type BackupSignInFacts, noteBackupSignIn } from "../identity/backupSignIn"
 import { enterTiers } from "./recoveryProbes"
-import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
 import { attributeInboundInvite } from "../invite/inboundInvite"
@@ -770,6 +771,9 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
   }
 }
 
+/** What a passkey sign-in reads of the page. */
+type EnterPage = PageFacts & Pick<RegistrationPage, "platform"> & Pick<Page, "oxideGenerations">
+
 /**
  * Returning user, passkey-first: assert the passkey, settle its signing key (the key the L1 account
  * installed at registration, when it names one; otherwise a second assertion), derive both
@@ -793,7 +797,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
  */
 export async function enterWithPasskey(
   wallet: ObsidionWallet,
-  page: PageFacts & Pick<RegistrationPage, "platform">,
+  page: EnterPage,
   handle: string | undefined,
   options: {
     signIn: WebSignIn
@@ -834,7 +838,7 @@ export async function enterWithPasskey(
 
 async function enterOnce(
   wallet: ObsidionWallet,
-  page: PageFacts & Pick<RegistrationPage, "platform">,
+  page: EnterPage,
   handle: string | undefined,
   options: Parameters<typeof enterWithPasskey>[3],
   backup: { facts?: BackupSignInFacts },
@@ -846,7 +850,7 @@ async function enterOnce(
   const strict = options.strictTag || options.hints !== undefined
   // Started before the prompt, so the assertion still opens inside the click's activation window,
   // and awaited before the first account prediction.
-  const generationsRead = loadOxideGenerations(wallet, options.contractService, page)
+  const generationsRead = page.oxideGenerations(wallet, options.contractService)
   void bestEffort("unknown", generationsRead)
 
   const { auth } = options.signIn.session

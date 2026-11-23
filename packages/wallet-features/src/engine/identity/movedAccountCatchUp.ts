@@ -15,6 +15,7 @@ import {
   type BackupRotationRecord,
   type BoundedAuthKeys,
   type OxideIdentityDeps,
+  type Page,
   type ReadonlyStore,
   type RegistrationPage,
   type Service,
@@ -72,7 +73,10 @@ export interface CatchUpSession
   auth: CatchUpAuth
   device: ReadonlyStore<{ credentialId?: string | null }>
   page: Session["page"] &
-    RegistrationPage & { platform: Pick<WalletPlatform, "errors" | "storage" | "generations"> }
+    RegistrationPage &
+    Pick<Page, "oxideGenerations"> & {
+      platform: Pick<WalletPlatform, "errors" | "storage" | "generations">
+    }
   sessionLock<T>(run: () => Promise<T>): Promise<T>
 }
 
@@ -94,11 +98,6 @@ export type SavedRotations = readonly BackupRotationRecord[] | "loading" | "unre
 export interface CatchUpDeps<S extends CatchUpSession = CatchUpSession> {
   /** The unlocked session's keys; undefined while locked. */
   sessionKeys: (session: S, wallet: ObsidionWallet) => Promise<SessionKeys | undefined>
-  generations: (
-    wallet: ObsidionWallet,
-    contractService: ContractService,
-    page: S["page"],
-  ) => Promise<OxideIdentityDeps>
   /** At most `MAX_PASSKEY_CANDIDATES` of the account's installed keys, with its total count. */
   readAuthKeys: (page: S["page"], account: Address) => Promise<BoundedAuthKeys>
   /** The session's saved backup rotations, as the backup passkey domain reads them. */
@@ -117,6 +116,9 @@ export interface CatchUpDeps<S extends CatchUpSession = CatchUpSession> {
   /** Reloads the page into `address` when the session switched to it. */
   reload: (session: S, address: string) => unknown
 }
+
+/** The identity generations the catch-up resolves over, as the page reads them. */
+type GenerationsRead = Page["oxideGenerations"]
 
 /** How often an open session asks again, shown and hidden. */
 const RECHECK_MS = 60_000
@@ -141,16 +143,12 @@ export function movedAccountCatchUp<S extends CatchUpSession>(
   let read:
     | { wallet: ObsidionWallet; contractService: ContractService; generations: OxideIdentityDeps }
     | undefined
-  const checkDeps: CatchUpDeps<S> = {
-    ...deps,
-    generations: async (wallet, contractService, page) => {
-      if (read?.wallet === wallet && read.contractService === contractService)
-        return read.generations
-      const generations = await deps.generations(wallet, contractService, page)
-      // An incomplete catalog proves nothing: the next check reads it again.
-      if (!generations.catalogIncomplete) read = { wallet, contractService, generations }
-      return generations
-    },
+  const generationsOf: GenerationsRead = async (wallet, contractService) => {
+    if (read?.wallet === wallet && read.contractService === contractService) return read.generations
+    const generations = await needs.session.page.oxideGenerations(wallet, contractService)
+    // An incomplete catalog proves nothing: the next check reads it again.
+    if (!generations.catalogIncomplete) read = { wallet, contractService, generations }
+    return generations
   }
   return task("movedAccountCatchUp", {
     needs: { wallet: needs.wallet, account: needs.account, contractService: needs.contractService },
@@ -159,7 +157,7 @@ export function movedAccountCatchUp<S extends CatchUpSession>(
     whenHidden: RECHECK_HIDDEN_MS,
     backoff: { baseMs: 10_000, maxMs: 5 * 60_000 },
     run: ({ wallet, contractService, signal }) =>
-      catchUpMovedAccount(needs.session, wallet, contractService, signal, checkDeps),
+      catchUpMovedAccount(needs.session, wallet, contractService, signal, deps, generationsOf),
   })
 }
 
@@ -176,6 +174,8 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
   contractService: ContractService,
   signal: AbortSignal,
   deps: CatchUpDeps<S>,
+  generationsOf: GenerationsRead = (wallet, contractService) =>
+    session.page.oxideGenerations(wallet, contractService),
 ): Promise<void> {
   const { auth, device } = session
   const keys = await deps.sessionKeys(session, wallet)
@@ -205,7 +205,7 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
     )
   }
   const { page } = session
-  const generations = await deps.generations(wallet, contractService, page)
+  const generations = await generationsOf(wallet, contractService)
   const bootstrap = deriveBootstrapKey(keys.secretKey).address
   const outcome = await resolveOxideIdentity(
     generations,

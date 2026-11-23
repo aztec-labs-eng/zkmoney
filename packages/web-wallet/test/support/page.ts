@@ -11,6 +11,7 @@ import {
   memoryStore,
   openDatabase,
   pageSponsors,
+  loadOxideGenerations,
   highFees,
   pageTokenServices,
   passThroughScreener,
@@ -177,6 +178,8 @@ export function testPage(
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors({ sessionChanged: () => page.platform.errors.sessionChanged() }),
+    oxideGenerations: (wallet, contractService) =>
+      loadOxideGenerations(wallet, contractService, { chain }),
     landingRate: query<[], { rate: undefined }>("landingRate", {
       load: async () => ({ rate: undefined }),
     })(),
