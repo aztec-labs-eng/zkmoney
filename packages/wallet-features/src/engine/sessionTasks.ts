@@ -16,6 +16,11 @@ import {
 } from "@obsidion/front-core/headless"
 import { feeWork, type FeesPage, type FeeWork } from "./fees/fpcRefuel"
 import {
+  operationsWork,
+  type OperationsPage,
+  type OperationsWork,
+} from "./operations/operationsTasks"
+import {
   chainPass,
   noSweep,
   paylinkSweep,
@@ -49,17 +54,23 @@ export type FrontWork = Omit<SessionFeatures, "parts"> & {
 }
 
 /** What the shared Tasks read of the front's page. */
-export type SessionPage = FeesPage
+export type SessionPage = FeesPage & OperationsPage
+
+/** The shared Tasks the builder hands the front to list where they run, and the refuel's owe. */
+export interface SharedWork {
+  fees: FeeWork
+  operations: OperationsWork
+}
 
 /**
  * A front's part of a session. A signed-in session builds the account's scan and sweep through
- * `account`, once. The front lists their Tasks, and the fee refuel Task in `fees`, where they run:
+ * `account`, once. The front lists their Tasks, and the shared Tasks in `shared`, where they run:
  * the Runtime starts its Tasks in the order listed.
  */
 export type SessionFront = (
   core: SessionCore,
   account: (reads: AccountReads) => AccountScan,
-  fees: FeeWork,
+  shared: SharedWork,
 ) => FrontWork
 
 /** Builds a session's Tasks and parts over its core, with `front` wiring its own domains. */
@@ -67,7 +78,10 @@ export function sessionTasks(page: SessionPage, front: SessionFront) {
   return (core: SessionCore): SessionFeatures => {
     const fees = feeWork(page)
     let account: AccountScan | undefined
-    const work = front(core, (reads) => (account = accountScan(core, reads)), fees)
+    const work = front(core, (reads) => (account = accountScan(core, reads)), {
+      fees,
+      operations: operationsWork(core, page),
+    })
     return {
       ...work,
       // Assigned, not spread: a spread would read every part the front builds on its first read.

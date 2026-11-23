@@ -10,8 +10,8 @@ import { WalletError, type OperationEvent } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { KeepOpenNotice } from "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
-import copy from "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice.copy"
-import { flowCopy } from "../../../src/features/operations/operationCopy"
+import copy from "@obsidion/wallet-features/operations/KeepOpenNotice.copy"
+import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import {
   runOperation,
   SAFE_SHOWN_MS,

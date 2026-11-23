@@ -75,8 +75,8 @@ import type {
   AccountReads,
   AccountScan,
   FrontWork,
+  SharedWork,
 } from "@obsidion/wallet-features/engine/sessionTasks"
-import type { FeeWork } from "@obsidion/wallet-features/engine/fees/fpcRefuel"
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
 import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
@@ -112,7 +112,6 @@ import {
   notificationSources,
   recordReorgOutcome,
 } from "../features/notifications/notifications"
-import { operationsWork } from "../features/operations/operationsTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
@@ -314,17 +313,16 @@ const broadcastGate = (
 
 /**
  * Builds the web's Tasks and parts over a session's core; `accountScan` builds the shared ones, and
- * `fees` holds the shared refuel Task and its owe.
+ * `shared` holds the shared Tasks it lists and the refuel's owe.
  */
 export function sessionFront(
   core: Core,
   accountScan: (reads: AccountReads) => AccountScan,
-  fees: FeeWork,
+  { fees, operations: operationTasks }: SharedWork,
 ): FrontWork {
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake, contacts, balanceStore, page } = core
-  const operationTasks = operationsWork(core, page)
   /** The core with the page's auth, device and lock, and its sponsored flows' checks and refuels. */
   const session = {
     ...core,

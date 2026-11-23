@@ -1,5 +1,5 @@
 import type { OperationFailureCause, OperationRecord } from "@obsidion/front-core/headless"
-import type { OperationFlow } from "@obsidion/wallet-features/operations/operations"
+import type { OperationFlow } from "./operations"
 import copy from "./operation.copy"
 
 interface FlowCopy {

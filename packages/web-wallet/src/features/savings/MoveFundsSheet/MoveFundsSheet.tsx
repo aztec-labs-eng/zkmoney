@@ -46,7 +46,7 @@ import {
 import { SavingsTermsAccept } from "../SavingsTerms/SavingsTerms"
 import { failureCodeOf } from "@obsidion/wallet-features/operations/operations"
 import { useCurrentOperation, useUserFlowActive } from "../../operations/useOperations"
-import { busyLabelOf } from "../../operations/operationCopy"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
 import { mainTransferAsset } from "../../withdraw/withdrawAssets"

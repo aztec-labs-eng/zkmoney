@@ -2,7 +2,7 @@ import { ConfirmationSheetDetailRow, Icon, PrimaryGradientButton } from "@obsidi
 import { usd } from "../../ui/format"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { useCurrentOperation } from "../operations/useOperations"
-import { busyLabelOf } from "../operations/operationCopy"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import balanceCopy from "../../ui/balance.copy"
 

@@ -2,7 +2,7 @@ import { selectNotifications, type OperationRecord } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { activeNamespace, openedSession, switchSession } from "../../src/session/session"
 import { testCore, testPage } from "./page"
-import { listsEnding } from "../../src/features/operations/operationEntries"
+import { listsEnding } from "@obsidion/wallet-features/operations/operationEntries"
 import { notificationText } from "../../src/ui/notificationText"
 
 /** A `local` operation this page runs, as a flow's `runOperation` holds it; resolves to its end. */

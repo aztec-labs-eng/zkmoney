@@ -88,7 +88,7 @@ import {
   useUserFlowActive,
 } from "../../operations/useOperations"
 import { isFlowCancelled } from "../../operations/flowCancelled"
-import { busyLabelOf } from "../../operations/operationCopy"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { upgradeVerdict } from "../../actionGate"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"

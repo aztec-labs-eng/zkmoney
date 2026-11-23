@@ -10,7 +10,7 @@ import {
 } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
 import { sponsorshipErrorCopy } from "../../src/features/allowance/sponsorshipError"
-import { operationIdOf, operationText } from "../../src/features/operations/operationEntries"
+import { operationText } from "@obsidion/wallet-features/operations/operationEntries"
 import { claimWindowRevertCopy } from "../../src/features/paylink/claimWindow"
 import { fmt } from "../../src/lib/fmt"
 import copy from "../../src/ui/notifications.copy"
@@ -152,12 +152,5 @@ describe("a vault move's burn", () => {
     const text = ended(vault, { direction: "out", intoHoldingId: "vault-b" })
     expect(text.title).not.toEqual(ended(vault, { direction: "out" }).title)
     expect(text.title).not.toEqual(ended(burn({})).title)
-  })
-})
-
-describe("operationIdOf", () => {
-  it("reads the operation an operation entry stands for, and none for any other entry", () => {
-    expect(operationIdOf("operation:op1")).toBe("op1")
-    expect(operationIdOf("receive:0xaa")).toBeUndefined()
   })
 })

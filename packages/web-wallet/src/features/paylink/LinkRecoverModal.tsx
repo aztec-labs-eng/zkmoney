@@ -28,7 +28,7 @@ import { PAYLINK_WINDOW_MESSAGE } from "./claimWindow"
 import type { CreatorLinkAction } from "@obsidion/front-core"
 import { recoverSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
-import { busyLabelOf } from "../operations/operationCopy"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 
 const ALREADY_SPENT_TITLE = "Already claimed"

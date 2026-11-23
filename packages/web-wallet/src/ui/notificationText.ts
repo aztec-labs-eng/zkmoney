@@ -26,7 +26,10 @@ import {
 import type { AcrossBridge } from "@obsidion/config-client"
 import { itemNote } from "../features/migration/residualNotes"
 import { sponsorshipErrorCopy } from "../features/allowance/sponsorshipError"
-import { operationText, type FailureWords } from "../features/operations/operationEntries"
+import {
+  operationText,
+  type FailureWords,
+} from "@obsidion/wallet-features/operations/operationEntries"
 import { claimWindowRevertCopy } from "../features/paylink/claimWindow"
 import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
 import { fmt } from "../lib/fmt"
