@@ -1,0 +1,22 @@
+import { Icon } from "./Icon"
+
+export interface EmptyStateProps {
+  /** Glyph in the disc above the copy. */
+  icon: string
+  /** Bold line under the disc. Leave it out for a one-line placeholder that shows only `body`. */
+  title?: string
+  body?: string
+}
+
+/** A dashed placeholder where a list has nothing to show yet: a glyph disc over a title and body. */
+export function EmptyState({ icon, title, body }: EmptyStateProps) {
+  return (
+    <div className="zkm-empty-state">
+      <span className="zkm-empty-state__icon">
+        <Icon name={icon} size={24} />
+      </span>
+      {title && <p className="zkm-empty-state__title">{title}</p>}
+      {body && <p className="zkm-empty-state__body">{body}</p>}
+    </div>
+  )
+}

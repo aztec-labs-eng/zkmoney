@@ -52,7 +52,7 @@ const cards = [
 const meta = {
   title: "Banners/PromoCarousel",
   component: PromoCarousel,
-  args: { nextLabel: "Next", previousLabel: "Previous", ariaLabel: "Explore", children: cards },
+  args: { ariaLabel: "Explore", children: cards },
   decorators: [(Story) => <div style={{ width: 820, maxWidth: "100%" }}>{Story()}</div>],
 } satisfies Meta<typeof PromoCarousel>
 

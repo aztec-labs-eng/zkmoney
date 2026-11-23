@@ -242,6 +242,7 @@ export {
   type FeatureCardRowProps,
 } from "./components/FeatureCard"
 export { ComingSoonCard, type ComingSoonCardProps } from "./components/ComingSoonCard"
+export { EmptyState, type EmptyStateProps } from "./components/EmptyState"
 export {
   SegmentedControl,
   type SegmentedControlOption,

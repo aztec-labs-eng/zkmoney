@@ -18,7 +18,7 @@ holding's coin.
 
 A focused row draws `--focus-ring` inside its edges, and the first and last rows take the card's rounding so the ring follows it.
 
-`onClick` makes the row a button with a hover fill and shows the chevron (`chevron` overrides that). `subtitleTone="positive"` colors the subtitle green, for what an account earns. `dimmed` is for a section that is not open yet: its labels drop to 60%, the chevron goes, and the row stops being interactive. `comingSoon` marks such a section with a label instead: a neutral `ComingSoonPill` at the end, no chevron, not interactive, labels at full strength. `iconTone="brand"` puts the glyph on an 8px-radius brand-gradient tile instead of the neutral disc, as Portfolio's accounts do.
+`onClick` makes the row a button with the shared hover fill (see Hover) and shows the chevron (`chevron` overrides that). `subtitleTone="positive"` colors the subtitle green, for what an account earns. `dimmed` is for a section that is not open yet: its labels drop to 60%, the chevron goes, and the row stops being interactive. `comingSoon` marks such a section with a label instead: a neutral `ComingSoonPill` at the end, no chevron, not interactive, its title, subtitle and value at 60% while the icon and the pill stay at full strength (Figma 2601:39086, Invest and Pots). `iconTone="brand"` puts the glyph on an 8px-radius brand-gradient tile instead of the neutral disc, as Portfolio's accounts do.
 
 `control` puts an interactive control at the end, such as a `GradientToggle` (give it an
 `ariaLabel`) or a `SegmentedControl`; a row with a control is never a button itself. `footer` goes

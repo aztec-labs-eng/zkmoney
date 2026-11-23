@@ -3,6 +3,7 @@ import { selectRequests } from "@obsidion/front-core"
 import {
   ActivityFeedSkeleton,
   CountBadge,
+  EmptyState,
   PageHeader,
   PillButton,
   SectionHeader,
@@ -23,6 +24,8 @@ import styles from "./RequestsScreen.module.css"
  * Unpaid requests in one place, in two groups: Received holds those made to you, with requests
  * from people outside your contacts behind their own entry; Sent holds the ones you made.
  */
+const EMPTY_ICON = "arrow-up-down-line"
+
 export function RequestsScreen() {
   return (
     <ActivityDetailHost>
@@ -37,6 +40,8 @@ function Requests() {
   const others = useNonContactRequests().requests.length
   const { sent, received, receivedCount } = selectRequests(feed, others)
   const { hydrated } = feed
+  const nothing =
+    received.length === 0 && others === 0 && sent.length === 0 && !feed.requestsUnavailable
 
   return (
     <div className={styles.page} data-testid="requests">
@@ -52,7 +57,10 @@ function Requests() {
         }
       />
       {!hydrated && <ActivityFeedSkeleton rows={3} label={false} />}
-      {hydrated && (
+      {hydrated && nothing && (
+        <EmptyState icon={EMPTY_ICON} title={copy.emptyTitle} body={copy.emptyBody} />
+      )}
+      {hydrated && !nothing && (
         <>
           <section className={styles.section} aria-label={copy.received}>
             <SectionHeader
@@ -72,7 +80,7 @@ function Requests() {
               )}
               <NonContactRequestsEntry title={copy.notInContacts} />
               {received.length === 0 && others === 0 && (
-                <span className={styles.empty}>{copy.emptyReceived}</span>
+                <EmptyState icon={EMPTY_ICON} body={copy.emptyReceived} />
               )}
             </div>
           </section>
@@ -91,7 +99,7 @@ function Requests() {
                   <ActivityRow key={item.id} item={item} />
                 ),
               )}
-              {sent.length === 0 && <span className={styles.empty}>{copy.emptySent}</span>}
+              {sent.length === 0 && <EmptyState icon={EMPTY_ICON} body={copy.emptySent} />}
             </div>
           </section>
         </>

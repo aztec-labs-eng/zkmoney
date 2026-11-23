@@ -69,7 +69,7 @@ export function TopNavIconButton({
     <button
       type="button"
       className={[
-        "zkm-btn-reset zkm-glass-circle zkm-top-nav-icon",
+        "zkm-btn-reset zkm-hover zkm-glass-circle zkm-top-nav-icon",
         {
           glass: "zkm-glass-circle--faint",
           outline: "zkm-top-nav-icon--outline",

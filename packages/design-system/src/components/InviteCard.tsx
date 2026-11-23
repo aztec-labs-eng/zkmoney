@@ -39,7 +39,7 @@ export function InviteCard({
       <div className="zkm-invite-card__actions">
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable zkm-invite-card__action"
+          className="zkm-btn-reset zkm-pressable zkm-hover zkm-invite-card__action"
           aria-label={link ? copyLabel : undefined}
           onClick={onCopy}
         >
@@ -48,11 +48,11 @@ export function InviteCard({
         </button>
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable zkm-invite-card__action zkm-invite-card__action--share"
+          className="zkm-btn-reset zkm-pressable zkm-hover zkm-invite-card__action zkm-invite-card__action--share"
           onClick={onShare}
         >
           {shareLabel}
-          <Icon name="share-box" size={14} />
+          <Icon name="share-box" size={16} />
         </button>
       </div>
     </section>

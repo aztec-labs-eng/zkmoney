@@ -35,7 +35,7 @@ export function SectionHeader({
       {action?.style === "link" ? (
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable zkm-section-header__link"
+          className="zkm-btn-reset zkm-pressable zkm-hover zkm-section-header__link"
           onClick={action.onClick}
         >
           {action.label}

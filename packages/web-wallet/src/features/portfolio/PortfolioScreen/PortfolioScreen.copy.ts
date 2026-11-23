@@ -17,8 +17,6 @@ export default {
   explore: "Explore",
   promos: {
     label: "Explore zk.money",
-    next: "Show more",
-    previous: "Show fewer",
     paylink: { title: "Pay anyone via link", body: "Skip asking your friend for their address." },
     apps: { title: "Fund an app, card or exchange" },
     fresh: { title: "Bridge out" },

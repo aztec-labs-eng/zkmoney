@@ -141,11 +141,7 @@ function Portfolio() {
           </section>
           <section className={styles.section}>
             <SectionHeader title={copy.explore} />
-            <PromoCarousel
-              ariaLabel={copy.promos.label}
-              nextLabel={copy.promos.next}
-              previousLabel={copy.promos.previous}
-            >
+            <PromoCarousel ariaLabel={copy.promos.label}>
               <PromoCard
                 tone="gold"
                 title={copy.promos.paylink.title}

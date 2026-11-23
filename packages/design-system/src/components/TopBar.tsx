@@ -87,8 +87,8 @@ export function AccountPill({
       type="button"
       className={
         avatar
-          ? "zkm-btn-reset zkm-account-pill"
-          : "zkm-btn-reset zkm-account-pill zkm-account-pill--plain"
+          ? "zkm-btn-reset zkm-hover zkm-account-pill"
+          : "zkm-btn-reset zkm-hover zkm-account-pill zkm-account-pill--plain"
       }
       onClick={onClick}
       aria-label={ariaLabel}

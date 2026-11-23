@@ -42,12 +42,12 @@ export function PillButton({
   tone = "neutral",
   disabled,
 }: PillButtonProps) {
-  const glyph = { sm: 12, md: 14, control: 16 }[size]
+  const glyph = { sm: 12, md: 16, control: 16 }[size]
   return (
     <button
       type="button"
       className={[
-        "zkm-btn-reset zkm-pressable zkm-shell-pill",
+        "zkm-btn-reset zkm-pressable zkm-hover zkm-shell-pill",
         icon && !trailingIcon && "zkm-shell-pill--leading",
         !icon && !trailingIcon && "zkm-shell-pill--plain",
         size === "md" && "zkm-shell-pill--md",

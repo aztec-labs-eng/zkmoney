@@ -18,10 +18,6 @@
 }
 .zkm-vault-card--button {
   width: 100%;
-  cursor: pointer;
-}
-.zkm-vault-card--button:hover {
-  background: var(--surface-segment-selected);
 }
 .zkm-vault-card--button:focus-visible {
   outline: 2px solid var(--blue-400);
@@ -269,7 +265,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  padding: 6px 0;
+  /* The side padding gives the hover fill room; the margin keeps the text where it was. */
+  margin-inline: calc(-1 * var(--space-8));
+  padding: 6px var(--space-8);
+  border-radius: var(--radius-8);
   font-family: var(--font-body);
   font-size: var(--font-size-14);
   font-weight: 500;
