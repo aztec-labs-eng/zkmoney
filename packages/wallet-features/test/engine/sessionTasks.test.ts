@@ -4,21 +4,7 @@
  * the front builds on its first read stays unbuilt until then.
  */
 import { expect, it } from "vitest"
-import {
-  balanceScope,
-  checkSpentViaPaylinkService,
-  createTagForwardResolver,
-  createTransferEventSource,
-  createWalletSyncSource,
-  fixed,
-  memoryStore,
-  rebuildPaylinks,
-  sweepLinks,
-  task,
-  transferScan,
-  within,
-  type SessionCore,
-} from "@obsidion/front-core/headless"
+import { fixed, memoryStore, task, type SessionCore } from "@obsidion/front-core/headless"
 import {
   sessionTasks,
   type AccountReads,
@@ -28,21 +14,6 @@ import {
 
 const unread = () => {
   throw new Error("read only once a Task runs")
-}
-const engine = {
-  memoryStore,
-  task,
-  within,
-  transferScan,
-  createWalletSyncSource,
-  createTagForwardResolver,
-  balanceScope,
-  rebuildPaylinks,
-  sweepLinks,
-  checkSpentViaPaylinkService,
-  createTransferEventSource,
-  syncCoordinator: unread,
-  paylinkService: unread,
 }
 const core = {
   deps: {
@@ -69,7 +40,7 @@ const reads = {
 function open(signedIn: boolean, parts: FrontWork["parts"] = {}) {
   let account: AccountScan | undefined
   const detection = task("registrationDetection", { needs: {}, every: "once", run: async () => {} })
-  const features = sessionTasks(engine, (_, build) => {
+  const features = sessionTasks((_, build) => {
     account = signedIn ? build(reads) : undefined
     return {
       tasks: account ? [account.scan.task, account.paylinks.task] : [],

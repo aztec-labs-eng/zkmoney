@@ -1,43 +1,26 @@
 /**
  * A session's Tasks and parts, built over its core: `openSession` takes them through its deps, so
- * the Session imports no feature. Each front passes the engine it runs and wires the domains that
- * have not moved here itself.
+ * the Session imports no feature. Each front wires the domains that have not moved here itself.
  */
-import type {
-  RegistryTagResolution,
-  SessionCore,
-  SessionFeatures,
-  TransferScan,
-  TransferScanDeps,
-  WalletSyncCoordinatorOptions,
+import {
+  WalletSyncCoordinator,
   balanceScope,
   createTagForwardResolver,
   createWalletSyncSource,
   transferScan,
+  type RegistryTagResolution,
+  type SessionCore,
+  type SessionFeatures,
+  type TransferScan,
+  type WalletSyncCoordinatorOptions,
 } from "@obsidion/front-core/headless"
 import {
   chainPass,
   noSweep,
   paylinkSweep,
   type ChainPassDeps,
-  type PaylinkEngine,
   type PaylinkSweep,
 } from "./paylink/paylinkTasks"
-
-/**
- * What the builder and the shared Tasks run of front-core and the SDK. Each front passes its own,
- * so this package loads neither: Hermes cannot load them.
- */
-export interface SessionEngine extends PaylinkEngine {
-  transferScan: typeof transferScan
-  createWalletSyncSource: typeof createWalletSyncSource
-  createTagForwardResolver: typeof createTagForwardResolver
-  balanceScope: typeof balanceScope
-  /** front-core's `WalletSyncCoordinator` over `options`. */
-  syncCoordinator(
-    options: WalletSyncCoordinatorOptions,
-  ): ReturnType<TransferScanDeps["coordinator"]>
-}
 
 /** What the account's scan and link sweep read of the front that wires them. */
 export interface AccountReads
@@ -75,14 +58,14 @@ export type SessionFront = (
 ) => FrontWork
 
 /** Builds a session's Tasks and parts over its core, with `front` wiring its own domains. */
-export function sessionTasks(engine: SessionEngine, front: SessionFront) {
+export function sessionTasks(front: SessionFront) {
   return (core: SessionCore): SessionFeatures => {
     let account: AccountScan | undefined
-    const work = front(core, (reads) => (account = accountScan(engine, core, reads)))
+    const work = front(core, (reads) => (account = accountScan(core, reads)))
     return {
       ...work,
       // Assigned, not spread: a spread would read every part the front builds on its first read.
-      parts: Object.assign(work.parts, { paylinkSweep: account?.paylinks ?? noSweep(engine) }),
+      parts: Object.assign(work.parts, { paylinkSweep: account?.paylinks ?? noSweep() }),
       close() {
         work.close()
         account?.scan.dispose()
@@ -91,11 +74,11 @@ export function sessionTasks(engine: SessionEngine, front: SessionFront) {
   }
 }
 
-function accountScan(engine: SessionEngine, core: SessionCore, reads: AccountReads): AccountScan {
+function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
   const { deps, db, transfers, withdrawals, operations, milestones, wake } = core
   const { wallet, contractService } = deps
   const { account, token } = reads
-  const scan = engine.transferScan({
+  const scan = transferScan({
     now: deps.page.now,
     wallet,
     account,
@@ -105,8 +88,8 @@ function accountScan(engine: SessionEngine, core: SessionCore, reads: AccountRea
     endpointScope: reads.endpointScope,
     visible: deps.visible,
     coordinator: ({ wallet, account, token, contractService }, readBalances) =>
-      engine.syncCoordinator({
-        source: engine.createWalletSyncSource({
+      new WalletSyncCoordinator({
+        source: createWalletSyncSource({
           readBalances,
           prepareToken: async () => void (await token.getTokenContract()),
           wallet,
@@ -117,15 +100,12 @@ function accountScan(engine: SessionEngine, core: SessionCore, reads: AccountRea
         db,
         transactionStore: transfers,
         operations,
-        tags: engine.createTagForwardResolver(reads.resolveTag),
+        tags: createTagForwardResolver(reads.resolveTag),
         contacts: reads.contactsByL2(),
         token: token.metadata,
         balance: {
           store: reads.balanceStore,
-          scope: engine.balanceScope(
-            deps.page.config.network,
-            account.getCompleteAddress().toString(),
-          ),
+          scope: balanceScope(deps.page.config.network, account.getCompleteAddress().toString()),
           tokenAddress: token.metadata.address,
         },
         transactions: reads.transactions(),
@@ -134,9 +114,8 @@ function accountScan(engine: SessionEngine, core: SessionCore, reads: AccountRea
       }),
   })
   const paylinks = paylinkSweep(
-    engine,
     { wallet, account, token, contractService },
-    chainPass(engine, {
+    chainPass({
       transfers,
       paylinks: core.paylinks,
       operations,

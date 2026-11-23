@@ -1,21 +1,12 @@
 /** The page's one composition root for sessions: the only place they read config and singletons. */
 import {
-  balanceScope,
-  checkSpentViaPaylinkService,
   createOxideTeeSignerSource,
-  createTagForwardResolver,
   ensAddresses,
   openPage as openEnginePage,
   passThroughScreener,
   PredicateScreeningService,
-  rebuildPaylinks,
   screenings,
-  sweepLinks,
   syncCatchUp,
-  task,
-  transferScan,
-  WalletSyncCoordinator,
-  within,
   type BridgeInProvider,
   createClock,
   memoryStore,
@@ -33,16 +24,8 @@ import {
   valueOf,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
-import {
-  createNode,
-  createTransferEventSource,
-  createWalletSyncSource,
-  PaylinkService,
-  TokenService,
-  type FpcRefuelService,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
-import { sessionTasks, type SessionEngine } from "@obsidion/wallet-features/engine/sessionTasks"
+import { createNode, TokenService, type FpcRefuelService, type ObsidionWallet } from "@obsidion/sdk"
+import { sessionTasks } from "@obsidion/wallet-features/engine/sessionTasks"
 import type { Config } from "wagmi"
 import type { Address } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
@@ -332,24 +315,6 @@ export function openPage(
   return page
 }
 
-/** What wallet-features' session builder runs of front-core and the SDK, which Hermes cannot load. */
-const sessionEngine: SessionEngine = {
-  memoryStore,
-  task,
-  within,
-  transferScan,
-  createWalletSyncSource,
-  createTagForwardResolver,
-  balanceScope,
-  syncCoordinator: (options) => new WalletSyncCoordinator(options),
-  rebuildPaylinks,
-  sweepLinks,
-  checkSpentViaPaylinkService,
-  createTransferEventSource,
-  paylinkService: ({ wallet, account, token, contractService }) =>
-    new PaylinkService(wallet, account, token, contractService),
-}
-
 export const pageSessionDeps =
   (page: Page): PageSessionDeps =>
   (namespace, handoff) => {
@@ -372,7 +337,7 @@ export const pageSessionDeps =
       },
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
-      features: sessionTasks(sessionEngine, sessionFront),
+      features: sessionTasks(sessionFront),
       page,
       rollup: page.rollup,
       ...(namespace.id

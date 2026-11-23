@@ -1,15 +1,5 @@
 import { bestEffort } from "@obsidion/core/errors"
-import type {
-  After,
-  Database,
-  Operations,
-  PaylinkRescanDeps,
-  Paylinks,
-  ReadonlyStore,
-  Service,
-  Task,
-  TransferScanDeps,
-  Transfers,
+import {
   checkSpentViaPaylinkService,
   createTransferEventSource,
   memoryStore,
@@ -17,7 +7,18 @@ import type {
   sweepLinks,
   task,
   within,
+  type After,
+  type Database,
+  type Operations,
+  type PaylinkRescanDeps,
+  type Paylinks,
+  type ReadonlyStore,
+  type Service,
+  type Task,
+  type TransferScanDeps,
+  type Transfers,
 } from "@obsidion/front-core/headless"
+import { PaylinkService } from "@obsidion/sdk"
 
 const SWEEP_MS = 60_000
 const RESCAN_AFTER: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }
@@ -25,24 +26,6 @@ const RESCAN_AFTER: After = { firstBalance: true, depositsReplayed: true, movesR
 export type SweepNeeds = Pick<TransferScanDeps, "wallet" | "account" | "token" | "contractService">
 type NeedValues = {
   [K in keyof SweepNeeds]: SweepNeeds[K] extends Service<infer V> ? V : never
-}
-
-/**
- * What the sweep runs of front-core and the SDK. Each front passes its own, so this file loads
- * neither: Hermes cannot load them.
- */
-export interface PaylinkEngine {
-  memoryStore: typeof memoryStore
-  task: typeof task
-  within: typeof within
-  rebuildPaylinks: typeof rebuildPaylinks
-  sweepLinks: typeof sweepLinks
-  checkSpentViaPaylinkService: typeof checkSpentViaPaylinkService
-  createTransferEventSource: typeof createTransferEventSource
-  /** The SDK's `PaylinkService` over the account's services. */
-  paylinkService(
-    values: NeedValues,
-  ): PaylinkRescanDeps["paylinkService"] & Parameters<typeof checkSpentViaPaylinkService>[0]
 }
 
 export interface PaylinkSweep {
@@ -56,11 +39,9 @@ export interface PaylinkSweep {
 }
 
 /** A visitor's: it made no links, so nothing is rescanned or checked. */
-export const noSweep = (
-  engine: Pick<PaylinkEngine, "memoryStore">,
-): Omit<PaylinkSweep, "task"> => ({
-  rescanned: engine.memoryStore<boolean | undefined>(undefined).readonly,
-  checking: engine.memoryStore(false).readonly,
+export const noSweep = (): Omit<PaylinkSweep, "task"> => ({
+  rescanned: memoryStore<boolean | undefined>(undefined).readonly,
+  checking: memoryStore(false).readonly,
   recheck() {},
 })
 
@@ -77,12 +58,10 @@ export interface SweepPass {
  * against the chain's nullifiers, flipping a claimed one. A failed rebuild still sweeps.
  */
 export function paylinkSweep(
-  engine: Pick<PaylinkEngine, "memoryStore" | "task" | "within">,
   needs: SweepNeeds,
   open: (values: NeedValues) => SweepPass,
   wake: (task: Task) => Promise<void>,
 ): PaylinkSweep {
-  const { memoryStore, task, within } = engine
   const rescanned = memoryStore<boolean | undefined>(undefined)
   const checking = memoryStore(false)
   const sweep = task("paylinkSweep", {
@@ -126,18 +105,18 @@ export interface ChainPassDeps {
 
 /** The pass over the account's own funding transfers and the paylink contracts. */
 export const chainPass =
-  (engine: PaylinkEngine, deps: ChainPassDeps) =>
+  (deps: ChainPassDeps) =>
   (values: NeedValues): SweepPass => {
     const { wallet, account, token, contractService } = values
     const accountAddress = account.getAddress().toString()
-    const paylinkService = engine.paylinkService(values)
+    const paylinkService = new PaylinkService(wallet, account, token, contractService)
     return {
       async rescan(signal) {
         const masterSecret = await deps.secretKey()
         if (!masterSecret) return false
         const info = await token.fetchTokenInformation()
-        const { complete } = await engine.rebuildPaylinks({
-          source: engine.createTransferEventSource({
+        const { complete } = await rebuildPaylinks({
+          source: createTransferEventSource({
             wallet,
             tokenAddress: info.address,
             accountAddress,
@@ -158,9 +137,9 @@ export const chainPass =
         return complete
       },
       reconcile: (signal) =>
-        engine.sweepLinks(
+        sweepLinks(
           {
-            checkSpent: engine.checkSpentViaPaylinkService(paylinkService),
+            checkSpent: checkSpentViaPaylinkService(paylinkService),
             links: deps.paylinks,
             operations: deps.operations,
             transfers: deps.transfers,

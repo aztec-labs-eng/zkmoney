@@ -4,14 +4,7 @@
  * every minute while visible, and reports whether its latest rebuild read every link.
  */
 import { afterEach, expect, it, vi } from "vitest"
-import {
-  memoryStore,
-  startRuntime,
-  task,
-  within,
-  type ReadonlyStore,
-  type Task,
-} from "@obsidion/front-core/headless"
+import { startRuntime, type ReadonlyStore, type Task } from "@obsidion/front-core/headless"
 import { paylinkSweep, type SweepPass } from "../../../src/engine/paylink/paylinkTasks"
 import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
 
@@ -49,7 +42,6 @@ function harness(pass: SweepPass, milestones?: Parameters<typeof sessions>[1]) {
   const h = sessions((tasks, deps) => (runtime = startRuntime(tasks, deps)), milestones)
   ends.push(h.end)
   const sweep = paylinkSweep(
-    { memoryStore, task, within },
     {
       wallet: needs.wallet.service,
       account: needs.account.service,
