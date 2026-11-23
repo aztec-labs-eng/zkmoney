@@ -113,7 +113,7 @@ export async function bakeConfigProfile(
   })
   assertProfilePolicy(resolved, network)
   resolveOhttpRoute(ohttpPin, profile.ohttp, (why) => {
-    throw new Error(`profile "${profile.profileId}" ${why}`)
+    throw new WalletError("config.invalid", `profile "${profile.profileId}" ${why}`)
   })
   return {
     payload,
@@ -134,7 +134,10 @@ export function bakeOhttpPin(env: Env, dir = OHTTP_PIN_DIR): BakedOhttpPin | und
   const profileId = env.VITE_CONFIG_EXPECTED_PROFILE_ID
   if (!profileId) return undefined
   if (!isConfigProfileId(profileId)) {
-    throw new Error(`VITE_CONFIG_EXPECTED_PROFILE_ID "${profileId}" is not a profile id`)
+    throw new WalletError(
+      "config.invalid",
+      `VITE_CONFIG_EXPECTED_PROFILE_ID "${profileId}" is not a profile id`,
+    )
   }
   const file = join(dir, `${profileId}.json`)
   if (!existsSync(file)) return undefined
@@ -144,7 +147,7 @@ export function bakeOhttpPin(env: Env, dir = OHTTP_PIN_DIR): BakedOhttpPin | und
     selectKeyConfig(parseKeyConfigs(ohttpKeyConfigBytes(pin)))
     return { payload, pin }
   } catch (e) {
-    throw new Error(`${file}: ${(e as Error).message}`)
+    throw new WalletError("config.invalid", `${file}: ${(e as Error).message}`, { cause: e })
   }
 }
 
