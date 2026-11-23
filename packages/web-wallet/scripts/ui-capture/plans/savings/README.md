@@ -34,6 +34,7 @@ pnpm ui:capture --plan scripts/ui-capture/plans/savings/landing.json --viewport 
 Every fixture's profile but `unworded`'s and `switchUnworded`'s names its lines in `holdingCopy`: each one's rate name and facts, and the vault's with `new`. Six more fixtures draw the list's other states, each over Sky and the USDC vault:
 
 - `fresh` lists both while only Sky's shares are held.
+- `empty` lists both while nothing is held, and seeds no moves: an account with no Savings.
 - `exit` lists Sky alone while the vault's shares stay held, so the vault moves out only.
 - `delisted` lists none while Sky's shares stay held.
 - `loading` writes no shares, so the lines stay unread.
