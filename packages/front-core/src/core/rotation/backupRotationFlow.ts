@@ -1204,6 +1204,7 @@ async function sendNextChunk(
               submittedAt: undefined,
             })
           : null,
+      // eslint-disable-next-line local/no-swallow -- ZKM-1671
       ).catch(() => undefined)
     }
     if (isSpendEnvelopeRefusal(err)) {
