@@ -8,7 +8,7 @@ export default {
   pick: "When your browser asks, pick your sign-up passkey, not the new one",
   // The prompt offers only the sign-up passkey, so a wrong pick ends as a closed prompt.
   closed: "The window closed before you approved.",
-  confirm: "Confirm with sign-up passkey",
+  confirm: "Confirm",
   cancel: "Cancel",
   // Step 2, between the approval's prompt and the payment's.
   ready: {

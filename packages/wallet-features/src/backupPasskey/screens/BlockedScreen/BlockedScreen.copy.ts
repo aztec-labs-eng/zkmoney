@@ -1,7 +1,7 @@
 export default {
   title: "A few things first",
   lead: "Take care of these first, then come back to add your backup.",
-  add: "Add a backup passkey",
+  add: "Add backup passkey",
   registered: {
     done: { label: "Account registered", detail: "Done" },
     pending: { label: "Finish registering your account", detail: "It isn't registered yet." },
@@ -30,7 +30,7 @@ export default {
   },
   migration: {
     label: "Finish your upgrade",
-    detail: "Some of your funds are still on your old account.",
+    detail: "Some of your money is still on your old account.",
     action: "Upgrade",
   },
   balance: { label: "Have at least {need}", detail: "You have {have}.", action: "Deposit" },
@@ -40,7 +40,7 @@ export default {
   },
   synced: { label: "Wait for your balance to sync", detail: "Try again in a moment." },
   uses: {
-    label: "Wait for more sponsored transactions",
+    label: "Wait for more sponsored payments",
     detail: "Not enough are left this period.",
   },
 } as const

@@ -89,14 +89,14 @@ export function BakedProfileNotice({
         <>
           This wallet is running on the configuration it shipped with (published {date}
           {expired ? ", now past its expiry date" : ""}) because the shipped-configuration setting
-          is on. zk.money may have moved to new addresses since — confirm through a source you trust
-          before sending funds.
+          is on. zk.money may have moved to new addresses since. Confirm through a source you trust
+          before you send money.
         </>
       ) : (
         <>
           zk.money's configuration service could not be reached, so this wallet is running on the
           configuration it shipped with (published {date}). That configuration may be outdated and
-          some actions may fail — reload to try again before transacting.
+          some actions may fail. Reload to try again before you send money.
         </>
       )}
     </NoticeStrip>

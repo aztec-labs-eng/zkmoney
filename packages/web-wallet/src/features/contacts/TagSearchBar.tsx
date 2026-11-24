@@ -211,8 +211,8 @@ export function TagSearchBar({
           {panel.kind === "no-user-found" && (
             <ListRow
               className="ww-search__row ww-search__row--static"
-              title="User not found"
-              subtitle="To find a user type full @tag"
+              title="No one found"
+              subtitle="Type their full @tag to find them"
               leading={<IconCircle name="user-unfollow" glyphSize={24} />}
             />
           )}

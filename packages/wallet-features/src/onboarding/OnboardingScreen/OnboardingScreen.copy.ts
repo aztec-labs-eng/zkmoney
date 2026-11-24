@@ -10,15 +10,15 @@ export default {
     setup: "Setting up @{tag}…",
     checking: "Checking your payment…",
   },
-  handleUnverified: "Couldn't verify that handle{detail}. Try again.",
-  handleUnverifiedDetail: " — {message}",
+  handleUnverified: "Couldn't verify that tag{detail}. Try again.",
+  handleUnverifiedDetail: ": {message}",
   drawFailed: "Couldn't pick a tag for you. Try again.",
-  retryEnter: "Retry entering wallet",
+  retryEnter: "Try again",
   claimFailed: "The claim could not be completed. Activate account to try again.",
   passkeyMismatch:
-    "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
+    "That's not the passkey you started with. Try again with the one you signed up with.",
   passkeyNotOffered:
-    "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
+    "Couldn't find your passkey on this device. Use the device you signed up on, or check status here.",
   activate: "Activate account",
   instantAccess: "Get instant access",
   pendingTitle: {
@@ -31,9 +31,9 @@ export default {
     refunded:
       "The original deposit was recovered. Request a new address at the earned price, then fund that address. Do not send more to the old address.",
     refundAdmitted:
-      "Your wallet is open. The old deposit address cannot use the earned price. Recover its funds before requesting a new address.",
+      "Your wallet is open. The old deposit address can't use the earned price. Recover the money in it before you request a new address.",
     refund:
-      "The old deposit address cannot use the earned price. Recover its funds before requesting a new address. Do not send more to it.",
+      "The old deposit address can't use the earned price. Recover the money in it before you request a new address. Don't send more to it.",
     admitted:
       "Your deposit opened the wallet. Registration is still pending. Check its status or retry if needed. Do not send another deposit.",
     urgent: "@{tag} is taking longer than usual. It is still reserved and still being confirmed.",
@@ -46,8 +46,8 @@ export default {
     expired:
       "The deposit amount for @{tag} needs a refresh. Refresh it to get the current amount and deposit address.",
     paused: "@{tag} is held for you. No deposit is needed right now.",
-    sweeping: "Registering @{tag}. Waiting for the network to sweep the deposit.",
-    paylink: "@{tag} is reserved. This payment funds the account — confirm to claim it.",
+    sweeping: "Registering @{tag}. Waiting for the network to add your deposit.",
+    paylink: "@{tag} is reserved. This payment pays for the account. Confirm to claim it.",
     awaiting:
       "@{tag} is reserved for you. Send the deposit to the address below and the tag is yours when the deposit arrives on zk.money.",
     confirming: "Your claim is being confirmed. This can take a moment.",
@@ -78,12 +78,12 @@ export default {
     creating: "Creating your passkey…",
   },
   cta: {
-    anotherPasskey: "Create another passkey",
-    continuePasskey: "Continue with your passkey",
-    createAccount: "Create account with passkey",
+    anotherPasskey: "Create new passkey",
+    continuePasskey: "Continue",
+    createAccount: "Create account",
     deposit: "Deposit {total}",
   },
-  later: "I'll do this later",
+  later: "Not now",
   sheetLabel: "Account setup",
   draftTitle: "Create account for",
   existing: {
@@ -95,18 +95,18 @@ export default {
   earned: {
     label: "Complete earned registration",
     capacity:
-      "The new address has received your deposit. Sweep manually finishes registration once network capacity is available.",
-    tooLarge: "The new address has received your deposit, but it is too large to sweep.",
-    sweep:
-      "The new address has received your deposit. Choose Sweep manually to finish registration.",
+      "The new address has received your deposit. You can finish registration once the network has capacity.",
+    tooLarge:
+      "The new address has received your deposit, but it's too large to finish registration with.",
+    sweep: "The new address has received your deposit. Choose Finish registration to complete it.",
     refundedPrefix: "The original deposit was refunded. ",
-    fund: "{refunded}Fund this new address with the earned {ask} total, then choose Sweep manually to finish registration.",
-    gas: "The connected Ethereum wallet pays gas.",
+    fund: "{refunded}Send the earned {ask} total to this new address, then choose Finish registration.",
+    gas: "The connected Ethereum wallet pays the network fee.",
   },
   logOut: "Log out",
-  refreshAmount: "Refresh deposit amount",
+  refreshAmount: "Refresh amount",
   claimPayment: "Claim your payment",
   backToWallet: "Back to wallet",
-  enterLater: "Enter now, deposit later",
+  enterLater: "Skip for now",
   continue: "Continue",
 } as const

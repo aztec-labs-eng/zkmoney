@@ -4,18 +4,18 @@ export default {
   toggleBalance: "Toggle balance visibility",
   caption: "Available to spend",
   syncing: "Syncing deposits",
-  syncingProgress: "Syncing deposits - {percent}%",
-  transactions: "Transactions",
+  syncingProgress: "Syncing deposits: {percent}%",
+  transactions: "Activity",
   viewAll: "View all",
-  noTransactions: "No transactions yet",
-  depositFunds: "Deposit funds",
+  noTransactions: "No payments yet",
+  depositFunds: "Add money",
   requests: {
     title: "Requests",
     // Proposed copy, pending review.
-    body: "Ask for funds and see what is owed.",
+    body: "Ask for money and see what's owed.",
   },
   paylinks: {
     title: "Paylinks",
-    body: "Funds you sent by link, not claimed yet.",
+    body: "Money you sent by paylink, not claimed yet.",
   },
 } as const

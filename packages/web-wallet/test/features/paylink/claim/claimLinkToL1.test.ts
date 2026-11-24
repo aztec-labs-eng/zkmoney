@@ -354,7 +354,7 @@ describe("claimLinkToL1", () => {
     })
     await expect(
       claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
-    ).rejects.toThrow("An earlier withdrawal of these funds is still pending.")
+    ).rejects.toThrow(/An earlier withdrawal of this money is still pending\./)
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       1,
     )

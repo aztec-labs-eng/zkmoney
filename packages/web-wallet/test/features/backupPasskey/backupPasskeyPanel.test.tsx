@@ -405,12 +405,12 @@ describe("BackupPasskeyScreens", () => {
     expect(badge()).toBe("Needs recovery")
     // What reached the address, not the 2.00 DAI sent: the withdrawal kept its charges.
     expect(row("Funding")).toBe("1.80 DAI")
-    await click("Recover funds")
+    await click(recoveryCopy.recover)
     expect(made.deps.strandedDeposit).toHaveBeenCalledTimes(1)
     await click("Recover 1.4 DAI")
     await untilText("Recovery sent.")
     expect(badge()).toBe("Recovering")
-    expect(button("Recover funds")).toBeUndefined()
+    expect(button(recoveryCopy.recover)).toBeUndefined()
     expect(await made.store.get(OWNER)).toMatchObject({
       phase: "attention",
       recovery: { txHash: `0x${"ab".repeat(32)}` },
@@ -426,7 +426,7 @@ describe("BackupPasskeyScreens", () => {
       recipient: SIPA,
     })
     await untilPhase(made.store, "recovered")
-    await untilText("Your funds were sent back.")
+    await untilText(recoveryCopy.line.recovered)
     expect(badge()).toBe("Recovered")
     expect(container.querySelector(".ww-backup__step")).toBeNull()
     await click("Done")
@@ -444,10 +444,10 @@ describe("BackupPasskeyScreens", () => {
     )
     await flush(2)
     vi.mocked(held.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
-    await click("Recover funds")
+    await click(recoveryCopy.recover)
     expect(errorText()).toBe("")
     expect(text()).toContain("Nothing at the deposit address right now. This updates shortly.")
-    expect(button("Recover funds")).toBeDefined()
+    expect(button(recoveryCopy.recover)).toBeDefined()
     await act(async () => root.unmount())
     container.remove()
 
@@ -488,7 +488,7 @@ describe("BackupPasskeyScreens", () => {
     const made = await mount(stranded("attempt-1"), { world: pending }, NO_POLL)
     await flush(2)
     vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
-    await click("Recover funds")
+    await click(recoveryCopy.recover)
     expect(text()).toContain(recoveryCopy.nothingYet)
     await act(async () => void (await made.store.put(stranded("attempt-2"))))
     await flush(2)

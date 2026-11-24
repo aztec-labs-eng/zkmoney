@@ -237,10 +237,10 @@ function FullRequestLanding({
   if (!packet) {
     return (
       <div className="ww-flow" data-testid="request-unreadable">
-        <ScreenNavBar title="Payment request" />
+        <ScreenNavBar title="Request link" />
         <Card style={{ marginTop: 24 }}>
           <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-            This payment-request link could not be read.
+            This request link couldn't be read.
           </div>
         </Card>
       </div>
@@ -673,7 +673,7 @@ function AccountlessRequest({
         {refused ? null : own ? (
           <>
             <p className="ww-invite-modal-foot">
-              This is a preview of your pay page. Share it to get paid.
+              This is a preview of your request link. Share it so people can pay you.
             </p>
             <PrimaryGradientButton
               title={copied ? "Copied" : "Share link"}

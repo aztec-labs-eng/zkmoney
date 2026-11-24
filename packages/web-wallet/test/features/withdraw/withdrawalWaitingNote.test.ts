@@ -48,7 +48,7 @@ const delayed = (patch: Partial<WithdrawalRecord>): WithdrawalRecord =>
 describe("waitingNote", () => {
   it("names the proof before the burn has a hash, and the unmined Aztec transaction after", () => {
     const proving = waitingNote(record({ phase: "submitting" }))!
-    expect(proving).toMatch(/proving/)
+    expect(proving).toMatch(/making this withdrawal private/)
     expect(proving).toMatch(/still in your balance/)
     const sent = waitingNote(record({ phase: "submitting", l2TxHash: L2_TX }))!
     expect(sent).toMatch(/Aztec/)
@@ -146,7 +146,7 @@ describe("waitingNote", () => {
 
     it("a swap of the user's own in flight waits on that transaction", () => {
       const note = waitingNote(swap({ phase: "swapping", swapExecuteTxHash: FINALIZE_TX }))!
-      expect(note).toMatch(/Your swap transaction/)
+      expect(note).toMatch(/Your swap has been sent/)
       expect(note).not.toMatch(/relayer/)
     })
 
@@ -191,7 +191,7 @@ describe("releaseNote", () => {
       releaseNote(record({ phase: "awaiting_proven", phaseEnteredAt: Date.now(), ...swap })),
     ).toMatch(/swapped to USDC before they reach the recipient/)
     expect(releaseNote(delayed({ phase: "finalizing_l1", ...swap }))).toMatch(
-      /send the Ethereum transaction.*swapped to USDC/,
+      /release it yourself.*swapped to USDC/,
     )
   })
 })

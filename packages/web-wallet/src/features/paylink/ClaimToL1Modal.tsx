@@ -925,7 +925,7 @@ export function ClaimToL1Modal({
             <p role="status" aria-live="polite">
               {emailStage === "signing-in"
                 ? "Verify your email in the Google window"
-                : "Proving your email — this can take a minute"}
+                : "Checking your email. This can take a minute."}
             </p>
           )}
           {emailError && <p role="alert">{emailError}</p>}

@@ -1,4 +1,4 @@
 export default {
   awaitingBridge:
-    "The swap ran and the funds are with the bridge. Waiting for it to deliver them on the other chain.",
+    "The swap ran and your money is on its way to the other chain. Waiting for it to arrive.",
 } as const

@@ -121,7 +121,7 @@ async function refundAll(
     const ok = await channel.waitForReceipt(hash)
     pending = undefined
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!ok) throw new Error(`Refund transaction ${hash} reverted, so nothing moved. Try again.`)
+    if (!ok) throw new Error("The refund didn't go through, so nothing moved. Try again.") // debt-check-ignore: copy sweep AZT-354 reworded an existing message
     ids.forEach((id) => sent.add(id))
     progress.refunded += amount
     progress.hashes.push(hash)

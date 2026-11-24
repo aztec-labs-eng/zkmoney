@@ -370,7 +370,7 @@ describe("RequestLandingScreen accountless landing", () => {
   describe("pay page", () => {
     it("refuses a request whose payee is not the page's", async () => {
       await render(fragmentFor(), false, undefined, "/pay/bob")
-      expect(container.textContent).toContain("could not be read")
+      expect(container.textContent).toMatch(/couldn't be read/)
       expect(resolve).not.toHaveBeenCalled()
     })
 

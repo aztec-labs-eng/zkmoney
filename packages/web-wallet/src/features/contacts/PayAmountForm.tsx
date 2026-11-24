@@ -55,7 +55,11 @@ export function PayAmountForm({
           value={amount}
           onChange={(v) => onAmount(decimalInput(v))}
           onSubmit={go}
-          error={overspent ? "Balance not enough" : limitError ?? amountError(amount)}
+          error={
+            overspent
+              ? "You don't have enough money for this. Enter a lower amount."
+              : limitError ?? amountError(amount)
+          }
           trailing={
             isSend && (
               <button
@@ -64,7 +68,7 @@ export function PayAmountForm({
                 disabled={checking}
                 onClick={() => maxAmount != null && onAmount(maxAmount)}
               >
-                MAX
+                Max
               </button>
             )
           }
@@ -79,7 +83,7 @@ export function PayAmountForm({
       />
       <PrimaryGradientButton
         title={
-          checking ? balanceCopy.checking : submitLabel ?? (isSend ? "Send funds" : "Request funds")
+          checking ? balanceCopy.checking : submitLabel ?? (isSend ? "Send money" : "Send request")
         }
         isDisabled={blocked}
         onClick={onContinue}

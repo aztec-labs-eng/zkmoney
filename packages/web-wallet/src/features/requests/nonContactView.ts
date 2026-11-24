@@ -1,5 +1,7 @@
 import type { PaymentRequest } from "@obsidion/front-core"
 import { relativeTimeLabel } from "../../ui/format"
+import { fmt } from "../../lib/fmt"
+import copy from "./NonContactRequestsScreen.copy"
 
 export const REQUESTS_PATH = "/requests"
 /** Not under `/contacts/:idOrTag`: any tag could match that route. */
@@ -11,9 +13,9 @@ export const requesterHandle = (tag: string) => `@${tag}.zk.money`
 export function requestersSummary(requests: readonly Pick<PaymentRequest, "contactTag">[]): string {
   const tags = [...new Set(requests.map((r) => r.contactTag))]
   const [first, second] = tags.map(requesterHandle)
-  if (tags.length === 1) return `${first} requested funds from you.`
-  if (tags.length === 2) return `${first} and ${second} requested funds from you.`
-  return `${first}, ${second} and ${tags.length - 2} more requested funds from you.`
+  if (tags.length === 1) return fmt(copy.summary.one, { first })
+  if (tags.length === 2) return fmt(copy.summary.two, { first, second })
+  return fmt(copy.summary.more, { first, second, more: tags.length - 2 })
 }
 
 /** A row's second line: the note (or "No note") and how long ago the request arrived. */

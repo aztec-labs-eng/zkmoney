@@ -154,7 +154,7 @@ async function fakeClaim(
   const params = decodePaylinkInline(fragment)
   const link = actual.decodeLink(deps.session.page, fragment)
   if (link.flavor === "email" && !zkProof)
-    throw new Error("This link is locked to an email — sign in first to prove ownership")
+    throw new Error("This link is locked to an email. Sign in with that email first.") // debt-check-ignore: copy-only edit mirroring sponsoredPaylink.ts
   const { txHash } = await fixtureIdentity("paylink-claim", demoFundingTxHash(fragment))
   // Capture has no PXE note; this fragment is ours, so its amount is the demo escrow.
   const amount = demoEscrowAmount(fragment)

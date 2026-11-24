@@ -37,7 +37,7 @@ export function PayConfirmForm({
   const unsponsored = useSponsoredActionBlock(isSend)
   // A send waits for this session's balance read; paying a request opens here.
   const checking = isSend && balanceUnconfirmed
-  const cta = payee ? `Pay ${usd(amount)}` : `Confirm & ${isSend ? "send" : "request"}`
+  const cta = payee ? `Pay ${usd(amount)}` : isSend ? "Send" : "Send request"
   return (
     <div className="ww-pay__form">
       {payee ? (
@@ -70,7 +70,9 @@ export function PayConfirmForm({
       )}
       {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
       {overspent ? (
-        <span className="ww-pay__error">Balance not enough</span>
+        <span className="ww-pay__error">
+          You don't have enough money for this. Enter a lower amount.
+        </span>
       ) : (
         limitError && <span className="ww-pay__error">{limitError}</span>
       )}

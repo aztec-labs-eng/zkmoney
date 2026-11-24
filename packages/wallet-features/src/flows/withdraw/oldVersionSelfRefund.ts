@@ -29,7 +29,7 @@ import {
 } from "./oldVersionWithdrawals"
 
 const ALREADY_RAN =
-  "A relayer sent this withdrawal first and the funds have already reached the recipient."
+  "A relayer sent this withdrawal first and the money has already reached the recipient."
 
 export interface SelfRefundDeps {
   channel: L1ExitChannel
@@ -60,7 +60,7 @@ export async function selfRefundOldVersionWithdrawal(
       if (await ran()) throw new Error(ALREADY_RAN)
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
-        "This withdrawal's funds can't be refunded right now. Try again in a little while.",
+        "This withdrawal's money can't be refunded right now. Try again in a little while.",
       )
     }
     const kind = picked[0]!.kind
@@ -88,7 +88,7 @@ export async function selfRefundOldVersionWithdrawal(
       if (await ran()) throw new Error(ALREADY_RAN)
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
-        `Transaction ${hash} reverted, so nothing moved and the withdrawal can still be sent. Try again in a little while.`,
+        "It didn't go through, so nothing moved and the withdrawal can still be sent. Try again in a little while.",
       )
     }
     await deps.saveRun(record.id, refund, hash)
@@ -148,7 +148,7 @@ export async function selfRefundOldVersion(
   const source = withdrawableSourceFor(refund.portal)
   if (!source)
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("Your old version's funds aren't loaded yet. Try again in a little while.")
+    throw new Error("Your money on the old version isn't loaded yet. Try again in a little while.") // debt-check-ignore: copy sweep AZT-354 reworded an existing message
   const hash = await selfRefundOldVersionWithdrawal(record, refund, {
     channel: await refundChannel(page, record, refund, opts),
     open: (tipRecipient) => openOldVersionExit(page, source, tipRecipient),

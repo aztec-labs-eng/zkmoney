@@ -1,9 +1,9 @@
 export default {
   titles: {
     passkey: "Save your account",
-    deposit: "Deposit funds",
+    deposit: "Add money",
   },
-  tagPitch: "Save your account, then deposit, to use private payments.",
+  tagPitch: "Save your account and add money to start making private payments.",
   tagPitchOne: "Complete this step to use private payments.",
   passkeyPitch: "No password, syncs across your devices.",
   depositPitch: "Activate your account with a {amount} deposit.",
@@ -19,7 +19,7 @@ export default {
   pastUser: {
     verifiedTitle: "Verified as past zk.money user",
     title: "Used zk.money before?",
-    verifiedBody: "Welcome back old friend, activate your account to continue.",
+    verifiedBody: "Welcome back. Activate your account to continue.",
     body: "Verify your old wallet and choose your own tag for free.",
     checking: "Checking…",
     verify: "Verify",
@@ -30,5 +30,5 @@ export default {
     "{seen} of {total} received. Deposit at least {remaining} more to activate your account.",
   deposit: "Deposit {amount}",
   claimFree: "Claim for free",
-  makeDeposit: "Make my deposit {price}",
+  makeDeposit: "Deposit {price}",
 } as const

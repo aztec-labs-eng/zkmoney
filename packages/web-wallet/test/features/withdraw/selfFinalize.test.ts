@@ -178,7 +178,7 @@ describe("selfFinalizeWithdrawal", () => {
         return false
       },
     })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/still finalizable/)
+    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/can still be finalized/)
   })
 })
 

@@ -2,7 +2,7 @@
  * The words a user sees for each deposit phase, in one table that every surface reads: the
  * activity pill, the detail sheet and the live notification row. From the funds leaving the
  * sender until they reach Aztec the deposit is Receiving; the claim that credits the balance is
- * Crediting.
+ * Updating balance.
  */
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import { isUnfundedSipaDeposit, type SipaDeposit } from "../../../engine/deposits/sipaDeposits"
@@ -16,9 +16,13 @@ export interface DepositPhaseCopy {
   live?: string
 }
 
-const AWAITING: DepositPhaseCopy = { pill: "Awaiting funds", status: "Awaiting funds" }
+const AWAITING: DepositPhaseCopy = { pill: "Waiting for deposit", status: "Waiting for deposit" }
 const RECEIVING: DepositPhaseCopy = { pill: "Receiving", status: "Receiving", live: "Receiving" }
-const CREDITING: DepositPhaseCopy = { pill: "Crediting", status: "Crediting", live: "Crediting" }
+const CREDITING: DepositPhaseCopy = {
+  pill: "Updating balance",
+  status: "Updating balance",
+  live: "Updating balance",
+}
 
 export const DEPOSIT_PHASE_COPY: Readonly<Record<SIPADepositPhase, DepositPhaseCopy>> = {
   resolved: AWAITING,
@@ -33,7 +37,7 @@ export const DEPOSIT_PHASE_COPY: Readonly<Record<SIPADepositPhase, DepositPhaseC
   failed: { pill: "Deposit failed", status: "Deposit failed" },
 }
 
-/** A deposit address nobody has sent to yet is awaiting funds, whatever phase it was created in. */
+/** A deposit address nobody has sent to yet is waiting for its deposit, whatever phase it was created in. */
 export function depositPhaseCopy(record: SipaDeposit): DepositPhaseCopy {
   return isUnfundedSipaDeposit(record) ? AWAITING : DEPOSIT_PHASE_COPY[record.phase]
 }

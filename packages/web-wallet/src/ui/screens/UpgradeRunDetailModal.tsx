@@ -74,7 +74,7 @@ export function UpgradeRunDetailModal({
         <DepositFact label="Status">
           <DepositStatusValue
             label={
-              run.complete ? "Complete" : `${run.arrived} of ${run.legs.length} transfers arrived`
+              run.complete ? "Complete" : `${run.arrived} of ${run.legs.length} payments arrived`
             }
             badge={run.complete ? "awaitingClaim" : run.settled ? "failed" : "pending"}
           />
@@ -95,7 +95,7 @@ export function UpgradeRunDetailModal({
               }}
             >
               <span className="ww-deposit__connect-text">
-                <b>Transfer {i + 1}</b>
+                <b>Payment {i + 1}</b>
               </span>
               <b className="ww-fresh__to">
                 {figure(upgradeLegValue(leg, pricing))}

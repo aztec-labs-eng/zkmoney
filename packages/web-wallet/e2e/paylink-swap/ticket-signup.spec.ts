@@ -78,7 +78,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     await expect(visitor.getByTestId("phone-steps")).toBeVisible({ timeout: 60_000 })
     await expect(visitor.getByRole("heading", { name: "Get instant access" })).toHaveCount(0)
     // Continue opens the browser's prompt with no second sheet between.
-    await expect(visitor.getByRole("button", { name: "Create account with passkey" })).toHaveCount(
+    await expect(visitor.getByRole("button", { name: "Create account", exact: true })).toHaveCount(
       0,
     )
     await continuePastPhoneSteps(visitor)

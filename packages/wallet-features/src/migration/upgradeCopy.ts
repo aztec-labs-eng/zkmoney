@@ -13,8 +13,8 @@ export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   broadcasting: "Sending your upgrade",
   awaitingMessages: "Updating your account",
   subscribing: "Setting up your account on the new version",
-  recovering: "Sending your remaining funds",
-  arriving: "Your funds are on their way",
+  recovering: "Sending your remaining money",
+  arriving: "Your money is on its way",
   waiting: "Setting up your account on the new version",
   done: "Upgrade complete",
   needsAttention: "Your upgrade needs attention",
@@ -38,9 +38,9 @@ export function upgradeStopText(record: MetadataMigrationRecord): string {
   if (record.halt === "account")
     return "This upgrade no longer matches your wallet setup. Try again. If it still stops, report a bug in Settings."
   if (record.halt === "reverted")
-    return "A transaction in your upgrade failed. Try again to check whether it can continue. If it keeps failing, report a bug in Settings."
+    return "A step in your upgrade failed. Try again to check whether it can continue. If it keeps failing, report a bug in Settings."
   if (record.halt === "recipient")
-    return "The address prepared for one of your transfers no longer matches, so that transfer was not sent. Try again to check whether it can continue. If it keeps failing, report a bug in Settings."
+    return "The address prepared for one of your payments no longer matches, so that payment wasn't sent. Try again to check whether it can continue. If it keeps failing, report a bug in Settings."
   if (record.stale)
     return published(record)
       ? "Your upgrade no longer matches what was prepared. Try again to check whether it can continue."
@@ -87,7 +87,7 @@ export function reopenScreen(
 /** S3's "What happened". */
 export function upgradeStopReason(record: MetadataMigrationRecord): string {
   if (record.halt === "account") return "Your wallet setup changed"
-  if (record.halt === "reverted") return "A transaction failed"
+  if (record.halt === "reverted") return "A step failed"
   if (record.halt === "recipient") return "A prepared address changed"
   return "A step could not finish"
 }
@@ -100,13 +100,13 @@ const published = (record: MetadataMigrationRecord) =>
 export const recipientNotUpgradedCopy = {
   title: (tag: string) => `@${tag} hasn't upgraded yet`,
   badge: "Not upgraded",
-  searchSubtitle: "See your history. Send funds once they upgrade.",
+  searchSubtitle: "See your activity. Send money once they upgrade.",
   payHint: (tag: string) =>
-    `@${tag} hasn't upgraded yet. You can send or request funds once they upgrade.`,
+    `@${tag} hasn't upgraded yet. You can send money or a request link once they upgrade.`,
   chatHint:
-    "You can still see your history together. You can send or request funds once they upgrade.",
+    "You can still see your activity together. You can send money or a request link once they upgrade.",
   requestHint: (tag: string) =>
-    `@${tag} hasn't upgraded yet. You can request funds once they upgrade.`,
+    `@${tag} hasn't upgraded yet. You can send a request link once they upgrade.`,
   payPageHint: "They haven't upgraded yet. You can pay them once they upgrade.",
 }
 
@@ -124,8 +124,8 @@ export function migrationSummary(amount: string): string {
 export const keepOpenCopy = {
   title: "Keep zk.money open",
   phone:
-    "Don't close this app or browser, switch apps, or lock your phone until your funds are sent, usually a few minutes.",
-  desktop: "Don't close this tab or browser until your funds are sent, usually a few minutes.",
+    "Don't close this app or browser, switch apps, or lock your phone until your money is sent, usually a few minutes.",
+  desktop: "Don't close this tab or browser until your money is sent, usually a few minutes.",
 }
 
 /** The sheet when an action waits on the upgrade (Figma 12709:37036). */
@@ -141,7 +141,7 @@ export const actionUpgradeTitle: Record<WalletAction, string> = {
 }
 
 /** The claim prompt's line for an account that must upgrade before it claims. */
-export const claimUpgradeLead = "Upgrade your account to claim these funds"
+export const claimUpgradeLead = "Upgrade your account to claim this money"
 
 /** Under an action's title while the wallet checks whether the account must upgrade first. */
 export const checkingLead = "Checking whether your account needs to upgrade first."
@@ -153,7 +153,7 @@ export const finishingCopy = {
 }
 
 /** The dialog over a run the wallet follows to the end by itself. */
-export const followingLead = "Your funds are on their way. Nothing more is needed from you."
+export const followingLead = "Your money is on its way. Nothing more is needed from you."
 
 /** Home's banner for where the upgrade stands (Figma 12709:35478); none while there is nothing to say. */
 export function upgradeBannerCopy(
@@ -164,7 +164,7 @@ export function upgradeBannerCopy(
       // actionGate.ts blocks every action while an upgrade is offered.
       return {
         title: "Upgrade to keep using zk.money",
-        body: "A better wallet with quicker transactions.",
+        body: "A better wallet with quicker payments.",
         cta: "Upgrade now",
       }
     case "finishing":
@@ -179,7 +179,7 @@ export function upgradeBannerCopy(
             : "Processing your upgrade",
       }
     case "failed":
-      return { title: "Couldn't check your old funds", body: "Tap to try again." }
+      return { title: "Couldn't check your old balance", body: "Tap to try again." }
     default:
       return null
   }

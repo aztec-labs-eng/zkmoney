@@ -106,7 +106,7 @@ export async function signInWithGoogleIdToken(
     }
     const timeout = setTimeout(
       () =>
-        settle(() => reject(new WalletError("aborted", "Google sign-in timed out — try again"))),
+        settle(() => reject(new WalletError("aborted", "Google sign-in timed out. Try again."))),
       SIGNIN_TIMEOUT_MS,
     )
     signal?.addEventListener("abort", abort, { once: true })

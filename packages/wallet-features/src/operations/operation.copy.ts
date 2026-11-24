@@ -83,5 +83,5 @@ export default {
   /** An arrival address runs before the burn: nothing moved, and the move is offered again. */
   migrationArrival: "Nothing moved. You can try again.",
   /** A transaction button's label while a transaction proves that no flow names. */
-  busy: "Another transaction in progress…",
+  busy: "Another payment in progress…",
 } as const

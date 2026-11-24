@@ -27,8 +27,8 @@ import copy from "./ClaimLinkModal.copy"
 
 const BEAT_LABEL: Record<ClaimBeat, string> = {
   "signing-in": "Signing in with Google…",
-  "proving-jwt": "Proving your email — this can take a minute",
-  "building": "Preparing transaction…",
+  "proving-jwt": "Checking your email. This can take a minute.",
+  "building": "Preparing your claim…",
 }
 const SIGNING_LABEL = "Confirm with passkey…"
 
@@ -103,8 +103,8 @@ export function ClaimLinkModal({
                 : waiting
                 ? waiting
                 : link.flavor === "email"
-                ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
-                : "Accept to receive funds in your account"}
+                ? `Confirm ${link.email ?? "your email"} to receive the money in your account`
+                : "Accept to receive the money in your account"}
             </span>
           </div>
         </div>
@@ -118,7 +118,7 @@ export function ClaimLinkModal({
           <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
           {link.txHash && (
             <ConfirmationSheetDetailRow
-              label="Tx hash"
+              label="Payment ID"
               value={
                 <a
                   className="ww-request-detail__hash"

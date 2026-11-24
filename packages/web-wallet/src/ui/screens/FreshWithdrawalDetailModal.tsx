@@ -27,7 +27,7 @@ import { withdrawalHeroAmount, withdrawalStatus } from "./WithdrawalDetailModal"
 import { waitingNote } from "../../features/withdraw/waitingNote"
 
 export const FUNDS_UNSENT_NOTE =
-  "Only the gas reached this address. The funds stayed in your balance, so you can withdraw them again."
+  "Only the ETH for network fees reached this address. The rest of your money stayed in your balance, so you can withdraw it again."
 
 export function FreshWithdrawalDetailModal({
   group,
@@ -112,7 +112,7 @@ export function FreshWithdrawalDetailModal({
                   onClick={() => onViewLeg(record)}
                 >
                   <span className="ww-deposit__connect-text">
-                    <b>{record.groupLeg === "gas" ? "Gas" : "Funds"}</b>
+                    <b>{record.groupLeg === "gas" ? "Network fee ETH" : "Money"}</b>
                     {/* The no-break space keeps the unit with its figure in a narrow column. */}
                     {estimate && record.swapOutput && (
                       <span>

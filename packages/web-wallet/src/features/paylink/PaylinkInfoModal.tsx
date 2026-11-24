@@ -8,8 +8,8 @@ import { StableCopy } from "../../ui/StableCopy"
 
 /** Without a sponsored cash-out to Ethereum, then with one. */
 const LEAD = [
-  "A private link that carries funds. Share it with anyone. They'll need a zk.money account to claim.",
-  "A private link that carries funds. Share it with anyone, no zk.money account needed.",
+  "A private link that carries money. Share it with anyone. They'll need a zk.money account to claim it.",
+  "A private link that carries money. Share it with anyone, no zk.money account needed.",
 ]
 const RECEIVE = [
   "With a zk.money account, receive free and instantly in zk.money, or to any Ethereum address for a fee.",
@@ -25,10 +25,10 @@ const steps = (voucher: boolean | undefined) =>
   [
     [
       "Set an amount, share the link",
-      "Message, email or QR code. The funds wait in the link, privately.",
+      "Message, email or QR code. The money waits in the link, privately.",
     ],
     ["They choose how to receive", <StableCopy variants={RECEIVE} shown={shownVariant(voucher)} />],
-    ["Not claimed? Take it back", "Only you can reclaim the funds while the link is unclaimed."],
+    ["Not claimed? Take it back", "Only you can reclaim the money while the link is unclaimed."],
   ] as const
 
 /**
@@ -54,7 +54,7 @@ export function PaylinkInfoModal({
     <Modal
       variant="create"
       className="ww-paylink-info"
-      label="Send funds via paylink"
+      label="Send money by paylink"
       onClose={onClose}
     >
       <div className="ww-create-modal__body">
@@ -62,7 +62,7 @@ export function PaylinkInfoModal({
           <div className="ww-invite-modal-head">
             <img src={envelope} alt="" width={120} height={102} />
             <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">
-              Send funds via paylink
+              Send money by paylink
             </h2>
             <p className="ww-paylink-info__lead">
               <StableCopy variants={LEAD} shown={shownVariant(voucher)} />
@@ -93,7 +93,7 @@ export function PaylinkInfoModal({
             onGotIt()
           }}
         >
-          Got it!
+          Got it
         </button>
       </div>
     </Modal>

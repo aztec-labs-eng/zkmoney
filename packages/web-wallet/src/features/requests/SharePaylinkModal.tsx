@@ -56,7 +56,7 @@ export function SharePaylinkModal({
   )
   const short = useShortRequestLink(unpublished)
   const url = request.shortLink ?? short.url
-  const sharing = useLinkSharing(url, "Payment request", requestShareText(request.amount))
+  const sharing = useLinkSharing(url, "Request link", requestShareText(request.amount))
   const { copied } = sharing
   const copy = () => {
     short.publish()
@@ -104,14 +104,14 @@ export function SharePaylinkModal({
                 onClick={onCancel}
               />
               <PrimaryGradientButton
-                title={copied ? "Copied!" : phone ? "Share" : "Copy link"}
+                title={copied ? "Copied" : phone ? "Share" : "Copy link"}
                 onClick={() => void (phone ? share() : copy())}
               />
             </div>
           ) : url ? (
             <div className="ww-share-modal__buttons">
               <PrimaryGradientButton
-                title={copied ? "Copied!" : "Copy link"}
+                title={copied ? "Copied" : "Copy link"}
                 buttonStyle="secondary"
                 onClick={() => void copy()}
               />

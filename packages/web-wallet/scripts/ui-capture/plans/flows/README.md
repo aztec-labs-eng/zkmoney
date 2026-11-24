@@ -13,7 +13,7 @@ These captures show the production components, route guards, navigation, packet 
 | `send-post-signing-failure.json` | Simulated submission failure after the hand-off to the bell; the failure lands only on its notification row. |
 | `withdraw-post-signing-failure.json` | Simulated submission failure after signing: the withdraw sheet shows the error over its review, and the bell keeps a Withdrawal failed row. |
 | `send-cancel.json` | Cancel before proving begins; the service reaches the existing cancellation callback. |
-| `withdraw.json`, `withdraw-retry.json` | Recipient, its name and privacy card, amount and fee with the Fast/Standard speed cards, the optional ETH for gas left at None, review, simulated signing and the status step; after the sheet closes, the bell and its running row; failure and retry. |
+| `withdraw.json`, `withdraw-retry.json` | Recipient, its name and privacy card, amount and fee with the Fast/Standard speed cards, the optional ETH for network fees left at None, review, simulated signing and the status step; after the sheet closes, the bell and its running row; failure and retry. |
 | `deposit.json` | Show deposit address from the landing: the coin on Ethereum, privacy notice and generated address; then Connect wallet from the landing: the coin, amount, review, simulated submission and the sent sheet waiting for the deposit. |
 | `withdraw-swap.json`, `withdraw-quote-states.json` | The To coin from the network and coin picker, illustrative quote, amount/review, simulated withdrawal handoff, loading and unavailable estimate. |
 | `withdraw-limits.json` | A 10,000 balance: the amount before typing, MAX at 5,000, one cent over with the limit notice and its disabled Continue scrolled into view, and Enter on "Use maximum" and Continue reaching the review at the limit. |
@@ -39,7 +39,7 @@ These captures show the production components, route guards, navigation, packet 
 | `panels.json` | Send, receive, withdrawal entry, conversation, Settings, feedback and registration panel geometry. |
 | `deposit-processing-blocked.json` | Pending deposits against an empty capacity bucket: the activity rows, the detail sheet's reason block, and Recover opening the recovery-only sheet with no sweep offered. |
 | `deposit-processing-fresh.json` | A fresh USDC deposit with enough capacity: its row, detail sheet and bell live row keep their phase wording, with no delay reason. |
-| `deposit-recovery-reveal.json` | A recovery-only sheet opened against an empty bucket offers Sweep now once Check again reads capacity; a deposit over the network's per-deposit maximum stays recovery-only. |
+| `deposit-recovery-reveal.json` | A recovery-only sheet opened against an empty bucket offers Finish deposit once Check again reads capacity; a deposit over the network's per-deposit maximum stays recovery-only. |
 | `registration-earned-blocked.json` | An earned registration whose broadcast is spent, funded and held by capacity: the manual sweep action states its reason and Check again. |
 
 ## Layout decisions

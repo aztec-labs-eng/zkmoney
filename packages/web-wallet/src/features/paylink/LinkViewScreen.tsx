@@ -67,7 +67,7 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
   return (
     <OnboardingLayout>
       <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
+        <ScreenNavBar title="Paylink" onLeading={() => navigate("/")} />
         <Card style={{ marginTop: 24 }}>
           <div
             style={{
@@ -212,11 +212,11 @@ function FullLinkView({ fragment }: { fragment: string }) {
   return (
     <OnboardingLayout>
       <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
+        <ScreenNavBar title="Paylink" onLeading={() => navigate("/")} />
         <Card style={{ marginTop: 24 }}>
           <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
             {unsupported
-              ? "Email-locked payment links aren't supported in this wallet. Ask the sender for a new link."
+              ? "Email-locked paylinks aren't supported in this wallet. Ask the sender for a new link."
               : "This link is malformed or incomplete. Check that the full URL was copied."}
           </div>
         </Card>

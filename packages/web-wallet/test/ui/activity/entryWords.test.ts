@@ -131,7 +131,7 @@ describe("entryWords", () => {
     const words = entryWords(deposit({ action: "sweep" }), ctx())
     expect(words.sweep).toBe(true)
     expect(entryLine(words, "inProgress", at(9, 30))).toBe(
-      `Sweep needed · ${shortL1Addr(WALLET)} · 09:30`,
+      `${copy.status.sweepNeeded} · ${shortL1Addr(WALLET)} · 09:30`,
     )
     expect(entryWords(deposit({ action: "recover" }), ctx()).sweep).toBeUndefined()
   })

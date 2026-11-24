@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import {
+  DEPOSIT_PHASE_COPY,
   WITHDRAWAL_PHASE_COPY,
   upgradeRunsOf,
   type ActivityItem,
@@ -78,14 +79,18 @@ describe("depositStatus", () => {
     expect(depositStatus(deposit("sweeping", SWEEP_TX)).badge).toBe("pending")
   })
 
-  it("reads Awaiting funds, Receiving, Crediting, then Completed", () => {
-    expect(depositStatus(deposit("resolved")).label).toBe("Awaiting funds")
-    expect(depositStatus({ ...deposit("broadcast"), amount: "0" }).label).toBe("Awaiting funds")
+  it("reads Waiting for deposit, Receiving, Updating balance, then Completed", () => {
+    expect(depositStatus(deposit("resolved")).label).toBe(DEPOSIT_PHASE_COPY.resolved.status)
+    expect(depositStatus({ ...deposit("broadcast"), amount: "0" }).label).toBe(
+      DEPOSIT_PHASE_COPY.resolved.status,
+    )
     for (const phase of ["funding", "funded", "broadcast", "sweeping"] as const) {
       expect(depositStatus(deposit(phase)).label, phase).toBe("Receiving")
     }
     expect(depositStatus(deposit("sweeping", SWEEP_TX)).label).toBe("Receiving")
-    expect(depositStatus(deposit("pendingClaim")).label).toBe("Crediting")
+    expect(depositStatus(deposit("pendingClaim")).label).toBe(
+      DEPOSIT_PHASE_COPY.pendingClaim.status,
+    )
     expect(depositStatus(deposit("claimed")).label).toBe("Completed")
   })
 })
@@ -109,10 +114,12 @@ describe("depositRowStatusLabel", () => {
   })
 
   it("names where a deposit still moving is, with a badge the row draws", () => {
-    expect(depositRowStatusLabel(deposit("resolved"))).toBe("Awaiting funds")
+    expect(depositRowStatusLabel(deposit("resolved"))).toBe(DEPOSIT_PHASE_COPY.resolved.pill)
     expect(depositRowStatusLabel(deposit("broadcast"))).toBe("Receiving")
     expect(depositRowStatusLabel(deposit("sweeping"))).toBe("Receiving")
-    expect(depositRowStatusLabel(deposit("pendingClaim"))).toBe("Crediting")
+    expect(depositRowStatusLabel(deposit("pendingClaim"))).toBe(
+      DEPOSIT_PHASE_COPY.pendingClaim.pill,
+    )
     for (const phase of DEPOSIT_PHASES) {
       const label = depositRowStatusLabel(deposit(phase))
       if (label) expect(statusBadgeStyle(label), phase).toBeDefined()

@@ -88,7 +88,7 @@ describe("an operation's entry", () => {
 
   it.each([
     ["Assertion failed: Gas settings exceed whitelist max_fee", /network fees are too high/],
-    ["Assertion failed: allowance exhausted", /no sponsored transactions left/],
+    ["Assertion failed: allowance exhausted", /used up its sponsored allowance/],
   ])("words a send the sponsorship refused after its screen handed off: %s", (refusal, words) => {
     const record = {
       operationId: "op-h",

@@ -81,7 +81,7 @@ const stageLabel = (run: string): Record<ExitAction, Record<L1ExitStage, string>
 })
 
 const EXECUTE_COPY =
-  "No relayer has run this swap. You can run it yourself: the recipient is paid in the asset you chose, the tip this withdrawal set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything."
+  "No relayer has run this swap. You can run it yourself: the recipient is paid in the token you chose, the tip this withdrawal set aside for whoever runs it comes back to your wallet, and you pay only the network fee. If a relayer gets there first, your run completes without doing anything."
 
 const RECOVER_SECONDARY_COPY = "Or send the DAI to an Ethereum address instead of swapping it."
 
@@ -152,7 +152,7 @@ export function SwapExitModal({
     ? `${swap.amount} ${displayTokenSymbol(swap.tokenSymbol)}`
     : moveValue !== undefined
     ? usdAtomicFloor(moveValue)
-    : "the move's funds"
+    : "the move's money"
   const connected = bridgeMode || (!!l1.account && !l1.wrongChain)
   const readyToExecute = connected
   const readyToRecover = connected && !!target && cleared
@@ -340,8 +340,8 @@ export function SwapExitModal({
               error={destination && !typedValid ? "That isn't a valid Ethereum address" : undefined}
             />
             <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-              Anyone can submit the transaction, but only this address receives the {held}, so check
-              it carefully.
+              Anyone can submit it, but only this address receives the {held}, so check it
+              carefully.
             </span>
             {target && !cleared && (
               <ScreeningNotice
@@ -415,7 +415,7 @@ export function SwapExitModal({
                   : `${amount} sent to ${target ? shortL1Addr(target) : "the address you chose"}.`}
               </p>
             </div>
-            {txHash && <HashRow label="Transaction ID" hash={txHash} url={l1TxUrl(txHash)} />}
+            {txHash && <HashRow label="Ethereum ID" hash={txHash} url={l1TxUrl(txHash)} />}
             <PrimaryGradientButton title="Done" onClick={onClose} />
           </div>
         )}

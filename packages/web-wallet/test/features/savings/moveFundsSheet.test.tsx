@@ -18,6 +18,7 @@ import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
 import { defaultConfig } from "../../support/page"
 import copy from "@obsidion/wallet-features/savings/MoveFundsSheet/MoveFundsSheet.copy"
+import { fmt } from "../../../src/lib/fmt"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
@@ -273,7 +274,7 @@ describe("MoveFundsSheet", () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("10")
     await settle()
-    expect(host.textContent).toContain("Balance not enough for the amount plus the fee ($12.00)")
+    expect(host.textContent).toContain(fmt(copy.feeOverspent, { amount: "$12.00" }))
     expect(button("Review").disabled).toBe(true)
   })
 
@@ -312,7 +313,7 @@ describe("MoveFundsSheet", () => {
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
     expect(host.textContent).toContain(copy.title.out)
     expect(host.textContent).toContain("Available: $714.28")
-    act(() => button("MAX").click())
+    act(() => button(copy.max).click())
     await settle()
     expect(input().value).toBe("714.28")
     expect(host.textContent).toContain("$714.28")
@@ -338,7 +339,7 @@ describe("MoveFundsSheet", () => {
       assetDecimals: 6,
     })
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
-    act(() => button("MAX").click())
+    act(() => button(copy.max).click())
     await settle()
     expect(input().value).toBe("105.5")
     expect(state.quote).toHaveBeenLastCalledWith("out", 100n * ONE)
@@ -350,7 +351,7 @@ describe("MoveFundsSheet", () => {
   it("moves in the whole DAI balance for MAX, past the cent the field shows", async () => {
     state.balance = 50n * ONE + (129999n * ONE) / 1_000_000n
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    act(() => button("MAX").click())
+    act(() => button(copy.max).click())
     await settle()
     expect(input().value).toBe("50.12")
     // The way back is quoted after it, so this is not the last call.
@@ -782,7 +783,7 @@ describe("sharesFor", () => {
 describe("MoveFundsSheet, notes", () => {
   it("shows the fee loading while a quote is in flight, and holds Review until it lands", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    expect(host.textContent).toContain("L1 fee$--")
+    expect(host.textContent).toContain(`${copy.l1Fee}$--`)
     expect(host.querySelector(".zkm-spinner-icon")).toBeNull()
     type("10")
     expect(host.textContent).toContain("Getting fee…")
@@ -792,7 +793,7 @@ describe("MoveFundsSheet, notes", () => {
     await settle()
     expect(host.textContent).not.toContain("Getting fee…")
     expect(host.querySelector(".zkm-spinner-icon")).toBeNull()
-    expect(host.textContent).toContain("L1 fee$2.00")
+    expect(host.textContent).toContain(`${copy.l1Fee}$2.00`)
     expect(button("Review").disabled).toBe(false)
   })
 

@@ -173,7 +173,7 @@ test("Feedback headings clear Close through form states, scrolling and native di
         await textarea.evaluate((node) => { node.style.removeProperty("height") })
         await sheet.evaluate((node) => { node.scrollTop = 0 })
         await submit.click()
-        await dialog.getByText("Got it.", { exact: true }).waitFor()
+        await dialog.getByText("Sent. Thank you.", { exact: true }).waitFor()
         await shot("sent")
         await dialog.getByRole("button", { name: "Done", exact: true }).click()
         await closed()

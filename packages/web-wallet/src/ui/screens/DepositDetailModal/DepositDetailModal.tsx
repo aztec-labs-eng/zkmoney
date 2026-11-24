@@ -285,14 +285,14 @@ export function DepositDetailModal({
         )}
         {record.sweepTxHash && !record.direct && (
           <DepositHashFact
-            label="Sweep tx"
+            label="Add to balance ID"
             hash={record.sweepTxHash}
             url={l1TxUrl(record.sweepTxHash)}
           />
         )}
         {record.recoveryTxHash && (
           <DepositHashFact
-            label="Recovery tx"
+            label="Recovery ID"
             hash={record.recoveryTxHash}
             url={l1TxUrl(record.recoveryTxHash)}
           />

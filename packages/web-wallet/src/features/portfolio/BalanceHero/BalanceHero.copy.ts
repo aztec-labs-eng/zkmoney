@@ -1,7 +1,7 @@
 export default {
   actions: {
     deposit: "Deposit",
-    request: "Request",
+    request: "Receive",
     send: "Send",
     move: "Move",
     withdraw: "Withdraw",

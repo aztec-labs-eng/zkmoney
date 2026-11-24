@@ -1,8 +1,8 @@
 export default {
   title: "Money that moves privately",
-  subtitle: "Pay, get paid and save onchain. Your balance and transactions are private by default.",
+  subtitle: "Send, receive and save onchain. Your balance and activity are private by default.",
   logIn: "Log in",
-  create: "Create Account",
+  create: "Create account",
   cancel: "Cancel",
   newHere: "New here?",
   haveAccount: "I already have an account",

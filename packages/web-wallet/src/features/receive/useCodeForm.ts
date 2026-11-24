@@ -78,8 +78,6 @@ export function useCodeForm(
     setAmount: (value) => setAmount(decimalInput(value)),
     setNote,
     amountError: amountError(amount.trim()),
-    error: failed
-      ? "Your pay QR code didn't update. Edit the amount or note to try again."
-      : undefined,
+    error: failed ? "Your QR code didn't update. Edit the amount or note to try again." : undefined,
   }
 }

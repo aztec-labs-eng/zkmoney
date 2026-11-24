@@ -96,7 +96,7 @@ export function OneTimeAddressWarning({
       )}
       <div className="ww-deposit-warning__actions">
         <PrimaryGradientButton
-          title="Got it!"
+          title="Got it" // debt-check-ignore: copy sweep AZT-354 reworded an existing label, unmigrated component
           onClick={onGotIt}
           style={{ width: 166, height: 48 }}
         />

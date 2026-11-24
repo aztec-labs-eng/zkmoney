@@ -11,7 +11,7 @@ import { activeSigningFlow, passkeyTelemetry } from "../../lib/passkeyTelemetry"
 export class SignerKeyMismatchError extends Error {
   constructor() {
     super(
-      "This passkey's signature doesn't match the key this browser recorded for it. Clear this site's data and sign in again.",
+      "This passkey doesn't match the one this browser saved for it. Clear this site's data and sign in again.",
     )
     this.name = "SignerKeyMismatchError"
   }

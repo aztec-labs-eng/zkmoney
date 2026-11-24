@@ -39,7 +39,7 @@ async function depositSheet(width, height, report) {
   await page.locator(".ww-shell").waitFor({ state: "visible" })
   await page.goto(`${base.origin}/deposit?flowFixture=success`, { waitUntil: "domcontentloaded" })
   await page.locator(".ww-deposit-disclaimer").waitFor({ state: "visible" })
-  await page.getByRole("button", { name: "Got it!" }).click()
+  await page.getByRole("button", { name: "Got it" }).click()
   await page.getByRole("button", { name: /^USDC/ }).click()
   const dialog = page.locator("dialog.ww-modal-overlay:modal")
   await animationsDone(dialog)
@@ -129,7 +129,7 @@ test("the phone card keeps the address on one line inside the card at 375px", { 
   }
 })
 
-// The Move funds sheet on the savings fixtures, with a picker beside each amount.
+// The Move money sheet on the savings fixtures, with a picker beside each amount.
 async function moveFundsSheet(width, height, report) {
   const context = await browser.newContext({
     viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: "reduce", hasTouch: true, isMobile: true,
@@ -142,7 +142,7 @@ async function moveFundsSheet(width, height, report) {
   await page.clock.setFixedTime(new Date(FIXTURE_TIME))
   await page.goto(`${base.origin}/savings?demo=fresh&flowFixture=success&savingsFixture=switch`, { waitUntil: "domcontentloaded" })
   await page.getByTestId("savings-balance").waitFor({ state: "visible" })
-  await page.getByRole("button", { name: "Move funds", exact: true }).first().click()
+  await page.getByRole("button", { name: "Move money", exact: true }).first().click()
   await page.getByTestId("move-change-to").waitFor({ state: "visible" })
   const dialog = page.locator("dialog.ww-modal-overlay:modal")
   await animationsDone(dialog)

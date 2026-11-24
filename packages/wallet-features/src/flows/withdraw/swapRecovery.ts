@@ -138,7 +138,7 @@ export async function recoverSwapWithdrawal(
   const target = opts.destination ?? record.recipient
   if (!isAddress(target)) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("Enter the Ethereum address that should receive the recovered funds.")
+    throw new Error("Enter the Ethereum address that should receive the recovered money.") // debt-check-ignore: copy sweep AZT-354 reworded an existing message
   }
   const nonce = escrowLeg(record)?.nonce
   if (!nonce) {
@@ -314,7 +314,7 @@ function bearerRecoverer(
   const { config, platform } = session.page
   if (platform.l1.viaHelperPage()) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("Open this link in a browser with the recipient's wallet to recover the funds.")
+    throw new Error("Open this link in a browser with the recipient's wallet to recover the money.") // debt-check-ignore: copy sweep AZT-354 reworded an existing message
   }
   const account = record.recipient as Address
   return {
@@ -330,7 +330,7 @@ function bearerRecoverer(
       if (connected.toLowerCase() !== signer.toLowerCase()) {
         // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error(
-          `Connect ${signer} — the address this link was claimed to — to sign the recovery.`,
+          `Connect ${signer}, the address this link was claimed to, to sign the recovery.`,
         )
       }
       return await walletClient.signMessage({ account: connected, message: { raw: digest } })

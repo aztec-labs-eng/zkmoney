@@ -8,6 +8,7 @@ import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
 import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
 import { fmt } from "../../../src/lib/fmt"
+import sheetCopy from "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
 import { testScreenings } from "../../support/page"
 
@@ -192,7 +193,7 @@ describe("DepositScreen with the address sheet", () => {
     await render()
     await openCoin("USDC")
     await act(async () => byTestId("deposit-copy")!.click())
-    expect(byTestId("deposit-copy")!.textContent).toBe("Address copied!")
+    expect(byTestId("deposit-copy")!.textContent).toBe(sheetCopy.copiedCta)
     await closeSheet()
     await openCoin("USDC")
     await tick(COPIED_MS + 1_000)

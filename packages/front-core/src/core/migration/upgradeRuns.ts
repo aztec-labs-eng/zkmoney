@@ -113,7 +113,7 @@ export function upgradeLegStatus(leg: UpgradeLeg): string {
 }
 
 /** A leg's steps before it settles, earliest first. */
-const STEPS = ["Waiting for approval", "Approved", "Releasing", "Receiving", "Crediting"]
+const STEPS = ["Waiting for approval", "Approved", "Releasing", "Receiving", "Updating balance"]
 
 /**
  * A run's row status: the least advanced step among legs still to settle, a stop such as Needs

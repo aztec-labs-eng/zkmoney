@@ -19,7 +19,7 @@ export default {
     inProgress: "In progress",
     failed: "Failed",
     // Proposed: a deposit that waits on a manual sweep.
-    sweepNeeded: "Sweep needed",
+    sweepNeeded: "Ready to add",
   },
   withTime: "{status} · {time}",
   // Proposed copy, pending review.

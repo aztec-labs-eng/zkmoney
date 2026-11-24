@@ -67,7 +67,7 @@ export function GoldenTicketHead({
 }) {
   return (
     <div className="ww-ticket-head">
-      <span className="ww-ticket-head__badge">{paid ? "Payment link" : "Golden ticket"}</span>
+      <span className="ww-ticket-head__badge">{paid ? "Paylink" : "Golden ticket"}</span>
       <h2 className="ww-ticket-head__title">{paid ? "Pick any name" : "Pick any name, free"}</h2>
       {amount !== undefined && (
         <TicketPaymentCard
@@ -188,7 +188,7 @@ function GoldenTicket({ amount, tokenDecimals, tokenSymbol, senderTag, tag, paid
   return (
     <div className="ww-golden-ticket">
       <div className="ww-golden-ticket__top">
-        <span className="ww-golden-ticket__kicker">{paid ? "Payment link" : "Golden ticket"}</span>
+        <span className="ww-golden-ticket__kicker">{paid ? "Paylink" : "Golden ticket"}</span>
         <span className="ww-golden-ticket__admit">Admit one</span>
       </div>
       <div className="ww-golden-ticket__body">

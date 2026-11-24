@@ -370,7 +370,7 @@ export function PaylinkVisitorScreen({
       ? countdown
       : !deps
       ? "Connecting…"
-      : "Slower. Public onchain payment."
+      : "Slower. This payment will be public on the blockchain."
     const externalPending = !error && (checking || (!unreadable && !countdown && !deps))
     page = (
       <InvitationChrome actions={bell} page={session.page}>
@@ -535,7 +535,7 @@ function VisitorSummary({
       {(withdrawal || closed || noVoucher) && (
         <p className="ww-paylink-summary__caption">
           {withdrawal
-            ? `${withdrawalStatus(withdrawal).label} — to ${shortL1Addr(withdrawal.recipient)}`
+            ? `${withdrawalStatus(withdrawal).label}, to ${shortL1Addr(withdrawal.recipient)}`
             : closed
             ? closed.caption
             : "Log in or sign up to zk.money to receive your payment"}

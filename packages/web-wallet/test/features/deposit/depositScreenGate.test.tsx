@@ -90,7 +90,8 @@ let wallet: ReturnType<typeof fakeL1Wallet>
 beforeEach(async () => {
   // An account's session: a visitor's files no registration.
   await writeDeviceKeys(deviceDb, { storageId: "a1" })
-  const session = openTestSession({ capacity: capacityFake,
+  const session = openTestSession({
+    capacity: capacityFake,
     wallet: aztec.obsidionWallet,
     contractService: {},
     account: { getAddress: () => "0xaztec" },
@@ -169,7 +170,7 @@ describe("DepositScreen — claiming gate", () => {
   const dismissDisclaimer = () =>
     act(async () => {
       const gotIt = [...container.querySelectorAll("button")].find(
-        (b) => b.textContent === "Got it!",
+        (b) => b.textContent === "Got it",
       )
       gotIt?.click()
     })

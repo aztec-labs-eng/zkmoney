@@ -126,7 +126,7 @@ const WALLET_ROWS: Record<string, RefusalRow> = {
     retry: false,
     message:
       "Your turn came up and your tag is held for you. Pick it back up below to finish signing " +
-      "up — a wallet needs its tag before it can send or deposit.",
+      "up. A wallet needs its tag before it can send or deposit.",
   },
   // No message: the screen writes it, naming the reserved tag.
   [RESERVED_REGISTRATION]: { title: "Your signup didn't finish", retry: false },

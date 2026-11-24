@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
+import { transactionsCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 
 vi.mock("../../../src/features/operations/useOperations", () => ({
   useLeavingLosesTransaction: () => false,
@@ -68,12 +69,12 @@ describe("TransactionsSheet", () => {
       />,
     )
     const text = document.body.textContent ?? ""
-    expect(text).toContain("Your transactions")
+    expect(text).toContain(transactionsCopy.title)
     expect(text).toContain("Everything on your balance before the upgrade.")
     expect(text.indexOf("Today")).toBeLessThan(text.indexOf("@cyphergirl"))
     expect(text.indexOf("Yesterday")).toBeLessThan(text.indexOf("Metamask"))
     act(() => root?.unmount())
     mount(<TransactionsSheet hydrated groups={[]} onClose={() => {}} />)
-    expect(document.body.textContent).toContain("No transactions yet.")
+    expect(document.body.textContent).toContain(transactionsCopy.empty)
   })
 })
