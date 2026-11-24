@@ -50,11 +50,8 @@ import {
 import { startBackupAdd } from "../backupPasskeyAdd"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import { useBackupEntryFacts } from "../useBackupEntryFacts"
-import {
-  buildBackupAddDeps,
-  buildBackupFlowDeps,
-  type BackupFlowDeps,
-} from "../backupPasskeyRuntime"
+import { buildBackupAddDeps, buildBackupFlowDeps } from "../backupPasskeyRuntime"
+import type { BackupFlowDeps } from "@obsidion/wallet-features/engine/backupPasskey/backupFlowDeps"
 import { useBackupRotation } from "../backupRotations"
 import {
   openFundFitFlow,

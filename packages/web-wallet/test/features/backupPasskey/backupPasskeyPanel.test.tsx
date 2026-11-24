@@ -84,7 +84,7 @@ import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdr
 import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
 import { fmt } from "../../../src/lib/fmt"
 import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
-import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
+import type { BackupFlowDeps } from "@obsidion/wallet-features/engine/backupPasskey/backupFlowDeps"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"

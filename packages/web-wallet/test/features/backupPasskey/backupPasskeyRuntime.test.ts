@@ -41,7 +41,7 @@ import {
   word,
 } from "../../support/backupAdd"
 import catalogCopy from "../../../src/errors/catalog.copy"
-import type { BackupFlowReads } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
+import type { BackupFlowReads } from "@obsidion/wallet-features/engine/backupPasskey/backupFlowDeps"
 
 // What the flow's dependencies read off the session and the other services, set per test.
 const fakes = vi.hoisted(() => ({
@@ -122,14 +122,12 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     floor: fakes.sweepFloor,
   }),
 }))
-const {
-  backupUserName,
-  buildBackupAddDeps,
-  buildBackupFlowDeps,
-  depositedAmount,
-  signedChangeFor,
-  sweepFunding,
-} = await import("../../../src/features/backupPasskey/backupPasskeyRuntime")
+const { backupUserName, buildBackupAddDeps, buildBackupFlowDeps } = await import(
+  "../../../src/features/backupPasskey/backupPasskeyRuntime"
+)
+const { depositedAmount, signedChangeFor, sweepFunding } = await import(
+  "@obsidion/wallet-features/engine/backupPasskey/backupFlowDeps"
+)
 
 /** The front-core reads the flow runs over: the test's L1 client, SIPA observations and tokens. */
 const FLOW_READS: BackupFlowReads = {

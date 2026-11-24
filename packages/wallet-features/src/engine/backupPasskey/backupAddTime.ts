@@ -21,7 +21,7 @@ import type { ObsidionWallet } from "@obsidion/sdk"
 import { withTimeout } from "@obsidion/front-core/headless"
 
 /** The page's withdrawal speed-up estimator, which the front builds. */
-type SpeedupPage = { speedupEstimator: Service<WithdrawalSpeedupEstimator> }
+export type SpeedupPage = { speedupEstimator: Service<WithdrawalSpeedupEstimator> }
 
 /** A cold proof calibration scans L1 logs; past this the bound takes the usual proof time. */
 const CALIBRATE_WITHIN_MS = 10_000

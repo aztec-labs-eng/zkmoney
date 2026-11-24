@@ -18,12 +18,17 @@ import {
   withNotes,
   withOperation,
   type BackupRotationRecord,
+  type KeyedSession,
+  type Page,
   type PaylinkRecord,
+  type ReadonlyStore,
   type RotationFlowDeps,
   type SignInput,
   type Session,
   tokenMetadata,
   type OnboardingKeys,
+  type StoredRecoveryMetadata,
+  type Write,
   RAIL_REGISTERED,
   generationFactories,
   withTimeout,
@@ -34,8 +39,10 @@ import {
   l1PublicClient,
   oxideAccountPasskey,
   requireTupleField,
-} from "@obsidion/front-core"
-import { runBackupPasskeyCreation, type BackupAddChoice } from "@obsidion/passkey-web"
+  type ExecutorReads,
+  type PageChainCore,
+  type SponsorParts,
+} from "@obsidion/front-core/headless"
 import {
   assertBackupSweepProfitable,
   backupSweepRefused,
@@ -54,77 +61,65 @@ import {
   rotationUserOpHash,
   settledBlockNumber,
   verifyPersistedRotation,
+  type AlphaAuthProvider,
   type BackupPasskeyAdd,
+  type CommitSecretInput,
   type FundingAmount,
   type BackupRotationTuple,
   type ObsidionAccount,
   type ObsidionWallet,
   type PersistedRotation,
+  type RecoveryMetadata,
   type RotationIntent,
 } from "@obsidion/sdk"
 import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
-import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
-import {
-  DepositReadError,
-  EmptyDepositError,
-} from "@obsidion/wallet-features/deposit/depositReadErrors"
+import { DepositReadError, EmptyDepositError } from "../../deposit/depositReadErrors"
 import {
   readStrandedToken,
   type StrandedToken,
-} from "@obsidion/wallet-features/engine/deposit/strandedToken"
-import { markCreatedHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
-import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+  type StrandedSession,
+} from "../deposit/strandedToken"
+import { markCreatedHere } from "../migration/upgradeLock"
+import { runOperation, type RunSession } from "../../operations/operations"
+import { flowCancelled } from "../../operations/flowCancelled"
 import {
   creatorLinkFor,
   linkRefundable,
   recoverSponsoredLink,
   type SponsoredPaylinkDeps,
-} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
-import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
+  type LinkPage,
+  type PaylinkSession,
+} from "../paylink/sponsoredPaylink"
+import { l2TokenService } from "../../token/l2TokenService"
 import {
   currentDeployment,
   noteSponsoredMine,
   runBurn,
   withdrawalOptions,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
-import { readBackupAddTakesMs } from "@obsidion/wallet-features/engine/backupPasskey/backupAddTime"
+  type BurnSession,
+} from "../withdraw/withdrawGateway"
+import { readBackupAddTakesMs, type SpeedupPage } from "./backupAddTime"
 import {
   backupMoveTokens,
   moveCap,
   moveCount,
   readMoveBalances,
   spendShapes,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupMoveTokens"
-import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
-import {
-  sponsoredTokenService,
-  walletOutcomeNode,
-} from "@obsidion/wallet-features/engine/backupPasskey/sponsoredSends"
-import { fundingSummary } from "@obsidion/wallet-features/engine/backupPasskey/fundingFigures"
-import {
-  rerootToPasskeySet,
-  sessionChanged,
-  type RerootDeps,
-} from "@obsidion/wallet-features/engine/backupPasskey/rerootToPasskeySet"
+  type MoveReads,
+} from "./backupMoveTokens"
+import { sponsoredTokenService, walletOutcomeNode, type SponsoredSendPage } from "./sponsoredSends"
+import { fundingSummary } from "./fundingFigures"
+import { rerootToPasskeySet, sessionChanged, type RerootDeps } from "./rerootToPasskeySet"
 import {
   publishRotationAddress,
   republishRotationAddress,
   seedRotationDeposit,
-} from "@obsidion/wallet-features/engine/backupPasskey/rotationPublish"
-import { linkFragmentOf } from "../../ui/screens/activityView"
+  type RotationDepositInput,
+} from "./rotationPublish"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
-
-/**
- * The name the backup passkey is created under: the account's tag, or a short form of the owner
- * for an identity without one. Either fits the user handle's name budget.
- */
-export function backupUserName(handle: string | undefined, owner: Address): string {
-  return handle || `${owner.slice(0, 6)}…${owner.slice(-4)}`
-}
 
 /** What the deposit address holds once a withdrawal of `withdrawn` is released, after its charges. */
 export function depositedAmount(live: FundingAmount, withdrawn: bigint): bigint {
@@ -143,56 +138,56 @@ export function sweepFunding(live: FundingAmount, saved: string | undefined): bi
   return held > b.sweepTip + b.beneficiaryFee ? held : undefined
 }
 
+/** What the flow reads and writes of its session's auth. */
+export interface BackupFlowAuth {
+  /** The unlocked session's master secret and signer; undefined while locked. */
+  sessionKeys: KeyedSession["auth"]["sessionKeys"]
+  /** The signer over a key in its account's set; `signal` ends the ceremony in flight. */
+  providerFor(passkey: {
+    credentialId: string
+    pubkeyHex: string
+    passkeys: readonly string[]
+    signal?: () => AbortSignal | undefined
+  }): AlphaAuthProvider
+  /** The tag's user record at `l2Address`. */
+  accountRecord(l2Address: string): Promise<RecoveryMetadata | undefined>
+  /** Whether the session still holds `credentialId`'s key, asked when it is read. */
+  holdsSession(credentialId: string): () => boolean
+  /** Stages the records the device keeps for the account's keys. */
+  stageRecoveryMetadata(w: Write, metas: readonly StoredRecoveryMetadata[]): Promise<void>
+  /** Marks `credentialId`'s record as read from the chain. */
+  recordLearned(credentialId: string): Promise<void>
+  /** Commits the key; false when the session lost its ownership before it saved. */
+  commitSecret(input: CommitSecretInput, stillOwns: () => boolean): Promise<number | false>
+  /** Whether the commit of `generation` still holds the session. */
+  sessionHeld(generation: number): boolean
+}
+
+/**
+ * The session the flow runs in: what each of its steps reads of it and of its page, and its auth and
+ * device. A front passes its own, with more.
+ */
+export type BackupFlowSession = Session &
+  SponsorParts &
+  StrandedSession &
+  BurnSession &
+  PaylinkSession &
+  RunSession &
+  RotationDepositInput["session"] & {
+    page: Page &
+      SpeedupPage &
+      SponsoredSendPage &
+      LinkPage & { chain: MoveReads & ExecutorReads & Pick<PageChainCore, "resolveTag"> }
+    auth: BackupFlowAuth
+    device: ReadonlyStore<{ credentialId?: string | null }>
+  }
+
 /** The session's root key as the flows name it: 64 bytes x‖y, hex, no prefix. */
-async function sessionRootKey(session: Pick<Session, "auth">, wallet: ObsidionWallet) {
+export async function sessionRootKey(session: KeyedSession, wallet: ObsidionWallet) {
   const keys = await unlockedSessionKeys(session, wallet)
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!keys) throw new Error("wallet locked")
   return { keys, rootPubkeyHex: keys.pubkeyHex.slice(2) }
-}
-
-/**
- * The add's dependencies for the signed-in session and the account the record names: the session
- * key is the root key, the auth service creates the passkey, and its rotations keep the record.
- * Nothing here reads the account's key list. The add attempt is not reported.
- */
-export async function buildBackupAddDeps(input: {
-  session: Session
-  owner: Address
-  choice?: BackupAddChoice
-  /** The add's try in this sheet, from 1; the add's report carries it. */
-  attempt?: number
-}): Promise<BackupAddDeps> {
-  const { auth, identity } = input.session
-  const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
-  const userName = backupUserName(identity.get().value?.handle, input.owner)
-  return {
-    owner: input.owner,
-    masterKey: () => new Uint8Array(keys.secretKey.toBuffer()),
-    create: (ceremony, observe, signal) =>
-      auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
-        userName,
-        observe,
-        ...(input.choice ? { choice: input.choice } : {}),
-        ...(signal ? { signal } : {}),
-      }),
-    track: (run) =>
-      trackBackupPasskeyAdd(run, {
-        choice: input.choice ?? "none",
-        attempt: (input.attempt ?? 1) > 1 ? "2+" : "1",
-      }),
-    store: accountRotations(input.session),
-  }
-}
-
-/** The web's pieces of the rotation flow. */
-const FRONT: BackupFlowFront = { declined: passkeyDeclined, linkFragmentOf }
-
-/** The rotation flow's dependencies for the session and `owner`, over the web's pieces. */
-export function buildBackupFlowDeps(
-  input: Omit<BackupFlowInput, "front">,
-): Promise<BackupFlowDeps> {
-  return backupFlowDeps({ ...input, front: FRONT })
 }
 
 /** How long the Fund step's fit read may take before it counts as failed. */
@@ -234,7 +229,7 @@ const READS: BackupFlowReads = { l1PublicClient, observeSipas, getOxideToken }
 
 /** The account and session a rotation flow runs for, and what it takes from its front. */
 export interface BackupFlowInput {
-  session: Session
+  session: BackupFlowSession
   owner: Address
   /** Hands the page the two-key account once the re-root switched to it. */
   switchAccount?: (account: ObsidionAccount) => void
@@ -278,7 +273,7 @@ export function signedChangeFor(
  * account's signer when the stored account names none.
  */
 export function rerootDeps(input: {
-  session: Session
+  session: BackupFlowSession
   wallet: Pick<ObsidionWallet, "deriveAccountAddress" | "createObsidionAccount">
   secretKey: OnboardingKeys["secretKey"]
   /** The one-key account's address, which the root's record still names. */
