@@ -46,7 +46,6 @@ import {
 import {
   assertBackupSweepProfitable,
   backupSweepRefused,
-  base64UrlToBytes,
   buildBackupSweep,
   fundingAmount,
   isWithdrawalSpent,
@@ -216,6 +215,8 @@ export interface BackupFlowFront {
   declined(error: unknown): boolean
   /** The reconstruction fragment of a stored claim URL; null when the URL carries none. */
   linkFragmentOf(paylink: string): string | null
+  /** The bytes of a backup passkey's base64url credential id; throws on a malformed one. */
+  credentialIdBytes(credentialId: string): Uint8Array
 }
 
 /** The front-core reads the flow runs over; a test passes its own. */
@@ -622,7 +623,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       if (!identity) throw new Error("no wallet identity")
       const add: BackupPasskeyAdd = {
         pubkey: pubkeyToR1KeyArg(record.backup.pubkeyHex),
-        credentialId: bytesToHex(base64UrlToBytes(record.backup.credentialId)),
+        credentialId: bytesToHex(front.credentialIdBytes(record.backup.credentialId)),
         envelope: `0x${envelopeHex}`,
       }
       const recipient = await twoKeyAddress(wallet, rootKey, record.backup.pubkeyHex)

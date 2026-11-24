@@ -1,5 +1,9 @@
 import { accountRotations, type Session } from "@obsidion/front-core"
-import { runBackupPasskeyCreation, type BackupAddChoice } from "@obsidion/passkey-web"
+import {
+  base64UrlToBytes,
+  runBackupPasskeyCreation,
+  type BackupAddChoice,
+} from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import {
   backupFlowDeps,
@@ -55,7 +59,11 @@ export async function buildBackupAddDeps(input: {
 }
 
 /** The web's pieces of the rotation flow. */
-const FRONT: BackupFlowFront = { declined: passkeyDeclined, linkFragmentOf }
+const FRONT: BackupFlowFront = {
+  declined: passkeyDeclined,
+  linkFragmentOf,
+  credentialIdBytes: base64UrlToBytes,
+}
 
 /** The rotation flow's dependencies for the session and `owner`, over the web's pieces. */
 export function buildBackupFlowDeps(
