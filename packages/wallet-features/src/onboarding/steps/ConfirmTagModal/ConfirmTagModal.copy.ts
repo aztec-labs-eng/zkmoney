@@ -1,18 +1,19 @@
 export default {
   notice: {
-    listed: "@{tag} is already on this browser — choose it in the list above, or",
-    inconclusive:
-      "@{tag}'s account has more passkeys than this version can read. Sign in on the device you registered on.",
-    notFound:
-      "No registered account for @{tag} yet. If you just signed up, continue with Show passkeys; otherwise check the spelling.",
-    reserved:
-      "@{tag} is reserved but not active yet. Tap Show passkeys and pick the passkey you reserved it with. Until its deposit lands, the network can't find @{tag} by name.",
-    staleRollup:
-      "@{tag} was registered on an earlier version of the network. Sign in on the device you registered on to move it.",
-    noKeyInstalled:
-      "@{tag}'s account has no passkey key installed yet. Continue with Show passkeys and sign in with the passkey you registered with.",
-    unreadable: "@{tag}'s passkey couldn't be read from the network. Continue with Show passkeys.",
-    lookupFailed: "Couldn't reach the network to look up @{tag}.",
+    listed: (tag: string) => `@${tag} is already on this browser — choose it in the list above, or`,
+    inconclusive: (tag: string) =>
+      `@${tag}'s account has more passkeys than this version can read. Sign in on the device you registered on.`,
+    notFound: (tag: string) =>
+      `No registered account for @${tag} yet. If you just signed up, continue with Show passkeys; otherwise check the spelling.`,
+    reserved: (tag: string) =>
+      `@${tag} is reserved but not active yet. Tap Show passkeys and pick the passkey you reserved it with. Until its deposit lands, the network can't find @${tag} by name.`,
+    staleRollup: (tag: string) =>
+      `@${tag} was registered on an earlier version of the network. Sign in on the device you registered on to move it.`,
+    noKeyInstalled: (tag: string) =>
+      `@${tag}'s account has no passkey key installed yet. Continue with Show passkeys and sign in with the passkey you registered with.`,
+    unreadable: (tag: string) =>
+      `@${tag}'s passkey couldn't be read from the network. Continue with Show passkeys.`,
+    lookupFailed: (tag: string) => `Couldn't reach the network to look up @${tag}.`,
   },
   keysReading: "Finding your passkeys…",
   keysFailed: "Couldn't find this account's passkeys on the network.",
