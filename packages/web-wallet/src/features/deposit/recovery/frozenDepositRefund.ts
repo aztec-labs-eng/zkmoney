@@ -14,7 +14,7 @@ import {
   openOldVersionExit,
   type WithdrawableSource,
 } from "../../migration/oldVersionWithdraw"
-import { sweptDepositsOf } from "../../migration/sourceSipaSources"
+import { sweptDepositsOf } from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
 import { portalContract } from "@obsidion/front-core"
 import {
   runFrozenExit,

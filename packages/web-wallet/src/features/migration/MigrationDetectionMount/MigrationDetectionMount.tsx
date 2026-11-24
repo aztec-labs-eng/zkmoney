@@ -72,7 +72,7 @@ import {
 } from "../migrationFunnel"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
 import { saveSetting } from "../../../platform/storage/deviceKeys"
-import type { HistoricResidualSummary } from "../historicResiduals"
+import type { HistoricResidualSummary } from "@obsidion/wallet-features/engine/migration/historicResiduals"
 import {
   migrationFeatureListed,
   probeAccountResiduals,
@@ -84,7 +84,7 @@ import {
   ManifestUnavailableError,
   watchForFeature,
   watchForFreeze,
-} from "../freezeWatch"
+} from "@obsidion/wallet-features/engine/migration/freezeWatch"
 import { itemNote, lockedUntil, money } from "../residualNotes"
 import { useSession } from "../../../session/session"
 import { runListedOperation } from "@obsidion/wallet-features/operations/operations"
@@ -160,9 +160,13 @@ import {
   releaseOldHoldingsWait,
   setOldVersionDestinations,
   upgradeMovedFunds,
-} from "../oldVersionBalance"
+} from "@obsidion/wallet-features/engine/migration/oldVersionBalance"
 import { useOldVersionHoldings } from "../useOldVersionHoldings"
-import { acquireUpgradeLock, checkUpgradeLock, releaseUpgradeLock } from "../upgradeLock"
+import {
+  acquireUpgradeLock,
+  checkUpgradeLock,
+  releaseUpgradeLock,
+} from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { useUpgradeLock } from "../useUpgradeLock"
 import { savingsTotal, sharePriceAt } from "../../savings/savingsLine"
 import styles from "./MigrationDetectionMount.module.css"

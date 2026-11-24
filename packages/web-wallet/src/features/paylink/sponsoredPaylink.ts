@@ -116,7 +116,10 @@ import {
 } from "../../lib/analytics"
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
 import { emailLockedLinksEnabled } from "../../config/features"
-import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
+import {
+  findHistoricTuple,
+  historicTokenContext,
+} from "@obsidion/wallet-features/engine/migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import {
   claimSponsorContext,

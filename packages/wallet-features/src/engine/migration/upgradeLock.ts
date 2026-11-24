@@ -10,7 +10,7 @@ import {
   type MetadataMigrationRecord,
   type PageChainConfig,
   type WalletPlatform,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 /** What the lock reads: the deployment the profile pins, and the device's stores. */
 export interface UpgradeLockPage {

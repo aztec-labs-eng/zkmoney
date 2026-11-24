@@ -70,7 +70,7 @@ import { signInDeps } from "../../identity/signInDeps"
 import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
 import { PHONE_CREATION } from "../../identity/signUpSheetOptions"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
-import { markNewAccountHere } from "../../migration/upgradeLock"
+import { markNewAccountHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import {
   clearClaimStash,
   clearTicketSignup,

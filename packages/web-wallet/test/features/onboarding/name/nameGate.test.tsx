@@ -21,7 +21,7 @@ const { migrationDialogReason, setUpgradeStatus, useMigrationDialogRequest } = a
   "../../../../src/features/migration/migrationDialog"
 )
 const { checkUpgradeLock, markCreatedHere } = await import(
-  "../../../../src/features/migration/upgradeLock"
+  "@obsidion/wallet-features/engine/migration/upgradeLock"
 )
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"

@@ -10,7 +10,7 @@ import {
   savingsHoldingRef,
   task,
   type Session,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type {
   CommittedSession,
   Contacts,
@@ -19,7 +19,7 @@ import type {
   Task,
   Service,
   WalletPlatform,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const imports = new Map<string, Promise<HistoricActivityImported | null>>()

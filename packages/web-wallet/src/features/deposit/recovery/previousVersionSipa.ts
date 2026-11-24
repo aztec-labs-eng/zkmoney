@@ -21,8 +21,8 @@ import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthSer
 import type { SourceRollupWallet } from "../../../platform/sourceRollupWallet"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
 import { sourceChain } from "../../../platform/sourceChain"
-import { readSourceHistory } from "../../migration/sourceHistoryReplay"
-import { sourceResolverKeys } from "../../migration/sourceSipaSources"
+import { readSourceHistory } from "@obsidion/wallet-features/engine/migration/sourceHistoryReplay"
+import { sourceResolverKeys } from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
 import copy from "./sipaRecovery.copy"
 
 /** Copies `sipa`'s record from the previous generation into this rollup's store, when it has one. */

@@ -22,7 +22,7 @@ import {
   WalletError,
   type Page,
   type RefundableSipaSource,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   fetchHistoricalResolverKeys,
   fetchHistoricalSipaResolverOperators,

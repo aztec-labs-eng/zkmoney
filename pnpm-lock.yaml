@@ -1281,6 +1281,9 @@ importers:
 
   packages/wallet-features:
     dependencies:
+      '@aztec-labs/aztec.js':
+        specifier: v6.0.0
+        version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core

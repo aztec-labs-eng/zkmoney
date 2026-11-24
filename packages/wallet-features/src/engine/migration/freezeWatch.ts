@@ -1,6 +1,6 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "viem"
-import { portalContract } from "@obsidion/front-core"
+import { portalContract } from "@obsidion/front-core/headless"
 import type { Pace } from "@obsidion/core/cadence"
 
 /** How often a live portal of another generation is checked for its freeze. */

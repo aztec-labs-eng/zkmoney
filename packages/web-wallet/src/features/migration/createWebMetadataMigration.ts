@@ -28,12 +28,19 @@ import { collectOnboardingKeys } from "../../session/account"
 import { stillCommitted } from "../../session/stillCommitted"
 import { portalContract } from "@obsidion/front-core"
 import { sourceChain } from "../../platform/sourceChain"
-import { historicTokenContext } from "./historicTokenContext"
-import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
-import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
-import { sourceSweptDeposits } from "./sourceSipaSources"
-import { oldVersionScope } from "./oldVersionBalance"
-import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
+import { historicTokenContext } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
+import {
+  sourceFrozenEscrows,
+  sourceLinkRows,
+} from "@obsidion/wallet-features/engine/migration/sourceFrozenEscrows"
+import { sourceSavingsDeposits } from "@obsidion/wallet-features/engine/migration/sourceSavingsDeposits"
+import { sourceSweptDeposits } from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
+import { oldVersionScope } from "@obsidion/wallet-features/engine/migration/oldVersionBalance"
+import {
+  FREEZE_POLL_MS,
+  ManifestUnavailableError,
+  pause,
+} from "@obsidion/wallet-features/engine/migration/freezeWatch"
 import { SourceBusyError } from "@obsidion/wallet-features/migration/migrationErrors"
 import { sharePriceAt } from "../savings/savingsLine"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"

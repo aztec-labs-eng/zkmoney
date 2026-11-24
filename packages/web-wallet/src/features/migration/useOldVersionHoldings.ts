@@ -3,7 +3,11 @@ import { memoryStore, type BalanceEntry, type RecordSet } from "@obsidion/front-
 import { useStore } from "@obsidion/front-core/react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { useSession } from "../../session/session"
-import { oldVersionHoldings, oldVersionReads, savedOldSavingsSources } from "./oldVersionBalance"
+import {
+  oldVersionHoldings,
+  oldVersionReads,
+  savedOldSavingsSources,
+} from "@obsidion/wallet-features/engine/migration/oldVersionBalance"
 import { useUpgradeLock } from "./useUpgradeLock"
 
 const NO_BALANCES = memoryStore<RecordSet<BalanceEntry>>({

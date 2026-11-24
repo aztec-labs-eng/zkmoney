@@ -87,31 +87,31 @@ const fakeAuth = () => ({
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({
   webStorage: { getItem: h.getItem },
 }))
-vi.mock("../../../src/features/migration/upgradeLock", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/upgradeLock", () => ({
   retiredSourceSettled: h.settled,
   recordRetiredSourceRead: h.recordRead,
   retiredSourceCandidate: h.candidate,
 }))
-vi.mock("../../../src/features/migration/sourceSavingsDeposits", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
 }))
-vi.mock("../../../src/features/migration/historicTokenContext", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   isReadableSource: h.isReadableSource,
 }))
 vi.mock("../../../src/platform/sourceChain", () => ({ sourceChain: h.sourceChain }))
 vi.mock("../../../src/features/paylink/chainTime", () => ({
   latestChainSeconds: h.latestChainSeconds,
 }))
-vi.mock("../../../src/features/migration/sourceFrozenEscrows", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/sourceFrozenEscrows", () => ({
   sourceFrozenEscrows: h.sourceFrozenEscrows,
   sourceLinkRows: h.sourceLinkRows,
   markRefundedSourceLinks: h.markRefundedSourceLinks,
 }))
-vi.mock("../../../src/features/migration/historicActivityImport", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/historicActivityImport", () => ({
   importHistoricActivityOnce: h.importOnce,
 }))
-vi.mock("../../../src/features/migration/historicResiduals", async (original) => ({
-  ...(await original<typeof import("../../../src/features/migration/historicResiduals")>()),
+vi.mock("../../../../wallet-features/src/engine/migration/historicResiduals", async (original) => ({
+  ...(await original<typeof import("@obsidion/wallet-features/engine/migration/historicResiduals")>()),
   probeHistoricResiduals: h.probe,
   countPendingWithdrawals: () => 0,
 }))
@@ -119,7 +119,7 @@ vi.mock("../../../src/features/migration/historicResiduals", async (original) =>
 const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks } = await import(
   "../../../src/features/migration/probeAccountResiduals"
 )
-const { ManifestUnavailableError } = await import("../../../src/features/migration/freezeWatch")
+const { ManifestUnavailableError } = await import("@obsidion/wallet-features/engine/migration/freezeWatch")
 const { closeSession, switchSession } = await import("../../../src/session/session")
 const { fixed } = await import("@obsidion/front-core")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")

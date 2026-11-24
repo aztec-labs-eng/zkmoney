@@ -21,7 +21,7 @@ vi.mock("../../src/platform/sourceGeneration", () => ({
 }))
 
 const { sourceChain } = await import("../../src/platform/sourceChain")
-const { isReadableSource } = await import("../../src/features/migration/historicTokenContext")
+const { isReadableSource } = await import("@obsidion/wallet-features/engine/migration/historicTokenContext")
 
 const tuple = (portal: string, rollupVersion: string) =>
   ({ portal, rollupVersion } as OxideEnvTuple)

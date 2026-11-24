@@ -11,7 +11,10 @@ import {
   savingsWaitsCopy,
 } from "./backupPasskey/backupPasskeyCopy"
 import { useBalanceMoving, useRerootPending } from "./backupPasskey/backupRotations"
-import { upgradeLockNow, type UpgradeLockPage } from "./migration/upgradeLock"
+import {
+  upgradeLockNow,
+  type UpgradeLockPage,
+} from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { useUpgradeLock } from "./migration/useUpgradeLock"
 import { balanceMovingNow, type BackupRotations } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
