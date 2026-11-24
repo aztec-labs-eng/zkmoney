@@ -11,7 +11,7 @@ export const copy = {
     subtitle: "Anyone with the link can claim it, no address needed.",
     submit: "Create paylink",
     /** Under the button. */
-    note: "The funds leave your balance now. You can cancel it any time before it's claimed.",
+    note: "The money leaves your balance now. You can cancel it any time before it's claimed.",
   },
   amount: "Amount",
   /**
@@ -63,7 +63,7 @@ export const copy = {
     copy: "Copy paylink",
     copied: "Copied!",
     /** Under the buttons. */
-    note: "If it isn't claimed, cancel it from Activity to get your funds back.",
+    note: "If it isn't claimed, cancel it from Activity to get your money back.",
     /** Asked before leaving a paylink that was never shared. */
     leave: {
       title: "Leave without sharing?",
