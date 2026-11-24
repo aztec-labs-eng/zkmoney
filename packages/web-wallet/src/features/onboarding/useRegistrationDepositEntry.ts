@@ -27,6 +27,7 @@ import {
   signedWithoutSchedule,
   useRegistrationTerms,
 } from "../registration/registrationTerms"
+import { askRules } from "../registration/askRules"
 import { useRegistrationPricing } from "../registration/registrationPricing"
 import { formatTokenAmount } from "../deposit/DepositTermsRows/DepositTermsRows"
 import { useDepositWatch } from "../sipa/useDepositWatch"
@@ -170,8 +171,8 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const feeOwed = committedFee ?? schedule?.fee
   // The floor decides whether the deposit is taken; the asked total is what a row still waiting for
   // one quotes.
-  const kind = quotedRegistrationKind(terms?.feeWaived, schedule)
-  const quote = registrationQuote(schedule, kind)
+  const kind = quotedRegistrationKind(askRules, terms?.feeWaived, schedule)
+  const quote = registrationQuote(askRules, schedule, kind)
   const { credit, short } = registrationDepositCredit({ gross, floor: quote.floor, feeOwed })
   // A short deposit credits nothing, so the row names what was deposited, unsigned, the way the
   // rail's own rows name a deposit no sweep will move. An unpriceable one names it the same way.

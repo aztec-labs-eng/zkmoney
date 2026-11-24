@@ -24,7 +24,8 @@ import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { usePastUserCheck } from "../../registration/pastUser"
 import { useRegistrationAsk } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
-import { askedTotal, registrationOffer } from "../../registration/registrationAsk"
+import { askedTotal } from "../../registration/askRules"
+import { registrationOffer } from "@obsidion/wallet-features/registration/registrationAsk"
 import { useRegistrationTerms } from "../../registration/registrationTerms"
 import {
   useOpenRegistration,

@@ -1,4 +1,4 @@
-import type { QueryFactory } from "@obsidion/front-core"
+import type { QueryFactory } from "@obsidion/front-core/headless"
 
 /** One subscription read: it keys by its (account, ClaimFPC, rail), and `read` asks the PXE. */
 export interface SubscriptionRead {

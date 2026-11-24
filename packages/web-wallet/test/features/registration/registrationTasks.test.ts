@@ -29,7 +29,9 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-} from "../../../src/features/registration/registrationTasks"
+} from "@obsidion/wallet-features/engine/registration/registrationTasks"
+import { seedRegistrationCandidates } from "../../../src/features/registration/registrationRederive"
+import { admissionRules } from "../../../src/features/registration/askRules"
 import type { WebDetectionDeps } from "../../../src/features/registration/webRegistration"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"
@@ -332,7 +334,9 @@ describe("registrationRederive", () => {
       config: () => ({}),
     } as never
     h.tasks.push(
-      registrationRederive({ wallet: wallet.service }, own, async () => candidates as never),
+      registrationRederive({ wallet: wallet.service }, own, async () =>
+        seedRegistrationCandidates(candidates as never),
+      ),
     )
     wallet.ready({ networkId: "0xnet" } as ObsidionWallet)
     h.start()
@@ -356,12 +360,13 @@ describe("registrationIdentity", () => {
     })
     const signed = vi.fn(() => signedIn)
     h.tasks.push(
-      registrationIdentity({
+      registrationIdentity(admissionRules, {
         registrations: { view: view([record]).readonly },
         sipaDeposits: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
         identity,
         signedIn: signed,
         save: (value) => page.write(async (w) => stageIdentity(w, "a.", value)),
+        now: () => Date.now(),
       }),
     )
     return { h, record, identity, signed }

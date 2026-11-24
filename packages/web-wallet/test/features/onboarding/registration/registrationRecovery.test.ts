@@ -32,6 +32,7 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
 vi.mock("../../../../src/features/registration/webRegistration", () => ({
   registrationRecordForSipa: () => h.pending,
   getPendingStore: () => ({ get: () => null, upsert: vi.fn() }),
+  runDetectionTick: vi.fn(),
 }))
 const fakeAuth = () => ({
   getSecretKey: async () => secret,

@@ -16,7 +16,8 @@ import {
   wireTermsFundTicket,
   termsUnpriced,
 } from "../../../src/features/registration/registrationTerms"
-import { reportShortAsk } from "../../../src/features/registration/registrationAsk"
+import { reportShortAsk } from "@obsidion/wallet-features/registration/registrationAsk"
+import { askRules } from "../../../src/features/registration/askRules"
 import { PAID_ASK, RANDOM, RANDOM_ASK } from "../../support/registrationPrices"
 import { dai } from "../../support/registrationFixtures"
 
@@ -196,22 +197,26 @@ describe("what to ask for and what the chain takes are two figures", () => {
   it.each([["before any schedule is known, with no split", undefined, undefined, undefined]])(
     "asks the constant standard total %s",
     (_, schedule, fee, floor) => {
-      expect(registrationQuote(schedule, "standard")).toEqual({ total: PAID_ASK, fee, floor })
+      expect(registrationQuote(askRules, schedule, "standard")).toEqual({
+        total: PAID_ASK,
+        fee,
+        floor,
+      })
     },
   )
 
   it("asks the earned total for an earned schedule, with headroom over its floor", () => {
-    const quote = registrationQuote(earned, "earned_tag")
+    const quote = registrationQuote(askRules, earned, "earned_tag")
     expect(quote.total).toBe(RANDOM_ASK)
     expect(quote.floor).toBe(earned.fee + earned.min)
-    expect(registrationQuote(undefined, "earned_tag").total).toBe(RANDOM_ASK)
+    expect(registrationQuote(askRules, undefined, "earned_tag").total).toBe(RANDOM_ASK)
   })
 
   it("reads a signed earned floor under the ask as quotable, and one over it as not", () => {
-    expect(floorExceedsAsk(earned, "earned_tag")).toBe(false)
-    expect(floorExceedsAsk(overAsk, "earned_tag")).toBe(true)
+    expect(floorExceedsAsk(askRules, earned, "earned_tag")).toBe(false)
+    expect(floorExceedsAsk(askRules, overAsk, "earned_tag")).toBe(true)
     // The standard ask leaves the same schedule inside its own bar.
-    expect(floorExceedsAsk(overAsk, "standard")).toBe(false)
+    expect(floorExceedsAsk(askRules, overAsk, "standard")).toBe(false)
   })
 
   it("refuses a kind nothing here prices, rather than quoting it as standard", () => {
@@ -224,12 +229,12 @@ describe("what to ask for and what the chain takes are two figures", () => {
     const report = vi.spyOn(console, "error").mockImplementation(() => {})
     try {
       // Renders call this, so a misconfigured deployment must not take the screen down with it.
-      const quote = registrationQuote({ min: dai(15), fee: dai(1) }, "standard")
+      const quote = registrationQuote(askRules, { min: dai(15), fee: dai(1) }, "standard")
       expect(quote.total).toBe(dai(16))
       expect(quote.floor).toBe(dai(16))
       expect(report).not.toHaveBeenCalled()
       // The schedule's read reports it, not each render.
-      reportShortAsk({ min: dai(15), fee: dai(1) })
+      reportShortAsk(askRules, { min: dai(15), fee: dai(1) })
       expect(report).toHaveBeenCalledTimes(1)
     } finally {
       report.mockRestore()
@@ -237,12 +242,12 @@ describe("what to ask for and what the chain takes are two figures", () => {
   })
 
   it("decides the kind a registration is quoted as", () => {
-    expect(quotedRegistrationKind(false, undefined)).toBe("standard")
-    expect(quotedRegistrationKind(undefined, earned)).toBe("standard")
-    expect(quotedRegistrationKind(true, earned)).toBe("earned_tag")
+    expect(quotedRegistrationKind(askRules, false, undefined)).toBe("standard")
+    expect(quotedRegistrationKind(askRules, undefined, earned)).toBe("standard")
+    expect(quotedRegistrationKind(askRules, true, earned)).toBe("earned_tag")
     // A waived schedule whose floor outgrew the earned ask is quoted on the standard one.
-    expect(quotedRegistrationKind(true, overAsk)).toBe("standard")
+    expect(quotedRegistrationKind(askRules, true, overAsk)).toBe("standard")
     // With no schedule the waiver's hint stands.
-    expect(quotedRegistrationKind(true, undefined)).toBe("earned_tag")
+    expect(quotedRegistrationKind(askRules, true, undefined)).toBe("earned_tag")
   })
 })

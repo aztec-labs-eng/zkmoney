@@ -88,8 +88,9 @@ import {
   termsUnpriced,
   useRegistrationTerms,
 } from "../../registration/registrationTerms"
+import { admissionRules, askRules } from "../../registration/askRules"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
-import { pendingEntry } from "../../registration/registrationTasks"
+import { pendingEntry } from "@obsidion/wallet-features/engine/registration/registrationTasks"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./OnboardingScreen.copy"
@@ -414,8 +415,8 @@ export function OnboardingScreen({
     nowMs,
   })
   // `quoteMismatch` below is what tells the user when a waived tag ends up quoted as standard.
-  const quotedKind = quotedRegistrationKind(feeWaived, amounts)
-  const pendingQuote = registrationQuote(amounts, quotedKind)
+  const quotedKind = quotedRegistrationKind(askRules, feeWaived, amounts)
+  const pendingQuote = registrationQuote(askRules, amounts, quotedKind)
   // Celebration is reserved for a deposit the chain would accept; a shorter one keeps the panel,
   // which prices the top-up to the asked figure. An unread floor is no verdict, so the panel holds.
   const depositReceived =
@@ -527,7 +528,7 @@ export function OnboardingScreen({
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
   // `termsFree` steers copy only; the kind the total is quoted at comes from the signature.
   const termsKind = quotedKind
-  const termsQuote = registrationQuote(amounts, termsKind)
+  const termsQuote = registrationQuote(askRules, amounts, termsKind)
   const termsTotalLabel = formatDepositDue(
     termsQuote.total,
     tokenDecimalsForNetwork(config.network),
@@ -803,7 +804,8 @@ export function OnboardingScreen({
   // The address shows where the `registrationEntry` task owes its broadcast.
   const entrySettles = mock
     ? settles
-    : record !== null && pendingEntry(rendered, record, nowMs, claimPublishesAddress).settles
+    : record !== null &&
+      pendingEntry(admissionRules, rendered, record, nowMs, claimPublishesAddress).settles
   const pendingAddressShown =
     step === "pending" && entrySettles && gateState.kind !== "awaiting-action"
 

@@ -17,7 +17,7 @@ import {
   registrationOffer,
   signedSchedule,
 } from "../registration/registrationTerms"
-import { readRegistrationStage } from "../registration/openRegistration"
+import { readRegistrationStage } from "@obsidion/wallet-features/engine/registration/registrationStage"
 import { loadedRegistrations } from "../registration/webRegistration"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"

@@ -12,8 +12,9 @@
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
 import type { PageFacts } from "../../session/pageChain"
-import { refundedEntry } from "../registration/admission"
-import { assertEarnedQuote } from "../registration/earnedQuote"
+import { refundedEntry } from "@obsidion/wallet-features/registration/admission"
+import { askRules } from "../registration/askRules"
+import { assertEarnedQuote } from "@obsidion/wallet-features/registration/earnedQuote"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -646,7 +647,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
       throw new WalletError("registration.restartWrongWallet")
     }
     const refund = await deps.recovery.assertRefunded(refundedRecord)
-    entry = refundedEntry(refundedRecord, refund)
+    entry = refundedEntry(askRules, refundedRecord, refund)
   }
   const session = await deps.sessionDeps(onStage)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
@@ -715,7 +716,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
         (await deps.redeemTicket(() => onStage?.("ticket_prove"))) === "unavailable"
       if (ticket) onStage?.("reserve")
       const claim = await accountService.signDomain(...args)
-      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms)
+      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(askRules, claim.terms)
       if (linkDeposit && (await linkCoversDeposit(linkDeposit, claim.terms, deps.withdrawalFee)))
         depositLink = linkDeposit
       return claim

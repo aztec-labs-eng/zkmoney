@@ -1,10 +1,10 @@
 /**
- * The registration rail's background work: detection, seeding, refunds, the pending entry and rail
- * readiness.
+ * The registration rail's background work: detection, seeding, refunds and the pending entry. Each
+ * Task runs front-core directly, and takes the front's chain reads and its build's asks as arguments.
  */
+import { WalletError } from "@obsidion/core/errors"
+import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
-  WalletError,
-  bestEffort,
   currentRegistration,
   isRegistrationEscalated,
   loadRecords,
@@ -13,6 +13,7 @@ import {
   task,
   valueOf,
   within,
+  type AnchoredKey,
   type IdentityView,
   type PendingRegistrationRecord,
   type QueryEntry,
@@ -20,34 +21,29 @@ import {
   type RegistrationRecovery,
   type RegistrationStore,
   type Service,
+  type Session,
   type SipaDeposit,
   type SipaDeposits,
   type Task,
+  type TransferScanDeps,
   type WalletIdentity,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
-  waitForRegistrationMessage,
-  type ContractService,
-  type ObsidionAccount,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
-import type { Hex } from "viem"
-import type { PageFacts } from "../../session/pageChain"
-import { depositAdmitted, depositShown, expectsEarned } from "./admission"
-import { readRegistrationStage } from "./openRegistration"
-import { askedTotal, signedSchedule, signedWithoutSchedule, termsUnpriced } from "./registrationAsk"
-import { healRegistrationDeposits, type RegistrationSeedStores } from "./registrationDepositSeed"
-import type { RegistrationPricing } from "./registrationPricing"
-import { registrationCandidates, seedRegistrationCandidates } from "./registrationRederive"
-import type { ClaimSponsorDeps } from "./claimSponsorship"
-import type { createSubscriptionChecks } from "./subscriptionChecks"
-import { sponsoredRailPending, type RailQuery } from "./sponsoredRailReadiness"
-import type { fundingTransfers } from "./registrationFunding"
-import type { registrationRecovery } from "./registrationRecovery"
-import type { PastUser } from "./pastUser"
-import type { SignupStash } from "./signupStash"
-import type { RegistrationPending } from "./registrationRail"
-import { hasCustody, runDetectionTick, type WebDetectionDeps } from "./webRegistration"
+  depositAdmitted,
+  depositShown,
+  expectsEarned,
+  hasCustody,
+  type AdmissionRules,
+} from "../../registration/admission"
+import {
+  signedSchedule,
+  signedWithoutSchedule,
+  termsUnpriced,
+} from "../../registration/registrationAsk"
+import { readRegistrationStage, type StageReads } from "./registrationStage"
+
+type Fr = AnchoredKey["msk"]
+type Hex = `0x${string}`
 
 const FAST_MS = 5_000
 const SLOW_MS = 45_000
@@ -69,11 +65,11 @@ export function detectionCadence(
  * Carries the open registration to its close. No open record, no RPC: `reads` is started only
  * for one. A failed tick backs off.
  */
-export function registrationDetection(
+export function registrationDetection<D>(
   registrations: Pick<RegistrationStore, "view">,
-  reads: () => Service<WebDetectionDeps>,
+  reads: () => Service<D>,
   now: () => number,
-  tick?: typeof runDetectionTick,
+  tick: (deps: D) => Promise<{ nextMs: number }>,
 ): Task {
   return task("registrationDetection", {
     needs: {},
@@ -81,10 +77,12 @@ export function registrationDetection(
     whenHidden: "pause",
     backoff: { baseMs: 30_000, maxMs: 300_000 },
     async run({ signal }) {
-      const records = await within(loadRecords(registrations.view), "registrations", { signal })
+      const records = await within(loadRecords(registrations.view), "registrations", {
+        signal,
+      })
       if (!currentRegistration(records)) return
       const deps = await reads().ready(signal)
-      const ticked = (tick ?? runDetectionTick)(deps)
+      const ticked = tick(deps)
       const { nextMs } = await within(ticked, "registrationDetection", { signal })
       const open = currentRegistration(registrations.view.get().records)
       return { nextMs: detectionCadence(open, nextMs, now()) }
@@ -95,10 +93,16 @@ export function registrationDetection(
 /** Seeding runs once per session; it waits for the identity and the secret it derives under. */
 const SEEDING = { every: "once", backoff: { baseMs: 60_000, maxMs: 3_600_000 } } as const
 
-/** What a seeding task reads: the account's stores and key, and the page. */
-type SeedingDeps = RegistrationSeedStores & { page: PageFacts }
+/** What a seeding task reads: the account's stores and key, and the page its chain reads take. */
+type SeedingDeps = {
+  sipaDeposits: Pick<SipaDeposits, "view" | "apply">
+  registrations: Pick<RegistrationStore, "view">
+  identity: ReadonlyStore<IdentityView>
+  auth: { getSecretKey(): Promise<Fr | undefined> }
+  page: Session["page"]
+}
 
-async function unlocked(own: RegistrationSeedStores, signal: AbortSignal) {
+async function unlocked(own: SeedingDeps, signal: AbortSignal) {
   const identity = own.identity.get().value
   const secret = await within(own.auth.getSecretKey(), "secret", { signal })
   if (!identity?.handle || !secret) throw new WalletError("wallet.notReady", "no name or secret")
@@ -107,12 +111,19 @@ async function unlocked(own: RegistrationSeedStores, signal: AbortSignal) {
 
 /**
  * Seeds every registration address this wallet's name can have, once its deposits replayed, so the
- * deposit sync watches the ones a fresh device has no record of.
+ * deposit sync watches the ones a fresh device has no record of. `seed` derives and seeds them.
  */
 export function registrationRederive(
-  needs: { wallet: Service<ObsidionWallet> },
+  needs: Pick<TransferScanDeps, "wallet">,
   own: SeedingDeps,
-  candidates?: typeof registrationCandidates,
+  seed: (
+    page: Session["page"],
+    networkId: string,
+    secret: Fr,
+    handle: string,
+    l2Address: Hex,
+    deposits: Pick<SipaDeposits, "apply">,
+  ) => Promise<unknown>,
 ): Task {
   return task("registrationRederive", {
     ...SEEDING,
@@ -120,24 +131,17 @@ export function registrationRederive(
     after: { firstBalance: true, depositsReplayed: true, movesReplayed: true },
     async run({ wallet, signal }) {
       const { handle, address, secret } = await unlocked(own, signal)
-      const seeded = (candidates ?? registrationCandidates)(
-        own.page,
-        wallet.networkId,
-        secret,
-        handle,
-        address,
-        own.sipaDeposits,
-      ).then((c) => seedRegistrationCandidates(c))
+      const seeded = seed(own.page, wallet.networkId, secret, handle, address, own.sipaDeposits)
       await within(seeded, "registrationRederive", { signal })
     },
   })
 }
 
-/** Seeds the claim inputs the account's registrations miss on this device. */
+/** Seeds the claim inputs the account's registrations miss on this device, through `heal`. */
 export function registrationHeal(
-  needs: { wallet: Service<ObsidionWallet> },
+  needs: Pick<TransferScanDeps, "wallet">,
   own: SeedingDeps,
-  heal?: typeof healRegistrationDeposits,
+  heal: (own: SeedingDeps, page: Session["page"], networkId: string) => Promise<unknown>,
 ): Task {
   return task("registrationHeal", {
     ...SEEDING,
@@ -145,7 +149,7 @@ export function registrationHeal(
     after: { firstBalance: true },
     async run({ wallet, signal }) {
       await unlocked(own, signal)
-      const healed = (heal ?? healRegistrationDeposits)(own, own.page, wallet.networkId)
+      const healed = heal(own, own.page, wallet.networkId)
       await within(healed, "registrationHeal", { signal })
     },
   })
@@ -172,12 +176,16 @@ export function registrationRefunds(own: {
   })
 }
 
-/** What the pending entry reads beside the record. */
-export type EntryReads = Parameters<typeof readRegistrationStage>[0] &
-  RegistrationPricing & { registrationRecovery: Pick<RegistrationRecovery, "refunded"> }
+/** What the pending entry reads beside the record: its stage's reads, the prices and refunds. */
+export type EntryReads = StageReads & {
+  sweepFee: QueryEntry<bigint>
+  registrationSchedule: QueryEntry<RegistrationSchedule | null>
+  registrationRecovery: Pick<RegistrationRecovery, "refunded">
+}
 
 /** `selectPendingEntry` over the record's own facts. `linkFunds` says a link on this tab pays it. */
 export function pendingEntry(
+  rules: AdmissionRules,
   own: EntryReads,
   record: PendingRegistrationRecord,
   nowMs: number,
@@ -193,10 +201,10 @@ export function pendingEntry(
     terms,
     stage: readRegistrationStage(own, record),
     paylinkStashed: linkFunds(record),
-    depositAdmitted: depositAdmitted(record, deposit),
+    depositAdmitted: depositAdmitted(rules, record, deposit),
     refunded: own.registrationRecovery.refunded(record),
-    depositSeen: depositShown(deposit),
-    shown: depositShown(deposit),
+    depositSeen: depositShown(rules, deposit),
+    shown: depositShown(rules, deposit),
     sweepFee: valueOf(own.sweepFee),
     expectedEarned: earned,
     feeWaived: !termsUnpriced(terms) && (signedWaiver ?? earned),
@@ -204,7 +212,7 @@ export function pendingEntry(
     // A stamped record carries deadline 0: no deadline known, which is not a lapsed one.
     claimDeadline: terms?.deadline || undefined,
     registrationsPaused: signedWithoutSchedule(terms) && valueOf(own.registrationSchedule) === null,
-    earnedAsk: askedTotal("earned_tag"),
+    earnedAsk: rules.askedTotal("earned_tag"),
     nowMs,
   })
 }
@@ -215,9 +223,11 @@ export function pendingEntry(
  * proves, after the first balance and never over the user's own transaction.
  */
 export function registrationEntry(
+  rules: AdmissionRules,
   own: EntryReads & {
     registrations: Pick<RegistrationStore, "view">
     linkFunds(record: PendingRegistrationRecord): boolean
+    now(): number
     confirmTag(record: PendingRegistrationRecord): Promise<void>
   },
 ): Task {
@@ -235,7 +245,7 @@ export function registrationEntry(
       if (expectsEarned(record)) prices.push(own.sweepFee)
       if (signedWithoutSchedule(record.terms)) prices.push(own.registrationSchedule)
       await Promise.all(prices.map((r) => r.read(signal)))
-      if (!pendingEntry(own, record, Date.now(), own.linkFunds).settles) return
+      if (!pendingEntry(rules, own, record, own.now(), own.linkFunds).settles) return
       await within(own.confirmTag(record), "registrationEntry", { signal })
     },
   })
@@ -243,6 +253,7 @@ export function registrationEntry(
 
 /** The newest record when confirmed, funded or admitted; a recovery close names another tag. */
 export function settledRegistration(
+  rules: AdmissionRules,
   records: readonly PendingRegistrationRecord[],
   deposits: readonly SipaDeposit[],
 ): PendingRegistrationRecord | null {
@@ -253,20 +264,24 @@ export function settledRegistration(
   if (!newest || newest.notice?.recovery) return null
   const deposit = selectSipaDeposit({ records: deposits }, newest.sipaAddress)
   const settled = newest.phase === "confirmed" || newest.phase === "funded"
-  return settled || depositAdmitted(newest, deposit) ? newest : null
+  return settled || depositAdmitted(rules, newest, deposit) ? newest : null
 }
 
 /**
  * Enters the wallet on a settled registration: the identity names its tag, and the screens move
  * on from it. A signed-out session keeps no key, so it enters nothing.
  */
-export function registrationIdentity(own: {
-  registrations: Pick<RegistrationStore, "view">
-  sipaDeposits: Pick<SipaDeposits, "view">
-  identity: ReadonlyStore<IdentityView>
-  signedIn(): boolean
-  save(identity: WalletIdentity): Promise<void>
-}): Task {
+export function registrationIdentity(
+  rules: AdmissionRules,
+  own: {
+    registrations: Pick<RegistrationStore, "view">
+    sipaDeposits: Pick<SipaDeposits, "view">
+    identity: ReadonlyStore<IdentityView>
+    signedIn(): boolean
+    save(identity: WalletIdentity): Promise<void>
+    now(): number
+  },
+): Task {
   return task("registrationIdentity", {
     needs: {},
     every: 5_000,
@@ -275,77 +290,20 @@ export function registrationIdentity(own: {
     async run({ signal }) {
       const { registrations, sipaDeposits } = own
       const read = Promise.all([loadRecords(registrations.view), loadRecords(sipaDeposits.view)])
-      const record = settledRegistration(...(await within(read, "registrations", { signal })))
+      const record = settledRegistration(
+        rules,
+        ...(await within(read, "registrations", { signal })),
+      )
       const identity = own.identity.get()
       if (!record || !identity.loaded || identity.failed || !own.signedIn()) return
       if (identity.value?.handle === record.tag) return
       const saved = own.save({
         handle: record.tag,
         address: record.l2Address,
-        claimedAt: Date.now(),
+        claimedAt: own.now(),
         ...(record.phase === "confirmed" ? {} : { pending: true }),
       })
       await within(saved, "registrationIdentity", { signal })
     },
   })
-}
-
-const RAIL_RECHECK_MS = 12_000
-
-/**
- * The one reader of whether the account can ride the sponsored rail: the route gate and the upgrade
- * subscribe to it. Asked again while pending and subscribed, so a held screen opens on its own; a
- * message the rollup has yet to import is waited on through the node, then asked again.
- */
-export function sponsoredRail(
-  needs: {
-    wallet: Service<ObsidionWallet>
-    account: Service<ObsidionAccount>
-    contractService: Service<ContractService>
-  },
-  session: ClaimSponsorDeps["session"],
-  rail = { read: sponsoredRailPending, imported: waitForRegistrationMessage },
-): QueryEntry<RegistrationPending | false> {
-  return session.page.query<[], RegistrationPending | false>("sponsoredRail", {
-    async load(signal) {
-      const [wallet, account, contractService] = await Promise.all([
-        needs.wallet.ready(signal),
-        needs.account.ready(signal),
-        needs.contractService.ready(signal),
-      ])
-      const read = () =>
-        within(rail.read({ session, wallet, account, contractService }), "sponsoredRail", {
-          signal,
-        })
-      const waiting = await read()
-      if (!waiting || waiting.pending !== "import") return waiting
-      const timeoutSeconds = RAIL_RECHECK_MS / 1000
-      const imported = rail.imported(
-        wallet.node,
-        waiting.messageHash,
-        { timeoutSeconds },
-        wallet.pace,
-      )
-      await bestEffort("timeout", within(imported, "registration message", { signal }))
-      return read()
-    },
-    poll: RAIL_RECHECK_MS,
-    final: (waiting) => waiting === false,
-  })()
-}
-
-declare module "@obsidion/front-core" {
-  interface SessionParts extends RegistrationPricing {
-    signup: SignupStash
-    pastUser: PastUser
-    confirmTag: (record: Pick<PendingRegistrationRecord, "sipaAddress">) => Promise<void>
-    registrationRecovery: ReturnType<typeof registrationRecovery>
-    fundingTransfers: ReturnType<typeof fundingTransfers>
-    railPending: RailQuery
-    subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
-  }
-  interface SessionTasks {
-    registrationIdentity: Task
-    registrationRefunds: Task
-  }
 }

@@ -18,8 +18,8 @@ import errorWords from "../../errors/catalog.copy"
 /** Where a record's terms change. */
 type TermsWriter = Pick<RegistrationStore, "apply">
 
+export { askedTotal } from "./askRules"
 export {
-  askedTotal,
   floorExceedsAsk,
   quotedRegistrationKind,
   registrationKind,
@@ -34,14 +34,15 @@ export {
   wireTermsFundTicket,
   type RegistrationOffer,
   type RegistrationQuote,
-} from "./registrationAsk"
+} from "@obsidion/wallet-features/registration/registrationAsk"
+import { askRules } from "./askRules"
 import {
   registrationOffer,
   reportShortAsk,
   signedSchedule,
   wireTermsFundLink,
   wireTermsFundTicket,
-} from "./registrationAsk"
+} from "@obsidion/wallet-features/registration/registrationAsk"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
 export const PAYLINK_TICKET_REFUSED_MESSAGE = errorWords["registration.ticketRefused"]
@@ -70,7 +71,7 @@ export function claimTerms(
 export function receivedClaimTerms(claim: Pick<NameClaimResponse, "hold" | "terms">) {
   const terms = claimTerms(claim)
   const signed = signedSchedule(terms)
-  if (signed) reportShortAsk(signed)
+  if (signed) reportShortAsk(askRules, signed)
   return terms
 }
 

@@ -4,16 +4,25 @@ import { OxideSipaIntent, readDepositFee } from "@obsidion/sdk"
 import {
   deploymentSipaRoute,
   memoryStore,
+  type PendingRegistrationRecord,
   type QueryEntry,
   type QueryFactory,
   type QueryState,
+  type Task,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
 import { readRegistrationSchedule } from "./registrationTerms"
-import { reportShortAsk } from "./registrationAsk"
+import { askRules } from "./askRules"
+import { reportShortAsk } from "@obsidion/wallet-features/registration/registrationAsk"
+import type { PastUser } from "./pastUser"
+import type { fundingTransfers } from "./registrationFunding"
+import type { registrationRecovery } from "./registrationRecovery"
+import type { SignupStash } from "./signupStash"
+import type { RailQuery } from "./sponsoredRailReadiness"
+import type { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
 
 const BACKOFF = { baseMs: 2_000, maxMs: 30_000 }
 
@@ -44,7 +53,7 @@ export function registrationPricing(query: QueryFactory, reads: PricingReads): R
   const registrationSchedule = query<[], RegistrationSchedule | null>("registrationSchedule", {
     load: async (signal) => {
       const [read, fee] = await Promise.all([reads.schedule(), sweepFee.read(signal)])
-      reportShortAsk(read)
+      reportShortAsk(askRules, read)
       return (read.min === 0n && read.fee === 0n) || read.fee < fee ? null : read
     },
     retry: BACKOFF,
@@ -75,5 +84,21 @@ export function useRegistrationPricing(enabled: boolean, schedule = false) {
     schedule: valueIn(amounts),
     failed: fee.status === "failed",
     retry: () => retryPricing(pricing),
+  }
+}
+
+declare module "@obsidion/front-core" {
+  interface SessionParts extends RegistrationPricing {
+    signup: SignupStash
+    pastUser: PastUser
+    confirmTag: (record: Pick<PendingRegistrationRecord, "sipaAddress">) => Promise<void>
+    registrationRecovery: ReturnType<typeof registrationRecovery>
+    fundingTransfers: ReturnType<typeof fundingTransfers>
+    railPending: RailQuery
+    subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
+  }
+  interface SessionTasks {
+    registrationIdentity: Task
+    registrationRefunds: Task
   }
 }

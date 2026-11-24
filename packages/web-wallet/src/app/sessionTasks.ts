@@ -63,6 +63,8 @@ import {
   type SponsoredAllowance,
   type UpgradePricing,
   valueOf,
+  createOxideL1Reader,
+  MAX_PASSKEY_CANDIDATES,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -87,6 +89,7 @@ import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAcc
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { rotationView } from "../features/backupPasskey/backupRotations"
+import { signInDeps } from "../features/identity/signInDeps"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
   oweRegistrationBroadcast,
@@ -96,7 +99,7 @@ import {
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
-import { movedAccountCatchUp } from "./movedAccountCatchUp"
+import { movedAccountCatchUp } from "@obsidion/wallet-features/engine/identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
@@ -115,7 +118,11 @@ import {
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
-import { createSubscriptionChecks } from "../features/registration/subscriptionChecks"
+import { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
+import { admissionRules } from "../features/registration/askRules"
+import { generationAddresses } from "../features/registration/generationAddresses"
+import { loadOxideGenerations } from "../features/registration/oxideGenerations"
+import { unlockedSessionKeys } from "../features/registration/registrationResume"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
 import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
@@ -127,10 +134,14 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-  sponsoredRail,
-} from "../features/registration/registrationTasks"
-import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
-import { buildWebDetectionDeps } from "../features/registration/webRegistration"
+} from "@obsidion/wallet-features/engine/registration/registrationTasks"
+import { healRegistrationDeposits } from "../features/registration/registrationDepositSeed"
+import {
+  registrationCandidates,
+  seedRegistrationCandidates,
+} from "../features/registration/registrationRederive"
+import { sponsoredRail, type RailQuery } from "../features/registration/sponsoredRailReadiness"
+import { buildWebDetectionDeps, runDetectionTick } from "../features/registration/webRegistration"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
@@ -148,6 +159,9 @@ import {
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
+import { signedInAccount } from "../session/session"
+import { reloadIfSessionSwitched } from "../session/sessionReload"
+import { stillCommitted } from "../session/stillCommitted"
 import { acrossBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
@@ -503,20 +517,38 @@ export function sessionFront(
       ),
       paylinks.task,
       claim,
-      movedAccountCatchUp({
-        session: {
-          ...session,
-          auth: page.auth,
-          device: page.device,
-          database: deps.database,
-          sessionLock: page.sessionLock,
-          namespace,
-          page,
+      movedAccountCatchUp(
+        {
+          session: {
+            ...session,
+            auth: page.auth,
+            device: page.device,
+            database: deps.database,
+            sessionLock: page.sessionLock,
+            namespace,
+            page,
+          },
+          wallet,
+          account,
+          contractService,
         },
-        wallet,
-        account,
-        contractService,
-      }),
+        {
+          sessionKeys: unlockedSessionKeys,
+          generations: loadOxideGenerations,
+          readAuthKeys: (page, account) =>
+            createOxideL1Reader(l1PublicClient(page.config)).readAuthKeysCounted(
+              account,
+              MAX_PASSKEY_CANDIDATES,
+            ),
+          generationAddresses,
+          savedRotations: (session) => savedRotations(rotationView(session).get()),
+          stillCommitted,
+          signInDeps,
+          applySnapshot: (session, snapshot) => signedInAccount(session).apply(snapshot),
+          saveIdentity,
+          reload: reloadIfSessionSwitched,
+        },
+      ),
       ...(metadataRecordState
         ? [oldVersionsByRecord({ account, record: metadataRecordState, milestones })]
         : []),
@@ -683,8 +715,9 @@ export function sessionFront(
     session.registrations,
     registrationReads,
     session.page.now,
+    runDetectionTick,
   )
-  const entering = registrationIdentity({
+  const entering = registrationIdentity(admissionRules, {
     registrations: session.registrations,
     sipaDeposits,
     identity: session.identity,
@@ -693,6 +726,7 @@ export function sessionFront(
       return storageId === namespace.id && msk !== null
     },
     save: (identity) => saveIdentity(deps.page, identity),
+    now: session.page.now,
   })
   const recovery = registrationRecovery(registrationBroadcasts)
   const refunds = registrationRefunds({ ...registrationBroadcasts, recovery })
@@ -711,7 +745,7 @@ export function sessionFront(
     await session.registrations.confirmTag(record.sipaAddress)
     wakeBroadcasts()
   }
-  const entry = registrationEntry({
+  const entry = registrationEntry(admissionRules, {
     ...pricing,
     registrations: session.registrations,
     sipaDeposits,
@@ -719,6 +753,7 @@ export function sessionFront(
     registrationRecovery: recovery,
     linkFunds: (record) => claimPublishesAddress(record),
     confirmTag,
+    now: session.page.now,
   })
   const gate = broadcastGate(page.prover)
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
@@ -777,8 +812,10 @@ export function sessionFront(
     entry,
     ...(account
       ? [
-          registrationRederive({ wallet }, registrationBroadcasts),
-          registrationHeal({ wallet }, registrationBroadcasts),
+          registrationRederive({ wallet }, registrationBroadcasts, (...args) =>
+            registrationCandidates(...args).then((c) => seedRegistrationCandidates(c)),
+          ),
+          registrationHeal({ wallet }, registrationBroadcasts, healRegistrationDeposits),
         ]
       : []),
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
