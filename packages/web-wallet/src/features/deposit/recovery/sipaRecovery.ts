@@ -40,6 +40,14 @@ import {
   NATIVE_ETH,
   type SipaFundingToken,
   type Session,
+  healRegistrationDeposits,
+  type RegistrationSeedStores,
+  type L1ExitChannel,
+  type L1ExitStage,
+  recoveryProbeTokens,
+  emptiedError,
+  readSipaDeployed,
+  predictSipaCandidate,
 } from "@obsidion/front-core"
 import {
   predictAccountAddress,
@@ -52,30 +60,18 @@ import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../../session/pageChain"
 import { l1PublicClient, requireTupleField } from "../../../config/oxideTuple"
 import {
-  healRegistrationDeposits,
-  type RegistrationSeedStores,
-} from "../../registration/registrationDepositSeed"
-import {
   registrationCandidates,
   seedRegistrationCandidates,
 } from "../../registration/registrationRederive"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
-import { EmptyDepositError } from "../depositReadErrors"
-import { emptiedError, readSipaDeployed } from "../../sipa/sipaSweep"
-import { predictSipaCandidate } from "../sipaPredict"
-import { loadSourceGeneration, retiredRollupMajor } from "../../../platform/sourceGeneration"
+import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
+import { loadSourceGeneration } from "../../../platform/sourceGeneration"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 import { findFrozenDeposit, type FrozenDeposit } from "./frozenDepositRefund"
-import { recoveryProbeTokens } from "../../sipa/loadDepositFacts"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type L1ExitChannel,
-  type L1ExitStage,
-} from "../../sipa/l1ExitChannels"
-import copy from "./sipaRecovery.copy"
+import { desktopBridgeChannel, injectedWalletChannel } from "../../sipa/l1ExitChannels"
+import copy from "@obsidion/wallet-features/deposit/recovery/sipaRecovery.copy"
 
 /** The stuck-sweep clock the activity feed and both exits share. */
 export { isStuckSweep, STUCK_SWEEP_MS }
@@ -331,7 +327,10 @@ async function recoveryDeployment(
   // Another generation's factory takes its own args, so only that generation encodes the deploy.
   const major =
     origin?.protocol === "account" && record.networkId
-      ? await bestEffort("unknown", retiredRollupMajor(session.page.config, record.networkId))
+      ? await bestEffort(
+          "unknown",
+          session.page.chain.nodeGenerations.retiredMajor(record.networkId),
+        )
       : undefined
   if (origin?.protocol === "account" && major) {
     const deployCall = (await loadSourceGeneration(major)).encodeSipaDeploy(origin) as Hex

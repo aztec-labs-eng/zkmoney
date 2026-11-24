@@ -4,9 +4,9 @@ import type { DoublerGameParams } from "@obsidion/sdk"
 import { fmt } from "../../../lib/fmt"
 import type { Session } from "@obsidion/front-core"
 import { failureCodeOf, runOperation } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { doublerAmount } from "../doubler"
-import { shortDoublerUrl } from "../../shortLinks"
+import { shortDoublerUrl } from "../doublerShare"
 import copy from "./NewDoublerScreen.copy"
 
 export interface NewDoublerState {
@@ -29,6 +29,7 @@ export interface NewDoublerFlow {
 export function openNewDoublerFlow(
   session: Pick<Session, "operations" | "page" | "doubler">,
 ): NewDoublerFlow {
+  const isFlowCancelled = flowCancelled(session.page.platform)
   const state = memoryStore<NewDoublerState>({ opening: false })
   return {
     state: state.readonly,

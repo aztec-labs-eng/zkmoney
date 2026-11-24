@@ -16,7 +16,7 @@ import {
 import {
   backgroundSend,
   runGatedMigrationQueue,
-} from "../../../src/features/migration/gatedMigration"
+} from "@obsidion/wallet-features/engine/migration/gatedMigration"
 import { operationRecord, testOperations, testSession } from "../../support/operations"
 
 const POLL_MS = 5
@@ -162,6 +162,7 @@ describe("an upgrade on the real proving gate", () => {
       [{ controller: funds }],
       {
         signal: signal.signal,
+        runMetadata: runMetadataMigration,
         pollMs: POLL_MS,
         onActive: () => () => {},
         onPrepared: () => events.push("prepared"),

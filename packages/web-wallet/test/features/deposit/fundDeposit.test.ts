@@ -6,7 +6,11 @@
 import { createPace } from "@obsidion/core/cadence"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
-import { createPortalCapacityStore, type PortalCapacityStore } from "@obsidion/front-core"
+import {
+  createPortalCapacityStore,
+  type PortalCapacityStore,
+  type L1TokenBalance,
+} from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
@@ -18,10 +22,9 @@ import {
 } from "../../../src/features/deposit/fundDeposit"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import {
-  FundingPreflightError,
+  isFundingRefusal,
   runFundingPreflight,
-} from "../../../src/features/deposit/fundingPreflight"
-import type { L1TokenBalance } from "../../../src/features/deposit/l1DepositTokenBalance"
+} from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { testQuery } from "../../support/query"
 const pace = createPace()
@@ -230,6 +233,7 @@ describe("fundDeposit of USDT with the connected-deposit check", () => {
       unknownCapacity: "proceed",
       shownFee: "0.5",
       freshFee: fresh.feeDisplay,
+      now: Date.now,
     })
   const sendStable = (preflight: (fresh: { feeDisplay: string }) => Promise<void>) =>
     deposit({
@@ -268,10 +272,10 @@ describe("fundDeposit of USDT with the connected-deposit check", () => {
   })
 
   it("requests no transfer against an empty bucket, on either path", async () => {
-    await expect(sendStable(connectedCheck(empty()))).rejects.toBeInstanceOf(FundingPreflightError)
+    await expect(sendStable(connectedCheck(empty()))).rejects.toSatisfy(isFundingRefusal)
     expect(order).not.toContain("transfer")
     bridge.active = true
-    await expect(sendStable(connectedCheck(empty()))).rejects.toBeInstanceOf(FundingPreflightError)
+    await expect(sendStable(connectedCheck(empty()))).rejects.toSatisfy(isFundingRefusal)
     expect(bridge.submit).not.toHaveBeenCalled()
   })
 })

@@ -11,7 +11,7 @@ import {
   runBackgroundOperation,
   runOperation,
 } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {
   claimRunning,
   doublerAmount,
@@ -55,6 +55,7 @@ export function openDoublerFlow(
   /** A signed-in account: only it plays, and only its own flips are followed to their claim. */
   account: boolean,
 ): DoublerFlow {
+  const isFlowCancelled = flowCancelled(session.page.platform)
   const { page, doubler } = session
   const entry = doubler.snapshot(fragment)
   const state = memoryStore<DoublerFlowState>(INITIAL_DOUBLER)

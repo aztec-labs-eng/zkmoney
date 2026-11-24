@@ -4,7 +4,6 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { assignReads } from "../../support/fakeReads"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -39,10 +38,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => h.navigate,
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => {
-  const core = await importOriginal<typeof import("@obsidion/front-core")>()
-  return { ...core, openContractService: () => core.fixed("contractService", {}) }
-})
 vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
@@ -75,9 +70,6 @@ vi.mock("../../../src/session/account", async (importOriginal) => ({
   saveIdentity: h.saveIdentity,
 }))
 vi.mock("../../../src/features/paylink/claimStash", () => ({ peekClaimStash: () => h.claimStash }))
-vi.mock("../../../src/features/paylink/linkIdentity", () => ({
-  linkIdentity: (f: string) => `id:${f}`,
-}))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../../../src/lib/analytics", () => ({
@@ -225,7 +217,8 @@ async function openPage() {
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
   const { sessionPage } = await import("../../support/session")
   const { defaultConfig } = await import("../../support/page")
-  const { openContractService } = await import("@obsidion/front-core")
+  const { fixed } = await import("@obsidion/front-core")
+  const { assignReads } = await import("../../support/fakeReads")
   const { pxeBoot } = await import("../../../src/platform/wallet")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
@@ -235,10 +228,10 @@ async function openPage() {
     recordsStale: () => h.recordsStale === true,
   }
   // The session of the account the device names, as boot opens it; its account tasks left out.
-  // The suite's stand-in contract service (the front-core mock above), as the page would build it.
+  // A stand-in contract service, built here so the page and the engine share one front-core.
   const page = sessionPage(auth, {
     config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
-    contractService: openContractService({} as never),
+    contractService: fixed("contractService", {} as never),
   })
   page.openWallet(pxeBoot({} as never, target, async () => ({ wallet: true, node: {} } as never)))
   page.wantWallet()

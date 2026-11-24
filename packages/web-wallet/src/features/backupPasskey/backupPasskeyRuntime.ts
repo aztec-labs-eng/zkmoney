@@ -24,6 +24,7 @@ import {
   type RotationFlowDeps,
   type SignInput,
   type Session,
+  tokenMetadata,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -63,24 +64,26 @@ import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { withTimeout } from "@obsidion/front-core"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
-import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
+import {
+  DepositReadError,
+  EmptyDepositError,
+} from "@obsidion/wallet-features/deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { saveIdentity, type OnboardingKeys } from "../../session/account"
-import { markCreatedHere } from "../migration/upgradeLock"
+import { markCreatedHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../operations/flowCancelled"
-import { tokenMetadata } from "../sipa/loadDepositFacts"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {
   creatorLinkFor,
   linkRefundable,
   recoverSponsoredLink,
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
-import { l2TokenService } from "../token/l2TokenService"
+import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import {
   currentDeployment,
   noteSponsoredMine,
@@ -307,7 +310,7 @@ export function rerootDeps(input: {
       const identity = session.identity.get().value
       if (identity) await saveIdentity(session.page, { ...identity, address })
       // New on this version: nothing older to upgrade.
-      markCreatedHere(session.page.config, address)
+      markCreatedHere(session.page, address)
     },
     switchAccount,
   }
@@ -735,7 +738,7 @@ export async function buildBackupFlowDeps(input: {
       ])
       const { result } = await runOperation(
         session,
-        isFlowCancelled,
+        flowCancelled(session.page.platform),
         {
           operationId: nextOperationId("withdraw"),
           flow: "withdraw",

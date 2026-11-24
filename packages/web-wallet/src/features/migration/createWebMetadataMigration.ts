@@ -27,13 +27,21 @@ import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../../session/account"
 import { stillCommitted } from "../../session/stillCommitted"
 import { portalContract } from "@obsidion/front-core"
-import { historicTokenContext, sourceChain } from "./historicTokenContext"
-import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
-import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
-import { sourceSweptDeposits } from "./sourceSipaSources"
-import { oldVersionScope } from "./oldVersionBalance"
-import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
-import { SourceBusyError } from "./migrationErrors"
+import { sourceChain } from "../../platform/sourceChain"
+import { historicTokenContext } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
+import {
+  sourceFrozenEscrows,
+  sourceLinkRows,
+} from "@obsidion/wallet-features/engine/migration/sourceFrozenEscrows"
+import { sourceSavingsDeposits } from "@obsidion/wallet-features/engine/migration/sourceSavingsDeposits"
+import { sourceSweptDeposits } from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
+import { oldVersionScope } from "@obsidion/wallet-features/engine/migration/oldVersionBalance"
+import {
+  FREEZE_POLL_MS,
+  ManifestUnavailableError,
+  pause,
+} from "@obsidion/wallet-features/engine/migration/freezeWatch"
+import { SourceBusyError } from "@obsidion/wallet-features/migration/migrationErrors"
 import { sharePriceAt } from "../savings/savingsLine"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 
@@ -86,11 +94,16 @@ export async function createWebMetadataMigration(params: {
   tipRecipient?: Address
   /** Swept deposits the account's own scan misses, such as an address no `SIPA` event announced. */
   extraDeposits?: FrozenDepositDescriptor[]
+  /** Opens a retired deployment's chain. */
+  openSourceChain?: typeof sourceChain
 }) {
   const { config, chain: pageChain } = params.own.page
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = l1MulticallClient(config)
-  const keys = await collectOnboardingKeys(params, params.account)
+  const keys = await collectOnboardingKeys(
+    { auth: params.auth, page: params.own.page },
+    params.account,
+  )
   const { own } = params
   const storageId = own.namespace.id
   const balances = own.balanceStore
@@ -105,8 +118,8 @@ export async function createWebMetadataMigration(params: {
   const key = webMetadataMigrationKey(params.current, params.historic, params.account)
   const hasSource = params.historic.portal.toLowerCase() !== params.current.portal.toLowerCase()
   const chain = hasSource
-    ? await sourceChain(
-        config,
+    ? await (params.openSourceChain ?? sourceChain)(
+        { config, chain: pageChain },
         { wallet: params.wallet, account: params.account },
         params.current,
         params.historic,
@@ -200,7 +213,11 @@ export async function createWebMetadataMigration(params: {
           : savingsValue(amount, await sharePriceAt(pageChain, params.current.portal))
       checkSession()
       await balances.write(
-        oldVersionScope(config, params.historic.portal, params.account.getAddress().toString()),
+        oldVersionScope(
+          params.own.page,
+          params.historic.portal,
+          params.account.getAddress().toString(),
+        ),
         params.historic.l2Token,
         value,
         anchor,

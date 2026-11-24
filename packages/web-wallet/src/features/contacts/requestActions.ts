@@ -9,7 +9,10 @@ import { isDemoMode } from "../../dev/demoFlag"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { verifyTag } from "./registryResolution"
-import { announceOutgoingRequest, declineIncomingRequest } from "./requestFlow"
+import {
+  announceOutgoingRequest,
+  declineIncomingRequest,
+} from "@obsidion/wallet-features/engine/contacts/requestFlow"
 
 export async function resolveXmtpAddress(
   session: Pick<Session, "page">,

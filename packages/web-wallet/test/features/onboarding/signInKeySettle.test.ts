@@ -14,6 +14,7 @@ import { PhoneUnreachableError } from "@obsidion/passkey-web"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { BaseError, RpcRequestError, getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { WebSignIn } from "../../../src/features/identity/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
 import { openTestSession } from "../../support/session"
 import { testCore } from "../../support/page"
@@ -100,11 +101,13 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
 })
 
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
-const { reusePasskeyAccount, PasskeyMismatchError } = await import(
-  "../../../src/features/identity/passkeyAccount"
+const { reusePasskeyAccount } = await import(
+  "@obsidion/wallet-features/engine/identity/passkeyAccount"
 )
+const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
+const { commitSecret, handOffAccount } = await import("../../../src/session/session")
 const { GateCancelledError, isGateCancelled } = await import(
-  "../../../src/features/identity/ceremonyGate"
+  "@obsidion/wallet-features/engine/identity/ceremonyGate"
 )
 const { deriveBootstrapKey } = await import("@obsidion/front-core")
 
@@ -277,11 +280,13 @@ let warn: ReturnType<typeof vi.spyOn>
 
 const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
 /** What a sign-in reads beside its request: the account records and the session it starts in. */
-const signInDeps = {
+const signInDeps: WebSignIn = {
   accounts,
   get session() {
     return openTestSession()
   },
+  commit: commitSecret,
+  handOff: handOffAccount,
 }
 
 beforeEach(() => {

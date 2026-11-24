@@ -10,9 +10,9 @@ import {
   shortenAddressSm,
   type Contact,
   type ContactRow,
+  type InlineResolveResult,
   type RegistryTagResolution,
 } from "@obsidion/front-core"
-import type { InlineResolveResult } from "@obsidion/front-core/react"
 
 /** The cached type-ahead address is display-only; a commit persists it only when the
  *  fresh-manifest resolution confirms the same address for the same tag. */

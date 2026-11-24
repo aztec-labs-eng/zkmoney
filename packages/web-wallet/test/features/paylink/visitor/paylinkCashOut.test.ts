@@ -53,7 +53,7 @@ const { claimSponsorRail } = vi.hoisted(() => ({
 }))
 vi.mock("../../../../src/features/registration/claimSponsorship", () => ({ claimSponsorRail }))
 
-vi.mock("../../../../src/features/migration/historicTokenContext", () => ({
+vi.mock("../../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   findHistoricTuple: vi.fn(async () => null),
   historicTeeSigner: vi.fn(async () => ({ _id: "enclave" })),
 }))

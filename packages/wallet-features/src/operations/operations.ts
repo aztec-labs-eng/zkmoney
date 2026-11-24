@@ -77,7 +77,7 @@ export interface OperationHandle {
 }
 
 /** What the runner uses of a session: its operations, and the page's prover and clock. */
-type RunSession = Pick<Session, "operations"> & { page: Pick<Page, "prover" | "now"> }
+export type RunSession = Pick<Session, "operations"> & { page: Pick<Page, "prover" | "now"> }
 
 /**
  * Run `run` as one user operation, behind the single-flight gate: it is `local` until it holds the

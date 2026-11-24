@@ -6,7 +6,7 @@ import { memoryStore, type ErrorCode, type ReadonlyStore } from "@obsidion/front
 import { fmt } from "../../../lib/fmt"
 import type { Session } from "@obsidion/front-core"
 import { failureCodeOf, runOperation } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { doublerAmount } from "../doubler"
 import { sendOptions } from "../doublerReads"
 import copy from "./TreasurySection.copy"
@@ -35,6 +35,7 @@ export function openTreasuryFlow(
   /** The full link's fragment. */
   fragment: string,
 ): TreasuryFlow {
+  const isFlowCancelled = flowCancelled(session.page.platform)
   const state = memoryStore<TreasuryState>({ sheet: false, withdrawing: false })
   const close = async (flow: "doubler-settle" | "doubler-expire", summary: string) => {
     if (state.get().closing) return

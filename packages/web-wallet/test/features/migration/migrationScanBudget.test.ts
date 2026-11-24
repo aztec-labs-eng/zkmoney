@@ -18,7 +18,7 @@ import { OxidePortalEventsAbi } from "@oxide/l1-contracts"
 import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { composeWireNameHash, memoryStore, registrationCommitments } from "@obsidion/front-core"
-import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
+import type { HistoricResidualSummary } from "@obsidion/wallet-features/engine/migration/historicResiduals"
 import { answered } from "../../support/query"
 
 const HEAD = 25_000n

@@ -29,7 +29,7 @@ import emptyArt from "../../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"
 import styles from "./ContactsScreen.module.css"
-import copy from "./ContactsScreen.copy"
+import copy from "@obsidion/wallet-features/contacts/ContactsScreen/ContactsScreen.copy"
 
 const NO_SOURCES: ContactActivitySources = {}
 

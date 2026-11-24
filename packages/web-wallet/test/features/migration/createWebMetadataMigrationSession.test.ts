@@ -41,11 +41,10 @@ vi.mock("../../../src/session/account", async (importOriginal) => ({
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: vi.fn(),
 }))
-vi.mock("../../../src/features/migration/historicTokenContext", () => ({
-  sourceChain: vi.fn(),
+vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   historicTokenContext: vi.fn(),
 }))
-vi.mock("../../../src/features/migration/sourceSipaSources", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: vi.fn(),
 }))
 
@@ -56,7 +55,7 @@ const { seedDeviceKeys, testCore } = await import("../../support/page")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
 const { FakeLocks } = await import("../../support/fakeLocks")
-const { SourceBusyError } = await import("../../../src/features/migration/migrationErrors")
+const { SourceBusyError } = await import("@obsidion/wallet-features/migration/migrationErrors")
 
 type Run = {
   lock<T>(fn: () => Promise<T>): Promise<T>

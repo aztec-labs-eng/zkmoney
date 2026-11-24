@@ -76,6 +76,10 @@ export type ErrorCode =
   | "savings.feeUnsettled"
   | "deposit.alreadySwept"
   | "deposit.untrackedEmpty"
+  /** The fee read for a send differs from the one the form showed; nothing was sent. */
+  | "deposit.feeChanged"
+  /** A new capacity read cannot take the deposit; nothing was sent. `detail` is the eligibility's kind. */
+  | "deposit.capacityChanged"
   | "account.unlockWithPasskey"
   | "recovery.detailsPending"
   | "recovery.detailsPendingRetry"

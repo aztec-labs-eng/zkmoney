@@ -53,6 +53,7 @@ const TOKEN = {
 const operatorOf = () => ({
   operations: testSession().operations,
   prover: { ...testSession().page.prover, runBackground: <T>(start: () => Promise<T>) => start() },
+  cancelled: () => false,
   rowBase: async () => ({ networkId: "test", token: TOKEN }),
 })
 /** An operation handle that keeps the rows it is given. */

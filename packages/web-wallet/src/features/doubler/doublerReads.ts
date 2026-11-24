@@ -38,7 +38,7 @@ import {
   runListedOperation,
   type OperationHandle,
 } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../operations/flowCancelled"
+import type { FlowCancelled } from "@obsidion/wallet-features/operations/operations"
 import { doublerAmount } from "./doubler"
 import copy from "./doubler.copy"
 import { fmt } from "../../lib/fmt"
@@ -122,6 +122,8 @@ const REVEAL_RETRY = { baseMs: 1_000, maxMs: 10_000 }
 export interface DoublerOperator {
   operations: Operations
   prover: Prover
+  /** Whether a failed run is the user's own cancel. */
+  cancelled: FlowCancelled
   /** The row's network and token, as the account's sends file them. */
   rowBase(): Promise<Pick<DoublerPayload, "networkId" | "token">>
 }
@@ -221,10 +223,10 @@ export function sessionDoubler({
   }
   /** A win's claim: one listed operation the winner pays, proving on the background reservation. */
   const claim = async (f: FollowedFlip & { fragment: string }) => {
-    const { operations, prover } = operating()
+    const { operations, prover, cancelled } = operating()
     await runListedOperation(
       { operations, page: { prover, now } },
-      isFlowCancelled,
+      cancelled,
       {
         operationId: crypto.randomUUID(),
         flow: "doubler-claim",

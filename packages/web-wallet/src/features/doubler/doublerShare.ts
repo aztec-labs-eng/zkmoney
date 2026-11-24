@@ -1,5 +1,16 @@
 /** Passing a game's link on: the share sheet where the browser has one, the clipboard otherwise. */
 import { bestEffort } from "@obsidion/front-core"
+import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
+
+/** A doubler game's short link from its fragment. */
+export function shortDoublerUrl(shortFragment: string): string {
+  return `${location.origin}/link#${shortFragment}`
+}
+
+/** The URL to pass a doubler game on: its short link when the link carries a seed. */
+export function doublerShareUrl(seed: Uint8Array | undefined, fragment: string): string {
+  return shortDoublerUrl(seed ? encodeLinkFragment(LinkKind.Doubler, seed) : fragment)
+}
 
 /** A failure, a dismissed sheet included, is logged and never thrown. */
 export async function shareDoublerLink(data: { title: string; text: string; url: string }) {

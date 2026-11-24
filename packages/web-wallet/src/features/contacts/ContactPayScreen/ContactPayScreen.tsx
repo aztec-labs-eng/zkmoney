@@ -38,10 +38,10 @@ import { lookUpUnsavedContact } from "../unsavedContact"
 import { PayAmountForm } from "../PayAmountForm"
 import { PayConfirmForm } from "../PayConfirmForm"
 import { PayWorking } from "../PayWorking"
-import { sendLimitError } from "../../limits/withdrawalLimit"
+import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { accountContacts } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
-import copy from "./ContactPayScreen.copy"
+import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request

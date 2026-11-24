@@ -11,15 +11,15 @@ import { fireOnboardingEvent } from "../../../lib/analytics"
 import { usdFigure } from "../../../ui/format"
 import { chooseOwnName, type ChosenNameClaim } from "../../registration/chooseOwnName"
 import { openRegistration } from "../../registration/openRegistration"
-import { askedTotal } from "../../registration/registrationAsk"
+import { askedTotal } from "../../registration/askRules"
 import type { RegistrationRoute } from "@obsidion/front-core"
 import { usePastUserCheck } from "../../registration/pastUser"
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { TagPickSheet } from "../../registration/TagPickSheet/TagPickSheet"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import copy from "./ChooseNameSheet.copy"
-import { confirmsAtPick } from "./nameChoice"
+import copy from "@obsidion/wallet-features/deposit/ChooseNameSheet/ChooseNameSheet.copy"
+import { confirmsAtPick } from "@obsidion/wallet-features/deposit/ChooseNameSheet/nameChoice"
 
 export const PAY_PRICE = usdFigure(formatUnits(askedTotal("standard"), 18))
 const CHOSEN_ROUTES: Record<"invite" | "past-user" | "pay", string> = {

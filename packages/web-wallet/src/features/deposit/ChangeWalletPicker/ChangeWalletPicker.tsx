@@ -8,7 +8,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useSession } from "../../../session/session"
 import { openChangeWalletFlow } from "./changeWalletFlow"
-import copy from "./ChangeWalletPicker.copy"
+import copy from "@obsidion/wallet-features/deposit/ChangeWalletPicker/ChangeWalletPicker.copy"
 import flowStyles from "../../../ui/flow/flow.module.css"
 import styles from "./ChangeWalletPicker.module.css"
 

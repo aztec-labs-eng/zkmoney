@@ -7,6 +7,11 @@ import {
   type DepositAdmission,
   type PortalCapacityStore,
   type ReadonlyStore,
+  type DepositTokenOption,
+  saveSendingWallet,
+  type SavedWallets,
+  InsufficientL1BalanceError,
+  type L1TokenBalance,
 } from "@obsidion/front-core"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
@@ -23,12 +28,12 @@ import {
   type WalletPromptToken,
 } from "../../../session/walletPrompt"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
-import type { DepositAddress, DepositTarget } from "../../sipa/depositTarget"
-import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import { browserSubmission, holdEnds, type FundDepositParams } from "../fundDeposit"
-import { FundingPreflightError, runFundingPreflight, UNKNOWN_CAPACITY } from "../fundingPreflight"
-import { saveSendingWallet, type SavedWallets } from "../sendingWallet"
-import { InsufficientL1BalanceError, type L1TokenBalance } from "../l1DepositTokenBalance"
+import {
+  isFundingRefusal,
+  runFundingPreflight,
+  UNKNOWN_CAPACITY,
+} from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import type { SentDeposit } from "./DepositFromWalletModal"
 import {
   fundStart,
@@ -37,6 +42,7 @@ import {
   type FundState,
 } from "./fundFromWalletTransition"
 import type { FundStart } from "../depositStart"
+import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 
 /** How long a wallet that said it switched chains has to report the new chain. */
 export const SWITCH_WAIT_MS = 60_000
@@ -173,6 +179,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
             unknownCapacity: UNKNOWN_CAPACITY,
             shownFee: inputs.fee,
             freshFee: inputs.target ? inputs.fee : fresh.feeDisplay,
+            now,
           }),
         onSubmitted: (txHash) => {
           submitted = true
@@ -218,13 +225,14 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
       // Stopped before any transfer: the form shows why.
       if (isHoldRefusal(e)) return dispatch({ type: "failed", at: "form", note: { code: e.code } })
       // Stopped before any transfer: the review shows the new fee.
-      if (e instanceof FundingPreflightError && e.reason === "quote-changed") {
+      if (isFundingRefusal(e) && e.code === "deposit.feeChanged") {
         latest().onFeeChanged?.()
         return dispatch({ type: "failed", at: "ready", feeChanged: true })
       }
       // Stopped before any transfer: the form shows the new capacity.
+      if (isFundingRefusal(e))
+        return dispatch({ type: "failed", at: "form", note: { code: e.code } })
       if (
-        e instanceof FundingPreflightError ||
         e instanceof DesktopRecheckTimeoutError ||
         e instanceof DesktopBridgeUpdateRequiredError ||
         e instanceof DesktopSendOpenError

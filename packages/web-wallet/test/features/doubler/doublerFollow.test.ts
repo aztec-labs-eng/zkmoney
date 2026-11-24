@@ -42,6 +42,7 @@ const FRAGMENT = encodeDoublerInline({
 const operatorOf = () => ({
   operations: testSession().operations,
   prover: { ...testSession().page.prover, runBackground: <T>(start: () => Promise<T>) => start() },
+  cancelled: () => false,
   rowBase: async () => ({ networkId: "test", token: TOKEN }),
 })
 

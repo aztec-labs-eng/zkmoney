@@ -1,5 +1,5 @@
 import { bubbleViewOf, type ChatMessage } from "../contactChat"
-import copy from "../contactChat.copy"
+import copy from "@obsidion/wallet-features/contacts/contactChat.copy"
 import { GradientInitialAvatar, Icon, Spinner, avatarColors } from "@obsidion/web-ds"
 import styles from "./ChatBubble.module.css"
 

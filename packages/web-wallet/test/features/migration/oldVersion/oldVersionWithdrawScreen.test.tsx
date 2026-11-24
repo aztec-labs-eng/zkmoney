@@ -50,9 +50,10 @@ vi.mock("../../../../src/session/useL1Wallet", () => ({
   isWalletRejection: () => false,
 }))
 vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", () => ({}))
-vi.mock("../../../../src/features/identity/logout", () => ({ logout: vi.fn() }))
+vi.mock("@obsidion/wallet-features/engine/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
 vi.mock("../../../../src/features/registration/webRegistration", () => ({
   isLogoutBlockedByRegistration: () => false,
+  runDetectionTick: vi.fn(),
 }))
 vi.mock("../../../../src/features/migration/migrationDialog", () => ({
   openMigrationDialog: vi.fn(),
@@ -66,9 +67,6 @@ vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({
   skipUnrefundableSource: vi.fn(),
   useWithdrawableSources: () => [m.source, ...m.extra],
 }))
-vi.mock("../../../../src/features/operations/flowCancelled", () => ({
-  isFlowCancelled: () => false,
-}))
 vi.mock("../../../../src/features/withdraw/frozenExitRun", () => ({
   frozenExitSummary: () => ({ refundable: m.refundable, links: 0n, waiting: 0n }),
   runFrozenExit: vi.fn(),
@@ -79,7 +77,7 @@ vi.mock("../../../../src/features/cutover/networkReady", () => ({
 }))
 
 const { reviewCopy, withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
-  "../../../../src/features/cutover/cutoverCopy"
+  "@obsidion/wallet-features/cutover/cutoverCopy"
 )
 const { shortL1Addr } = await import("../../../../src/ui/format")
 const { OldVersionWithdrawScreen } = await import(

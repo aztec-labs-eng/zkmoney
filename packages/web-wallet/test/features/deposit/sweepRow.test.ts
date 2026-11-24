@@ -11,7 +11,7 @@ import {
 } from "../../support/depositTokens"
 import type { Address } from "viem"
 
-const { recordedSweepRow, sweepRowOf } = await import("../../../src/features/sipa/sipaSweep")
+const { recordedSweepRow, sweepRowOf } = await import("@obsidion/front-core")
 
 describe("a manual sweep's row", () => {
   it("reads the token's own row, unscaled, for a row token", () => {

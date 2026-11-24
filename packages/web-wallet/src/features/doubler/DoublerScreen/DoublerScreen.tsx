@@ -7,7 +7,6 @@ import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { doublerShareUrl } from "../../shortLinks"
 import {
   doublerAmount,
   doublerScene,
@@ -27,7 +26,7 @@ import { SideSheet } from "../SideSheet/SideSheet"
 import { TreasurySection } from "../TreasurySection/TreasurySection"
 import copy from "./DoublerScreen.copy"
 import styles from "./DoublerScreen.module.css"
-import { shareDoublerLink } from "../doublerShare"
+import { doublerShareUrl, shareDoublerLink } from "../doublerShare"
 import { openDoublerFlow } from "./doublerFlow"
 
 export function DoublerScreen({

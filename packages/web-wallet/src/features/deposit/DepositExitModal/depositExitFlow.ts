@@ -11,6 +11,8 @@ import {
   type SipaDeposit,
   type SipaFundingToken,
   type Session,
+  type L1ExitStage,
+  SweepRefusedError,
 } from "@obsidion/front-core"
 import {
   isPasskeyCancelled,
@@ -22,17 +24,20 @@ import { showErrorModal, showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { isWalletRejection } from "../../../session/l1Wallet"
-import { signedInAccount } from "../../../session/session"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { WalletPromptOpenError, type WalletPromptToken } from "../../../session/walletPrompt"
-import { isGateCancelled, type CeremonyGate } from "../../identity/ceremonyGate"
-import { reusePasskeyAccount } from "../../identity/passkeyAccount"
+import {
+  isGateCancelled,
+  type CeremonyGate,
+} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../../platform/browserPlatform"
+import { reusePasskeyAccount } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+import { signInDeps } from "../../identity/signInDeps"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
-import type { L1ExitStage } from "../../sipa/l1ExitChannels"
-import { selfSweep, SweepRefusedError } from "../../sipa/sipaSweep"
 import { recoverDeposit } from "../recovery/sipaRecovery"
-import copy from "./DepositExitModal.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
+import { selfSweep } from "@obsidion/wallet-features/engine/sipa/selfSweep"
 
 /** Which exit the user is running. */
 export type ExitAction = "sweep" | "recover"
@@ -99,7 +104,7 @@ export interface DepositExitInputs {
   sweepable: boolean
   /** The deposit funds a registration, as the sheet read it. */
   registered: boolean
-  gate: CeremonyGate
+  gate: CeremonyGate<BrowserPasskey>
   cancelGate: () => void
   onRecovered?: (hash: Hex) => void
   onClose: () => void
@@ -144,7 +149,9 @@ export function openDepositExitFlow(
   // One passkey assertion recovers the keys the registration sweep re-derives and signs with.
   // The registration is read again here: the detection tick can settle it (swept, failed_taken)
   // while the sheet is open, and a stale record would sign a doomed sweep.
-  const registrationSweep = async (opts: Parameters<typeof exits.sweep>[1]) => {
+  const registrationSweep = async (
+    opts: Omit<Parameters<typeof exits.registrationSweep>[2], "keys" | "onNotice">,
+  ) => {
     if (serviceStatus(session.wallet.get()) !== "ready") throw new WalletError("wallet.notReady")
     const wallet = await session.wallet.ready()
     const reg = registrationRecordForSipa(session.registrations, record.sipaAddress)
@@ -153,7 +160,7 @@ export function openDepositExitFlow(
     op = new AbortController()
     const { signal } = op
     attempt = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
-    const signIn = { session, accounts: () => signedInAccount(session) }
+    const signIn = signInDeps(session)
     const keys = await attempt.run((scope) =>
       exits.signIn(wallet, signIn, reg.l2Address, undefined, latest().gate, signal, scope),
     )

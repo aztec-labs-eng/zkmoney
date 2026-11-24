@@ -5,7 +5,7 @@
  */
 import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
-import type { SipaDeposit, Session } from "@obsidion/front-core"
+import type { SipaDeposit, Session, L1ExitChannel } from "@obsidion/front-core"
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import { createWebMetadataMigration } from "../../migration/createWebMetadataMigration"
@@ -14,17 +14,15 @@ import {
   openOldVersionExit,
   type WithdrawableSource,
 } from "../../migration/oldVersionWithdraw"
-import { sweptDepositsOf } from "../../migration/sourceSipaSources"
-import { portalContract } from "@obsidion/front-core"
-import { tokenMetadata } from "../../sipa/loadDepositFacts"
+import { sweptDepositsOf } from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
+import { portalContract, refundedMoves } from "@obsidion/front-core"
 import {
   runFrozenExit,
   type FrozenExitProgress,
   type FrozenExitRuntime,
 } from "../../withdraw/frozenExitRun"
-import { refundedMoves } from "./refundedMoves"
-import type { L1ExitChannel } from "../../sipa/l1ExitChannels"
-import copy from "./sipaRecovery.copy"
+import copy from "@obsidion/wallet-features/deposit/recovery/sipaRecovery.copy"
+import { tokenMetadata } from "@obsidion/front-core"
 
 /** One deposit address's sweeps that a frozen old version's portal still holds. */
 export interface FrozenDeposit {

@@ -21,7 +21,7 @@ import {
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { accountContacts } from "../../session/contacts"
 import {
   getXmtpSender,
@@ -102,7 +102,7 @@ export function sendToContact(
   const operationId = nextOperationId("send")
   return runOperation(
     session,
-    isFlowCancelled,
+    flowCancelled(session.page.platform),
     { operationId, flow: "send", summary: `$${args.amountDisplay} to @${args.tag}` },
     (op) => sendToContactFlow(op, session, args, onStage),
     (r) => r.txHash,

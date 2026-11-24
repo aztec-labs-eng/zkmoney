@@ -38,6 +38,14 @@ import {
   type Task,
   type Service,
   type Session,
+  pinnedToken,
+  railRows,
+  windowKeys,
+  type ResolverDeployments,
+  type SipaDiscovery,
+  type SipaKeys,
+  type openSipaDiscovery,
+  type openSipaKeys,
 } from "@obsidion/front-core"
 import {
   migrationDirectCommitment,
@@ -51,17 +59,7 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { fireEvent } from "../../lib/analytics"
 import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
-import { l2TokenService } from "../token/l2TokenService"
-import {
-  pinnedToken,
-  railRows,
-  windowKeys,
-  type ResolverDeployments,
-  type SipaDiscovery,
-  type SipaKeys,
-  type openSipaDiscovery,
-  type openSipaKeys,
-} from "./sipaRail"
+import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import type { createSipaAddresses } from "./sipaAddresses"
 import type { fundDeposit, FundDepositParams } from "./fundDeposit"
 

@@ -23,9 +23,9 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { requireTupleField } from "../../config/oxideTuple"
 import { usdBalance } from "../../ui/format"
 import type { PageFacts } from "../../session/pageChain"
-import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
+import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {
   burnContext,
   runSponsoredBurn,
@@ -158,7 +158,7 @@ export function submitBridgeOut(
   const summary = `${usdBalance(formatUnits(amount, DEFAULT_DECIMALS))} to ${args.chain.name}`
   return runOperation(
     deps.session,
-    isFlowCancelled,
+    flowCancelled(deps.session.page.platform),
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     async (op) => {
       onStage("building")

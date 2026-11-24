@@ -14,6 +14,17 @@ const platform = (overrides: Partial<WalletPlatform> = {}): WalletPlatform => ({
   pace: createPace(),
   now: () => Date.now(),
   startedAt: 0,
+  // The page hands its host to the flows and asks none of it itself.
+  passkey: {} as never,
+  session: {} as never,
+  navigation: {} as never,
+  storage: {} as never,
+  errors: {} as never,
+  telemetry: {} as never,
+  identityMap: {} as never,
+  authErrors: {} as never,
+  l1Wallet: {} as never,
+  l1: {} as never,
   ...overrides,
 })
 

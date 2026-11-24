@@ -49,6 +49,8 @@ export default {
   "deposit.fundingReverted": "Funding transfer {hash} reverted",
   "deposit.fundingFailed": "The funding transaction failed or was replaced. Try again.",
   "deposit.switchNetwork": "Switch to the registration network first.",
+  "deposit.feeChanged": "The fee changed. Check the new amounts before sending.",
+  "deposit.capacityChanged": "Network capacity changed. Review your deposit.",
   "deposit.mintUnavailable":
     "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
   "deposit.alreadySwept":

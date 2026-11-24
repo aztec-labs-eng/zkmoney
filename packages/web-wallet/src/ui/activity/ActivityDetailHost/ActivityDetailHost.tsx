@@ -49,18 +49,19 @@ import {
   type Transaction,
   WalletError,
   serviceStatus,
+  settlementDecimals,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "../../../features/actionGate"
+import type { LinkOrigins } from "@obsidion/front-core"
 import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
 import { declineRequestById } from "../../../features/contacts/requestActions"
 import { useRemind, type RemindState } from "../../../features/contacts/useRemind"
 import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
-import { settlementDecimals, useDepositTokens } from "../../../features/sipa/loadDepositFacts"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
@@ -112,6 +113,7 @@ import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
+import { useDepositTokens } from "../../../features/sipa/useDepositTokens"
 
 const hashOf = (item: RowItem) => (item.kind === "link" ? item.link.txHash : item.tx.txHash)
 
@@ -198,6 +200,8 @@ export interface ActivityHost {
   copyLink(id: string, url: string): void
   /** The page's network, which names the short-link host. */
   network: Network
+  /** The origins a row's shared link opens on. */
+  links: LinkOrigins
   /** The profile's L1. */
   l1ChainId: number
   /** A bridge chain's name from the profile; empty for a chain it does not list. */
@@ -464,6 +468,7 @@ export function ActivityDetailHost({
     shareLink,
     copyLink: (id, url) => void copyLink(id, url),
     network: session.network,
+    links: session.page.platform.links,
     l1ChainId: session.page.config.l1ChainId,
     chainName: (chainId) =>
       acrossBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name ?? "",

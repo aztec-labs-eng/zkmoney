@@ -1,41 +1,15 @@
 import type { ReactNode } from "react"
-import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import { Icon } from "@obsidion/web-ds"
-import { groupedCents } from "../../ui/groupedCents"
 import { InfoButton } from "../../ui/InfoButton/InfoButton"
-import { maximumNow, OVER_LIMIT, SHEET_TITLE } from "./limitsCopy"
+import { maximumNow, OVER_LIMIT, SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
+import {
+  formatPublicLimit,
+  LIMIT_LINE,
+  type LimitProblem,
+} from "@obsidion/wallet-features/limits/publicLimitWords"
 import "./aboutLimits.css"
 
-/** `$2,499.65` / `$2,500` / `<$0.01`: dollars with thousands separators, so an amount and the limit
- *  it is checked against read alike in the deposit and withdrawal sheets. */
-export function usdFigureGrouped(display: string): string {
-  const grouped = groupedCents(display)
-  if (grouped === undefined) return display
-  return grouped.startsWith("<") ? `<$${grouped.slice(1)}` : `$${grouped}`
-}
-
-/** `$5,000`: the published per-operation limit. */
-export function formatPublicLimit(): string {
-  return usdFigureGrouped(String(PUBLIC_TX_LIMIT_USD))
-}
-
-export const DEPOSIT_LIMIT_BASIS = "sent, including fees"
-
-/** Names the valuation the limit is checked with, so no `$` figure reads as a market price. */
-export function nominalValuationNote(symbol: string): string {
-  return `The limit counts 1 ${symbol} as $1. This is a fixed rate, not a market price.`
-}
-
 type Operation = "deposit" | "withdrawal" | "move"
-
-/**
- * The limit in the words of the amount it counts. A fresh-address withdrawal is two burns, each its
- * own withdrawal under the limit.
- */
-export const LIMIT_LINE: Record<"address" | "eachWithdrawal", string> = {
-  eachWithdrawal: `Max per withdrawal: ${formatPublicLimit()} incl. fees`,
-  address: `Deposit limit: ${formatPublicLimit()} incl. fees`,
-}
 
 /** One compact limit row. `info` is the button that opens the explanation. */
 export function LimitLine({
@@ -54,8 +28,6 @@ export function LimitLine({
     </div>
   )
 }
-
-export type LimitProblem = "public" | "protocol" | "valuation"
 
 /** Why an amount cannot go, next to the field, with the one correction the wallet can offer. */
 export function LimitNotice({

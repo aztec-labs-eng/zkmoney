@@ -41,14 +41,20 @@ import {
   type SipaDeposits,
   type Task,
   type Service,
+  pinnedToken,
+  windowKeys,
+  type SipaDiscovery,
+  type SipaKeys,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { RegistrationPendingError } from "../registration/registrationRail"
 import { railPendingOf, type RailQuery } from "../registration/sponsoredRailReadiness"
-import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
-import { pinnedToken, windowKeys, type SipaDiscovery, type SipaKeys } from "./sipaRail"
-import type { DepositAddress } from "../sipa/depositTarget"
+import {
+  AddressesPublishingError,
+  addressesPublishing,
+} from "@obsidion/wallet-features/deposit/addressesPublishing"
+import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 /** Progress stages for a wallet-driven deposit. */
 export type DepositStage =

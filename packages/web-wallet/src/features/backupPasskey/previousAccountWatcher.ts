@@ -15,6 +15,7 @@ import {
   planMove,
   previousRootKey,
   resolveOxideIdentity,
+  singleKeyAccount,
   txOutcome,
   unreadDeposits,
   type PreviousMoveDeps,
@@ -38,8 +39,7 @@ import { claimSponsorContext, type SponsorParts } from "../registration/claimSpo
 import { loadOxideGenerations } from "../registration/oxideGenerations"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
-import { singleKeyAccount } from "../registration/sponsorAccounts"
-import { l2TokenService } from "../token/l2TokenService"
+import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { backupMoveTokens, moveCap } from "./backupMoveTokens"
 import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
 
@@ -481,7 +481,12 @@ export class PreviousAccountWatcher {
   private register(previous: Previous): Promise<ObsidionAccount> {
     const { auth, page } = previous.session
     return singleKeyAccount(
-      { wallet: previous.wallet, session: auth, registering: page.sponsors.registering },
+      {
+        wallet: previous.wallet,
+        session: auth,
+        registering: page.sponsors.registering,
+        errors: page.platform.errors,
+      },
       previous.record,
       previous.root,
       previous.signs ? "sign" : "held",
