@@ -79,7 +79,7 @@ import iosApp from "../../../assets/home/ios-app.webp"
 import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
 import shareTag from "../../../assets/home/share-tag.webp"
-import { useFreshAddressAvailable } from "../../../features/withdraw/freshAddressAvailability"
+import { useFreshAddressAvailable } from "../../../features/withdraw/useSwapAvailability"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import { useCopy, useLinkSharing } from "../../hooks"

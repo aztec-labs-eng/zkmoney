@@ -5,7 +5,7 @@ import { Network } from "@obsidion/core/constants"
 import {
   useFreshAddressAvailable,
   useSwapEscrowAvailable,
-} from "../../../../src/features/withdraw/freshAddressAvailability"
+} from "../../../../src/features/withdraw/useSwapAvailability"
 import { openTestSession } from "../../../support/session"
 
 describe.each([
