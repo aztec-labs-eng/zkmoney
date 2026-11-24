@@ -280,6 +280,7 @@
   "packages/web-wallet/src/features/backupPasskey/backupPasskeyCopy.ts",
   "packages/web-wallet/src/features/backupPasskey/backupPasskeyEntry.ts",
   "packages/web-wallet/src/features/backupPasskey/backupPasskeyFacts.ts",
+  "packages/web-wallet/src/features/backupPasskey/backupReminder.ts",
   "packages/web-wallet/src/features/backupPasskey/backupScreen.ts",
   "packages/web-wallet/src/features/backupPasskey/fundFitFlow.ts",
   "packages/web-wallet/src/features/backupPasskey/rerootToPasskeySet.ts",
