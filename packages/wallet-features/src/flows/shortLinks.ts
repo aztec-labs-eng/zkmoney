@@ -39,10 +39,7 @@ export function paylinkShareUrl(links: LinkOrigins, fragment: string, network: N
   return seed ? shortPaylinkUrl(links, seed, network) : `${links.origin}/link#${fragment}`
 }
 
-/**
- * A path, not a fragment, so link-preview bots read it, on the host that serves the link's X card
- * at `/d/`; the card opens the wallet's `/d/` to donate.
- */
+/** A path, not a fragment, so link-preview bots read it, on the host serving the link's X card. */
 export function shortDonationUrl(cardOrigin: string, seed: Uint8Array): string {
   return `${cardOrigin}/d/${encodeLinkFragment(LinkKind.Donation, seed)}`
 }

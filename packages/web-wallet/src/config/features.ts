@@ -41,10 +41,7 @@ export const zkMoneyLinkHostEnabled = import.meta.env.VITE_ZK_MONEY_LINK_HOST ==
  */
 export const backupPasskeySettingsEnabled = import.meta.env.VITE_BACKUP_PASSKEY_SETTINGS === "true"
 
-/**
- * The host whose `/d/<code>` serves a donation link's X Player Card (desktop-download-web), which
- * the wallet's share links point at: a PR preview's own (`VITE_PR_NUMBER`), else production's.
- */
+/** The host serving a donation link's X card at `/d/<code>`: a PR preview's own, else production's. */
 export function donationCardOriginFor(prNumber: string | undefined): string {
   return prNumber
     ? `https://desktop-download-web-pr-${prNumber}-zkpassport.vercel.app`

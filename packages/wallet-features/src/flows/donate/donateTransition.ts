@@ -1,6 +1,13 @@
 /** The donate page's state: the amount, the donor's acceptance, the sheet and the donation's send. */
 import type { Failure } from "@obsidion/core/errors"
-import { DEFAULT_PRESET, DONATION_PRESETS, dollarsAtomic } from "../../donate/donationAmounts"
+import { directQuote, type ExecutorTerms, type QueryState } from "@obsidion/front-core/headless"
+import {
+  DEFAULT_PRESET,
+  DONATION_PRESETS,
+  dollarsAtomic,
+  donationMaxAtomic,
+} from "../../donate/donationAmounts"
+import { withdrawalMaxAtomic } from "../../limits/withdrawalLimit"
 import type { WithdrawStage } from "../withdraw/withdrawGateway"
 
 /** A preset, or Other as typed with its amount. Amounts are in base units. */
@@ -10,11 +17,9 @@ export type DonateChoice =
 
 export interface DonateState {
   choice: DonateChoice
-  /** The donor ticked the link's terms. */
   accepted: boolean
   /** The sheet is up: an account's confirm, or a visitor's log-in or sign-up choice. */
   confirming: boolean
-  /** The donation is on its way through these stages. */
   stage?: WithdrawStage
   /** What was donated, once the burn is away. */
   donated?: bigint
@@ -24,24 +29,19 @@ export interface DonateState {
 
 /** What a donation may be, from the latest render. */
 export interface DonateLimits {
-  /** The link has terms the donor must accept. */
   terms: boolean
   /** The most one donation lands; undefined until priced. */
   maxAtomic: bigint | undefined
-  /** An account's fee and spendable balance; undefined until read. */
+  /** An account's fee and spendable balance, each undefined until read; none for a visitor. */
   account?: { feeAtomic: bigint | undefined; balanceAtomic: bigint | undefined }
 }
 
 export type DonateEvent =
-  | { type: "preset"; atomic: bigint }
-  | { type: "other"; text: string; atomic: bigint | undefined }
+  | { type: "pick"; choice: DonateChoice }
   | { type: "accept"; accepted: boolean }
-  /** A visitor's Donate: the log-in or sign-up choice. */
-  | { type: "choose"; limits: DonateLimits }
-  /** An account's Donate, a failed try's included: the confirm sheet. */
+  /** Donate, a failed try's included: a visitor's log-in choice, or an account's confirm sheet. */
   | { type: "confirm"; limits: DonateLimits }
   | { type: "close" }
-  /** The confirm sheet's Donate: the send starts. */
   | { type: "send"; limits: DonateLimits }
   | { type: "staged"; stage: WithdrawStage }
   | { type: "donated"; atomic: bigint }
@@ -51,9 +51,11 @@ export type DonateEvent =
 /** Why Donate can't go ahead now, the first reason only; undefined when it can. */
 export type DonateBlock = "busy" | "amount" | "unpriced" | "over" | "terms" | "unread" | "short"
 
+const busy = (s: DonateState) => !!s.stage || s.donated !== undefined
+
 export function donateBlock(s: DonateState, limits: DonateLimits): DonateBlock | undefined {
   const { atomic } = s.choice
-  if (s.stage || s.donated !== undefined) return "busy"
+  if (busy(s)) return "busy"
   if (atomic === undefined) return "amount"
   if (limits.maxAtomic === undefined) return "unpriced"
   if (atomic > limits.maxAtomic) return "over"
@@ -73,6 +75,20 @@ export function donationBurn(s: DonateState, limits: DonateLimits): bigint | und
   return s.choice.atomic === undefined ? undefined : s.choice.atomic + fee
 }
 
+/** Any balance: the limit alone bounds a donation. */
+const UNBOUNDED = 2n ** 128n
+
+/** The fee a donation's burn pays on top, from the direct withdrawal quote, and the most it lands. */
+export function selectDonationTerms(
+  executor: QueryState<ExecutorTerms>,
+  txAmountCap: bigint | undefined,
+  decimals: number,
+) {
+  const feeAtomic = directQuote(executor, 0n, undefined).fee?.floorAtomic
+  const limitAtomic = withdrawalMaxAtomic(UNBOUNDED, txAmountCap, decimals)
+  return { feeAtomic, maxAtomic: donationMaxAtomic(limitAtomic, feeAtomic, decimals) }
+}
+
 /** Where the page opens: `amount` whole dollars picks its preset, or fills Other. */
 export function donateStart(
   amount: bigint | undefined,
@@ -89,21 +105,12 @@ export function donateStart(
 
 export function donateTransition(s: DonateState, e: DonateEvent): DonateState {
   switch (e.type) {
-    case "preset":
-      if (s.stage || s.donated !== undefined) return s
-      return { ...s, choice: { kind: "preset", atomic: e.atomic } }
-    case "other":
-      if (s.stage || s.donated !== undefined) return s
-      return { ...s, choice: { kind: "other", text: e.text, atomic: e.atomic } }
+    case "pick":
+      return busy(s) ? s : { ...s, choice: e.choice }
     case "accept":
-      if (s.stage || s.donated !== undefined) return s
-      return { ...s, accepted: e.accepted }
-    case "choose":
-      if (e.limits.account || donateBlock(s, e.limits)) return s
-      return { ...s, confirming: true }
+      return busy(s) ? s : { ...s, accepted: e.accepted }
     case "confirm":
-      if (!e.limits.account || donateBlock(s, e.limits)) return s
-      return { ...s, confirming: true, failure: undefined }
+      return donateBlock(s, e.limits) ? s : { ...s, confirming: true, failure: undefined }
     case "close":
       return s.stage || !s.confirming ? s : { ...s, confirming: false }
     case "send":
@@ -120,7 +127,6 @@ export function donateTransition(s: DonateState, e: DonateEvent): DonateState {
       if (!s.stage) return s
       return { ...s, confirming: false, stage: undefined, failure: e.failure }
     case "cancelled":
-      if (!s.stage) return s
-      return { ...s, stage: undefined }
+      return s.stage ? { ...s, stage: undefined } : s
   }
 }

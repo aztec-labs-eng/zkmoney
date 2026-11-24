@@ -1,9 +1,9 @@
 // Reading a donation link with no Aztec client: the tag is three Poseidon2 hashes in plain
-// TypeScript, the log comes from one JSON-RPC call, and the envelope opens with noble. For a page
-// that only shows a link, such as the donation card on X. Re-deriving the tag outside the Aztec
-// client is a recorded exception: docs/paylink/donation-link-lookup.md.
+// TypeScript, the log comes from one JSON-RPC call, and the envelope opens with noble. Re-deriving the
+// tag outside the Aztec client is a recorded exception: docs/paylink/donation-link-lookup.md.
 
 import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { bytesToHex, numberToHex } from "viem"
 import { type DonationLink, firstDonation } from "./donationPayload.js"
 import { openLinkEnvelope } from "./linkEnvelope.js"
 import { LinkKind, SECRET_SEPARATOR, TAG_SEPARATOR } from "./linkFragment.js"
@@ -15,33 +15,21 @@ const PRIVATE_LOG_FIRST_FIELD = 2769976252n
 export const PINNED_LINK_LOCATOR_ADDRESS =
   0x1335463038d508c578312abc978bd4a97ad56ead3c1c4710d9981a7f57d3a1e4n
 
-/** Why a lookup failed: the node could not be reached, refused, or answered something unreadable. */
-export type DonationLookupFailure = "unreachable" | "refused" | "malformed"
-
-/** A donation link lookup the Aztec node did not answer. The node's own words stay in `cause`. */
+/** A lookup the Aztec node did not answer. The node's own words stay in `cause`. */
 export class DonationLookupError extends Error {
   constructor(
-    readonly reason: DonationLookupFailure,
+    readonly reason: "unreachable" | "refused" | "malformed",
     readonly status?: number,
     options?: { cause?: unknown },
   ) {
-    super(
-      status === undefined
-        ? `The Aztec node did not answer a donation link lookup (${reason})`
-        : `The Aztec node answered ${status} to a donation link lookup`,
-      options,
-    )
+    super(`The Aztec node did not answer a donation link lookup (${status ?? reason})`, options)
     this.name = "DonationLookupError"
   }
 }
 
-const toHex = (bytes: Uint8Array) =>
-  Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
-const word = (value: bigint) => `0x${value.toString(16).padStart(64, "0")}`
-
 /** The siloed tag a link's announce log carries under the pinned locator. */
 export function pinnedLinkLogTag(kind: LinkKind, seed: Uint8Array): bigint {
-  const secret = poseidon2Hash([BigInt(SECRET_SEPARATOR), BigInt(kind), BigInt(`0x${toHex(seed)}`)])
+  const secret = poseidon2Hash([BigInt(SECRET_SEPARATOR), BigInt(kind), BigInt(bytesToHex(seed))])
   const tag = poseidon2Hash([BigInt(TAG_SEPARATOR), secret])
   return poseidon2Hash([PRIVATE_LOG_FIRST_FIELD, PINNED_LINK_LOCATOR_ADDRESS, tag])
 }
@@ -54,9 +42,9 @@ function wordBytes(hex: string): Uint8Array {
 type LogsAnswer = { result?: { logData: string[]; blockNumber: number }[][]; error?: unknown }
 
 /**
- * The donation a short link's seed stands for, read from an Aztec node over JSON-RPC: the first
- * payload its key signed that decodes. Undefined until the announce tx lands. Throws
- * {@link DonationLookupError} when the node does not answer.
+ * The first donation payload a short link's key signed that decodes, read from an Aztec node over
+ * JSON-RPC. Undefined until the announce tx lands; throws {@link DonationLookupError} when the node
+ * does not answer.
  */
 export async function lookUpDonation(
   node: { url: string; apiKey?: string; fetch?: typeof fetch },
@@ -74,7 +62,12 @@ export async function lookUpDonation(
         jsonrpc: "2.0",
         id: 1,
         method: "aztec_getPrivateLogsByTags",
-        params: [{ tags: [word(pinnedLinkLogTag(LinkKind.Donation, seed))], includeEffects: false }],
+        params: [
+          {
+            tags: [numberToHex(pinnedLinkLogTag(LinkKind.Donation, seed), { size: 32 })],
+            includeEffects: false,
+          },
+        ],
       }),
     })
   } catch (cause) {
@@ -87,7 +80,8 @@ export async function lookUpDonation(
   } catch (cause) {
     throw new DonationLookupError("malformed", undefined, { cause })
   }
-  if (body.error !== undefined) throw new DonationLookupError("refused", undefined, { cause: body.error })
+  if (body.error !== undefined)
+    throw new DonationLookupError("refused", undefined, { cause: body.error })
   if (!Array.isArray(body.result)) throw new DonationLookupError("malformed")
   const logs = body.result.flat().sort((a, b) => a.blockNumber - b.blockNumber)
   return firstDonation(

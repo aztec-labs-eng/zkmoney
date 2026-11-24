@@ -3,6 +3,7 @@
  * boot splash until the link's announce tx lands, a notice for a code that names no donation.
  */
 import type { ReactNode } from "react"
+import { useParams } from "react-router-dom"
 import { bytesToHex } from "viem"
 import { UNREAD } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -13,21 +14,17 @@ import { BootSplash } from "../../../ui/PxeBoot"
 import copy from "./DonationLookup.copy"
 import styles from "./DonationLookup.module.css"
 
-export interface FoundDonation {
-  link: DonationLink
-  seed: Uint8Array
-  decimals: number
-}
-
 export function DonationLookup({
   code,
   children,
 }: {
-  code: string
-  children: (found: FoundDonation) => ReactNode
+  /** A dev mock's code; the route's `:code` otherwise. */
+  code?: string
+  children: (found: { link: DonationLink; seed: Uint8Array; decimals: number }) => ReactNode
 }) {
   const { page } = useSession()
-  const decoded = decodeLinkFragment(code)
+  const route = useParams().code
+  const decoded = decodeLinkFragment(code ?? route ?? "")
   const seed = decoded?.kind === LinkKind.Donation ? decoded.seed : undefined
   const link = useStore(seed ? page.donationLink(bytesToHex(seed)) : UNREAD)
   const decimals = donationDecimals(useStore(page.chain.oxideTuple))

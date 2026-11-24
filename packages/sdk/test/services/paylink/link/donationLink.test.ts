@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { hexToBytes } from "viem"
 import {
   decodeDonationLocatorPayload,
   type DonationLink,
@@ -7,8 +8,7 @@ import {
   encodeDonationLocatorPayload,
   MAX_DONATION_TERMS_BYTES,
   MAX_DONATION_TITLE_BYTES,
-  resolveShortDonation,
-} from "../../../../src/services/paylink/link/donationLink.js"
+} from "../../../../src/services/paylink/link/donationPayload.js"
 import {
   decodeLinkFragment,
   encodeLinkFragment,
@@ -18,6 +18,7 @@ import {
   linkTag,
   MAX_LINK_PAYLOAD_BYTES,
   randomLinkKey,
+  resolveShortDonation,
   sealLinkPayload,
 } from "../../../../src/services/paylink/link/linkLocator.js"
 
@@ -28,29 +29,19 @@ const SEAL: DonationLink = {
     "https://initiatives.thedao.fund/initiative/seal-intel-scaling-blockchain-threat-intelligence-enhancing",
 }
 
-/** The payload with its terms replaced by `terms`, bypassing the encoder's check. */
-function withRawTerms(link: DonationLink, terms: string): Uint8Array {
-  const base = encodeDonationLocatorPayload({ recipient: link.recipient, title: link.title })
-  const raw = new TextEncoder().encode(terms)
-  const out = new Uint8Array(base.length + raw.length)
-  out.set(base)
-  new DataView(out.buffer).setUint16(base.length - 2, raw.length)
-  out.set(raw, base.length)
-  return out
+/** SEAL's payload with `title` and `terms` as they are, bypassing the encoder's checks. */
+function rawPayload(title: string, terms = ""): Uint8Array {
+  const [t, u] = [new TextEncoder().encode(title), new TextEncoder().encode(terms)]
+  const termsLength = [u.length >> 8, u.length & 0xff]
+  return Uint8Array.from([1, ...hexToBytes(SEAL.recipient), t.length, ...t, ...termsLength, ...u])
 }
 
 describe("donation link payload", () => {
-  it("round-trips with and without terms", () => {
-    expect(decodeDonationLocatorPayload(encodeDonationLocatorPayload(SEAL))).toEqual(SEAL)
+  it("round-trips with and without terms, the recipient checksummed", () => {
+    const lower = { ...SEAL, recipient: SEAL.recipient.toLowerCase() as `0x${string}` }
+    expect(decodeDonationLocatorPayload(encodeDonationLocatorPayload(lower))).toEqual(SEAL)
     const bare = { recipient: SEAL.recipient, title: "Security Alliance" }
     expect(decodeDonationLocatorPayload(encodeDonationLocatorPayload(bare))).toEqual(bare)
-  })
-
-  it("checksums the recipient", () => {
-    const lower = { ...SEAL, recipient: SEAL.recipient.toLowerCase() as `0x${string}` }
-    expect(decodeDonationLocatorPayload(encodeDonationLocatorPayload(lower)).recipient).toBe(
-      SEAL.recipient,
-    )
   })
 
   it("seals at its largest", () => {
@@ -82,17 +73,7 @@ describe("donation link payload", () => {
   })
 
   it("refuses a title with a control or format character, to encode and to decode", () => {
-    const utf8 = new TextEncoder()
-    const recipient = encodeDonationLocatorPayload({
-      recipient: SEAL.recipient,
-      title: "x",
-    }).subarray(1, 21)
-    /** The payload with `title` as is, bypassing the encoder's check. */
-    const withRawTitle = (title: string) => {
-      const raw = utf8.encode(title)
-      return Uint8Array.from([1, ...recipient, raw.length, ...raw, 0, 0])
-    }
-    expect(decodeDonationLocatorPayload(withRawTitle("SEAL"))).toEqual({
+    expect(decodeDonationLocatorPayload(rawPayload("SEAL"))).toEqual({
       recipient: SEAL.recipient,
       title: "SEAL",
     })
@@ -107,7 +88,7 @@ describe("donation link payload", () => {
     ]) {
       expect(donationTitle(title)).toBeUndefined()
       expect(() => encodeDonationLocatorPayload({ ...SEAL, title })).toThrow()
-      expect(() => decodeDonationLocatorPayload(withRawTitle(title))).toThrow()
+      expect(() => decodeDonationLocatorPayload(rawPayload(title))).toThrow()
     }
   })
 
@@ -118,7 +99,7 @@ describe("donation link payload", () => {
       "not a url",
       `https://a.example/${"p".repeat(MAX_DONATION_TERMS_BYTES)}`,
     ]) {
-      expect(decodeDonationLocatorPayload(withRawTerms(SEAL, terms))).toEqual({
+      expect(decodeDonationLocatorPayload(rawPayload(SEAL.title, terms))).toEqual({
         recipient: SEAL.recipient,
         title: SEAL.title,
       })

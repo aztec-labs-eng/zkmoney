@@ -1,15 +1,14 @@
-/** The donate page's flows: the visitor's amount and log-in choice, and an account's donation. */
+/** The donate page's flow: the amount, Donate and its sheet, and an account's donation. */
 import { bestEffort, toFailure } from "@obsidion/core/errors"
 import {
   memoryStore,
   type AddressScreener,
   type OperationRecord,
   type PlatformErrors,
-  type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import { nextOperationId, type DonationLink } from "@obsidion/sdk"
 import failed from "../../donate/donateFailure.copy"
-import { otherAtomic, otherText } from "../../donate/donationAmounts"
+import { dollarsAtomic, wholeDollars } from "../../donate/donationAmounts"
 import { flowCancelled } from "../../operations/flowCancelled"
 import {
   submitSponsoredWithdrawal,
@@ -44,23 +43,9 @@ export interface DonateFlowDeps {
   errors: Pick<PlatformErrors, "report">
 }
 
-/** What the visitor's flow reads from the latest render. */
-export interface DonateChoiceInputs {
-  limits: DonateLimits
-}
-
-/** What an account's flow reads from the latest render. */
-export interface DonateInputs extends DonateChoiceInputs {
-  link: DonationLink
-  screener: AddressScreener
-}
-
-/** The session a donation runs in: a withdrawal's, with its signing window. */
-export type DonateSession = WithdrawSession & { auth: DonateFlowDeps["auth"] }
-
-/** The donation's commands from the session it runs in. */
+/** The donation's commands from the session it runs in: a withdrawal's, with its signing window. */
 export function donateFlowDeps(
-  session: DonateSession,
+  session: WithdrawSession & { auth: DonateFlowDeps["auth"] },
   initial: DonateState,
   decimals: number,
 ): DonateFlowDeps {
@@ -88,69 +73,47 @@ export function donateFlowDeps(
   }
 }
 
-/** The state both flows hold, and the amount commands both offer. Nothing changes once aborted. */
-function donateChoice(initial: DonateState, decimals: number) {
-  const state = memoryStore<DonateState>(initial)
+/** A visitor's Donate opens the log-in choice; an account's opens the confirm sheet, which sends. */
+export function openDonateFlow(
+  deps: DonateFlowDeps,
+  latest: () => { link: DonationLink; limits: DonateLimits; screener: AddressScreener },
+) {
+  const state = memoryStore<DonateState>(deps.initial)
   let ended: AbortSignal | undefined
   const dispatch = (event: DonateEvent) => {
     if (!ended?.aborted) state.set(donateTransition(state.get(), event))
   }
   return {
-    dispatch,
-    get: () => state.get(),
-    ended: () => !!ended?.aborted,
-    commands: {
-      state: state.readonly as ReadonlyStore<DonateState>,
-      start(signal: AbortSignal) {
-        ended = signal
-      },
-      preset(atomic: bigint) {
-        dispatch({ type: "preset", atomic })
-      },
-      other(typed: string) {
-        const text = otherText(typed)
-        dispatch({ type: "other", text, atomic: otherAtomic(text, decimals) })
-      },
-      accept(accepted: boolean) {
-        dispatch({ type: "accept", accepted })
-      },
-      close() {
-        dispatch({ type: "close" })
-      },
+    state: state.readonly,
+    start(signal: AbortSignal) {
+      ended = signal
     },
-  }
-}
-
-/** A visitor's page: the amount, then the log-in or sign-up choice. It sends nothing. */
-export function openDonateChoiceFlow(
-  deps: Pick<DonateFlowDeps, "initial" | "decimals">,
-  latest: () => DonateChoiceInputs,
-) {
-  const { dispatch, commands } = donateChoice(deps.initial, deps.decimals)
-  return {
-    ...commands,
-    choose() {
-      dispatch({ type: "choose", limits: latest().limits })
+    preset(atomic: bigint) {
+      dispatch({ type: "pick", choice: { kind: "preset", atomic } })
     },
-  }
-}
-
-/** An account's page: the amount, the confirm sheet, then the withdrawal to the recipient. */
-export function openDonateFlow(deps: DonateFlowDeps, latest: () => DonateInputs) {
-  const { dispatch, get, ended, commands } = donateChoice(deps.initial, deps.decimals)
-  return {
-    ...commands,
+    other(typed: string) {
+      const text = typed.replace(/[^\d]/g, "").slice(0, 6)
+      const dollars = wholeDollars(text)
+      const atomic = dollars === undefined ? undefined : dollarsAtomic(dollars, deps.decimals)
+      dispatch({ type: "pick", choice: { kind: "other", text, atomic } })
+    },
+    accept(accepted: boolean) {
+      dispatch({ type: "accept", accepted })
+    },
     confirm() {
       dispatch({ type: "confirm", limits: latest().limits })
+    },
+    close() {
+      dispatch({ type: "close" })
     },
     /** Burns the donation plus its fee: the passkey, then the sponsored withdrawal. */
     async submit() {
       const { link, limits, screener } = latest()
-      const before = get()
+      const before = state.get()
       const burnAtomic = donationBurn(before, limits)
       dispatch({ type: "send", limits })
       const atomic = before.choice.atomic
-      if (burnAtomic === undefined || atomic === undefined || get() === before) return
+      if (burnAtomic === undefined || atomic === undefined || state.get() === before) return
       const operationId = deps.operationId()
       const window = deps.auth.beginSigning()
       try {
@@ -167,7 +130,7 @@ export function openDonateFlow(deps: DonateFlowDeps, latest: () => DonateInputs)
         // Once its hash is saved the chain decides: the operation carries it from here.
         const operation = await bestEffort("unknown", deps.operation(operationId))
         if (operation?.txHash !== undefined) return dispatch({ type: "donated", atomic })
-        if (!ended())
+        if (!ended?.aborted)
           deps.errors.report(e, "donate:submit", { title: failed.title, message: failed.body })
         dispatch({ type: "failed", failure: { code: toFailure(e).code } })
       } finally {
@@ -176,6 +139,3 @@ export function openDonateFlow(deps: DonateFlowDeps, latest: () => DonateInputs)
     },
   }
 }
-
-export type DonateChoiceFlow = ReturnType<typeof openDonateChoiceFlow>
-export type DonateFlow = ReturnType<typeof openDonateFlow>

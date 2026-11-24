@@ -1,42 +1,33 @@
 /**
- * Development states for the card on `vite`: /xcard/donate/?fixture=<state> with loading, ready,
- * missing, unavailable, lookup-unavailable or slow-link, and ?demo=1 for a total that loads at $12,430, then gains $50,
- * $100 and $500, the last passing $13,000, one read every 3 s (main.ts). On `vite` and PR previews only.
+ * Development states for the card, on `vite` and PR previews only (main.ts):
+ * /xcard/donate/?fixture=loading|missing|unavailable|lookup-unavailable, any other value for a
+ * ready total, and ?demo=1 for a total that gains $50, $100 and $500, the last passing $13,000.
  */
-import type { CardSource, Donation } from "./cardSource"
+import type { CardSource } from "./cardSource"
 
-const DONATION: Donation = {
-  link: {
-    recipient: "0x000000000000000000000000000000000000dEaD",
-    title: "SEAL",
-    terms:
-      "https://initiatives.thedao.fund/initiative/seal-intel-scaling-blockchain-threat-intelligence-enhancing",
-  },
-  decimals: 18,
-}
+const DEMO = [12_430, 12_480, 12_580, 13_080]
 
-const dollars = (n: number) => BigInt(n) * 10n ** 18n
-
-export function fixtureSource(state: string | null): CardSource {
-  const never = new Promise<never>(() => undefined)
-  const demo = [
-    { total: dollars(12_430), count: 213 },
-    { total: dollars(12_480), count: 214 },
-    { total: dollars(12_580), count: 215 },
-    { total: dollars(13_080), count: 216 },
-  ]
+export function fixtureSource(state: string): CardSource {
   let reads = 0
   return {
     donation: async () => {
-      if (state === "slow-link") return never
+      if (state === "loading") return new Promise<never>(() => undefined)
       if (state === "lookup-unavailable") throw new Error("fixture: the Aztec node is down")
-      return state === "missing" ? undefined : DONATION
+      if (state === "missing") return undefined
+      return {
+        link: {
+          recipient: "0x000000000000000000000000000000000000dEaD",
+          title: "SEAL",
+          terms:
+            "https://initiatives.thedao.fund/initiative/seal-intel-scaling-blockchain-threat-intelligence-enhancing",
+        },
+        decimals: 18,
+      }
     },
     total: async () => {
-      if (state === "loading") return never
       if (state === "unavailable") throw new Error("fixture: the L1 RPC is down")
-      if (state === "demo") return demo[Math.min(reads++, demo.length - 1)]!
-      return { total: dollars(12_480), count: 214 }
+      const read = state === "demo" ? Math.min(reads++, DEMO.length - 1) : 1
+      return { total: BigInt(DEMO[read]!) * 10n ** 18n, count: 213 + read }
     },
   }
 }

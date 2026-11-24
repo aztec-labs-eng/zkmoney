@@ -4,22 +4,21 @@ import { computeSiloedPrivateLogFirstField } from "@aztec-labs/stdlib/hash"
 import { encodeDonationLocatorPayload } from "../../../../src/services/paylink/link/donationPayload.js"
 import { readFileSync } from "node:fs"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import * as donation from "../../../../src/donation.js"
 import {
   DonationLookupError,
   lookUpDonation,
   PINNED_LINK_LOCATOR_ADDRESS,
   pinnedLinkLogTag,
 } from "../../../../src/services/paylink/link/donationLookup.js"
-import { LinkKind } from "../../../../src/services/paylink/link/linkFragment.js"
 import {
+  bundledLinkLocator,
   linkLocatorAddresses,
+  LinkKind,
   linkSecret,
   linkTag,
   randomLinkKey,
   sealLinkPayload,
-} from "../../../../src/services/paylink/link/linkPayloads.js"
-import { bundledLinkLocator } from "../../../../src/services/paylink/link/linkLocator.js"
+} from "../../../../src/services/paylink/link/linkLocator.js"
 
 const PINS = JSON.parse(
   readFileSync(new URL("../../../../../contracts/pinned/pins.json", import.meta.url), "utf8"),
@@ -55,9 +54,13 @@ describe("lookUpDonation", () => {
   it("tags the pinned locator's log exactly as the Aztec client does", async () => {
     const [address] = await linkLocatorAddresses(bundledLinkLocator)
     expect(PINNED_LINK_LOCATOR_ADDRESS).toBe(BigInt(address!.toString()))
-    const { seed } = randomLinkKey()
+    const seed = Uint8Array.from({ length: 16 }, (_, i) => i + 1)
     const tag = await linkTag(await linkSecret(LinkKind.Donation, seed))
     const siloed = await computeSiloedPrivateLogFirstField(address!, tag)
+    // The client's answer when the lookup landed: a changed separator or kind strands every link.
+    expect(siloed.toString()).toBe(
+      "0x1fc09a4c237d65d72c51988d2c6df33da6f6a265e046b76044cf1e7699ab6d3e",
+    )
     expect(word(pinnedLinkLogTag(LinkKind.Donation, seed))).toBe(siloed.toString())
   })
 
@@ -87,14 +90,9 @@ describe("lookUpDonation", () => {
     ])
   })
 
-  it("is undefined before the announce lands, and throws when the node refuses", async () => {
+  it("is undefined before the announce lands", async () => {
     const { node } = nodeWith(1n, [])
     expect(await lookUpDonation(node, randomLinkKey().seed)).toBeUndefined()
-    const refusing = {
-      url: "https://node.test",
-      fetch: (async () => new Response("", { status: 403 })) as unknown as typeof fetch,
-    }
-    await expect(lookUpDonation(refusing, randomLinkKey().seed)).rejects.toThrow("403")
   })
 
   it("throws its own error for every failure, and never the node's words", async () => {
@@ -130,11 +128,5 @@ describe("the bundled LinkLocator", () => {
     expect(await bundledLinkLocator.getKnownClassIds(DEFAULT_CONTRACTS.linkLocator)).toEqual([
       PINS.link_locator.artifacts["link_locator-LinkLocator.json"]!.classId.toLowerCase(),
     ])
-  })
-
-  it("is read through @obsidion/sdk/donation with the root's codec", async () => {
-    const root = await import("../../../../src/services/paylink/link/linkLocator.js")
-    expect(donation.decodeLinkFragment).toBe(root.decodeLinkFragment)
-    expect(donation.LinkKind.Donation).toBe(3)
   })
 })

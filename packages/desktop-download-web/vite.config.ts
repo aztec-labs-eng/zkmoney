@@ -32,9 +32,9 @@ export default defineConfig({
   define: {
     // The network the enclave-images table reads (src/enclaveImages.ts). Same signal as the review
     // guard: only the production slot's `vercel build --target=production` reads mainnet.
-    "__ENCLAVE_NETWORK__": JSON.stringify(reviewGuardApplies(process.env) ? "mainnet" : "testnet"),
+    __ENCLAVE_NETWORK__: JSON.stringify(reviewGuardApplies(process.env) ? "mainnet" : "testnet"),
     // The wallet the donation card's Donate opens, as the share page picks it (api/donation-card.ts).
-    "__XCARD_WALLET_ORIGIN__": JSON.stringify(walletOriginFor("", process.env)),
+    __XCARD_WALLET_ORIGIN__: JSON.stringify(walletOriginFor("", process.env)),
   },
   // The donation card X frames is its own page, apart from the React site.
   build: {
@@ -45,9 +45,7 @@ export default defineConfig({
       },
     },
   },
-  // The card reads the config profile and oxide manifest through these workspace packages' sources,
-  // so the bundle needs no workspace build first.
+  // The card and its tests read workspace packages from source, so they need no workspace build.
   resolve: { conditions: ["source", ...defaultClientConditions] },
-  // The same for the tests, which run the card's modules in Node.
   ssr: { resolve: { conditions: ["source"], externalConditions: ["source"] } },
 })

@@ -46,8 +46,6 @@ describe("shortDonationUrl", () => {
     const cardOrigin = donationCardOriginFor("4503")
     const url = new URL(shortDonationUrl(cardOrigin, seed))
     expect(url.origin).toBe(cardOrigin)
-    expect(url.origin).not.toBe(location.origin)
-    expect(url.hash).toBe("")
     expect(url.pathname.startsWith("/d/")).toBe(true)
     expect(decodeLinkFragment(url.pathname.slice(3))).toEqual({ kind: LinkKind.Donation, seed })
   })

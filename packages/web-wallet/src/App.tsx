@@ -34,8 +34,9 @@ import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
-import { DonateGive } from "./features/donate/DonateGive/DonateGive"
 import { DonateLanding } from "./features/donate/DonateLanding/DonateLanding"
+import { DonateScreen } from "./features/donate/DonateScreen/DonateScreen"
+import { DonationLookup } from "./features/donate/DonationLookup/DonationLookup"
 import { NewDonationScreen } from "./features/donate/NewDonationScreen/NewDonationScreen"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
@@ -516,7 +517,14 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                 {/* A donation from an unlocked account: full-bleed, no sidebar. */}
                                 <Route element={<WalletGate />}>
                                   <Route element={<ActionGate action="withdraw" />}>
-                                    <Route path="d/:code/give" element={<DonateGive />} />
+                                    <Route
+                                      path="d/:code/give"
+                                      element={
+                                        <DonationLookup>
+                                          {(found) => <DonateScreen {...found} />}
+                                        </DonationLookup>
+                                      }
+                                    />
                                   </Route>
                                 </Route>
                               </Route>

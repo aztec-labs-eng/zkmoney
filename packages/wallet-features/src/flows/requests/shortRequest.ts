@@ -49,7 +49,7 @@ export async function announceCode(
   key: LinkKey,
   bytes: Uint8Array,
   op: OperationHandle,
-  kind: LinkKind,
+  kind = LinkKind.Request,
 ) {
   const { operationId } = op
   const { wallet, account, contractService } = deps
@@ -126,7 +126,7 @@ export async function publishCode(
       async (op) => {
         // No screen waits on it, so the bell reports how it ends.
         await operations.apply(operationId, { type: "handedOff", at: session.page.now() })
-        await announceCode(deps, key, bytes, op, LinkKind.Request)
+        await announceCode(deps, key, bytes, op)
       },
     )
   } catch (e) {

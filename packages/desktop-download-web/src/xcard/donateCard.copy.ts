@@ -5,9 +5,7 @@ export default {
   live: "Live",
   raised: "Raised with zk.money",
   donations: (count: number) =>
-    `${count.toLocaleString("en-US")} ${
-      count === 1 ? "donation" : "donations"
-    } · donors stay private`,
+    `${count.toLocaleString("en-US")} donation${count === 1 ? "" : "s"} · donors stay private`,
   totalUnavailable: "Total unavailable right now",
   other: "Other",
   otherLabel: "Amount in dollars",

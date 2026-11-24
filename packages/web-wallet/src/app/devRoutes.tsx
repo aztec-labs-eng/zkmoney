@@ -14,7 +14,6 @@ import { DepositScreen } from "../features/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
 import { DonateScreen } from "../features/donate/DonateScreen/DonateScreen"
-import { DonateVisitorScreen } from "../features/donate/DonateVisitorScreen/DonateVisitorScreen"
 import { DonationLookup } from "../features/donate/DonationLookup/DonationLookup"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "../features/registration/askRules"
@@ -282,21 +281,11 @@ export function DevMock({
   if (area === "donate") {
     const donate = screens.donate
     if (!donate) return <p className="ww-move-landing">{copy.notSeeded}</p>
+    const ignore = () => undefined
+    const visitor = donate.visitor ? { onLogIn: ignore, onCreate: ignore } : undefined
     return (
       <DonationLookup code={donate.code}>
-        {(found) =>
-          donate.visitor ? (
-            <DonateVisitorScreen
-              {...found}
-              amount={donate.amount}
-              start={donate.state}
-              onLogIn={() => undefined}
-              onCreate={() => undefined}
-            />
-          ) : (
-            <DonateScreen {...found} amount={donate.amount} start={donate.state} />
-          )
-        }
+        {(found) => <DonateScreen {...found} start={donate.state} visitor={visitor} />}
       </DonationLookup>
     )
   }

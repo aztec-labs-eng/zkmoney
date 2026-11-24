@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest"
-import {
-  donationDecimals,
-  donationMaxAtomic,
-  otherAtomic,
-  wholeDollars,
-} from "../../src/donate/donationAmounts"
+import { donationDecimals, donationMaxAtomic, wholeDollars } from "../../src/donate/donationAmounts"
 
 const dai = (dollars: bigint) => dollars * 10n ** 18n
 
@@ -15,12 +10,11 @@ describe("donation amounts", () => {
     expect(donationMaxAtomic(dai(5000n), undefined, 18)).toBeUndefined()
   })
 
-  it("reads whole dollars only, in the token's decimals", () => {
+  it("reads whole dollars only", () => {
     expect(wholeDollars("100")).toBe(100n)
     expect(wholeDollars("1.5")).toBeUndefined()
     expect(wholeDollars("0")).toBeUndefined()
     expect(wholeDollars("1234567")).toBeUndefined()
-    expect(otherAtomic("25", 6)).toBe(25_000_000n)
   })
 
   it("takes the withdrawal token's decimals from the deployment once it is read", () => {

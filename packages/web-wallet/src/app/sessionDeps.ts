@@ -127,7 +127,7 @@ import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
-import type { DonateStart } from "@obsidion/wallet-features/donate/donateStart"
+import type { DonateState } from "@obsidion/wallet-features/flows/donate/donateTransition"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
@@ -214,7 +214,8 @@ export interface PageScreens {
   deposit?: DepositStart
   withdraw?: WithdrawStart
   pay?: PayStart
-  donate?: DonateStart
+  /** A link's code, and a visitor's or an account's page on a state. */
+  donate?: { code: string; state?: Partial<DonateState>; visitor?: boolean }
 }
 
 /** The boot's result: the resolved config and the page built over it. */

@@ -1,9 +1,8 @@
 /**
- * The page a donation link opens on this host, /d/<code> (vercel.json rewrites it here). X's crawler
- * never sees a fragment, so the code is in the path, and the page names the card X frames for it as a
- * Player Card. A person sees the same card, embedded at 480×480, with a link to finish in zk.money.
- *
- * It imports only its own directory: `vercel build` compiles it from the deploy's trusted checkout.
+ * /d/<code> (vercel.json rewrites it here): the code sits in the path because X's crawler never sees a
+ * fragment. The page names the card X frames as a Player Card, and embeds it for a person with a link
+ * to finish in zk.money. It imports only its own directory: `vercel build` compiles it from the
+ * deploy's trusted checkout.
  */
 import copy from "./_donation-card.copy"
 
@@ -14,10 +13,7 @@ const PR_ALIAS = /^desktop-download-web-pr-(\d+)-/
 
 type Env = Record<string, string | undefined>
 
-/**
- * The wallet that confirms a donation, for this page and for the card's build (vite.config.ts, with
- * no host): `XCARD_WALLET_ORIGIN` when set, else a PR preview's own wallet preview, else production's.
- */
+/** The wallet that confirms a donation, for this page and the card's build (no host): the override, a PR preview's own wallet, or production's. */
 export function walletOriginFor(host: string, env: Env): string {
   if (env.XCARD_WALLET_ORIGIN) return env.XCARD_WALLET_ORIGIN.replace(/\/$/, "")
   const pr = PR_ALIAS.exec(host)?.[1] ?? (env.VERCEL_GIT_PULL_REQUEST_ID || env.XCARD_PR_NUMBER)
@@ -26,14 +22,9 @@ export function walletOriginFor(host: string, env: Env): string {
     : "https://wallet.zk.money"
 }
 
+const ENTITIES: Record<string, string> = { "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" }
 /** `text` safe inside a double-quoted attribute or as element text. */
-function attr(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-}
+const attr = (text: string) => text.replace(/[&"<>]/g, (char) => ENTITIES[char]!)
 
 export function donationPage(
   origin: string,
@@ -46,7 +37,9 @@ export function donationPage(
   const image = `${origin}/xcard/donate-poster.png`
   const open = `${wallet}/d/${code}${whole ? `?amount=${whole}` : ""}`
   const meta = (key: string, value: string) =>
-    `<meta ${key.startsWith("og:") ? "property" : "name"}="${attr(key)}" content="${attr(value)}" />`
+    `<meta ${key.startsWith("og:") ? "property" : "name"}="${attr(key)}" content="${attr(
+      value,
+    )}" />`
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -89,10 +82,9 @@ export function GET(request: Request): Response {
   const url = new URL(request.url)
   const code = url.searchParams.get("code") ?? ""
   if (!DONATION_CODE.test(code)) return new Response("Not found", { status: 404 })
-  const host = url.host
   const body = donationPage(
-    `https://${host}`,
-    walletOriginFor(host, process.env),
+    `https://${url.host}`,
+    walletOriginFor(url.host, process.env),
     code,
     url.searchParams.get("amount") ?? undefined,
   )

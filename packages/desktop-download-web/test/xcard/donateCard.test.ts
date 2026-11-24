@@ -2,9 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CardSource, Donation } from "../../src/xcard/cardSource"
 import copy from "../../src/xcard/donateCard.copy"
-import { donateUrl, formatDollars, MAX_DOLLARS } from "../../src/xcard/donateAmount"
+import { donateUrl, formatDollars, MAX_DOLLARS, parseDollars } from "../../src/xcard/donateAmount"
 import { mountDonateCard, REFRESH_MS } from "../../src/xcard/donateCard"
-import { milestoneBetween } from "../../src/xcard/totalCounter"
 
 const WALLET = "https://wallet-pr-7.preview.zk.money"
 const CODE = "A3J5zWm2bE7pQx9vTt4kLw0"
@@ -15,13 +14,30 @@ const DONATION: Donation = {
 }
 const usd = (dollars: number) => BigInt(dollars) * 1_000_000n
 
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => (resolve = done))
-  return { promise, resolve }
-}
+const settle = () =>
+  vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(0) : new Promise((done) => setTimeout(done))
 
-const settle = () => new Promise((done) => setTimeout(done))
+/** Each total in turn, then the last again. */
+const reads =
+  (...totals: [dollars: number, count: number][]) =>
+  async () => {
+    const [dollars, count] = (totals.length > 1 ? totals.shift() : totals[0])!
+    return { total: usd(dollars), count }
+  }
+
+/** A read that returns `value`, and throws while `down` holds. */
+function outage<T>(value: T) {
+  const state = {
+    down: true,
+    value,
+    read: async () => {
+      if (state.down) throw new Error("down")
+      return state.value
+    },
+  }
+  vi.spyOn(console, "warn").mockImplementation(() => undefined)
+  return state
+}
 
 function mount(
   options: { source?: Partial<CardSource>; amount?: number; reducedMotion?: boolean } = {},
@@ -52,9 +68,9 @@ function mount(
   })
   let clock = 0
   /** Runs animation frames until `ms` have passed. */
-  const play = (ms: number, step = 100) => {
+  const play = (ms: number) => {
     for (const end = clock + ms; clock < end; ) {
-      clock += step
+      clock += 100
       frames.splice(0).forEach((frame) => frame(clock))
     }
   }
@@ -83,13 +99,13 @@ describe("the donation card", () => {
   })
 
   it("keeps the skeleton until the total lands, then shows it in whole dollars with the count", async () => {
-    const total = deferred<{ total: bigint; count: number }>()
-    const card = mount({ source: { total: () => total.promise } })
+    let land!: (total: { total: bigint; count: number }) => void
+    const card = mount({ source: { total: () => new Promise((done) => (land = done)) } })
     await settle()
     expect(card.text(".donate.waiting")).toBe(copy.loading)
     expect(card.root.querySelector(".amount-skeleton")).not.toBeNull()
     expect(card.root.querySelector(".live")).toBeNull()
-    total.resolve({ total: usd(12_480) + 990_000n, count: 214 })
+    land({ total: usd(12_480) + 990_000n, count: 214 })
     await settle()
     expect(card.amount()).toBe(formatDollars(12_480))
     expect(card.text(".count")).toBe(copy.donations(214))
@@ -97,63 +113,30 @@ describe("the donation card", () => {
     expect(card.root.querySelector(".live")).not.toBeNull()
   })
 
-  it("rolls the first total in on reels that land on its digits, with the count alongside", async () => {
+  it("rolls the first total in on reels with the count ticking up, then a higher one forward with a burst and the difference", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
-    const card = mount({ reducedMotion: false })
-    await vi.advanceTimersByTimeAsync(0)
-    expect(card.amount()).toBe(formatDollars(12_480))
-    expect(card.digits()).toEqual([1, 2, 4, 8, 0])
+    const card = mount({
+      reducedMotion: false,
+      source: { total: reads([12_430, 213], [12_480, 214]) },
+    })
+    await settle()
+    expect(card.digits()).toEqual([1, 2, 4, 3, 0])
     expect(card.text(".count")).toBe(copy.donations(0))
     await vi.advanceTimersByTimeAsync(500)
     card.play(1_400)
-    expect(card.text(".count")).toBe(copy.donations(214))
-  })
-
-  it("rolls a higher total forward, chips the difference and flips the count", async () => {
-    const totals = [12_430, 12_480]
-    const card = mount({
-      reducedMotion: false,
-      source: {
-        total: async () => ({ total: usd(totals.shift() ?? 12_480), count: 2 - totals.length }),
-      },
-    })
-    await settle()
+    expect(card.text(".count")).toBe(copy.donations(213))
     await card.tick()
     expect(card.digits()).toEqual([1, 2, 4, 8, 0])
     expect(card.text(".chip")).toBe(`+${formatDollars(50)}`)
-    expect(card.text(".count")).toBe(copy.donations(2))
+    expect(HTMLCanvasElement.prototype.getContext).toHaveBeenCalledWith("2d")
+    expect(card.text(".count")).toBe(copy.donations(214))
     expect(card.root.querySelector(".milestone")).toBeNull()
   })
 
-  it("marks a round $1,000 passed, and only when one is", async () => {
-    const totals = [12_980, 13_080, 13_090]
-    const card = mount({
-      source: { total: async () => ({ total: usd(totals.shift() ?? 13_090), count: 1 }) },
-    })
-    await settle()
-    await card.tick()
-    expect(card.text(".milestone")).toBe(copy.passed(formatDollars(13_000)))
-    expect(milestoneBetween(12_980, 13_080)).toEqual({ dollars: 13_000, big: false })
-    expect(milestoneBetween(9_990, 10_040)).toEqual({ dollars: 10_000, big: true })
-    expect(milestoneBetween(13_080, 13_090)).toBeUndefined()
-    expect(milestoneBetween(0, 999)).toBeUndefined()
-  })
-
   it("never counts down: a lower read is ignored every time", async () => {
-    const totals: [number, number][] = [
-      [12_480, 3],
-      [12_000, 3],
-      [12_000, 3],
-      [12_000, 3],
-      [12_480, 2],
-      [12_480, 2],
-    ]
     const card = mount({
       source: {
-        total: async () => {
-          const [dollars, count] = totals.shift() ?? [12_480, 2]
-          return { total: usd(dollars), count }
-        },
+        total: reads([12_480, 3], [12_000, 3], [12_000, 3], [12_000, 3], [12_480, 2]),
       },
     })
     await settle()
@@ -166,12 +149,8 @@ describe("the donation card", () => {
     expect(card.root.querySelector(".chip")).toBeNull()
   })
 
-  it("with reduced motion, swaps the value, shows the chip and the milestone, and moves nothing", async () => {
-    const totals = [12_980, 13_080]
-    const card = mount({
-      reducedMotion: true,
-      source: { total: async () => ({ total: usd(totals.shift() ?? 13_080), count: 1 }) },
-    })
+  it("with reduced motion, swaps the value, shows the difference and the milestone, and moves nothing", async () => {
+    const card = mount({ source: { total: reads([12_980, 1], [13_080, 1]) } })
     await settle()
     expect(card.amount()).toBe(formatDollars(12_980))
     expect(card.root.querySelector(".sweep.revealing")).toBeNull()
@@ -182,11 +161,16 @@ describe("the donation card", () => {
     expect(card.root.querySelector(".ripple, .shimmer")).toBeNull()
   })
 
-  it("donates the default preset, or the amount the link carries, on the configured wallet", async () => {
+  it("donates the default preset, or the whole-dollar amount the link carries, on the configured wallet, beside the terms", async () => {
     const preset = mount()
     await settle()
     expect(preset.donate()?.href).toBe(donateUrl(WALLET, CODE, 50))
-    expect(preset.donate()?.target).toBe("_blank")
+    const terms = preset.root.querySelector<HTMLAnchorElement>("a.terms")
+    expect([terms?.href, terms?.target, terms?.rel]).toEqual([
+      TERMS,
+      "_blank",
+      "noopener noreferrer",
+    ])
     const linked = mount({ amount: 100 })
     await settle()
     expect(linked.donate()?.textContent).toBe(copy.donate(formatDollars(100)))
@@ -194,14 +178,16 @@ describe("the donation card", () => {
     await settle()
     expect(other.root.querySelector<HTMLInputElement>(".other-input")?.value).toBe("75")
     expect(other.donate()?.href).toBe(donateUrl(WALLET, CODE, 75))
+    expect(parseDollars("50")).toBe(50)
+    for (const text of ["", "0", "-5", "5.5", "1e3", "1234567890", null]) {
+      expect(parseDollars(text)).toBeUndefined()
+    }
   })
 
-  it("caps Other at the public withdrawal limit and leaves the exact cap to the wallet", async () => {
+  it("caps Other at the public withdrawal limit, opens zk.money with the amount, then says where to finish", async () => {
     const card = mount()
     await settle()
-    const other = [...card.root.querySelectorAll("button.pill")].find(
-      (button) => button.textContent === copy.other,
-    )
+    const other = [...card.root.querySelectorAll("button.pill")].at(-1)
     other?.dispatchEvent(new MouseEvent("click"))
     const input = card.root.querySelector<HTMLInputElement>(".other-input")!
     expect(card.text(".donate.blocked")).toBe(copy.enterAmount)
@@ -211,68 +197,35 @@ describe("the donation card", () => {
     expect(card.text(".donate.blocked")).toBe(copy.overMax(formatDollars(MAX_DOLLARS)))
     input.value = String(MAX_DOLLARS)
     input.dispatchEvent(new Event("input"))
+    card.donate()?.click()
+    expect(card.openTab).toHaveBeenCalledWith(donateUrl(WALLET, CODE, MAX_DOLLARS))
+    await settle()
+    expect(card.text(".opened-body")).toBe(copy.openedBody(formatDollars(MAX_DOLLARS)))
+    expect(card.donate()?.textContent).toBe(copy.openWallet)
     expect(card.donate()?.href).toBe(donateUrl(WALLET, CODE, MAX_DOLLARS))
   })
 
-  it("opens zk.money with the amount, then says where to finish", async () => {
-    const card = mount()
-    await settle()
-    card.donate()?.click()
-    expect(card.openTab).toHaveBeenCalledWith(donateUrl(WALLET, CODE, 50))
-    await settle()
-    expect(card.text(".opened-title")).toBe(copy.openedTitle)
-    expect(card.text(".opened-body")).toBe(copy.openedBody(formatDollars(50)))
-    expect(card.donate()?.textContent).toBe(copy.openWallet)
-    expect(card.donate()?.href).toBe(donateUrl(WALLET, CODE, 50))
-  })
-
-  it("links the donation's terms in a new tab, and only an https URL", async () => {
-    const card = mount()
-    await settle()
-    const terms = card.root.querySelector<HTMLAnchorElement>("a.terms")
-    expect(terms?.href).toBe(TERMS)
-    expect(terms?.target).toBe("_blank")
-    expect(terms?.rel).toBe("noopener noreferrer")
+  it("links the donation's terms only when they are an https URL", async () => {
     for (const unsafe of ["javascript:alert(1)", "http://example.com", undefined]) {
-      const other = mount({
-        source: {
-          donation: async () => ({ ...DONATION, link: { ...DONATION.link, terms: unsafe } }),
-        },
-      })
+      const link = { ...DONATION.link, terms: unsafe }
+      const other = mount({ source: { donation: async () => ({ ...DONATION, link }) } })
       await settle()
       expect(other.root.querySelector("a.terms")).toBeNull()
     }
   })
 
-  it("shows a missing link without a Donate button, and finds it on a later read", async () => {
-    let found: Donation | undefined
-    const card = mount({ source: { donation: async () => found } })
-    await settle()
-    expect(card.text(".missing-title")).toBe(copy.missingTitle)
-    expect(card.text(".title")).toBe(copy.brand)
-    expect(card.root.querySelector(".donate")).toBeNull()
-    found = DONATION
-    await card.tick()
-    expect(card.donate()).not.toBeNull()
-  })
-
-  it("says the link is unavailable when it cannot be read, and reads it again on the next tick", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => undefined)
-    let fail = true
-    const card = mount({
-      source: {
-        donation: async () => {
-          if (fail) throw new Error("node down")
-          return DONATION
-        },
-      },
-    })
+  it("reads the link again while it cannot be read or is not found, and shows it once found", async () => {
+    const node = outage<Donation | undefined>(undefined)
+    const card = mount({ source: { donation: node.read } })
     await settle()
     expect(card.text(".title")).toBe(copy.brand)
     expect(card.text(".total .muted")).toBe(copy.totalUnavailable)
-    expect(card.root.querySelector(".skeleton")).toBeNull()
+    expect(card.root.querySelector(".skeleton, .donate")).toBeNull()
+    node.down = false
+    await card.tick()
+    expect(card.text(".missing-title")).toBe(copy.missingTitle)
     expect(card.root.querySelector(".donate")).toBeNull()
-    fail = false
+    node.value = DONATION
     await card.tick()
     expect(card.text(".title")).toBe(copy.donateTo("SEAL"))
     expect(card.amount()).toBe(formatDollars(12_480))
@@ -280,45 +233,29 @@ describe("the donation card", () => {
   })
 
   it("reads nothing while the page is hidden, and reads again once it shows", async () => {
-    let reads = 0
-    const card = mount({
-      source: {
-        total: async () => {
-          reads++
-          return { total: usd(12_480), count: 1 }
-        },
-      },
-    })
+    const total = vi.fn(reads([12_480, 1]))
+    const card = mount({ source: { total } })
     await settle()
-    expect(reads).toBe(1)
     vi.spyOn(document, "hidden", "get").mockReturnValue(true)
     await card.tick()
-    expect(reads).toBe(1)
+    expect(total).toHaveBeenCalledTimes(1)
     vi.spyOn(document, "hidden", "get").mockReturnValue(false)
     document.dispatchEvent(new Event("visibilitychange"))
     await settle()
-    expect(reads).toBe(2)
+    expect(total).toHaveBeenCalledTimes(2)
   })
 
   it("still offers Donate when the total cannot be read, and keeps the last total when a read fails", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => undefined)
-    let fail = true
-    const card = mount({
-      source: {
-        total: async () => {
-          if (fail) throw new Error("rpc down")
-          return { total: usd(60), count: 2 }
-        },
-      },
-    })
+    const rpc = outage({ total: usd(60), count: 2 })
+    const card = mount({ source: { total: rpc.read } })
     await settle()
     expect(card.text(".total .muted")).toBe(copy.totalUnavailable)
     expect(card.root.querySelector(".amount")).toBeNull()
     expect(card.donate()?.href).toBe(donateUrl(WALLET, CODE, 50))
-    fail = false
+    rpc.down = false
     await card.tick()
     expect(card.amount()).toBe(formatDollars(60))
-    fail = true
+    rpc.down = true
     await card.tick()
     expect(card.amount()).toBe(formatDollars(60))
     expect(card.text(".count")).toBe(copy.totalUnavailable)

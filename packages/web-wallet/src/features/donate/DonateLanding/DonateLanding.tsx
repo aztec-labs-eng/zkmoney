@@ -13,18 +13,19 @@ import {
 } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
 import { wholeDollars } from "@obsidion/wallet-features/donate/donationAmounts"
-import { donateGivePath } from "@obsidion/wallet-features/donate/donatePaths"
 import { enteredIdentity } from "../../../session/account"
 import { useSession } from "../../../session/session"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
-import { DonateVisitorScreen } from "../DonateVisitorScreen/DonateVisitorScreen"
+import { DonateScreen } from "../DonateScreen/DonateScreen"
 import { DonationLookup } from "../DonationLookup/DonationLookup"
 
-/** The public page: an entered identity goes on to give, a visitor sees the page. */
+function givePath(code: string, dollars?: bigint): string {
+  return `/d/${code}/give${dollars ? `?amount=${dollars}` : ""}`
+}
+
 export function DonateLanding() {
   const { code = "" } = useParams()
   const [search] = useSearchParams()
-  const amount = wholeDollars(search.get("amount"))
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const session = useSession()
@@ -42,23 +43,22 @@ export function DonateLanding() {
         <Outlet />
       </InvitationChrome>
     )
-  if (entered !== null) return <Navigate to={donateGivePath(code, amount)} replace />
+  if (entered !== null)
+    return <Navigate to={givePath(code, wholeDollars(search.get("amount")))} replace />
   return (
-    <DonationLookup code={code}>
-      {({ link, decimals }) => (
-        <DonateVisitorScreen
-          link={link}
-          decimals={decimals}
-          amount={amount}
-          onLogIn={(dollars) =>
-            navigate("/enter", { state: { next: donateGivePath(code, dollars) } })
-          }
-          onCreate={(dollars) => {
-            setSignup(true)
-            navigate(
-              { pathname, search: `?amount=${dollars}` },
-              { replace: true, state: { next: donateGivePath(code, dollars) } },
-            )
+    <DonationLookup>
+      {(found) => (
+        <DonateScreen
+          {...found}
+          visitor={{
+            onLogIn: (dollars) => navigate("/enter", { state: { next: givePath(code, dollars) } }),
+            onCreate: (dollars) => {
+              setSignup(true)
+              navigate(
+                { pathname, search: `?amount=${dollars}` },
+                { replace: true, state: { next: givePath(code, dollars) } },
+              )
+            },
           }}
         />
       )}

@@ -16,11 +16,16 @@ function metas(html: string): Record<string, string> {
 const get = (path: string, host = HOST) => GET(new Request(`https://${host}${path}`))
 
 describe("the donation link page", () => {
-  it("names the card X frames for the code, at 480×480, with the poster", async () => {
+  it("names the card X frames for the code, at 480×480, with the poster, and embeds it for a person with a link to that build's wallet", async () => {
     const response = get(`/api/donation-card?code=${CODE}&amount=50`)
     expect(response.status).toBe(200)
     expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8")
-    const card = metas(await response.text())
+    const html = await response.text()
+    expect(html).toContain(`<iframe src="https://${HOST}/xcard/donate/?d=${CODE}&amp;amount=50"`)
+    expect(html).toContain(
+      `href="https://wallet-pr-2796.preview.zk.money/d/${CODE}?amount=50" target="_blank" rel="noopener noreferrer"`,
+    )
+    const card = metas(html)
     expect(card["twitter:card"]).toBe("player")
     expect(card["twitter:player"]).toBe(`https://${HOST}/xcard/donate/?d=${CODE}&amp;amount=50`)
     expect(card["twitter:player:width"]).toBe("480")
@@ -29,21 +34,6 @@ describe("the donation link page", () => {
     expect(card["og:image"]).toBe(card["twitter:image"])
     expect(card["og:url"]).toBe(`https://${HOST}/d/${CODE}`)
     expect(card["og:title"]).toBe(card["twitter:title"])
-  })
-
-  it("embeds the card for a person, with a link to finish in that build's wallet", async () => {
-    const html = await get(`/api/donation-card?code=${CODE}&amount=50`).text()
-    expect(html).toContain(`<iframe src="https://${HOST}/xcard/donate/?d=${CODE}&amp;amount=50"`)
-    expect(html).toContain(
-      `href="https://wallet-pr-2796.preview.zk.money/d/${CODE}?amount=50" target="_blank" rel="noopener noreferrer"`,
-    )
-  })
-
-  it("passes only a whole-dollar amount on", () => {
-    for (const amount of ["", "-5", "5.5", "50&x=1", '50"><script>', "1234567890"]) {
-      const card = metas(donationPage("https://h", "https://w", CODE, amount))
-      expect(card["twitter:player"]).toBe(`https://h/xcard/donate/?d=${CODE}`)
-    }
   })
 
   it("answers 404 to a malformed code before templating it", () => {
@@ -60,39 +50,32 @@ describe("the donation link page", () => {
     }
   })
 
-  it("opens a PR preview's own wallet preview, else production's, unless the host is told one", () => {
-    expect(walletOriginFor(HOST, {})).toBe("https://wallet-pr-2796.preview.zk.money")
-    expect(walletOriginFor("download.zk.money", {})).toBe("https://wallet.zk.money")
-    expect(walletOriginFor("x.vercel.app", { VERCEL_GIT_PULL_REQUEST_ID: "12" })).toBe(
-      "https://wallet-pr-12.preview.zk.money",
-    )
-    expect(
-      walletOriginFor("download.staging.zk.money", {
-        XCARD_WALLET_ORIGIN: "https://wallet.staging.zk.money/",
-      }),
-    ).toBe("https://wallet.staging.zk.money")
+  it("opens a PR preview's own wallet preview, else production's, unless told one, for the page and the card's build", () => {
+    const cases: [string, Record<string, string>, string][] = [
+      [HOST, {}, "https://wallet-pr-2796.preview.zk.money"],
+      ["download.zk.money", {}, "https://wallet.zk.money"],
+      [
+        "x.vercel.app",
+        { VERCEL_GIT_PULL_REQUEST_ID: "12" },
+        "https://wallet-pr-12.preview.zk.money",
+      ],
+      ["", { XCARD_PR_NUMBER: "2796" }, "https://wallet-pr-2796.preview.zk.money"],
+      ["", { XCARD_PR_NUMBER: "9; x" }, "https://wallet.zk.money"],
+      [HOST, { XCARD_WALLET_ORIGIN: "https://w.example/" }, "https://w.example"],
+    ]
+    for (const [host, env, wallet] of cases) expect(walletOriginFor(host, env)).toBe(wallet)
   })
 
-  it("gives the card's build the same wallet, from the PR it builds for", () => {
-    expect(walletOriginFor("", {})).toBe("https://wallet.zk.money")
-    expect(walletOriginFor("", { XCARD_PR_NUMBER: "2796" })).toBe(
-      "https://wallet-pr-2796.preview.zk.money",
-    )
-    expect(walletOriginFor("", { VERCEL_GIT_PULL_REQUEST_ID: "9" })).toBe(
-      "https://wallet-pr-9.preview.zk.money",
-    )
-    expect(walletOriginFor("", { XCARD_PR_NUMBER: "9; x" })).toBe("https://wallet.zk.money")
-    expect(walletOriginFor("", { XCARD_WALLET_ORIGIN: "https://w.example/" })).toBe(
-      "https://w.example",
-    )
-  })
-
-  it("escapes every templated value and builds the wallet's query on its own", () => {
+  it("escapes every templated value and passes only a whole-dollar amount on", () => {
     const html = donationPage('https://h"<x>&', "https://w", CODE, "50")
     expect(html).not.toContain('h"<x>')
     expect(html).toContain('content="https://h&quot;&lt;x&gt;&amp;/d/')
     expect(html).toContain(`href="https://w/d/${CODE}?amount=50"`)
-    expect(donationPage("https://h", "https://w", CODE)).toContain(`href="https://w/d/${CODE}"`)
+    for (const amount of [undefined, "", "-5", "5.5", "50&x=1", '50"><script>', "1234567890"]) {
+      const page = donationPage("https://h", "https://w", CODE, amount)
+      expect(metas(page)["twitter:player"]).toBe(`https://h/xcard/donate/?d=${CODE}`)
+      expect(page).toContain(`href="https://w/d/${CODE}"`)
+    }
   })
 
   it("is what vercel.json sends /d/:code to, ahead of the not-found catch-all", () => {

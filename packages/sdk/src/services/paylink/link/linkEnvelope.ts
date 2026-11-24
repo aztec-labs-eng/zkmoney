@@ -1,6 +1,5 @@
-// A link's log payload with no Aztec types: the envelope's layout, its cipher and its signature check,
-// over plain bytes. linkPayloads seals and opens it as fields; a reader with no Aztec client (the
-// donation card) opens it straight from a node's JSON.
+// A link's log envelope over plain bytes, with no Aztec import: linkLocator seals and opens it as
+// fields, and the donation card opens it straight from a node's JSON.
 
 import { ctr } from "@noble/ciphers/aes"
 import { ed25519 } from "@noble/curves/ed25519"

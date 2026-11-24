@@ -10,12 +10,11 @@ import {
 } from "../../../src/flows/donate/donateTransition"
 
 const dai = (amount: string) => parseUnits(amount, 18)
+const VISITOR: DonateLimits = { terms: false, maxAtomic: dai("4999") }
 const OK: DonateLimits = {
-  terms: false,
-  maxAtomic: dai("4999"),
+  ...VISITOR,
   account: { feeAtomic: dai("0.5"), balanceAtomic: dai("1000") },
 }
-const VISITOR: DonateLimits = { terms: false, maxAtomic: dai("4999") }
 const OVER: DonateLimits = { ...OK, maxAtomic: dai("10") }
 
 const idle = donateStart(undefined, 18)
@@ -24,70 +23,48 @@ const STATES: Record<string, DonateState> = {
   noAmount: { ...idle, choice: { kind: "other", text: "" } },
   confirming: { ...idle, confirming: true },
   building: { ...idle, confirming: true, stage: "building" },
-  proving: { ...idle, stage: "proving" },
   failed: { ...idle, failure: { code: "unknown" } },
   donated: { ...idle, donated: dai("50") },
 }
 
+const PRESET = { kind: "preset", atomic: dai("10") } as const
+const OTHER = { kind: "other", text: "75", atomic: dai("75") } as const
 const EVENTS: Record<string, DonateEvent> = {
-  preset: { type: "preset", atomic: dai("10") },
-  other: { type: "other", text: "75", atomic: dai("75") },
+  preset: { type: "pick", choice: PRESET },
+  other: { type: "pick", choice: OTHER },
   accept: { type: "accept", accepted: true },
-  choose: { type: "choose", limits: VISITOR },
-  chooseAsAccount: { type: "choose", limits: OK },
   confirm: { type: "confirm", limits: OK },
   confirmAsVisitor: { type: "confirm", limits: VISITOR },
   confirmOver: { type: "confirm", limits: OVER },
   close: { type: "close" },
   send: { type: "send", limits: OK },
   sendOver: { type: "send", limits: OVER },
+  sendAsVisitor: { type: "send", limits: VISITOR },
   staged: { type: "staged", stage: "submitting" },
   donated: { type: "donated", atomic: dai("50") },
   failed: { type: "failed", failure: { code: "timeout" } },
   cancelled: { type: "cancelled" },
 }
 
+/** What the amount and the terms box change while nothing is under way. */
+const EDITS = { preset: { choice: PRESET }, other: { choice: OTHER }, accept: { accepted: true } }
+const OPENS = { confirm: { confirming: true }, confirmAsVisitor: { confirming: true } }
+
 /** What each event changes in each state; absent means it leaves the state as it is. */
 const CHANGES: Record<string, Partial<Record<string, Partial<DonateState>>>> = {
-  idle: {
-    preset: { choice: { kind: "preset", atomic: dai("10") } },
-    other: { choice: { kind: "other", text: "75", atomic: dai("75") } },
-    accept: { accepted: true },
-    choose: { confirming: true },
-    confirm: { confirming: true },
-  },
-  noAmount: {
-    preset: { choice: { kind: "preset", atomic: dai("10") } },
-    other: { choice: { kind: "other", text: "75", atomic: dai("75") } },
-    accept: { accepted: true },
-  },
-  confirming: {
-    preset: { choice: { kind: "preset", atomic: dai("10") } },
-    other: { choice: { kind: "other", text: "75", atomic: dai("75") } },
-    accept: { accepted: true },
-    choose: { confirming: true },
-    confirm: { confirming: true },
-    close: { confirming: false },
-    send: { stage: "building" },
-  },
+  idle: { ...EDITS, ...OPENS },
+  noAmount: EDITS,
+  confirming: { ...EDITS, ...OPENS, close: { confirming: false }, send: { stage: "building" } },
   building: {
     staged: { stage: "submitting", confirming: false },
     donated: { stage: undefined, confirming: false, donated: dai("50") },
     failed: { stage: undefined, confirming: false, failure: { code: "timeout" } },
     cancelled: { stage: undefined, confirming: true },
   },
-  proving: {
-    staged: { stage: "submitting", confirming: false },
-    donated: { stage: undefined, donated: dai("50") },
-    failed: { stage: undefined, failure: { code: "timeout" } },
-    cancelled: { stage: undefined },
-  },
   failed: {
-    preset: { choice: { kind: "preset", atomic: dai("10") } },
-    other: { choice: { kind: "other", text: "75", atomic: dai("75") } },
-    accept: { accepted: true },
-    choose: { confirming: true },
+    ...EDITS,
     confirm: { confirming: true, failure: undefined },
+    confirmAsVisitor: { confirming: true, failure: undefined },
   },
   donated: {},
 }

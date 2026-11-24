@@ -4,7 +4,7 @@
 
 ## What is copied
 
-Three Poseidon2 hashes that the Aztec client computes in `linkPayloads.ts`:
+Three Poseidon2 hashes that the Aztec client computes in `linkLocator.ts`:
 
 - the link secret, `poseidon2HashWithSeparator([kind, seed], SECRET_SEPARATOR)`;
 - the link tag, `poseidon2HashWithSeparator([secret], TAG_SEPARATOR)`;
@@ -18,7 +18,7 @@ It also writes out the pinned LinkLocator's address, which the client derives fr
 
 ## What guards drift
 
-`packages/sdk/test/services/paylink/link/donationLookup.test.ts` derives the tag both ways and requires them to match: through the client (`linkSecret`, `linkTag`, `computeSiloedPrivateLogFirstField`) over the bundled locator's address, and through `pinnedLinkLogTag`. It also checks `PINNED_LINK_LOCATOR_ADDRESS` against the address the client derives, and that the bundled class is the one `packages/contracts/pinned/pins.json` records. A change to the protocol's separator, the client's siloing or the pinned class fails that test.
+`packages/sdk/test/services/paylink/link/donationLookup.test.ts` derives a fixed seed's tag both ways and requires both to equal the value the client gave when the lookup landed: through the client (`linkSecret`, `linkTag`, `computeSiloedPrivateLogFirstField`) over the bundled locator's address, and through `pinnedLinkLogTag`. It also checks `PINNED_LINK_LOCATOR_ADDRESS` against the address the client derives, and that the bundled class is the one `packages/contracts/pinned/pins.json` records. A change to the protocol's separator, the client's siloing or the pinned class fails that test.
 
 ## Removal
 
