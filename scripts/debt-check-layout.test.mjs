@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { addedTo, layoutFolders } from "./debt-check-layout.mjs"
+import { addedTo, importSpecs, layoutFolders, leavesPlatform } from "./debt-check-layout.mjs"
 
 const PREAMBLE = [
   "## Layout",
@@ -40,4 +40,35 @@ test("a closed folder takes no added file and no file moved in, but its files ma
     "D\tsrc/old/f.ts",
   ]
   assert.deepEqual(addedTo(closed, rows), ["src/old/new.ts", "src/old/a.ts"])
+})
+
+test("a file's imports include type-only, multi-line, export-from, dynamic and side-effect ones", () => {
+  const text = [
+    'import type { InboxState } from "@obsidion/wallet-features/flows/contacts/inbox"',
+    "import {",
+    "  isUnresolved,",
+    '} from "@obsidion/wallet-features/flows/requests/unresolvedPayment"',
+    'export { tokenAmount } from "@obsidion/front-core"',
+    'const lazy = () => import("../ui/PxeBoot")',
+    "const later = () => import(`./lazy`)",
+    'import "./polyfill"',
+  ].join("\n")
+  assert.deepEqual(importSpecs(text), [
+    "@obsidion/wallet-features/flows/contacts/inbox",
+    "@obsidion/wallet-features/flows/requests/unresolvedPayment",
+    "@obsidion/front-core",
+    "../ui/PxeBoot",
+    "./lazy",
+    "./polyfill",
+  ])
+})
+
+test("platform/ may import only platform/ and packages other than wallet-features", () => {
+  const roots = { src: "web/src", features: "wf/src" }
+  const leaves = (target) => leavesPlatform(target, roots)
+  assert.equal(leaves("web/src/platform/storage/keys.ts"), false)
+  assert.equal(leaves("@obsidion/front-core"), false)
+  assert.equal(leaves("web/src/config/env.ts"), true)
+  assert.equal(leaves("wf/src/flows/contacts/inbox.ts"), true)
+  assert.equal(leaves("wf/src/fmt.ts"), true)
 })

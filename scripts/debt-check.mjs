@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { changesIn, ratchetCounts, rises } from "./debtTags.mjs"
-import { addedTo, layoutFolders } from "./debt-check-layout.mjs"
+import { addedTo, importSpecs, layoutFolders, leavesPlatform } from "./debt-check-layout.mjs"
 import { classUsersOf, hasOwnStyles } from "./debt-check-styles.mjs"
 import { readTree } from "./storeMap.mjs"
 
@@ -264,8 +264,8 @@ for (const [i, { file, line, text }] of added.entries()) {
 // folder. Engine code (stores, selectors, transitions, tasks) stays out of ui/ and component folders,
 // and a component on a lint list has its folder, copy file and CSS module. wallet-features holds
 // features that moved out of web-wallet, one folder each (`src/<x>/` for `features/<x>/`, and
-// `src/flows/<x>/` for its flows and Tasks): they join the same ranked graph, and nothing in
-// wallet-features imports web-wallet.
+// `src/flows/<x>/` for its flows and Tasks): they join the same ranked graph, so platform/ imports
+// none of them, and nothing in wallet-features imports web-wallet.
 const SRC = "packages/web-wallet/src"
 const FEATURES = "packages/wallet-features/src"
 const FEATURES_PACKAGE = "@obsidion/wallet-features/"
@@ -298,9 +298,6 @@ const folderOf = (file) =>
     : `${SRC}/${areaOf(file)}`
 // A web-wallet file by its path under src/, a wallet-features file by its repository path.
 const where = (file) => (file.startsWith(`${SRC}/`) ? path.posix.relative(SRC, file) : file)
-// An import() of a template literal with no expression names its module as a string does.
-const IMPORT =
-  /(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|import\(\s*(?:["']([^"']+)["']|`([^`$]+)`)\s*\)|import\s+["']([^"']+)["']/g
 const layout = new Set()
 const folders = layoutFolders(preamble)
 for (const file of srcFiles) {
@@ -314,8 +311,7 @@ for (const [file, text] of [...contents, ...featureContents]) {
   const from = areaOf(file)
   const own = featureOf(from)
   if (own && !rank.has(own)) unranked.add(folderOf(file))
-  for (const m of text.matchAll(IMPORT)) {
-    const spec = m[1] ?? m[2] ?? m[3] ?? m[4]
+  for (const spec of importSpecs(text)) {
     const target = spec.startsWith(FEATURES_PACKAGE)
       ? `${FEATURES}/${spec.slice(FEATURES_PACKAGE.length)}.ts`
       : resolveMock(spec, file, headFiles)
@@ -335,7 +331,8 @@ for (const [file, text] of [...contents, ...featureContents]) {
       featureEdges.get(a).add(b)
     }
     if (from === "session" && (b || to === "app")) layout.add(`session ${edge}`)
-    if (from === "platform" && target.startsWith(`${SRC}/`)) layout.add(`platform ${edge}`)
+    if (from === "platform" && leavesPlatform(target, { src: SRC, features: FEATURES }))
+      layout.add(`platform ${edge}`)
     if (to === "dev" && !target.endsWith("/dev/demoFlag.ts")) layout.add(`dev ${edge}`)
   }
 }

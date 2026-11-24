@@ -1,5 +1,6 @@
-// debt-check's layout rules: the top-level folders of the refactor preamble's "Layout", and what a
-// change adds to a folder that takes no new file.
+// debt-check's layout rules: the top-level folders of the refactor preamble's "Layout", the modules a
+// source file imports, what platform/ may import, and what a change adds to a folder that takes no
+// new file.
 // Tests: `node --test scripts/debt-check-layout.test.mjs`.
 
 // The top-level folders the preamble's Layout block names: the `name/` that opens each line, and
@@ -28,4 +29,20 @@ export function addedTo(closed, rows) {
     if (status?.startsWith("R") && inClosed(to) && !inClosed(from)) return [to]
     return []
   })
+}
+
+// The module each import, export-from or import() in a source file's text names, type-only ones
+// included. An import() of a template literal with no expression names its module as a string does.
+const IMPORT =
+  /(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|import\(\s*(?:["']([^"']+)["']|`([^`$]+)`)\s*\)|import\s+["']([^"']+)["']/g
+export function importSpecs(text) {
+  return [...text.matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4])
+}
+
+// Whether an import from a web-wallet platform/ file, resolved to the repository path `target`,
+// breaks "platform/ imports only platform/": it reaches web-wallet code outside platform/, or any
+// wallet-features file, whose folders join the features' ranked graph.
+export function leavesPlatform(target, { src, features }) {
+  if (target.startsWith(`${features}/`)) return true
+  return target.startsWith(`${src}/`) && !target.startsWith(`${src}/platform/`)
 }
