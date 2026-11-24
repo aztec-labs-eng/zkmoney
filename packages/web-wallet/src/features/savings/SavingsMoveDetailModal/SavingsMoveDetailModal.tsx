@@ -31,7 +31,7 @@ import {
   savingsMoveStatus,
   vaultSwapFigures,
 } from "@obsidion/front-core"
-import { savingsEtaCopy } from "../savingsMoveTiming"
+import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { useSession } from "../../../session/session"
 import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
 import copy from "@obsidion/wallet-features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.copy"
