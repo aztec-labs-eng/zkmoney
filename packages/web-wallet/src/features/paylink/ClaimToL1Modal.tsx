@@ -5,12 +5,16 @@ import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
-  memoryStore,
   type AddressScreener,
+  type EmailClaimStage,
+  emailL1Caller,
   type FasterWithdrawal,
-  type WithdrawalPayout,
+  memoryStore,
+  obtainEmailL1Proof,
+  type SavedL1Wallet,
   swapFloorAtomic,
   withdrawalFeeDisplay,
+  type WithdrawalPayout,
   type WithdrawalQuoteState,
   paylinkWindowRevert,
 } from "@obsidion/front-core"
@@ -52,7 +56,6 @@ import { paylinkTuple } from "@obsidion/wallet-features/engine/paylink/paylinkSo
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
-import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
@@ -75,7 +78,6 @@ import type { BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { BridgeOutChain } from "../withdraw/bridgeOutQuote"
 import { openClaimRouteFlow } from "./claimRouteFlow"
 import { claimBridgeChoice, claimBridgeCovers, selectClaimBridge } from "./claimBridgeView"
-import type { SavedL1Wallet } from "@obsidion/front-core"
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
 const UNREAD = memoryStore<undefined>(undefined).readonly

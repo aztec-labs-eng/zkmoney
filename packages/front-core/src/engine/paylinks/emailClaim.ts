@@ -13,18 +13,14 @@ import {
   paylinkL1Caller,
   plainUserPayload,
   stablecoinUserPayload,
+  type AlphaAuthService,
   type SwappedStablecoinPayout,
 } from "@obsidion/sdk"
-import {
-  generateZkJwtProof,
-  type ZkJwtProof,
-  type ZkJwtProofs,
-  type Session,
-  type WalletPlatform,
-  type WithdrawalPayout,
-} from "@obsidion/front-core"
-import { requireTupleField } from "../../config/oxideTuple"
-import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
+import { generateZkJwtProof } from "../../core/services/zkJwt/generateZkJwtProof"
+import type { ZkJwtProof, ZkJwtProofs } from "../account/zkJwtProofs"
+import type { WalletPlatform } from "../page/page"
+import { requireTupleField } from "../registration/registrationFacts"
+import type { WithdrawalPayout } from "../withdrawals/withdrawalFee"
 
 /** The proof shape the paylink claim submits. */
 export interface CachedZkProof {
@@ -43,9 +39,16 @@ const claimProof = ({ proof, vkey, publicInputs, metadata }: ZkJwtProof): Cached
   provider: metadata.provider,
 })
 
-/** What a claim reads its proofs through: the account's key and its sealed proofs. */
-export interface EmailClaimOwner extends Pick<Session, "page"> {
-  auth: ConstructorParameters<typeof MskWebCryptoProvider>[0]
+/** The page an email claim signs in on: its Google client, and the platform's sign-in and provers. */
+export interface EmailClaimPage {
+  config: { googleClientId?: string }
+  platform: Pick<WalletPlatform, "googleSignIn" | "provers">
+}
+
+/** What a claim reads its proofs through: its page, the account's key and its sealed proofs. */
+export interface EmailClaimOwner {
+  page: EmailClaimPage & { platform: Pick<WalletPlatform, "proofSealer"> }
+  auth: Pick<AlphaAuthService, "getDerivedKey">
   zkJwtProofs: ZkJwtProofs
 }
 
@@ -82,12 +85,7 @@ export function emailL1Caller(
  * {@link emailL1Caller} ahead of it. No account/cache access.
  */
 export async function obtainEmailL1Proof(
-  {
-    config,
-    platform,
-  }: Pick<Session["page"], "config"> & {
-    platform: Pick<WalletPlatform, "googleSignIn" | "provers">
-  },
+  { config, platform }: EmailClaimPage,
   caller: Fr,
   params: EmailLock,
   onStage: (stage: EmailClaimStage) => void,
@@ -151,7 +149,7 @@ export async function obtainEmailClaimProof(
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!commitment) throw new Error("This link's escrow has not been read yet — try again")
   const caller = claimerAddress.toString()
-  const sealer = new MskWebCryptoProvider(own.auth, "zkjwt-store")
+  const sealer = own.page.platform.proofSealer(own.auth, "zkjwt-store")
 
   const saved = await own.zkJwtProofs.find(sealer, caller, commitment)
   if (saved) return claimProof(saved)

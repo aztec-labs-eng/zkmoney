@@ -44,7 +44,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({ email: "a@example.com" }),
 }))
-vi.mock("../../../../src/features/paylink/emailClaim", () => ({
+vi.mock("../../../../../front-core/src/engine/paylinks/emailClaim", () => ({
   obtainEmailL1Proof: (_clientId: unknown, ...a: unknown[]) => verify(...a),
   emailL1Caller: caller,
 }))

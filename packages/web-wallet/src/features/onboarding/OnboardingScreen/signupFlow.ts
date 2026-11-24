@@ -26,6 +26,7 @@ import {
   loadTicketSignupAttempt,
   memoryStore,
   normalizeTag,
+  obtainEmailClaimProof,
   type OnboardingKeys,
   peekClaimStash,
   peekTicketSignup,
@@ -89,7 +90,6 @@ import { PHONE_CREATION } from "../../identity/signUpSheetOptions"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { markNewAccountHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { tabStash } from "../../../platform/storage/tabStash"
-import { obtainEmailClaimProof } from "../../paylink/emailClaim"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { openStashedLink } from "../../paylink/linkStatus"
 import {

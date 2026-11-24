@@ -3,8 +3,10 @@ import {
   bestEffort,
   clearClaimStash,
   committedProverTip,
+  type EmailClaimOwner,
   type LinkFunding,
   memoryStore,
+  obtainEmailClaimProof,
   type RegistrationTerms,
   type Session,
   subscribeToChainSeconds,
@@ -28,7 +30,6 @@ import type { ClaimToL1Choice } from "../ClaimToL1Modal"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import { tabStash } from "../../../platform/storage/tabStash"
-import { obtainEmailClaimProof, type EmailClaimOwner } from "../emailClaim"
 import { GoogleSignInCancelled } from "../../../platform/googleRelay"
 import { LINK_READ_BUDGET_MS, readBefore, seededLink, watchLink } from "../linkStatus"
 import {

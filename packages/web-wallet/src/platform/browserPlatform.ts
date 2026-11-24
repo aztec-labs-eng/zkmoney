@@ -34,6 +34,7 @@ import {
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
 import { browserGoldenTicketProver } from "./goldenTicketProver"
 import { browserGoogleSignIn } from "./googleRelay"
+import { MskWebCryptoProvider } from "./storage/MskWebCryptoProvider"
 import type { NoirWasm } from "./noirProver"
 import { pageTheme, type PageTheme } from "./storage/theme"
 import { opfsBackend } from "./storage/walletStorage"
@@ -99,6 +100,10 @@ export const browserProvers = (wasm: NoirWasm, telemetry: PlatformTelemetry): Pl
   goldenTicket: browserGoldenTicketProver(wasm, telemetry),
 })
 
+/** Seals an account's proofs with WebCrypto, under its key for the domain. */
+export const browserProofSealer: WalletPlatform["proofSealer"] = (auth, domain) =>
+  new MskWebCryptoProvider(auth, domain)
+
 /** What this browser's auth service puts on the errors a sign-in ends in. */
 export const browserAuthErrors: AuthErrors = {
   mismatchVerdict: mismatchVerdictOf,
@@ -113,6 +118,7 @@ export function browserPlatform(network: Network, pace: Pace, host: BrowserHost)
     identityMap: browserIdentityMap,
     authErrors: browserAuthErrors,
     googleSignIn: browserGoogleSignIn,
+    proofSealer: browserProofSealer,
     generations: sourceGenerations,
     databaseBackend: opfsBackend,
     contractStorage: new BrowserContractServiceStorage(network),

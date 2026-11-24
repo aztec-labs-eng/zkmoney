@@ -5,6 +5,7 @@
 import type { Pace } from "@obsidion/core/cadence"
 import type { PasskeyTypes, SignInRoute, SourceGenerationModule } from "@obsidion/core/types"
 import type {
+  AlphaAuthService,
   ContractService,
   ContractServiceOptions,
   IContractServiceStorage,
@@ -14,6 +15,7 @@ import type {
 } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
+import type { ProofSealer } from "../account/zkJwtProofs"
 import type { IdentityView, WalletIdentity } from "../account/identity"
 import {
   contractServiceFactory,
@@ -34,6 +36,7 @@ import type { IZkJwtProver } from "../../core/services/zkJwt"
 import type { PrimedReads } from "../../oxide/chainFacts"
 import type { RetiredDatabase } from "../../core/migration/historicActivityImport"
 import type { IStorageAdapter } from "../../core/storages/adapter"
+import type { KnownDerivedKeyDomain } from "../../core/storages/derived-key-domains"
 import type { OxideIdentityDeps } from "../../oxide/oxideIdentityGeneration"
 import type { BoundedAuthKeys } from "../../oxide/oxideRegistration"
 import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
@@ -489,6 +492,11 @@ export interface WalletPlatform {
   telemetry: PlatformTelemetry
   provers: PlatformProvers
   googleSignIn: GoogleSignIn
+  /** Seals an account's proofs under its key for `domain`, so only that account opens them. */
+  proofSealer(
+    auth: Pick<AlphaAuthService, "getDerivedKey">,
+    domain: KnownDerivedKeyDomain,
+  ): ProofSealer
   links: LinkOrigins
   identityMap: IdentityMap
   authErrors: AuthErrors

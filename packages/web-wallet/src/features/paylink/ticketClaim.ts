@@ -3,6 +3,7 @@ import {
   bestEffort,
   type Claims,
   type ClaimsState,
+  type EmailClaimOwner,
   latestChainSeconds,
   linkIdFor,
   loadRecords,
@@ -27,7 +28,6 @@ import {
 } from "./ClaimLinkSheet/claimFlow"
 import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import { tabStash } from "../../platform/storage/tabStash"
-import type { EmailClaimOwner } from "./emailClaim"
 import { seededLink } from "./linkStatus"
 import { linkClaimed, type PaylinkSession, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { LinkPage, ReadyPaylinkDeps } from "./sponsoredPaylink"

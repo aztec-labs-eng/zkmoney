@@ -32,6 +32,7 @@ import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/brow
 import {
   browserAuthErrors,
   browserIdentityMap,
+  browserProofSealer,
   browserProvers,
 } from "../../src/platform/browserPlatform"
 import { browserGoogleSignIn } from "../../src/platform/googleRelay"
@@ -213,6 +214,7 @@ export function testPage(
       authErrors: browserAuthErrors,
       provers,
       googleSignIn: browserGoogleSignIn,
+      proofSealer: browserProofSealer,
       l1: browserL1Exits(config, testWagmi, pace),
       generations: sourceGenerations,
       databaseBackend: opfsBackend,
