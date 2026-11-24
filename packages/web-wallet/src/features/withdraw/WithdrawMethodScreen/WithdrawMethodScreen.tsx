@@ -31,7 +31,7 @@ import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/wit
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
 import { connectedRecipient } from "@obsidion/wallet-features/flows/withdraw/walletRecipient"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.copy"
-import chainsCopy from "../../../ui/chains.copy"
+import chainsCopy from "@obsidion/wallet-features/chains.copy"
 
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [

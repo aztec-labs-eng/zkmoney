@@ -36,7 +36,10 @@ import { NewLinkScreen } from "./features/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
-import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
+import {
+  NON_CONTACT_REQUESTS_PATH,
+  REQUESTS_PATH,
+} from "@obsidion/wallet-features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "./features/registration/askRules"

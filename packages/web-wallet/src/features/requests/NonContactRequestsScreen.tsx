@@ -10,7 +10,7 @@ import {
   avatarColors,
 } from "@obsidion/web-ds"
 import { useBack } from "../../ui/hooks"
-import { requestAmountLabel } from "../../ui/format"
+import { relativeTimeLabel, requestAmountLabel } from "../../ui/format"
 import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useSession } from "../../session/session"
 import { IncomingRequestDetailModal } from "./IncomingRequestDetailModal"
@@ -20,7 +20,7 @@ import {
   requestMeta,
   requesterHandle,
   requestersSummary,
-} from "./nonContactView"
+} from "@obsidion/wallet-features/requests/nonContactView"
 import { useNonContactRequests } from "./useNonContactRequests"
 
 /** Link into the non-contact requests inbox; nothing while it is empty or turned off. */
@@ -81,7 +81,9 @@ function RequestRow({
           <span className="ww-noncontacts__tag">{requesterHandle(request.contactTag)}</span>
           <span className="ww-noncontacts__pill">Not in your contacts</span>
         </span>
-        <span className="ww-noncontacts__meta">{requestMeta(request, now)}</span>
+        <span className="ww-noncontacts__meta">
+          {requestMeta(request, relativeTimeLabel(request.createdAt, now))}
+        </span>
       </span>
       <span className="ww-noncontacts__amount">{requestAmountLabel(request.amount)}</span>
       <span className="ww-noncontacts__actions">

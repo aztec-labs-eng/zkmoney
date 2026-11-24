@@ -17,6 +17,7 @@ import {
   withdrawalAmounts,
   type WithdrawalRecord,
   withdrawalReleaseEta,
+  withdrawalWait,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
@@ -29,7 +30,7 @@ import { NotificationsBell } from "../../ui/NotificationsBell/NotificationsBell"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
 import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
 import { TabLine } from "../operations/TabLine"
-import { releaseNote } from "../withdraw/waitingNote"
+import { releaseNote } from "@obsidion/wallet-features/withdraw/waitingNote"
 import { SwapExitModal } from "../withdraw/SwapExitModal"
 import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
@@ -322,7 +323,7 @@ export function PaylinkVisitorScreen({
             <TabLine operationId={withdrawal.operationId} place="page" />
             {releaseNote(
               withdrawal,
-              now,
+              withdrawalWait(withdrawal, now),
               timing.status === "ready"
                 ? withdrawalReleaseEta(withdrawal, timing.value.releaseSeconds, now)
                 : undefined,

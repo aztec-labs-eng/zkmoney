@@ -14,6 +14,7 @@ import {
   worstWithdrawalPhase,
   type WithdrawalGroup,
   type WithdrawalRecord,
+  withdrawalWait,
 } from "@obsidion/front-core"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -24,7 +25,7 @@ import { Modal } from "../Modal"
 import { DepositFact } from "./DepositFact"
 import { DepositStatusValue } from "./DepositStatusValue"
 import { withdrawalHeroAmount, withdrawalStatus } from "./WithdrawalDetailModal"
-import { waitingNote } from "../../features/withdraw/waitingNote"
+import { waitingNote } from "@obsidion/wallet-features/withdraw/waitingNote"
 
 export const FUNDS_UNSENT_NOTE =
   "Only the gas reached this address. The funds stayed in your balance, so you can withdraw them again."
@@ -48,7 +49,8 @@ export function FreshWithdrawalDetailModal({
   const legs = [group.legs.gas, group.legs.funds].flatMap((record) => record ?? [])
   // The wait the group is in is the leg that sets its status.
   const worst = worstWithdrawalPhase(group)
-  const note = waitingNote(legs.find((record) => record.phase === worst) ?? legs[0]!)
+  const waiting = legs.find((record) => record.phase === worst) ?? legs[0]!
+  const note = waitingNote(waiting, withdrawalWait(waiting))
   // Only the gas reached the address: the funds never left the balance.
   const unsent = isFundsLegUnsent(group)
   const status = unsent

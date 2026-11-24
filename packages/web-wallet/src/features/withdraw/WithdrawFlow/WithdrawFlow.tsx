@@ -138,7 +138,7 @@ import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalan
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import brandCopy from "../../../ui/brand/brand.copy"
-import chainsCopy from "../../../ui/chains.copy"
+import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import styles from "./WithdrawFlow.module.css"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
