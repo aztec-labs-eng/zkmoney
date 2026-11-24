@@ -1656,6 +1656,7 @@ export function MigrationDetectionMount() {
             jobs,
             {
               signal: run.signal,
+              runMetadata: runMetadataMigration,
               onPrepared: () => {
                 approved = true
                 setPrepared(true)
