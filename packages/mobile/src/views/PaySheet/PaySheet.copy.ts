@@ -77,7 +77,7 @@ export const copy = {
     /** Over the title. */
     pill: "Demo",
     /** Under the button, in place of the paylink's note. */
-    note: "This is a demo. Nothing is sent, and no funds move.",
+    note: "This is a demo. Nothing is sent, and no money moves.",
     /** The passkey step, which the demo simulates. */
     passkey: {
       title: "Simulated passkey approval",
