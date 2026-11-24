@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CardSource, Donation } from "../../src/xcard/cardSource"
 import copy from "../../src/xcard/donateCard.copy"
 import { donateUrl, formatDollars, MAX_DOLLARS } from "../../src/xcard/donateAmount"
@@ -73,6 +73,15 @@ function mount(
 }
 
 describe("the donation card", () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
   it("keeps the skeleton until the total lands, then shows it in whole dollars with the count", async () => {
     const total = deferred<{ total: bigint; count: number }>()
     const card = mount({ source: { total: () => total.promise } })
@@ -89,12 +98,13 @@ describe("the donation card", () => {
   })
 
   it("rolls the first total in on reels that land on its digits, with the count alongside", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     const card = mount({ reducedMotion: false })
-    await settle()
+    await vi.advanceTimersByTimeAsync(0)
     expect(card.amount()).toBe(formatDollars(12_480))
     expect(card.digits()).toEqual([1, 2, 4, 8, 0])
     expect(card.text(".count")).toBe(copy.donations(0))
-    await new Promise((done) => setTimeout(done, 500))
+    await vi.advanceTimersByTimeAsync(500)
     card.play(1_400)
     expect(card.text(".count")).toBe(copy.donations(214))
   })
@@ -129,20 +139,30 @@ describe("the donation card", () => {
     expect(milestoneBetween(0, 999)).toBeUndefined()
   })
 
-  it("never counts down: a lower read stands only once a second read agrees", async () => {
-    const totals = [12_480, 12_000, 12_480, 12_000, 12_000]
+  it("never counts down: a lower read is ignored every time", async () => {
+    const totals: [number, number][] = [
+      [12_480, 3],
+      [12_000, 3],
+      [12_000, 3],
+      [12_000, 3],
+      [12_480, 2],
+      [12_480, 2],
+    ]
     const card = mount({
-      source: { total: async () => ({ total: usd(totals.shift()!), count: 1 }) },
+      source: {
+        total: async () => {
+          const [dollars, count] = totals.shift() ?? [12_480, 2]
+          return { total: usd(dollars), count }
+        },
+      },
     })
     await settle()
     expect(card.amount()).toBe(formatDollars(12_480))
-    await card.tick()
-    expect(card.amount()).toBe(formatDollars(12_480))
-    await card.tick()
-    await card.tick()
-    expect(card.amount()).toBe(formatDollars(12_480))
-    await card.tick()
-    expect(card.amount()).toBe(formatDollars(12_000))
+    for (let i = 0; i < 5; i++) {
+      await card.tick()
+      expect(card.amount()).toBe(formatDollars(12_480))
+      expect(card.text(".count")).toBe(copy.donations(3))
+    }
     expect(card.root.querySelector(".chip")).toBeNull()
   })
 
@@ -234,6 +254,50 @@ describe("the donation card", () => {
     found = DONATION
     await card.tick()
     expect(card.donate()).not.toBeNull()
+  })
+
+  it("says the link is unavailable when it cannot be read, and reads it again on the next tick", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    let fail = true
+    const card = mount({
+      source: {
+        donation: async () => {
+          if (fail) throw new Error("node down")
+          return DONATION
+        },
+      },
+    })
+    await settle()
+    expect(card.text(".title")).toBe(copy.brand)
+    expect(card.text(".total .muted")).toBe(copy.totalUnavailable)
+    expect(card.root.querySelector(".skeleton")).toBeNull()
+    expect(card.root.querySelector(".donate")).toBeNull()
+    fail = false
+    await card.tick()
+    expect(card.text(".title")).toBe(copy.donateTo("SEAL"))
+    expect(card.amount()).toBe(formatDollars(12_480))
+    expect(card.donate()).not.toBeNull()
+  })
+
+  it("reads nothing while the page is hidden, and reads again once it shows", async () => {
+    let reads = 0
+    const card = mount({
+      source: {
+        total: async () => {
+          reads++
+          return { total: usd(12_480), count: 1 }
+        },
+      },
+    })
+    await settle()
+    expect(reads).toBe(1)
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true)
+    await card.tick()
+    expect(reads).toBe(1)
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false)
+    document.dispatchEvent(new Event("visibilitychange"))
+    await settle()
+    expect(reads).toBe(2)
   })
 
   it("still offers Donate when the total cannot be read, and keeps the last total when a read fails", async () => {

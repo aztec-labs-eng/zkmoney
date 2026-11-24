@@ -127,7 +127,7 @@ import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
-import type { DonateStart } from "../features/donate/DonateScreen/donateTransition"
+import type { DonateStart } from "@obsidion/wallet-features/donate/donateStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
@@ -350,6 +350,7 @@ export function openPage(
     }),
     sipaProcessingObserver: (deposits) => depositProcessing(page, deposits),
     ...createPageReads({ config, chain }, query, {
+      node: () => (node ??= createNode(config.nodeUrl, config.nodeApiKey)),
       bridgeOut: chain.bridgeOut,
       bridgeInProvider,
       loaders,

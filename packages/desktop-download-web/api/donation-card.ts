@@ -3,27 +3,36 @@
  * never sees a fragment, so the code is in the path, and the page names the card X frames for it as a
  * Player Card. A person sees the same card, embedded at 480×480, with a link to finish in zk.money.
  *
- * Self-contained on purpose: `vercel build` compiles this file from the deploy's trusted checkout.
+ * It imports only its own directory: `vercel build` compiles it from the deploy's trusted checkout.
  */
+import copy from "./_donation-card.copy"
 
 /** A short link's fragment (the SDK's encodeLinkFragment): base64url, capped before it is templated. */
 export const DONATION_CODE = /^[A-Za-z0-9_-]{16,64}$/
 const AMOUNT = /^\d{1,9}$/
 const PR_ALIAS = /^desktop-download-web-pr-(\d+)-/
 
-const TITLE = "Donate privately with zk.money"
-const DESCRIPTION = "Donate from your zk.money balance. Private by default."
-const OPEN = "Open in zk.money"
-
 type Env = Record<string, string | undefined>
 
-/** The wallet that confirms a donation: a PR preview's own wallet preview, else production's. */
+/**
+ * The wallet that confirms a donation, for this page and for the card's build (vite.config.ts, with
+ * no host): `XCARD_WALLET_ORIGIN` when set, else a PR preview's own wallet preview, else production's.
+ */
 export function walletOriginFor(host: string, env: Env): string {
   if (env.XCARD_WALLET_ORIGIN) return env.XCARD_WALLET_ORIGIN.replace(/\/$/, "")
-  const pr = PR_ALIAS.exec(host)?.[1] ?? env.VERCEL_GIT_PULL_REQUEST_ID
+  const pr = PR_ALIAS.exec(host)?.[1] ?? (env.VERCEL_GIT_PULL_REQUEST_ID || env.XCARD_PR_NUMBER)
   return pr && /^\d+$/.test(pr)
     ? `https://wallet-pr-${pr}.preview.zk.money`
     : "https://wallet.zk.money"
+}
+
+/** `text` safe inside a double-quoted attribute or as element text. */
+function attr(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
 }
 
 export function donationPage(
@@ -32,32 +41,29 @@ export function donationPage(
   code: string,
   amount?: string,
 ): string {
-  const query = amount && AMOUNT.test(amount) ? `&amount=${amount}` : ""
-  const player = `${origin}/xcard/donate/?d=${code}${query}`
+  const whole = amount && AMOUNT.test(amount) ? amount : undefined
+  const player = `${origin}/xcard/donate/?d=${code}${whole ? `&amount=${whole}` : ""}`
   const image = `${origin}/xcard/donate-poster.png`
-  const open = `${wallet}/d/${code}${query.replace("&", "?")}`
+  const open = `${wallet}/d/${code}${whole ? `?amount=${whole}` : ""}`
   const meta = (key: string, value: string) =>
-    `<meta ${key.startsWith("og:") ? "property" : "name"}="${key}" content="${value.replace(
-      /&/g,
-      "&amp;",
-    )}" />`
+    `<meta ${key.startsWith("og:") ? "property" : "name"}="${attr(key)}" content="${attr(value)}" />`
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${TITLE}</title>
-    ${meta("description", DESCRIPTION)}
+    <title>${attr(copy.title)}</title>
+    ${meta("description", copy.description)}
     ${meta("og:type", "website")}
     ${meta("og:site_name", "zk.money")}
-    ${meta("og:title", TITLE)}
-    ${meta("og:description", DESCRIPTION)}
+    ${meta("og:title", copy.title)}
+    ${meta("og:description", copy.description)}
     ${meta("og:url", `${origin}/d/${code}`)}
     ${meta("og:image", image)}
     ${meta("twitter:card", "player")}
     ${meta("twitter:site", "@zk_money")}
-    ${meta("twitter:title", TITLE)}
-    ${meta("twitter:description", DESCRIPTION)}
+    ${meta("twitter:title", copy.title)}
+    ${meta("twitter:description", copy.description)}
     ${meta("twitter:image", image)}
     ${meta("twitter:player", player)}
     ${meta("twitter:player:width", "480")}
@@ -71,8 +77,8 @@ export function donationPage(
   </head>
   <body>
     <main>
-      <iframe src="${player.replace(/&/g, "&amp;")}" title="${TITLE}"></iframe>
-      <a href="${open.replace(/&/g, "&amp;")}" target="_blank" rel="noopener noreferrer">${OPEN}</a>
+      <iframe src="${attr(player)}" title="${attr(copy.title)}"></iframe>
+      <a href="${attr(open)}" target="_blank" rel="noopener noreferrer">${attr(copy.open)}</a>
     </main>
   </body>
 </html>

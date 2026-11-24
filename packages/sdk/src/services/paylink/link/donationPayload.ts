@@ -17,9 +17,10 @@ export const MAX_DONATION_TITLE_BYTES = 31
 export const MAX_DONATION_TERMS_BYTES = 300
 
 const utf8 = new TextEncoder()
-const CONTROL = /[\u0000-\u001f\u007f]/
+// Control and format characters, bidi overrides and zero-width ones among them.
+const CONTROL = /[\p{Cc}\p{Cf}]/u
 
-/** The title as a link carries it, or undefined when it is empty, padded, too long or has control characters. */
+/** The title as a link carries it, or undefined when it is empty, padded, too long or has control or format characters. */
 export function donationTitle(text: string): string | undefined {
   if (!text || text !== text.trim() || CONTROL.test(text)) return undefined
   return utf8.encode(text).length <= MAX_DONATION_TITLE_BYTES ? text : undefined
@@ -88,9 +89,21 @@ export function decodeDonationLocatorPayload(bytes: Uint8Array): DonationLink {
   return { recipient, title: valid, ...(terms ? { terms } : {}) }
 }
 
+/** The first of `payloads` that decodes, or undefined when none does. */
+export function firstDonation(payloads: Iterable<Uint8Array>): DonationLink | undefined {
+  for (const bytes of payloads) {
+    try {
+      return decodeDonationLocatorPayload(bytes)
+    } catch {
+      continue
+    }
+  }
+  return undefined
+}
+
 function decodeUtf8(bytes: Uint8Array): string | undefined {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes)
   } catch {
     return undefined
   }

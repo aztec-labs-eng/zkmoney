@@ -1,6 +1,6 @@
 /**
- * The donation card X shows as a Player Card: the total a link has raised, read again every 10 s,
- * and a Donate button that opens zk.money in a new tab, where the donor's passkey confirms it. No
+ * The donation card X shows as a Player Card: the total a link has raised, read again every 10 s
+ * while the page is visible, and a Donate button that opens zk.money in a new tab, where the donor's passkey confirms it. No
  * wallet, no PXE and no passkey run here. The card reveals itself when X starts it, rolls the total
  * in, and celebrates each new donation and each round $1,000 it passes.
  */
@@ -42,6 +42,8 @@ interface CardState {
   donation?: Donation
   /** The link is not on chain, or not yet. */
   missing: boolean
+  /** The last read of the link failed, so whether it exists is unknown. */
+  lookupUnavailable: boolean
   /** The last read of the total succeeded. */
   live: boolean
   /** A read of the total failed before any succeeded. */
@@ -94,6 +96,7 @@ export function mountDonateCard(options: DonateCardOptions): void {
   const initial = options.amount
   const state: CardState = {
     missing: false,
+    lookupUnavailable: false,
     live: false,
     unavailable: false,
     choice:
@@ -140,7 +143,7 @@ export function mountDonateCard(options: DonateCardOptions): void {
     if (state.donation) {
       title.className = "title"
       title.textContent = copy.donateTo(state.donation.link.title)
-    } else if (state.missing) {
+    } else if (state.missing || state.lookupUnavailable) {
       title.className = "title"
       title.textContent = copy.brand
     } else {
@@ -164,10 +167,11 @@ export function mountDonateCard(options: DonateCardOptions): void {
     }
     if (!shown) {
       amount = undefined
-      totals.className = state.donation && state.unavailable ? "total" : "total loading"
+      const unavailable = state.donation ? state.unavailable : state.lookupUnavailable
+      totals.className = unavailable ? "total" : "total loading"
       totals.replaceChildren(
         el("div", "raised", copy.raised),
-        ...(state.donation && state.unavailable
+        ...(unavailable
           ? [el("div", "muted", copy.totalUnavailable)]
           : [el("div", "skeleton amount-skeleton"), el("div", "skeleton count-skeleton")]),
       )
@@ -237,11 +241,6 @@ export function mountDonateCard(options: DonateCardOptions): void {
     if (!amount || !amountRow || !countLine) return
     const row = amountRow
     const target = amount
-    if (change.kind === "settle") {
-      setReels(target, change.to.dollars)
-      countLine.textContent = countText(change.to.count)
-      return
-    }
     if (change.kind === "first") {
       if (still()) {
         setReels(target, change.to.dollars)
@@ -364,7 +363,7 @@ export function mountDonateCard(options: DonateCardOptions): void {
 
   const footer = () => {
     const row = el("div", "footer", svg(LOCK))
-    if (state.donation) row.append(el("span", "unseen", copy.unseen(state.donation.link.title)))
+    if (state.donation) row.append(el("span", "unseen", copy.unseen))
     const terms = httpsUrl(state.donation?.link.terms)
     if (terms) {
       const link = el("a", "terms", copy.terms)
@@ -376,23 +375,26 @@ export function mountDonateCard(options: DonateCardOptions): void {
     return row
   }
 
+  const nextActions = () => {
+    if (state.opened !== undefined) {
+      return el(
+        "div",
+        "actions",
+        el(
+          "div",
+          "opened",
+          el("div", "opened-title", copy.openedTitle),
+          el("div", "opened-body", copy.openedBody(formatDollars(state.opened))),
+        ),
+        openLink("donate secondary", copy.openWallet, state.opened),
+      )
+    }
+    if (state.missing || (!state.donation && state.lookupUnavailable)) return el("div", "actions")
+    return el("div", "actions", amountChoice(), donateButton(), footer())
+  }
+
   const showActions = () => {
-    const next =
-      state.opened !== undefined
-        ? el(
-            "div",
-            "actions",
-            el(
-              "div",
-              "opened",
-              el("div", "opened-title", copy.openedTitle),
-              el("div", "opened-body", copy.openedBody(formatDollars(state.opened))),
-            ),
-            openLink("donate secondary", copy.openWallet, state.opened),
-          )
-        : state.missing
-        ? el("div", "actions")
-        : el("div", "actions", amountChoice(), donateButton(), footer())
+    const next = nextActions()
     actions.replaceWith(next)
     actions = next
   }
@@ -408,15 +410,27 @@ export function mountDonateCard(options: DonateCardOptions): void {
     showActions()
   }
 
+  /** The link, or undefined after a failed read, which the next tick retries. */
+  const lookUp = async (): Promise<Donation | null | undefined> => {
+    try {
+      source ??= await options.source()
+      return (await source.donation()) ?? null
+    } catch (error) {
+      console.warn("[xcard] the donation link could not be read:", error)
+      return undefined
+    }
+  }
+
   const read = async () => {
-    source ??= await options.source()
-    const donation = state.donation ?? (await source.donation())
     if (!state.donation) {
-      state.missing = !donation
-      state.donation = donation
+      const found = await lookUp()
+      state.lookupUnavailable = found === undefined
+      if (found !== undefined) state.missing = found === null
+      state.donation = found ?? undefined
       render()
     }
-    if (!donation) return
+    const donation = state.donation
+    if (!donation || !source) return
     let total: { total: bigint; count: number }
     try {
       total = await source.total(donation)
@@ -439,12 +453,10 @@ export function mountDonateCard(options: DonateCardOptions): void {
   }
 
   const refresh = () => {
-    if (reading) return
+    if (reading || document.hidden) return
     reading = true
     read()
-      .catch((error: unknown) =>
-        console.warn("[xcard] the donation link could not be read:", error),
-      )
+      .catch((error: unknown) => console.warn("[xcard] the card could not refresh:", error))
       .finally(() => {
         reading = false
       })
@@ -453,4 +465,5 @@ export function mountDonateCard(options: DonateCardOptions): void {
   render()
   refresh()
   options.every(options.refreshMs ?? REFRESH_MS, refresh)
+  document.addEventListener("visibilitychange", refresh)
 }

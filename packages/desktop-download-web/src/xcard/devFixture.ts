@@ -1,7 +1,7 @@
 /**
  * Development states for the card on `vite`: /xcard/donate/?fixture=<state> with loading, ready,
- * missing, unavailable or slow-link, and ?demo=1 for a total that loads at $12,430, then gains $50,
- * $100 and $500, the last passing $13,000, one read every 3 s. Never in a build.
+ * missing, unavailable, lookup-unavailable or slow-link, and ?demo=1 for a total that loads at $12,430, then gains $50,
+ * $100 and $500, the last passing $13,000, one read every 3 s (main.ts). On `vite` and PR previews only.
  */
 import type { CardSource, Donation } from "./cardSource"
 
@@ -17,8 +17,6 @@ const DONATION: Donation = {
 
 const dollars = (n: number) => BigInt(n) * 10n ** 18n
 
-export const DEMO_MS = 3_000
-
 export function fixtureSource(state: string | null): CardSource {
   const never = new Promise<never>(() => undefined)
   const demo = [
@@ -31,6 +29,7 @@ export function fixtureSource(state: string | null): CardSource {
   return {
     donation: async () => {
       if (state === "slow-link") return never
+      if (state === "lookup-unavailable") throw new Error("fixture: the Aztec node is down")
       return state === "missing" ? undefined : DONATION
     },
     total: async () => {

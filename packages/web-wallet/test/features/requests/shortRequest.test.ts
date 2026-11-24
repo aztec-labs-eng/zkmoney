@@ -151,7 +151,7 @@ describe("announceCode", () => {
     const { wallet, sent } = fakeWallet()
     const op = handle()
     const key = randomLinkKey()
-    await announceCode(depsOver(wallet), key, bytes, op)
+    await announceCode(depsOver(wallet), key, bytes, op, LinkKind.Request)
 
     const { rail } = await loadClaimFpcPolicy(contractService as never, RAIL_REGISTERED)
     const announce = await linkAnnounceInteraction(
@@ -184,7 +184,7 @@ describe("announceCode", () => {
       deadline: "2",
     })
     const { wallet, sent } = fakeWallet()
-    await announceCode(depsOver(wallet), randomLinkKey(), bytes, handle())
+    await announceCode(depsOver(wallet), randomLinkKey(), bytes, handle(), LinkKind.Request)
     expect(sent.map(({ payload }) => payload.calls[0]!.name)).toEqual(["subscribe"])
     expect(
       await session.subscriptionChecks
@@ -201,7 +201,7 @@ describe("announceCode", () => {
         throw refused
       }),
     )
-    const thrown = await announceCode(depsOver(wallet), randomLinkKey(), bytes, handle()).catch(
+    const thrown = await announceCode(depsOver(wallet), randomLinkKey(), bytes, handle(), LinkKind.Request).catch(
       (e: unknown) => e,
     )
     expect(thrown).toBeInstanceOf(TxInFlightError)
@@ -212,7 +212,7 @@ describe("announceCode", () => {
     session.subscriptionChecks = checksHolding(true)
     const refused = new Error("rejected")
     const { wallet } = fakeWallet(() => Promise.reject(refused))
-    await expect(announceCode(depsOver(wallet), randomLinkKey(), bytes, handle())).rejects.toBe(
+    await expect(announceCode(depsOver(wallet), randomLinkKey(), bytes, handle(), LinkKind.Request)).rejects.toBe(
       refused,
     )
   })

@@ -3,7 +3,10 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   createPublicClient,
   erc20Abi,
+  getAddress,
+  hexToBytes,
   http,
+  isAddress,
   type Address,
   type Chain,
   type Hex,
@@ -19,8 +22,8 @@ import {
   donationTotal,
   type DonationLink,
   readEthUsd,
+  resolveShortDonation,
 } from "@obsidion/sdk"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
 import {
   createChainReads,
   DEFAULT_PORTAL_CAPACITY_POLICY,
@@ -287,6 +290,25 @@ export interface DonationTotal {
 /** How often a shown donation total is read again. */
 const DONATION_TOTAL_REFRESH_MS = 30_000
 
+/** How often a donation link whose announce tx hasn't landed is looked up again. */
+const DONATION_LINK_RETRY_MS = 5_000
+
+/**
+ * What a donation total reads on the deployment: the token its executors pay out in, those
+ * executors, the portal whose withdrawals count, and the first block that can hold one.
+ */
+function donationSource(tuple: OxideEnvTuple) {
+  const payers = [tuple.stablecoinWithdrawalExecutor, tuple.plainWithdrawalExecutor].filter(
+    (payer): payer is Address => payer !== undefined && isAddress(payer),
+  )
+  return {
+    token: getAddress(tuple.token),
+    payers,
+    portal: getAddress(tuple.portal),
+    ...(tuple.deployedAtBlock ? { fromBlock: BigInt(tuple.deployedAtBlock) } : {}),
+  }
+}
+
 /** The page's bridge and L1-address Services and Queries, each built once. */
 export type PageReads = ReturnType<typeof createPageReads>
 
@@ -301,6 +323,8 @@ export function createPageReads(
   facts: PageFacts,
   query: QueryFactory,
   dev: {
+    /** The page's own node client, for the reads a visitor's page makes. */
+    node: () => Pick<AztecNode, "getPrivateLogsByTags">
     /** The bridge-out providers the page builds, by id; the queries price asks on them. */
     bridgeOut: BridgeOutBuilder
     bridgeInProvider?: BridgeInProvider
@@ -390,18 +414,24 @@ export function createPageReads(
         loaders.donationTotal ??
         (async (recipient, signal) => {
           const tuple = await chain.oxideTuple.read(signal)
-          const payers = [tuple.stablecoinWithdrawalExecutor, tuple.plainWithdrawalExecutor].filter(
-            (payer): payer is string => !!payer,
-          ) as Address[]
-          return donationTotal(l1PublicClient(config), {
-            token: bridgeUnderlying(tuple) as Address,
-            recipient,
-            payers,
-            portal: tuple.portal as Address,
-            ...(tuple.deployedAtBlock ? { fromBlock: BigInt(tuple.deployedAtBlock) } : {}),
-          })
+          return donationTotal(l1PublicClient(config), { ...donationSource(tuple), recipient })
         }),
       poll: DONATION_TOTAL_REFRESH_MS,
+    }),
+    /**
+     * The donation a short link's seed (hex) stands for; undefined until its announce tx lands, so
+     * it is looked up again until then. A visitor has no contract service: the SDK reads its
+     * bundled locator class.
+     */
+    donationLink: query<[seedHex: Hex], DonationLink | undefined>("donationLink", {
+      load: (seedHex) => {
+        const seed = hexToBytes(seedHex)
+        return loaders.donationLink
+          ? loaders.donationLink(seed)
+          : resolveShortDonation({ node: dev.node() }, seed)
+      },
+      poll: DONATION_LINK_RETRY_MS,
+      final: (link) => link !== undefined,
     }),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,

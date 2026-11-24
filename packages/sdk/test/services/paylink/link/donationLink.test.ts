@@ -3,6 +3,7 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   decodeDonationLocatorPayload,
   type DonationLink,
+  donationTitle,
   encodeDonationLocatorPayload,
   MAX_DONATION_TERMS_BYTES,
   MAX_DONATION_TITLE_BYTES,
@@ -78,6 +79,36 @@ describe("donation link payload", () => {
       { ...SEAL, terms: `https://a.example/${"p".repeat(MAX_DONATION_TERMS_BYTES)}` },
     ]
     for (const link of bad) expect(() => encodeDonationLocatorPayload(link)).toThrow()
+  })
+
+  it("refuses a title with a control or format character, to encode and to decode", () => {
+    const utf8 = new TextEncoder()
+    const recipient = encodeDonationLocatorPayload({
+      recipient: SEAL.recipient,
+      title: "x",
+    }).subarray(1, 21)
+    /** The payload with `title` as is, bypassing the encoder's check. */
+    const withRawTitle = (title: string) => {
+      const raw = utf8.encode(title)
+      return Uint8Array.from([1, ...recipient, raw.length, ...raw, 0, 0])
+    }
+    expect(decodeDonationLocatorPayload(withRawTitle("SEAL"))).toEqual({
+      recipient: SEAL.recipient,
+      title: "SEAL",
+    })
+    for (const title of [
+      "SE\u0085AL",
+      "SE\u009bAL",
+      "\u202eLAES",
+      "SE\u200bAL",
+      "SE\u2066AL",
+      "\ufeffSEAL",
+      "SE\u00adAL",
+    ]) {
+      expect(donationTitle(title)).toBeUndefined()
+      expect(() => encodeDonationLocatorPayload({ ...SEAL, title })).toThrow()
+      expect(() => decodeDonationLocatorPayload(withRawTitle(title))).toThrow()
+    }
   })
 
   it("drops terms that are not a short https URL and keeps the rest", () => {

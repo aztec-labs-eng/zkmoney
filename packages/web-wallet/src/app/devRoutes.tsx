@@ -13,7 +13,9 @@ import { useOpened } from "../ui/useScreenFlow"
 import { DepositScreen } from "../features/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
-import { DonateScreen, DonateVisitorScreen } from "../features/donate/DonateScreen/DonateScreen"
+import { DonateScreen } from "../features/donate/DonateScreen/DonateScreen"
+import { DonateVisitorScreen } from "../features/donate/DonateVisitorScreen/DonateVisitorScreen"
+import { DonationLookup } from "../features/donate/DonationLookup/DonationLookup"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "../features/registration/askRules"
 import copy from "./devRoutes.copy"
@@ -280,21 +282,22 @@ export function DevMock({
   if (area === "donate") {
     const donate = screens.donate
     if (!donate) return <p className="ww-move-landing">{copy.notSeeded}</p>
-    return donate.visitor ? (
-      <DonateVisitorScreen
-        link={donate.link}
-        amount={donate.amount}
-        choosing={donate.choosing}
-        onLogIn={() => undefined}
-        onCreate={() => undefined}
-      />
-    ) : (
-      <DonateScreen
-        link={donate.link}
-        code={donate.code}
-        amount={donate.amount}
-        start={donate.state}
-      />
+    return (
+      <DonationLookup code={donate.code}>
+        {(found) =>
+          donate.visitor ? (
+            <DonateVisitorScreen
+              {...found}
+              amount={donate.amount}
+              start={donate.state}
+              onLogIn={() => undefined}
+              onCreate={() => undefined}
+            />
+          ) : (
+            <DonateScreen {...found} amount={donate.amount} start={donate.state} />
+          )
+        }
+      </DonationLookup>
     )
   }
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />

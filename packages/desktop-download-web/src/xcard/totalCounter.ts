@@ -1,7 +1,7 @@
 /**
- * What the total does on each read: the first value rolls in, a higher one rolls up, and a lower one
- * is taken for an RPC glitch until a second read in a row agrees, when it shows without motion. It
- * never moves down on its own.
+ * What the total does on each read: the first value rolls in, a higher one rolls up, and a lower or
+ * equal one is ignored. The source only ever adds, so a lower read is a glitch, and the card never
+ * counts down.
  */
 
 export interface Shown {
@@ -12,7 +12,6 @@ export interface Shown {
 export type TotalMove =
   | { kind: "first"; to: Shown }
   | { kind: "up"; from: Shown; to: Shown; added: number; milestone?: Milestone }
-  | { kind: "settle"; to: Shown }
 
 export interface Milestone {
   /** The round amount passed. */
@@ -33,7 +32,6 @@ export function milestoneBetween(from: number, to: number): Milestone | undefine
 
 export function totalCounter() {
   let shown: Shown | undefined
-  let lower: Shown | undefined
   return {
     shown: () => shown,
     read(next: Shown): TotalMove | undefined {
@@ -42,18 +40,8 @@ export function totalCounter() {
         return { kind: "first", to: next }
       }
       const from = shown
-      if (
-        next.dollars < from.dollars ||
-        (next.dollars === from.dollars && next.count < from.count)
-      ) {
-        const agreed = lower?.dollars === next.dollars && lower.count === next.count
-        lower = agreed ? undefined : next
-        if (!agreed) return undefined
-        shown = next
-        return { kind: "settle", to: next }
-      }
-      lower = undefined
-      if (next.dollars === from.dollars && next.count === from.count) return undefined
+      if (next.dollars < from.dollars) return undefined
+      if (next.dollars === from.dollars && next.count <= from.count) return undefined
       shown = next
       return {
         kind: "up",

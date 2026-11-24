@@ -2,9 +2,6 @@
 // sits in a LinkLocator log on chain, found by a tag, encrypted under a key from the seed and signed
 // by the link's key. Anyone holding the link can read it and announce under its tag, but only the
 // key's holder can sign what it opens.
-//
-// Everything here reads a link without a contract service: it imports no @obsidion/contracts, so a
-// browser that only resolves links (the donation card) bundles none of the wallet's artifacts.
 
 import { Buffer } from "buffer"
 import { ed25519 } from "@noble/curves/ed25519"
@@ -36,15 +33,11 @@ import {
   openLinkEnvelope,
   PUBLIC_KEY_BYTES,
 } from "./linkEnvelope.js"
-import { LINK_SEED_BYTES, type LinkKind } from "./linkFragment.js"
+import { LINK_SEED_BYTES, type LinkKind, SECRET_SEPARATOR, TAG_SEPARATOR } from "./linkFragment.js"
 
 export { MAX_LINK_PAYLOAD_BYTES }
 
-// Frozen 4-byte ASCII selectors ("LKSE" / "LKTG"). Changing one strands every link minted under it.
-const SECRET_SEPARATOR = 0x4c4b5345
-const TAG_SEPARATOR = 0x4c4b5447
-
-/** The locator's classes here and their artifacts: a ContractService, or the pinned class alone. */
+/** The locator's classes here and their artifacts: a ContractService, or the bundled class alone. */
 export interface LinkLocatorClasses {
   getArtifactForClass(classId: string, contractName: ContractName): Promise<ContractArtifact>
   getKnownClassIds(contractName: ContractName): Promise<string[]>

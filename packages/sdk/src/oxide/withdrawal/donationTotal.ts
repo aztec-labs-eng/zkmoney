@@ -1,4 +1,4 @@
-import { parseAbiItem, type Address, type Hash, type PublicClient } from "viem"
+import { parseAbiItem, type Address, type PublicClient } from "viem"
 
 const TRANSFER = parseAbiItem(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
@@ -19,10 +19,15 @@ const PARALLEL_WINDOWS = 4
 
 /**
  * What a donation link has raised: the sum and count of `token` transfers on Ethereum to `recipient`
- * from the withdrawal executors (`payers`) that the zk.money `portal` ran as a withdrawal. A
- * withdrawal's release is its executor's transfer inside the portal's release tx, so a transfer
- * counts only when that same tx carries the portal's withdrawal event: refunds, and anything the
- * executors pay outside a zk.money withdrawal, are left out. It names no sender.
+ * from the withdrawal executors (`payers`) that the zk.money `portal` ran as a withdrawal. It names
+ * no sender.
+ *
+ * The portal's `withdraw` pays its executor, runs it (the executor's transfer out) and then emits
+ * `WithdrawalOrRefund`, and every refund path does the same. `withdraw` is nonReentrant but not
+ * one per tx, so one tx can carry several releases. Each release therefore claims the transfers its
+ * executor made to the recipient after that executor's previous release in the same tx, and counts
+ * once when its flow is a withdrawal: refunds, and anything an executor pays outside a release, are
+ * left out.
  *
  * It reads `fromBlock` to `toBlock` (the head by default) in windows of `window` blocks. A release
  * and its transfer share a tx, so they share a block and a window, and each window joins its own.
@@ -66,20 +71,38 @@ export async function donationTotal(
       client.getLogs({
         address: args.portal,
         event: PORTAL_RELEASE,
-        args: { flow: WITHDRAWAL_FLOW, executor: [...args.payers] },
+        args: { executor: [...args.payers] },
         fromBlock: from,
         toBlock: to,
         strict: true,
       }),
     ])
-    const released = new Set<Hash>(releases.map((log) => log.transactionHash))
-    return transfers.filter((log) => released.has(log.transactionHash))
+    const logs = [
+      ...transfers.map((log) => ({ log, executor: log.args.from, value: log.args.value })),
+      ...releases.map((log) => ({ log, executor: log.args.executor, flow: log.args.flow })),
+    ].sort(
+      (a, b) =>
+        Number(a.log.blockNumber - b.log.blockNumber) || a.log.logIndex - b.log.logIndex,
+    )
+    const pending = new Map<string, bigint>()
+    const donations: bigint[] = []
+    for (const entry of logs) {
+      const key = `${entry.log.transactionHash}:${entry.executor.toLowerCase()}`
+      if ("value" in entry) {
+        pending.set(key, (pending.get(key) ?? 0n) + entry.value)
+        continue
+      }
+      const claimed = pending.get(key)
+      pending.delete(key)
+      if (claimed !== undefined && entry.flow === WITHDRAWAL_FLOW) donations.push(claimed)
+    }
+    return donations
   }
   let total = 0n
   let count = 0
   for (let i = 0; i < windows.length; i += PARALLEL_WINDOWS) {
     for (const donations of await Promise.all(windows.slice(i, i + PARALLEL_WINDOWS).map(read))) {
-      total += donations.reduce((sum, log) => sum + log.args.value, 0n)
+      total += donations.reduce((sum, value) => sum + value, 0n)
       count += donations.length
     }
   }

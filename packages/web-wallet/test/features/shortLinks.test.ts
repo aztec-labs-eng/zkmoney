@@ -10,6 +10,7 @@ const { paylinkRowShareUrl, shortDonationUrl } = await import(
   "@obsidion/wallet-features/flows/shortLinks"
 )
 const { browserHost } = await import("../../src/app/browserHost")
+const { donationCardOriginFor } = await import("../../src/config/features")
 const { links } = browserHost()
 
 const params = {
@@ -40,12 +41,21 @@ describe("paylinkRowShareUrl", () => {
 })
 
 describe("shortDonationUrl", () => {
-  it("puts the donation kind and seed in the wallet's /d/ path, where crawlers read it", () => {
+  it("puts the donation kind and seed in the card host's /d/ path, where crawlers read it", () => {
     const seed = Uint8Array.from({ length: 16 }, (_, i) => 15 - i)
-    const url = new URL(shortDonationUrl(links, seed))
-    expect(url.origin).toBe(location.origin)
+    const cardOrigin = donationCardOriginFor("4503")
+    const url = new URL(shortDonationUrl(cardOrigin, seed))
+    expect(url.origin).toBe(cardOrigin)
+    expect(url.origin).not.toBe(location.origin)
     expect(url.hash).toBe("")
     expect(url.pathname.startsWith("/d/")).toBe(true)
     expect(decodeLinkFragment(url.pathname.slice(3))).toEqual({ kind: LinkKind.Donation, seed })
+  })
+
+  it("shares on production's card host unless a PR preview names its own", () => {
+    expect(donationCardOriginFor(undefined)).toBe("https://download.zk.money")
+    expect(donationCardOriginFor("4503")).toBe(
+      "https://desktop-download-web-pr-4503-zkpassport.vercel.app",
+    )
   })
 })

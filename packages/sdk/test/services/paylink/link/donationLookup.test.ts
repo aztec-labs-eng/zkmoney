@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { computeSiloedPrivateLogFirstField } from "@aztec-labs/stdlib/hash"
 import { encodeDonationLocatorPayload } from "../../../../src/services/paylink/link/donationPayload.js"
+import { readFileSync } from "node:fs"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import * as donation from "../../../../src/donation.js"
 import {
+  DonationLookupError,
   lookUpDonation,
   PINNED_LINK_LOCATOR_ADDRESS,
   pinnedLinkLogTag,
@@ -15,7 +19,11 @@ import {
   randomLinkKey,
   sealLinkPayload,
 } from "../../../../src/services/paylink/link/linkPayloads.js"
-import { pinnedLinkLocator } from "../../../../src/services/paylink/link/pinnedLinkLocator.js"
+import { bundledLinkLocator } from "../../../../src/services/paylink/link/linkLocator.js"
+
+const PINS = JSON.parse(
+  readFileSync(new URL("../../../../../contracts/pinned/pins.json", import.meta.url), "utf8"),
+) as { link_locator: { artifacts: Record<string, { classId: string }> } }
 
 const LINK = {
   recipient: "0x12f61AB980C463C3eCf53fAD0611eA385d15B866",
@@ -45,7 +53,7 @@ function nodeWith(tag: bigint, logs: { fields: Fr[]; blockNumber: number }[]) {
 
 describe("lookUpDonation", () => {
   it("tags the pinned locator's log exactly as the Aztec client does", async () => {
-    const [address] = await linkLocatorAddresses(pinnedLinkLocator)
+    const [address] = await linkLocatorAddresses(bundledLinkLocator)
     expect(PINNED_LINK_LOCATOR_ADDRESS).toBe(BigInt(address!.toString()))
     const { seed } = randomLinkKey()
     const tag = await linkTag(await linkSecret(LinkKind.Donation, seed))
@@ -87,5 +95,46 @@ describe("lookUpDonation", () => {
       fetch: (async () => new Response("", { status: 403 })) as unknown as typeof fetch,
     }
     await expect(lookUpDonation(refusing, randomLinkKey().seed)).rejects.toThrow("403")
+  })
+
+  it("throws its own error for every failure, and never the node's words", async () => {
+    const answering = (response: () => Response | Promise<Response>) => ({
+      url: "https://node.test",
+      fetch: (async () => response()) as unknown as typeof fetch,
+    })
+    const seed = randomLinkKey().seed
+    const cases = [
+      [answering(() => new Response("", { status: 403 })), "refused", 403],
+      [
+        answering(
+          () => new Response(JSON.stringify({ error: { code: -32000, message: "node secret" } })),
+        ),
+        "refused",
+        undefined,
+      ],
+      [answering(() => new Response("not json")), "malformed", undefined],
+      [answering(() => new Response(JSON.stringify({ result: "logs" }))), "malformed", undefined],
+      [answering(() => Promise.reject(new TypeError("node secret"))), "unreachable", undefined],
+    ] as const
+    for (const [node, reason, status] of cases) {
+      const error = await lookUpDonation(node, seed).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(DonationLookupError)
+      expect(error).toMatchObject({ reason, status })
+      expect((error as Error).message).not.toContain("node secret")
+    }
+  })
+})
+
+describe("the bundled LinkLocator", () => {
+  it("is the class pins.json records", async () => {
+    expect(await bundledLinkLocator.getKnownClassIds(DEFAULT_CONTRACTS.linkLocator)).toEqual([
+      PINS.link_locator.artifacts["link_locator-LinkLocator.json"]!.classId.toLowerCase(),
+    ])
+  })
+
+  it("is read through @obsidion/sdk/donation with the root's codec", async () => {
+    const root = await import("../../../../src/services/paylink/link/linkLocator.js")
+    expect(donation.decodeLinkFragment).toBe(root.decodeLinkFragment)
+    expect(donation.LinkKind.Donation).toBe(3)
   })
 })

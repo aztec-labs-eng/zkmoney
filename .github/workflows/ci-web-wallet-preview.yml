@@ -197,6 +197,8 @@ jobs:
           # Staging has no swap stack; previews still show the fresh-address screens for review.
           VITE_FRESH_ADDRESS_SHOWCASE: "true"
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
+          # The donation card's share links point at this PR's card preview (src/config/features.ts).
+          VITE_PR_NUMBER: ${{ github.event.pull_request.number }}
           # Contract artifacts ship without their debug data (vite.config.ts).
           STRIP_CONTRACT_DEBUG: "true"
           VITE_PREDICATE_VERIFICATION_HASH:

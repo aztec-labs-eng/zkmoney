@@ -34,7 +34,8 @@ import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
-import { DonateGive, DonateLanding } from "./features/donate/DonateRoute/DonateRoute"
+import { DonateGive } from "./features/donate/DonateGive/DonateGive"
+import { DonateLanding } from "./features/donate/DonateLanding/DonateLanding"
 import { NewDonationScreen } from "./features/donate/NewDonationScreen/NewDonationScreen"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
@@ -385,7 +386,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                           </Route>
                         ))}
                         {/* A donation link: public, and a visitor signs up from it. */}
-                        <Route path="d/:code" element={<DonateLanding node={services.node} />}>
+                        <Route path="d/:code" element={<DonateLanding />}>
                           <Route element={<BootHold />}>
                             <Route index element={<OnboardingScreen embedded />} />
                           </Route>
@@ -515,10 +516,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                 {/* A donation from an unlocked account: full-bleed, no sidebar. */}
                                 <Route element={<WalletGate />}>
                                   <Route element={<ActionGate action="withdraw" />}>
-                                    <Route
-                                      path="d/:code/give"
-                                      element={<DonateGive node={services.node} />}
-                                    />
+                                    <Route path="d/:code/give" element={<DonateGive />} />
                                   </Route>
                                 </Route>
                               </Route>

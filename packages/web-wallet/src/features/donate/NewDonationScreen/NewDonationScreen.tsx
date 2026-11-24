@@ -1,12 +1,13 @@
 /** `/d/new`: an Ethereum address, a title and optional terms, published as a short donation link. */
 import { useState } from "react"
-import { getAddress, isAddress, zeroAddress } from "viem"
-import { donationTermsUrl, donationTitle } from "@obsidion/sdk"
+import { useStore } from "@obsidion/front-core/react"
 import { CopyableLinkRow, PrimaryGradientButton, ScreenNavBar, TextField } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
-import { useLinkSharing } from "../../../ui/hooks"
+import { selectDonationDraft } from "@obsidion/wallet-features/flows/donate/donationDraft"
+import { openNewDonationFlow } from "@obsidion/wallet-features/flows/donate/donationLinkCreation"
+import { donationCardOrigin } from "../../../config/features"
 import { useSession } from "../../../session/session"
-import { publishDonationLink } from "../donationLinkCreation"
+import { useLinkSharing } from "../../../ui/hooks"
+import { useScreenFlow } from "../../../ui/useScreenFlow"
 import copy from "./NewDonationScreen.copy"
 import styles from "./NewDonationScreen.module.css"
 
@@ -15,37 +16,18 @@ export function NewDonationScreen() {
   const [address, setAddress] = useState("")
   const [title, setTitle] = useState("")
   const [terms, setTerms] = useState("")
-  const [shown, setShown] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [url, setUrl] = useState<string>()
+  const flow = useScreenFlow({}, () =>
+    openNewDonationFlow({ session, cardOrigin: donationCardOrigin }),
+  )
+  const { shown, published } = useStore(flow.state)
+  const operation = useStore(session.operations.view, ({ records }) =>
+    records.find((r) => r.operationId === published?.operationId),
+  )
+  const url = published && operation?.state === "settled" ? published.url : undefined
+  const busy = !!published && !url && operation?.state !== "failed"
   const { copied, copy: copyUrl } = useLinkSharing(url, title)
-
-  const recipient =
-    isAddress(address.trim()) && getAddress(address.trim()) !== zeroAddress
-      ? getAddress(address.trim())
-      : undefined
-  const name = donationTitle(title.trim())
-  const termsUrl = terms.trim() ? donationTermsUrl(terms.trim()) : undefined
-  const termsBad = !!terms.trim() && !termsUrl
-
-  const create = async () => {
-    setShown(true)
-    if (!recipient || name === undefined || termsBad || busy) return
-    setBusy(true)
-    try {
-      setUrl(
-        await publishDonationLink(session, {
-          recipient,
-          title: name,
-          ...(termsUrl ? { terms: termsUrl } : {}),
-        }),
-      )
-    } catch (e) {
-      showReportableError(e, "donation-link:create")
-    } finally {
-      setBusy(false)
-    }
-  }
+  const draft = { address, title, terms }
+  const { wrong } = selectDonationDraft(draft)
 
   return (
     <div className="ww-flow" data-testid="new-donation">
@@ -61,10 +43,7 @@ export function NewDonationScreen() {
           <PrimaryGradientButton
             title={copy.another}
             buttonStyle="secondary"
-            onClick={() => {
-              setUrl(undefined)
-              setShown(false)
-            }}
+            onClick={flow.another}
           />
         </div>
       ) : (
@@ -76,7 +55,7 @@ export function NewDonationScreen() {
             onChange={setAddress}
             placeholder={copy.addressPlaceholder}
             disabled={busy}
-            error={shown && !recipient ? copy.addressError : undefined}
+            error={shown && wrong.address ? copy.addressError : undefined}
           />
           <TextField
             label={copy.name}
@@ -84,7 +63,7 @@ export function NewDonationScreen() {
             onChange={setTitle}
             placeholder={copy.namePlaceholder}
             disabled={busy}
-            error={shown && name === undefined ? copy.nameError : undefined}
+            error={shown && wrong.title ? copy.nameError : undefined}
           />
           <TextField
             label={copy.terms}
@@ -93,14 +72,14 @@ export function NewDonationScreen() {
             placeholder={copy.termsPlaceholder}
             inputMode="url"
             disabled={busy}
-            error={shown && termsBad ? copy.termsError : undefined}
+            error={shown && wrong.terms ? copy.termsError : undefined}
           />
-          {!(shown && termsBad) && <p className={styles.helper}>{copy.termsHelper}</p>}
+          {!(shown && wrong.terms) && <p className={styles.helper}>{copy.termsHelper}</p>}
           <PrimaryGradientButton
             title={busy ? copy.publishing : copy.create}
             isLoading={busy}
             isDisabled={busy}
-            onClick={() => void create()}
+            onClick={() => flow.create(draft)}
           />
         </div>
       )}

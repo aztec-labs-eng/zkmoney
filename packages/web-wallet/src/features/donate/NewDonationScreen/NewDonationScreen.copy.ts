@@ -7,7 +7,7 @@ export default {
   addressPlaceholder: "0x…",
   addressError: "Enter a valid Ethereum address.",
   name: "Title",
-  namePlaceholder: "SEAL",
+  namePlaceholder: "Community fund",
   nameError: "Enter a title of up to 31 characters.",
   terms: "Donation terms link",
   termsPlaceholder: "https://",

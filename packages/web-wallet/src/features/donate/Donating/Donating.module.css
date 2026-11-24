@@ -1,0 +1,30 @@
+.progressCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--surface-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+}
+
+.progressCard p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-card);
+  overflow: hidden;
+}
+
+.track span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--gradient-brand);
+  transition: width 600ms ease;
+}

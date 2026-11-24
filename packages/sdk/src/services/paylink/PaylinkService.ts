@@ -108,8 +108,8 @@ import {
   paylinkTerms,
   type PaylinkNoteView,
 } from "./escrow/paylinkNoteData.js"
+import { escrowInstancesForClasses } from "./escrow/classInstances.js"
 import {
-  escrowInstancesForClasses,
   escrowInstancesForKnownClasses,
   linkEscrow,
   paylinkEscrowInstance,

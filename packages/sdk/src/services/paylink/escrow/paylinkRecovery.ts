@@ -11,7 +11,7 @@ import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
 import type { ContractName } from "@obsidion/contracts"
-import { escrowInstancesForClasses } from "./paylinkEscrow.js"
+import { escrowInstancesForClasses } from "./classInstances.js"
 import {
   deriveSlotPaylinkKeys,
   MAX_PAYLINK_NONCES_PER_DAY,

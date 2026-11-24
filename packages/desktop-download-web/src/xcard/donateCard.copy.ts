@@ -17,7 +17,7 @@ export default {
   enterAmount: "Enter an amount",
   loading: "Getting the latest total…",
   donate: (amount: string) => `Donate ${amount}`,
-  unseen: (title: string) => `${title} never sees who you are.`,
+  unseen: "Your donation is private by default.",
   terms: "Donation terms",
   donateTo: (title: string) => `Donate to ${title}`,
   openedTitle: "Finish in zk.money",

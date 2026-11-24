@@ -16,6 +16,8 @@ interface Transfer {
   to: Address
   value: bigint
   block: bigint
+  /** Its log index in the block; before its tx's release when absent. */
+  index?: number
 }
 
 interface Release {
@@ -24,6 +26,8 @@ interface Release {
   flow: number
   executor: Address
   block: bigint
+  /** Its log index in the block; after its tx's transfer when absent. */
+  index?: number
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -62,16 +66,26 @@ function chainWith(
               same(t.to, filter.args.to!) &&
               inRange(t.block),
           )
-          .map((t) => ({ transactionHash: t.tx, args: { from: t.from, to: t.to, value: t.value } }))
+          .map((t) => ({
+            transactionHash: t.tx,
+            blockNumber: t.block,
+            logIndex: t.index ?? 0,
+            args: { from: t.from, to: t.to, value: t.value },
+          }))
       return releases
         .filter(
           (r) =>
             same(r.portal, filter.address) &&
-            r.flow === filter.args.flow &&
+            (filter.args.flow === undefined || r.flow === filter.args.flow) &&
             filter.args.executor!.some((executor) => same(executor, r.executor)) &&
             inRange(r.block),
         )
-        .map((r) => ({ transactionHash: r.tx, args: { flow: r.flow, executor: r.executor } }))
+        .map((r) => ({
+          transactionHash: r.tx,
+          blockNumber: r.block,
+          logIndex: r.index ?? 1,
+          args: { flow: r.flow, executor: r.executor },
+        }))
     }) as never,
   }
 }
@@ -158,6 +172,36 @@ describe("donationTotal", () => {
       total: dai(7),
       count: 3,
     })
+  })
+
+  it("pairs each release in a tx with its own executor's transfer before it", async () => {
+    const batched = chainWith(
+      [
+        { tx: "0x30", token: TOKEN, from: PLAIN, to: SEAL, value: dai(5), block: 30n, index: 0 },
+        { tx: "0x30", token: TOKEN, from: PLAIN, to: SEAL, value: dai(7), block: 30n, index: 2 },
+        { tx: "0x30", token: TOKEN, from: PLAIN, to: SEAL, value: dai(11), block: 30n, index: 4 },
+        {
+          tx: "0x30",
+          token: TOKEN,
+          from: STABLECOIN,
+          to: SEAL,
+          value: dai(13),
+          block: 30n,
+          index: 6,
+        },
+        { tx: "0x30", token: TOKEN, from: PLAIN, to: SEAL, value: dai(17), block: 30n, index: 8 },
+      ],
+      [
+        { tx: "0x30", portal: PORTAL, flow: 0, executor: PLAIN, block: 30n, index: 1 },
+        // A refund in the same tx claims its own transfer, which then counts nowhere.
+        { tx: "0x30", portal: PORTAL, flow: 1, executor: PLAIN, block: 30n, index: 3 },
+        { tx: "0x30", portal: PORTAL, flow: 0, executor: PLAIN, block: 30n, index: 5 },
+        { tx: "0x30", portal: PORTAL, flow: 0, executor: STABLECOIN, block: 30n, index: 7 },
+        // A withdrawal that paid the recipient nothing claims no one else's transfer.
+        { tx: "0x30", portal: PORTAL, flow: 0, executor: STABLECOIN, block: 30n, index: 9 },
+      ],
+    )
+    expect(await donationTotal(batched, base)).toEqual({ total: dai(5 + 11 + 13), count: 3 })
   })
 
   it("is zero with no executor to read", async () => {

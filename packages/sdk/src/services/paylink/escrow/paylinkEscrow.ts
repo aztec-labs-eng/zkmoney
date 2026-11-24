@@ -10,8 +10,6 @@ import { assertLinkClass, LINK_CLASS_REFUSAL } from "../link/paylinkInlineCodec.
 import { escrowInstancesForClasses } from "./classInstances.js"
 import { derivePaylinkKeys, type PaylinkKeyMaterial } from "./paylinkKeys.js"
 
-export { escrowInstancesForClasses }
-
 export type PaylinkFlavor = "direct" | "email"
 
 export function paylinkTypeOf(flavor: PaylinkFlavor): ContractName {

@@ -41,16 +41,15 @@ export function codePayload(code: ShareableRequest): Uint8Array | undefined {
 export type AnnounceDeps = ClaimSponsorDeps & { session: { page: Pick<Page, "prover"> } }
 
 /**
- * Publish a short link's payload signed by its key, a code's unless `kind` names another: one
- * sponsored call, no passkey. The FPC subscription pays, folded into this tx when the account has
- * none yet.
+ * Publish a short link's payload of `kind` signed by its key: one sponsored call, no passkey. The
+ * FPC subscription pays, folded into this tx when the account has none yet.
  */
 export async function announceCode(
   deps: AnnounceDeps,
   key: LinkKey,
   bytes: Uint8Array,
   op: OperationHandle,
-  kind: LinkKind = LinkKind.Request,
+  kind: LinkKind,
 ) {
   const { operationId } = op
   const { wallet, account, contractService } = deps
@@ -87,7 +86,7 @@ export async function announceCode(
 }
 
 /** Resolves once the chain settles a sent operation; rejects once it fails. */
-export function chainOutcome(operations: Operations, operationId: string): Promise<void> {
+function chainOutcome(operations: Operations, operationId: string): Promise<void> {
   const { view } = operations
   return new Promise((resolve, reject) => {
     const check = () => {
@@ -127,7 +126,7 @@ export async function publishCode(
       async (op) => {
         // No screen waits on it, so the bell reports how it ends.
         await operations.apply(operationId, { type: "handedOff", at: session.page.now() })
-        await announceCode(deps, key, bytes, op)
+        await announceCode(deps, key, bytes, op, LinkKind.Request)
       },
     )
   } catch (e) {

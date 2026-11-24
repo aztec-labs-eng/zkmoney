@@ -1,0 +1,101 @@
+.page {
+  position: relative;
+  min-height: 100dvh;
+  overflow: hidden;
+  background: var(--surface-dark);
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 440px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 20px 24px 32px;
+  box-sizing: border-box;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-top: 24px;
+  text-align: center;
+}
+
+.badge,
+.badgeSmall {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-primary);
+  background: var(--gradient-brand);
+}
+
+.badge {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-16);
+}
+
+.badgeSmall {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-12);
+}
+
+.heroTitle {
+  padding-top: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.total {
+  font-size: 48px;
+  font-weight: 800;
+  line-height: 56px;
+  color: var(--text-primary);
+}
+
+.total[data-loading] {
+  opacity: 0.4;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.sheetTitle {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 28px;
+  color: var(--text-primary);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 12px;
+}
+
+.body {
+  max-width: 320px;
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-secondary);
+}

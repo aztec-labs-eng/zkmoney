@@ -1,5 +1,4 @@
 import "./donateCard.css"
-import { walletOrigin } from "./cardConfig"
 import type { CardSource } from "./cardSource"
 import { parseDollars } from "./donateAmount"
 import { mountDonateCard } from "./donateCard"
@@ -33,7 +32,7 @@ function start(root: HTMLElement): void {
     root,
     code,
     amount: parseDollars(params.get("amount")),
-    walletOrigin: walletOrigin(import.meta.env),
+    walletOrigin: __XCARD_WALLET_ORIGIN__,
     source,
     openTab: (url) => {
       const tab = window.open(url, "_blank")

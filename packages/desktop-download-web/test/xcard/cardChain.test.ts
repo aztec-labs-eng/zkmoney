@@ -1,23 +1,18 @@
 import { describe, expect, it } from "vitest"
-import { l1RpcUrl, profileUrl, walletOrigin } from "../../src/xcard/cardConfig"
-import { decodeLinkFragment, LinkKind } from "../../src/xcard/donationSdk"
+import { l1LogWindow, l1RpcUrl, profileUrl } from "../../src/xcard/cardConfig"
+import { decodeLinkFragment, LinkKind } from "@obsidion/sdk/donation"
 import { parseDollars, wholeDollars } from "../../src/xcard/donateAmount"
 
 describe("the card's chain reads", () => {
-  it("defaults to production and takes a PR build's wallet preview", () => {
-    expect(walletOrigin({})).toBe("https://wallet.zk.money")
-    expect(walletOrigin({ XCARD_PR_NUMBER: "2796" })).toBe(
-      "https://wallet-pr-2796.preview.zk.money",
-    )
-    expect(walletOrigin({ VERCEL_GIT_PULL_REQUEST_ID: "9" })).toBe(
-      "https://wallet-pr-9.preview.zk.money",
-    )
-    expect(walletOrigin({ XCARD_PR_NUMBER: "9; x" })).toBe("https://wallet.zk.money")
-    expect(walletOrigin({ VITE_XCARD_WALLET_ORIGIN: "https://w.example/" })).toBe(
-      "https://w.example",
-    )
+  it("defaults to production", () => {
     expect(profileUrl({})).toBe("https://cdn.zk.money/profiles/v6/current.json")
     expect(l1RpcUrl({})).toBe("https://mainnet.gateway.tenderly.co")
+  })
+
+  it("reads a million blocks at once from the default gateway, and the SDK's window elsewhere", () => {
+    expect(l1LogWindow({})).toBe(1_000_000n)
+    expect(l1RpcUrl({ VITE_XCARD_L1_RPC_URL: "https://rpc.example" })).toBe("https://rpc.example")
+    expect(l1LogWindow({ VITE_XCARD_L1_RPC_URL: "https://rpc.example" })).toBeUndefined()
   })
 
   it("decodes a donation code to its seed", () => {

@@ -314,13 +314,14 @@ export function submitSponsoredWithdrawal(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   swap?: SwapCommit,
   proverTip = 0n,
+  operationId = nextOperationId("withdraw"),
 ): Promise<WithdrawalRecord> {
   const amount = usdBalance(formatUnits(amountAtomic, DEFAULT_DECIMALS))
   const summary = `${amount} to ${recipientAlias?.trim() || "Ethereum"}`
   return runOperation(
     deps.session,
     flowCancelled(deps.session.page.platform),
-    { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
+    { operationId, flow: "withdraw", summary },
     (op) =>
       submitSponsoredWithdrawalFlow(
         op,

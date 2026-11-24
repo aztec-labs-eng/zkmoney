@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { DONATION_CODE, GET, donationPage, walletOriginFor } from "../../api/donation-card"
 
@@ -70,5 +71,38 @@ describe("the donation link page", () => {
         XCARD_WALLET_ORIGIN: "https://wallet.staging.zk.money/",
       }),
     ).toBe("https://wallet.staging.zk.money")
+  })
+
+  it("gives the card's build the same wallet, from the PR it builds for", () => {
+    expect(walletOriginFor("", {})).toBe("https://wallet.zk.money")
+    expect(walletOriginFor("", { XCARD_PR_NUMBER: "2796" })).toBe(
+      "https://wallet-pr-2796.preview.zk.money",
+    )
+    expect(walletOriginFor("", { VERCEL_GIT_PULL_REQUEST_ID: "9" })).toBe(
+      "https://wallet-pr-9.preview.zk.money",
+    )
+    expect(walletOriginFor("", { XCARD_PR_NUMBER: "9; x" })).toBe("https://wallet.zk.money")
+    expect(walletOriginFor("", { XCARD_WALLET_ORIGIN: "https://w.example/" })).toBe(
+      "https://w.example",
+    )
+  })
+
+  it("escapes every templated value and builds the wallet's query on its own", () => {
+    const html = donationPage('https://h"<x>&', "https://w", CODE, "50")
+    expect(html).not.toContain('h"<x>')
+    expect(html).toContain('content="https://h&quot;&lt;x&gt;&amp;/d/')
+    expect(html).toContain(`href="https://w/d/${CODE}?amount=50"`)
+    expect(donationPage("https://h", "https://w", CODE)).toContain(`href="https://w/d/${CODE}"`)
+  })
+
+  it("is what vercel.json sends /d/:code to, ahead of the not-found catch-all", () => {
+    const { rewrites } = JSON.parse(
+      readFileSync(new URL("../../vercel.json", import.meta.url), "utf8"),
+    ) as { rewrites: { source: string; destination: string }[] }
+    const page = rewrites.findIndex((rewrite) => rewrite.source === "/d/:code")
+    const notFound = rewrites.findIndex((rewrite) => rewrite.destination === "/not-found.html")
+    expect(rewrites[page]?.destination).toBe("/api/donation-card?code=:code")
+    expect(notFound).toBeGreaterThan(page)
+    expect(page).toBeGreaterThanOrEqual(0)
   })
 })

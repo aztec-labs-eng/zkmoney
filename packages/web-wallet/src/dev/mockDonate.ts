@@ -6,8 +6,8 @@ import { parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { encodeLinkFragment, LinkKind, type DonationLink } from "@obsidion/sdk"
+import type { DonateState } from "@obsidion/wallet-features/flows/donate/donateTransition"
 import type { DonateMockName } from "../app/devRoutes"
-import type { DonateState } from "../features/donate/DonateScreen/donateTransition"
 import type { DemoMock } from "./demoMock"
 
 export const DONATE_LINK: DonationLink = {
@@ -20,14 +20,13 @@ const CODE = encodeLinkFragment(
   LinkKind.Donation,
   Uint8Array.from({ length: 16 }, (_, i) => i + 1),
 )
-const RAISED = { total: parseUnits("12480", 18), count: 214 }
+const dai = (dollars: string) => parseUnits(dollars, 18)
+const RAISED = { total: dai("12480"), count: 214 }
 /** The executor's fee: with the relayer tip, the network fee comes to $0.50. */
-const FEE = parseUnits("0.5", 18) - WITHDRAW_RELAYER_TIP
+const FEE = dai("0.5") - WITHDRAW_RELAYER_TIP
 
 interface MockDef {
   visitor?: boolean
-  choosing?: boolean
-  amount?: number
   state?: Partial<DonateState>
   /** Whole dollars of private balance. */
   balance?: number
@@ -35,15 +34,15 @@ interface MockDef {
 
 export const DONATE_MOCKS: Record<DonateMockName, MockDef> = {
   "visitor": { visitor: true },
-  "visitor-choose": { visitor: true, choosing: true },
+  "visitor-choose": { visitor: true, state: { confirming: true } },
   "page": {},
-  "page-other": { state: { choice: { kind: "other", text: "250" } } },
-  "page-over": { state: { choice: { kind: "other", text: "9000" } } },
+  "page-other": { state: { choice: { kind: "other", text: "250", atomic: dai("250") } } },
+  "page-over": { state: { choice: { kind: "other", text: "9000", atomic: dai("9000") } } },
   "page-short": { balance: 20 },
   "confirm": { state: { confirming: true } },
   "sending": { state: { stage: "proving" } },
-  "done": { state: { donated: 50 } },
-  "failed": { state: { failed: true } },
+  "done": { state: { donated: dai("50") } },
+  "failed": { state: { failure: { code: "unknown" } } },
 }
 
 /** The mock named `name`; undefined for no such mock. */
@@ -52,7 +51,7 @@ export function donateMock(name: string): DemoMock | undefined {
   if (!def) return undefined
   return {
     connected: false,
-    ...(def.balance !== undefined ? { balance: parseUnits(String(def.balance), 18) } : {}),
+    ...(def.balance !== undefined ? { balance: dai(String(def.balance)) } : {}),
     loaders: {
       donationTotal: async () => RAISED,
       donationLink: async () => DONATE_LINK,
@@ -62,14 +61,7 @@ export function donateMock(name: string): DemoMock | undefined {
       },
     },
     seed: async () => ({
-      donate: {
-        link: DONATE_LINK,
-        code: CODE,
-        amount: def.amount,
-        state: def.state,
-        visitor: def.visitor,
-        choosing: def.choosing,
-      },
+      donate: { code: CODE, state: def.state, visitor: def.visitor },
     }),
   }
 }

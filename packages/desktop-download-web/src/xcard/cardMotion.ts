@@ -273,7 +273,14 @@ export function particleLayer(canvas: HTMLCanvasElement) {
   return {
     /** `count` particles from (x, y) in the canvas's own pixels, `power` scaling their reach. */
     burst(x: number, y: number, count: number, power = 1) {
-      ctx ??= canvas.getContext("2d")
+      if (!ctx) {
+        if (typeof canvas.getContext !== "function") return
+        try {
+          ctx = canvas.getContext("2d")
+        } catch {
+          return
+        }
+      }
       if (!ctx) return
       if (!running) fit()
       const now = performance.now()

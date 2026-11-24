@@ -5,6 +5,10 @@ import { Buffer } from "buffer"
 
 export const LINK_SEED_BYTES = 16
 
+// Frozen 4-byte ASCII selectors ("LKSE" / "LKTG"). Changing one strands every link minted under it.
+export const SECRET_SEPARATOR = 0x4c4b5345
+export const TAG_SEPARATOR = 0x4c4b5447
+
 /** What a link opens. Mixed into the secret, the cipher key and the signature. */
 export enum LinkKind {
   Paylink = 1,
