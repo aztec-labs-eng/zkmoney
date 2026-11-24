@@ -17,7 +17,7 @@ import {
 import type { CommitSecretInput } from "@obsidion/sdk"
 import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../../src/features/operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 
 const deviceDb = testPage().database
 
@@ -92,7 +92,7 @@ describe("handOffAccount", () => {
     await signedInAccount(session).apply(account("0xa"))
     await runOperation(
       session,
-      isFlowCancelled,
+      flowCancelled(session.page.platform),
       { operationId: "op-1", flow: "send", summary: "$1" },
       () => Promise.resolve(),
     )

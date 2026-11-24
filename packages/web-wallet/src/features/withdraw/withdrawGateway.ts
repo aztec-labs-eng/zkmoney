@@ -53,6 +53,7 @@ import {
   accountKitOf,
   type AccountKit,
   type Session,
+  tokenMetadata,
 } from "@obsidion/front-core"
 import type {
   Task,
@@ -66,18 +67,17 @@ import type {
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { tokenMetadata } from "../sipa/loadDepositFacts"
 import { portalDomainOfToken } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
-import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
+import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import { withdrawalExecutorFee, type WithdrawalPayout } from "./withdrawalFee"
 import type { PageChain } from "../../session/pageChain"
-import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
+import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 
@@ -292,7 +292,7 @@ export function submitSponsoredWithdrawal(
   const summary = `${amount} to ${recipientAlias?.trim() || "Ethereum"}`
   return runOperation(
     deps.session,
-    isFlowCancelled,
+    flowCancelled(deps.session.page.platform),
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     (op) =>
       submitSponsoredWithdrawalFlow(
@@ -404,7 +404,7 @@ export async function runBurn<R extends BurnResult>(
       return { record: pending }
     }
     // A cancel thrown from a stage callback lands before the burn: drop the seed, not fail it.
-    if (isFlowCancelled(err)) {
+    if (flowCancelled(session.page.platform)(err)) {
       await bestEffort("unknown", store.remove(localId))
     } else {
       const message =

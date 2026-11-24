@@ -26,6 +26,7 @@ import {
   type NameClaims,
   type VerifiedOxideIdentity,
   type Session,
+  type SponsorAccounts,
 } from "@obsidion/front-core"
 import {
   type ContractService,
@@ -95,19 +96,11 @@ export interface ClaimSponsorDeps extends ClaimSponsorRailDeps {
   account: ObsidionAccount
 }
 
-/** The payer and the acting account of a sponsored batch; one account when the wallet never rotated. */
-export interface SponsorAccounts {
-  payer: ObsidionAccount
-  acting: ObsidionAccount
-}
-
-export type SponsorAccountsResolver = (
-  deps: ClaimSponsorDeps,
-  sponsor: ClaimSponsorContext,
-) => Promise<SponsorAccounts>
-
 const accountsFor = (deps: ClaimSponsorDeps, sponsor: ClaimSponsorContext) =>
-  deps.session.page.sponsors.accounts(deps, sponsor)
+  deps.session.page.sponsors.accounts(
+    { ...deps, holdsSubscription: (account) => holdsSubscription(deps, sponsor, account) },
+    sponsor,
+  )
 
 const sameAccount = (a: ObsidionAccount, b: ObsidionAccount) =>
   a.getAddress().toString() === b.getAddress().toString()

@@ -15,7 +15,7 @@ import {
 import { TICKET_SIGNUP_PREFIX } from "../../../../src/platform/storage/deviceKeys"
 import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
-import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import { SIPA, pendingRecord } from "../../../support/registrationFixtures"

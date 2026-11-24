@@ -36,16 +36,17 @@ import {
   type SipaDeposit,
   type SipaRecoverCandidate,
   type Service,
+  readSipaDeployed,
+  getSipaSweepRoutes,
+  predictSipaCandidate,
+  type SipaDiscovery,
+  type SipaKeys,
 } from "@obsidion/front-core"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { ExecutorSession } from "./rotationBroadcastExecutor"
-import { readSipaDeployed } from "../sipa/sipaSweep"
-import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
-import { predictSipaCandidate } from "../deposit/sipaPredict"
 import { deriveSipa, sipaPoolDeployment } from "../deposit/sipaAddresses"
-import type { SipaDiscovery, SipaKeys } from "../deposit/sipaRail"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RegistrationPendingError } from "../registration/registrationRail"
 import { RAIL_REGISTERED } from "../registration/rails"

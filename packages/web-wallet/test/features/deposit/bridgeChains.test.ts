@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { BaseError, HttpRequestError, LimitExceededRpcError, TimeoutError } from "viem"
-import type { BridgeInQuote } from "@obsidion/front-core"
+import type { BridgeInQuote, DepositTokenOption } from "@obsidion/front-core"
 import type { AcrossBridge } from "@obsidion/config-client"
 import {
   bridgeCharged,
@@ -19,7 +19,6 @@ import {
   isUnreachable,
   preferredBridgeChain,
 } from "../../../src/features/deposit/bridgeChains"
-import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 const USDT = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"
@@ -126,7 +125,6 @@ describe("bridgeCredit", () => {
     symbol: "DAI",
     address: DAI,
     decimals: 18,
-    icon: "",
     settlesIn: DAI,
     swapped: false,
   }
@@ -134,7 +132,6 @@ describe("bridgeCredit", () => {
     symbol: "USDC",
     address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
     decimals: 6,
-    icon: "",
     settlesIn: "0x6b175474e89094c44da98b954eedeac495271d0f",
     swapped: true,
   }

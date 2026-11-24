@@ -189,7 +189,7 @@ const session = {
   withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() }),
   page: {
     pace,
-    config: { l1ChainId: 11155111 },
+    config: { l1ChainId: 11155111, l1RpcUrl: "http://l1.test" },
     chain: fakeReads({
       oxideTuple: async () => ({
         portal: PORTAL,

@@ -19,6 +19,11 @@ import {
   type RegistrationStore,
   type SipaDeposits,
   type Turn,
+  type SignupStash,
+  makeRegistrationDepositSeeder,
+  seededRegistrationSalt,
+  readRegistrationSchedule,
+  resolveBeneficiary,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
@@ -28,9 +33,6 @@ import { requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import type { OnboardingKeys } from "../../session/account"
-import type { SignupStash } from "./signupStash"
-import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
-import { readRegistrationSchedule, resolveBeneficiary } from "./registrationTerms"
 
 function bigintTo32(value: bigint): Uint8Array {
   return toBytes(toHex(value, { size: 32 }))
@@ -118,6 +120,7 @@ export async function registrationAddressDeps(
       feeToken: env.feeToken,
       l1ChainId: env.l1ChainId,
       networkId,
+      now: () => Date.now(),
     }),
   }
 }
@@ -188,6 +191,7 @@ export async function buildRetrySignDeps(
       feeToken: env.feeToken,
       l1ChainId: env.l1ChainId,
       networkId,
+      now: () => Date.now(),
     }),
     seededSipaSalt: seededRegistrationSalt(deposits),
   }

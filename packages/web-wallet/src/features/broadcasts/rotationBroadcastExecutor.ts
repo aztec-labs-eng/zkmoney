@@ -26,6 +26,8 @@ import {
   type BroadcastExecutor,
   type BroadcastJobOf,
   type Session,
+  readSipaDeployed,
+  getSipaSweepRoutes,
 } from "@obsidion/front-core"
 import {
   buildClaimSponsorPayload,
@@ -40,8 +42,6 @@ import { encodeAddPasskeyIntentData, encodeAddPasskeyProofs } from "@oxide/l1-co
 import type { Address, Hex } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { readSipaDeployed } from "../sipa/sipaSweep"
-import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import {
   claimSponsorContext,
   noteSubscribed,

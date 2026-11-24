@@ -11,7 +11,7 @@ import {
   type MoveRecord,
 } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
-import { historicImports } from "../../src/features/migration/historicActivityImport"
+import { historicImports } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
 import { namespaceOf } from "../../src/session/session"
 import { testCore } from "../support/page"
 import {

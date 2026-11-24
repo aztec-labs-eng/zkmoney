@@ -86,7 +86,7 @@ vi.mock("../../src/features/scan/ScannerModal", () => ({
   ),
 }))
 vi.mock("../../src/features/scan/scanPayload", () => ({ scanPayload: vi.fn() }))
-vi.mock("../../src/features/identity/logout", () => ({ logout: state.logout }))
+vi.mock("@obsidion/wallet-features/engine/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
 vi.mock("../../src/features/registration/webRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/registration/webRegistration")>()),
   isLogoutBlockedByRegistration: () => state.blocked,

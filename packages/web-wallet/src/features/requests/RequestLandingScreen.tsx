@@ -23,6 +23,7 @@ import {
   type RegistryTagResolution,
   type RequestInlinePacket,
   serviceStatus,
+  loadDepositTokens,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -50,8 +51,11 @@ import type { AccountlessResolveResult, TagWarning } from "./accountlessRequest"
 import { RequestDecimalsMismatchError, RequesterNotUpgradedError } from "./accountlessRequestErrors"
 import type { RequesterMismatch } from "./accountlessRequestErrors"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
-import { loadDepositTokens } from "../sipa/loadDepositFacts"
-import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
+import {
+  requestAmountDisplay,
+  validateRequestPacket,
+  type RequestLinkProblem,
+} from "@obsidion/wallet-features/engine/requests/requestLink"
 import { fireRequestOpened } from "./requestOpened"
 import { resolveShortRequest } from "./shortRequestLink"
 import { useShortLinkLookup } from "../shortLinks"
@@ -289,11 +293,11 @@ function SignedInRequest({
         if (cancelled) return
         const found = standing
           ? payeeProblem
-          : validateRequestPacket(packet, {
-              rollupAddress,
-              l2Token: tuple.l2Token,
-              requireTokenAddress: false,
-            })
+          : validateRequestPacket(
+              packet,
+              { rollupAddress, l2Token: tuple.l2Token, requireTokenAddress: false },
+              Date.now(),
+            )
         if (cancelled) return
         if (found) {
           setProblem(found)
@@ -462,11 +466,11 @@ function AccountlessRequest({
           ])
           const problem = standing
             ? payeeProblem
-            : validateRequestPacket(packet, {
-                rollupAddress,
-                l2Token: tuple.l2Token,
-                requireTokenAddress: true,
-              })
+            : validateRequestPacket(
+                packet,
+                { rollupAddress, l2Token: tuple.l2Token, requireTokenAddress: true },
+                Date.now(),
+              )
           if (problem) return { kind: "problem", problem }
           return { kind: "resolved", result: await (early ?? resolve()) }
         } catch (e) {

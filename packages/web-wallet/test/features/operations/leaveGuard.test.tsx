@@ -18,7 +18,7 @@ async function page() {
   await resetModulesAsActiveTab()
   const { trackSubmission } = await import("@obsidion/front-core")
   const { runOperation } = await import("@obsidion/wallet-features/operations/operations")
-  const { isFlowCancelled } = await import("../../../src/features/operations/flowCancelled")
+  const { flowCancelled } = await import("@obsidion/wallet-features/operations/flowCancelled")
   const { LeaveGuardMount } = await import("../../../src/features/operations/LeaveGuardMount")
   const { revokeTab } = await import("../../../src/platform/storage/activeTab")
   const { beforePageExit, leavePage } = await import("../../../src/platform/storage/walletStorage")
@@ -26,7 +26,7 @@ async function page() {
   return {
     trackSubmission,
     runOperation,
-    isFlowCancelled,
+    flowCancelled,
     session,
     LeaveGuardMount,
     revokeTab,
@@ -92,7 +92,7 @@ async function start(operationId: string, flow: "send" | "withdraw" = "withdraw"
   await act(async () => {
     done = m.runOperation(
       m.session,
-      m.isFlowCancelled,
+      m.flowCancelled(m.session.page.platform),
       { operationId, flow, summary: "$25" },
       (op) => {
         saveHash = op.sent

@@ -33,16 +33,16 @@ import {
   type Service,
   type TokenDecimals,
   type UsdValuation,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import type { AcrossBridge, AcrossChain } from "@obsidion/config-client"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { amountError, usdFigure } from "../../ui/format"
 import { coinFigure } from "../../ui/coinDecimals"
-import { groupedCents } from "../../ui/groupedCents"
+import { groupedCents } from "@obsidion/wallet-features/groupedCents"
 import { bridgeFillDetectors } from "../../session/bridgeFillDetectors"
 import { bridgeChainFor, acrossBridge } from "../../session/walletChains"
-import type { DepositTokenOption } from "../sipa/loadDepositFacts"
 
 export type OriginToken = AcrossChain["in"][number]
 

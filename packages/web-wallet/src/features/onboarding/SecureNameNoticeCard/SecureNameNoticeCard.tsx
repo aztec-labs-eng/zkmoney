@@ -13,6 +13,8 @@ import {
   registrationRecoveryNeeded,
   selectSipaDeposit,
   type SipaProcessingState,
+  quoteExpired,
+  reservedUntil,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { railStage, type RailStage } from "./railStage"
@@ -25,7 +27,8 @@ import rowCopy from "../../../ui/activity/ActivityRow.copy"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { usePolledChainSeconds } from "../../paylink/chainTime"
-import { claimWaitSeconds, useClaimCountdown } from "../../paylink/claimWindow"
+import { useClaimCountdown } from "../../paylink/claimWindow"
+import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
 import { peekClaimStash } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import {
@@ -46,8 +49,6 @@ import {
 } from "../../registration/webRegistration"
 import { useOpenRegistration } from "../../registration/openRegistration"
 import {
-  quoteExpired,
-  reservedUntil,
   signedWithoutSchedule,
   termsUnpriced,
   useRegistrationTerms,
@@ -161,7 +162,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const publishStalled = useRegistrationPublishStalled(record)
   // Whether this page is claiming the stashed link, for a ticket-funded name, or will on its own.
   const stashed = peekClaimStash(tabStash)
-  const stashedLink = stashed === null ? null : linkOf(config, stashed)
+  const stashedLink = stashed === null ? null : linkOf(session.page, stashed)
   const claims = useStore(session.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)
   const operations = useStore(session.operations.view, (view) => view.records)
@@ -199,7 +200,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         ? ticketClaimView(
             ticketClaimGate({
               activation: ticket.state,
-              link: linkOf(config, ticket.stash.fragment),
+              link: linkOf(session.page, ticket.stash.fragment),
               chainNow,
               open: claimOpen,
             }),

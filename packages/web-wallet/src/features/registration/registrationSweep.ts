@@ -41,29 +41,24 @@ import {
   type SipaSweepSubject,
   type SubmittedTx,
   type Session,
-} from "@obsidion/front-core"
-import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
-import { WalletError, bestEffort } from "@obsidion/core/errors"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "../../config/oxideTuple"
-import {
+  readRegistrationSchedule,
+  seededRegistrationSalt,
+  type L1ExitChannel,
+  type L1ExitStage,
+  sipaFundingTokens,
   assertSweepCapacity,
   readSipaDeployed,
   revertedSweepError,
   submitSweep,
   sweepManifestFrom,
-} from "../sipa/sipaSweep"
-import { sipaFundingTokens } from "../sipa/loadDepositFacts"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type L1ExitChannel,
-  type L1ExitStage,
-} from "../sipa/l1ExitChannels"
+} from "@obsidion/front-core"
+import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { l1Transport, type WebWalletConfig } from "../../config/env"
+import { requireTupleField } from "../../config/oxideTuple"
+import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
-import { seededRegistrationSalt } from "./registrationDepositSeed"
 import type { OnboardingKeys } from "../../session/account"
 
 /** A blocked verdict throws Predicate's own reason, stopping the sweep before signing. */

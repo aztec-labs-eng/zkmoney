@@ -17,6 +17,7 @@ import {
 } from "@obsidion/front-core"
 import words from "../../errors/catalog.copy"
 import { beforePageExit } from "../storage/walletStorage"
+import type { InboxState } from "@obsidion/wallet-features/engine/contacts/inbox"
 import type { WebXmtpClient } from "./WebXmtpClient"
 
 export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported" | "error"
@@ -56,10 +57,8 @@ export const subscribeXmtpUiState = uiState.subscribe
 // "catching-up" from leader client construction until the first awaited full inbox drain after
 // unlock completes; chat surfaces (U13) can show a catching-up treatment without blocking the UI.
 
-export type XmtpInboxState = "idle" | "catching-up" | "ready"
-
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1628
-const inboxState = memoryStore<XmtpInboxState>("idle")
+const inboxState = memoryStore<InboxState>("idle")
 export const getXmtpInboxState = inboxState.get
 export const setXmtpInboxState = inboxState.set
 export const subscribeXmtpInboxState = inboxState.subscribe

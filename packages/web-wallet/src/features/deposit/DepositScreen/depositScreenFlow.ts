@@ -10,7 +10,6 @@ import { amountBucket, fireEvent, fireOnboardingEvent } from "../../../lib/analy
 import type { L1Wallet } from "../../../session/l1Wallet"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
-import type { DepositTarget, ShownAddress } from "../../sipa/depositTarget"
 import type { WalletKind } from "../DepositFlow/DepositFlow"
 import { openDepositHandOutFlow, type HandOutInputs } from "../depositHandOutFlow"
 import {
@@ -24,6 +23,7 @@ import {
   type DepositScreenState,
   type DepositSheet,
 } from "./depositScreenTransition"
+import type { DepositTarget, ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 /** How long the sheet says "Address copied!" before it waits for the funds, to the next second. */
 export const COPIED_MS = 2_000

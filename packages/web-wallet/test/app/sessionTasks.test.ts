@@ -9,15 +9,16 @@ import {
   registrationId,
   openSession,
   type SessionDeps,
+  type SessionFeatures,
 } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import type { WebWalletConfig } from "../../src/config/env"
-import { sessionTasks } from "../../src/app/sessionTasks"
 import { setUpgradeStatus } from "../../src/features/migration/migrationDialog"
-import { checkUpgradeLock } from "../../src/features/migration/upgradeLock"
+import { checkUpgradeLock } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { stashClaimLink } from "../../src/features/paylink/claimStash"
-import { linkIdentity } from "../../src/features/paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { TICKET_CLAIM_IO } from "../../src/features/paylink/ticketClaim"
+import { platformStorage } from "../../src/platform/storage/platformStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { PAYLINK_FRAGMENT } from "../fixtures/scanPayloads"
 import { testPage } from "../support/page"
@@ -36,8 +37,8 @@ afterEach(() => {
 
 /** An account's session whose wallet, account and token are ready, running only `names`. */
 function open(names: string[], over: Partial<Core> = {}, sessionOver: Partial<SessionDeps> = {}) {
-  let services: ReturnType<typeof sessionTasks>["parts"] | undefined
-  let tasks: ReturnType<typeof sessionTasks>["tasks"] = []
+  let services: SessionFeatures["parts"] | undefined
+  let tasks: SessionFeatures["tasks"] = []
   const features = (core: Core) => {
     const ready = {
       ...core,
@@ -45,7 +46,7 @@ function open(names: string[], over: Partial<Core> = {}, sessionOver: Partial<Se
       token: fixed("token", {}),
       ...over,
     }
-    const real = sessionTasks(ready as unknown as Core)
+    const real = page.features(ready as unknown as Core)
     services = real.parts
     tasks = real.tasks.filter((t) => names.includes(t.name))
     return { ...real, tasks }
@@ -98,7 +99,7 @@ describe("an account session's tasks", () => {
     [
       "the account's upgrade lock is read",
       true,
-      (config: WebWalletConfig) => checkUpgradeLock(config, L2_ADDRESS),
+      (config: WebWalletConfig) => checkUpgradeLock({ config, platform: { storage: platformStorage } }, L2_ADDRESS),
     ],
     [
       "the upgrade check ends",

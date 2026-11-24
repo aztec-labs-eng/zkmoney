@@ -1,7 +1,7 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type {
-  ChainFacts,
   ChainReads,
+  PageChainCore,
   PortalCapacityKey,
   RegistryTagResolution,
   QueryEntry,
@@ -18,16 +18,13 @@ import type {
 } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import type { WebWalletConfig } from "../config/env"
-import type { OxideEnv } from "../config/oxideTuple"
 
 /**
- * The page's manifest and chain reads, queries built once per page over its config: its
- * {@link ChainFacts}, its {@link ChainReads} and the reads only the web wallet makes. A member
+ * The page's manifest and chain reads, queries built once per page over its config: the engine's
+ * {@link PageChainCore}, its {@link ChainReads} and the reads only the web wallet makes. A member
  * that takes arguments is a keyed read: it returns one entry per key.
  */
-export interface PageChain extends ChainFacts, ChainReads {
-  /** The oxide env every onboarding rail builds. */
-  oxideEnv: QueryEntry<OxideEnv>
+export interface PageChain extends PageChainCore, ChainReads {
   /** The capacity bucket new deposits of `rowToken`'s row fund, the pinned bridge's when unset. */
   capacityKey(rowToken?: string): QueryEntry<PortalCapacityKey>
   /** The terms of the withdrawal executor at `address`. */

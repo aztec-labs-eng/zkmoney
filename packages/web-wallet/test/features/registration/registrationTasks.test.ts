@@ -18,10 +18,10 @@ import {
   type PendingRegistrationRecord,
   openSession,
   type SessionDeps,
+  makeRegistrationDepositSeeder,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import type { Hex } from "viem"
-import { makeRegistrationDepositSeeder } from "../../../src/features/registration/registrationDepositSeed"
 import {
   detectionCadence,
   registrationDetection,
@@ -29,9 +29,10 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-} from "../../../src/features/registration/registrationTasks"
+} from "@obsidion/wallet-features/engine/registration/registrationTasks"
+import { seedRegistrationCandidates } from "../../../src/features/registration/registrationRederive"
+import { admissionRules } from "../../../src/features/registration/askRules"
 import type { WebDetectionDeps } from "../../../src/features/registration/webRegistration"
-import { sessionTasks } from "../../../src/app/sessionTasks"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"
 import { pendingRecord, registrationTerms } from "../../support/registrationFixtures"
@@ -133,11 +134,12 @@ describe("a session's detection", () => {
       every: "once",
       run: async () => void runs++,
     })
+    const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
+    const built = deps.features
     const features = (core: Parameters<SessionDeps["features"]>[0]) => {
-      const real = sessionTasks(core)
+      const real = built(core)
       return { ...real, tasks: [probe], named: { ...real.named, registrationDetection: probe } }
     }
-    const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
     const session = openSession(
       Object.assign(deps, { database: openDatabase(memoryBackend()), features }),
     )
@@ -182,13 +184,14 @@ describe("a session's tag confirmation", () => {
     type Core = Parameters<SessionDeps["features"]>[0]
     let wake: MockInstance<Core["wake"]> | undefined
     let broadcasts: unknown
+    const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
+    const built = deps.features
     const features = (core: Core) => {
       wake = vi.spyOn(core, "wake")
-      const real = sessionTasks(core)
+      const real = built(core)
       broadcasts = real.named.sipaBroadcasts
       return { ...real, tasks: real.tasks.filter((t) => t.name === "registrationEntry") }
     }
-    const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
     const session = openSession(
       Object.assign(deps, { database: openDatabase(memoryBackend()), features }),
     )
@@ -286,7 +289,7 @@ describe("registrationRederive", () => {
       account: true,
       now: () => Date.now(),
     })
-    const ENV = { feeToken: "0xf0", l1ChainId: 1, networkId: "0xnet" }
+    const ENV = { feeToken: "0xf0", l1ChainId: 1, networkId: "0xnet", now: () => Date.now() }
     // A tracked address keeps its progress.
     const tracked = DERIVED["5:"]
     await makeRegistrationDepositSeeder(
@@ -331,7 +334,9 @@ describe("registrationRederive", () => {
       config: () => ({}),
     } as never
     h.tasks.push(
-      registrationRederive({ wallet: wallet.service }, own, async () => candidates as never),
+      registrationRederive({ wallet: wallet.service }, own, async () =>
+        seedRegistrationCandidates(candidates as never),
+      ),
     )
     wallet.ready({ networkId: "0xnet" } as ObsidionWallet)
     h.start()
@@ -355,12 +360,13 @@ describe("registrationIdentity", () => {
     })
     const signed = vi.fn(() => signedIn)
     h.tasks.push(
-      registrationIdentity({
+      registrationIdentity(admissionRules, {
         registrations: { view: view([record]).readonly },
         sipaDeposits: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
         identity,
         signedIn: signed,
         save: (value) => page.write(async (w) => stageIdentity(w, "a.", value)),
+        now: () => Date.now(),
       }),
     )
     return { h, record, identity, signed }

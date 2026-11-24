@@ -1,7 +1,32 @@
-/** The page's platform, built from the browser: OPFS, the tab's visibility and start, its theme. */
+/**
+ * The page's platform, built from the browser: OPFS, the tab's visibility and start, its theme, its
+ * passkey identity map and auth errors, and the host the app composes over its session and screens.
+ */
 import type { Pace } from "@obsidion/core/cadence"
-import type { ReadonlyStore, WalletPlatform } from "@obsidion/front-core"
+import type {
+  AuthErrors,
+  IdentityMap,
+  PasskeyPolicy,
+  ReadonlyStore,
+  WalletPlatform,
+} from "@obsidion/front-core"
+import type {
+  AccountKey,
+  LaptopCreation,
+  PhoneReach,
+  SheetReopen,
+  SignUpChoice,
+} from "@obsidion/passkey-web"
 import type { Network } from "@obsidion/sdk"
+import { HintedKeyMismatchError, mismatchVerdictOf, observedOf } from "./auth/WebAlphaAuthService"
+import {
+  authenticatorFor,
+  hasOpeningBreadcrumb,
+  listRetiredUsertagCandidates,
+  listUsertagCandidates,
+  usertagFor,
+  walletKeysFor,
+} from "./auth/WebPasskeyIdentityMap"
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
 import { pageTheme, type PageTheme } from "./storage/theme"
 import { opfsBackend } from "./storage/walletStorage"
@@ -15,14 +40,58 @@ export const documentVisible: ReadonlyStore<boolean> = {
   },
 }
 
+/** The browser passkey policy's own terms, which the wallet's flows hand back to its screens. */
+export type BrowserPasskey = {
+  reach: PhoneReach
+  creation: LaptopCreation
+  choice: SignUpChoice
+  reopen: SheetReopen
+}
+
 /** The browser's platform, and the page's theme, which only the web wallet's views read. */
 export interface BrowserPlatform extends WalletPlatform {
   theme: PageTheme
+  passkey: PasskeyPolicy<BrowserPasskey>
+  identityMap: IdentityMap<AccountKey>
 }
 
-/** The tab's platform on `network`, its polls on `pace`. */
-export function browserPlatform(network: Network, pace: Pace): BrowserPlatform {
+/** What the app composes over its session holder, screens and copy, and hands the platform. */
+export type BrowserHost = Pick<
+  BrowserPlatform,
+  | "passkey"
+  | "session"
+  | "navigation"
+  | "storage"
+  | "errors"
+  | "telemetry"
+  | "links"
+  | "l1Wallet"
+  | "l1"
+>
+
+/** This browser's identity map: the passkeys it opened wallets with, under each rollup. */
+export const browserIdentityMap: IdentityMap<AccountKey> = {
+  candidates: listUsertagCandidates,
+  retiredCandidates: listRetiredUsertagCandidates,
+  usertagFor,
+  walletKeysFor,
+  authenticatorFor,
+  hasOpeningBreadcrumb,
+}
+
+/** What this browser's auth service puts on the errors a sign-in ends in. */
+export const browserAuthErrors: AuthErrors = {
+  mismatchVerdict: mismatchVerdictOf,
+  observed: observedOf,
+  isHintedKeyMismatch: (error) => error instanceof HintedKeyMismatchError,
+}
+
+/** The tab's platform on `network`, its polls on `pace`, over the app's `host`. */
+export function browserPlatform(network: Network, pace: Pace, host: BrowserHost): BrowserPlatform {
   return {
+    ...host,
+    identityMap: browserIdentityMap,
+    authErrors: browserAuthErrors,
     databaseBackend: opfsBackend,
     contractStorage: new BrowserContractServiceStorage(network),
     visible: documentVisible,

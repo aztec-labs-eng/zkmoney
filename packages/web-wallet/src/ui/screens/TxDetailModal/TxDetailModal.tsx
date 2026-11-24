@@ -41,7 +41,7 @@ import { usdFigure } from "../../format"
 import { useL2TxUrl } from "../../useL2TxUrl"
 import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
 import { creatorLinkAction, isOtherRollupLink, type CreatorLinkAction } from "@obsidion/front-core"
-import { paylinkRowShareUrl } from "../../../features/shortLinks"
+import { paylinkRowShareUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { LinkRecoverModal } from "../../../features/paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "../../../features/paylink/chainTime"
 import { usePaylinkDeps } from "../../../features/paylink/usePaylinkDeps"
@@ -331,7 +331,11 @@ export function TxDetailModal({
                       "unknown",
                       navigator.share({
                         text: fmt(copy.shareText, { amount: amountFace }),
-                        url: paylinkRowShareUrl(row.paylink!, session.network),
+                        url: paylinkRowShareUrl(
+                          session.page.platform.links,
+                          row.paylink!,
+                          session.network,
+                        ),
                       }),
                     )
                   }}
@@ -341,9 +345,9 @@ export function TxDetailModal({
                 title={copied ? copy.copied : copy.copyPaylink}
                 leadingIcon={copied ? "check" : "file-copy"}
                 onClick={() =>
-                  void copyText(paylinkRowShareUrl(row.paylink!, session.network)).then(
-                    (copiedLink) => copiedLink && onClose(),
-                  )
+                  void copyText(
+                    paylinkRowShareUrl(session.page.platform.links, row.paylink!, session.network),
+                  ).then((copiedLink) => copiedLink && onClose())
                 }
               />
             </div>

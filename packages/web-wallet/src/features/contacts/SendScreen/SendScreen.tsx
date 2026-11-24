@@ -11,7 +11,7 @@ import { StableCopy } from "../../../ui/StableCopy"
 import { holdOrder, recentPeople } from "../recentPeople"
 import { useSession } from "../../../session/session"
 import styles from "./SendScreen.module.css"
-import copy from "./SendScreen.copy"
+import copy from "@obsidion/wallet-features/contacts/SendScreen/SendScreen.copy"
 
 const RECENT_COUNT = 4
 const SEND_LINE = [copy.paylinkLine.account, copy.paylinkLine.anyone]

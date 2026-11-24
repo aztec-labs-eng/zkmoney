@@ -17,16 +17,16 @@ import type { DepositFlowStep } from "../features/deposit/DepositFlow/DepositFlo
 import type { SentDeposit } from "../features/deposit/DepositFromWalletModal/DepositFromWalletModal"
 import { bridgeLanding, tokenAddress } from "../features/deposit/bridgeChains"
 import { acrossBridge } from "../session/walletChains"
-import {
-  loadDepositTokens,
-  settlementDecimals,
-  type DepositTokenOption,
-} from "../features/sipa/loadDepositFacts"
 import { DEMO_NETWORK_ID } from "./demoFixtures"
 import { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS, DEMO_TOKEN_DECIMALS } from "./fakeL1Rpc"
 import { demoDepositAddress } from "./demoDeposit"
 import { chainFor, playJourney, savedWallet, seedSavedWallets, type DemoMock } from "./demoMock"
 import type { DepositMockName } from "../app/devRoutes"
+import {
+  loadDepositTokens,
+  settlementDecimals,
+  type DepositTokenOption,
+} from "@obsidion/front-core"
 
 export const ACCOUNT = DEMO_L1_ACCOUNT
 /** The demo's deposit address: every mocked deposit pays it. */

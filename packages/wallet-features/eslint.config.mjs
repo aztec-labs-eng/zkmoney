@@ -12,6 +12,8 @@ const lint = migrated({
 
 // The web wallet and the React Native app both run this code, the app in Hermes. So it holds no
 // React, no view code and no browser global, and it reaches front-core only through ./headless.
+// Only src/engine/ runs front-core, the SDK and viem, and Hermes does not load it until S9: every
+// other file imports them, and src/engine/ itself, for their types only.
 const VIEWS =
   "Keep React and view code out of wallet-features: a view draws what a Selector returns."
 const FRONT_CORE = "Import front-core through @obsidion/front-core/headless."
@@ -21,6 +23,8 @@ const BROWSER =
   "Hermes has no browser globals: take what this code needs as an input when it is built."
 const COPY =
   "A copy file imports nothing: it holds its domain's words, and Selectors return codes for them."
+const ENGINE =
+  "Hermes runs this file: import front-core, the SDK, viem and src/engine/ for types only, and put code that runs them in src/engine/."
 const IMPORTS = [
   {
     regex:
@@ -31,6 +35,12 @@ const IMPORTS = [
   { regex: "^@obsidion/front-core(?!/headless$)(/.*)?$", message: FRONT_CORE },
   { regex: "^@obsidion/wallet-features(/.*)?$", message: SELF },
   { regex: "^\\.\\.?(/\\.\\.)*/?$|(^|/)index(\\.[cm]?[jt]sx?)?$", message: BARREL },
+]
+const OUTSIDE_ENGINE = [
+  ...IMPORTS,
+  { regex: "^@obsidion/(front-core/headless|sdk(/.*)?)$", message: ENGINE, allowTypeImports: true },
+  { regex: "^viem(/.*)?$", message: ENGINE, allowTypeImports: true },
+  { regex: "^(\\.\\.?/)+engine(/.*)?$", message: ENGINE, allowTypeImports: true },
 ]
 const BROWSER_GLOBALS = [
   ...["window", "self", "document", "navigator", "location", "history", "screen"],
@@ -62,23 +72,36 @@ const features = {
     })),
     "no-jsx": rule(VIEWS, (report) => ({ [JSX]: (node) => report(node) })),
     "copy-imports-nothing": rule(COPY, (report) => ({ [ANY_IMPORT]: (node) => report(node) })),
-    // An import() call or an import() type, held to the static imports' patterns. A template literal
-    // with no expression names its module as plainly as a string does.
+    // An import() call or an import() type, held to the static imports' patterns: an import() type
+    // is a type import. A template literal with no expression names its module as plainly as a
+    // string does.
     "no-restricted-dynamic-imports": {
-      meta: { type: "problem", schema: [] },
+      meta: {
+        type: "problem",
+        schema: [
+          {
+            type: "object",
+            properties: { patterns: { type: "array" } },
+            required: ["patterns"],
+            additionalProperties: false,
+          },
+        ],
+      },
       create(context) {
-        const check = (node, source) => {
+        const { patterns } = context.options[0]
+        const check = (node, source, type) => {
           if (typeof source !== "string") return
-          const hit = IMPORTS.find(({ regex }) => new RegExp(regex).test(source))
-          if (hit) context.report({ node, message: hit.message })
+          const hits = patterns.filter(({ regex }) => new RegExp(regex).test(source))
+          if (hits.length === 0 || (type && hits.some((hit) => hit.allowTypeImports))) return
+          context.report({ node, message: hits[0].message })
         }
         const named = (source) =>
           source.type === "TemplateLiteral" && source.expressions.length === 0
             ? source.quasis[0].value.cooked
             : source.value
         return {
-          ImportExpression: (node) => check(node, named(node.source)),
-          TSImportType: (node) => check(node, node.argument.literal?.value),
+          ImportExpression: (node) => check(node, named(node.source), false),
+          TSImportType: (node) => check(node, node.argument.literal?.value, true),
         }
       },
     },
@@ -105,7 +128,15 @@ export default [
       ],
       "features/no-barrel": "error",
       "features/no-jsx": "error",
-      "features/no-restricted-dynamic-imports": "error",
+      "features/no-restricted-dynamic-imports": ["error", { patterns: IMPORTS }],
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/engine/**"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: OUTSIDE_ENGINE }],
+      "features/no-restricted-dynamic-imports": ["error", { patterns: OUTSIDE_ENGINE }],
     },
   },
   { files: ["src/**/*.copy.ts"], rules: { "features/copy-imports-nothing": "error" } },

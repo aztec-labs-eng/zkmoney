@@ -67,12 +67,15 @@ import {
 import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import type { SavingsLine } from "./savingsLine"
-import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../limits/withdrawalLimit"
-import { l2TokenService } from "../token/l2TokenService"
+import {
+  assertWithinWithdrawalLimit,
+  sharesBurnLimitProblem,
+} from "@obsidion/wallet-features/limits/withdrawalLimit"
+import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { portalContract } from "@obsidion/front-core"
 import { l1ExitChannel, walletRecoverer, type MoveSendWatch } from "../withdraw/swapRecovery"
 import {
@@ -294,7 +297,7 @@ function browserAccount(
     const vaultSwapping = request.intoHoldingId !== undefined
     const summary = moveSummary(vaultSwapping ? "vaultSwap" : direction, amount, price)
     const input = { operationId: request.operationId, flow: "savings" as const, summary }
-    return runOperation(session, isFlowCancelled, input, async (op) => {
+    return runOperation(session, flowCancelled(session.page.platform), input, async (op) => {
       const sourceToken = await tokenOf(source)
       // Only a burn out of Savings needs the co-signer.
       if (!onMain(source)) sourceToken.setTeeSigner(await connectSigner(session, source.l2Token))

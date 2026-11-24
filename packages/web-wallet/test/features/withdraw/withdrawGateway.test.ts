@@ -85,7 +85,8 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
 // The L1 token a burn's amount counts; its symbol differs from the L2 token's.
 const SUSDS = `0x${"5d".repeat(20)}`
 const l1Symbol = async (token: string) => (token === SUSDS ? "sUSDS" : "DAI")
-vi.mock("../../../src/features/sipa/loadDepositFacts", () => ({
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   tokenMetadata: async (_page: unknown, token: string) => ({
     symbol: await l1Symbol(token),
     decimals: 18,

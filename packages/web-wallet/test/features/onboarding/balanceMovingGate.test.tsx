@@ -31,7 +31,7 @@ const { useBalanceMovingPause } = await import(
   "../../../src/features/backupPasskey/balanceMovingPause"
 )
 const { setUpgradeStatus } = await import("../../../src/features/migration/migrationDialog")
-const { checkUpgradeLock } = await import("../../../src/features/migration/upgradeLock")
+const { checkUpgradeLock } = await import("@obsidion/wallet-features/engine/migration/upgradeLock")
 type Action = Parameters<typeof ActionGate>[0]["action"]
 
 const record = (over: Partial<BackupRotationRecord>) => signedRecord(over)
@@ -39,6 +39,8 @@ const moving = () => record({ phase: "rerooted", reroot: { switched: true } })
 
 const { openTestSession } = await import("../../support/session")
 const { defaultConfig } = await import("../../support/page")
+const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
+const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
 const { closeSession } = await import("../../../src/session/session")
 describe("sponsored spends during a backup passkey's balance move", () => {
   let host: HTMLDivElement
@@ -47,8 +49,8 @@ describe("sponsored spends during a backup passkey's balance move", () => {
 
   beforeEach(async () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
-    await checkUpgradeLock(defaultConfig, TWO_KEY)
-    await checkUpgradeLock(defaultConfig, ONE_KEY)
+    await checkUpgradeLock(lockPage, TWO_KEY)
+    await checkUpgradeLock(lockPage, ONE_KEY)
     localStorage.clear()
     rotations = testRotations()
     openTestSession({ backupRotations: rotations })

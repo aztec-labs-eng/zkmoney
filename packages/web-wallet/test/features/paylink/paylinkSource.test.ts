@@ -6,7 +6,7 @@ const { active, historic, readNote, findHistoric } = vi.hoisted(() => ({
   readNote: vi.fn(),
   findHistoric: vi.fn(),
 }))
-vi.mock("../../../src/features/migration/historicTokenContext", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   findHistoricTuple: findHistoric,
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({

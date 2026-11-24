@@ -1,13 +1,12 @@
 /**
- * A session's feature tasks and parts, built over its core. `openSession` takes them from
- * here through its deps, so `session/` imports no feature.
+ * The web's part of a session: the Tasks and parts of each domain it still wires over the session's
+ * core, which wallet-features' builder joins to the shared ones. `openSession` takes them through
+ * its deps, so `session/` imports no feature.
  */
 import type { Holding } from "@obsidion/core/oxide"
 import {
   BroadcastDeferred,
   TransferEventScanner,
-  WalletSyncCoordinator,
-  balanceScope,
   bestEffort,
   bridgeInRebuild,
   bridgeInTracker,
@@ -20,7 +19,9 @@ import {
   ensContactNames,
   liveStore,
   memoryStore,
+  mergedRows,
   notificationStamps,
+  recordReorgOutcome,
   oldVersionWithdrawalTask,
   payerApprovals,
   previousAccountFind,
@@ -44,7 +45,6 @@ import {
   reorg,
   savingsLookup,
   sipaBroadcasts,
-  transferScan,
   type BalanceStore,
   type Contacts,
   type Loaded,
@@ -57,35 +57,55 @@ import {
   type PendingRegistrationRecord,
   type Prover,
   type ReadonlyStore,
+  type Requests,
   type SipaBroadcastsDeps,
   type SessionDeps,
-  type SessionFeatures,
   type SignInDeps,
   type SipaProcessingState,
   type Service,
   type SponsoredAllowance,
   type UpgradePricing,
   valueOf,
+  createOxideL1Reader,
+  MAX_PASSKEY_CANDIDATES,
+  fundingTransfers,
+  chainPricing,
+  healRegistrationDeposits,
+  loadDepositDisplayFacts,
+  tokenMetadata,
+  refundedMoves,
+  readL1DepositTokenBalance,
+  resolverDeployments,
+  openSipaDiscovery,
+  openSipaKeys,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
   createTransferEventSource,
-  createWalletSyncSource,
   encodePaylinkInline,
-  type FpcRefuelTarget,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
+import type {
+  AccountReads,
+  AccountScan,
+  FrontWork,
+  SharedWork,
+} from "@obsidion/wallet-features/engine/sessionTasks"
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
 import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
 import { webAccountRecordState } from "../features/migration/createWebMetadataMigration"
-import { metadataRecordStates, oldVersionsByRecord } from "../features/migration/metadataRecord"
+import {
+  metadataRecordStates,
+  oldVersionsByRecord,
+} from "@obsidion/wallet-features/engine/migration/metadataRecord"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { rotationView } from "../features/backupPasskey/backupRotations"
+import { signInDeps } from "../features/identity/signInDeps"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
   oweRegistrationBroadcast,
@@ -95,36 +115,30 @@ import {
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
-import { fpcRefuels } from "../features/fees/fpcRefuel"
-import { movedAccountCatchUp } from "./movedAccountCatchUp"
+import { movedAccountCatchUp } from "@obsidion/wallet-features/engine/identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
-import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
-import { resolverDeployments, openSipaDiscovery, openSipaKeys } from "../features/deposit/sipaRail"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
-import { historicImports } from "../features/migration/historicActivityImport"
+import { historicImports } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
 import { upgradeStatusStore } from "../features/migration/migrationDialog"
-import { upgradeLockReads } from "../features/migration/upgradeLock"
+import { upgradeLockReads } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import {
   bell,
   bellRows,
   notificationSources,
-  recordReorgOutcome,
-} from "../features/notifications/notifications"
-import {
-  interruptedSweep,
-  operationsSettle,
-  provingMarks,
-} from "../features/operations/operationsTasks"
-import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
+} from "@obsidion/wallet-features/notifications/notifications"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
-import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
-import { createSubscriptionChecks } from "../features/registration/subscriptionChecks"
+import { chainFunding } from "../features/registration/registrationFunding"
+import { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
+import { admissionRules } from "../features/registration/askRules"
+import { generationAddresses } from "../features/registration/generationAddresses"
+import { loadOxideGenerations } from "../features/registration/oxideGenerations"
+import { unlockedSessionKeys } from "../features/registration/registrationResume"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
-import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
+import { registrationPricing } from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
 import {
   registrationDetection,
@@ -133,40 +147,39 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-  sponsoredRail,
-} from "../features/registration/registrationTasks"
-import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
-import { buildWebDetectionDeps } from "../features/registration/webRegistration"
+} from "@obsidion/wallet-features/engine/registration/registrationTasks"
+import {
+  registrationCandidates,
+  seedRegistrationCandidates,
+} from "../features/registration/registrationRederive"
+import { sponsoredRail, type RailQuery } from "../features/registration/sponsoredRailReadiness"
+import { buildWebDetectionDeps, runDetectionTick } from "../features/registration/webRegistration"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
-import { l2TokenService } from "../features/token/l2TokenService"
+import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
 import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
-import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
-import { refundedMoves } from "../features/deposit/recovery/refundedMoves"
 import {
   rescanWithdrawals,
   withdrawalRescan,
   type RescanDeps,
 } from "../features/withdraw/withdrawGateway"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
-import { createContactsByL2 } from "../platform/xmtp/adapters"
+import { createContactsByL2 } from "@obsidion/wallet-features/engine/contacts/inboxPorts"
 import { saveIdentity } from "../session/account"
+import { signedInAccount } from "../session/session"
+import { reloadIfSessionSwitched } from "../session/sessionReload"
+import { stillCommitted } from "../session/stillCommitted"
 import { acrossBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
-import {
-  activityReads,
-  contactActivity,
-  feedBase,
-  feedSources,
-  mergedRows,
-} from "../ui/activity/feedSources"
+import { activityReads, contactActivity, feedBase, feedSources } from "../ui/activity/feedSources"
 import { backupReports } from "./backupReports"
 import { walletOpenedReport } from "./walletOpenedReport"
 import { withdrawReports } from "./withdrawReports"
+import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
@@ -260,7 +273,7 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     rotationView(session),
     session.page.wallClock,
   )
-  const rows = bellRows(transfers, paylinks, notifications, reads.open)
+  const rows = bellRows(transfers, paylinks, notifications, reads.open, session.page.now)
   const sources = notificationSources(
     base,
     rows,
@@ -317,13 +330,18 @@ const broadcastGate = (
         },
 })
 
-/** Builds the session's feature tasks and parts over its core. */
-export function sessionTasks(core: Core): SessionFeatures {
+/**
+ * Builds the web's Tasks and parts over a session's core; `accountScan` builds the shared ones, and
+ * `shared` holds the shared Tasks it lists and the refuel's owe.
+ */
+export function sessionFront(
+  core: Core,
+  accountScan: (reads: AccountReads) => AccountScan,
+  { fees, operations: operationTasks }: SharedWork,
+): FrontWork {
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake, contacts, balanceStore, page } = core
-  /** The FPCs this session's sponsored flows owe a refuel check, by address. */
-  const owedRefuels = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
   /** The core with the page's auth, device and lock, and its sponsored flows' checks and refuels. */
   const session = {
     ...core,
@@ -331,10 +349,7 @@ export function sessionTasks(core: Core): SessionFeatures {
     device: page.device,
     sessionLock: page.sessionLock,
     subscriptionChecks: createSubscriptionChecks(page.query),
-    /** Owes the FPC that sponsored a flow a refuel check; the refuel task runs it. */
-    oweFpcRefuel(fpc: FpcRefuelTarget) {
-      owedRefuels.set(new Map(owedRefuels.get()).set(fpc.address.toString(), fpc))
-    },
+    oweFpcRefuel: fees.oweFpcRefuel,
   }
   const stops: Array<() => void> = []
   const registrationPayloads: RegistrationPayloads = new Map()
@@ -381,7 +396,7 @@ export function sessionTasks(core: Core): SessionFeatures {
   })
   /** They write from the session's own stores, so they run with no wallet. */
   const writers = [
-    provingMarks(page.prover.progress, session.operations),
+    operationTasks.provingMarks,
     withdrawReports({ withdrawals, funnel: session.withdrawFunnel, claims: session.owedClaims }),
     ...(session.backupRotations && session.backupFunnel
       ? [backupReports({ rotations: session.backupRotations, funnel: session.backupFunnel })]
@@ -422,42 +437,17 @@ export function sessionTasks(core: Core): SessionFeatures {
         holdBroadcast,
       },
     )
-    const scan = transferScan({
-      now: deps.page.now,
-      wallet,
+    const { scan, paylinks } = accountScan({
       account,
       token,
-      contractService,
-      tag: () => session.identity.get().value?.handle,
+      balanceStore,
+      resolveTag: (tag) => resolveTagForCommit(deps.page, tag),
+      contactsByL2: () => createContactsByL2(contacts),
+      transactions: () =>
+        mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
       endpointScope: () => deps.page.config.nodeEndpointDigest,
-      visible: deps.visible,
-      coordinator: ({ wallet, account, token, contractService }, readBalances) =>
-        new WalletSyncCoordinator({
-          source: createWalletSyncSource({
-            readBalances,
-            prepareToken: async () => void (await token.getTokenContract()),
-            wallet,
-            tokenAddress: token.metadata.address,
-            accountAddress: account.getAddress().toString(),
-            contractService,
-          }),
-          db,
-          transactionStore: transfers,
-          operations: session.operations,
-          // A fresh manifest: the contact cache never vouches for a sender.
-          tags: createTagForwardResolver((tag) => resolveTagForCommit(deps.page, tag)),
-          contacts: createContactsByL2(contacts),
-          token: token.metadata,
-          balance: {
-            store: balanceStore,
-            scope: balanceScope(deps.page.config.network, account.getCompleteAddress().toString()),
-            tokenAddress: token.metadata.address,
-          },
-          // A pending row settles wherever it sits, even past the newest rows.
-          transactions: mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
-          withdrawals: withdrawals.list,
-          milestones,
-        }),
+      secretKey: () => page.auth.getSecretKey(),
+      linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
     })
     const sighted = memoryStore(false)
     const ports = movesPorts({
@@ -478,18 +468,6 @@ export function sessionTasks(core: Core): SessionFeatures {
       runnable: derived([bound], runnableRails),
       vaultSwaps: derived([bound], vaultSwapTargets),
     }
-    const paylinks = paylinkSweep(
-      { wallet, account, token, contractService },
-      chainPass({
-        transfers,
-        paylinks: session.paylinks,
-        operations: session.operations,
-        db,
-        secretKey: () => page.auth.getSecretKey(),
-        endpointScope: () => deps.page.config.nodeEndpointDigest,
-      }),
-      wake,
-    )
     const rescanDeps: RescanDeps = {
       store: withdrawals,
       deployment: () => session.page.chain.oxideTuple.read(),
@@ -544,20 +522,38 @@ export function sessionTasks(core: Core): SessionFeatures {
       ),
       paylinks.task,
       claim,
-      movedAccountCatchUp({
-        session: {
-          ...session,
-          auth: page.auth,
-          device: page.device,
-          database: deps.database,
-          sessionLock: page.sessionLock,
-          namespace,
-          page,
+      movedAccountCatchUp(
+        {
+          session: {
+            ...session,
+            auth: page.auth,
+            device: page.device,
+            database: deps.database,
+            sessionLock: page.sessionLock,
+            namespace,
+            page,
+          },
+          wallet,
+          account,
+          contractService,
         },
-        wallet,
-        account,
-        contractService,
-      }),
+        {
+          sessionKeys: unlockedSessionKeys,
+          generations: loadOxideGenerations,
+          readAuthKeys: (page, account) =>
+            createOxideL1Reader(l1PublicClient(page.config)).readAuthKeysCounted(
+              account,
+              MAX_PASSKEY_CANDIDATES,
+            ),
+          generationAddresses,
+          savedRotations: (session) => savedRotations(rotationView(session).get()),
+          stillCommitted,
+          signInDeps,
+          applySnapshot: (session, snapshot) => signedInAccount(session).apply(snapshot),
+          saveIdentity,
+          reload: reloadIfSessionSwitched,
+        },
+      ),
       ...(metadataRecordState
         ? [oldVersionsByRecord({ account, record: metadataRecordState, milestones })]
         : []),
@@ -624,7 +620,7 @@ export function sessionTasks(core: Core): SessionFeatures {
         }),
       )
     }
-    return { scan, ports, rails, moves, settle, holding, paylinks, claim, tasks }
+    return { scan, ports, rails, moves, settle, holding, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -648,11 +644,6 @@ export function sessionTasks(core: Core): SessionFeatures {
     )
   const deployments = resolverDeployments(page.query, deps.page)
   const wakeBroadcasts = () => void wake(broadcasts.task)
-  const refuels = fpcRefuels({
-    owed: owedRefuels,
-    refuel: page.fpcRefuel,
-    prover: page.prover,
-  })
   const pipeline =
     work && account && token && sipaKeys
       ? sipaPipeline({
@@ -729,8 +720,9 @@ export function sessionTasks(core: Core): SessionFeatures {
     session.registrations,
     registrationReads,
     session.page.now,
+    runDetectionTick,
   )
-  const entering = registrationIdentity({
+  const entering = registrationIdentity(admissionRules, {
     registrations: session.registrations,
     sipaDeposits,
     identity: session.identity,
@@ -739,6 +731,7 @@ export function sessionTasks(core: Core): SessionFeatures {
       return storageId === namespace.id && msk !== null
     },
     save: (identity) => saveIdentity(deps.page, identity),
+    now: session.page.now,
   })
   const recovery = registrationRecovery(registrationBroadcasts)
   const refunds = registrationRefunds({ ...registrationBroadcasts, recovery })
@@ -757,7 +750,7 @@ export function sessionTasks(core: Core): SessionFeatures {
     await session.registrations.confirmTag(record.sipaAddress)
     wakeBroadcasts()
   }
-  const entry = registrationEntry({
+  const entry = registrationEntry(admissionRules, {
     ...pricing,
     registrations: session.registrations,
     sipaDeposits,
@@ -765,6 +758,7 @@ export function sessionTasks(core: Core): SessionFeatures {
     registrationRecovery: recovery,
     linkFunds: (record) => claimPublishesAddress(record),
     confirmTag,
+    now: session.page.now,
   })
   const gate = broadcastGate(page.prover)
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
@@ -816,15 +810,17 @@ export function sessionTasks(core: Core): SessionFeatures {
     bridgeIns.rebuild,
     // They need the page's wallet: demo mode has none, so they never run.
     broadcasts.task,
-    refuels,
+    fees.refuels,
     detection,
     entering,
     refunds,
     entry,
     ...(account
       ? [
-          registrationRederive({ wallet }, registrationBroadcasts),
-          registrationHeal({ wallet }, registrationBroadcasts),
+          registrationRederive({ wallet }, registrationBroadcasts, (...args) =>
+            registrationCandidates(...args).then((c) => seedRegistrationCandidates(c)),
+          ),
+          registrationHeal({ wallet }, registrationBroadcasts, healRegistrationDeposits),
         ]
       : []),
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
@@ -836,15 +832,10 @@ export function sessionTasks(core: Core): SessionFeatures {
       operations,
       tracker: session.withdrawalTracker,
       onOutcome: (outcome) =>
-        void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
+        void bestEffort("unknown", recordReorgOutcome(notifications, outcome, deps.page.now)),
     }),
-    operationsSettle({ wallet, operations }),
-    interruptedSweep({
-      wallet,
-      withdrawals,
-      operations,
-      activeSince: () => deps.page.activeSince.get(),
-    }),
+    operationTasks.settle,
+    operationTasks.interruptedSweep,
     ...(work?.tasks ?? []),
   ]
   const fasterOffer = fasterOffers(
@@ -975,10 +966,7 @@ export function sessionTasks(core: Core): SessionFeatures {
       upgradePricing: runPricing,
       /** The account's sponsored-transaction allowance; null for a visitor. */
       sponsoredAllowance: allowance,
-      /** The sent links' rescan and claim sweep. */
-      paylinkSweep: work?.paylinks ?? NO_SWEEP,
       subscriptionChecks: session.subscriptionChecks,
-      oweFpcRefuel: session.oweFpcRefuel,
       /** When the account's nudges to add a backup passkey were put off; none without the add. */
       backupNudges: signIn && backupPasskeySettingsEnabled ? createBackupNudges({ db }) : null,
       get requests() {
@@ -1013,12 +1001,18 @@ export function sessionTasks(core: Core): SessionFeatures {
     },
     close() {
       for (const stop of stops) stop()
-      work?.scan.dispose()
       work?.ports.close()
       work?.moves.close()
       sipaKeys?.close()
       registrationReads.close()
       sipaDiscovery.close()
     },
+  }
+}
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    requests: Requests
+    demoDepositAddress: ((tag: string) => ShownAddress) | undefined
   }
 }

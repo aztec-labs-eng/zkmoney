@@ -1,6 +1,6 @@
 import { act } from "react"
 import { runOperation, type OperationFlow } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../../src/features/operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { testSession } from "./operations"
 
 let nextId = 0
@@ -16,7 +16,7 @@ export function asOperation<A extends unknown[], R>(
   return (...args) =>
     runOperation(
       testSession(),
-      isFlowCancelled,
+      flowCancelled(testSession().page.platform),
       { operationId: `op-test-${++nextId}`, flow, summary: "$25 to @alice" },
       () => fn(...args),
     )

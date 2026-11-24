@@ -7,6 +7,8 @@ import {
   normalizeTag,
   pendingRecordState,
   selectPendingEntry,
+  claimTerms,
+  reservedUntil,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -15,7 +17,8 @@ import { errorMessage } from "../../../errors/catalog"
 import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
-import { openCreationProbe, useCeremonyGate } from "../../identity/ceremonyGate"
+import { openCreationProbe } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
@@ -33,11 +36,12 @@ import {
   ticketHoldNotice,
 } from "../../paylink/ticketContinuation"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
-import { paylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
+import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
 import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
 import { SpeedRow } from "../../withdraw/speedChoice"
-import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticketThreshold"
+import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
+import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import type { SignupStage } from "../oxideOnboarding"
 import { registrationAddressPublished } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
@@ -62,9 +66,8 @@ import { useRegistrationRefunded } from "../../registration/registrationRecovery
 import { RegistrationRefundAction } from "../RegistrationRefundAction/RegistrationRefundAction"
 import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
-import { useDepositTokens } from "../../sipa/loadDepositFacts"
-import { heldDepositLine } from "../../deposit/processingCopy"
-import { canManualRegistrationSweep } from "@obsidion/front-core"
+import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
+import { canManualRegistrationSweep, ticketSignupFunding } from "@obsidion/front-core"
 import { InvitationStep, type InviteNotice } from "../steps/InvitationStep/InvitationStep"
 import { ClaimTagModal } from "../steps/ClaimTagModal"
 import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
@@ -77,18 +80,17 @@ import {
   PAYLINK_TICKET_PAUSED_MESSAGE,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   askedTotal,
-  claimTerms,
   quotedRegistrationKind,
   registrationQuote,
-  reservedUntil,
   scheduleForRecord,
   signedSchedule,
   signedWithoutSchedule,
   termsUnpriced,
   useRegistrationTerms,
 } from "../../registration/registrationTerms"
+import { admissionRules, askRules } from "../../registration/askRules"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
-import { pendingEntry } from "../../registration/registrationTasks"
+import { pendingEntry } from "@obsidion/wallet-features/engine/registration/registrationTasks"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./OnboardingScreen.copy"
@@ -97,6 +99,7 @@ import { retryChoiceFor } from "./createFailure"
 import { openSignupFlow, type SignupInputs } from "./signupFlow"
 import type { InviteNote } from "./signupTransition"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
+import { useDepositTokens } from "../../sipa/useDepositTokens"
 
 // Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
@@ -145,8 +148,10 @@ const NOTE_TEXT = {
 function TicketSheet(
   props: Omit<Parameters<typeof PhoneSteps>[0], "reach" | "creation" | "loading">,
 ) {
-  const { auth } = useSession()
-  const probed = useStore(useScreenFlow(undefined, () => openCreationProbe(auth)).answers)
+  const { auth, page } = useSession()
+  const probed = useStore(
+    useScreenFlow(undefined, () => openCreationProbe(page.platform.passkey, auth)).answers,
+  )
   return (
     <PhoneSteps
       {...props}
@@ -357,17 +362,20 @@ export function OnboardingScreen({
     ? 0n
     : ticketSpeed.proverTip ?? (ticketBeforePasskey ? 0n : undefined)
   const ticketFee = mock ? 0n : ticketWithdrawalFee
-  const paylinkQuote =
+  const ticketFigures =
     ticketStash && ticketSchedule && ticketProverTip !== undefined && ticketFee !== undefined
-      ? paylinkSignupQuote({
+      ? {
           ...(ticketStash.amount !== undefined ? { paylink: BigInt(ticketStash.amount) } : {}),
           schedule: ticketSchedule,
           sweepFee: relayerFee,
           proverTip: ticketProverTip,
           withdrawalFee: ticketFee,
           ticket: !ticketStash.paid,
-        })
+        }
       : undefined
+  const paylinkQuote =
+    ticketFigures &&
+    paylinkSignupQuote({ ...ticketFigures, funding: ticketSignupFunding(ticketFigures) })
   const chainLabel = depositChainLabel(config)
   const earnedAskLabel = formatDepositDue(
     askedTotal("earned_tag"),
@@ -411,8 +419,8 @@ export function OnboardingScreen({
     nowMs,
   })
   // `quoteMismatch` below is what tells the user when a waived tag ends up quoted as standard.
-  const quotedKind = quotedRegistrationKind(feeWaived, amounts)
-  const pendingQuote = registrationQuote(amounts, quotedKind)
+  const quotedKind = quotedRegistrationKind(askRules, feeWaived, amounts)
+  const pendingQuote = registrationQuote(askRules, amounts, quotedKind)
   // Celebration is reserved for a deposit the chain would accept; a shorter one keeps the panel,
   // which prices the top-up to the asked figure. An unread floor is no verdict, so the panel holds.
   const depositReceived =
@@ -524,7 +532,7 @@ export function OnboardingScreen({
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
   // `termsFree` steers copy only; the kind the total is quoted at comes from the signature.
   const termsKind = quotedKind
-  const termsQuote = registrationQuote(amounts, termsKind)
+  const termsQuote = registrationQuote(askRules, amounts, termsKind)
   const termsTotalLabel = formatDepositDue(
     termsQuote.total,
     tokenDecimalsForNetwork(config.network),
@@ -673,13 +681,13 @@ export function OnboardingScreen({
         />
         {ticketThreshold === "below_threshold" && ticketStash.threshold && (
           <p className="ww-invite-modal-error" role="alert">
-            {belowTicketThresholdCopy(
-              formatTokenAmount(
+            {fmt(ticketCopy.below, {
+              minimum: formatTokenAmount(
                 BigInt(ticketStash.threshold),
                 tokenDecimalsForNetwork(config.network),
                 WALLET_TOKEN_SYMBOL,
               ),
-            )}
+            })}
           </p>
         )}
         {ticketThreshold === "unknown" && (
@@ -800,7 +808,8 @@ export function OnboardingScreen({
   // The address shows where the `registrationEntry` task owes its broadcast.
   const entrySettles = mock
     ? settles
-    : record !== null && pendingEntry(rendered, record, nowMs, claimPublishesAddress).settles
+    : record !== null &&
+      pendingEntry(admissionRules, rendered, record, nowMs, claimPublishesAddress).settles
   const pendingAddressShown =
     step === "pending" && entrySettles && gateState.kind !== "awaiting-action"
 

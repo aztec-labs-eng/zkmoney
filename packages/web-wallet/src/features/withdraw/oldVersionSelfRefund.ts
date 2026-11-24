@@ -8,18 +8,18 @@ import type { Pace } from "@obsidion/core/cadence"
 import { toHex, type Address, type Hex } from "viem"
 import type { Config } from "wagmi"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { OldVersionRefund, OldVersionWithdrawal } from "@obsidion/front-core"
-import type { RefundedMoves } from "../deposit/recovery/refundedMoves"
+import type {
+  OldVersionRefund,
+  OldVersionWithdrawal,
+  L1ExitChannel,
+  L1ExitStage,
+  RefundedMoves,
+} from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { usdAtomicFloor } from "../../ui/format"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type L1ExitChannel,
-  type L1ExitStage,
-} from "../sipa/l1ExitChannels"
+import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,

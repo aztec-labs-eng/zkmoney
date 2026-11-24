@@ -15,7 +15,15 @@ import {
   type PublicClient,
 } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { WalletError, type SipaDeposit, type SipaDeposits } from "@obsidion/front-core"
+import {
+  WalletError,
+  type SipaDeposit,
+  type SipaDeposits,
+  type DepositDisplayFacts,
+  type DepositTokenOption,
+  InsufficientL1BalanceError,
+  type L1TokenBalance,
+} from "@obsidion/front-core"
 import { l1ChainFor, type WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
 import {
@@ -23,11 +31,9 @@ import {
   type submitViaDesktopBridge,
 } from "../../platform/desktopBridge"
 import { isWalletRejection, type getL1Clients } from "../../session/l1Wallet"
-import { InsufficientL1BalanceError, type L1TokenBalance } from "./l1DepositTokenBalance"
-import type { DepositDisplayFacts, DepositTokenOption } from "../sipa/loadDepositFacts"
 import type { DepositStage } from "./sipaAddresses"
-import type { DepositAddress } from "../sipa/depositTarget"
 import { L1_RECEIPT_POLL_MS } from "../sipa/l1ExitChannels"
+import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 /** The sandbox token's open mint (faucet convenience; a real sender already holds funds). */
 const SANDBOX_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])

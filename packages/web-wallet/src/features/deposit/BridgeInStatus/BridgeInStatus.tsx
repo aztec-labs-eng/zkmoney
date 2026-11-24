@@ -4,6 +4,7 @@ import {
   sipaSweepsReceived,
   type BridgeInRecord,
   bridgeInReturned,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { tokenFigure } from "../../../ui/format"
@@ -14,11 +15,11 @@ import { useSession } from "../../../session/session"
 import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
 import daiIcon from "../../../assets/deposit/dai.svg"
 import { OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
-import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
+import { depositTokenIcon } from "../../../ui/CoinIcon/coinIcons"
 import { bridgeCredit } from "../bridgeChains"
-import { bridgeInPhase } from "../bridgeInView"
-import sendCopy from "../sendFromWallet.copy"
-import copy from "./BridgeInStatus.copy"
+import { bridgeInPhase } from "@obsidion/wallet-features/deposit/bridgeInView"
+import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import copy from "@obsidion/wallet-features/deposit/BridgeInStatus/BridgeInStatus.copy"
 import {
   RING_TOKEN_SIZE,
   RingStage,
@@ -159,7 +160,7 @@ export function BridgeInStatus({
       back={<ChainIcon chainId={record.originChainId} name={chainName} size={RING_TOKEN_SIZE} />}
       landing={
         <img
-          src={credit?.coin.icon ?? daiIcon}
+          src={credit ? depositTokenIcon(credit.coin.symbol) : daiIcon}
           alt=""
           width={RING_TOKEN_SIZE}
           height={RING_TOKEN_SIZE}

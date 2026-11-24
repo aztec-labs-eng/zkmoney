@@ -32,19 +32,33 @@ describe("bounded contrast fallback", () => {
   })
   it.each([1, 2, 3, 4])("stops after a payload on decode attempt %s", (attempt) => {
     for (let count = 1; count < attempt; count++) decoder.mockReturnValueOnce(null)
-    decoder.mockReturnValueOnce({ data: "complete#payload" } as NonNullable<ReturnType<typeof jsQR>>)
+    decoder.mockReturnValueOnce({ data: "complete#payload" } as NonNullable<
+      ReturnType<typeof jsQR>
+    >)
     expect(decodeQrImage(coloredFrame(), 2, 1)).toBe("complete#payload")
     expect(decoder).toHaveBeenCalledTimes(attempt)
   })
   it.each([
-    [0, 2], [-1, 2], [2.5, 2], [NaN, 2], [Infinity, 2],
-    [MAX_QR_FRAME_SIDE + 1, 1], [1, MAX_QR_FRAME_SIDE + 1], [2, 0],
+    [0, 2],
+    [-1, 2],
+    [2.5, 2],
+    [NaN, 2],
+    [Infinity, 2],
+    [MAX_QR_FRAME_SIDE + 1, 1],
+    [1, MAX_QR_FRAME_SIDE + 1],
+    [2, 0],
   ])("rejects invalid dimensions %s x %s before decoding", (width, height) => {
-    expect(() => decodeQrImage(new Uint8ClampedArray(16), width, height)).toThrow("Invalid camera frame")
+    expect(() => decodeQrImage(new Uint8ClampedArray(16), width, height)).toThrow(
+      "Invalid camera frame",
+    )
     expect(decoder).not.toHaveBeenCalled()
   })
   it("rejects truncated, oversized and non-RGBA buffers before decoding", () => {
-    for (const frame of [new Uint8ClampedArray(15), new Uint8ClampedArray(17), new Uint8Array(16)]) {
+    for (const frame of [
+      new Uint8ClampedArray(15),
+      new Uint8ClampedArray(17),
+      new Uint8Array(16),
+    ]) {
       expect(() => decodeQrImage(frame as Uint8ClampedArray, 2, 2)).toThrow("Invalid camera frame")
     }
     expect(decoder).not.toHaveBeenCalled()

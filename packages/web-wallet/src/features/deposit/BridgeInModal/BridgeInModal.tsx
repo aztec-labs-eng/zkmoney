@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import {
+  UNREAD,
   admitDeposit,
   depositTokenValuation,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import type { AcrossBridge } from "@obsidion/config-client"
@@ -15,7 +17,7 @@ import { PickerList } from "../../../ui/PickerList/PickerList"
 import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
 import { fixedCents, floorAtomic, floorTo, shortL1Addr, usdFigure } from "../../../ui/format"
 import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
-import { groupedCents } from "../../../ui/groupedCents"
+import { groupedCents } from "@obsidion/wallet-features/groupedCents"
 import { useSession } from "../../../session/session"
 import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
@@ -40,13 +42,11 @@ import {
   tokenAddress,
 } from "../bridgeChains"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
-import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import type { CarriedAmount } from "../DepositScreen/depositScreenTransition"
-import { tokenName } from "../../token/tokenName"
+import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { fmt } from "../../../lib/fmt"
-import copy from "../sendFromWallet.copy"
-import { UNREAD } from "../../fees/highFees"
-import bridgeCopy from "./BridgeInModal.copy"
+import copy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import bridgeCopy from "@obsidion/wallet-features/deposit/BridgeInModal/BridgeInModal.copy"
 import brandCopy from "../../../ui/brand/brand.copy"
 import type { BridgeInStart } from "../depositStart"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
@@ -56,10 +56,14 @@ import { bridgeInFees, selectQuote } from "../bridgeInQuoteView"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useFundingCapacity } from "../useFundingCapacity"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
-import { UNKNOWN_CAPACITY } from "../fundingPreflight"
-import { LimitNotice, usdFigureGrouped, type LimitProblem } from "../../limits/publicLimit"
+import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
+import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
+import {
+  usdFigureGrouped,
+  type LimitProblem,
+} from "@obsidion/wallet-features/limits/publicLimitWords"
 
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<BridgeInStep, number> = {

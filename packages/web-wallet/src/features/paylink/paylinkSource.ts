@@ -2,7 +2,7 @@ import { decodePaylinkInline, readPaylinkEscrowNote } from "@obsidion/sdk"
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PageFacts } from "../../session/pageChain"
-import { findHistoricTuple } from "../migration/historicTokenContext"
+import { findHistoricTuple } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
 
 export async function paylinkTuple(page: PageFacts, tokenAddress: string): Promise<OxideEnvTuple> {
   const active = await page.chain.oxideTuple.read()

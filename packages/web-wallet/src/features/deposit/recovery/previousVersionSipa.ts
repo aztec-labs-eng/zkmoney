@@ -20,10 +20,10 @@ import type { PageFacts } from "../../../session/pageChain"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import type { SourceRollupWallet } from "../../../platform/sourceRollupWallet"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
-import { sourceChain } from "../../migration/historicTokenContext"
-import { readSourceHistory } from "../../migration/sourceHistoryReplay"
-import { sourceResolverKeys } from "../../migration/sourceSipaSources"
-import copy from "./sipaRecovery.copy"
+import { sourceChain } from "../../../platform/sourceChain"
+import { readSourceHistory } from "@obsidion/wallet-features/engine/migration/sourceHistoryReplay"
+import { sourceResolverKeys } from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
+import copy from "@obsidion/wallet-features/deposit/recovery/sipaRecovery.copy"
 
 /** Copies `sipa`'s record from the previous generation into this rollup's store, when it has one. */
 export async function findPreviousVersionDeposit(session: Session, sipa: Address): Promise<void> {
@@ -44,7 +44,7 @@ export async function findPreviousVersionDeposit(session: Session, sipa: Address
 }
 
 async function fromSourceGeneration(
-  { config, chain: pageChain }: PageFacts,
+  { config, chain: pageChain, platform }: PageFacts & Pick<Session["page"], "platform">,
   sipa: Address,
   active: SourceRollupWallet,
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">,
@@ -63,7 +63,7 @@ async function fromSourceGeneration(
     if (!isRetiredRollupSource(tuple, current)) continue
     // A deployment without SIPAs, such as Sky savings, handed out no deposit address.
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
-    const chain = await sourceChain(config, active, current, tuple, auth)
+    const chain = await sourceChain({ config, chain: pageChain }, active, current, tuple, auth)
     if (chain.kind !== "generation") continue
     // A failed registration search still lets the history find a plain deposit address.
     let registrationFailure: unknown
@@ -81,7 +81,7 @@ async function fromSourceGeneration(
     })
     if (registration) return registration
     const db = await readSourceHistory({
-      page: { config, chain: pageChain },
+      page: { config, chain: pageChain, platform },
       session: chain.session,
       tuple,
       publicClient,

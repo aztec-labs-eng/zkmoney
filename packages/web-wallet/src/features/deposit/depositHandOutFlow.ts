@@ -10,10 +10,13 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { RegistrationPendingError } from "../registration/registrationRail"
-import type { ShownAddress } from "../sipa/depositTarget"
-import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
+import {
+  AddressesPublishingError,
+  addressesPublishing,
+} from "@obsidion/wallet-features/deposit/addressesPublishing"
 import { unpublishedSlots } from "./sipaAddresses"
 import type { DepositStage, SipaAddresses } from "./sipaAddresses"
+import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
 export const PUBLISHING_LIMIT = 2

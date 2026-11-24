@@ -85,9 +85,13 @@ function setup({ notes, retired = [], owned = false }: Case) {
     address: address(CURRENT),
     meta: { retired: retired.map(({ address }) => ({ address, policyManifest: {} })) },
   }))
+  const selfPaying = selfPayingSession(fakeReads({ oxideTuple: async () => TUPLE }))
   const session = {
-    ...selfPayingSession(fakeReads({ oxideTuple: async () => TUPLE })),
-    auth: { sessionKeys: async () => ({ secretKey: new Fr(1n), authProvider: sessionProvider }) },
+    ...selfPaying,
+    auth: {
+      ...selfPaying.auth,
+      sessionKeys: async () => ({ secretKey: new Fr(1n), authProvider: sessionProvider }),
+    },
   }
   const account = {
     getAddress: () => address(ACTING),

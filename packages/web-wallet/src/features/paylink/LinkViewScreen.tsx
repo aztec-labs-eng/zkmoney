@@ -22,8 +22,8 @@ import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
 import { EmailPaylinkUnsupportedError, emitLinkOpened } from "./sponsoredPaylink"
 import { seededLink, watchLink } from "./linkStatus"
 import { usePolledChainSeconds } from "./chainTime"
-import { withExpiry } from "./claimWindow"
-import type { PaymentLink } from "./types"
+import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useShortLinkLookup } from "../shortLinks"
 import { useSession } from "../../session/session"
 
@@ -100,7 +100,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
 
   const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {
     try {
-      return [fragment ? seededLink(session.page.config, fragment) : null, false]
+      return [fragment ? seededLink(session.page, fragment) : null, false]
     } catch (e) {
       return [null, e instanceof EmailPaylinkUnsupportedError]
     }

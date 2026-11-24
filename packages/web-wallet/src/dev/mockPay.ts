@@ -6,7 +6,7 @@
 import { parseUnits, type Hex } from "viem"
 import type { RequestInlinePacket } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
-import { buildErc20TransferUri } from "../features/requests/eip681"
+import { buildErc20TransferUri } from "@obsidion/wallet-features/eip681"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { holdPayment } from "../features/requests/unresolvedPayment"
 import { DEMO_L1_TOKEN } from "./fakeL1Rpc"

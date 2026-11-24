@@ -12,8 +12,9 @@
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
 import type { PageFacts } from "../../session/pageChain"
-import { refundedEntry } from "../registration/admission"
-import { assertEarnedQuote } from "../registration/earnedQuote"
+import { refundedEntry } from "@obsidion/wallet-features/registration/admission"
+import { askRules } from "../registration/askRules"
+import { assertEarnedQuote } from "@obsidion/wallet-features/registration/earnedQuote"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -54,7 +55,7 @@ import {
   wireTermsFundLink,
   wireTermsFundTicket,
 } from "../registration/registrationTerms"
-import { linkIdentity } from "../paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
@@ -67,10 +68,18 @@ import {
   type PasskeyRequestScope,
   currentDevicePosture,
 } from "@obsidion/passkey-web"
-import { GateCancelledError, type CeremonyGate, isGateCancelled } from "../identity/ceremonyGate"
-import { markMovedAccount, movedAccount, type MovedAccount } from "../identity/movedAccount"
 import {
-  PasskeyMismatchError,
+  GateCancelledError,
+  type CeremonyGate,
+  isGateCancelled,
+} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../platform/browserPlatform"
+import {
+  markMovedAccount,
+  movedAccount,
+  type MovedAccount,
+} from "@obsidion/wallet-features/engine/identity/movedAccount"
+import {
   adoptRecoveredAccount,
   attemptFrom,
   ceremonyPath,
@@ -80,8 +89,9 @@ import {
   settleRecovery,
   type CeremonyRequest,
   type InstalledKey,
-  type SignInDeps,
-} from "../identity/passkeyAccount"
+} from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+import { PasskeyMismatchError } from "../identity/passkeyMismatch"
+import type { WebSignIn } from "../identity/signInDeps"
 import type { OnboardingKeys } from "../../session/account"
 import { accountServiceFor, registrationSessionDeps } from "../registration/registrationDeps"
 import {
@@ -330,7 +340,7 @@ function signInRequest(options: {
  */
 async function enterKeyMaterial(options: {
   auth: WebAlphaAuthService
-  gate: CeremonyGate
+  gate: CeremonyGate<BrowserPasskey>
   chooser?: boolean
   phone?: boolean
   hints?: SignInHints
@@ -637,7 +647,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
       throw new WalletError("registration.restartWrongWallet")
     }
     const refund = await deps.recovery.assertRefunded(refundedRecord)
-    entry = refundedEntry(refundedRecord, refund)
+    entry = refundedEntry(askRules, refundedRecord, refund)
   }
   const session = await deps.sessionDeps(onStage)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
@@ -706,7 +716,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
         (await deps.redeemTicket(() => onStage?.("ticket_prove"))) === "unavailable"
       if (ticket) onStage?.("reserve")
       const claim = await accountService.signDomain(...args)
-      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms)
+      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(askRules, claim.terms)
       if (linkDeposit && (await linkCoversDeposit(linkDeposit, claim.terms, deps.withdrawalFee)))
         depositLink = linkDeposit
       return claim
@@ -785,11 +795,11 @@ export async function enterWithPasskey(
   page: PageFacts,
   handle: string | undefined,
   options: {
-    signIn: SignInDeps
+    signIn: WebSignIn
     contractService: ContractService
     tiers?: AnchorTier[]
     grantToken?: string
-    gate: CeremonyGate
+    gate: CeremonyGate<BrowserPasskey>
     chooser?: boolean
     /** Steer a laptop's prompt to the phone, the wrong-key card's way on. */
     phone?: boolean
@@ -994,7 +1004,7 @@ async function enterOnce(
       undefined,
       active,
     )
-    if (moved) markMovedAccount(derived)
+    if (moved) markMovedAccount(options.signIn.session.page.platform.storage, derived)
     // The commit stands, but a scope that ended while the account was persisted hands nothing back:
     // no result reaches a screen the user left.
     throwIfEnded()

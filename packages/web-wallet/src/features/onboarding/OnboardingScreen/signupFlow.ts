@@ -18,6 +18,10 @@ import {
   type RegistrationRoute,
   chainOf,
   type Session,
+  commitRegistrationProverTip,
+  feeField,
+  loadRegistrationTerms,
+  type ChosenTag,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
@@ -54,12 +58,19 @@ import {
 } from "../../../session/account"
 import { handOffAccount, signedInAccount } from "../../../session/session"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import { isGateCancelled, PHONE_CREATION, type CeremonyGate } from "../../identity/ceremonyGate"
+import {
+  isGateCancelled,
+  type CeremonyGate,
+} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { isPasskeyNotOffered } from "../../identity/PasskeyRefusal"
-import { PasskeyMismatchError, reusePasskeyAccount } from "../../identity/passkeyAccount"
-import { signOut } from "../../identity/signOut"
+import { reusePasskeyAccount } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+import { PasskeyMismatchError } from "../../identity/passkeyMismatch"
+import { signInDeps } from "../../identity/signInDeps"
+import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
+import { PHONE_CREATION } from "../../identity/signUpSheetOptions"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
-import { markNewAccountHere } from "../../migration/upgradeLock"
+import { markNewAccountHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import {
   clearClaimStash,
   clearTicketSignup,
@@ -71,7 +82,7 @@ import {
 } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { obtainEmailClaimProof } from "../../paylink/emailClaim"
-import { linkIdentity } from "../../paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { openStashedLink } from "../../paylink/linkStatus"
 import {
   afterGate,
@@ -95,24 +106,21 @@ import {
   saveTicketSignupAccount,
 } from "../../paylink/ticketSignupAccount"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
-import { expectsEarned, hasDepositAdmission } from "../../registration/admission"
+import {
+  expectsEarned,
+  hasCustody,
+  hasDepositAdmission,
+} from "@obsidion/wallet-features/registration/admission"
+import { admissionRules } from "../../registration/askRules"
 import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
-import {
-  commitRegistrationProverTip,
-  feeField,
-  loadRegistrationTerms,
-  rememberReissuedClaim,
-  wireTermsFundTicket,
-} from "../../registration/registrationTerms"
-import type { ChosenTag } from "../../registration/signupStash"
+import { rememberReissuedClaim, wireTermsFundTicket } from "../../registration/registrationTerms"
 import {
   abandonPendingRegistration,
   buildWebDetectionDeps,
   cacheConfirmedNameClaim,
   closeRegistration,
-  hasCustody,
   loadedRegistrations,
   runDetectionTick,
 } from "../../registration/webRegistration"
@@ -186,7 +194,7 @@ export interface SignupDeps {
 /** The screen's latest render: what the flow reads when it acts, not when it opened. */
 export interface SignupInputs {
   navigate: NavigateFunction
-  gate: { gate: CeremonyGate; cancel(): void; dismiss(): void }
+  gate: { gate: CeremonyGate<BrowserPasskey>; cancel(): void; dismiss(): void }
   /** The ticket signup's hold and speed, from the paylink's hooks. */
   ticketHeld: boolean
   ticketSpeed?: Pick<RegistrationSpeed, "decision" | "settle">
@@ -419,15 +427,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     const wallet = valueOf(session.wallet)
     if (!wallet) throw new WalletError("wallet.notReady")
     return passkeyAttempt(REUSE_PASSKEY, (scope) =>
-      io.reuse(
-        wallet,
-        { session, accounts: () => signedInAccount(session) },
-        address,
-        hints,
-        latest().gate.gate,
-        signal,
-        scope,
-      ),
+      io.reuse(wallet, signInDeps(session), address, hints, latest().gate.gate, signal, scope),
     )
   }
 
@@ -483,7 +483,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     const { route } = s()
     return (
       terms?.earnedExpected === true ||
-      (rec !== null && hasDepositAdmission(session.sipaDeposits, rec)) ||
+      (rec !== null && hasDepositAdmission(admissionRules, session.sipaDeposits, rec)) ||
       route === "random" ||
       route === "past_user"
     )
@@ -1064,7 +1064,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     }
     dispatch({ type: "entry", failed: false })
     // An account created here is new on this version: nothing older to upgrade.
-    if (s().created === address) markNewAccountHere(config, address)
+    if (s().created === address) markNewAccountHere(deps.session.page, address)
     if (confirmed) signup.clearGrant(tag)
     // A deposit cannot recreate missing passkey metadata: the account is recovered on /enter.
     if (
@@ -1553,7 +1553,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       record: rec,
       identityTag: identity.value?.handle,
       entered: !!enteredIdentity(identity, device.passkeyMap, config.rpId),
-      admitted: hasDepositAdmission(session.sipaDeposits, rec),
+      admitted: hasDepositAdmission(admissionRules, session.sipaDeposits, rec),
       refunded: rec.replaced?.refunded === true,
       keysHeld: !!keys && !recovered,
       signedIn: device.storageId === session.namespace.id && device.msk !== null,

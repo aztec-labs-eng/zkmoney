@@ -1,6 +1,7 @@
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { offerFailed, shownOffer, type GoldenTicketOffer } from "./ticketOffer"
+import type { GoldenTicketOffer } from "@obsidion/front-core"
+import { offerFailed, shownOffer } from "@obsidion/wallet-features/paylink/ticketOffer"
 
 /** The offer read as a page sees it. `offer` is undefined while the read is in flight or failed. */
 export interface GoldenTicketOfferRead {

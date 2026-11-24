@@ -1,5 +1,5 @@
 import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/front-core"
-import type { WalletAction } from "../actionGate"
+import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import type { SavingsAccount } from "../savings/AccountSwitcher/AccountSwitcher"
 import type { UpgradeStatus } from "./migrationDialog"
 import { usdBalance } from "../../ui/format"

@@ -10,7 +10,6 @@ import {
 } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
-import type { DepositAddress } from "../../../src/features/sipa/depositTarget"
 import { testScreenings } from "../../support/page"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
@@ -24,7 +23,7 @@ const resolveDefault = async (...args: unknown[]): Promise<DepositAddress> => {
   return { address: "0xdeadbeef", name: "alice.oxide.eth" }
 }
 const depositAddress = vi.fn<(...args: unknown[]) => Promise<DepositAddress>>(resolveDefault)
-const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
+const MANIFEST_TOKEN = vi.hoisted(() => "0x00000000000000000000000000000000000000bb" as Hex)
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
 const aztec = { obsidionWallet: { networkId: "0xnet" } }
@@ -35,9 +34,7 @@ const held = vi.hoisted(() => vi.fn(async (): Promise<bigint> => 0n))
 const fireEvent = vi.hoisted(() => vi.fn())
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
-)
+const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
   fireEvent,
@@ -49,7 +46,7 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 // One instance, like the session's: the screen keys effects off its identity.
 const gateway = { depositAddress }
-vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const own = singleToken(MANIFEST_TOKEN, "TEST")
   return mockLoadDepositFacts(
@@ -71,11 +68,12 @@ const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { AddressesPublishingError } = await import(
-  "../../../src/features/deposit/addressesPublishing"
+  "@obsidion/wallet-features/deposit/addressesPublishing"
 )
 const { defaultConfig } = await import("../../support/page")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 import { PAID_ASK, RANDOM, usd } from "../../support/registrationPrices"
+import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
@@ -92,7 +90,7 @@ let wallet: ReturnType<typeof fakeL1Wallet>
 beforeEach(async () => {
   // An account's session: a visitor's files no registration.
   await writeDeviceKeys(deviceDb, { storageId: "a1" })
-  const session = openTestSession({
+  const session = openTestSession({ capacity: capacityFake,
     wallet: aztec.obsidionWallet,
     contractService: {},
     account: { getAddress: () => "0xaztec" },

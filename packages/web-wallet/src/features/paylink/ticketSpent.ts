@@ -1,5 +1,5 @@
 import { DEVICE_KEYS, type DeviceState } from "../../platform/storage/deviceKeys"
-import { linkIdentity } from "./linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import type { TicketDevice } from "./ticketSignupAccount"
 
 /**

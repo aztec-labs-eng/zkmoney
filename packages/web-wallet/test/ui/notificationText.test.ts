@@ -1,6 +1,8 @@
 // @vitest-environment node
 /** A bell entry names its sender as the activity row does, and quotes its figure in dollars. */
 import {
+  INTERRUPTED_ERRORS,
+  paylinkWindowRevert,
   truncateMiddle,
   type NotificationEntry,
   type OperationRecord,
@@ -8,8 +10,9 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
-import { sponsorshipErrorCopy } from "../../src/features/allowance/sponsorshipError"
-import { operationIdOf, operationText } from "../../src/features/operations/operationEntries"
+import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
+import { operationText } from "@obsidion/wallet-features/operations/operationEntries"
+import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { fmt } from "../../src/lib/fmt"
 import copy from "../../src/ui/notifications.copy"
 import { notificationText } from "../../src/ui/notificationText"
@@ -62,6 +65,14 @@ describe("a new contact's entry", () => {
 })
 
 describe("an operation's entry", () => {
+  const ended = (record: Partial<OperationRecord>) =>
+    notificationText({
+      about: {
+        kind: "operation",
+        record: { operationId: "o", state: "failed", summary: "$1", ...record } as OperationRecord,
+      },
+    })
+
   it("reads as the operation's own text", () => {
     const record = {
       operationId: "o",
@@ -69,8 +80,9 @@ describe("an operation's entry", () => {
       state: "settled",
       summary: "$3",
     } as OperationRecord
+    const none = { interrupted: () => undefined, named: () => undefined, refused: () => undefined }
     expect(notificationText({ about: { kind: "operation", record } })).toEqual(
-      operationText(record),
+      operationText(record, none),
     )
   })
 
@@ -85,11 +97,26 @@ describe("an operation's entry", () => {
       summary: "$1",
       error: refusal,
     } as OperationRecord
-    const { description } = operationText(record)
+    const { description } = notificationText({ about: { kind: "operation", record } })
     expect(description).toBe(
       ["$1", sponsorshipErrorCopy(refusal, "contact:send")!.message].join(". "),
     )
     expect(description).toMatch(words)
+  })
+
+  it.each([
+    ["send", INTERRUPTED_ERRORS.send],
+    ["paylink-create", INTERRUPTED_ERRORS.paylinkCreate],
+    ["paylink-claim", INTERRUPTED_ERRORS.paylinkClaim],
+  ])("words a %s the tab closed on as its activity row does", (flow, row) => {
+    expect(ended({ flow, cause: "interrupted" }).description).toBe(["$1", row].join(". "))
+  })
+
+  it("words a claim outside its window as the claim screen does, without its summary", () => {
+    const error = "Assertion failed: window not open"
+    expect(ended({ flow: "paylink-claim", error }).description).toBe(
+      claimWindowRevertCopy(paylinkWindowRevert(error))!.message,
+    )
   })
 })
 
@@ -126,12 +153,5 @@ describe("a vault move's burn", () => {
     const text = ended(vault, { direction: "out", intoHoldingId: "vault-b" })
     expect(text.title).not.toEqual(ended(vault, { direction: "out" }).title)
     expect(text.title).not.toEqual(ended(burn({})).title)
-  })
-})
-
-describe("operationIdOf", () => {
-  it("reads the operation an operation entry stands for, and none for any other entry", () => {
-    expect(operationIdOf("operation:op1")).toBe("op1")
-    expect(operationIdOf("receive:0xaa")).toBeUndefined()
   })
 })

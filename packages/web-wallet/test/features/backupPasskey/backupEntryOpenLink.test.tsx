@@ -26,10 +26,10 @@ const NOW = 1_800_000_000
 vi.mock("../../../src/features/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ hydrated: true, records: [] }),
 }))
-vi.mock("../../../src/features/migration/oldVersionBalance", () => ({
+vi.mock("../../../src/features/migration/useOldVersionHoldings", () => ({
   useOldVersionHoldings: () => ({ pending: false, total: 0n }),
 }))
-vi.mock("../../../src/features/migration/upgradeLock", () => ({
+vi.mock("../../../src/features/migration/useUpgradeLock", () => ({
   useUpgradeLock: () => ({ state: "released" }),
 }))
 vi.mock("../../../src/features/registration/registrationResume", () => ({

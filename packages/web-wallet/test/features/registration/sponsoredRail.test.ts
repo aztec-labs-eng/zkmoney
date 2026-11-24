@@ -7,8 +7,10 @@ import { fixed, memoryStore, queries } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
 import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
-import { sponsoredRail } from "../../../src/features/registration/registrationTasks"
-import { sponsoredRailPending } from "../../../src/features/registration/sponsoredRailReadiness"
+import {
+  sponsoredRail,
+  sponsoredRailPending,
+} from "../../../src/features/registration/sponsoredRailReadiness"
 
 const MESSAGE: RegistrationPending = { pending: "message" }
 const IMPORT: RegistrationPending = { pending: "import", messageHash: Fr.ONE }

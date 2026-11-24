@@ -7,23 +7,23 @@ import {
   type PendingRegistrationRecord,
   type RegistrationTerms,
   type Session,
+  feeField,
+  updateRegistrationTerms,
+  quoteExpired,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
-  feeField,
-  updateRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
-  quoteExpired,
   registrationOffer,
   signedSchedule,
 } from "../registration/registrationTerms"
-import { readRegistrationStage } from "../registration/openRegistration"
+import { readRegistrationStage } from "@obsidion/wallet-features/engine/registration/registrationStage"
 import { loadedRegistrations } from "../registration/webRegistration"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
-import { linkIdentity } from "./linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { isTicketSignupCreating, loadTicketSignupAttempt } from "./ticketSignupAccount"
-import type { Claims } from "./claims"
+import type { Claims } from "@obsidion/front-core"
 
 /** What the continuation reads in the session it runs in. */
 type TicketReads = Pick<Session, "registrations" | "sipaDeposits" | "withdrawals">
