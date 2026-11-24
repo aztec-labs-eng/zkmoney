@@ -7,10 +7,7 @@ import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   backupAddTakesMs,
   DEFAULT_PROOF_LATENCY,
-  serviceStatus,
-  UNREAD,
   type BackupAddRelease,
-  type BackupRotationRecord,
   type BurnDurations,
   type QueryFactory,
   type WithdrawalPhase,
@@ -20,10 +17,8 @@ import {
   burnLanding,
   SWAP_QUOTE_REFRESH_MS,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { withTimeout } from "@obsidion/front-core"
-import { useSession } from "../../session/session"
 
 /** A cold proof calibration scans L1 logs; past this the bound takes the usual proof time. */
 const CALIBRATE_WITHIN_MS = 10_000
@@ -114,27 +109,3 @@ const LANDED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
 export const fundingBlock = (
   row?: Pick<WithdrawalRecord, "phase" | "blockNumber">,
 ): number | undefined => (row && LANDED_PHASES.has(row.phase) ? row.blockNumber : undefined)
-
-/**
- * The release for the funding that landed in `landedBlock`, or for one landing now, while a screen
- * `shows` the add's time and the wallet is up; undefined while it loads or where a read failed.
- */
-export function useBackupAddRelease(
-  shows: boolean,
-  landedBlock: number | undefined,
-): BackupAddRelease | undefined {
-  const { backupAddRelease, wallet } = useSession()
-  const up = useStore(wallet, serviceStatus) === "ready"
-  const state = useStore(shows && up ? backupAddRelease(landedBlock) : UNREAD)
-  if (state.status !== "ready") return undefined
-  // A wait before landing counts from now, so one whose refresh failed has gone stale.
-  return landedBlock === undefined && state.error !== undefined ? undefined : state.value
-}
-
-/** The attempt's funding as the withdrawal tracker has it; each send writes the same row. */
-export function useFundingRow(record: BackupRotationRecord | null): WithdrawalRecord | undefined {
-  const session = useSession()
-  const { records } = useStore(session.withdrawals.list)
-  const localId = record?.fundings.at(-1)?.localId
-  return localId === undefined ? undefined : records.find((row) => row.localId === localId)
-}

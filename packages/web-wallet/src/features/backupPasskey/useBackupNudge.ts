@@ -5,7 +5,8 @@ import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
 import { selectMoveUnfinished } from "./accountHistory"
-import { fundingBlock, useBackupAddRelease, useFundingRow } from "./backupAddTime"
+import { fundingBlock } from "./backupAddTime"
+import { useBackupAddRelease, useFundingRow } from "./useBackupAddTime"
 import { savingsMoving, withdrawalInFlight } from "./backupPasskeyFacts"
 import {
   backupNudge,
