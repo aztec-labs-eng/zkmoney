@@ -6,7 +6,7 @@ import { NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
-import { useInvite } from "../../invite/useInvite"
+import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
 import { fireOnboardingEvent } from "../../../lib/analytics"
 import { usdFigure } from "../../../ui/format"
 import {
@@ -54,7 +54,7 @@ export function ChooseNameSheet({
   const [route, setRoute] = useState<"invite" | "past-user" | "pay">("pay")
   const verified = usePastUserCheck(session).state.step === "confirmed"
   const verifying = useStore(session.pastUser.state, (s) => s.open)
-  const invite = useInvite()
+  const invite = useInvite(session)
 
   const deposit = () => {
     onClose()
