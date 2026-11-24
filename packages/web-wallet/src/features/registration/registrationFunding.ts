@@ -4,8 +4,7 @@ import {
   type QueryState,
   type RegistrationFunding,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 
 const UNREAD = memoryStore<QueryState<RegistrationFunding | null>>({
   status: "pending",

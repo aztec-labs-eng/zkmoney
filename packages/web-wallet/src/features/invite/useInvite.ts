@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { loadInvite, type Invite } from "@obsidion/wallet-features/flows/invite/loadInvite"
-import { useSession } from "../../session/session"
+import { useSession } from "@obsidion/front-core/react"
 
 /** `enabled`: off where no account exists yet, so nothing is read. */
 export function useInvite(enabled = true): Invite {

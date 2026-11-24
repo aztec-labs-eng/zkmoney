@@ -29,7 +29,7 @@ import {
 } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "../../session/session"
+import { useSession } from "@obsidion/front-core/react"
 import { ChainIcon } from "../ChainIcon/ChainIcon"
 import { costCopy, recoveryCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { migrationAmounts } from "@obsidion/front-core"

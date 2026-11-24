@@ -4,9 +4,8 @@ import {
   type ReadonlyStore,
   type L1TokenBalance,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
-import { useSession } from "../../session/session"
 
 export type { L1TokenBalance }
 

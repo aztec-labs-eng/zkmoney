@@ -139,7 +139,22 @@ describe("wallet-features lint", () => {
     expect(await rulesFor("src/flows/demo/demoTask.ts", code)).toContain(IMPORT)
   })
 
-  it("accepts a hook over react and front-core's ./react in src/flows/", async () => {
+  it.each([
+    ["react", 'import { useMemo } from "react"\n\nexport const memo = useMemo\n'],
+    [
+      "front-core's ./react",
+      'import { useStore } from "@obsidion/front-core/react"\n\nexport const read = useStore\n',
+    ],
+  ])("rejects an import of %s in a flow or a Task, which is not a hook file", async (_, code) => {
+    expect(await rulesFor("src/flows/demo/demoTask.ts", code)).toContain(IMPORT)
+  })
+
+  it("rejects a dynamic import of react in a flow or a Task", async () => {
+    const code = 'export const load = () => import("react")\n'
+    expect(await rulesFor("src/flows/demo/demoTask.ts", code)).toContain(DYNAMIC)
+  })
+
+  it("accepts a hook over react and front-core's ./react in a hook file in src/flows/", async () => {
     const code = [
       'import { useSession, useStore } from "@obsidion/front-core/react"',
       'import { useMemo } from "react"',

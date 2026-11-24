@@ -1,8 +1,7 @@
 import { Network } from "@obsidion/core/constants"
 import { claimRecord, type RegistrationTerms } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import type { WebWalletConfig } from "../../config/env"
-import { useSession } from "../../session/session"
 import errorWords from "../../errors/catalog.copy"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */

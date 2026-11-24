@@ -4,7 +4,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { Modal } from "../../ui/Modal"
 import { cancelRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
-import { useSession } from "../../session/session"
+import { useSession } from "@obsidion/front-core/react"
 import copy from "./CancelRequestLinkModal.copy"
 
 /**

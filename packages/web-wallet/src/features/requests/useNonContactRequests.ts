@@ -1,9 +1,8 @@
 import { useMemo } from "react"
 import { nonContactInbox, type PaymentRequest } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../session/contacts"
 import { saveSetting } from "../../platform/storage/deviceKeys"
-import { useSession } from "../../session/session"
 
 /** Pending requests from people outside the contact book. Empty while the Settings toggle is off. */
 export function useNonContactRequests(): {

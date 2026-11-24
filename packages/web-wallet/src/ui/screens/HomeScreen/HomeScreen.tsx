@@ -22,7 +22,8 @@ import {
   selectSavingsRate,
   selectVaultSwappable,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNotice/HighGasNotice"
@@ -36,8 +37,6 @@ import { ActivationHome } from "../../../features/onboarding/ActivationHome/Acti
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
 import { useActionGuard } from "../../../features/actionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "../../../session/session"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { ClaimLinkSheet } from "../../../features/paylink/ClaimLinkSheet/ClaimLinkSheet"
 import { AccountSwitcher } from "../../../features/savings/AccountSwitcher/AccountSwitcher"

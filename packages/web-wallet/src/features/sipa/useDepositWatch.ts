@@ -1,7 +1,6 @@
 import type { Address } from "viem"
 import { memoryStore, type SipaDeposit } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 
 export const NEVER_READ = memoryStore<number | undefined>(undefined).readonly
 

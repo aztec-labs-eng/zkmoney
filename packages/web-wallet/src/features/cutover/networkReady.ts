@@ -3,8 +3,7 @@
  * withdrawal wait ("Waiting for network"); the own-wallet route does not. Final once seen.
  */
 import { UNREAD, serviceStatus } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 
 /** True once the network has proven a checkpoint. */
 export function useNetworkReady(): boolean {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import type { ContactRow as ContactRowData } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
@@ -9,7 +9,6 @@ import { voucherAvailable } from "@obsidion/wallet-features/flows/paylink/sponso
 import { usePaylinkDeps } from "../../paylink/usePaylinkDeps"
 import { StableCopy } from "../../../ui/StableCopy"
 import { holdOrder, recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
-import { useSession } from "../../../session/session"
 import styles from "./SendScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/SendScreen/SendScreen.copy"
 

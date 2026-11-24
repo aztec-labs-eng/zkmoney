@@ -1,6 +1,5 @@
 import { UNREAD } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 
 /** The active deployment's withdrawal fee for a render; undefined until it lands, or while `enabled` is false. */
 export function useActiveWithdrawalFee(enabled = true): bigint | undefined {

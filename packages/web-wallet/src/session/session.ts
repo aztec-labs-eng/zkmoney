@@ -178,6 +178,3 @@ export function signedInAccount(
   if (!record) throw new WalletError("wallet.notReady", "no account session")
   return record
 }
-
-/** The open session of the holder the wallet's root mounts, `openedSession`. */
-export { useSession } from "@obsidion/front-core/react"

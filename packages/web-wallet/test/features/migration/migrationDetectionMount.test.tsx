@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
+import { SessionSource } from "@obsidion/front-core/react"
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
 import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { fmt } from "../../../src/lib/fmt"
@@ -185,10 +186,7 @@ vi.mock("../../../src/session/session", async () => {
       read: () => h.recordState(),
     }),
   }
-  return {
-    openedSession: core.memoryStore({ operations }).readonly,
-    useSession: () => session,
-  }
+  return { openedSession: core.memoryStore(session).readonly }
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@obsidion/front-core")>()
@@ -313,7 +311,11 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 const { showReportableError } = await import("../../../src/errors/errorModal")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
-await import("../../../src/session/session")
+const { openedSession } = await import("../../../src/session/session")
+/** `node` under the session holder the wallet's root mounts, holding the mocked session. */
+const inSession = (node: React.ReactNode) => (
+  <SessionSource value={openedSession}>{node}</SessionSource>
+)
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
 const remove = vi.spyOn(notes.store, "remove")
@@ -420,12 +422,14 @@ function Status() {
 async function render({ request = true } = {}) {
   await act(async () => {
     root.render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <MigrationDetectionMount />
-        </MemoryRouter>
-        <Status />
-      </QueryClientProvider>,
+      inSession(
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <MigrationDetectionMount />
+          </MemoryRouter>
+          <Status />
+        </QueryClientProvider>,
+      ),
     )
   })
   if (request) await act(async () => openMigrationDialog())
@@ -1978,7 +1982,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).toContain("Keep zk.money open")
     const shell = document.createElement("div")
     const shellRoot = createRoot(shell)
-    await act(async () => shellRoot.render(<KeepOpenNotice />))
+    await act(async () => shellRoot.render(inSession(<KeepOpenNotice />)))
     const line = () =>
       shell.querySelector("[data-testid=keep-open-notice]")?.getAttribute("data-line")
     expect(detectedModal()?.textContent).toContain("Upgrading...")
@@ -2393,12 +2397,14 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     }
     await act(async () => {
       root.render(
-        <QueryClientProvider client={client}>
-          <MemoryRouter>
-            <MigrationDetectionMount />
-          </MemoryRouter>
-          <History />
-        </QueryClientProvider>,
+        inSession(
+          <QueryClientProvider client={client}>
+            <MemoryRouter>
+              <MigrationDetectionMount />
+            </MemoryRouter>
+            <History />
+          </QueryClientProvider>,
+        ),
       )
     })
     const run = vi.fn()
@@ -2602,13 +2608,15 @@ describe("MigrationDetectionMount — old-version holdings", () => {
   async function renderWithHome() {
     await act(async () => {
       root.render(
-        <QueryClientProvider client={client}>
-          <MemoryRouter>
-            <MigrationDetectionMount />
-          </MemoryRouter>
-          <Status />
-          <Waiting />
-        </QueryClientProvider>,
+        inSession(
+          <QueryClientProvider client={client}>
+            <MemoryRouter>
+              <MigrationDetectionMount />
+            </MemoryRouter>
+            <Status />
+            <Waiting />
+          </QueryClientProvider>,
+        ),
       )
     })
   }

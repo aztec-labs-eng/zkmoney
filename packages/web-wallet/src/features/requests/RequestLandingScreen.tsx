@@ -26,7 +26,7 @@ import {
   serviceStatus,
   loadDepositTokens,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import {
@@ -43,7 +43,6 @@ import { usdBalance } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
 import { enteredIdentity } from "../../session/account"
-import { useSession } from "../../session/session"
 import { resolveTagForCommit } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"

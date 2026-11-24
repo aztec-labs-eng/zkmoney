@@ -1,12 +1,11 @@
 import { useState } from "react"
-import { useStartAssets } from "@obsidion/front-core/react"
+import { useSession, useStartAssets } from "@obsidion/front-core/react"
 import {
   OnboardingScreen,
   type OnboardingScreenProps,
 } from "../onboarding/OnboardingScreen/OnboardingScreen"
 import { pendingTicketRegistration } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { usePaylinkKit } from "./usePaylinkDeps"
-import { useSession } from "../../session/session"
 
 /**
  * The signup wizard with the paylink services a ticket-funded signup claims its link with. For a

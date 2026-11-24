@@ -5,8 +5,7 @@ import type {
   PortalCapacityStore,
   RequiredCredit,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import {
   fundingCapacityView,
   type FundingCapacityView,

@@ -5,11 +5,10 @@ import {
   NO_SERVICE,
   serviceStatus,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../session/contacts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
-import { useSession } from "../../session/session"
 import { useDepositWatch } from "../sipa/useDepositWatch"
 import {
   clearCode,

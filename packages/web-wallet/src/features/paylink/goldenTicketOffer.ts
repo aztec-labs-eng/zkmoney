@@ -1,5 +1,4 @@
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import type { GoldenTicketOffer } from "@obsidion/front-core"
 import { offerFailed, shownOffer } from "@obsidion/wallet-features/paylink/ticketOffer"
 

@@ -1,6 +1,5 @@
 import { HoldingRow, Shimmer, SkeletonBlock } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { useActivityHost } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { COIN, HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
 import { selectHoldingRows } from "@obsidion/front-core"

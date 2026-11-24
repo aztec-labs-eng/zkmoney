@@ -1,4 +1,4 @@
-import { useSession } from "../../session/session"
+import { useSession } from "@obsidion/front-core/react"
 import { freshAddressAvailable, swapEscrowAvailable, swapManifestRead } from "@obsidion/front-core"
 import { useOxideTuple } from "./useOxideTuple"
 

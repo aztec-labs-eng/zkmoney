@@ -1,6 +1,5 @@
-import { useEnsName } from "@obsidion/front-core/react"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "../session/session"
+import { useEnsName, useSession } from "@obsidion/front-core/react"
 import { shortL1Addr } from "./format"
 import { Blockie } from "./L1AddressText"
 

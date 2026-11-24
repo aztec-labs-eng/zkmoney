@@ -5,7 +5,7 @@ const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
   engine: ["src/**/*.ts"],
-  hooks: ["src/flows/**/*.ts"],
+  hooks: ["src/flows/**/use*.ts"],
   pageTime: ["src/**/*.ts"],
   tests: ["test/**/*.ts"],
   copyFreeTests: true,
@@ -15,10 +15,10 @@ const lint = migrated({
 // view code and no browser global, and it reaches front-core only through ./headless. Only
 // src/flows/ runs front-core, the SDK and viem, and Hermes does not load it until S9: every other
 // file imports them, and src/flows/ itself, for their types only. src/flows/ also holds the hooks,
-// so it alone imports react and front-core's ./react.
-const VIEWS =
-  "Keep view code out of wallet-features: a view draws what a Selector returns."
-const HOOKS = "Only src/flows/ imports React: put this hook beside its domain's flows there."
+// each in a use*.ts file, and only those files import react and front-core's ./react.
+const VIEWS = "Keep view code out of wallet-features: a view draws what a Selector returns."
+const HOOKS =
+  "Only a hook file, src/flows/<domain>/use*.ts, imports React: put this hook there, beside its domain's flows."
 const FRONT_CORE = "Import front-core through @obsidion/front-core/headless."
 const FLOWS_FRONT_CORE =
   "Import front-core through @obsidion/front-core/headless, or ./react for a hook."
@@ -41,6 +41,11 @@ const SHARED = [
   { regex: "^\\.\\.?(/\\.\\.)*/?$|(^|/)index(\\.[cm]?[jt]sx?)?$", message: BARREL },
 ]
 const IMPORTS = [
+  ...SHARED,
+  { regex: "^(react|@obsidion/front-core/react)$", message: HOOKS },
+  { regex: "^@obsidion/front-core(?!/(headless|react)$)(/.*)?$", message: FRONT_CORE },
+]
+const HOOK_IMPORTS = [
   ...SHARED,
   { regex: "^@obsidion/front-core(?!/(headless|react)$)(/.*)?$", message: FLOWS_FRONT_CORE },
 ]
@@ -139,6 +144,13 @@ export default [
       "features/no-barrel": "error",
       "features/no-jsx": "error",
       "features/no-restricted-dynamic-imports": ["error", { patterns: IMPORTS }],
+    },
+  },
+  {
+    files: ["src/flows/**/use*.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: HOOK_IMPORTS }],
+      "features/no-restricted-dynamic-imports": ["error", { patterns: HOOK_IMPORTS }],
     },
   },
   {

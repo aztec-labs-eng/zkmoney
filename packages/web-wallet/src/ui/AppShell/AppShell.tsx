@@ -26,7 +26,7 @@ import {
 } from "@obsidion/front-core"
 import { useTagPresentationPending } from "../../features/registration/webRegistration"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { openedSession, useSession } from "../../session/session"
+import { openedSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { nextTheme, type Theme } from "../../platform/storage/theme"
 import { ScannerModal } from "../../features/scan/ScannerModal"
@@ -40,7 +40,7 @@ import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
-import { useStore } from "@obsidion/front-core/react"
+import { useSessionOf, useStore } from "@obsidion/front-core/react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
@@ -150,7 +150,7 @@ export function SidebarLayout({
 }) {
   const navigate = useNavigate()
   const location = useLocation()
-  const session = useSession()
+  const session = useSessionOf(openedSession)
   const theme = useStore(session.page.theme.current)
   const identityView = useStore(session.identity)
   const identity = identityView.value

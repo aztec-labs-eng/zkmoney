@@ -9,7 +9,7 @@ import {
   type Operations,
   type RecordSet,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import {
   currentOperation,
   selectKeepOpenNotice,
@@ -19,7 +19,7 @@ import {
   type TabLine,
 } from "@obsidion/wallet-features/operations/operations"
 import { useState } from "react"
-import { openedSession, useSession } from "../../session/session"
+import { openedSession } from "../../session/session"
 
 const NONE: Pick<Operations, "view" | "live" | "running" | "tabBound"> = {
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1778

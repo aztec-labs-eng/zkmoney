@@ -1,5 +1,5 @@
 import { memoryStore } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import {
   IOS_FLOOR_COPY,
   currentDevicePosture,
@@ -7,7 +7,6 @@ import {
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
-import { useSession } from "../../session/session"
 
 /** Off a phone the notice reads no claims, so it starts no probe. */
 const NO_CLAIMS = memoryStore<UserAgentInfo | undefined>(undefined).readonly

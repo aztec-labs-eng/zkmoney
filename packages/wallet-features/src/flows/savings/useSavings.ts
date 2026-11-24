@@ -14,6 +14,7 @@ import {
   selectSavingsTokens,
   type SavingsLine,
 } from "@obsidion/front-core/headless"
+import { selectSavingsShown } from "../../savings/savingsShown"
 
 /** The Savings surfaces show after the first balance. */
 const SHOWN_AFTER: After = { firstBalance: true }
@@ -26,7 +27,7 @@ export function useSavings(): SavingsLine & { available: boolean } {
   const { milestones, savingsLine } = useSession()
   const shown = useAfter(milestones, SHOWN_AFTER)
   const line = useStore(savingsLine)
-  return { available: shown && line.lines.length > 0, ...line }
+  return { available: selectSavingsShown(line, shown), ...line }
 }
 
 /** A holdings read that stays pending, for a visitor, built per mount. */

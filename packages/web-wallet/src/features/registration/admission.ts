@@ -2,9 +2,8 @@
 // view hooks over the admission rules.
 
 import { selectSipaDeposit, type PendingRegistrationRecord } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { admittedIn, depositShown } from "@obsidion/wallet-features/registration/admission"
-import { useSession } from "../../session/session"
 import { admissionRules } from "./askRules"
 
 export const useDepositAdmission = (record: PendingRegistrationRecord | null): boolean =>

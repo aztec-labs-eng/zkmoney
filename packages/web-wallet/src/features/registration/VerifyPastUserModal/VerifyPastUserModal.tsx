@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import {
   GradientSpinner,
   GradientText,
@@ -17,7 +17,6 @@ import type { ChosenNameClaim } from "../chooseOwnName"
 import { PastUserAddressInput } from "../PastUserAddressInput/PastUserAddressInput"
 import { usePastUserCheck } from "../pastUser"
 import { openVerifyPastUserFlow } from "../verifyPastUserFlow"
-import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/registration/VerifyPastUserModal/VerifyPastUserModal.copy"
 import { WalletError } from "@obsidion/core/errors"

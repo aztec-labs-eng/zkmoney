@@ -6,8 +6,7 @@ import {
   type BackupRotationState,
   type SavedRotations,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 
 /** Every rotation record of the account, kept current, whatever the settings flag says. */
 export const useBackupRotations = (): SavedRotations =>

@@ -7,7 +7,7 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { ManualExitSheet } from "./ManualExitSheet"
 import { selfRefundOldVersion } from "@obsidion/wallet-features/flows/withdraw/oldVersionSelfRefund"
-import { useSession } from "../../session/session"
+import { useSession } from "@obsidion/front-core/react"
 import { refundedMoves } from "@obsidion/front-core"
 
 const EXPLAINER =

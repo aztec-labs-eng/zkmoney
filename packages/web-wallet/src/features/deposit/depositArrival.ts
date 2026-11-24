@@ -1,6 +1,5 @@
 import { depositArrivalMinutes, depositArrivalSeconds, memoryStore } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 
 /** A clock that never ticks, read where nothing waits on the time. */
 export const NO_CLOCK = memoryStore(0).readonly

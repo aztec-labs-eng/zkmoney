@@ -1,7 +1,6 @@
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { DepositTokens } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 
 /** A component's read of the accepted tokens. */
 export interface DepositTokensRead {

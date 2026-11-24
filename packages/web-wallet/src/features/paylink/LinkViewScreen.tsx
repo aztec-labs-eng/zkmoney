@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { chainOf, serviceStatus, stashClaimLink } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import {
   DEFAULT_CONTRACTS,
   decodeLinkFragment,
@@ -27,7 +27,6 @@ import { usePolledChainSeconds } from "./chainTime"
 import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useShortLinkLookup } from "../shortLinks"
-import { useSession } from "../../session/session"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full

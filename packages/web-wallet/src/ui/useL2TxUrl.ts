@@ -1,7 +1,6 @@
 import { l2ExplorerTxEffectsBase, UNREAD } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 
 /**
  * The L2 explorer link for each hash of a row made on rollup `networkId`: a retired generation's row

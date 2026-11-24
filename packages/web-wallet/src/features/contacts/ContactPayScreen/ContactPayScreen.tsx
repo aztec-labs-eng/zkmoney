@@ -17,7 +17,7 @@ import {
   amountBucket,
 } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
@@ -42,7 +42,6 @@ import { PayAmountForm } from "../PayAmountForm"
 import { PayConfirmForm } from "../PayConfirmForm"
 import { PayWorking } from "../PayWorking"
 import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
 

@@ -15,7 +15,7 @@ import {
   selectPendingEntry,
   ticketSignupFunding,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
@@ -94,7 +94,6 @@ import {
 import { admissionRules, askedTotal, askRules } from "../../registration/askRules"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
 import { pendingEntry } from "@obsidion/wallet-features/flows/registration/registrationTasks"
-import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
 import styles from "./OnboardingScreen.module.css"

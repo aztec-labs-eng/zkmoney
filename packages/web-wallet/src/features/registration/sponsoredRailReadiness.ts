@@ -1,7 +1,6 @@
 /** The sponsored rail's readiness as the session's `sponsoredRail` query answers it, for views. */
 import { railPendingOf } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 
 /**
  * Whether the account still waits to ride the sponsored rail, from the `sponsoredRail` task.

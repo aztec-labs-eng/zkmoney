@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, type DevicePosture } from "@obsidion/passkey-web"
-import { useSession } from "../../session/session"
 import {
   openCeremonyGate,
   type CeremonyGate,

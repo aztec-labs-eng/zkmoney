@@ -16,8 +16,7 @@ import {
   type PortalCapacityState,
   type TargetCapacity,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 
 const UNPROVEN = unprovenPortal("The portal this address forwards to can't be confirmed.")
 

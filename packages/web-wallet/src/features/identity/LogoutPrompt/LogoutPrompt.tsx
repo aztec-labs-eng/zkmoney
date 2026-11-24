@@ -1,4 +1,4 @@
-import { useSession } from "../../../session/session"
+import { useSession } from "@obsidion/front-core/react"
 import { LogoutBlockedModal } from "../../../ui/LogoutBlockedModal"
 import { LogoutModal } from "../../../ui/LogoutModal"
 import { logout, stopPageWallet } from "@obsidion/wallet-features/flows/identity/logout"

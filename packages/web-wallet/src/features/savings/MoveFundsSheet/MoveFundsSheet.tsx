@@ -12,7 +12,7 @@ import {
   type SavingsMoveTiming,
   WalletError,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   GradientText,
@@ -73,7 +73,6 @@ import { moveNowEta } from "@obsidion/front-core"
 import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "@obsidion/wallet-features/savings/MoveFundsSheet/MoveFundsSheet.copy"
 import { fmt } from "../../../lib/fmt"

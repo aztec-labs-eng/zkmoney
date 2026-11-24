@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { Link } from "react-router-dom"
 import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
-import { useSession } from "../../../session/session"
+import { useSession } from "@obsidion/front-core/react"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"

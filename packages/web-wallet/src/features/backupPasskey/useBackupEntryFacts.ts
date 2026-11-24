@@ -5,9 +5,8 @@ import {
   type BackupLinkHold,
   type PaylinkRecord,
 } from "@obsidion/front-core"
-import { useAfter, useStore } from "@obsidion/front-core/react"
+import { useAfter, useSession, useStore } from "@obsidion/front-core/react"
 import { gatedLinks } from "@obsidion/wallet-features/backupPasskey/backupEntryGate"
-import { useSession } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/useOldVersionHoldings"
 import { upgradeMovedFunds } from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/useUpgradeLock"

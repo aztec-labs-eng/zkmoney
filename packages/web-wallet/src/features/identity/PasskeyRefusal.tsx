@@ -18,7 +18,7 @@ import {
   refusalFor as sharedRefusalFor,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import {
   STORED_ADDRESS_MISMATCH,
   GRANTED_REGISTRATION,
@@ -35,7 +35,6 @@ import {
   SET_UNREAD,
   type RouteRefusal,
 } from "@obsidion/front-core"
-import { useSession } from "../../session/session"
 import { showReportableError } from "../../errors/errorModal"
 import { PASSKEYS_DOCS_URL } from "../../lib/links"
 import type { MismatchVerdict } from "../../platform/auth/WebAlphaAuthService"

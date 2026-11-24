@@ -1,9 +1,8 @@
 import { UNREAD, type QueryEntry, type QueryState } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { tableRowByToken } from "@obsidion/core/oxide"
-import { useSession } from "../../session/session"
 
 const valueOf = <T>(state: QueryState<T>) => (state.status === "ready" ? state.value : undefined)
 

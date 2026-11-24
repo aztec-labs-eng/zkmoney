@@ -51,7 +51,8 @@ import {
   serviceStatus,
   settlementDecimals,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { useSession, useStore } from "@obsidion/front-core/react"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "../../../features/actionGate"
@@ -111,8 +112,6 @@ import {
 import copy from "../ActivityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "../../../session/session"
 import { useDepositTokens } from "../../../features/sipa/useDepositTokens"
 
 const hashOf = (item: RowItem) => (item.kind === "link" ? item.link.txHash : item.tx.txHash)

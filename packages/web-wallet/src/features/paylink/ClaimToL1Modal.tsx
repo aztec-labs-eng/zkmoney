@@ -17,7 +17,7 @@ import {
   type WithdrawalQuoteState,
   paylinkWindowRevert,
 } from "@obsidion/front-core"
-import { useLookup, useStore } from "@obsidion/front-core/react"
+import { useLookup, useSession, useStore } from "@obsidion/front-core/react"
 import type { PaylinkL1Proof, SwappedStablecoinPayout } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -31,7 +31,6 @@ import { useProvingOutcome } from "../../ui/hooks"
 import { useScreenFlow } from "../../ui/useScreenFlow"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../../session/useL1Wallet"
-import { useSession } from "../../session/session"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"

@@ -8,7 +8,7 @@ import {
   readStash,
   type PlatformErrors,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import type { TabKey, tabStash } from "../../platform/storage/tabStash"
@@ -16,7 +16,6 @@ import type { WebWalletConfig } from "../../config/env"
 import { collectOnboardingKeys } from "../../session/account"
 import { isWalletRejection } from "../../session/l1Wallet"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
-import { useSession } from "../../session/session"
 import {
   claimPastUser,
   PastUserAlreadyUsedError,

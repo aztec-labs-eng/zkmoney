@@ -15,7 +15,7 @@ import {
   type Contact,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -35,7 +35,6 @@ import { useBack } from "../../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { contactBook } from "../../../session/contacts"
-import { useSession } from "../../../session/session"
 import {
   ActivityDetailHost,
   useActivityHost,

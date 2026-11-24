@@ -12,7 +12,7 @@ import {
   type RegistrationReads,
   type Session,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import {
   buildDetectionDeps,
   type DetectionDeps,
@@ -21,7 +21,6 @@ import {
 import type { WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
-import { useSession } from "../../session/session"
 import { askRules } from "./askRules"
 
 /** The detection deps over the web's passkey identity map and onboarding analytics. */

@@ -16,7 +16,7 @@ import {
   serviceStatus,
   withdrawKind,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
@@ -29,7 +29,6 @@ import {
   selfFinalize,
   type FinalizationBuilder,
 } from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
-import { useSession } from "../../session/session"
 
 const WALLET_LEAD = "This withdrawal has already been deducted from your Aztec balance. "
 const PAYLINK_LEAD = "The link's funds have already left Aztec. "

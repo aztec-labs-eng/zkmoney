@@ -1,7 +1,7 @@
 import { useNavigate } from "react-router-dom"
 import { InvitationChrome } from "../../features/onboarding/InvitationChrome"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "../../session/session"
+import { useSession } from "@obsidion/front-core/react"
 
 /** Catch-all for unknown routes. Mounted outside AccountGate so it never waits on PXE boot. */
 export function NotFoundScreen() {

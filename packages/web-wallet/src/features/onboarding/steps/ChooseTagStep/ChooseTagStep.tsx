@@ -2,7 +2,7 @@ import { useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { usePhoneLayout } from "../../../../ui/usePhoneLayout"
-import { useSession } from "../../../../session/session"
+import { useSession } from "@obsidion/front-core/react"
 import { OnboardingCard } from "../../OnboardingCard"
 import { tagSubmit, type TagField } from "@obsidion/front-core"
 import {

@@ -7,8 +7,7 @@ import {
   type TransferPages,
   type FeedItem,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import {
   ActivityDetailHost,
   useActivityHost,

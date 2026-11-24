@@ -211,6 +211,7 @@ const WALL_CLOCK =
   'Take the time from the `now` in deps or an argument, not Date.now (docs/conventions/wallet-architecture.md, "The engine").'
 const UI_SESSION =
   "Keep ui/ presentational: take this value as a prop, or move the component into the feature that reads the Session."
+const SESSION_HOOKS = new Set(["useSession", "SessionSource"])
 const TEST_EXPORT = "Test through the module's public interface, instead of exporting a hook for tests."
 const HOOK_JSX = "Return data from the hook and render it in a component: a hook never returns JSX."
 const BARREL =
@@ -668,12 +669,18 @@ const local = {
         }
       },
     },
-    // Each import of the web wallet's session/ from a file under ui/, types included.
+    // Each import of the web wallet's session/ from a file under ui/, types included, and each
+    // import of front-core's hooks that hand a view the Session.
     "ui-session": {
       meta: { type: "problem", schema: [], messages: { session: UI_SESSION } },
       create: (context) => {
         if (!fromPackage(context).startsWith("src/ui/")) return {}
         const check = (node, source) => {
+          if (
+            source?.value === "@obsidion/front-core/react" &&
+            node.specifiers?.some((s) => SESSION_HOOKS.has((s.imported ?? s.local).name))
+          )
+            return context.report({ node, messageId: "session" })
           const spec =
             source?.type === "TemplateLiteral" && source.expressions.length === 0
               ? source.quasis[0].value.cooked

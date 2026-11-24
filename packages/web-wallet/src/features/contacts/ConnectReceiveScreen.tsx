@@ -12,7 +12,7 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { Modal } from "../../ui/Modal"
 import { getXmtpSender } from "../../platform/xmtp/xmtpLifecycle"
-import { useSession } from "../../session/session"
+import { useSession } from "@obsidion/front-core/react"
 import { ContactsScreen } from "./ContactsScreen/ContactsScreen"
 import {
   confirmConnect,

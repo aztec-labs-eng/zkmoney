@@ -12,7 +12,8 @@ import {
   type Session,
   rotationView,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { selectBackupShares } from "@obsidion/front-core"
 import {
   useHoldingPrices,
@@ -22,8 +23,6 @@ import {
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/useOldVersionHoldings"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "../../session/session"
 import { feedSources } from "./feedSources"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */

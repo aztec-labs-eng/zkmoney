@@ -6,7 +6,7 @@ import { LogoutPrompt, type LogoutKind } from "../../features/identity/LogoutPro
 import { openMigrationDialog } from "../../features/migration/migrationDialog"
 import { isLogoutBlockedByRegistration } from "@obsidion/front-core"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "../../session/session"
+import { useSession } from "@obsidion/front-core/react"
 import { PasskeysModal } from "../PasskeysModal"
 
 /**

@@ -8,7 +8,7 @@ import {
   type Service,
   type ServiceState,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { failureCode, fireEvent } from "../../../lib/analytics"
@@ -34,7 +34,6 @@ import { PasskeyRefusal, isPasskeyNotOffered, type RouteRefusal } from "../Passk
 import { BACKUP_ENVELOPE, STORED_ADDRESS_MISMATCH } from "@obsidion/front-core"
 import { KeyCards } from "../KeyCards"
 import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
-import { useSession } from "../../../session/session"
 
 /** Another key of the session's wallet: one this browser holds a record for, or the way to find it. */
 type OtherKey = { label: string; credentialId?: string }

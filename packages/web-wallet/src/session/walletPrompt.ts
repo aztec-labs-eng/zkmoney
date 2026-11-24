@@ -1,8 +1,7 @@
 /** The page's wallet request as a sheet renders it: the stall that offers a way back, and the refusal. */
 import { useEffect, useState } from "react"
 import { WALLET_PROMPT_STALL_MS } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "./session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 
 /** True once `waiting` has held for `ms` without a break. */
 export function useWalletPromptStall(waiting: boolean, ms = WALLET_PROMPT_STALL_MS): boolean {

@@ -7,8 +7,7 @@ import {
   type QueryState,
   type ReadonlyStore,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession, useStore } from "@obsidion/front-core/react"
 import { useDepositFunders } from "./useAddressFacts"
 import { useWithdrawals } from "./useWithdrawals"
 import type { SavedL1Wallet } from "@obsidion/front-core"
