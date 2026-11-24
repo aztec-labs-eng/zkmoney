@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads } from "../../../support/fakeReads"
-import type { Config } from "wagmi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import type { PendingRegistrationRecord, SipaDeposit, SipaRecoveryDeps } from "@obsidion/front-core"
@@ -17,16 +16,6 @@ const secret = new Fr(123n)
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   detectHistoricDeployments: async () => ({ historic: [] }),
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  createRegistrationSipaDeriver: h.makeDeriver,
-  deriveStealthKey: () => ({ scalar: 1n, publicKey: { x: 1n, y: 2n } }),
-  runSipaRecovery: h.run,
-}))
-vi.mock("../../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ readContract: h.readContract }),
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
 }))
 const fakeAuth = () => ({
   getSecretKey: async () => secret,
@@ -45,7 +34,7 @@ vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (im
   return mockLoadDepositFacts(importOriginal, () => singleToken(h.tuple.token as Address))
 })
 
-const { recoverDeposit } = await import("../../../../src/features/deposit/recovery/sipaRecovery")
+const { recoverDeposit } = await import("@obsidion/wallet-features/engine/deposit/sipaRecovery")
 const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { seedRegistration } = await import("../../../support/registrationFixtures")
@@ -57,7 +46,10 @@ beforeEach(() => {
     oxideTuple: async () => h.tuple,
     oxideEnv: async () => env,
   })
+  vi.spyOn(session.page.chain, "l1Client").mockReturnValue({ readContract: h.readContract } as never)
 })
+/** front-core's recovery run and registration deriver, as fakes. */
+const steps = { run: h.run, registrationDeriver: h.makeDeriver }
 afterEach(closeSession)
 const sipa = `0x${"33".repeat(20)}` as Address
 const owner = `0x${"44".repeat(20)}` as Address
@@ -107,8 +99,6 @@ beforeEach(() => {
   h.run.mockResolvedValue(nameHash)
 })
 
-const WAGMI = {} as Config
-
 describe("registration recovery derivation", () => {
   it.each(["12345678901234567890", "0"])(
     "uses the stored fee %s and beneficiary for the original address",
@@ -117,7 +107,7 @@ describe("registration recovery derivation", () => {
       pending.fee = fee
       await seedRegistration(pending)
       await expect(
-        recoverDeposit(deposit, { session, wagmi: WAGMI, destination: owner }),
+        recoverDeposit(deposit, { session, destination: owner }, steps),
       ).resolves.toBe(nameHash)
       expect(h.derive).toHaveBeenCalledTimes(1)
       expect(h.derive).toHaveBeenCalledWith({
@@ -139,7 +129,7 @@ describe("registration recovery derivation", () => {
     async (field) => {
       delete pending[field]
       await seedRegistration(pending)
-      await recoverDeposit(deposit, { session, wagmi: WAGMI, destination: owner })
+      await recoverDeposit(deposit, { session, destination: owner }, steps)
       expect(h.makeDeriver).not.toHaveBeenCalled()
       expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([])
       // A deployed legacy address can still use the existing direct-recovery path.

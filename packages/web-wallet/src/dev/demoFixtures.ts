@@ -10,7 +10,7 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr, Point } from "@aztec-labs/aztec.js/fields"
 import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
-import { deriveStealthKey, isSettledSipaPhase } from "@obsidion/front-core"
+import { deriveStealthKey, isSettledSipaPhase, STUCK_SWEEP_MS } from "@obsidion/front-core"
 import type {
   BridgeInRecord,
   Contact,
@@ -24,7 +24,6 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple, OxideFeature } from "@obsidion/core/types"
 import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
-import { STUCK_SWEEP_MS } from "../features/deposit/recovery/sipaRecovery"
 import { DEMO_PENDING_BRIDGE_IN } from "./fakeBridgeIn"
 import { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN, DEMO_PORTAL, DEMO_WITHDRAWAL_FEE } from "./fakeL1Rpc"
 export { DEMO_L1_TOKEN }

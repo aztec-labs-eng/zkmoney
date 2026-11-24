@@ -121,15 +121,18 @@ export interface RegistrationSweepDeps {
   now(): number
 }
 
+/** What a manual sweep reads and writes of the session and of the page it runs on. */
+export type RegistrationSweepSession = Pick<
+  Session,
+  "registrations" | "sipaDeposits" | "nameClaims" | "sipaProcessingObserver"
+> & {
+  signup?: Pick<SignupStash, "grantToken">
+  page: Page & DepositTokenFacts
+}
+
 /** `runRegistrationSweep` over the page's deployment, L1 reads and exit channel. */
 export async function manualRegistrationSweep(
-  session: Pick<
-    Session,
-    "registrations" | "sipaDeposits" | "nameClaims" | "sipaProcessingObserver"
-  > & {
-    signup?: Pick<SignupStash, "grantToken">
-    page: Page & DepositTokenFacts
-  },
+  session: RegistrationSweepSession,
   record: PendingRegistrationRecord,
   opts: ManualRegistrationSweepOptions,
 ): Promise<Hex> {

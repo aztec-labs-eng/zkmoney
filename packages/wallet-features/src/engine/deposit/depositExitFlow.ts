@@ -1,44 +1,40 @@
 /** The exit modal's flow: one exit from the registration's sign-in to its hash, and the sign-in it ends when the modal goes. */
 import type { Address, Hex } from "viem"
-import type { Config } from "wagmi"
 import {
   canManualRegistrationSweep,
   memoryStore,
   serviceStatus,
   sipaSweepAllowed,
   WalletError,
+  WalletPromptOpenError,
+  type L1ExitStage,
+  type PasskeyAttempt,
+  type PlatformErrors,
   type RecoveryReason,
+  type Session,
   type SipaDeposit,
   type SipaFundingToken,
-  type Session,
-  type L1ExitStage,
+  type WalletPrompt,
+  type WalletPromptToken,
   SweepRefusedError,
   registrationRecordForSipa,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
+import type { AskRules } from "../../registration/registrationAsk"
+import copy from "../../deposit/DepositExitModal/DepositExitModal.copy"
+import { isGateCancelled, type AttemptGate } from "../identity/ceremonyGate"
 import {
-  isPasskeyCancelled,
-  isPasskeyPolicyError,
-  type PasskeyAttemptHandle,
-} from "@obsidion/passkey-web"
-import { errorMessage } from "../../../errors/catalog"
-import { showErrorModal, showReportableError } from "../../../errors/errorModal"
-import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
-import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
-import { isWalletRejection } from "../../../session/l1Wallet"
-import { reloadIfSessionSwitched } from "../../../session/sessionReload"
+  reusePasskeyAccount,
+  type AdoptedSession,
+  type CeremonyAuth,
+  type SignInDeps,
+  type SignInScope,
+} from "../identity/passkeyAccount"
 import {
-  isGateCancelled,
-  type CeremonyGate,
-} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
-import type { BrowserPasskey } from "../../../platform/browserPlatform"
-import { reusePasskeyAccount } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
-import { signInDeps } from "../../identity/signInDeps"
-import { manualRegistrationSweep } from "@obsidion/wallet-features/engine/registration/registrationSweep"
-import { askRules } from "../../registration/askRules"
-import { recoverDeposit } from "../recovery/sipaRecovery"
-import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
-import { selfSweep } from "@obsidion/wallet-features/engine/sipa/selfSweep"
-import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
+  manualRegistrationSweep,
+  type RegistrationSweepSession,
+} from "../registration/registrationSweep"
+import { selfSweep, type SelfSweepOptions } from "../sipa/selfSweep"
+import { recoverDeposit, type RecoverySession } from "./sipaRecovery"
 
 /** Which exit the user is running. */
 export type ExitAction = "sweep" | "recover"
@@ -95,8 +91,7 @@ export function depositExitTransition(s: DepositExitState, e: DepositExitEvent):
 export interface DepositExitInputs {
   /** A paid address is set, screened and on the right chain. */
   ready: boolean
-  wagmi: Config
-  /** The address the desktop launcher pays; a browser pays the connected account. */
+  /** The address a helper page pays; a connected wallet pays its own account. */
   destination?: Address
   from?: Hex
   stranded?: SipaFundingToken
@@ -105,7 +100,7 @@ export interface DepositExitInputs {
   sweepable: boolean
   /** The deposit funds a registration, as the sheet read it. */
   registered: boolean
-  gate: CeremonyGate<BrowserPasskey>
+  gate: AttemptGate
   cancelGate: () => void
   onRecovered?: (hash: Hex) => void
   onClose: () => void
@@ -120,22 +115,35 @@ export const depositExits = {
 }
 
 /** What the sheet says beside the action when an exit was refused. */
-export const refusedNote = (refused: Error) =>
-  refused instanceof WalletPromptOpenError ? copy.walletPromptOpen : errorMessage(refused)
+export const refusedNote = (refused: Error, errors: Pick<PlatformErrors, "message">) =>
+  refused instanceof WalletPromptOpenError ? copy.walletPromptOpen : errors.message(refused)
+
+/** The session the exits run in: what each exit reads of it and of its page, and the page's wallet prompt. */
+export type ExitSession = Session &
+  RecoverySession &
+  SelfSweepOptions["session"] &
+  RegistrationSweepSession & { page: { walletPrompt: WalletPrompt } }
+
+/** The scope the registration's sign-in runs over: the session's auth, which asserts the passkey. */
+export type ExitSignInScope = SignInScope & { auth: CeremonyAuth }
 
 export interface DepositExitDeps {
-  session: Session
+  session: ExitSession
   record: SipaDeposit
   /** The exit the sheet opens on. */
   action: ExitAction
   exits: typeof depositExits
+  /** This build's registration asks, which the registration's sweep reads a re-issued claim against. */
+  rules: AskRules
+  /** What the registration's sign-in takes of the session; the front builds it, as it commits the key. */
+  signInDeps(session: ExitSession): SignInDeps<AdoptedSession, ExitSignInScope>
 }
 
 export function openDepositExitFlow(
-  { session, record, action, exits }: DepositExitDeps,
+  { session, record, action, exits, rules, signInDeps }: DepositExitDeps,
   latest: () => DepositExitInputs,
 ) {
-  const { walletPrompt: prompt } = session.page
+  const { walletPrompt: prompt, platform } = session.page
   const observer = session.sipaProcessingObserver
   const state = memoryStore<DepositExitState>({
     phase: "form",
@@ -144,7 +152,7 @@ export function openDepositExitFlow(
     revealed: false,
   })
   const dispatch = (event: DepositExitEvent) => state.set(depositExitTransition(state.get(), event))
-  let attempt: PasskeyAttemptHandle | undefined
+  let attempt: PasskeyAttempt | undefined
   let op: AbortController | undefined
 
   // One passkey assertion recovers the keys the registration sweep re-derives and signs with.
@@ -160,15 +168,16 @@ export function openDepositExitFlow(
     op?.abort()
     op = new AbortController()
     const { signal } = op
-    attempt = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
+    attempt = platform.passkey.passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
     const signIn = signInDeps(session)
     const keys = await attempt.run((scope) =>
       exits.signIn(wallet, signIn, reg.l2Address, undefined, latest().gate, signal, scope),
     )
     // The page is reloading: nothing settles before it goes.
-    if (reloadIfSessionSwitched(session, reg.l2Address)) return new Promise<never>(() => {})
+    if (platform.session.reloadIfSessionSwitched(session, reg.l2Address))
+      return new Promise<never>(() => {})
     const onNotice = (notice: string) => dispatch({ type: "progress", progress: { notice } })
-    return exits.registrationSweep(session, reg, { keys, ...opts, onNotice, rules: askRules })
+    return exits.registrationSweep(session, reg, { keys, ...opts, onNotice, rules })
   }
 
   const reveal = () => {
@@ -182,16 +191,14 @@ export function openDepositExitFlow(
     if (prompt.openElsewhere())
       return dispatch({ type: "stopped", refused: new WalletPromptOpenError() })
     dispatch({ type: "run", action: next })
-    const elapsed = lapTimer()
+    const elapsed = platform.telemetry.lapTimer()
     let request: WalletPromptToken | undefined
     const opts = {
       session,
-      wagmi: inputs.wagmi,
       destination: inputs.destination,
       from: inputs.from,
       onHelperOpened: (submitUrl: string) =>
         dispatch({ type: "progress", progress: { submitUrl } }),
-      pace: session.page.pace,
       // Confirming means the wallet answered; the slot frees before the receipt lands.
       onStage: (stage: L1ExitStage) => {
         dispatch({ type: "progress", progress: { stage } })
@@ -211,33 +218,40 @@ export function openDepositExitFlow(
       // Reason and timing only — the paid address is as identifying as the deposit address.
       if (next === "recover") {
         latest().onRecovered?.(hash)
-        fireEvent("deposit_recovered", { duration_ms: elapsed(), reason: inputs.reason ?? "stuck" })
+        platform.telemetry.event("deposit_recovered", {
+          duration_ms: elapsed(),
+          reason: inputs.reason ?? "stuck",
+        })
       } else {
         const reason = inputs.registered ? "registration" : "stuck"
-        fireEvent("deposit_self_swept", { duration_ms: elapsed(), reason })
+        platform.telemetry.event("deposit_self_swept", { duration_ms: elapsed(), reason })
       }
     } catch (e) {
       if (e instanceof WalletPromptOpenError) return dispatch({ type: "stopped", refused: e })
       dispatch({ type: "stopped" })
       if (prompt.cancelled(request)) return
-      if (isGateCancelled(e) || isPasskeyCancelled(e) || isWalletRejection(e)) return
+      if (isGateCancelled(e) || platform.passkey.isCancelled(e) || platform.l1Wallet.isRejection(e))
+        return
       const sweep = next === "sweep"
-      fireEvent("action_failed", {
+      platform.telemetry.event("action_failed", {
         action: sweep ? "deposit:self-sweep" : "deposit:recover",
-        code: failureCode(e),
+        code: platform.telemetry.failureCode(e),
       })
-      if (isPasskeyPolicyError(e)) return dispatch({ type: "stopped", refusal: e })
+      if (platform.passkey.isRefusal(e)) return dispatch({ type: "stopped", refusal: e })
       if (e instanceof SweepRefusedError) return dispatch({ type: "stopped", refused: e })
       if (e instanceof WalletError && e.code === "deposit.alreadySwept") {
         latest().onClose()
-        return showErrorModal({ title: copy.errors.alreadySwept, message: errorMessage(e) })
+        return platform.errors.notice({
+          title: copy.errors.alreadySwept,
+          message: platform.errors.message(e),
+        })
       }
       const scope = !sweep
         ? "deposit:recovery"
         : inputs.registered
         ? "registration:sweep"
         : "deposit:sweep"
-      showReportableError(e, scope, { title: sweep ? copy.errors.sweep : copy.errors.recovery })
+      platform.errors.report(e, scope, { title: sweep ? copy.errors.sweep : copy.errors.recovery })
     } finally {
       prompt.settle(request)
     }
