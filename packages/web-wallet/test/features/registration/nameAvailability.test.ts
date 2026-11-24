@@ -13,7 +13,7 @@ import {
   type NameKey,
   type ProbePage,
   type TagField,
-} from "../../../src/features/registration/nameAvailability"
+} from "@obsidion/front-core"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { answered, testQuery } from "../../support/query"
 

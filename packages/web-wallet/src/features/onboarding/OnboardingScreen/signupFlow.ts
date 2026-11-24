@@ -26,6 +26,9 @@ import {
   cacheConfirmedNameClaim,
   closeRegistration,
   loadedRegistrations,
+  drawTag,
+  routeGrantIsCurrent,
+  tagField,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
@@ -111,7 +114,6 @@ import {
   hasDepositAdmission,
 } from "@obsidion/wallet-features/registration/admission"
 import { admissionRules } from "../../registration/askRules"
-import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
 import { rememberReissuedClaim, wireTermsFundTicket } from "../../registration/registrationTerms"
