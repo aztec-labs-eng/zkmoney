@@ -28,7 +28,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 const {
   boundGrantCandidateProbe,
   enterTiers,
-  requireResolved,
   reservationCandidateProbe,
   reservedNameHashes,
 } = await import("../../../src/features/onboarding/recoveryProbes")
@@ -157,16 +156,5 @@ describe("reservedNameHashes", () => {
       signature: (init.headers as Record<string, string>)[BOOTSTRAP_SIGNATURE_HEADER] as Hex,
     })
     expect(signer).toBe(bootstrap.address)
-  })
-})
-
-describe("requireResolved", () => {
-  it("maps unknown and ambiguous to the screens' refusals", () => {
-    expect(() => requireResolved({ kind: "unknown" })).toThrow(
-      expect.objectContaining({ name: "NoWalletForPasskeyError" }),
-    )
-    expect(() => requireResolved({ kind: "ambiguous", tier: "registry" })).toThrow(
-      expect.objectContaining({ name: "AmbiguousPasskeyError" }),
-    )
   })
 })

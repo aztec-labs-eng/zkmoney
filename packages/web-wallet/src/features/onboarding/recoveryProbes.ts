@@ -9,10 +9,8 @@ import {
   type CandidateProbe,
   type L2AddressOn,
   type OxideIdentityDeps,
-  type ResolvedMsk,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
-import { AmbiguousPasskeyError, NoWalletForPasskeyError } from "@obsidion/passkey-web"
 import { bootstrapKeyProvider } from "../registration/registrationDeps"
 
 /**
@@ -112,11 +110,4 @@ export function enterTiers(
       probes: [boundGrantCandidateProbe(config, grant.nameHash, grant.token)],
     })
   return tiers
-}
-
-/** The resolver's non-answers as the errors the screens show. */
-export function requireResolved(result: ResolvedMsk): Extract<ResolvedMsk, { kind: "resolved" }> {
-  if (result.kind === "unknown") throw new NoWalletForPasskeyError()
-  if (result.kind === "ambiguous") throw new AmbiguousPasskeyError()
-  return result
 }
