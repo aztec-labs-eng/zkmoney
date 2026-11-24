@@ -413,7 +413,7 @@ export function ConfirmTagModal({
         </label>
         {start && typed && !valid && !start.notice && (
           <p className="ww-invite__error" role="alert">
-            {tagError(typed)}
+            {tagError(typed, normalised)}
           </p>
         )}
         {start?.resolving && <p className="ww-invite__checking">{copy.findingPasskey}</p>}

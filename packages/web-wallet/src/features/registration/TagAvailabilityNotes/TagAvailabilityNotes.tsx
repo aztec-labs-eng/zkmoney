@@ -1,6 +1,6 @@
 import { Spinner } from "@obsidion/web-ds"
 import { tagError } from "@obsidion/wallet-features/registration/tagError"
-import { nameIsUnavailable, type NameAvailability } from "@obsidion/front-core"
+import { nameIsUnavailable, normalizeTag, type NameAvailability } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/registration/TagAvailabilityNotes/TagAvailabilityNotes.copy"
 
@@ -49,7 +49,7 @@ export function TagAvailabilityNotes({
       )}
       {typed && !valid && !notice && (
         <p className="ww-invite__error" role="alert">
-          {tagError(typed)}
+          {tagError(typed, normalizeTag(typed))}
         </p>
       )}
       {!notice && grantBound && <p className="ww-invite__checking">{copy.grantBound}</p>}
