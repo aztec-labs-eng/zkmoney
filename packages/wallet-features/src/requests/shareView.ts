@@ -1,5 +1,5 @@
-import type { PaymentRequest } from "@obsidion/front-core"
-import { requestAmountLabel } from "../../ui/format"
+import type { PaymentRequest } from "@obsidion/front-core/headless"
+import { requestAmountLabel } from "../format"
 
 const MS_PER_DAY = 86_400_000
 
