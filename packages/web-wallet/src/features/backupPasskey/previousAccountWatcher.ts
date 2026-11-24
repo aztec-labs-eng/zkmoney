@@ -43,7 +43,7 @@ import {
   backupMoveTokens,
   moveCap,
 } from "@obsidion/wallet-features/engine/backupPasskey/backupMoveTokens"
-import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
+import { sponsoredTokenService, walletOutcomeNode } from "./sponsoredSends"
 
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
