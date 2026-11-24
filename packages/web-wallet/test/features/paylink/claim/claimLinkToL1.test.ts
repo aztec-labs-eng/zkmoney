@@ -82,7 +82,7 @@ vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
 }))
-vi.mock("../../../../src/features/migration/historicTokenContext", () => ({
+vi.mock("../../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   findHistoricTuple: vi.fn(),
   historicSponsorTargets: vi.fn(),
   historicTokenContext: vi.fn(),

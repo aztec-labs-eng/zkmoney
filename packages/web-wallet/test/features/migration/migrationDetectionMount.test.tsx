@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
+import type { HistoricResidualSummary } from "@obsidion/wallet-features/engine/migration/historicResiduals"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
@@ -291,8 +291,8 @@ vi.mock("../../../src/dev/demoFlag", async (importOriginal) => ({
   isDemoMode: () => h.demo,
 }))
 const freeze = vi.hoisted(() => ({ onFrozen: () => {} }))
-vi.mock("../../../src/features/migration/freezeWatch", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/migration/freezeWatch")>()),
+vi.mock("../../../../wallet-features/src/engine/migration/freezeWatch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/wallet-features/engine/migration/freezeWatch")>()),
   watchForFreeze: (_config: unknown, _tuples: unknown, onFrozen: () => void) => {
     freeze.onFrozen = onFrozen
     return () => {}
@@ -326,7 +326,7 @@ const { KeepOpenNotice } = await import(
   "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
 )
 const { markOldHoldingsRead, markUpgradeMovesFunds, oldVersionScope } = await import(
-  "../../../src/features/migration/oldVersionBalance"
+  "@obsidion/wallet-features/engine/migration/oldVersionBalance"
 )
 const { useOldVersionHoldings } = await import(
   "../../../src/features/migration/useOldVersionHoldings"
@@ -335,9 +335,9 @@ const { platformStorage } = await import("../../../src/platform/storage/platform
 /** The page the upgrade's marks and lock read, over the suite's current config. */
 const lockPage = () => ({ config: h.config, platform: { storage: platformStorage } })
 const { loadRecords, selectEntry } = await import("@obsidion/front-core")
-const { ManifestUnavailableError } = await import("../../../src/features/migration/freezeWatch")
+const { ManifestUnavailableError } = await import("@obsidion/wallet-features/engine/migration/freezeWatch")
 const { acquireUpgradeLock, upgradeLock } = await import(
-  "../../../src/features/migration/upgradeLock"
+  "@obsidion/wallet-features/engine/migration/upgradeLock"
 )
 const { resetApprovals } = await import("../../../src/features/migration/approvalGate")
 

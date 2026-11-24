@@ -56,28 +56,28 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: vi.fn(),
 }))
 vi.mock("../../../src/features/registration/rails", () => ({ RAIL_REGISTERED: "registered" }))
-vi.mock("../../../src/features/migration/historicTokenContext", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   historicTokenContext: h.historicTokenContext,
 }))
 vi.mock("../../../src/platform/sourceChain", () => ({ sourceChain: h.sourceChain }))
-vi.mock("../../../src/features/migration/sourceSavingsDeposits", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
 }))
-vi.mock("../../../src/features/migration/sourceFrozenEscrows", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/sourceFrozenEscrows", () => ({
   sourceFrozenEscrows: h.escrows,
   sourceLinkRows: h.linkRows,
 }))
-vi.mock("../../../src/features/migration/sourceSipaSources", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: h.sweptDeposits,
 }))
-vi.mock("../../../src/features/migration/oldVersionBalance", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/oldVersionBalance", () => ({
   oldVersionScope: () => "old-scope",
 }))
 
 const { createWebMetadataMigration, createWebMetadataMigrationQuietly } = await import(
   "../../../src/features/migration/createWebMetadataMigration"
 )
-const { ManifestUnavailableError } = await import("../../../src/features/migration/freezeWatch")
+const { ManifestUnavailableError } = await import("@obsidion/wallet-features/engine/migration/freezeWatch")
 
 const account = { getAddress: () => "0xacct" } as never
 const config = { network: "testnet", oxideProfile: { portal: "0xcurrent" } }

@@ -10,7 +10,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   countPendingWithdrawals,
   probeHistoricResiduals,
-} from "../../../src/features/migration/historicResiduals"
+} from "../../../src/engine/migration/historicResiduals"
 
 const createMock = vi.fn()
 

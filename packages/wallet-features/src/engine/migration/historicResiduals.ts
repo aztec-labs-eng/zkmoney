@@ -17,7 +17,7 @@
  * the other probes found. A failed balance read or SIPA scan is reported as `incomplete`, so an
  * unread source never reads as an empty one.
  */
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import { TokenService, type ObsidionWallet } from "@obsidion/sdk"
 import type { Account } from "@aztec-labs/aztec.js/account"
@@ -30,7 +30,7 @@ import {
   type PaylinkTransaction,
   type Transaction,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { Address, PublicClient } from "viem"
 
 /** In-flight withdrawals. Informational: their burns are already done, migration leaves them alone. */

@@ -16,7 +16,7 @@ import {
   type Transaction,
   type Session,
   type WalletPlatform,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   createTransferEventSource,
   discoverFrozenEscrows,

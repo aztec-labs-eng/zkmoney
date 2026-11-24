@@ -9,7 +9,7 @@ import {
   portalContract,
   type NodeGenerations,
   type PageChainConfig,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   detectHistoricDeployments,
   TokenService,

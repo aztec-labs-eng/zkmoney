@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { sourceSavingsDeposits } from "../../../../src/features/migration/sourceSavingsDeposits"
+import { sourceSavingsDeposits } from "../../../src/engine/migration/sourceSavingsDeposits"
 
 const target = {
   portal: "sky-v5",

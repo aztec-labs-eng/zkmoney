@@ -34,13 +34,20 @@ import type { PageChain } from "../../session/pageChain"
 import { stillCommitted } from "../../session/stillCommitted"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { sourceChain } from "../../platform/sourceChain"
-import { isReadableSource } from "./historicTokenContext"
-import { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
-import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
-import { importHistoricActivityOnce } from "./historicActivityImport"
-import { readSourceHistory } from "./sourceHistoryReplay"
-import { sourceSipaSources, type SipaDerivation } from "./sourceSipaSources"
-import { ManifestUnavailableError } from "./freezeWatch"
+import { isReadableSource } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
+import {
+  markRefundedSourceLinks,
+  sourceFrozenEscrows,
+  sourceLinkRows,
+} from "@obsidion/wallet-features/engine/migration/sourceFrozenEscrows"
+import { sourceSavingsDeposits } from "@obsidion/wallet-features/engine/migration/sourceSavingsDeposits"
+import { importHistoricActivityOnce } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
+import { readSourceHistory } from "@obsidion/wallet-features/engine/migration/sourceHistoryReplay"
+import {
+  sourceSipaSources,
+  type SipaDerivation,
+} from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
+import { ManifestUnavailableError } from "@obsidion/wallet-features/engine/migration/freezeWatch"
 
 /** A frozen source's links its refunds paid out on L1: escrow note reads, after the history import. */
 const REFUNDED_AFTER: After = {
@@ -54,13 +61,13 @@ import {
   retiredSourceCandidate,
   retiredSourceSettled,
   type L1Tip,
-} from "./upgradeLock"
+} from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import {
   awaitingFreezeResidual,
   countPendingWithdrawals,
   probeHistoricResiduals,
   type HistoricResidualSummary,
-} from "./historicResiduals"
+} from "@obsidion/wallet-features/engine/migration/historicResiduals"
 
 /** The derivations the probe's SIPA scans run. */
 const DERIVATION: SipaDerivation = {

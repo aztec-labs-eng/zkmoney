@@ -41,11 +41,11 @@ vi.mock("../../../src/session/account", async (importOriginal) => ({
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: vi.fn(),
 }))
-vi.mock("../../../src/features/migration/historicTokenContext", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   historicTokenContext: vi.fn(),
 }))
 vi.mock("../../../src/platform/sourceChain", () => ({ sourceChain: vi.fn() }))
-vi.mock("../../../src/features/migration/sourceSipaSources", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: vi.fn(),
 }))
 

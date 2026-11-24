@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
   findHistoricTuple: vi.fn(),
   historicTokenContext: vi.fn(),
 }))
-vi.mock("../../../src/features/migration/historicTokenContext", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   findHistoricTuple: h.findHistoricTuple,
   historicTokenContext: h.historicTokenContext,
 }))

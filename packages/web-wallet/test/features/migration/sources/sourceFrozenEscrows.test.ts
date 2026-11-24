@@ -30,7 +30,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } = await import(
-  "../../../../src/features/migration/sourceFrozenEscrows"
+  "@obsidion/wallet-features/engine/migration/sourceFrozenEscrows"
 )
 
 const linkRows = {

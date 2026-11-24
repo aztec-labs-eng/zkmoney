@@ -14,7 +14,7 @@ import {
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import type { WebWalletConfig } from "../../src/config/env"
 import { setUpgradeStatus } from "../../src/features/migration/migrationDialog"
-import { checkUpgradeLock } from "../../src/features/migration/upgradeLock"
+import { checkUpgradeLock } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { stashClaimLink } from "../../src/features/paylink/claimStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { TICKET_CLAIM_IO } from "../../src/features/paylink/ticketClaim"

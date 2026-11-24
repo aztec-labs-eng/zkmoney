@@ -117,9 +117,9 @@ import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBal
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
 import { resolverDeployments, openSipaDiscovery, openSipaKeys } from "../features/deposit/sipaRail"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
-import { historicImports } from "../features/migration/historicActivityImport"
+import { historicImports } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
 import { upgradeStatusStore } from "../features/migration/migrationDialog"
-import { upgradeLockReads } from "../features/migration/upgradeLock"
+import { upgradeLockReads } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import {
   bell,
   bellRows,

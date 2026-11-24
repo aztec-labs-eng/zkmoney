@@ -1,5 +1,5 @@
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
-import { retiredDatabaseOf, sourceTagResolver, type Page } from "@obsidion/front-core"
+import { retiredDatabaseOf, sourceTagResolver, type Page } from "@obsidion/front-core/headless"
 import { sourceSipaScanParams, type SourceSipaScan } from "./sourceSipaSources"
 
 /** The account's database on another generation's `tuple`, as that generation's own sync rebuilds it. */

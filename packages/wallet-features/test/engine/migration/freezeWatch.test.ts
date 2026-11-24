@@ -1,6 +1,6 @@
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { watchForFeature, watchForFreeze } from "../../../src/features/migration/freezeWatch"
+import { watchForFeature, watchForFreeze } from "../../../src/engine/migration/freezeWatch"
 
 const tuple = (portal: string) => ({ portal } as never)
 
