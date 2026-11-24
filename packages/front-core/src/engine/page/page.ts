@@ -17,6 +17,7 @@ import type {
   Network,
   ObsidionAccount,
   ObsidionWallet,
+  RecoverPasskeyResult,
   RecoveryMetadata,
 } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
@@ -39,6 +40,8 @@ import { createTurn, type Turn } from "../store/turns"
 import type { Namespace, Session, SessionParts } from "../session/session"
 import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
 import type { IZkJwtProver } from "../../core/services/zkJwt"
+import type { RecoveredCandidates } from "../../core/services/resolveRecoveredMsk"
+import type { InstalledPasskey } from "../../oxide/passkeyCredentialByTag"
 import type { PrimedReads } from "../../oxide/chainFacts"
 import type { RetiredDatabase } from "../../core/migration/historicActivityImport"
 import type { IStorageAdapter } from "../../core/storages/adapter"
@@ -417,6 +420,80 @@ export type Observation = {
   /** The provider this device's record names for the credential, when it holds one. */
   recordAaguid?: string
 }
+
+/** Where a backup passkey answered a sign-in: entering the wallet, or unlocking a signed-in page. */
+export type BackupSignInRoute = "enter" | "unlock"
+
+/**
+ * What the backup sign-in event may learn about the passkey that answered: never the PRF output, the
+ * envelope or the assertion.
+ */
+export interface BackupSignInFacts {
+  /** Whether the answering passkey can be backed up, once an assertion answered. */
+  backupEligible?: boolean
+  /** The provider this browser's record names for the passkey, when it holds one. */
+  aaguid?: string
+  route?: BackupSignInRoute
+  /** Set once the sign-in reported its end. One facts object stands for one sign-in. */
+  ended?: true
+}
+
+/**
+ * A recovery result plus the observation the screens read to diagnose a miss, and, when the key
+ * opened the wallet through its envelope, the account and envelope its record keeps and the facts
+ * the backup sign-in event reports.
+ */
+export type RecoverResult = RecoverPasskeyResult & {
+  observed?: Observation
+  backup?: RecoveryMetadata["backup"]
+  backupFacts?: BackupSignInFacts
+  /**
+   * The record's key set when the chain's list has moved past it (a backup added on another
+   * browser): the record still picks the key, by this set and `expectedAddress`; `passkeys` is the
+   * chain's, the entry derives under it, and the record is rewritten to it.
+   */
+  staleSet?: readonly string[]
+  /** The tag a retired rollup's record names for the credential: a hint, never trusted. */
+  usertag?: string
+}
+
+/**
+ * A tag's account and the keys L1 lists for it, for a sign-in pinned to that account: the
+ * answering credential is matched against the keys, never trusted. `l2Address` is diagnostic only;
+ * the anchors name the address.
+ */
+export type AccountPasskeys = {
+  account: Address
+  l2Address?: string
+  keys: readonly InstalledPasskey[]
+  /** The credential the user chose among `keys`: the prompt names only it. */
+  chosen?: string
+}
+
+/**
+ * A recovery whose public key is still one of two. It carries what the anchors need to name the
+ * master key, and `settle` finishes it: with the candidate the account confirmed, or with none,
+ * which runs the second assertion — one `attempt` can end, sheet and retries included. Only a
+ * settled result carries a signer.
+ */
+export type UnsettledRecovery = RecoveredCandidates & {
+  credentialId: string
+  /** The two keys the sign-in signature recovers to, as 64-byte `x||y` hex. Exactly one is the passkey's. */
+  pubkeyCandidates: readonly string[]
+  /** Which device answered the first assertion; a key-settling second one never overwrites it. */
+  observed?: Observation
+  /** `passkeys` is the account's whole key set when the caller read it beside `pubkey`. */
+  settle: (
+    pubkey?: string,
+    attempt?: AbortSignal,
+    passkeys?: readonly string[],
+  ) => Promise<RecoverResult>
+}
+
+export type BeginRecoveryResult = RecoverResult | UnsettledRecovery
+
+export const isUnsettled = (result: BeginRecoveryResult): result is UnsettledRecovery =>
+  "settle" in result
 
 /** What the front's auth service puts on the errors a sign-in ends in. */
 export interface AuthErrors {
