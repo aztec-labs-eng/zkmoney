@@ -64,7 +64,7 @@ import { registrationCustody } from "@obsidion/wallet-features/engine/registrati
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
-import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
+import type { OnboardingMock } from "@obsidion/wallet-features/engine/onboarding/signupFlow"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
