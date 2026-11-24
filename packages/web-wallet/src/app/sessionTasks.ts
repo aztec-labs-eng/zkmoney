@@ -144,7 +144,8 @@ import {
   notificationSources,
 } from "@obsidion/wallet-features/notifications/notifications"
 import { claimPublishesAddress } from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
-import { ticketClaim } from "../features/paylink/ticketClaim"
+import { TICKET_CLAIM_IO, ticketClaim } from "../features/paylink/ticketClaim"
+import { claimVerdictNow } from "../features/actionGate"
 import { admissionRules, askRules } from "../features/registration/askRules"
 import { registrationPricing } from "@obsidion/wallet-features/engine/registration/registrationPricing"
 import { registrationRecovery } from "@obsidion/wallet-features/engine/registration/registrationRecovery"
@@ -446,6 +447,11 @@ export function sessionFront(
         signup: page.signup,
         registrationPayloads,
         holdBroadcast,
+      },
+      {
+        ...TICKET_CLAIM_IO,
+        open: async (own, address) =>
+          (await claimVerdictNow(own.page, address, own.backupRotations)) === "open",
       },
     )
     const { scan, paylinks } = accountScan({

@@ -311,6 +311,7 @@ export interface GoogleSignIn {
   /**
    * Google's ID token for the account the user picks, its `nonce` claim set to `nonce`.
    * `loginHint` pre-selects an account; the token is checked whichever account comes back.
+   * Rejects with {@link GoogleSignInCancelled} when the user backs out or `signal` aborts.
    */
   idToken(request: {
     nonce: string
@@ -318,6 +319,14 @@ export interface GoogleSignIn {
     loginHint?: string
     signal?: AbortSignal
   }): Promise<string>
+}
+
+/** The sign-in ended without a token because the user backed out, not because anything failed. */
+export class GoogleSignInCancelled extends Error {
+  constructor() {
+    super("Google sign-in was cancelled")
+    this.name = "GoogleSignInCancelled"
+  }
 }
 
 /** A remembered account for the sign-in screen: a record that opens a wallet and names the tag it claimed. */

@@ -18,7 +18,6 @@ import {
   within,
 } from "@obsidion/front-core"
 import { decodePaylinkInline } from "@obsidion/sdk"
-import { claimVerdictNow } from "../actionGate"
 import { retryableFailure } from "@obsidion/wallet-features/operations/operations"
 import {
   CLAIM_IO,
@@ -27,7 +26,6 @@ import {
   showClaimFailure,
 } from "./ClaimLinkSheet/claimFlow"
 import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
-import { tabStash } from "../../platform/storage/tabStash"
 import { seededLink, type StashPage } from "./linkStatus"
 import { linkClaimed, type PaylinkSession, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { LinkPage, ReadyPaylinkDeps } from "./sponsoredPaylink"
@@ -131,9 +129,6 @@ export type TicketClaimNeeds = {
 /** What the task calls out to, bound late for the suites that mock these modules. */
 export const TICKET_CLAIM_IO = {
   chainSeconds: ((...a) => latestChainSeconds(...a)) as typeof latestChainSeconds,
-  /** No upgrade or balance move holds a claim. */
-  open: async (own: Pick<Session, "page" | "backupRotations">, address: string) =>
-    (await claimVerdictNow(own.page, address, own.backupRotations)) === "open",
   claim: (own: EmailClaimOwner, deps: SponsoredPaylinkDeps, fragment: string, link: PaymentLink) =>
     CLAIM_IO.claim(
       own,
@@ -150,6 +145,11 @@ export const TICKET_CLAIM_IO = {
   /** The link's note is spent, read now: this tab's earlier read never says so. */
   claimed: ((...a) => linkClaimed(...a)) as typeof linkClaimed,
   showFailure: showClaimFailure,
+}
+
+/** The task's calls, with the front's verdict on whether no upgrade or balance move holds a claim. */
+export type TicketClaimIo = typeof TICKET_CLAIM_IO & {
+  open(own: Pick<Session, "page" | "backupRotations">, address: string): Promise<boolean>
 }
 
 export function linkOf(page: LinkPage & StashPage, fragment: string): PaymentLink | null {
@@ -174,7 +174,7 @@ export function ticketClaim(
       claims: Claims
       backupRotations: BackupRotations | null
     },
-  io = TICKET_CLAIM_IO,
+  io: TicketClaimIo,
 ): Task {
   const { claims } = own
   const prover = own.page.prover.state
@@ -185,7 +185,7 @@ export function ticketClaim(
     whenHidden: TICKET_CLAIM_MS,
     backoff: { baseMs: TICKET_CLAIM_MS, maxMs: 60_000 },
     async run({ signal, wallet, account, contractService }) {
-      const fragment = peekClaimStash(tabStash)
+      const fragment = peekClaimStash(own.page.platform.storage.tabStash)
       if (!fragment) return
       const linkId = claimLinkId(fragment)
       const ended = () => {
@@ -239,11 +239,11 @@ export function ticketClaim(
           if (retryable(e)) throw e
           // The review, with its Claim, is the retry: Home is asked to show it, and the error sheet
           // opens over it. A failure stays on the claim's operation; a cancel leaves none.
-          const reason = claimFailureReason(e)
+          const reason = claimFailureReason(e, own.page.platform)
           if (reason === undefined) claims.decline(fragment)
           else claims.failed(fragment, reason)
           claims.request(fragment)
-          if (reason !== undefined) io.showFailure(e, reason)
+          if (reason !== undefined) io.showFailure(e, reason, own.page.platform)
           throw e
         })
         .finally(() => claims.end(fragment))

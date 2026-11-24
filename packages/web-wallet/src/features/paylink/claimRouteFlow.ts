@@ -6,7 +6,6 @@ import {
   type QueryState,
   type ReadonlyStore,
 } from "@obsidion/front-core"
-import type { ScreenFlow } from "../../ui/useScreenFlow"
 import {
   bridgeOutSendable,
   type BridgeOutAnswer,
@@ -22,8 +21,9 @@ import {
   type ClaimRouteState,
 } from "./claimRouteTransition"
 
-export interface ClaimRouteFlow extends ScreenFlow {
+export interface ClaimRouteFlow {
   state: ReadonlyStore<ClaimRouteState>
+  start(signal: AbortSignal): void
   choose(route: ClaimRoute): void
   /** The quote for `ask`; while subscribed, each priced answer becomes the flow's `priced`. */
   quote(ask: BridgeOutAsk): ReadonlyStore<QueryState<BridgeOutAnswer>>

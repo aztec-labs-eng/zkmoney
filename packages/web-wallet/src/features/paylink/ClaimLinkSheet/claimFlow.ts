@@ -8,8 +8,12 @@ import {
   memoryStore,
   obtainEmailClaimProof,
   type RegistrationTerms,
+  type AddressScreener,
+  type EmailClaimStage,
+  GoogleSignInCancelled,
   type Session,
   subscribeToChainSeconds,
+  type WalletPlatform,
   TxInFlightError,
   valueOf,
   WalletError,
@@ -18,19 +22,18 @@ import {
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { EmailMismatchError } from "@obsidion/sdk"
-import { showErrorModal, showReportableError } from "../../../errors/errorModal"
-import { errorMessage } from "../../../errors/catalog"
-import { failureCode, fireEvent } from "../../../lib/analytics"
-import { fmt } from "../../../lib/fmt"
-import type { WithdrawStage } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
-import type { ClaimBeat, ClaimStage } from "../ClaimLinkModal"
-import type { ClaimToL1Choice } from "../ClaimToL1Modal"
+import { EmailMismatchError, type PaylinkL1Proof } from "@obsidion/sdk"
+import type { Address } from "viem"
+import { fmt } from "@obsidion/wallet-features/fmt"
+import type {
+  PlannedLeg,
+  SwapCommit,
+  WithdrawStage,
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import type { BridgeOutChoice } from "../../withdraw/bridgeOut"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
-import { tabStash } from "../../../platform/storage/tabStash"
-import { GoogleSignInCancelled } from "../../../platform/googleRelay"
 import { LINK_READ_BUDGET_MS, readBefore, seededLink, watchLink } from "../linkStatus"
 import {
   claimLinkToL1,
@@ -50,9 +53,35 @@ import {
   paylinkSignupQuote,
   type PaylinkSignupQuote,
 } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
-import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import type { CreateStage, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { failureCodeOf, retryableFailure } from "@obsidion/wallet-features/operations/operations"
 import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
+
+export type ClaimStage = CreateStage | EmailClaimStage
+
+/** The beats the claim sheet holds the user for before the passkey. */
+export type ClaimBeat = EmailClaimStage | "building"
+
+/** What the caller needs to run `claimLinkToL1` once the user confirms. */
+export interface ClaimToL1Choice {
+  recipient: Address
+  screener: AddressScreener
+  walletName?: string
+  /** DAI, USDC and USDT pay through the stablecoin withdrawal executor; ETH through an escrow. */
+  receiveAsset: WithdrawalReceiveAsset
+  /** Confirm-time swap quote, persisted for the detail sheet; absent on the direct route. */
+  quote?: SwapCommit
+  zkProof?: PaylinkL1Proof
+  /** Email swap route: the leg the proof was bound to, planned before verification. */
+  swap?: PlannedLeg
+  /** Another chain: the burn pays an Across escrow for the recipient there. */
+  bridge?: BridgeOutChoice
+  /** Paid to the first prover of the burn's checkpoint, out of the burn. */
+  proverTip: bigint
+}
+
+/** What a claim's failure reads and shows through: the front's passkey policy and its errors. */
+type ClaimPlatform = Pick<WalletPlatform, "passkey" | "errors">
 
 /** Home's claim sheet for one stashed link. */
 export interface ClaimState {
@@ -135,27 +164,32 @@ export function retryable(e: unknown): boolean {
   return retryableFailure(failureCodeOf(e))
 }
 
-const cancelled = (e: unknown) => isPasskeyCancelled(e) || e instanceof GoogleSignInCancelled
+const cancelled = (platform: Pick<ClaimPlatform, "passkey">, e: unknown) =>
+  platform.passkey.isCancelled(e) || e instanceof GoogleSignInCancelled
 
 /** Why a claim failed, for its review; undefined for a cancel, which says nothing. */
-export function claimFailureReason(e: unknown): string | undefined {
-  if (cancelled(e)) return undefined
+export function claimFailureReason(e: unknown, platform: ClaimPlatform): string | undefined {
+  if (cancelled(platform, e)) return undefined
   return (
     claimWindowRevertCopy(paylinkWindowRevert(e))?.message ??
     fundingRefusalCopy(e) ??
-    (e instanceof Error ? errorMessage(e) : copy.unknownFailure)
+    (e instanceof Error ? platform.errors.message(e) : copy.unknownFailure)
   )
 }
 
 /** The error sheet for a failed claim. */
-export function showClaimFailure(e: unknown, reason: string): void {
+export function showClaimFailure(
+  e: unknown,
+  reason: string,
+  platform: Pick<WalletPlatform, "errors">,
+): void {
   const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
   if (e instanceof EmailMismatchError) {
-    showErrorModal({ title: copy.emailMismatch, message: reason, context: "paylink:claim" })
+    platform.errors.notice({ title: copy.emailMismatch, message: reason })
   } else if (windowCopy) {
-    showErrorModal({ ...windowCopy, context: "paylink:claim" })
+    platform.errors.notice(windowCopy)
   } else {
-    showReportableError(e, "paylink:claim", { title: copy.claimFailed, message: reason })
+    platform.errors.report(e, "paylink:claim", { title: copy.claimFailed, message: reason })
   }
 }
 
@@ -171,6 +205,8 @@ async function runClaim(
   signal?: AbortSignal,
   automatic = false,
 ): Promise<string> {
+  const { platform } = deps.session.page
+  const { tabStash } = platform.storage
   try {
     await saved
     const zkProof =
@@ -199,9 +235,12 @@ async function runClaim(
     if (e instanceof TxInFlightError) {
       // The node has the claim: a reload must not re-offer Accept for a note this wallet spent.
       clearClaimStash(tabStash, fragment)
-    } else if (!(e instanceof EmailMismatchError) && !cancelled(e)) {
+    } else if (!(e instanceof EmailMismatchError) && !cancelled(platform, e)) {
       console.error("paylink claim failed", e)
-      fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
+      platform.telemetry.event("action_failed", {
+        action: "paylink:claim",
+        code: platform.telemetry.failureCode(e),
+      })
     }
     throw e
   }
@@ -217,6 +256,8 @@ export function openClaimFlow(
   latest: () => ClaimInputs,
   io = CLAIM_IO,
 ) {
+  const { platform } = session.page
+  const { tabStash } = platform.storage
   const state = memoryStore<ClaimState>({
     link: null,
     seedOnly: false,
@@ -284,8 +325,8 @@ export function openClaimFlow(
         react()
       },
       (e) =>
-        showReportableError(e, "paylink:status", {
-          message: fmt(copy.statusFailed, { reason: errorMessage(e) }),
+        platform.errors.report(e, "paylink:status", {
+          message: fmt(copy.statusFailed, { reason: platform.errors.message(e) }),
         }),
       (noteRead) => {
         clearTimeout(stall)
@@ -425,7 +466,7 @@ export function openClaimFlow(
         return false
       const deps = latest().claimDeps
       if (!deps) {
-        showReportableError(new Error(copy.loading), "paylink:claim")
+        platform.errors.report(new Error(copy.loading), "paylink:claim")
         return false
       }
       begin()
@@ -447,14 +488,14 @@ export function openClaimFlow(
             // The claim reached the node and the bell follows it; offering Accept again would burn
             // the note twice.
             if (e instanceof TxInFlightError) return onScreen() && handOff()
-            const reason = claimFailureReason(e)
+            const reason = claimFailureReason(e, platform)
             // A closed prompt stops Home's own claim of the link too: the tap is the retry.
             if (reason === undefined) session.claims.decline(fragment)
             else session.claims.failed(fragment, reason)
             // Failed after the hand-off: the reopened prompt is the retry, and its review says why.
             if (!onScreen()) return
             set({ claiming: false })
-            if (reason !== undefined) showClaimFailure(e, reason)
+            if (reason !== undefined) showClaimFailure(e, reason, platform)
           },
         )
       return true
