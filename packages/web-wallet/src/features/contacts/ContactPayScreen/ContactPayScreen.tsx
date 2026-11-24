@@ -32,7 +32,7 @@ import {
   runContactPay,
   type PayStage,
 } from "@obsidion/wallet-features/flows/contacts/contactPay"
-import { useRecipientUpgraded } from "../useRecipientUpgraded"
+import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useUserFlowActive } from "../../operations/useOperations"
 import { useActionVerdict } from "../../actionGate"
@@ -170,7 +170,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const targetTag = entry?.tag ?? (isSend ? request?.tag : undefined)
   // A recipient still on a retired rollup can't be paid or asked. Found before the amount is typed,
   // their chat keeps the history and says why.
-  const upgraded = useRecipientUpgraded(targetTag)
+  const upgraded = useRecipientUpgraded(session, targetTag)
   // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (upgraded !== false) return

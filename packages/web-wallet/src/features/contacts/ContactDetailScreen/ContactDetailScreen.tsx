@@ -73,14 +73,15 @@ import {
   declineRequestById,
   resolveXmtpAddress,
 } from "@obsidion/wallet-features/flows/contacts/requestActions"
-import { REMIND_TITLE, useRemind } from "../useRemind"
+import { REMIND_TITLE } from "@obsidion/wallet-features/contacts/remindCopy"
+import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
 import {
   announceOutgoingRequest,
   newOutgoingRequest,
 } from "@obsidion/wallet-features/flows/contacts/requestFlow"
 import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { useRecipientUpgraded } from "../useRecipientUpgraded"
+import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
 import {
   lookUpUnsavedContact,
   saveUnsavedContact,
@@ -89,6 +90,7 @@ import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactDetailScreen/ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
+import { isDemoMode } from "../../../dev/demoFlag"
 import { useDomEffect } from "../../../ui/useDomEffect"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
@@ -139,6 +141,7 @@ function ContactDetail() {
   // A person still on an older zk.money keeps their history here but can't be paid or asked. A
   // request waits for the answer, and a form opened before it closes.
   const upgraded = useRecipientUpgraded(
+    session,
     entry?.addressKind === "ethereum-l1" ? undefined : entry?.tag,
   )
   const notUpgraded = upgraded === false
@@ -361,7 +364,11 @@ function ContactDetail() {
     )
   }
 
-  const { remind, stateOf: remindStateOf } = useRemind(tokenAddress)
+  const { remind, stateOf: remindStateOf } = useRemind(
+    session,
+    tokenAddress,
+    import.meta.env.DEV && isDemoMode(),
+  )
 
   // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {
