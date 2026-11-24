@@ -100,7 +100,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
 
   const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {
     try {
-      return [fragment ? seededLink(session.page.config, fragment) : null, false]
+      return [fragment ? seededLink(session.page, fragment) : null, false]
     } catch (e) {
       return [null, e instanceof EmailPaylinkUnsupportedError]
     }

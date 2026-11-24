@@ -8,10 +8,12 @@ import {
   routeForChoice,
 } from "@obsidion/passkey-web"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
+import { zkMoneyLinkHostEnabled } from "../config/features"
 import { showReportableError } from "../errors/errorModal"
 import { noteBackupSignIn, type BackupSignInFacts } from "../features/identity/backupSignIn"
 import { PasskeyMismatchError } from "../features/identity/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../features/identity/signUpSheetOptions"
+import { requestLinkOrigin } from "../features/requests/requestLinkCreation"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
@@ -22,7 +24,8 @@ import { activeNamespace, stopSession } from "../session/session"
 
 /**
  * The browser's passkey policy, the session holder and the tab's storage, the logout's exit and
- * report, the errors the screens tell apart, and the backup sign-in's report.
+ * report, the errors the screens tell apart, the backup sign-in's report, and the origins a shared
+ * link opens on.
  */
 export function browserHost(): BrowserHost {
   return {
@@ -61,6 +64,14 @@ export function browserHost(): BrowserHost {
       }) => {
         if (backupFacts) noteBackupSignIn("succeeded", backupFacts)
       },
+    },
+    links: {
+      // Read when a link is built: a suite that stubs `location` does so after the page opens.
+      get origin() {
+        return location.origin
+      },
+      linkHost: zkMoneyLinkHostEnabled,
+      requestOrigin: requestLinkOrigin,
     },
   }
 }

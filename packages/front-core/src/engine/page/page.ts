@@ -91,6 +91,16 @@ export interface PlatformTelemetry {
   keyCommitted(key: { credentialId: string; pubkey: string }): void
 }
 
+/** The origins a shared link opens on. */
+export interface LinkOrigins {
+  /** The page's origin: a full link opens on it, and so does a short one the apex doesn't route. */
+  origin: string
+  /** Whether the zk.money apex routes short links. */
+  linkHost: boolean
+  /** The origin a request link opens on, while the apex doesn't route short links. */
+  requestOrigin(network: Network): string
+}
+
 /** What a front gives the engine: each field is a capability of its host. */
 export interface WalletPlatform {
   /** The wallet database's backend. */
@@ -111,6 +121,7 @@ export interface WalletPlatform {
   storage: { tabStash: TabStash }
   errors: PlatformErrors
   telemetry: PlatformTelemetry
+  links: LinkOrigins
 }
 
 /** The resolved config the page's engine reads. */

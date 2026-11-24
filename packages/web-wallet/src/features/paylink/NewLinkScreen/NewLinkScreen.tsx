@@ -51,7 +51,7 @@ import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
-import { paylinkRowUrl } from "../../shortLinks"
+import { paylinkRowUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { useSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "./NewLinkScreen.copy"
@@ -87,7 +87,7 @@ export function NewLinkScreen() {
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
-  const { identity, paylinkSweep } = useSession()
+  const { identity, paylinkSweep, page } = useSession()
   const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
@@ -107,7 +107,9 @@ export function NewLinkScreen() {
     left.current = true
     outcome.finish()
     // The row stores the full link, so the sheet is found by that, not the short one shared.
-    const state = link.current ? { openPaylink: paylinkRowUrl(link.current.fragment) } : undefined
+    const state = link.current
+      ? { openPaylink: paylinkRowUrl(page.platform.links, link.current.fragment) }
+      : undefined
     // The link's detail opens from the route, so it asks the chain here, as a row's tap does.
     if (state) paylinkSweep.recheck()
     navigate("/activity", { replace: true, state })

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const viewLink = vi.fn()
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
   viewLink: (...a: unknown[]) => viewLink(...a),
-  decodeLink: (_config: unknown, fragment: string) => ({
+  decodeLink: (_page: unknown, fragment: string) => ({
     fragment,
     status: "unclaimed",
     flavor: "direct",
@@ -16,8 +16,8 @@ vi.mock("../../../src/features/paylink/linkIdentity", () => ({
 
 import { seededLink, watchLink } from "../../../src/features/paylink/linkStatus"
 
-const config = {} as never
-const deps = { session: { page: { config } } } as never
+const page = { config: {} } as never
+const deps = { session: { page } } as never
 const unknownTiming = { status: "unclaimed" as const }
 const known = { status: "unclaimed" as const, claimableFrom: 1_800_000_100 }
 
@@ -79,13 +79,13 @@ describe("the tab's read of a link", () => {
   })
 
   it("shows a reload what the last read found, and keeps reading past a miss for the rest of the note", async () => {
-    expect(seededLink(config, "frag").amount).toBeUndefined()
+    expect(seededLink(page, "frag").amount).toBeUndefined()
     viewLink.mockResolvedValueOnce(read)
     watchLink(deps, "frag", vi.fn(), vi.fn())
     await vi.advanceTimersByTimeAsync(0)
 
     // A reload: the link opens with the amount, window, memo, sender and funding tx, and nothing else.
-    expect(seededLink(config, "frag")).toEqual({
+    expect(seededLink(page, "frag")).toEqual({
       fragment: "frag",
       status: "unclaimed",
       flavor: "direct",

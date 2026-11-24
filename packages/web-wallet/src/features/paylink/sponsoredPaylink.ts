@@ -1,7 +1,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../session/pageChain"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
-import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
+import { paylinkRowUrl, paylinkShareUrl } from "@obsidion/wallet-features/engine/shortLinks"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
  * The sponsored create/claim/view orchestration lives in the
@@ -33,7 +33,9 @@ import {
   chainOf,
   type Chain,
   type ChainSession,
+  type LinkOrigins,
   type Session,
+  type WalletPlatform,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
@@ -113,7 +115,6 @@ import {
   type PaylinkEvent,
 } from "../../lib/analytics"
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
-import type { WebWalletConfig } from "../../config/env"
 import { emailLockedLinksEnabled } from "../../config/features"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
@@ -212,6 +213,9 @@ export async function readyPaylinkDeps(deps: SponsoredPaylinkDeps): Promise<Read
   const teeSigner = deps.teeSigner ?? (await session.teeSigner.ready())
   return { ...deps, ...(await chainOf(session)), account, tokenService, teeSigner }
 }
+
+/** What a link's decode reads of the page: its network and profile, and the short-link builders. */
+export type LinkPage = Pick<Session["page"], "config"> & { platform: Pick<WalletPlatform, "links"> }
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
 export interface ViewLinkDeps {
@@ -772,6 +776,7 @@ async function createSponsoredLinkFlow(
   const flavor: LinkFlavor = email ? "email" : "direct"
 
   const { network } = input.session.page.config
+  const { links } = input.session.page.platform
   const decimals = tokenDecimalsForNetwork(network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
@@ -825,7 +830,7 @@ async function createSponsoredLinkFlow(
     fromClaimable: Number(windows.fromClaimable),
     untilClaimable: Number(windows.untilClaimable),
     refundableUntil: Number(windows.refundableUntil),
-    paylink: paylinkRowUrl(link.fragment),
+    paylink: paylinkRowUrl(links, link.fragment),
   })
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
   let link: PaymentLink | undefined
@@ -858,7 +863,7 @@ async function createSponsoredLinkFlow(
         // proof runs.
         onPrepared: async (prepared) => {
           link = {
-            ...linkShape(network, encodePaylinkInline(prepared), amount, flavor, email),
+            ...linkShape(links, network, encodePaylinkInline(prepared), amount, flavor, email),
             memo,
           }
           await savePreparedLink(stores, draft, rowFields(prepared, link))
@@ -872,8 +877,11 @@ async function createSponsoredLinkFlow(
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!link) throw new Error("sponsored paylink create never prepared its link")
     // The link now carries the tx-bearing URL: later copies let a claimer read the memo.
-    link = { ...linkShape(network, encodePaylinkInline(params), amount, flavor, email), memo }
-    await fundLink(stores, operationId, paylinkRowUrl(link.fragment))
+    link = {
+      ...linkShape(links, network, encodePaylinkInline(params), amount, flavor, email),
+      memo,
+    }
+    await fundLink(stores, operationId, paylinkRowUrl(links, link.fragment))
   } catch (e) {
     throw await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
   } finally {
@@ -1835,6 +1843,7 @@ async function recoverSponsoredLinkFlow(
 }
 
 function linkShape(
+  links: LinkOrigins,
   network: Network,
   fragment: string,
   amount: bigint | undefined,
@@ -1843,7 +1852,7 @@ function linkShape(
   txHash?: string,
 ): PaymentLink {
   return {
-    url: paylinkShareUrl(fragment, network),
+    url: paylinkShareUrl(links, fragment, network),
     fragment,
     amount:
       amount === undefined ? undefined : formatUnits(amount, tokenDecimalsForNetwork(network)),
@@ -1863,13 +1872,13 @@ function linkShape(
  * Every inbound link decodes here (`/link`, Home's stash, `viewLink`), so an email link is refused
  * while email-locked links are off, before any signup, Google sign-in or transaction.
  */
-export function decodeLink(config: WebWalletConfig, fragment: string): PaymentLink {
+export function decodeLink(page: LinkPage, fragment: string): PaymentLink {
   const params = decodePaylinkInline(fragment)
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
   if (flavor === "email" && !emailLockedLinksEnabled) throw new EmailPaylinkUnsupportedError()
-  const link = linkShape(config.network, fragment, undefined, flavor)
-  return isRetiredLink(params, config) ? { ...link, status: "retired" } : link
+  const link = linkShape(page.platform.links, page.config.network, fragment, undefined, flavor)
+  return isRetiredLink(params, page.config) ? { ...link, status: "retired" } : link
 }
 
 /**
@@ -1964,7 +1973,7 @@ export function linkClaimed(deps: ViewLinkDeps, fragment: string): Promise<boole
 
 export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<PaymentLink> {
   const params = decodePaylinkInline(fragment)
-  const link = decodeLink(deps.session.page.config, fragment)
+  const link = decodeLink(deps.session.page, fragment)
   if (link.status === "retired") return link
   const svc = statusService(deps)
   const claimed = await svc.isPaylinkClaimed(params)
