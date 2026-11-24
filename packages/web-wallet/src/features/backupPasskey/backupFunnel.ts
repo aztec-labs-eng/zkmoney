@@ -18,12 +18,7 @@ import {
   lap,
 } from "@obsidion/front-core"
 import type { BackupAddChoice } from "@obsidion/passkey-web"
-import {
-  amountBucket,
-  fireEvent,
-  type AnalyticsEvent,
-  type AnalyticsProps,
-} from "../../lib/analytics"
+import { fireEvent, type AnalyticsEvent, type AnalyticsProps } from "../../lib/analytics"
 import { firstInTab } from "../../lib/trafficSource"
 import type { WithdrawalSpeed } from "../withdraw/WithdrawalSpeedPicker"
 import type { AccountHistory } from "./accountHistory"
@@ -39,6 +34,7 @@ import {
 } from "./backupScreen"
 import type { PreviousMoveOutcome } from "./previousAccountWatcher"
 import type { SheetKind, SheetMove } from "./screens/FailedScreen/failedSheet"
+import { amountBucket } from "@obsidion/wallet-features/amountBucket"
 
 /** `"<n>"` below `top`, then `"<top>+"`. */
 const upTo = (n: number, top: number) => (n >= top ? `${top}+` : String(n))

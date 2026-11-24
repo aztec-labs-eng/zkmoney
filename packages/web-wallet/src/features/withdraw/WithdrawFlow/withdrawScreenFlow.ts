@@ -14,7 +14,7 @@ import {
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { showReportableError } from "../../../errors/errorModal"
-import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
+import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { ETHERFI_PROVIDER } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
 import type { useProvingOutcome } from "../../../ui/hooks"
@@ -59,6 +59,7 @@ import type { WithdrawStart } from "./withdrawStart"
 import { withdrawTransition, type WithdrawEvent, type WithdrawState } from "./withdrawTransition"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import type { L1Wallet } from "@obsidion/front-core"
+import { amountBucket } from "@obsidion/wallet-features/amountBucket"
 
 /** What a submitted withdrawal's record tells the flow. */
 export type SentRecord = Pick<WithdrawalRecord, "localId" | "phase" | "rawAmount" | "tokenDecimals">

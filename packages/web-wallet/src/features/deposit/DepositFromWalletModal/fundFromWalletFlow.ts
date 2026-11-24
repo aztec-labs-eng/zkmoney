@@ -14,7 +14,7 @@ import {
   type L1TokenBalance,
 } from "@obsidion/front-core"
 import { showReportableError } from "../../../errors/errorModal"
-import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
+import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import {
   DesktopBridgeUpdateRequiredError,
   DesktopRecheckTimeoutError,
@@ -44,6 +44,7 @@ import {
   type WalletPromptToken,
 } from "@obsidion/front-core"
 import type { L1Wallet } from "@obsidion/front-core"
+import { amountBucket } from "@obsidion/wallet-features/amountBucket"
 
 /** How long a wallet that said it switched chains has to report the new chain. */
 export const SWITCH_WAIT_MS = 60_000

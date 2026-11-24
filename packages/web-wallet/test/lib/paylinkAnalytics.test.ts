@@ -1,6 +1,6 @@
 /**
- * Paylink lifecycle analytics: on-device amount bucketing, the domain-separated tagging-key join
- * hash, the consent-gated /paylink-events emitter, and the consent disclosure copy.
+ * Paylink lifecycle analytics: the domain-separated tagging-key join hash, the consent-gated
+ * /paylink-events emitter, and the consent disclosure copy.
  *
  * The tagging key crosses the wire inside the link fragment as its 64-byte point encoding; the
  * sdk's paylinkInlineCodec test proves that framing round-trips. Here the claimant side is modeled
@@ -10,38 +10,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Buffer } from "buffer"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { amountBucket, paylinkPh } from "../../src/lib/analytics"
-
-const atomic = (human: string, decimals: number): bigint => {
-  const [int, frac = ""] = human.split(".")
-  return BigInt(int + frac.padEnd(decimals, "0"))
-}
+import { paylinkPh } from "../../src/lib/analytics"
 
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.resetModules()
-})
-
-describe("amountBucket", () => {
-  it("buckets on ladder boundaries in atomic units (6 decimals)", () => {
-    expect(amountBucket(atomic("0", 6), 6)).toBe("<5")
-    expect(amountBucket(atomic("4.99", 6), 6)).toBe("<5")
-    expect(amountBucket(atomic("5", 6), 6)).toBe("<10")
-    expect(amountBucket(atomic("9.999999", 6), 6)).toBe("<10")
-    expect(amountBucket(atomic("49.999999", 6), 6)).toBe("<50")
-    expect(amountBucket(atomic("99.999999", 6), 6)).toBe("<100")
-    expect(amountBucket(atomic("499.99", 6), 6)).toBe("<500")
-    expect(amountBucket(atomic("999.99", 6), 6)).toBe("<1k")
-    expect(amountBucket(atomic("1000", 6), 6)).toBe(">=1k")
-  })
-
-  it("stays exact with 18 decimals beyond Number.MAX_SAFE_INTEGER", () => {
-    // 999.999999999999999999 — float math would round this to 1000.
-    expect(amountBucket(10n ** 21n - 1n, 18)).toBe("<1k")
-    expect(amountBucket(10n ** 21n, 18)).toBe(">=1k")
-    expect(amountBucket(atomic("4.999999999999999999", 18), 18)).toBe("<5")
-  })
 })
 
 const ROLLUP = "0x" + "ab".repeat(20)
