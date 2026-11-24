@@ -75,7 +75,14 @@ async function accountOf(key: Passkey, name = "ada"): Promise<Account> {
   return { msk, owner, keys: [key.pubkey], l2Address, name }
 }
 
-function chain(account?: Account): SignInChain {
+/** What the Registry answers once the anchor has read the account's record: the chain moved on. */
+interface Later {
+  l2Address?: string
+  unnamed?: boolean
+}
+
+function chain(account?: Account, later: Later = {}): SignInChain {
+  let recordReads = 0
   const at = (a: Address) =>
     account && a.toLowerCase() === account.owner.toLowerCase() ? account : undefined
   const entries = (a: Address) =>
@@ -86,7 +93,9 @@ function chain(account?: Account): SignInChain {
   const reader = {
     readNameOf: async (_registry: Address, a: Address) => {
       const held = at(a)
-      return held ? namehash(`${held.name}.${ENS_DOMAIN}`) : `0x${"00".repeat(32)}`
+      return held && !(later.unnamed && recordReads > 0)
+        ? namehash(`${held.name}.${ENS_DOMAIN}`)
+        : `0x${"00".repeat(32)}`
     },
     getCode: async (a: Address) => (at(a) ? "0x60" : undefined),
     readAuthKeysCounted: async (a: Address, max: number) => ({
@@ -96,7 +105,9 @@ function chain(account?: Account): SignInChain {
     readAccountMetadataRegistry: async () => address("metadata registry"),
     readUserRecord: async (_registry: Address, a: Address) => {
       const held = at(a)
-      return held ? { rollupVersion: BigInt(ROLLUP), l2Address: held.l2Address } : null
+      if (!held) return null
+      const l2Address = recordReads++ > 0 ? later.l2Address ?? held.l2Address : held.l2Address
+      return { rollupVersion: BigInt(ROLLUP), l2Address }
     },
     readNamePortalRegistry: async () => REGISTRY,
     readFactoryImplementation: async (factory: Address) =>
@@ -164,6 +175,22 @@ describe("signIn", () => {
       world: async (key: Passkey) => ({
         key,
         chain: chain({ ...(await accountOf(key)), l2Address: `0x${"cd".repeat(32)}` }),
+      }),
+      refusal: { name: "NoWalletForPasskeyError" },
+    },
+    {
+      name: "an account whose record names another address once its anchor read it",
+      world: async (key: Passkey) => {
+        const account = await accountOf(key)
+        return { key, chain: chain(account, { l2Address: `0x${"cd".repeat(32)}` }) }
+      },
+      refusal: { name: "UnverifiedOxideIdentityError" },
+    },
+    {
+      name: "an account whose name is gone once its anchor read it",
+      world: async (key: Passkey) => ({
+        key,
+        chain: chain(await accountOf(key), { unnamed: true }),
       }),
       refusal: { name: "NoWalletForPasskeyError" },
     },
