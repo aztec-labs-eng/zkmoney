@@ -58,7 +58,7 @@ import {
   withdrawalMaxAtomic,
 } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
-import { moveOperationId } from "../movesSession"
+import { moveOperationId } from "@obsidion/wallet-features/engine/savings/movesSession"
 import {
   holdingRow,
   type HoldingRowView,

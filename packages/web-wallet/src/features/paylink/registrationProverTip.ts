@@ -14,27 +14,12 @@ import {
   type SpeedOutcome,
 } from "../withdraw/speedChoice"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import type { SpeedDecision } from "@obsidion/wallet-features/paylink/registrationSpeed"
 
 /** A registration waits this long for its first quote, then goes ahead without a tip. */
 export const REGISTRATION_OFFER_TIMEOUT_MS = 15_000
 
 export const REGISTRATION_TIP_BLOCKED_COPY = "The payment can't cover the tip"
-
-/** A tap's commit: the tip, its speed, and the withdrawal fee the split was priced with. */
-export interface SpeedDecision {
-  tip: bigint
-  speed: WithdrawalSpeed
-  withdrawalFee?: bigint
-  /** How many speeds the user had picked when this decision showed. */
-  picks: number
-}
-
-/**
- * The decision once a ceremony gate resolves. A gate can resolve with no tap, after its own probes,
- * so only a speed the user picked while it was open replaces the one the tap noted.
- */
-export const afterGate = (noted: SpeedDecision | undefined, shown: SpeedDecision | undefined) =>
-  shown && shown.picks !== noted?.picks ? shown : noted
 
 export interface RegistrationSpeed {
   choice: SpeedChoice

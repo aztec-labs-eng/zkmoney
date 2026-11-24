@@ -90,13 +90,6 @@ vi.mock("../../../../src/lib/analytics", () => ({
   analyticsEnabled: () => true,
   firePaylinkEvent,
 }))
-const recordBurnDuration = vi.hoisted(() => vi.fn(async (_durations: unknown, _ms: number) => {}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  upsertSavedL1WalletContact: vi.fn(),
-  readPaylinkNote: async () => ({ amount: escrowAmount }),
-  recordBurnDuration,
-}))
 
 // The burn is the sdk's; here it only reports a mined tx. planSwapOnWithdraw stays real.
 const claimToL1 = vi.fn(async () => ({ txHash: L2_TX, blockNumber: 42 }))
@@ -122,7 +115,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
-  await import("../../../../src/features/paylink/sponsoredPaylink")
+  await import("@obsidion/wallet-features/engine/paylink/sponsoredPaylink")
 const { TxInFlightError, fixed } = await import("@obsidion/front-core")
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"
@@ -148,11 +141,16 @@ const clearWithdrawals = () =>
       .records.map((r) => withdrawals().remove(r.localId)),
   )
 
-const deps = (node: object = { getContract: async () => ({}) }) =>
-  ({
+const deps = (node: object = { getContract: async () => ({}) }) => {
+  const stores = openTestSession()
+  // A page clock a second on at each read, so a burn this flow sees mine has a time.
+  let ms = Date.now()
+  const page = Object.assign(Object.create(stores.page), { now: () => (ms += 1_000) })
+  return {
     rollupAddress: {},
     // The session's stores, with the flow's own burn timing and its fakes.
-    session: Object.assign(Object.create(openTestSession()), {
+    session: Object.assign(Object.create(stores), {
+      page,
       burnDurations: BURNS,
       wallet: fixed("wallet", { networkId: "0xnet", node, pxe: {} }),
       account: fixed("account", { getAddress: () => ({ toString: (): string => "0xuser" }) }),
@@ -162,9 +160,10 @@ const deps = (node: object = { getContract: async () => ({}) }) =>
       }),
       teeSigner: fixed("teeSigner", {}),
     }),
-  } as unknown as Parameters<typeof claimLinkToL1>[0])
+  } as unknown as Parameters<typeof claimLinkToL1>[0]
+}
 /** The flow's own burn timing, apart from the session's. */
-const BURNS = { add: async () => {}, samples: async () => [] }
+const BURNS = { add: vi.fn(async (_seconds: number) => {}), samples: async () => [] }
 const screener = { screen: async () => ({ compliant: true }) } as never
 
 const burnArgs = () => {
@@ -176,22 +175,20 @@ const burnArgs = () => {
   return { recipient: recipient.toString().toLowerCase(), opts }
 }
 
-const { upsertSavedL1WalletContact: saved } = await import("@obsidion/front-core")
-
 describe("claimLinkToL1's saved recipient", () => {
-  beforeEach(() => vi.mocked(saved).mockClear())
-
   it("goes to the book the deps carry, and nowhere for a visitor", async () => {
-    const contacts = { upsertL1WalletContact: vi.fn() }
+    const contacts = { upsertL1WalletContact: vi.fn(async () => {}) }
     const d = deps()
     const session = Object.assign(Object.create(d.session), { contacts })
     await claimLinkToL1({ ...d, session }, "frag-direct", RECIPIENT, screener, vi.fn())
     await vi.waitFor(() =>
-      expect(saved).toHaveBeenCalledWith(contacts, expect.objectContaining({ address: RECIPIENT })),
+      expect(contacts.upsertL1WalletContact).toHaveBeenCalledWith(
+        expect.objectContaining({ address: RECIPIENT }),
+      ),
     )
-    vi.mocked(saved).mockClear()
+    contacts.upsertL1WalletContact.mockClear()
     await claimLinkToL1(deps(), "frag-visitor", RECIPIENT, screener, vi.fn())
-    expect(saved).not.toHaveBeenCalled()
+    expect(contacts.upsertL1WalletContact).not.toHaveBeenCalled()
   })
 })
 
@@ -201,7 +198,7 @@ describe("claimLinkToL1", () => {
     mockTuple.mockReturnValue({ ...PORTAL_ONLY })
     escrowAmount = parseUnits("120", 18)
     claimToL1.mockClear()
-    recordBurnDuration.mockClear()
+    BURNS.add.mockClear()
     firePaylinkEvent.mockClear()
   })
 
@@ -263,9 +260,8 @@ describe("claimLinkToL1", () => {
     expect(burnArgs().opts.proverTip).toBe(tip)
     expect(record.proverTip).toBe(tip.toString())
     expect(record.amount).toBe(formatUnits(escrowAmount - FEE - WITHDRAW_RELAYER_TIP - tip, 18))
-    expect(recordBurnDuration).toHaveBeenCalledTimes(1)
-    expect(recordBurnDuration.mock.calls[0]![0]).toBe(BURNS)
-    expect(recordBurnDuration.mock.calls[0]![1]).toBeGreaterThanOrEqual(0)
+    expect(BURNS.add).toHaveBeenCalledTimes(1)
+    expect(BURNS.add.mock.calls[0]![0]).toBeGreaterThan(0)
   })
 
   it("refuses a link the fee and the tip would consume, before any record exists", async () => {
@@ -331,7 +327,7 @@ describe("claimLinkToL1", () => {
       txHash: L2_TX,
     })
     // Only a burn this flow saw mine has a confirm-to-mined time.
-    expect(recordBurnDuration).not.toHaveBeenCalled()
+    expect(BURNS.add).not.toHaveBeenCalled()
   })
 
   it("puts back to pending an earlier withdrawal the node still holds, and keeps no refused burn", async () => {

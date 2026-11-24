@@ -27,7 +27,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   }),
 }))
 
-const { recoverSponsoredLink } = await import("../../../src/features/paylink/sponsoredPaylink")
+const { recoverSponsoredLink } = await import(
+  "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+)
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )

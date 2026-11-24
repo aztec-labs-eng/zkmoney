@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WebSignIn } from "../../../src/features/identity/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
 import { openTestSession } from "../../support/session"
-import { testCore } from "../../support/page"
+import { testCore, testPlatform } from "../../support/page"
 import { recordingAccounts } from "../../support/accountRecord"
 
 const h = vi.hoisted(() => ({
@@ -51,10 +51,6 @@ const fakeAuth = () => ({
   // A held key answered no route, so a record mismatch is never the certain wrong key.
   mismatchVerdict: () => "not-reproduced",
 })
-vi.mock("../../../src/config/oxideTuple", () => ({
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
-  l1PublicClient: () => ({}),
-}))
 const { deriveBootstrapKey } = await import("@obsidion/front-core")
 const msk = Fr.random()
 const ACTIVE_FACTORY = `0x${"11".repeat(20)}` as const
@@ -93,12 +89,9 @@ const oxideGenerations = async () => ({
   rollupVersion: "1",
   catalog: published.catalog,
 })
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  createOxideL1Reader: () => reader,
-}))
-
-const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
+const { enterWithPasskey } = await import(
+  "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
+)
 const { reusePasskeyAccount } = await import(
   "@obsidion/wallet-features/engine/identity/passkeyAccount"
 )
@@ -146,8 +139,10 @@ const oxideTuple = async () => ({
 })
 const page = {
   config: { rpId: "localhost" },
+  platform: testPlatform(),
   chain: fakeReads({ oxideTuple }),
   oxideGenerations,
+  readAuthKeys: (account: string) => h.authKeys(account),
 } as never
 const gate = vi.fn(async () => ({
   signal: new AbortController().signal,

@@ -7,7 +7,7 @@ import {
   type Session,
   makeRegistrationDepositSeeder,
 } from "@obsidion/front-core"
-import type { ClaimDeps } from "../../src/features/onboarding/oxideOnboarding"
+import type { ClaimDeps } from "@obsidion/wallet-features/engine/onboarding/tagClaim"
 import { admissionFloor, refundedEntry } from "@obsidion/wallet-features/registration/admission"
 import { askRules } from "../../src/features/registration/askRules"
 
@@ -98,6 +98,7 @@ export function claimHarness(session: Session, tag = "demo") {
     heal: async () => 0,
   })
   const deps: ClaimDeps = {
+    rules: askRules,
     registrations: session.registrations,
     nameClaims: session.nameClaims,
     recovery,

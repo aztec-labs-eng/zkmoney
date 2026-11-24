@@ -25,6 +25,7 @@ const REQUEST = encodeLinkFragment(LinkKind.Request, SEED)
 const links = (linkHost: boolean): LinkOrigins => ({
   origin: "https://wallet.test",
   linkHost,
+  emailLocked: false,
   requestOrigin: (network) => `https://${network}.request.test`,
 })
 
