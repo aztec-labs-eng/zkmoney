@@ -70,7 +70,7 @@ export function SegmentedControl<T extends string>({
             role="tab"
             aria-selected={selected}
             tabIndex={selected ? 0 : -1}
-            className="zkm-btn-reset zkm-segmented__segment"
+            className="zkm-btn-reset zkm-hover zkm-segmented__segment"
             onClick={() => onChange(option.value)}
           >
             {icon && <Icon name={icon} size={14} />}

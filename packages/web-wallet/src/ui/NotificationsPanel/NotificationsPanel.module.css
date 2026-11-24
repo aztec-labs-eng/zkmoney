@@ -39,14 +39,6 @@
   flex: 1;
   min-width: 0;
 }
-:is(:global(.ww-shell), :global(.ww-invite)) .notificationsNew {
-  padding: 3px 10px;
-  border-radius: 9999px;
-  background: var(--gradient-brand);
-  font-size: 12px;
-  font-weight: 600;
-  color: #fff;
-}
 :is(:global(.ww-shell), :global(.ww-invite)) .notificationsList {
   overflow-y: auto;
   padding: 8px;

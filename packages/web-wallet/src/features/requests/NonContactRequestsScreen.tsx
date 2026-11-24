@@ -53,7 +53,7 @@ export function NonContactRequestsEntry({
   return (
     <button
       type="button"
-      className={["zkm-btn-reset zkm-pressable ww-noncontacts-entry", className]
+      className={["zkm-btn-reset zkm-pressable zkm-hover ww-noncontacts-entry", className]
         .filter(Boolean)
         .join(" ")}
       onClick={() => navigate(NON_CONTACT_REQUESTS_PATH)}
@@ -67,7 +67,10 @@ export function NonContactRequestsEntry({
         <span className="ww-noncontacts-entry__title">{title}</span>
         <span className="ww-noncontacts-entry__summary">{requestersSummary(requests)}</span>
       </span>
-      <span className="ww-noncontacts-entry__count">{requests.length}</span>
+      <CountBadge
+        count={requests.length}
+        label={fmt(copy.requestCount, { count: requests.length })}
+      />
       <Icon name="arrow-right-s-line" size={14} color="var(--text-primary)" />
     </button>
   )

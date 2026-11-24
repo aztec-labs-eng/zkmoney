@@ -83,7 +83,7 @@ export function PrimaryGradientButton({
         tabIndex={disabled ? -1 : 0}
         aria-disabled={disabled || undefined}
         className={[
-          "zkm-btn-reset zkm-pressable zkm-primary-btn",
+          "zkm-btn-reset zkm-pressable zkm-hover zkm-primary-btn",
           `zkm-primary-btn--${buttonStyle}`,
           disabled ? "zkm-primary-btn--disabled" : "",
           className,
@@ -91,7 +91,7 @@ export function PrimaryGradientButton({
           .filter(Boolean)
           .join(" ")}
         // Glass pins display:inline-block inline; restore the class's flex centering via the style prop.
-        style={{ display: "flex", background: glass.tint, ...style }}
+        style={{ display: "flex", backgroundColor: glass.tint, ...style }}
         optics={glass.optics}
         onClick={disabled ? undefined : onClick}
         onKeyDown={(e) => {
@@ -110,7 +110,7 @@ export function PrimaryGradientButton({
       type="button"
       data-testid={testId}
       className={[
-        "zkm-btn-reset zkm-pressable zkm-primary-btn",
+        "zkm-btn-reset zkm-pressable zkm-hover zkm-primary-btn",
         buttonStyle === "gradient" ? "zkm-gradient-button" : `zkm-primary-btn--${buttonStyle}`,
         disabled ? "zkm-primary-btn--disabled" : "",
         className,
@@ -172,7 +172,7 @@ export function GradientToggle({ isOn, onChange, className, ariaLabel }: Gradien
       role="switch"
       aria-checked={isOn}
       aria-label={ariaLabel}
-      className={["zkm-btn-reset zkm-toggle", isOn ? "zkm-toggle--on" : "", className]
+      className={["zkm-btn-reset zkm-hover zkm-toggle", isOn ? "zkm-toggle--on" : "", className]
         .filter(Boolean)
         .join(" ")}
       onClick={() => onChange?.(!isOn)}

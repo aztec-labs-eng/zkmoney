@@ -277,11 +277,6 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
-@media (hover: hover) {
-  .zkm-section-header__link:hover {
-    color: var(--text-secondary);
-  }
-}
 .zkm-section-header__link:focus-visible {
   outline: 2px solid var(--blue-400);
   outline-offset: 2px;
@@ -317,9 +312,6 @@
   line-height: 1.2;
   color: var(--text-secondary);
   cursor: pointer;
-}
-.zkm-page-header__back-link:hover {
-  color: var(--text-primary);
 }
 .zkm-page-header__back-link:focus-visible {
   outline: 2px solid var(--blue-400);

@@ -31,7 +31,7 @@ export function ActiveFilters<T extends string>({
         <button
           key={item.value}
           type="button"
-          className="zkm-btn-reset zkm-pressable zkm-active-filter"
+          className="zkm-btn-reset zkm-pressable zkm-hover zkm-active-filter"
           aria-label={removeLabel(item.label)}
           onClick={() => onRemove(item.value)}
         >
