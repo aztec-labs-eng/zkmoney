@@ -114,6 +114,8 @@ export interface PasskeyPolicy<
   }
   /** The user closed the passkey prompt, or it timed out, before it answered: nothing was signed. */
   isCancelled(error: unknown): boolean
+  /** The passkey policy refused the ceremony, in words the screen shows: nothing was signed. */
+  isRefusal(error: unknown): error is Error
   /** The front's passkey telemetry, which each passkey attempt begins with. */
   passkeyTelemetry: T
   /** How a backup passkey's sign-in that threw reads to the front's telemetry. */

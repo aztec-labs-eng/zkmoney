@@ -6,6 +6,7 @@ import type { Pace } from "@obsidion/core/cadence"
 import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
 import {
   isPasskeyCancelled,
+  isPasskeyPolicyError,
   mayStartLaptopCeremony,
   PhoneUnreachableError,
   routeForChoice,
@@ -78,6 +79,7 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1"> {
       routeForChoice,
       sheetOptions: signUpSheetOptions,
       isCancelled: (error) => isPasskeyCancelled(error),
+      isRefusal: (error): error is Error => isPasskeyPolicyError(error),
       passkeyTelemetry: { begin: (context) => passkeyTelemetry.begin(context) },
       backupPasskeyOutcomeFor: (error) => backupPasskeyOutcomeFor(error),
     },

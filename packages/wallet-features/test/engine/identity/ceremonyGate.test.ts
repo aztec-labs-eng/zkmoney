@@ -25,6 +25,7 @@ const passkey: PasskeyPolicy = {
     selected: preferred ?? "computer",
   }),
   isCancelled: () => false,
+  isRefusal: (_error): _error is Error => false,
   passkeyTelemetry: {
     begin: () => {
       throw new Error("the gate begins no passkey attempt")
