@@ -217,7 +217,7 @@
   /* ---- Breakpoints, mirrored by BREAKPOINTS in tokens.ts. Custom properties cannot drive a
      media query, so stylesheets write the pixel value and name the token beside it. ---- */
   --breakpoint-phone: 640px; /* at or below: the phone layout */
-  --breakpoint-compact: 960px; /* at or below: the narrow side navigation */
+  --breakpoint-compact: 960px; /* at or below: the narrow side navigation, and rows too wide for it take their phone layout */
   --breakpoint-wide: 1180px; /* above: room for a side rail beside the content */
 
   /* ---- Type ---- */

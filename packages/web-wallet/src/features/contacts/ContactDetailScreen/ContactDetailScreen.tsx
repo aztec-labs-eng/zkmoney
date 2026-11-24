@@ -47,7 +47,7 @@ import { showReportableError } from "../../../errors/errorModal"
 import { fireEvent } from "../../../lib/analytics"
 import { useBack } from "../../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
-import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+import { useCompactLayout, usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import {
@@ -131,6 +131,7 @@ function ContactDetail() {
   const navigate = useNavigate()
   const guard = useActionGuard()
   const phone = usePhoneLayout()
+  const compact = useCompactLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
   const tokenAddress = useStore(session.mainToken)?.address
@@ -546,7 +547,7 @@ function ContactDetail() {
           variant="pill"
           tones={[rating.ring.linked, rating.ring.activity, rating.ring.identity]}
           label={badgeCopy.level[rating.level]}
-          hideLabel={phone}
+          hideLabel={compact}
           ariaLabel={fmt(copy.privacy, {
             level: badgeCopy.level[rating.level],
             rated: badgeCopy.rated,
@@ -584,12 +585,13 @@ function ContactDetail() {
               />
             }
             name={name}
-            badge={(phone ? copy.kindShort : copy.kind)[kind]}
+            badge={(compact ? copy.kindShort : copy.kind)[kind]}
             subtitle={subtitle}
           />
         </span>
-        {/* A phone groups the ring and the more button in one pill (Figma 2643:55394). */}
-        {phone ? (
+        {/* A phone, and the compact width, group the ring and the more button in one pill (Figma
+            2643:55394). */}
+        {compact ? (
           <ActionPill>{barActions}</ActionPill>
         ) : (
           <span className={styles.barActions}>{barActions}</span>

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { PageHeader } from "@obsidion/web-ds"
+import { atOrBelow, PageHeader } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { useActionGuard } from "../../actionGate"
 import { useSession } from "../../../session/session"
@@ -33,8 +33,8 @@ function Calculator() {
   const navigate = useNavigate()
   const guard = useActionGuard()
   const phone = usePhoneLayout()
-  // Below 960px the form and the chart no longer fit side by side, so they stack as on a phone.
-  const stacked = useMediaQuery("(max-width: 959px)")
+  // At the compact width the form and the chart no longer fit side by side, so they stack as on a phone.
+  const stacked = useMediaQuery(atOrBelow("compact"))
   const { balances } = useSession()
   const balance = useStore(balances.view)
   const savings = useSavings()

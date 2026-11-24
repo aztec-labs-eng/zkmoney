@@ -18,7 +18,7 @@ import {
   type ActivityType,
 } from "../../../features/activity/activityView"
 import { CoinIcon } from "../../CoinIcon/CoinIcon"
-import { usePhoneLayout } from "../../usePhoneLayout"
+import { useCompactLayout } from "../../usePhoneLayout"
 import {
   entryLine,
   entryWords,
@@ -74,10 +74,10 @@ const ARIA: Record<FeedItem["kind"], string> = {
 
 function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type: ActivityType }) {
   const { open, actions } = useRowBehavior(item)
-  const phone = usePhoneLayout()
+  const compact = useCompactLayout()
   const status = activityStatus(item)
   const tile = TILE[type]
-  const inline = !phone && actions.length > 0 ? actions : undefined
+  const inline = !compact && actions.length > 0 ? actions : undefined
   return (
     <ActivityFeedRow
       title={words.title}
@@ -155,14 +155,14 @@ export function SavingsFeedEntry({
 }
 
 /**
- * An unpaid request on the Requests page. On a phone its actions sit under it; on desktop they sit
- * after the amount. A request to you offers View, which opens it to pay, beside Decline. Nothing has
+ * An unpaid request on the Requests page. At the compact width and on a phone its actions sit under
+ * it; on a wider desktop they sit after the amount. A request to you offers View, which opens it to pay, beside Decline. Nothing has
  * moved yet, so the amount is unsigned and uncolored.
  */
 export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
   const row = useRequestRow(item)
   const { open, link, tag, counterparty, status, amount } = row
-  const phone = usePhoneLayout()
+  const compact = useCompactLayout()
   const actions =
     item.role === "incoming"
       ? row.actions.map((action, i) =>
@@ -192,8 +192,8 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
           />
         ) : undefined
       }
-      actions={phone ? actions : []}
-      trailingActions={phone ? undefined : actions}
+      actions={compact ? actions : []}
+      trailingActions={compact ? undefined : actions}
       trailingActionsPlacement="afterAmount"
       onClick={open}
       ariaLabel={rowCopy.aria.request}
