@@ -1,6 +1,5 @@
 import { bestEffort } from "@obsidion/core/errors"
 import { memoryStore, type BalanceView, type ReadonlyStore } from "@obsidion/front-core"
-import type { BackupFlowDeps } from "./backupPasskeyRuntime"
 
 export interface FundFit {
   /** Whether one transfer funds an amount; none after a failed read, which lets the tip through. */
@@ -19,7 +18,7 @@ export function openFundFitFlow({
   deps,
   balances,
 }: {
-  deps: Pick<BackupFlowDeps, "fundable">
+  deps: { fundable(): Promise<(amount: bigint) => boolean> }
   balances: ReadonlyStore<BalanceView>
 }) {
   const state = memoryStore<FundFit>({ done: false })
