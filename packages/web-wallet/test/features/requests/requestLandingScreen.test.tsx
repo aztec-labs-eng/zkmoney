@@ -70,10 +70,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readPortalChainIdentity: portal,
 }))
-vi.mock("../../../src/features/requests/accountlessRequest", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/requests/accountlessRequest")>()),
-  resolveAccountlessRequest: resolve,
-}))
 // The sheet pulls wagmi/RainbowKit; the landing is what these cover.
 vi.mock("../../../src/features/requests/ExternalWalletPayModal", () => ({
   ExternalWalletPayModal: ({
@@ -205,7 +201,13 @@ describe("RequestLandingScreen accountless landing", () => {
               <Route
                 key={path}
                 path={path}
-                element={<RequestLandingScreen node={node} chainIdentity={chainIdentity} />}
+                element={
+                  <RequestLandingScreen
+                    node={node}
+                    chainIdentity={chainIdentity}
+                    resolveRequest={resolve}
+                  />
+                }
               >
                 <Route index element={<div>signup</div>} />
               </Route>

@@ -145,6 +145,8 @@ export function RequestLandingScreen(props: {
   chainIdentity?: ChainIdentity
   /** The request the page opens on, with its pay sheet open, in place of the link's. */
   start?: PayStart
+  /** What resolves an accountless request's payee, token and amount; tests replace it. */
+  resolveRequest?: typeof resolveAccountlessRequest
 }) {
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
@@ -184,10 +186,12 @@ function FullRequestLanding({
   node,
   chainIdentity,
   start,
+  resolveRequest,
 }: {
   node: AztecNode
   chainIdentity?: ChainIdentity
   start?: PayStart
+  resolveRequest?: typeof resolveAccountlessRequest
 }) {
   const location = useLocation()
   const { tag: pathTag } = useParams()
@@ -255,6 +259,7 @@ function FullRequestLanding({
       signedIn={hasIdentity && !own}
       own={own}
       start={start}
+      resolveRequest={resolveRequest}
     />
   )
 }
@@ -383,6 +388,7 @@ function AccountlessRequest({
   signedIn = false,
   own = false,
   start,
+  resolveRequest = resolveAccountlessRequest,
 }: {
   packet: RequestInlinePacket
   standing: boolean
@@ -391,6 +397,7 @@ function AccountlessRequest({
   chainIdentity?: ChainIdentity
   signedIn?: boolean
   start?: PayStart
+  resolveRequest?: typeof resolveAccountlessRequest
 }) {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
@@ -454,7 +461,7 @@ function AccountlessRequest({
           const payee = standing ? resolveTagForCommit(page, packet.requesterTag) : undefined
           const resolve = () =>
             Promise.all([tupleRead, loadDepositTokens(page)]).then(([tuple, accepted]) =>
-              resolveAccountlessRequest(packet, {
+              resolveRequest(packet, {
                 tuple,
                 publicClient,
                 resolveRequester: payee ? () => payee : (tag) => resolveTagForCommit(page, tag),
@@ -512,7 +519,7 @@ function AccountlessRequest({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1941
-  }, [packet, standing, attempt, config, chain])
+  }, [packet, standing, attempt, config, chain, resolveRequest])
 
   const result = state.kind === "resolved" ? state.result : undefined
   const refused = state.kind === "problem" && refusesRequester(state.problem)
