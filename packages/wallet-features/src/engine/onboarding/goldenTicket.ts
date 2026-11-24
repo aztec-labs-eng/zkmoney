@@ -24,8 +24,8 @@ import {
   deriveBootstrapKey,
   type GoldenTicketProver,
   type TicketDevice,
-} from "@obsidion/front-core"
-import { rememberTicketSpent } from "@obsidion/wallet-features/engine/paylink/ticketSpent"
+} from "@obsidion/front-core/headless"
+import { rememberTicketSpent } from "../paylink/ticketSpent"
 
 export type GoldenTicketOutcome =
   | "created"

@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({
   redeem: vi.fn(),
 }))
 
-vi.mock("../../../../src/features/onboarding/goldenTicket", () => ({
+vi.mock("../../../../../wallet-features/src/engine/onboarding/goldenTicket", () => ({
   redeemGoldenTicketForLink: h.redeem,
 }))
 vi.mock("../../../../src/config/oxideTuple", () => ({

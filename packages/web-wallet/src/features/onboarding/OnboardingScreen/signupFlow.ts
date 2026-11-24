@@ -128,7 +128,7 @@ import {
   type ClaimTagOutcome,
   type LinkDeposit,
 } from "../oxideOnboarding"
-import { prewarmGoldenTicket } from "../goldenTicket"
+import { prewarmGoldenTicket } from "@obsidion/wallet-features/engine/onboarding/goldenTicket"
 import { classifyCreateFailure, type CreateAttempt } from "./createFailure"
 import copy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
 import {

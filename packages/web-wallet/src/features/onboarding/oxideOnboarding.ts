@@ -67,7 +67,7 @@ import {
 } from "@obsidion/wallet-features/registration/registrationAsk"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { tabStash } from "../../platform/storage/tabStash"
-import { redeemGoldenTicketForLink } from "./goldenTicket"
+import { redeemGoldenTicketForLink } from "@obsidion/wallet-features/engine/onboarding/goldenTicket"
 import type { RegistrationPayloads } from "@obsidion/wallet-features/engine/broadcasts/registrationExecutor"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
