@@ -1,7 +1,6 @@
-import { BackupPasskeyRefusedError } from "@obsidion/passkey-web"
-import { SignerKeyMismatchError } from "../../../../platform/auth/webauthnSigning"
-import type { BackupStep } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
-import type { BackupScreen } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import type { AuthErrors, PasskeyPolicy } from "@obsidion/front-core/headless"
+import type { BackupStep } from "../flows/backupPasskey/backupFailure"
+import type { BackupScreen } from "../flows/backupPasskey/backupScreen"
 
 /**
  * What a sheet's button does: `retry` runs the step again, `phone` adds on the phone, `back` returns
@@ -29,6 +28,12 @@ interface FailedSheet {
   secondary?: SheetMove
 }
 
+/** How the front reads the two failures a sheet answers its own way. */
+export interface SheetErrors {
+  passkey: Pick<PasskeyPolicy, "securityKeyWithoutPrf">
+  authErrors: Pick<AuthErrors, "isSignerKeyMismatch">
+}
+
 const RETRIED: ReadonlySet<BackupStep> = new Set(["add", "approve", "fund"])
 
 /** The picker under an add that failed. */
@@ -36,11 +41,10 @@ export const placeUnder = (under?: BackupScreen) =>
   under?.id === "place" || under?.id === "keys" ? under.place : undefined
 
 /** The sheet a failure gets, and what its buttons do. */
-export function failedSheet({
-  failure,
-  under,
-  canCancel,
-}: Extract<BackupScreen, { id: "failed" }>): FailedSheet {
+export function failedSheet(
+  { failure, under, canCancel }: Extract<BackupScreen, { id: "failed" }>,
+  { passkey, authErrors }: SheetErrors,
+): FailedSheet {
   const { kind, step, error } = failure
   const retry = step && RETRIED.has(step) ? "retry" : undefined
   // Before an attempt is saved, the screen under the sheet; once saved, dropping it.
@@ -52,8 +56,7 @@ export function failedSheet({
       const place = placeUnder(under)
       // The phone is the security key's fix, where the picker offers it.
       const phone =
-        error instanceof BackupPasskeyRefusedError &&
-        error.kind === "key-no-prf" &&
+        passkey.securityKeyWithoutPrf(error) &&
         place?.selected !== "phone" &&
         place?.options.some((option) => option.id === "phone")
       return { kind: "refused", primary: phone ? "phone" : retry, secondary: back }
@@ -68,7 +71,7 @@ export function failedSheet({
     case "corrupt":
       return { kind: "damaged", primary: back }
     default:
-      return error instanceof SignerKeyMismatchError
+      return authErrors.isSignerKeyMismatch(error)
         ? { kind: "mismatch", primary: back, secondary: "report" }
         : { kind: "failed", primary: retry, secondary: "report" }
   }

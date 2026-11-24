@@ -16,7 +16,7 @@ import {
 } from "../../../withdraw/speedChoice"
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
 import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
-import { reportPaySubmitted } from "../../backupFunnel"
+import { reportPaySubmitted } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupPayFacts,
@@ -189,7 +189,7 @@ function PaySheet({
         label: fmt(copy.pay.pay, { amount }),
         onClick: () => {
           setSent({ choice, outcome })
-          reportPaySubmitted({
+          reportPaySubmitted(session.page.platform.telemetry, {
             speed: choice.speed,
             faster: !offer ? "none" : outcome.blocked ? "blocked" : "offered",
             fee: cost.fee,

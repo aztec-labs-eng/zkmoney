@@ -119,7 +119,7 @@ import {
   metadataRecordStates,
   oldVersionsByRecord,
 } from "@obsidion/wallet-features/flows/migration/metadataRecord"
-import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccount"
+import { getPreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { signInDeps } from "../features/identity/signInDeps"
@@ -420,7 +420,13 @@ export function sessionFront(
       claims: session.owedClaims,
     }),
     ...(session.backupRotations && session.backupFunnel
-      ? [backupReports({ rotations: session.backupRotations, funnel: session.backupFunnel })]
+      ? [
+          backupReports({
+            rotations: session.backupRotations,
+            funnel: session.backupFunnel,
+            telemetry: page.platform.telemetry,
+          }),
+        ]
       : []),
     notificationStamps(sources, page.wallClock, notifications, page.now),
     claimReversalReports(sources, notifications, page.now),

@@ -17,30 +17,27 @@ import {
   type BackupRotationRecord,
   lap,
   amountBucket,
-} from "@obsidion/front-core"
-import type { BackupAddChoice } from "@obsidion/passkey-web"
-import { fireEvent, type AnalyticsEvent, type AnalyticsProps } from "../../lib/analytics"
-import { firstInTab } from "../../lib/trafficSource"
-import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
-import type { AccountHistory } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
-import {
-  charged,
-  type BackupFailure,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
-import type {
-  EntryAction,
-  EntryCondition,
-} from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import type { HomeNudge } from "@obsidion/wallet-features/backupPasskey/backupReminder"
+  type PlatformTelemetry,
+  type TelemetryProps,
+} from "@obsidion/front-core/headless"
+import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
+import type { AccountHistory } from "./accountHistory"
+import { charged, type BackupFailure } from "./backupFailure"
+import type { EntryAction, EntryCondition } from "../../backupPasskey/backupPasskeyEntry"
+import type { HomeNudge } from "../../backupPasskey/backupReminder"
 import {
   blockedScreen,
+  type BackupAddChoice,
   type BackupAddState,
   type BackupDelay,
   type BackupScreenId,
   type CancelFrom,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import type { PreviousMoveOutcome } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
-import type { SheetKind, SheetMove } from "./screens/FailedScreen/failedSheet"
+} from "./backupScreen"
+import type { PreviousMoveOutcome } from "./previousAccountWatcher"
+import type { SheetKind, SheetMove } from "../../backupPasskey/failedSheet"
+
+/** Where the funnel's events go. */
+type Telemetry = Pick<PlatformTelemetry, "event">
 
 /** `"<n>"` below `top`, then `"<top>+"`. */
 const upTo = (n: number, top: number) => (n >= top ? `${top}+` : String(n))
@@ -69,24 +66,29 @@ function thresholdBucket(threshold: bigint): string {
   return "100"
 }
 
-const nudgeProps = (surface: NudgeSurface, nudge: HomeNudge): AnalyticsProps => ({
+const nudgeProps = (surface: NudgeSurface, nudge: HomeNudge): TelemetryProps => ({
   surface,
   kind: NUDGE_KINDS[nudge.kind],
   ...(nudge.kind === "oneKey" && { threshold: thresholdBucket(nudge.threshold) }),
 })
 
 /** A card showed: once per tab per surface and kind. */
-export function reportNudgeShown(surface: NudgeSurface, nudge: HomeNudge): void {
-  if (firstInTab(`backup_nudge_shown:${surface}:${nudge.kind}`))
-    fireEvent("backup_nudge_shown", nudgeProps(surface, nudge))
+export function reportNudgeShown(
+  telemetry: Pick<PlatformTelemetry, "event" | "firstInTab">,
+  surface: NudgeSurface,
+  nudge: HomeNudge,
+): void {
+  if (telemetry.firstInTab(`backup_nudge_shown:${surface}:${nudge.kind}`))
+    telemetry.event("backup_nudge_shown", nudgeProps(surface, nudge))
 }
 
 export function reportNudgeExit(
+  telemetry: Telemetry,
   surface: NudgeSurface,
   nudge: HomeNudge,
   control: "open" | "not_now",
 ): void {
-  fireEvent("backup_nudge_exit", { ...nudgeProps(surface, nudge), control })
+  telemetry.event("backup_nudge_exit", { ...nudgeProps(surface, nudge), control })
 }
 
 // ── The sheet ──
@@ -110,10 +112,14 @@ const SCREENS: Partial<Record<BackupScreenId, string>> = {
 }
 
 /** Reports the sheet settled on `screen`; false for a screen it does not report, as loading. */
-export function reportSheetOpened(from: SheetFrom, screen: BackupScreenId): boolean {
+export function reportSheetOpened(
+  telemetry: Telemetry,
+  from: SheetFrom,
+  screen: BackupScreenId,
+): boolean {
   const shown = SCREENS[screen]
   if (!shown) return false
-  fireEvent("backup_sheet_opened", { from, screen: shown })
+  telemetry.event("backup_sheet_opened", { from, screen: shown })
   return true
 }
 
@@ -140,18 +146,18 @@ const BLOCKS: Record<EntryCondition["id"], string> = {
 }
 
 /** A1's Add, once the entry checks answered: what it opened, and what holds the add. */
-export function reportAddTapped(add: BackupAddState): void {
+export function reportAddTapped(telemetry: Telemetry, add: BackupAddState): void {
   switch (add.kind) {
     case "none":
     case "checking":
       return
     case "unreadable":
-      return fireEvent("backup_add_tapped", { entry: "unreadable" })
+      return telemetry.event("backup_add_tapped", { entry: "unreadable" })
     case "ready":
-      return fireEvent("backup_add_tapped", { entry: "ready", links: upTo(add.links, 2) })
+      return telemetry.event("backup_add_tapped", { entry: "ready", links: upTo(add.links, 2) })
     case "blocked": {
       const screen = add.screen === "blocked" ? blockedScreen(add.blocks).id : add.screen
-      return fireEvent("backup_add_tapped", {
+      return telemetry.event("backup_add_tapped", {
         entry: HELD[screen],
         block: BLOCKS[add.block.id],
         blocks: upTo(add.blocks.filter((block) => !block.done).length, 3),
@@ -169,10 +175,11 @@ function etaBucket(seconds: number): string {
 
 /** A2's Continue or Back. */
 export function reportIntroAnswered(
+  telemetry: Telemetry,
   action: "continue" | "back",
   screen: { picker: boolean; eta?: number },
 ): void {
-  fireEvent("backup_intro_answered", {
+  telemetry.event("backup_intro_answered", {
     action,
     picker: screen.picker,
     ...(screen.eta !== undefined && { eta: etaBucket(screen.eta) }),
@@ -180,13 +187,16 @@ export function reportIntroAnswered(
 }
 
 /** A3's Add: the place picked, the one the picker opened on, and how many it offered. */
-export function reportPlaceChosen(place: {
-  choice: BackupAddChoice
-  opened: BackupAddChoice
-  options: number
-  windows10Warning: boolean
-}): void {
-  fireEvent("backup_place_chosen", {
+export function reportPlaceChosen(
+  telemetry: Telemetry,
+  place: {
+    choice: BackupAddChoice
+    opened: BackupAddChoice
+    options: number
+    windows10Warning: boolean
+  },
+): void {
+  telemetry.event("backup_place_chosen", {
     choice: place.choice,
     default: place.opened,
     options: place.options,
@@ -195,14 +205,17 @@ export function reportPlaceChosen(place: {
 }
 
 /** The Pay tap: the speed, whether Faster could be had, the fee's range and the prompts ahead. */
-export function reportPaySubmitted(pay: {
-  speed: WithdrawalSpeed
-  faster: "offered" | "blocked" | "none"
-  /** In cents. */
-  fee: bigint
-  approvals: number
-}): void {
-  fireEvent("backup_pay_submitted", {
+export function reportPaySubmitted(
+  telemetry: Telemetry,
+  pay: {
+    speed: WithdrawalSpeed
+    faster: "offered" | "blocked" | "none"
+    /** In cents. */
+    fee: bigint
+    approvals: number
+  },
+): void {
+  telemetry.event("backup_pay_submitted", {
     speed: pay.speed,
     faster: pay.faster,
     amount_bucket: amountBucket(pay.fee, 2),
@@ -211,8 +224,12 @@ export function reportPaySubmitted(pay: {
 }
 
 /** A step the user tapped failed. */
-export function reportStepFailed(failure: BackupFailure, record?: BackupRotationRecord): void {
-  fireEvent("backup_step_failed", {
+export function reportStepFailed(
+  telemetry: Telemetry,
+  failure: BackupFailure,
+  record?: BackupRotationRecord,
+): void {
+  telemetry.event("backup_step_failed", {
     step: failure.step,
     kind: failure.kind,
     charged: failure.charged,
@@ -221,20 +238,29 @@ export function reportStepFailed(failure: BackupFailure, record?: BackupRotation
   })
 }
 
-export function reportCancelled(record: BackupRotationRecord, from: CancelFrom): void {
-  fireEvent("backup_cancelled", { phase: record.phase, from, charged: charged(record) })
+export function reportCancelled(
+  telemetry: Telemetry,
+  record: BackupRotationRecord,
+  from: CancelFrom,
+): void {
+  telemetry.event("backup_cancelled", { phase: record.phase, from, charged: charged(record) })
 }
 
-export function reportFailureAnswered(sheet: SheetKind, control: SheetMove): void {
-  fireEvent("backup_failure_answered", { sheet, control })
+export function reportFailureAnswered(
+  telemetry: Telemetry,
+  sheet: SheetKind,
+  control: SheetMove,
+): void {
+  telemetry.event("backup_failure_answered", { sheet, control })
 }
 
 export function reportLeavePrompted(
+  telemetry: Telemetry,
   kind: "leave" | "cancel",
   answer: "stay" | "confirm",
   phase: BackupRotationPhase | undefined,
 ): void {
-  fireEvent("backup_leave_prompted", { kind, answer, phase: phase ?? "none" })
+  telemetry.event("backup_leave_prompted", { kind, answer, phase: phase ?? "none" })
 }
 
 const ACTIONS: Record<EntryAction, string> = {
@@ -246,20 +272,24 @@ const ACTIONS: Record<EntryAction, string> = {
 }
 
 /** A blocked entry's way out: a row's link, the short balance's Deposit, or signing out. */
-export function reportBlockAction(block: EntryCondition["id"], action: EntryAction): void {
-  fireEvent("backup_block_action", { block: BLOCKS[block], action: ACTIONS[action] })
+export function reportBlockAction(
+  telemetry: Telemetry,
+  block: EntryCondition["id"],
+  action: EntryAction,
+): void {
+  telemetry.event("backup_block_action", { block: BLOCKS[block], action: ACTIONS[action] })
 }
 
 /** The recovery the user asked for found the deposit address empty. */
-export function reportRecoveryEmpty(record: BackupRotationRecord): void {
-  fireEvent("backup_recovery", { state: "empty", extra: record.suspended === "done" })
+export function reportRecoveryEmpty(telemetry: Telemetry, record: BackupRotationRecord): void {
+  telemetry.event("backup_recovery", { state: "empty", extra: record.suspended === "done" })
 }
 
 // ── The saved attempt ──
 
 export interface BackupFunnelEvent {
-  event: Extract<AnalyticsEvent, `backup_${string}`>
-  props: AnalyticsProps
+  event: `backup_${string}`
+  props: TelemetryProps
 }
 
 /** The path's phases, in order; `installed` is the change run without this wallet's funding. */
@@ -375,6 +405,7 @@ export function backupTransitions(
 
 /** Saves what `records` owe against their marks, and sends it once saved. */
 export async function reportBackupFunnel(
+  telemetry: Telemetry,
   records: readonly BackupRotationRecord[],
   funnel: BackupFunnel,
 ): Promise<void> {
@@ -385,11 +416,12 @@ export async function reportBackupFunnel(
       (marks) => backupTransitions(records, marks),
     ),
   )
-  for (const { event, props } of events ?? []) fireEvent(event, props)
+  for (const { event, props } of events ?? []) telemetry.event(event, props)
 }
 
 /** The sheet says the attempt is delayed: once per attempt per delay. */
 export async function reportDelayed(
+  telemetry: Telemetry,
   funnel: BackupFunnel,
   record: BackupRotationRecord,
   delay: BackupDelay,
@@ -406,23 +438,23 @@ export async function reportDelayed(
       }
     }),
   )
-  if (owed?.length) fireEvent("backup_delayed", { delay, phase: record.phase })
+  if (owed?.length) telemetry.event("backup_delayed", { delay, phase: record.phase })
 }
 
 // ── Account history ──
 
 /** A check of the earlier address ended: what it found, as the sheet shows it. */
-export function reportHistoryChecked(history: AccountHistory): void {
+export function reportHistoryChecked(telemetry: Telemetry, history: AccountHistory): void {
   if (history.kind !== "rotation") return
   const { status } = history
   switch (status.kind) {
     case "empty":
     case "unclaimed":
     case "incomplete":
-      return fireEvent("account_history_checked", { result: status.kind })
+      return telemetry.event("account_history_checked", { result: status.kind })
     case "found": {
       const kinds = new Set(status.held.map((holding) => holding.kind))
-      return fireEvent("account_history_checked", {
+      return telemetry.event("account_history_checked", {
         result: "found",
         holdings: kinds.size > 1 ? "both" : [...kinds][0],
       })
@@ -435,6 +467,7 @@ export function reportHistoryChecked(history: AccountHistory): void {
  * `approvals` is what the move was planned to ask for.
  */
 export function reportMoveEnded(
+  telemetry: Telemetry,
   outcome: PreviousMoveOutcome,
   history: AccountHistory,
   approvals: number | undefined,
@@ -454,7 +487,7 @@ export function reportMoveEnded(
       : found?.note === "stuck"
       ? "stuck"
       : "refused"
-  fireEvent("account_history_move_ended", {
+  telemetry.event("account_history_move_ended", {
     outcome: ended,
     ...(approvals !== undefined && { approvals: approvalsBucket(approvals) }),
   })

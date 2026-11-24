@@ -31,7 +31,7 @@ import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
 } from "../../registration/sponsoredRailReadiness"
-import { backupAddSheetOptions } from "../backupAddOptions"
+import { backupAddSheetOptions } from "../../../platform/auth/backupAddOptions"
 import { fundingBlock } from "@obsidion/wallet-features/flows/backupPasskey/backupAddTime"
 import { useBackupAddRelease, useFundingRow } from "../useBackupAddTime"
 import {
@@ -46,7 +46,7 @@ import {
   reportSheetOpened,
   reportStepFailed,
   type SheetFrom,
-} from "../backupFunnel"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { startBackupAdd } from "../backupPasskeyAdd"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import { useBackupEntryFacts } from "../useBackupEntryFacts"
@@ -208,6 +208,7 @@ export function BackupPasskeyScreens({
   from,
 }: HostProps & { saved: BackupRotationState; flow: FlowDeps; walletBuilt: boolean }) {
   const session = useSession()
+  const { telemetry } = session.page.platform
   const record = pendingRecord(keys, saved)
   const drive = useRotationDrive(record?.owner ?? "")
   const now = useStore(session.page.wallClock)
@@ -269,7 +270,11 @@ export function BackupPasskeyScreens({
     } catch (err) {
       if (open.current?.signal.aborted || recordMoved(err)) return
       warnFailure(step === "add" ? "add failed" : "step failed", err)
-      reportStepFailed(backupFailure(err, step, session.page.platform.passkey, record), record)
+      reportStepFailed(
+        telemetry,
+        backupFailure(err, step, session.page.platform.passkey, record),
+        record,
+      )
       setFailure({ step, error: err, ...(record && { attemptId: record.attemptId }) })
     } finally {
       release?.()
@@ -289,10 +294,10 @@ export function BackupPasskeyScreens({
   // Set once the sheet settles on its first screen.
   const opened = useRef(false)
   const onShown = (screen: BackupScreen) => {
-    if (from && !opened.current) opened.current = reportSheetOpened(from, screen.id)
+    if (from && !opened.current) opened.current = reportSheetOpened(telemetry, from, screen.id)
     const delay = "delay" in screen ? screen.delay : undefined
     if (delay && record && session.backupFunnel)
-      void reportDelayed(session.backupFunnel, record, delay)
+      void reportDelayed(telemetry, session.backupFunnel, record, delay)
   }
   const driver = getRotationDriver()
   /** The tip the last funding was sent with. */
@@ -338,7 +343,7 @@ export function BackupPasskeyScreens({
     cancel: (from = "cancel") =>
       onRecord("cancel", async (deps, record) => {
         await cancelRotation(deps, record)
-        reportCancelled(record, from)
+        reportCancelled(telemetry, record, from)
         setCancelled(true)
       }),
     askCancel: (from = "cancel") => setAsking(from),
@@ -351,7 +356,7 @@ export function BackupPasskeyScreens({
         } catch (err) {
           // Nothing to recover is not a failure: the card says so in its own neutral line.
           if (err instanceof EmptyDepositError) {
-            reportRecoveryEmpty(record)
+            reportRecoveryEmpty(telemetry, record)
             return setEmptyUnder(recoveryKey(record))
           }
           throw err

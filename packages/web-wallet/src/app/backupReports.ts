@@ -1,6 +1,12 @@
 /** The analytics a session owes from its backup passkey attempts: each step they reach. */
-import { task, type BackupFunnel, type BackupRotations, type Task } from "@obsidion/front-core"
-import { reportBackupFunnel } from "../features/backupPasskey/backupFunnel"
+import {
+  task,
+  type BackupFunnel,
+  type BackupRotations,
+  type PlatformTelemetry,
+  type Task,
+} from "@obsidion/front-core"
+import { reportBackupFunnel } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 
 /**
  * Reports each time the attempts change, once they are read. Each step is reported once, on durable
@@ -10,9 +16,11 @@ import { reportBackupFunnel } from "../features/backupPasskey/backupFunnel"
 export function backupReports({
   rotations,
   funnel,
+  telemetry,
 }: {
   rotations: Pick<BackupRotations, "view">
   funnel: BackupFunnel
+  telemetry: Pick<PlatformTelemetry, "event">
 }): Task {
   return task("backupReports", {
     needs: {},
@@ -20,7 +28,7 @@ export function backupReports({
     every: "once",
     run: async ({ view: { records, loaded, failed } }) => {
       if (!loaded || failed) return
-      await reportBackupFunnel(records, funnel)
+      await reportBackupFunnel(telemetry, records, funnel)
     },
   })
 }

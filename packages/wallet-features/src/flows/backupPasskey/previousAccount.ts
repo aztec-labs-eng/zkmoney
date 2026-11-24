@@ -3,9 +3,9 @@ import {
   PreviousAccountWatcher,
   type PreviousAccountParts,
   type PreviousAccountReads,
-} from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
+} from "./previousAccountWatcher"
 
-declare module "@obsidion/front-core" {
+declare module "@obsidion/front-core/headless" {
   interface SignInDeps {
     /** A rotated wallet's previous account, whose history its own scans read. */
     previousAccount?: {

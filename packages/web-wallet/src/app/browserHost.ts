@@ -38,12 +38,13 @@ import {
   zkMoneyLinkHostEnabled,
 } from "../config/features"
 import { errorCopy, errorMessage } from "../errors/catalog"
-import { showErrorModal, showReportableError } from "../errors/errorModal"
+import { reportEnv, showErrorModal, showReportableError } from "../errors/errorModal"
+import { sendErrorReport } from "../errors/shareErrorReport"
 import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSignIn"
 import { PasskeyMismatchError } from "../platform/auth/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../platform/auth/signUpSheetOptions"
 import { desktopBridgeChannel, injectedWalletChannel } from "../features/sipa/l1ExitChannels"
-import { backupRefusal } from "../platform/auth/backupCreation"
+import { backupRefusal, securityKeyWithoutPrf } from "../platform/auth/backupCreation"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import {
   DesktopBridgeUpdateRequiredError,
@@ -115,6 +116,7 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       backupPasskeyOutcomeFor: (error) => backupPasskeyOutcomeFor(error),
       written: (error) => passkeyWritten(error),
       backupRefusal: (error) => backupRefusal(error),
+      securityKeyWithoutPrf: (error) => securityKeyWithoutPrf(error),
       providerName: (aaguid) => providerNameFor(aaguid),
       isPhysicalOnly: (transports) => isPhysicalOnly(transports),
       onLaptop: () => currentDevicePosture() === "laptop",
@@ -160,6 +162,7 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       passkeyMismatch: () => new PasskeyMismatchError(),
       report: (error, context, options) => showReportableError(error, context, options),
       notice: (notice) => showErrorModal(notice),
+      send: (report) => sendErrorReport({ ...report, env: reportEnv() }),
       message: (error) => errorMessage(error),
       words: (error) => errorCopy(error),
     },

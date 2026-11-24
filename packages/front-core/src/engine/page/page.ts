@@ -156,6 +156,8 @@ export interface PasskeyPolicy<
   written(error: unknown): boolean
   /** The device's refusal of a backup passkey, in the front's words; undefined for any other error. */
   backupRefusal(error: unknown): BackupPasskeyRefusal | undefined
+  /** A security key refused the backup passkey for want of PRF, which a phone's passkey has. */
+  securityKeyWithoutPrf(error: unknown): boolean
   /** The manager a passkey made with this AAGUID is saved in; undefined where naming one would be a guess. */
   providerName(aaguid: string | undefined): string | undefined
   /** A non-empty list naming only physical transports: the shape a hardware key's creation reports. */
@@ -345,6 +347,8 @@ export interface PlatformErrors {
   ): void
   /** Shows a known failure in the front's own words, with nothing to report. */
   notice(notice: { title: string; message: string }): void
+  /** Sends a bug report with the device's details; whether the reports took it. */
+  send(report: { title: string; message: string; context: string }): Promise<boolean>
   /** The words a failure shows, with the front's fallback for one it has no words for. */
   message(error: unknown): string
   /** A `WalletError`'s words, its data filled in; undefined for any other error. */
@@ -681,6 +685,8 @@ export interface AuthErrors {
   observed(error: unknown): Observation | undefined
   /** The hinted key is not one the assertion's signature recovers to. */
   isHintedKeyMismatch(error: unknown): boolean
+  /** The session key this device recorded is not the one its passkey signs with: no retry signs. */
+  isSignerKeyMismatch(error: unknown): boolean
 }
 
 /** A signing client over the front's connected L1 wallet, on the chain a call asked for. */

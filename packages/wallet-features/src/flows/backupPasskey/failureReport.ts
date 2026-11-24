@@ -1,12 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
-import { RotationFlowError } from "@obsidion/front-core"
-import { reportEnv } from "../../../../errors/errorModal"
-import { sendErrorReport } from "../../../../errors/shareErrorReport"
-import {
-  BackupStepError,
-  LeftoverPasskeyError,
-  type BackupFailure,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import { RotationFlowError, type PlatformErrors } from "@obsidion/front-core/headless"
+import { BackupStepError, LeftoverPasskeyError, type BackupFailure } from "./backupFailure"
 
 /**
  * What names a failure in a bug report: its step and kind, the error's name, and the code of the
@@ -25,10 +19,12 @@ export function failureId({ kind, step, error }: BackupFailure): string {
 }
 
 /** Sends the failure's id and the device to the bug reports; whether they took it. */
-export const sendFailureReport = (failure: BackupFailure): Promise<boolean> =>
-  sendErrorReport({
+export const sendFailureReport = (
+  errors: Pick<PlatformErrors, "send">,
+  failure: BackupFailure,
+): Promise<boolean> =>
+  errors.send({
     title: "Backup passkey add failed",
     message: failureId(failure),
     context: "backup-passkey",
-    env: reportEnv(),
   })
