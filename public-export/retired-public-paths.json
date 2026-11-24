@@ -271,6 +271,7 @@
   "packages/web-wallet/src/features/allowance/readAllowance.ts",
   "packages/web-wallet/src/features/allowance/readAllowanceUsage.ts",
   "packages/web-wallet/src/features/allowance/sponsorshipError.ts",
+  "packages/web-wallet/src/features/allowance/useSponsoredAllowance.ts",
   "packages/web-wallet/src/features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy.ts",
   "packages/web-wallet/src/features/backupPasskey/BackupNudge/BackupNudge.copy.ts",
   "packages/web-wallet/src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost.copy.ts",

@@ -28,7 +28,7 @@ import {
   SettingsBackupNudge,
 } from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { allowanceRowValue } from "@obsidion/wallet-features/allowance/allowanceView"
-import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
+import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
 import { StrandedRecoveryModal } from "../../features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
@@ -113,7 +113,7 @@ export function SettingsScreen() {
   >()
   const session = useSession()
   const tagChangeable = useRegistrationTagChangeable(session)
-  const allowance = useSponsoredAllowance()
+  const allowance = useSponsoredAllowance(session)
   const historyRow = useStore(session.accountHistory, selectHistoryRow)
 
   return (
