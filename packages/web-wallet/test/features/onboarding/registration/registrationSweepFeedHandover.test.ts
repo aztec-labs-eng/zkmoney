@@ -5,7 +5,7 @@ import { loadRecords, type PendingRegistrationRecord } from "@obsidion/front-cor
 const IDENTITY = { address: `0x${"cd".repeat(32)}`, handle: "taga", claimedAt: 1 }
 
 const { accountRecords } = await import("../../../support/registrationFixtures")
-const { registrationForFeed, registrationTagForDeposit, registrationTagForSipa } = await import(
+const { registrationForFeed } = await import(
   "../../../../src/features/onboarding/useRegistrationDepositEntry"
 )
 const { closeSession } = await import("../../../../src/session/session")
@@ -105,35 +105,5 @@ describe("registration deposit hands over to the rail exactly once", () => {
 
   it("speaks when the rail has no record of the deposit at all", async () => {
     expect(registrationForFeed(openTestSession())?.tag).toBe("taga")
-  })
-})
-
-/** Only the returned deposit's own row drops the registration identity. */
-describe("a refunded deposit reads as a plain deposit", () => {
-  const awaiting = () =>
-    accountRecords.upsert(
-      ACCOUNT,
-      { phase: "awaiting_deposit", fundedAt: undefined } as never,
-      record(),
-    )
-
-  it("drops the tag once recovered and the registration waits for payment", async () => {
-    await awaiting()
-    await seedDeposit("recovered", "0.02")
-    expect(registrationTagForDeposit(openTestSession(), SIPA)).toBeUndefined()
-  })
-
-  it("keeps the registration identity for every other reader", async () => {
-    await awaiting()
-    await seedDeposit("recovered", "0.02")
-    expect(registrationTagForSipa(openTestSession(), SIPA)).toBe("taga")
-  })
-
-  it("keeps the tag while the deposit still needs recovery or the record is funded", async () => {
-    await seedDeposit("recovered", "0.02")
-    expect(registrationTagForDeposit(openTestSession(), SIPA), "funded").toBe("taga")
-    await awaiting()
-    await seedDeposit("recoverable", "0.02")
-    expect(registrationTagForDeposit(openTestSession(), SIPA), "recoverable").toBe("taga")
   })
 })

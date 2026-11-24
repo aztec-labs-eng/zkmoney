@@ -7,7 +7,6 @@ import {
   depositOwed,
   fundsIn,
   isUnfundedSipaDeposit,
-  registrationAt,
   type PendingRegistrationRecord,
   type Session,
   registrationDepositCredit,
@@ -42,28 +41,6 @@ type FeedReads = Pick<Session, "registrations" | "sipaDeposits" | "identity">
 
 const depositOf = (own: FeedReads, sipa: string) =>
   selectSipaDeposit(own.sipaDeposits.view.get(), sipa)
-
-/**
- * The tag a SIPA deposit registered, when the address is one of this wallet's registration SIPAs —
- * the rail's own row and detail then keep the registration identity instead of morphing into an
- * anonymous deposit once they take over.
- */
-export function registrationTagForSipa(own: FeedReads, sipaAddress: string): string | undefined {
-  const pending = registrationAt(loadedRegistrations(own.registrations), sipaAddress)
-  if (pending) return pending.tag
-  // Discovered from the note on another device: no registration record, but the rail's record
-  // carries the intent, and the name a registration SIPA registered is this wallet's own.
-  const record = depositOf(own, sipaAddress)
-  return record?.intent === "registration" ? own.identity.get().value?.handle : undefined
-}
-
-/** The tag a deposit row wears: none once the deposit went back and left the name unpaid. */
-export function registrationTagForDeposit(own: FeedReads, sipaAddress: string): string | undefined {
-  const pending = registrationAt(loadedRegistrations(own.registrations), sipaAddress)
-  return pending && refundedAwaitingPayment(own, pending)
-    ? undefined
-    : registrationTagForSipa(own, sipaAddress)
-}
 
 /**
  * The deposit was recovered and the registration is waiting for payment again, so the feed shows
