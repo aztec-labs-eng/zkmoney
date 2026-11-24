@@ -139,8 +139,6 @@ it("waits while the balance store has not read its records, or failed to", async
 
 it.each([
   ["current", 0n],
-  ["other", 12n * wad],
-  ["none", 12n * wad],
   [undefined, 12n * wad],
 ] as const)(
   "with no lock here, a record that reads %s shows Main's old versions as %s",

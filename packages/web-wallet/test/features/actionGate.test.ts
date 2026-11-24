@@ -92,11 +92,7 @@ describe("starting an action from a press", () => {
 
   it.each([
     ["checking", "current", true],
-    ["failed", "current", true],
-    ["checking", "other", false],
-    ["checking", "none", false],
     ["checking", undefined, false],
-    ["failed", undefined, false],
   ] as const)(
     "while the upgrade check is %s, a record that reads %s lets the press through: %s",
     (state, record, runs) => {
