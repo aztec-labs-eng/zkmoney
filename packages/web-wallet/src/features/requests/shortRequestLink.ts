@@ -51,7 +51,8 @@ export function codePayload(code: ShareableRequest): Uint8Array | undefined {
 }
 
 /**
- * Publish a code signed by its short link's key: one sponsored call, no passkey. The FPC
+ * Publish a short link's payload signed by its key, a code's unless `kind` names another: one
+ * sponsored call, no passkey. The FPC
  * subscription pays, folded into this tx when the account has none yet.
  */
 export async function announceCode(
@@ -59,6 +60,7 @@ export async function announceCode(
   key: LinkKey,
   bytes: Uint8Array,
   op: OperationHandle,
+  kind: LinkKind = LinkKind.Request,
 ) {
   const { operationId } = op
   const { wallet, account, contractService } = deps
@@ -67,13 +69,7 @@ export async function announceCode(
     deps,
     RAIL_REGISTERED,
   )
-  const announce = await linkAnnounceInteraction(
-    wallet,
-    contractService,
-    LinkKind.Request,
-    key,
-    bytes,
-  )
+  const announce = await linkAnnounceInteraction(wallet, contractService, kind, key, bytes)
   const innerCalls = (await announce.request()).calls
   // The locator matches the rail's `ByAny` entry: no class witness.
   const common = { fpcAddress, fpcArtifact, railId, policy, user, innerCalls, classWitnesses: [] }
@@ -103,7 +99,7 @@ export async function announceCode(
 }
 
 /** Resolves once the chain settles a sent operation; rejects once it fails. */
-function chainOutcome(operations: Operations, operationId: string): Promise<void> {
+export function chainOutcome(operations: Operations, operationId: string): Promise<void> {
   const { view } = operations
   return new Promise((resolve, reject) => {
     const check = () => {

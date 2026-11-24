@@ -9,7 +9,9 @@ vi.mock("../../src/features/requests/requestLinkCreation", () => ({
   requestLinkOrigin: () => "https://wallet.zk.money",
 }))
 
-const { paylinkRowShareUrl } = await import("@obsidion/wallet-features/engine/shortLinks")
+const { paylinkRowShareUrl, shortDonationUrl } = await import(
+  "@obsidion/wallet-features/engine/shortLinks"
+)
 const { browserHost } = await import("../../src/app/browserHost")
 const { links } = browserHost()
 
@@ -37,5 +39,16 @@ describe("paylinkRowShareUrl", () => {
   it("shares a stored link made before short links as it is", () => {
     const stored = `${location.origin}/link#${encodePaylinkInline(params)}`
     expect(paylinkRowShareUrl(links, stored, Network.MAINNET)).toBe(stored)
+  })
+})
+
+describe("shortDonationUrl", () => {
+  it("puts the donation kind and seed in the wallet's /d/ path, where crawlers read it", () => {
+    const seed = Uint8Array.from({ length: 16 }, (_, i) => 15 - i)
+    const url = new URL(shortDonationUrl(links, seed))
+    expect(url.origin).toBe(location.origin)
+    expect(url.hash).toBe("")
+    expect(url.pathname.startsWith("/d/")).toBe(true)
+    expect(decodeLinkFragment(url.pathname.slice(3))).toEqual({ kind: LinkKind.Donation, seed })
   })
 })

@@ -34,6 +34,8 @@ import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
+import { DonateGive, DonateLanding } from "./features/donate/DonateRoute/DonateRoute"
+import { NewDonationScreen } from "./features/donate/NewDonationScreen/NewDonationScreen"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
 import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
@@ -381,6 +383,22 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                             </Route>
                           </Route>
                         ))}
+                        {/* A donation link: public, and a visitor signs up from it. */}
+                        <Route path="d/:code" element={<DonateLanding node={services.node} />}>
+                          <Route element={<BootHold />}>
+                            <Route index element={<OnboardingScreen embedded />} />
+                          </Route>
+                        </Route>
+                        {DevMock && (
+                          <Route
+                            path="dev/mock/donate/:name?"
+                            element={
+                              <Suspense fallback={null}>
+                                <DevMock area="donate" node={services.node} />
+                              </Suspense>
+                            }
+                          />
+                        )}
                         {DevMock && (
                           <Route
                             path="dev/mock/pay/:name?"
@@ -442,6 +460,9 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         />
                                       </Route>
                                       <Route path="connect" element={<ConnectReceiveScreen />} />
+                                      <Route element={<ActionGate action="requests" />}>
+                                        <Route path="d/new" element={<NewDonationScreen />} />
+                                      </Route>
                                       <Route path="contacts/:idOrTag" element={<ContactRoute />}>
                                         <Route
                                           path="send"
@@ -486,6 +507,15 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         />
                                       )}
                                     </Route>
+                                  </Route>
+                                </Route>
+                                {/* A donation from an unlocked account: full-bleed, no sidebar. */}
+                                <Route element={<WalletGate />}>
+                                  <Route element={<ActionGate action="withdraw" />}>
+                                    <Route
+                                      path="d/:code/give"
+                                      element={<DonateGive node={services.node} />}
+                                    />
                                   </Route>
                                 </Route>
                               </Route>

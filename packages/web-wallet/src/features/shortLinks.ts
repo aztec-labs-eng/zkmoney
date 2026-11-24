@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from "react"
 const SHORT_LINK_RETRY_MS = 5_000
 
 /**
- * Look a short link up until its announcing tx lands, then hand its full fragment to `open`.
+ * Look a short link up until its announcing tx lands, then hand what it stands for to `open`.
  * `refusal` names an error that ends the lookup; the hook returns its message.
  */
-export function useShortLinkLookup(
-  resolve: (() => Promise<string | undefined>) | undefined,
-  open: (fragment: string) => void,
+export function useShortLinkLookup<T>(
+  resolve: (() => Promise<T | undefined>) | undefined,
+  open: (found: T) => void,
   refusal?: (error: unknown) => string | undefined,
 ): string | undefined {
   const [refused, setRefused] = useState<string>()
@@ -23,9 +23,9 @@ export function useShortLinkLookup(
     let stopped = false
     const attempt = async () => {
       try {
-        const fragment = await resolve()
+        const found = await resolve()
         if (stopped) return
-        if (fragment) return latest.current.open(fragment)
+        if (found) return latest.current.open(found)
       } catch (e) {
         if (stopped) return
         const message = latest.current.refusal?.(e)

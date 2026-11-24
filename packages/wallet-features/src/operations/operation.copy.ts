@@ -55,6 +55,13 @@ export default {
       failed: "Request link not published",
       busy: "Waiting for your request link",
     },
+    // Proposed copy, pending review.
+    "donation-link": {
+      live: "Publishing",
+      settled: "Donation link ready",
+      failed: "Donation link not published",
+      busy: "Waiting for your donation link",
+    },
     "migration": {
       live: "Upgrading",
       failed: "Upgrade failed",

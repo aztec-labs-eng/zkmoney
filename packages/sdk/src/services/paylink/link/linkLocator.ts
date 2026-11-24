@@ -35,6 +35,7 @@ export const LINK_SEED_BYTES = 16
 export enum LinkKind {
   Paylink = 1,
   Request = 2,
+  Donation = 3,
 }
 
 // Frozen 4-byte ASCII selectors ("LKSE" / "LKTG"). Changing one strands every link minted under it.
@@ -182,7 +183,9 @@ export function decodeLinkFragment(
   const bytes = base64UrlToBytes(fragment)
   if (bytes.length !== LINK_SEED_BYTES + 1) return undefined
   const kind = bytes[0]
-  if (kind !== LinkKind.Paylink && kind !== LinkKind.Request) return undefined
+  if (kind !== LinkKind.Paylink && kind !== LinkKind.Request && kind !== LinkKind.Donation) {
+    return undefined
+  }
   return { kind, seed: new Uint8Array(bytes.subarray(1)) }
 }
 

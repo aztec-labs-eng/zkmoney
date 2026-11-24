@@ -39,6 +39,11 @@ export function paylinkShareUrl(links: LinkOrigins, fragment: string, network: N
   return seed ? shortPaylinkUrl(links, seed, network) : `${links.origin}/link#${fragment}`
 }
 
+/** A path, not a fragment, so link-preview bots read it; the wallet host routes `/d/`. */
+export function shortDonationUrl(links: LinkOrigins, seed: Uint8Array): string {
+  return `${links.origin}/d/${encodeLinkFragment(LinkKind.Donation, seed)}`
+}
+
 /** No tag in the path: a path reaches the host and link-preview bots, and the payload names the payee. */
 export function shortRequestUrl(links: LinkOrigins, seed: Uint8Array, network: Network): string {
   const fragment = encodeLinkFragment(LinkKind.Request, seed)

@@ -3,7 +3,14 @@ import { createPublicClient, erc20Abi, type Address, type Hex } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { type BridgeOutProviderId, type WithdrawalExecutor, readEthUsd } from "@obsidion/sdk"
+import {
+  type BridgeOutProviderId,
+  type WithdrawalExecutor,
+  donationTotal,
+  type DonationLink,
+  readEthUsd,
+} from "@obsidion/sdk"
+import { bridgeUnderlying } from "@obsidion/core/oxide"
 import {
   createChainReads,
   DEFAULT_PORTAL_CAPACITY_POLICY,
@@ -234,7 +241,20 @@ export interface PageLoaders {
   ethUsd: () => Promise<bigint>
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
+  /** What a donation link's recipient has received from the withdrawal executors. */
+  donationTotal: (recipient: Address) => Promise<DonationTotal>
+  /** The donation a short link's seed stands for. */
+  donationLink: (seed: Uint8Array) => Promise<DonationLink | undefined>
 }
+
+/** A donation link's total raised, in the withdrawal token's atomic units, and its count. */
+export interface DonationTotal {
+  total: bigint
+  count: number
+}
+
+/** How often a shown donation total is read again. */
+const DONATION_TOTAL_REFRESH_MS = 30_000
 
 /** The page's bridge and L1-address Services and Queries, each built once. */
 export type PageReads = ReturnType<typeof createPageReads>
@@ -330,6 +350,27 @@ export function createPageReads(
           })),
       poll: ETH_USD_REFRESH_MS,
     })(),
+    /**
+     * What `recipient` has received from the active deployment's withdrawal executors since the
+     * deployment: every zk.money withdrawal to it, with no sender.
+     */
+    donationTotal: query<[Address], DonationTotal>("donationTotal", {
+      load:
+        loaders.donationTotal ??
+        (async (recipient, signal) => {
+          const tuple = await chain.oxideTuple.read(signal)
+          const payers = [tuple.stablecoinWithdrawalExecutor, tuple.plainWithdrawalExecutor].filter(
+            (payer): payer is string => !!payer,
+          ) as Address[]
+          return donationTotal(l1PublicClient(config), {
+            token: bridgeUnderlying(tuple) as Address,
+            recipient,
+            payers,
+            ...(tuple.deployedAtBlock ? { fromBlock: BigInt(tuple.deployedAtBlock) } : {}),
+          })
+        }),
+      poll: DONATION_TOTAL_REFRESH_MS,
+    }),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,
   }

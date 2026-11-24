@@ -119,6 +119,7 @@ import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "../features/deposit/depositStart"
 import type { WithdrawStart } from "../features/withdraw/WithdrawFlow/withdrawStart"
 import type { PayStart } from "../features/requests/payStart"
+import type { DonateStart } from "../features/donate/DonateScreen/donateTransition"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
@@ -203,6 +204,7 @@ export interface PageScreens {
   deposit?: DepositStart
   withdraw?: WithdrawStart
   pay?: PayStart
+  donate?: DonateStart
 }
 
 /** The boot's result: the resolved config and the page built over it. */

@@ -13,10 +13,11 @@ import { useOpened } from "../ui/useScreenFlow"
 import { DepositScreen } from "../features/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
+import { DonateScreen, DonateVisitorScreen } from "../features/donate/DonateScreen/DonateScreen"
 import { claimChosenName } from "../features/onboarding/oxideOnboarding"
 import copy from "./devRoutes.copy"
 
-export type MockArea = "deposit" | "withdraw" | "pay"
+export type MockArea = "deposit" | "withdraw" | "pay" | "donate"
 
 /** A mock's list entry, and the reportable error a failure mock raises as it opens. */
 interface MockListing {
@@ -213,7 +214,23 @@ const PAY_MOCKS = {
   "pay-bridge-refunded": { group: PAY, about: "Refunded on the origin chain: Try again" },
 } satisfies Record<string, MockListing>
 
+const DONATE = "Donate to SEAL"
+
+const DONATE_MOCKS = {
+  "visitor": { group: DONATE, about: "No account: total, presets, Donate" },
+  "visitor-choose": { group: DONATE, about: "No account: Log in or Create account" },
+  "page": { group: DONATE, about: "Account: $50 picked, $12,480 raised" },
+  "page-other": { group: DONATE, about: "Other: $250 typed" },
+  "page-over": { group: DONATE, about: "Other: over the per-donation limit" },
+  "page-short": { group: DONATE, about: "A $20 balance: Add money" },
+  "confirm": { group: DONATE, about: "Confirm sheet: Donate $50 to SEAL?" },
+  "sending": { group: DONATE, about: "Making your donation private" },
+  "done": { group: DONATE, about: "Donated $50 to SEAL" },
+  "failed": { group: DONATE, about: "Donation not sent: Try again" },
+} satisfies Record<string, MockListing>
+
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
+export type DonateMockName = keyof typeof DONATE_MOCKS
 export type WithdrawMockName = keyof typeof WITHDRAW_MOCKS
 export type PayMockName = keyof typeof PAY_MOCKS
 
@@ -221,6 +238,7 @@ const LISTS: Record<MockArea, Record<string, MockListing>> = {
   deposit: DEPOSIT_MOCKS,
   withdraw: WITHDRAW_MOCKS,
   pay: PAY_MOCKS,
+  donate: DONATE_MOCKS,
 }
 
 /** The mock a dev URL opens; undefined for any other URL. */
@@ -228,7 +246,7 @@ export function devMockRoute(
   pathname: string,
   search: string,
 ): { area: MockArea; name: string; query: URLSearchParams } | undefined {
-  const match = /^\/dev\/mock\/(deposit|withdraw|pay)\/([^/]+)\/?$/.exec(pathname)
+  const match = /^\/dev\/mock\/(deposit|withdraw|pay|donate)\/([^/]+)\/?$/.exec(pathname)
   if (!match) return undefined
   return { area: match[1] as MockArea, name: match[2]!, query: new URLSearchParams(search) }
 }
@@ -256,6 +274,26 @@ export function DevMock({
   if (area === "deposit")
     return <DepositScreen claimName={claimChosenName} start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
+  if (area === "donate") {
+    const donate = screens.donate
+    if (!donate) return <p className="ww-move-landing">{copy.notSeeded}</p>
+    return donate.visitor ? (
+      <DonateVisitorScreen
+        link={donate.link}
+        amount={donate.amount}
+        choosing={donate.choosing}
+        onLogIn={() => undefined}
+        onCreate={() => undefined}
+      />
+    ) : (
+      <DonateScreen
+        link={donate.link}
+        code={donate.code}
+        amount={donate.amount}
+        start={donate.state}
+      />
+    )
+  }
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
 }
 
