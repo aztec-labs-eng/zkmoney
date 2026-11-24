@@ -277,6 +277,7 @@
   "packages/web-wallet/src/features/backupPasskey/backupMoveTokens.ts",
   "packages/web-wallet/src/features/backupPasskey/backupPasskeyEntry.ts",
   "packages/web-wallet/src/features/backupPasskey/rerootToPasskeySet.ts",
+  "packages/web-wallet/src/features/backupPasskey/rotationPublish.ts",
   "packages/web-wallet/src/features/backupPasskey/screens/AddTracker/AddTracker.copy.ts",
   "packages/web-wallet/src/features/backupPasskey/screens/AddingScreen/AddingScreen.copy.ts",
   "packages/web-wallet/src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy.ts",
