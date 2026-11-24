@@ -7,13 +7,26 @@ import {
   RatePill,
   Spinner,
 } from "@obsidion/web-ds"
-import { type SavingsDirection, selectHome } from "@obsidion/front-core"
+import {
+  earnedInputsNote,
+  moveInLine,
+  type SavingsAccount,
+  type SavingsDirection,
+  type SavingsLine,
+  savingsTotal,
+  selectEarnedPending,
+  selectHome,
+  selectOfferedRate,
+  selectSavingsRate,
+  selectVaultSwappable,
+} from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
 import { PhoneIcon } from "../../PhoneIcon"
 import { usePhoneLayout } from "../../usePhoneLayout"
-import { inviteLink, useInvite } from "../../../features/invite/useInvite"
+import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
+import { useInvite } from "../../../features/invite/useInvite"
 import { LandingNotices } from "../../../features/onboarding/LandingNotices/LandingNotices"
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
@@ -22,10 +35,7 @@ import { backupPasskeySettingsEnabled } from "../../../config/features"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { ClaimLinkPrompt } from "../../../features/paylink/ClaimLinkPrompt/ClaimLinkPrompt"
-import {
-  AccountSwitcher,
-  type SavingsAccount,
-} from "../../../features/savings/AccountSwitcher/AccountSwitcher"
+import { AccountSwitcher } from "../../../features/savings/AccountSwitcher/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
