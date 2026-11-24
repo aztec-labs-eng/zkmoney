@@ -22,3 +22,6 @@ export const Neutral: Story = {
 
 /** A count that reads as words, as the notification panel's "3 new". */
 export const WithText: Story = { args: { count: 3, text: "3 new" } }
+
+/** The notification panel's count, on the brand gradient (Figma 2685:43542). */
+export const Gradient: Story = { args: { count: 4, text: "4 new", tone: "gradient" } }

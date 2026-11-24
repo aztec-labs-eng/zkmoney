@@ -17,3 +17,6 @@ For a "needs attention" dot without a number use `AlertBadge`.
 `tone="neutral"` is the quiet glass capsule beside a group label, as the "Received 2" and "Sent 3"
 headings on Requests. It counts what a list holds rather than what waits on the person, so it does
 not take the indigo.
+
+`tone="gradient"` puts the pill on the brand gradient with 8px either side, as the notification
+panel's "4 new" (Figma 2685:43542).

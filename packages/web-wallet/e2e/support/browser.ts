@@ -479,10 +479,10 @@ export async function bellEntries(page: Page): Promise<{ title: string; descript
     if (opened) await bell.click()
     const panel = page.getByRole("dialog", { name: "Notifications" })
     await panel.waitFor()
-    const entries = await panel.locator(".ww-notifications__row").evaluateAll((rows) =>
+    const entries = await panel.locator(".zkm-notification-row__open").evaluateAll((rows) =>
       rows.map((row) => ({
-        title: row.querySelector(".ww-notifications__title")?.textContent ?? "",
-        description: row.querySelector(".ww-notifications__desc")?.textContent ?? "",
+        title: row.querySelector(".zkm-notification-row__title")?.textContent ?? "",
+        description: row.querySelector(".zkm-notification-row__desc")?.textContent ?? "",
       })),
     )
     if (opened) await bell.click()

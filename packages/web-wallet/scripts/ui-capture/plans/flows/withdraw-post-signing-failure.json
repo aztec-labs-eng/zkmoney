@@ -118,7 +118,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-notifications__item:has-text(\"Withdrawal failed\")"
+      "selector": ".zkm-notification-row:has-text(\"Withdrawal failed\")"
     },
     {
       "action": "screenshot",

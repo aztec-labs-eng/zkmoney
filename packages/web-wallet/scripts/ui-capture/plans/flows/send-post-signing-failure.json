@@ -67,7 +67,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-notifications__item:has-text(\"could not be submitted\")"
+      "selector": ".zkm-notification-row:has-text(\"could not be submitted\")"
     },
     {
       "action": "screenshot",
