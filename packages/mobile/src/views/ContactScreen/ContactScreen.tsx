@@ -12,12 +12,13 @@ import {
   space,
   Text,
 } from "@obsidion/mobile-ds"
+import chatCopy from "@obsidion/wallet-features/contacts/contactChat.copy"
+import copy from "@obsidion/wallet-features/contacts/ContactDetailScreen/ContactDetailScreen.copy"
 import { chatOf, givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
-import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
-import { copy } from "./ContactScreen.copy"
+import { copy as own } from "./ContactScreen.copy"
 
 interface Props {
   engine: EngineClient
@@ -51,7 +52,7 @@ export function ContactScreen({
   const { contact, saved, address } = personOf(account.contacts, person)
   const words = headWords(contact ?? { tag, name: tag })
   const avatar = { name: words.initial }
-  const me = { name: account.tag ?? contactsCopy.me }
+  const me = { name: account.tag ?? copy.me }
   const chat = chatOf(account.activity?.items ?? [], { tag, address }, Date.now())
   const [adding, setAdding] = useState(false)
   const [addProblem, setAddProblem] = useState<string>()
@@ -133,7 +134,7 @@ export function ContactScreen({
       )}
       {addProblem && <Announced tone="bad">{addProblem}</Announced>}
       {chat.length === 0 ? (
-        <EmptyState art="chat" title={copy.empty.title} body={copy.empty.body} />
+        <EmptyState art="chat" title={copy.empty.title} body={own.emptyBody} />
       ) : (
         <View style={styles.chat}>
           {chat.map((line, i) => (
@@ -151,7 +152,7 @@ export function ContactScreen({
                 memo={line.memo}
                 time={line.time}
                 avatar={line.side === "right" ? me : avatar}
-                accessibilityLabel={contactsCopy.chat.open}
+                accessibilityLabel={chatCopy.aria.transaction}
                 onPress={() => onOpen(line.item)}
               />
             </Fragment>
@@ -161,7 +162,7 @@ export function ContactScreen({
       {draft === undefined ? (
         <>
           {problem && <ProblemLine problem={problem} />}
-          <Button title={copy.send} isDisabled={!address} onPress={() => onSend(tag)} />
+          <Button title={copy.actions.send} isDisabled={!address} onPress={() => onSend(tag)} />
         </>
       ) : (
         <View style={styles.form}>
@@ -176,14 +177,14 @@ export function ContactScreen({
             error={typeof problem === "string" ? problem : undefined}
           />
           <Text variant="caption" tone="secondary">
-            {fill(copy.renameForm.blankTag, { tag })}
+            {fill(copy.renameForm.blankTag, { handle: tag })}
           </Text>
           {problem && typeof problem !== "string" && <FailureMessage failure={problem} />}
           <View style={styles.buttons}>
             <View style={styles.button}>
               <Button
                 buttonStyle="secondary"
-                title={copy.renameForm.cancel}
+                title={copy.actions.cancel}
                 isDisabled={renaming}
                 onPress={() => {
                   setProblem(undefined)
