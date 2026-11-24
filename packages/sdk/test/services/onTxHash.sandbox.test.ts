@@ -1,7 +1,6 @@
 /**
- * `onTxHash` on the SponsorFPC paths: `TokenService.sendToken` and
- * `PaylinkService.createPaylinkContract` hand the tx's hash to the caller before the node has the
- * tx, and the tx the node then mines carries that hash.
+ * `TokenService.sendToken` and `PaylinkService.createPaylinkContract` hand the tx's hash to
+ * `onTxHash` before the node has the tx, and send and mine the same way without it.
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
  */
@@ -28,7 +27,7 @@ import {
 } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 
-describe("onTxHash on the SponsorFPC sends", () => {
+describe("onTxHash on sendToken and createPaylinkContract", () => {
   let node: AztecNode
   let token: AztecAddress
   let tokenService: TokenService
