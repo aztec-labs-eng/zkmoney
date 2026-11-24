@@ -78,7 +78,7 @@ import { pageTicketOffer, type PageTicketOffer } from "@obsidion/front-core"
 import {
   rollupMigrationStores,
   type RollupMigrationStores,
-} from "../features/migration/rollupMigrationStores"
+} from "@obsidion/wallet-features/engine/migration/rollupMigrationStores"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
@@ -285,7 +285,7 @@ export function openPage(
     pastUser: createPastUser(tabStash, wagmi, auth, config, platform.errors),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
-    rollup: rollupMigrationStores(),
+    rollup: rollupMigrationStores(platform.storage.account),
     walletPrompt: createWalletPrompt(),
     landingRate: landingRate(query, { config, chain }),
     preBoot: createPreBoot(),

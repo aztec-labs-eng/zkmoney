@@ -57,6 +57,11 @@ export const sourceGenerations: SourceGenerations = {
     (await import("./sourceGeneration")).withSourceSigner(wrap, step),
 }
 
+/** Opens a retired deployment's chain, its opener loaded on the first open, as the bundles are. */
+export const browserSourceChainOpener: WalletPlatform["sourceChainOpener"] =
+  (page, auth) => async (active, current, historic) =>
+    (await import("./sourceChain")).sourceChain(page, active, current, historic, auth)
+
 /** Starts the bb.js backend a local refund proves on. */
 export const startBrowserProver = () => proverBackend()
 
@@ -126,6 +131,7 @@ export function browserPlatform(network: Network, pace: Pace, host: BrowserHost)
     googleSignIn: browserGoogleSignIn,
     proofSealer: browserProofSealer,
     generations: sourceGenerations,
+    sourceChainOpener: browserSourceChainOpener,
     startProver: startBrowserProver,
     databaseBackend: opfsBackend,
     contractStorage: new BrowserContractServiceStorage(network),

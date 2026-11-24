@@ -8,7 +8,9 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
+  type AccountStorage,
   type After,
+  type ChainReads,
   type CheckSpent,
   deploymentScanRange,
   deriveRefundableSipaSources,
@@ -16,11 +18,12 @@ import {
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   latestChainSeconds,
   linkedActivity,
+  type Page,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
-  type Session,
   setupSipaDiscovery,
-} from "@obsidion/front-core"
+  type SourceChainKeys,
+} from "@obsidion/front-core/headless"
 import {
   detectHistoricDeployments,
   frozenSourceSummary,
@@ -29,25 +32,18 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { l1MulticallClient } from "../../config/oxideTuple"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import type { PageChain } from "../../session/pageChain"
-import { stillCommitted } from "../../session/stillCommitted"
-import { sourceChain } from "../../platform/sourceChain"
-import { isReadableSource } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
+import { isReadableSource } from "./historicTokenContext"
 import {
   markRefundedSourceLinks,
   sourceFrozenEscrows,
   sourceLinkRows,
-} from "@obsidion/wallet-features/engine/migration/sourceFrozenEscrows"
-import { sourceSavingsDeposits } from "@obsidion/wallet-features/engine/migration/sourceSavingsDeposits"
-import { importHistoricActivityOnce } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
-import { readSourceHistory } from "@obsidion/wallet-features/engine/migration/sourceHistoryReplay"
-import {
-  sourceSipaSources,
-  type SipaDerivation,
-} from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
-import { ManifestUnavailableError } from "@obsidion/wallet-features/engine/migration/freezeWatch"
+  type LinkSession,
+} from "./sourceFrozenEscrows"
+import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
+import { importHistoricActivityOnce } from "./historicActivityImport"
+import { readSourceHistory } from "./sourceHistoryReplay"
+import { sourceSipaSources, type SipaDerivation } from "./sourceSipaSources"
+import { ManifestUnavailableError } from "./freezeWatch"
 
 /** A frozen source's links its refunds paid out on L1: escrow note reads, after the history import. */
 const REFUNDED_AFTER: After = {
@@ -61,32 +57,46 @@ import {
   retiredSourceCandidate,
   retiredSourceSettled,
   type L1Tip,
-} from "@obsidion/wallet-features/engine/migration/upgradeLock"
+  type UpgradeLockPage,
+} from "./upgradeLock"
 import {
   awaitingFreezeResidual,
   countPendingWithdrawals,
   probeHistoricResiduals,
   type HistoricResidualSummary,
-} from "@obsidion/wallet-features/engine/migration/historicResiduals"
+} from "./historicResiduals"
 
-/** The derivations the probe's SIPA scans run. */
-const DERIVATION: SipaDerivation = {
-  deriveStealthKey,
-  deriveRefundableSipaSources,
-  setupSipaDiscovery,
+/** The front-core parts a probe runs; a test passes fakes in their place. */
+export interface ProbeSteps {
+  /** The derivations the probe's SIPA scans run. */
+  derivation: SipaDerivation
+  /** The account's pending paylink records, kept in `storage`. */
+  pendingPaylinks(
+    storage: AccountStorage,
+    deps: Omit<ConstructorParameters<typeof PendingPaylinkMigrationService>[0], "store">,
+  ): Pick<PendingPaylinkMigrationService, "reconcile" | "recordPending" | "retire">
 }
 
-function pendingPaylinkService(own: Session, checkSpent?: CheckSpent) {
+const FRONT_CORE_STEPS: ProbeSteps = {
+  derivation: { deriveStealthKey, deriveRefundableSipaSources, setupSipaDiscovery },
+  pendingPaylinks: (storage, deps) =>
+    new PendingPaylinkMigrationService({
+      ...deps,
+      store: PendingPaylinkMigrationStore.get(storage),
+    }),
+}
+
+function pendingPaylinkService(own: LinkSession, steps: ProbeSteps, checkSpent?: CheckSpent) {
   const { transfers, paylinks, operations, notifications } = own
+  const { platform } = own.page
   const rows = () => linkedActivity(transfers, paylinks, operations)
   return {
     rows,
-    pendingPaylinks: new PendingPaylinkMigrationService({
-      store: PendingPaylinkMigrationStore.get(webStorage),
+    pendingPaylinks: steps.pendingPaylinks(platform.storage.account, {
       notifications,
       accountTransactions: rows,
       checkSpent,
-      ownsStorage: () => stillCommitted(own),
+      ownsStorage: () => platform.session.stillCommitted(own),
     }),
   }
 }
@@ -95,13 +105,14 @@ function pendingPaylinkService(own: Session, checkSpent?: CheckSpent) {
 const chainSeconds = (wallet: ObsidionWallet) => latestChainSeconds(wallet.node).catch(() => null)
 
 export async function reconcilePendingPaylinks(
-  session: Session,
+  session: LinkSession,
   wallet: ObsidionWallet,
   checkSpent?: CheckSpent,
+  steps: ProbeSteps = FRONT_CORE_STEPS,
 ): Promise<void> {
   const sec = await chainSeconds(wallet)
   if (sec != null)
-    await pendingPaylinkService(session, checkSpent).pendingPaylinks.reconcile(
+    await pendingPaylinkService(session, steps, checkSpent).pendingPaylinks.reconcile(
       sec,
       wallet.networkId,
     )
@@ -137,7 +148,10 @@ export interface FeatureWait {
  * Whether one of `waiting` has a usable migration route now. It drops the cached manifest and reads
  * it again, and reads nothing else. A failed read throws.
  */
-export async function migrationFeatureListed(reads: PageChain, waiting: readonly FeatureWait[]) {
+export async function migrationFeatureListed(
+  reads: Pick<Page["chain"], "invalidateDeployment" | "oxideDeployment">,
+  waiting: readonly FeatureWait[],
+) {
   reads.invalidateDeployment()
   const { deployment } = await reads.oxideDeployment.read()
   return waiting.some(({ source, destination }) =>
@@ -152,14 +166,30 @@ export interface ResidualDestination {
   symbol?: string
 }
 
+/**
+ * The session a probe reads for: its page's retired rollups, manifest and holdings, and the keys it
+ * opens a retired rollup under.
+ */
+export type ProbeSession = LinkSession & {
+  auth: SourceChainKeys
+  page: Page &
+    UpgradeLockPage & {
+      config: {
+        /** The previous generations whose profile the boot could not read. */
+        sourceRollupIssues?: readonly { profileUrl: string; code: string }[]
+        sourceRollupNodes?: ReadonlyMap<string, string>
+      }
+      chain: Pick<ChainReads, "holdings">
+    }
+}
+
 export async function probeAccountResiduals(
-  session: Session,
+  session: ProbeSession,
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined,
-  /** Opens a retired deployment's chain. */
-  openSourceChain = sourceChain,
+  steps: ProbeSteps = FRONT_CORE_STEPS,
 ): Promise<{
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
@@ -171,7 +201,7 @@ export async function probeAccountResiduals(
   /** The chain tip was unreadable, so no paylink was judged against its claim window. */
   chainTimeUnknown: boolean
 } | null> {
-  const { config, chain: pageChain } = session.page
+  const { config, chain: pageChain, platform } = session.page
   // A previous generation whose profile boot could not read is missing from the config, so its
   // sources would read as no history too. Only a reload reads its profile again.
   const unread = config.sourceRollupIssues ?? []
@@ -184,7 +214,7 @@ export async function probeAccountResiduals(
       ),
     )
   // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
-  const publicClient = l1MulticallClient(config)
+  const publicClient = pageChain.l1MulticallClient()
   const storageId = session.namespace.id
   // Unread, its sources or Savings shares would read as no history: the probe fails as a manifest
   // that cannot be read.
@@ -236,7 +266,7 @@ export async function probeAccountResiduals(
     }
   }
 
-  const { rows, pendingPaylinks } = pendingPaylinkService(session)
+  const { rows, pendingPaylinks } = pendingPaylinkService(session, steps)
   const chainSec = await chainSeconds(wallet)
   const msk = await session.auth.getSecretKey()
   if (!msk || !storageId) {
@@ -244,7 +274,7 @@ export async function probeAccountResiduals(
     return null
   }
   // The key and the link rows must be the account the probe started for.
-  if (!stillCommitted(session)) {
+  if (!platform.session.stillCommitted(session)) {
     console.info("[migration] account changed — probe skipped")
     return null
   }
@@ -254,8 +284,8 @@ export async function probeAccountResiduals(
   )(recipient as never)
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
   // A retired deployment on another rollup is read through that rollup's node and PXE.
-  const chainFor = (tuple: OxideEnvTuple) =>
-    openSourceChain(session.page, { wallet, account }, current, tuple, session.auth)
+  const openSourceChain = platform.sourceChainOpener(session.page, session.auth)
+  const chainFor = (tuple: OxideEnvTuple) => openSourceChain({ wallet, account }, current, tuple)
   const found = await probeHistoricResiduals({
     wallet,
     account,
@@ -325,7 +355,7 @@ export async function probeAccountResiduals(
           masterSecret: msk,
           scanHead,
           handle,
-          derivation: DERIVATION,
+          derivation: steps.derivation,
         }),
       consumed: async (tuple, deposits) => {
         const chain = await chainFor(tuple)
@@ -369,7 +399,7 @@ export async function probeAccountResiduals(
               masterSecret: msk,
               scanHead,
               handle,
-              derivation: DERIVATION,
+              derivation: steps.derivation,
               // A settled source still names the portal of a Savings move made through it.
               deployments: [...historic, ...settled].filter(
                 (t) => t.rollupVersion === tuple.rollupVersion,
@@ -382,11 +412,10 @@ export async function probeAccountResiduals(
         // Its boot stage reports a failed import of this browser's databases.
         await Promise.allSettled([replay, importHistoricActivityOnce(session, storageId)])
         await markRefundedSourceLinks({ session: migration, tuple, current, own: session })
-        if (!stillCommitted(session)) return false
+        if (!platform.session.stillCommitted(session)) return false
         // A link row either import brings in later would miss its refund check.
         const imported = await Promise.all(
-          // eslint-disable-next-line local/legacy-store -- ZKM-1625
-          [key, HISTORIC_ACTIVITY_IMPORTED_KEY].map((k) => webStorage.getItem(k)),
+          [key, HISTORIC_ACTIVITY_IMPORTED_KEY].map((k) => platform.storage.account.getItem(k)),
         )
         return imported.every((marker) => marker !== null)
       })
@@ -430,7 +459,7 @@ export async function probeAccountResiduals(
     }),
   )
   // A scan that outlived its account writes nothing; the next account's probe reads its own.
-  if (!stillCommitted(session)) {
+  if (!platform.session.stillCommitted(session)) {
     console.info("[migration] account changed — probe results dropped")
     return null
   }
@@ -462,7 +491,7 @@ export async function probeAccountResiduals(
     }
     void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
       .then(async (done) => {
-        if (!done || !stillCommitted(session)) return
+        if (!done || !platform.session.stillCommitted(session)) return
         // Read once the source's reads are done, so it is past every refund they saw.
         const tip = await publicClient.getBlock({ blockTag: "latest" })
         recordRetiredSourceRead(session.page, accountId, r.tuple.portal, {

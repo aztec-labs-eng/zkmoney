@@ -3,7 +3,7 @@ import {
   beforeApproval,
   grantApproval,
   resetApprovals,
-} from "../../../src/features/migration/approvalGate"
+} from "../../../src/engine/migration/approvalGate"
 
 afterEach(() => resetApprovals())
 
