@@ -5,40 +5,47 @@
  * transfer from the chain (`Transfer.meta` carries tag / memo / request id). Request is an XMTP
  * announce, persisted to the requests store only on confirmed delivery.
  */
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { nextOperationId } from "@obsidion/sdk"
 import {
-  RequestBroadcaster,
+  accountContacts,
   trackSubmission,
   TxInFlightError,
   WalletError,
   type Contacts,
   accountKitOf,
   type AccountKit,
+  type Page,
+  type Requests,
   type Session,
+  type SponsorParts,
   RAIL_REGISTERED,
   noteSubscribed,
-} from "@obsidion/front-core"
-import { resolveAssetConstants } from "@obsidion/front-core/assets"
+} from "@obsidion/front-core/headless"
 import { parseUnits } from "viem"
-import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { accountContacts } from "../../session/contacts"
-import {
-  getXmtpSender,
-  getXmtpUiState,
-  xmtpUnavailableCode,
-} from "../../platform/xmtp/xmtpLifecycle"
-import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import {
-  resolveTagForCommit,
-  resolveTagViaRegistry,
-} from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import { runOperation, type OperationHandle } from "../../operations/operations"
+import { flowCancelled } from "../../operations/flowCancelled"
+import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
+import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
-type ContactPayKit = AccountKit & { session: Session; contacts: Contacts }
+/** The session a contact pay runs in: its sponsor's parts, the front's page and the account's requests. */
+export type ContactSession = Session & SponsorParts & { page: Page; requests: Requests }
+
+type ContactPayKit = AccountKit & { session: ContactSession; contacts: Contacts }
+
+/** The wallet token's logo and price, which a send's row keeps. */
+export type WalletAsset = { logo: string; price: number }
+
+/** The front-core reads a contact send makes, which its tests replace. */
+export interface ContactSendReads {
+  /** Watches the send's proof for the hash the node was handed. */
+  trackSubmission: typeof trackSubmission
+}
+
+const READS: ContactSendReads = { trackSubmission }
 
 /** The recipient's tag is still on a retired rollup, so funds sent now would not reach them. */
 export class RecipientNotUpgradedError extends Error {
@@ -53,7 +60,7 @@ export class RecipientNotUpgradedError extends Error {
  * failed read answers true: the commit-time resolution is the guard.
  */
 export async function recipientUpgraded(
-  session: Pick<Session, "page">,
+  session: Pick<ContactSession, "page">,
   tag: string,
 ): Promise<boolean> {
   try {
@@ -63,7 +70,7 @@ export async function recipientUpgraded(
   }
 }
 
-async function resolveContact(session: Pick<Session, "page">, tag: string) {
+async function resolveContact(session: Pick<ContactSession, "page">, tag: string) {
   const resolved = await resolveTagForCommit(session.page, tag)
   if (resolved.status === "staleRollup") throw new RecipientNotUpgradedError(tag)
   if (resolved.status !== "resolved")
@@ -82,7 +89,7 @@ async function resolveContact(session: Pick<Session, "page">, tag: string) {
  * settled. The chat draws them as a spinner, one tick, two ticks.
  */
 export function sendToContact(
-  session: Session,
+  session: ContactSession,
   args: {
     tag: string
     senderTag: string
@@ -97,8 +104,10 @@ export function sendToContact(
      * the send shows its name, and becomes a contact for requests only once the send lands.
      */
     saveContact?: boolean
+    walletAsset: WalletAsset
   },
   onStage: (stage: PayStage) => void,
+  reads: ContactSendReads = READS,
 ): Promise<{ txHash: string }> {
   // Correlates the TEE and prove benchmark legs → one tx_timing analytics event, and keys the
   // operation that is this send's record (there is no txHash until the wallet reaches Mining).
@@ -107,14 +116,14 @@ export function sendToContact(
     session,
     flowCancelled(session.page.platform),
     { operationId, flow: "send", summary: `$${args.amountDisplay} to @${args.tag}` },
-    (op) => sendToContactFlow(op, session, args, onStage),
+    (op) => sendToContactFlow(op, session, args, onStage, reads),
     (r) => r.txHash,
   )
 }
 
 async function sendToContactFlow(
   op: OperationHandle,
-  session: Session,
+  session: ContactSession,
   args: {
     tag: string
     senderTag: string
@@ -124,8 +133,10 @@ async function sendToContactFlow(
     /** Payment request this send fulfills; rides the on-chain `Transfer.meta`. */
     requestId?: string
     saveContact?: boolean
+    walletAsset: WalletAsset
   },
   onStage: (stage: PayStage) => void,
+  reads: ContactSendReads,
 ): Promise<{ txHash: string }> {
   onStage("resolving")
   const deps = { ...(await accountKitOf(session)), session, contacts: accountContacts(session) }
@@ -143,7 +154,7 @@ async function sendToContactFlow(
     const unapproved = { ...contact, autoAdded: true }
     added = (await deps.contacts.addOrMergeContact(unapproved).catch(console.warn)) === unapproved
   }
-  return sendResolved(op, deps, args, resolved.l2Address, onStage).catch(async (err) => {
+  return sendResolved(op, deps, args, resolved.l2Address, onStage, reads).catch(async (err) => {
     // A send that may still land keeps the row; one that cannot takes back the row it added.
     if (added && !(err instanceof TxInFlightError)) {
       await deps.contacts.removeEntry({ address: contact.address }).catch(console.warn)
@@ -158,6 +169,7 @@ async function sendResolved(
   args: Parameters<typeof sendToContactFlow>[2],
   l2Address: string,
   onStage: (stage: PayStage) => void,
+  reads: ContactSendReads,
 ): Promise<{ txHash: string }> {
   const contact = { name: args.tag, address: l2Address, verified: true, tag: args.tag }
   const [sponsor, token, resolveSpendMetadata] = await Promise.all([
@@ -168,7 +180,7 @@ async function sendResolved(
 
   onStage("proving")
   const { operationId } = op
-  const walletAsset = resolveAssetConstants(deps.session.network).DAI
+  const { walletAsset } = args
   await op.transfer({
     kind: "send",
     payload: {
@@ -190,7 +202,7 @@ async function sendResolved(
       ...(args.requestId ? { requestId: args.requestId } : {}),
     },
   })
-  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
+  const submission = reads.trackSubmission(deps.session.page.prover.progress, operationId)
 
   // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
   // so there is no pre-mine handle to broadcast against.
@@ -233,12 +245,13 @@ async function sendResolved(
 
 /** Announce a payment request over XMTP and persist the outgoing row on delivery. */
 export async function requestFromContact(
-  session: Session,
+  session: ContactSession,
   args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
 ): Promise<void> {
-  const xmtp = getXmtpSender()
-  if (!xmtp) {
-    throw new WalletError(xmtpUnavailableCode(getXmtpUiState()))
+  const { messaging } = session.page.platform
+  const broadcaster = messaging.broadcaster()
+  if (!broadcaster) {
+    throw new WalletError(messaging.unavailableCode())
   }
   const resolved = await resolveContact(session, args.tag)
   const { tokenService, wallet } = await accountKitOf(session)
@@ -247,7 +260,7 @@ export async function requestFromContact(
   const requestId = Fr.random().toString()
   const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
 
-  const status = await new RequestBroadcaster(xmtp).announce({
+  const status = await broadcaster.announce({
     recipientXmtpAddress: resolved.xmtpAddress,
     requestId,
     requesterTag: args.requesterTag,
@@ -270,7 +283,7 @@ export async function requestFromContact(
     direction: "outgoing",
     status: "pending",
     note: args.note,
-    createdAt: Date.now(),
+    createdAt: session.page.now(),
     kind: "contact",
     tokenAddress: token.address,
     amountAtomic,
@@ -288,17 +301,18 @@ export type ContactPayRequest = {
 type RunContactPayArgs =
   | {
       mode: "send"
-      session: Session
+      session: ContactSession
       tag: string
       senderTag: string
       amountDisplay: string
       note?: string
       request?: ContactPayRequest
       saveUnsavedRequester?: boolean
+      walletAsset: WalletAsset
     }
   | {
       mode: "request"
-      session: Session
+      session: ContactSession
       tag: string
       senderTag: string
       amountDisplay: string
@@ -309,6 +323,7 @@ type RunContactPayArgs =
 export async function runContactPay(
   args: RunContactPayArgs,
   onStage: (stage: PayStage) => void,
+  reads: ContactSendReads = READS,
 ): Promise<{ txHash?: string }> {
   if (args.mode === "send") {
     const { txHash } = await sendToContact(
@@ -321,8 +336,10 @@ export async function runContactPay(
         note: args.note,
         requestId: args.request?.id,
         saveContact: !!args.request && args.saveUnsavedRequester,
+        walletAsset: args.walletAsset,
       },
       onStage,
+      reads,
     )
     return { txHash }
   }

@@ -18,6 +18,7 @@ import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
 import { createPublicClient, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
+  requestAmountBucket,
   decodeRequestInline,
   normalizeTag,
   type RegistryTagResolution,
@@ -37,7 +38,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analytics"
+import { fireEvent, reportLanding } from "../../lib/analytics"
 import { usdBalance } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"

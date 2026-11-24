@@ -3,25 +3,26 @@
  * requests. Decline signals the requester over
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
-import { valueOf, type Session } from "@obsidion/front-core"
-import { resolveAssetConstants } from "@obsidion/front-core/assets"
-import { isDemoMode } from "../../dev/demoFlag"
-import { fireEvent, requestAmountBucket } from "../../lib/analytics"
-import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
-import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
-  announceOutgoingRequest,
-  declineIncomingRequest,
-} from "@obsidion/wallet-features/engine/contacts/requestFlow"
+  requestAmountBucket,
+  valueOf,
+  type Page,
+  type Requests,
+  type Session,
+} from "@obsidion/front-core/headless"
+import { tokenDecimalsForNetwork } from "@obsidion/sdk"
+import { verifyTag } from "./registryResolution"
+import { announceOutgoingRequest, declineIncomingRequest } from "./requestFlow"
 
 export async function resolveXmtpAddress(
-  session: Pick<Session, "page">,
+  session: { page: Page },
   tag: string,
 ): Promise<string | null> {
   return (await verifyTag(session.page, tag))?.xmtpAddress ?? null
 }
 
-type RequestSession = Pick<Session, "requests" | "wallet" | "network" | "page">
+type RequestSession = Pick<Session, "wallet" | "network"> & { page: Page; requests: Requests }
 
 export async function declineRequestById(session: RequestSession, id: string): Promise<boolean> {
   const { requests, wallet } = session
@@ -31,12 +32,12 @@ export async function declineRequestById(session: RequestSession, id: string): P
   const row = await requests.get(id)
   const declined = await declineIncomingRequest(id, {
     store: requests,
-    broadcaster: getRequestBroadcaster(),
+    broadcaster: session.page.platform.messaging.broadcaster(),
     resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
     networkId,
   })
   if (declined) {
-    fireEvent("request_declined", {
+    session.page.platform.telemetry.event("request_declined", {
       source: "contact",
       amount_bucket: requestAmountBucket(row?.amount ?? 0),
     })
@@ -60,23 +61,21 @@ export async function remindRequestById(
   tokenAddress?: string,
 ): Promise<boolean> {
   const store = session.requests
-  // Demo mounts no XMTP; the reminder is acknowledged without a delivery.
-  if (import.meta.env.DEV && isDemoMode()) {
-    await store.markReminded(id, Date.now())
-    return true
-  }
   const target = await store.get(id)
-  const broadcaster = getRequestBroadcaster()
+  const broadcaster = session.page.platform.messaging.broadcaster()
   const networkId = valueOf(session.wallet)?.networkId
   if (!target || !broadcaster || !requesterTag || !tokenAddress || !networkId) return false
-  const walletAsset = resolveAssetConstants(session.network).DAI
   const delivered = await announceOutgoingRequest(target, {
     broadcaster,
     resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
     requesterTag,
     networkId,
-    token: { address: tokenAddress, symbol: walletAsset.symbol, decimals: walletAsset.decimals },
+    token: {
+      address: tokenAddress,
+      symbol: WALLET_TOKEN_SYMBOL,
+      decimals: tokenDecimalsForNetwork(session.network),
+    },
   })
-  if (delivered) await store.markReminded(id, Date.now())
+  if (delivered) await store.markReminded(id, session.page.now())
   return delivered
 }
