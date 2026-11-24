@@ -6,7 +6,7 @@ import chainsArt from "../../../assets/onboarding/landing-withdraw-chains.webp"
 import paylinksArt from "../../../assets/onboarding/landing-paylinks.webp"
 import { apyPercent } from "../../savings/EarningsCalculator"
 import { useStore } from "@obsidion/front-core/react"
-import type { LandingRate } from "../../savings/landingRate"
+import type { LandingRate } from "@obsidion/front-core"
 import { useDomEffect } from "../../../ui/useDomEffect"
 
 const CARDS: {

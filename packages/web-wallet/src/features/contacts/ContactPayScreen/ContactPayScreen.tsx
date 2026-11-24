@@ -1,45 +1,47 @@
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { fixedCents, floorToCents, parseAmount } from "../../../ui/format"
+import { floorToCents, parseAmount } from "../../../ui/format"
+import { fixedCents } from "@obsidion/wallet-features/money"
 import { Modal } from "../../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
+  requestAmountBucket,
+  accountContacts,
   exceedsBalance,
   TxInFlightError,
   type Contact,
   WalletError,
   NO_SERVICE,
   serviceStatus,
+  amountBucket,
 } from "@obsidion/front-core"
+import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import {
-  amountBucket,
-  failureCode,
-  fireEvent,
-  lapTimer,
-  requestAmountBucket,
-} from "../../../lib/analytics"
+import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
-import { fireRequestOpened } from "../../requests/requestOpened"
+import { fireRequestOpened } from "@obsidion/wallet-features/engine/requestOpened"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
 import { OperationHandOff } from "../../operations/OperationHandOff"
-import { RecipientNotUpgradedError, runContactPay, type PayStage } from "../contactPay"
+import {
+  RecipientNotUpgradedError,
+  runContactPay,
+  type PayStage,
+} from "@obsidion/wallet-features/engine/contacts/contactPay"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
-import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useUserFlowActive } from "../../operations/useOperations"
 import { useActionVerdict } from "../../actionGate"
-import { findContactEntry } from "../contactsView"
-import { lookUpUnsavedContact } from "../unsavedContact"
+import { findContactEntry } from "@obsidion/wallet-features/contacts/contactsView"
+import { lookUpUnsavedContact } from "@obsidion/wallet-features/engine/contacts/unsavedContact"
 import { PayAmountForm } from "../PayAmountForm"
 import { PayConfirmForm } from "../PayConfirmForm"
 import { PayWorking } from "../PayWorking"
 import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { accountContacts } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
@@ -139,7 +141,13 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (request) {
-      fireRequestOpened(requestSource, request.id, request.amount, request.tag)
+      fireRequestOpened(
+        session.page.platform.telemetry,
+        requestSource,
+        request.id,
+        requestAmountBucket(request.amount),
+        request.tag,
+      )
     } else if (mode === "send") {
       fireEvent("send_contact_selected")
     }
@@ -245,6 +253,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               note: note.trim() || undefined,
               request,
               saveUnsavedRequester: savesPayee,
+              walletAsset: resolveAssetConstants(session.network).DAI,
             }
           : {
               mode: "request",

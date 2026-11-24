@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
-import { COPIED_MS } from "../../../src/features/deposit/DepositScreen/depositScreenFlow"
+import { COPIED_MS } from "@obsidion/wallet-features/engine/deposit/depositScreenFlow"
 import { testScreenings } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -151,8 +151,12 @@ const { openTestSession } = await import("../../support/session")
 const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
 beforeEach(
   () =>
-    openTestSession({ capacity: capacityFake, wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
-      .ready,
+    openTestSession({
+      capacity: capacityFake,
+      wallet: {},
+      contractService: {},
+      sipaAddresses: gateway,
+    }).registrations.ready,
 )
 /** The address as discovery recorded it: its own casing, not the pool's. */
 const FIRST_RECORDED = FIRST.toUpperCase().replace("0X", "0x")
@@ -249,7 +253,9 @@ describe("DepositScreen after an unresolved desktop send", () => {
     `${activeNamespace(testCore().device).prefix}acct/unresolved-send/send`
   /** Another send's hold, saved after this screen mounted. */
   const holdOther = (send: { address: string; at: number; submission: string }) =>
-    act(() => openTestSession({ capacity: capacityFake }).unresolvedSends.apply({ type: "held", send }))
+    act(() =>
+      openTestSession({ capacity: capacityFake }).unresolvedSends.apply({ type: "held", send }),
+    )
 
   beforeEach(async () => {
     // Copy hands the sheet to the waiting state only when the clipboard took the address.
@@ -263,8 +269,12 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await openSaved()
     // The session reads the database just opened.
     closeSession()
-    await openTestSession({ capacity: capacityFake, wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
-      .ready
+    await openTestSession({
+      capacity: capacityFake,
+      wallet: {},
+      contractService: {},
+      sipaAddresses: gateway,
+    }).registrations.ready
     // Discovery records every published address before anything is sent to it.
     await seedSipaDeposit({
       sipaAddress: FIRST_RECORDED as `0x${string}`,

@@ -1,52 +1,22 @@
-/** The sweep fee and the deployment's schedule: one read per session, made once something asks. */
-import type { RegistrationSchedule } from "@obsidion/core/types"
+/** The session's registration pricing, for views; the queries are wallet-features'. */
 import {
   memoryStore,
   type PendingRegistrationRecord,
-  type PricingReads,
-  type QueryEntry,
-  type QueryFactory,
   type QueryState,
   type Task,
   type fundingTransfers,
   type SignupStash,
+  type createSubscriptionChecks,
+  type RailQuery,
+  type RegistrationRecovery,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import {
+  retryPricing,
+  type RegistrationPricing,
+} from "@obsidion/wallet-features/engine/registration/registrationPricing"
 import { useSession } from "../../session/session"
-import { askRules } from "./askRules"
-import { reportShortAsk } from "@obsidion/wallet-features/registration/registrationAsk"
 import type { PastUser } from "./pastUser"
-import type { registrationRecovery } from "./registrationRecovery"
-import type { RailQuery } from "./sponsoredRailReadiness"
-import type { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
-
-const BACKOFF = { baseMs: 2_000, maxMs: 30_000 }
-
-export interface RegistrationPricing {
-  sweepFee: QueryEntry<bigint>
-  /** Null where the deployment takes no registration by deposit: it prices zero, or its fee is
-   *  under the sweep fee, so no balance at the address would fund the sweep. */
-  registrationSchedule: QueryEntry<RegistrationSchedule | null>
-}
-
-export function registrationPricing(query: QueryFactory, reads: PricingReads): RegistrationPricing {
-  const sweepFee = query<[], bigint>("sweepFee", { load: () => reads.sweepFee(), retry: BACKOFF })()
-  const registrationSchedule = query<[], RegistrationSchedule | null>("registrationSchedule", {
-    load: async (signal) => {
-      const [read, fee] = await Promise.all([reads.schedule(), sweepFee.read(signal)])
-      reportShortAsk(askRules, read)
-      return (read.min === 0n && read.fee === 0n) || read.fee < fee ? null : read
-    },
-    retry: BACKOFF,
-  })()
-  return { sweepFee, registrationSchedule }
-}
-
-/** Reads a failed price again now, ahead of its backoff. */
-export function retryPricing(pricing: RegistrationPricing): void {
-  for (const r of [pricing.sweepFee, pricing.registrationSchedule])
-    if (r.get().status === "failed") r.refresh()
-}
 
 const UNREAD = memoryStore<QueryState<never>>({ status: "pending", refreshing: false }).readonly
 const valueIn = <T>(s: QueryState<T>) => (s.status === "ready" ? s.value : undefined)
@@ -73,7 +43,7 @@ declare module "@obsidion/front-core" {
     signup: SignupStash
     pastUser: PastUser
     confirmTag: (record: Pick<PendingRegistrationRecord, "sipaAddress">) => Promise<void>
-    registrationRecovery: ReturnType<typeof registrationRecovery>
+    registrationRecovery: RegistrationRecovery
     fundingTransfers: ReturnType<typeof fundingTransfers>
     railPending: RailQuery
     subscriptionChecks: ReturnType<typeof createSubscriptionChecks>

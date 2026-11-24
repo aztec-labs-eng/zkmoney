@@ -13,6 +13,7 @@ import {
   UNREAD,
   type BackupRotationRecord,
   type QueryState,
+  type BackupRotationState,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
@@ -25,14 +26,19 @@ import { Opened, useScreenFlow } from "../../../ui/useScreenFlow"
 import { useSponsoredAllowance } from "../../allowance/useSponsoredAllowance"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
-import type { StrandedToken } from "../../deposit/recovery/sipaRecovery"
+import type { StrandedToken } from "@obsidion/wallet-features/engine/deposit/strandedToken"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
 } from "../../registration/sponsoredRailReadiness"
 import { backupAddSheetOptions } from "../backupAddOptions"
-import { fundingBlock, useBackupAddRelease, useFundingRow } from "../backupAddTime"
-import { backupFailure, warnFailure, type BackupStep } from "../backupFailure"
+import { fundingBlock } from "@obsidion/wallet-features/engine/backupPasskey/backupAddTime"
+import { useBackupAddRelease, useFundingRow } from "../useBackupAddTime"
+import {
+  backupFailure,
+  warnFailure,
+  type BackupStep,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
 import {
   reportCancelled,
   reportDelayed,
@@ -42,15 +48,15 @@ import {
   type SheetFrom,
 } from "../backupFunnel"
 import { startBackupAdd } from "../backupPasskeyAdd"
-import type { EntryAction } from "../backupPasskeyEntry"
-import { useBackupEntryFacts } from "../backupPasskeyFacts"
+import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
+import { useBackupEntryFacts } from "../useBackupEntryFacts"
+import { buildBackupAddDeps, buildBackupFlowDeps } from "../backupPasskeyRuntime"
+import type { BackupFlowDeps } from "@obsidion/wallet-features/engine/backupPasskey/backupFlowDeps"
+import { useBackupRotation } from "../backupRotations"
 import {
-  buildBackupAddDeps,
-  buildBackupFlowDeps,
-  type BackupFlowDeps,
-} from "../backupPasskeyRuntime"
-import { useBackupRotation, type BackupRotationState } from "../backupRotations"
-import { openFundFitFlow, type FundFit } from "../fundFitFlow"
+  openFundFitFlow,
+  type FundFit,
+} from "@obsidion/wallet-features/engine/backupPasskey/fundFitFlow"
 import { useFasterWithdrawal } from "../../withdraw/useFasterWithdrawal"
 import {
   entryShows,
@@ -65,7 +71,7 @@ import {
   type CancelFrom,
   type EntryInput,
   type KeysRead,
-} from "../backupScreen"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { getRotationDriver, useRotationDrive } from "../rotationDrive"
 import { AddingScreen } from "../screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../screens/ApproveScreen/ApproveScreen"
@@ -263,7 +269,7 @@ export function BackupPasskeyScreens({
     } catch (err) {
       if (open.current?.signal.aborted || recordMoved(err)) return
       warnFailure(step === "add" ? "add failed" : "step failed", err)
-      reportStepFailed(backupFailure(err, step, record), record)
+      reportStepFailed(backupFailure(err, step, session.page.platform.passkey, record), record)
       setFailure({ step, error: err, ...(record && { attemptId: record.attemptId }) })
     } finally {
       release?.()
@@ -372,6 +378,7 @@ export function BackupPasskeyScreens({
     ...(funding && { funding }),
     ...(release && { release }),
     ...(offer && { offer }),
+    passkey: session.page.platform.passkey,
     addable: backupPasskeySettingsEnabled,
     laptop,
     ...(start && { start }),

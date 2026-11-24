@@ -5,9 +5,6 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodeLinkFragment, encodePaylinkInline, LinkKind, Network } from "@obsidion/sdk"
 
 vi.stubGlobal("location", { origin: "https://wallet.zk.money" })
-vi.mock("../../src/features/requests/requestLinkCreation", () => ({
-  requestLinkOrigin: () => "https://wallet.zk.money",
-}))
 
 const { paylinkRowShareUrl, shortDonationUrl } = await import(
   "@obsidion/wallet-features/engine/shortLinks"

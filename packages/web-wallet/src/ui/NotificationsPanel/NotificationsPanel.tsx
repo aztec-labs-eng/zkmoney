@@ -25,8 +25,10 @@ import { useSession } from "../../session/session"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { acrossBridge } from "../../session/walletChains"
 import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
-import { openTicketClaimReview } from "../../features/paylink/ticketContinuation"
-import { pendingTicketRegistration } from "../../features/paylink/ticketContinuation"
+import {
+  openTicketClaimReview,
+  pendingTicketRegistration,
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
 import { TabLine, type TabPlace } from "../../features/operations/TabLine"
 import styles from "./NotificationsPanel.module.css"
 

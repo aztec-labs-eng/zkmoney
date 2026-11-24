@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { depositWindowError } from "../../../../src/features/deposit/fundDeposit"
+import { depositWindowError } from "@obsidion/wallet-features/engine/deposit/fundDeposit"
 
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 

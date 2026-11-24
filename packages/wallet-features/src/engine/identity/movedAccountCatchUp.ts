@@ -7,15 +7,18 @@ import { WalletError } from "@obsidion/core/errors"
 import type { PrfSlot } from "@obsidion/core/types"
 import {
   deriveBootstrapKey,
+  generationAddresses,
   rerootPending,
   resolveOxideIdentity,
   task,
-  type AnchoredKey,
+  unlockedSessionKeys,
   type BackupRotationRecord,
-  type BoundedAuthKeys,
-  type L2AddressOn,
+  type KeyedSession,
+  type OnboardingKeys,
   type OxideIdentityDeps,
+  type Page,
   type ReadonlyStore,
+  type RegistrationPage,
   type Service,
   type Session,
   type Task,
@@ -39,8 +42,6 @@ type ValueOf<S> = S extends Service<infer V> ? V : never
 type ObsidionWallet = ValueOf<TransferScanDeps["wallet"]>
 type ObsidionAccount = ValueOf<TransferScanDeps["account"]>
 type ContractService = ValueOf<TransferScanDeps["contractService"]>
-type Fr = AnchoredKey["msk"]
-type Address = `0x${string}`
 
 /** The tag's user record as the account service holds it: the key it names, and its set and slot. */
 export interface RecordedKey {
@@ -55,6 +56,8 @@ export interface RecordedKey {
 /** What the catch-up reads and writes of its session's auth. */
 export interface CatchUpAuth
   extends Pick<AdoptionAuth, "recordRecoveryMetadata" | "sessionAddress"> {
+  /** The unlocked session's master secret and signer; undefined while locked. */
+  sessionKeys: KeyedSession["auth"]["sessionKeys"]
   /** The tag's user record at `address`. */
   accountRecord(address: string): Promise<RecordedKey | null | undefined>
   /** The signer over the record's key, as the set it moved to installs it. */
@@ -70,16 +73,12 @@ export interface CatchUpSession
   extends Pick<Session, "identity" | "backupRotations" | "accountRecord"> {
   auth: CatchUpAuth
   device: ReadonlyStore<{ credentialId?: string | null }>
-  page: Session["page"] & { platform: Pick<WalletPlatform, "errors" | "storage"> }
+  page: Session["page"] &
+    RegistrationPage &
+    Pick<Page, "oxideGenerations" | "readAuthKeys"> & {
+      platform: Pick<WalletPlatform, "errors" | "storage" | "generations">
+    }
   sessionLock<T>(run: () => Promise<T>): Promise<T>
-}
-
-/** The unlocked session's keys: its account, master secret and passkey's public key. */
-export interface SessionKeys {
-  account: ObsidionAccount
-  secretKey: Fr
-  /** 0x-prefixed 64-byte (x‖y) passkey R1 pubkey. */
-  pubkeyHex: string
 }
 
 /** The account's saved backup rotations; `loading` until the first read lands, `unreadable` once a read failed. */
@@ -90,20 +89,6 @@ export type SavedRotations = readonly BackupRotationRecord[] | "loading" | "unre
  * They are not in front-core yet, so the front's Task builder hands them over; a test passes fakes.
  */
 export interface CatchUpDeps<S extends CatchUpSession = CatchUpSession> {
-  /** The unlocked session's keys; undefined while locked. */
-  sessionKeys: (session: S, wallet: ObsidionWallet) => Promise<SessionKeys | undefined>
-  generations: (
-    wallet: ObsidionWallet,
-    contractService: ContractService,
-    page: S["page"],
-  ) => Promise<OxideIdentityDeps>
-  /** At most `MAX_PASSKEY_CANDIDATES` of the account's installed keys, with its total count. */
-  readAuthKeys: (page: S["page"], account: Address) => Promise<BoundedAuthKeys>
-  /** A candidate's address on each retired rollup sign-in admits. */
-  generationAddresses: (
-    page: S["page"],
-    publicKeyHex: string,
-  ) => (msk: Fr, l2Address: string) => L2AddressOn
   /** The session's saved backup rotations, as the backup passkey domain reads them. */
   savedRotations: (session: S) => SavedRotations
   /** Whether the device's committed account is still the session's, so work begun under it may write. */
@@ -120,6 +105,9 @@ export interface CatchUpDeps<S extends CatchUpSession = CatchUpSession> {
   /** Reloads the page into `address` when the session switched to it. */
   reload: (session: S, address: string) => unknown
 }
+
+/** The identity generations the catch-up resolves over, as the page reads them. */
+type GenerationsRead = Page["oxideGenerations"]
 
 /** How often an open session asks again, shown and hidden. */
 const RECHECK_MS = 60_000
@@ -144,16 +132,12 @@ export function movedAccountCatchUp<S extends CatchUpSession>(
   let read:
     | { wallet: ObsidionWallet; contractService: ContractService; generations: OxideIdentityDeps }
     | undefined
-  const checkDeps: CatchUpDeps<S> = {
-    ...deps,
-    generations: async (wallet, contractService, page) => {
-      if (read?.wallet === wallet && read.contractService === contractService)
-        return read.generations
-      const generations = await deps.generations(wallet, contractService, page)
-      // An incomplete catalog proves nothing: the next check reads it again.
-      if (!generations.catalogIncomplete) read = { wallet, contractService, generations }
-      return generations
-    },
+  const generationsOf: GenerationsRead = async (wallet, contractService) => {
+    if (read?.wallet === wallet && read.contractService === contractService) return read.generations
+    const generations = await needs.session.page.oxideGenerations(wallet, contractService)
+    // An incomplete catalog proves nothing: the next check reads it again.
+    if (!generations.catalogIncomplete) read = { wallet, contractService, generations }
+    return generations
   }
   return task("movedAccountCatchUp", {
     needs: { wallet: needs.wallet, account: needs.account, contractService: needs.contractService },
@@ -162,7 +146,7 @@ export function movedAccountCatchUp<S extends CatchUpSession>(
     whenHidden: RECHECK_HIDDEN_MS,
     backoff: { baseMs: 10_000, maxMs: 5 * 60_000 },
     run: ({ wallet, contractService, signal }) =>
-      catchUpMovedAccount(needs.session, wallet, contractService, signal, checkDeps),
+      catchUpMovedAccount(needs.session, wallet, contractService, signal, deps, generationsOf),
   })
 }
 
@@ -179,9 +163,11 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
   contractService: ContractService,
   signal: AbortSignal,
   deps: CatchUpDeps<S>,
+  generationsOf: GenerationsRead = (wallet, contractService) =>
+    session.page.oxideGenerations(wallet, contractService),
 ): Promise<void> {
   const { auth, device } = session
-  const keys = await deps.sessionKeys(session, wallet)
+  const keys = await unlockedSessionKeys(session, wallet)
   // Another account's sign-in reloads the page: this session's run writes nothing for it.
   if (!keys || !deps.stillCommitted(session)) return
   const current = keys.account.getAddress().toString()
@@ -208,13 +194,13 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
     )
   }
   const { page } = session
-  const generations = await deps.generations(wallet, contractService, page)
+  const generations = await generationsOf(wallet, contractService)
   const bootstrap = deriveBootstrapKey(keys.secretKey).address
   const outcome = await resolveOxideIdentity(
     generations,
     bootstrap,
     recorded,
-    deps.generationAddresses(page, keys.pubkeyHex)(keys.secretKey, recorded),
+    generationAddresses(page, keys.pubkeyHex)(keys.secretKey, recorded),
   )
   if (outcome.kind === "verified") {
     if (sameAddress(recorded, current)) await finishSwitch(session, deps, keys, record, slot, owns)
@@ -227,7 +213,7 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
     accounts: outcome.accounts,
     record,
     msk: keys.secretKey,
-    readAuthKeys: (account) => deps.readAuthKeys(page, account),
+    readAuthKeys: (account) => page.readAuthKeys(account),
     derive: (msk, passkeys) => deriveAddressWith(wallet, passkeys)(msk),
   })
   if (!moved) return
@@ -294,7 +280,7 @@ async function moveIdentity<S extends CatchUpSession>(
 async function finishSwitch<S extends CatchUpSession>(
   session: S,
   deps: Pick<CatchUpDeps<S>, "saveIdentity" | "reload" | "applySnapshot">,
-  keys: SessionKeys,
+  keys: OnboardingKeys,
   record: RecordedKey,
   slot: PrfSlot,
   owns: () => boolean,

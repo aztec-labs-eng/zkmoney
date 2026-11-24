@@ -15,7 +15,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readPaylinkEscrowNote: readNote,
 }))
 const { readPaylinkSource, assertPaylinkSwapSource } = await import(
-  "../../../src/features/paylink/paylinkSource"
+  "../../../../wallet-features/src/engine/paylink/paylinkSource"
 )
 
 const page = { config: {}, chain: fakeReads({ oxideTuple: async () => active }) } as never

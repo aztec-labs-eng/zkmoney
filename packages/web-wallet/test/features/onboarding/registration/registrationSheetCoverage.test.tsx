@@ -64,7 +64,7 @@ const { DEPOSIT_TERMS_PENDING } = await import(
   "../../../../src/features/deposit/DepositTermsRows/DepositTermsRows"
 )
 const { formatDepositDue, formatDepositSeen } = await import(
-  "../../../../src/features/registration/depositAmounts"
+  "@obsidion/wallet-features/registration/depositAmounts"
 )
 const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")

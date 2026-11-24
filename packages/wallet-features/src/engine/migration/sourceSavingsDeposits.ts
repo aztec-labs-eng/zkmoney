@@ -5,11 +5,11 @@ import {
   skyRoute,
   type FieldLike,
   type Page,
+  type SourceChain,
 } from "@obsidion/front-core/headless"
 import { createWithdrawEventSource, readWithdrawalExecutor } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { portalContract } from "@obsidion/front-core/headless"
-import type { SourceChain } from "./sourceSipaSources"
 
 /** Recover the deposits of Savings moves between the retired rollup's tokens. */
 export async function sourceSavingsDeposits(o: {

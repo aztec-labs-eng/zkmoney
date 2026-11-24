@@ -13,7 +13,7 @@ import {
   l2ContactLabel,
   removeIdentityOf,
   shouldResolveInline,
-} from "../../../src/features/contacts/contactsView"
+} from "@obsidion/wallet-features/contacts/contactsView"
 
 const ADDR_A = "0x" + "a".repeat(64)
 const ADDR_B = "0x" + "b".repeat(64)

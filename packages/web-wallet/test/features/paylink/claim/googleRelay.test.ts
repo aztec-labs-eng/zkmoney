@@ -1,11 +1,8 @@
 // @vitest-environment node
 /** The Google popup's result reaches the attempt that opened it over Node's `BroadcastChannel`. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import {
-  GoogleSignInCancelled,
-  relayGoogleCallback,
-  signInWithGoogleIdToken,
-} from "../../../../src/features/paylink/googleRelay"
+import { GoogleSignInCancelled } from "@obsidion/front-core"
+import { relayGoogleCallback, signInWithGoogleIdToken } from "../../../../src/platform/googleRelay"
 
 const opened: string[] = []
 const popups: { close: () => void }[] = []

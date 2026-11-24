@@ -1,21 +1,22 @@
-import { readDrawnOffer } from "@obsidion/front-core"
+import { type LandingRate, readDrawnOffer, stashClaimLink } from "@obsidion/front-core"
 import { useState } from "react"
 import { createPortal } from "react-dom"
 import { Navigate, Router, useNavigate } from "react-router-dom"
 import { isDemoMode } from "../dev/demoFlag"
-import { hasConnectStash } from "../features/contacts/connectReceive"
+import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
 import { InvitationChrome } from "../features/onboarding/InvitationChrome"
 import { CreateWalletLanding } from "../features/onboarding/steps/CreateWalletStep/CreateWalletStep"
 import { useLandingRate } from "../features/onboarding/steps/LandingFeatureCards"
-import { stashClaimLink } from "../features/paylink/claimStash"
-import { decodeLink, type LinkPage } from "../features/paylink/sponsoredPaylink"
+import {
+  decodeLink,
+  type LinkPage,
+} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 import { useOriginWasFresh } from "../platform/storage/freshOrigin"
 import { tabStash } from "../platform/storage/tabStash"
 import { ShellRoot } from "./AppShell/AppShell"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { PreBoot } from "../session/preBoot"
 import { useStore } from "@obsidion/front-core/react"
-import type { LandingRate } from "../features/savings/landingRate"
 import { useFirstScreenShown, type BootPage } from "./PxeBoot"
 
 type PreBootPage = { kind: "landing" } | { kind: "link"; fragment: string }

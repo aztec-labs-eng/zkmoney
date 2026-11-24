@@ -11,6 +11,10 @@ import {
   memoryStore,
   openDatabase,
   pageSponsors,
+  loadOxideGenerations,
+  createOxideL1Reader,
+  MAX_PASSKEY_CANDIDATES,
+  readInstalledPasskeyKey,
   highFees,
   pageTokenServices,
   passThroughScreener,
@@ -26,16 +30,26 @@ import {
 } from "@obsidion/front-core"
 import { createNode, Network } from "@obsidion/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
-import { browserAuthErrors, browserIdentityMap } from "../../src/platform/browserPlatform"
+import {
+  browserAuthErrors,
+  browserIdentityMap,
+  browserProofSealer,
+  browserProvers,
+} from "../../src/platform/browserPlatform"
+import { browserGoogleSignIn } from "../../src/platform/googleRelay"
 import type { Page } from "../../src/app/sessionDeps"
-import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
-import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
+import { createPreparedTicket } from "@obsidion/wallet-features/engine/onboarding/goldenTicket"
 import { pageTicketOffer } from "@obsidion/front-core"
 import { createPageReads, depositTokenReads, slotGrids } from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
+import {
+  browserSourceChainOpener,
+  sourceGenerations,
+  startBrowserProver,
+} from "../../src/platform/browserPlatform"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -43,20 +57,22 @@ import {
 } from "../../src/platform/auth/WebAlphaAuthService"
 import { createPastUser } from "../../src/features/registration/pastUser"
 import { createClaims } from "@obsidion/front-core"
-import { verifyTag } from "../../src/features/contacts/registryResolution"
+import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { TEST_CONFIG } from "./seedBootConfig"
 import { testPageChain } from "./pageChain"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
-import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
+import { rollupMigrationStores } from "@obsidion/wallet-features/engine/migration/rollupMigrationStores"
+import { webStorage } from "../../src/platform/storage/WebStorageAdapter"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { chainClock } from "@obsidion/front-core"
-import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
+import { SAVINGS_ESTIMATE_TICK_MS } from "@obsidion/front-core"
 import { networkReadiness } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
 import { l1PublicClient } from "../../src/config/oxideTuple"
-import { pageBackupReminder } from "../../src/features/backupPasskey/backupReminder"
+import { pageBackupReminder } from "@obsidion/wallet-features/engine/backupPasskey/backupReminderState"
+import { createWalletPrompt } from "@obsidion/front-core"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
@@ -131,6 +147,16 @@ function lazy<T extends object>(build: () => T): T {
   })
 }
 
+/** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
+export const testPlatform = () => ({
+  ...browserHost(),
+  identityMap: browserIdentityMap,
+  authErrors: browserAuthErrors,
+  now: () => Date.now(),
+  l1Wallet: browserL1Wallet(testWagmi),
+  l1: browserL1Exits(defaultConfig, testWagmi, createPace()),
+})
+
 /**
  * A visible page over the test's wallet database, with `auth` and `config` in place of its own, its
  * reads `primed`.
@@ -143,6 +169,7 @@ export function testPage(
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
+  const provers = browserProvers(noirWasm, browserHost().telemetry)
   const wallet = createPageWallet({ contractService: {} as never })
   const pace = createPace()
   const visible = memoryStore(true).readonly
@@ -171,17 +198,26 @@ export function testPage(
     }),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
-    rollup: rollupMigrationStores(),
+    rollup: rollupMigrationStores(webStorage),
     prover: createProver({ now: () => Date.now() }),
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors({ sessionChanged: () => page.platform.errors.sessionChanged() }),
+    oxideGenerations: (wallet, contractService) =>
+      loadOxideGenerations(wallet, contractService, { chain }),
+    readAuthKeys: (account) =>
+      createOxideL1Reader(chain.l1Client()).readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
+    readInstalledPasskeyKey: (masterKeys, pubkeyCandidates, deps) =>
+      readInstalledPasskeyKey(masterKeys, pubkeyCandidates, {
+        ...deps,
+        reader: createOxideL1Reader(chain.l1Client()),
+      }),
     landingRate: query<[], { rate: undefined }>("landingRate", {
       load: async () => ({ rate: undefined }),
     })(),
     preBoot: createPreBoot(),
     noirWasm,
-    preparedTicket: createPreparedTicket(noirWasm),
+    preparedTicket: createPreparedTicket(provers.goldenTicket),
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme,
     platform: lazy(() => ({
@@ -189,7 +225,13 @@ export function testPage(
       l1Wallet: browserL1Wallet(testWagmi),
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,
+      provers,
+      googleSignIn: browserGoogleSignIn,
+      proofSealer: browserProofSealer,
       l1: browserL1Exits(config, testWagmi, pace),
+      generations: sourceGenerations,
+      sourceChainOpener: browserSourceChainOpener,
+      startProver: startBrowserProver,
       databaseBackend: opfsBackend,
       contractStorage: {} as never,
       visible,

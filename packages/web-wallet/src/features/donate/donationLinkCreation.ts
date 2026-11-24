@@ -9,7 +9,7 @@ import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelle
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { shortDonationUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { fmt } from "../../lib/fmt"
-import { announceCode, chainOutcome } from "../requests/shortRequestLink"
+import { announceCode, chainOutcome } from "@obsidion/wallet-features/engine/requests/shortRequest"
 import copy from "./donationLinkCreation.copy"
 
 /**

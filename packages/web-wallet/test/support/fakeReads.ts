@@ -30,6 +30,7 @@ const PLAIN = new Set([
   "ensClient",
   "ensName",
   "teeSignerOfToken",
+  "resolveTag",
 ])
 
 /** Members that are services: each ask builds one over its fake. */
@@ -59,3 +60,12 @@ export const fakeReads = (fakes: Record<string, (...args: never[]) => unknown>) 
 /** Puts {@link fakeReads} over `fakes` in place of `reads`' own. */
 export const assignReads = (reads: PageChain, fakes: Parameters<typeof fakeReads>[0]) =>
   Object.assign(reads, fakeReads(fakes))
+
+/** The executors a tuple names, read as serving `portal` and taking `fee` from each withdrawal. */
+export const fakeExecutors = (portal: string, fee = 0n) => ({
+  tuple: {
+    plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+    stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
+  },
+  withdrawalExecutorAt: (address: string) => ({ address, portal, fee }),
+})

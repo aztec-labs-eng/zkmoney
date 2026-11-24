@@ -14,6 +14,8 @@ import { useState } from "react"
 import exitCopy from "./SwapExitModal.copy"
 import { isAddress, type Address, type Hex } from "viem"
 import {
+  escrowLeg,
+  isBridgeRefund,
   truncateMiddle,
   WalletError,
   type MoveRecord,
@@ -21,6 +23,7 @@ import {
   waitingSince,
   withdrawalOutput,
   type L1ExitStage,
+  withdrawKind,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -36,7 +39,6 @@ import { showReportableError } from "../../errors/errorModal"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { withdrawKind } from "./withdrawFunnel"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
@@ -45,12 +47,7 @@ import { waitedLabel } from "../deposit/DepositExitModal/DepositExitModal"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
-import {
-  useWalletPrompt,
-  useWalletPromptStall,
-  WalletPromptOpenError,
-} from "../../session/walletPrompt"
-import type { WalletPromptToken } from "../../session/walletPrompt"
+import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPrompt"
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
 import {
@@ -58,10 +55,14 @@ import {
   recoverStablecoinPayout,
   recoverSwapWithdrawal,
   type MoveSendWatch,
-} from "./swapRecovery"
+} from "@obsidion/wallet-features/engine/withdraw/swapRecovery"
 import type { SwapExitReason } from "@obsidion/front-core"
-import { escrowHeldSymbol, unswappableCopy } from "./unswappableCopy"
+import {
+  escrowHeldSymbol,
+  unswappableCopy,
+} from "@obsidion/wallet-features/withdraw/unswappableCopy"
 import { fmt } from "../../lib/fmt"
+import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
 
 /** Which exit the user is running. */
 type ExitAction = "execute" | "recover"
@@ -124,7 +125,8 @@ export function SwapExitModal({
   const moveTo = moved?.direction === "in" ? "Savings" : "Main Account"
   const moveValue = moved && (moved.direction === "in" ? moved.amount : moved.quote?.expectedOut)
   const moveEscrow = moved?.rail === "skyEscrow" ? moved.escrow.address : undefined
-  const held = swap ? escrowHeldSymbol(swap) : "DAI"
+  const escrow = swap && { bridgeRefund: isBridgeRefund(swap), recoverable: !!escrowLeg(swap) }
+  const held = swap && escrow ? escrowHeldSymbol(swap, escrow) : "DAI"
 
   const [destination, setDestination] = useState<string>(swap?.recipient ?? "")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
@@ -197,7 +199,6 @@ export function SwapExitModal({
     const elapsed = lapTimer()
     let request: WalletPromptToken | undefined
     const opts = {
-      wagmi: l1.wagmi,
       destination: target ?? undefined,
       from: l1.account ?? undefined,
       linkFragment,
@@ -277,7 +278,7 @@ export function SwapExitModal({
                 ? move.run
                   ? fmt(exitCopy.moveRun, { to: moveTo })
                   : exitCopy.moveRecover
-                : swap && (canExecute ? EXECUTE_COPY : unswappableCopy(swap))}
+                : swap && escrow && (canExecute ? EXECUTE_COPY : unswappableCopy(swap, escrow))}
             </p>
 
             {!bridgeMode && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}

@@ -14,11 +14,7 @@ import {
   type MoveQuote,
   type Session,
 } from "@obsidion/front-core"
-import type {
-  SavingsLine,
-  SavingsLineFigures,
-  SavingsPosition,
-} from "../../../src/features/savings/savingsLine"
+import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
 import { defaultConfig } from "../../support/page"
 import { openTestSession } from "../../support/session"
@@ -99,13 +95,8 @@ vi.mock("../../../src/features/operations/OperationHandOff", () => ({
     )
   },
 }))
-vi.mock("../../../src/features/savings/savingsMoveTiming", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/savings/savingsMoveTiming")>()),
+vi.mock("../../../src/features/savings/useSavingsMoveTiming", () => ({
   useSavingsMoveTiming: () => state.timing,
-  savingsEtaCopy: (eta: { seconds: number; remaining: boolean }) =>
-    `${eta.remaining ? "About" : "Usually about"} ${Math.round(eta.seconds / 60)} min${
-      eta.remaining ? " left" : ""
-    }`,
 }))
 vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,

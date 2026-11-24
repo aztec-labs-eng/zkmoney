@@ -3,7 +3,10 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import type { DonationLink } from "@obsidion/sdk"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { showReportableError } from "../../../errors/errorModal"
-import { submitSponsoredWithdrawal, type WithdrawStage } from "../../withdraw/withdrawGateway"
+import {
+  submitSponsoredWithdrawal,
+  type WithdrawStage,
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import {
   chosenDollars,
   dollarsAtomic,

@@ -10,6 +10,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
+import { useStore } from "@obsidion/front-core/react"
 import { l2TxUrl } from "../../../lib/explorer"
 import { fmt } from "../../../lib/fmt"
 import { l1Links, whenLabel } from "../../../ui/detailRows"
@@ -19,8 +20,8 @@ import { DepositFact } from "../../../ui/screens/DepositFact"
 import { DepositHashFact } from "../../../ui/screens/DepositHashFact"
 import { DepositStatusValue } from "../../../ui/screens/DepositStatusValue"
 import { TabLine } from "../../operations/TabLine"
-import { useWithdrawableSources } from "../../migration/oldVersionWithdraw"
-import shared from "../savingsMove.copy"
+import { withdrawableSources } from "@obsidion/wallet-features/engine/migration/oldVersionWithdraw"
+import shared from "@obsidion/wallet-features/savings/savingsMove.copy"
 import {
   isStrandedMove,
   moveNet,
@@ -29,11 +30,11 @@ import {
   savingsMoveFigure,
   savingsMoveStatus,
   vaultSwapFigures,
-} from "../savingsMove"
-import { savingsEtaCopy } from "../savingsMoveTiming"
+} from "@obsidion/front-core"
+import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { useSession } from "../../../session/session"
-import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
-import copy from "./SavingsMoveDetailModal.copy"
+import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
+import copy from "@obsidion/wallet-features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.copy"
 import styles from "./SavingsMoveDetailModal.module.css"
 
 /**
@@ -170,7 +171,7 @@ export function SavingsMoveDetailModal({
   const crediting = status.badge === "pending" && burn?.phase === "done"
   const stranded = isStrandedMove(move)
   // Withdraw refunds a deposit on an old portal this version reads, not an escrow that never ran.
-  const destinationWithdrawable = useWithdrawableSources().some(
+  const destinationWithdrawable = useStore(withdrawableSources).some(
     (source) => source.savings === (savingsMoveDestination(move) === "savings"),
   )
   const withdrawable = !!onWithdraw && !!move.deposit && destinationWithdrawable

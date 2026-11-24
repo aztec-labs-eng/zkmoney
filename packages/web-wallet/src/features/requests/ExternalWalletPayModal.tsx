@@ -41,7 +41,7 @@ import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { BridgeInModal } from "../deposit/BridgeInModal/BridgeInModal"
-import { bridgeRoutes } from "../deposit/bridgeChains"
+import { bridgeRoutes } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
 import { acrossBridge } from "../../session/walletChains"
 import {
   DepositFlow,
@@ -62,14 +62,18 @@ import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySourc
 import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { useTargetCapacity } from "../deposit/targetCapacity"
 import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
-import type { AccountlessResolveResult } from "./accountlessRequest"
+import type { AccountlessResolveResult } from "@obsidion/wallet-features/engine/requests/accountlessRequest"
 import { requestAmountDisplay } from "@obsidion/wallet-features/engine/requests/requestLink"
-import { clearPayment, holdPayment, paymentHeld } from "./unresolvedPayment"
+import {
+  clearPayment,
+  holdPayment,
+  paymentHeld,
+} from "@obsidion/wallet-features/engine/requests/unresolvedPayment"
 import { bridgePaymentHold } from "./bridgePaymentHold"
 import { useRowTxAmountCap } from "../token/useTxAmountCap"
-import type { PayStart } from "./payStart"
-import { openPayFlow } from "./payFlow"
-import { payFixedAmounts } from "./payTransition"
+import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
+import { openPayFlow } from "@obsidion/wallet-features/engine/requests/payFlow"
+import { payFixedAmounts } from "@obsidion/wallet-features/engine/requests/payTransition"
 import payCopy from "./ExternalWalletPayModal.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"
@@ -435,7 +439,9 @@ export function ExternalWalletPayModal({
             onSent={() => flow.dispatch({ type: "sent" })}
             onSendFailed={() => flow.dispatch({ type: "sendFailed" })}
             onSendUnresolved={() => flow.dispatch({ type: "sendUnresolved" })}
-            onApproving={(submission) => holdPayment(database, config.network, payee, submission)}
+            onApproving={(submission) =>
+              holdPayment(database, config.network, payee, submission, page.now())
+            }
             onNotApproved={(submission) =>
               void bestEffort("unknown", clearPayment(database, config.network, payee, submission))
             }
@@ -465,7 +471,10 @@ export function ExternalWalletPayModal({
             start={opening?.bridge}
             onSent={(originTxHash) => {
               // Kept until the payer chooses to pay again: the bridge may still be filling.
-              void bestEffort("unknown", holdPayment(database, config.network, payee, originTxHash))
+              void bestEffort(
+                "unknown",
+                holdPayment(database, config.network, payee, originTxHash, page.now()),
+              )
               flow.dispatch({ type: "sent" })
             }}
             origin={nav.origin}
