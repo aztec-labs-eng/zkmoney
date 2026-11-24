@@ -254,8 +254,9 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     }
     if (view.direct) {
       // The last render priced the fee at the speed and route it showed, which may have moved since.
+      // Direct DAI lands From less the fee exactly, so a guess under the fee still solves.
       const { floorAtomic: fee } = routeFee(pricedTip, await deps.executorTerms.read(signal))
-      return from <= fee ? undefined : { received: from - fee, fee }
+      return { received: from - fee, fee }
     }
     const quote = await deps
       .swapQuote({
@@ -296,7 +297,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         if (signal.aborted) return
         throw e
       }
-      if (signal.aborted || !priced || priced.received === 0n) return
+      if (signal.aborted || !priced || (!view.direct && priced.received === 0n)) return
       const miss = to - priced.received
       // Stablecoins convert one to one; ETH at the rate the quote just gave.
       const missDai =

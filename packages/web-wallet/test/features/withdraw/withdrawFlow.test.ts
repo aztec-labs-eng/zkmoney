@@ -315,19 +315,24 @@ describe("openWithdrawFlow: solve", () => {
     expect(flow.state.get().solve?.from).toBe(dai("100"))
   })
 
+  const atStandard = () =>
+    harness(
+      { ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1), speed: "standard" },
+      {},
+      {
+        ...QUOTES,
+        offer: {
+          proverTip: dai("0.4"),
+          standardEtaSeconds: 1800,
+          tippedEtaSeconds: 480,
+          worstSpeedupSeconds: 1320,
+          measured: true,
+        },
+      },
+    )
+
   it("solves a typed To again at the speed picked, pricing the direct fee at its tip", async () => {
-    const offer = {
-      proverTip: dai("0.4"),
-      standardEtaSeconds: 1800,
-      tippedEtaSeconds: 480,
-      worstSpeedupSeconds: 1320,
-      measured: true,
-    }
-    const initial: WithdrawState = {
-      ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1),
-      speed: "standard",
-    }
-    const { flow } = harness(initial, {}, { ...QUOTES, offer })
+    const { flow } = atStandard()
     flow.typed("20", "to")
     await expect
       .poll(() => flow.state.get().solve)
@@ -337,5 +342,18 @@ describe("openWithdrawFlow: solve", () => {
     await expect
       .poll(() => flow.state.get().solve)
       .toMatchObject({ from: dai("20.5"), fee: dai("0.5") })
+  })
+
+  it("solves a direct To whose first guess falls under the new speed's fee", async () => {
+    const { flow } = atStandard()
+    flow.typed("0.2", "to")
+    await expect
+      .poll(() => flow.state.get().solve)
+      .toMatchObject({ from: dai("0.3"), fee: dai("0.1") })
+    // The guess at Standard's fee is 0.3, under Fast's 0.5.
+    flow.speed("faster")
+    await expect
+      .poll(() => flow.state.get().solve)
+      .toMatchObject({ from: dai("0.7"), fee: dai("0.5") })
   })
 })
