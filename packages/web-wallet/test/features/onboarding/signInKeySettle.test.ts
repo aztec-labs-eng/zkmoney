@@ -80,15 +80,15 @@ const installedReader = {
 }
 
 const { enterWithPasskey } = await import(
-  "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
+  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 )
 const { reusePasskeyAccount } = await import(
-  "@obsidion/wallet-features/engine/identity/passkeyAccount"
+  "@obsidion/wallet-features/flows/identity/passkeyAccount"
 )
 const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
 const { commitSecret, handOffAccount } = await import("../../../src/session/session")
 const { GateCancelledError, isGateCancelled } = await import(
-  "@obsidion/wallet-features/engine/identity/ceremonyGate"
+  "@obsidion/wallet-features/flows/identity/ceremonyGate"
 )
 const { deriveBootstrapKey, MAX_PASSKEY_CANDIDATES, readInstalledPasskeyKey } = await import(
   "@obsidion/front-core"

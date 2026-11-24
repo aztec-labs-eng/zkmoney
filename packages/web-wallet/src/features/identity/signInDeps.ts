@@ -5,7 +5,7 @@ import {
   signedInAccount,
   type CommitScope,
 } from "../../session/session"
-import type { SignInDeps } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+import type { SignInDeps } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 
 /** The session a sign-in starts in on this page: its auth, device keys and page. */
 export type WebSignInScope = CommitScope & Pick<Session, "page">

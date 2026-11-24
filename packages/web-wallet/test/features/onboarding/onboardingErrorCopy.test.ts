@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { AccountServiceError } from "@obsidion/front-core"
-import { onboardingErrors } from "@obsidion/wallet-features/engine/onboarding/onboardingErrorCopy"
-import { NameTakenError } from "@obsidion/wallet-features/engine/onboarding/tagClaim"
+import { onboardingErrors } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
+import { NameTakenError } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { browserHost } from "../../../src/app/browserHost"
 
 const { claimErrorMessage } = onboardingErrors({ ...browserHost(), now: () => Date.now() })

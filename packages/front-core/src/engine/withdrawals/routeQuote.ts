@@ -92,7 +92,8 @@ const echoEstimate = (amountAtomic?: bigint): SwapEstimate | undefined =>
 /** The executor terms a quote prices: its fee, and who receives it. */
 export type ExecutorTerms = Pick<WithdrawalExecutor, "fee" | "beneficiary">
 
-function routeFee(
+/** A route's whole fee at `proverTip`: the executor's fee, the tips, and a swap's relayer tip. */
+export function routeFee(
   proverTip: bigint,
   { fee: withdrawalFee, beneficiary }: ExecutorTerms,
   tip?: RelayerTipEstimate,

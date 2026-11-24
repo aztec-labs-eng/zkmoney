@@ -1,11 +1,11 @@
-import * as actual from "@obsidion/wallet-features/engine/paylink/paylinkExit"
+import * as actual from "@obsidion/wallet-features/flows/paylink/paylinkExit"
 import { formatUnits } from "viem"
 import { demoEscrowAmount } from "../../../src/dev/demoFixtures"
 import { DEMO_WITHDRAWAL_FEE } from "../../../src/dev/fakeL1Rpc"
 import { fixtureState, pause } from "./control"
 import { TOKEN_INFO } from "./data"
 import { captureWithdrawal } from "./withdraw"
-export * from "@obsidion/wallet-features/engine/paylink/paylinkExit"
+export * from "@obsidion/wallet-features/flows/paylink/paylinkExit"
 export const linkVoucherUses: typeof actual.linkVoucherUses = async (...args) => {
   const state = fixtureState()
   if (!state) return actual.linkVoucherUses(...args)

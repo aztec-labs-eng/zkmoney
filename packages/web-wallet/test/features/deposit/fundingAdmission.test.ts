@@ -21,10 +21,10 @@ import {
 import {
   fundDeposit,
   type FundDepositDeps,
-} from "@obsidion/wallet-features/engine/deposit/fundDeposit"
-import { openFundFlow } from "@obsidion/wallet-features/engine/deposit/fundFromWalletFlow"
-import { openBridgeInFlow } from "@obsidion/wallet-features/engine/deposit/bridgeInFlow"
-import { bridgeInStart } from "@obsidion/wallet-features/engine/deposit/bridgeInTransition"
+} from "@obsidion/wallet-features/flows/deposit/fundDeposit"
+import { openFundFlow } from "@obsidion/wallet-features/flows/deposit/fundFromWalletFlow"
+import { openBridgeInFlow } from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
+import { bridgeInStart } from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
 import { FAKE_ACTIVE_KEY, fakeCapacityStore } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
 import { createWalletPrompt } from "@obsidion/front-core"

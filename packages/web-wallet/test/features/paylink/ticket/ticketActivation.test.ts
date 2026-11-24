@@ -13,9 +13,9 @@ import {
   ticketActivation,
   ticketSignupCommitted,
   ticketSignupResumable,
-} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
-import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import { SIPA, pendingRecord } from "../../../support/registrationFixtures"

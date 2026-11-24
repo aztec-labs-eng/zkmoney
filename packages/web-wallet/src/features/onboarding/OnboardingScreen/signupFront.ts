@@ -1,5 +1,5 @@
 import type { Session } from "@obsidion/front-core"
-import type { SignupFront } from "@obsidion/wallet-features/engine/onboarding/signupFlow"
+import type { SignupFront } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import { statusForAttempt } from "../../../platform/auth/passkeyAttemptScope"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { signInDeps } from "../../identity/signInDeps"

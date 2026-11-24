@@ -41,9 +41,9 @@ import {
   bridgeValuation,
   isNativeToken,
   tokenAddress,
-} from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
-import type { CarriedAmount } from "@obsidion/wallet-features/engine/deposit/depositScreenTransition"
+import type { CarriedAmount } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
@@ -51,20 +51,20 @@ import bridgeCopy from "@obsidion/wallet-features/deposit/BridgeInModal/BridgeIn
 import brandCopy from "../../../ui/brand/brand.copy"
 import type { BridgeInStart } from "@obsidion/wallet-features/deposit/depositStart"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { openBridgeInFlow } from "@obsidion/wallet-features/engine/deposit/bridgeInFlow"
+import { openBridgeInFlow } from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
 import {
   bridgeInStart,
   bridgeQuoteKey,
   type BridgeInStep,
-} from "@obsidion/wallet-features/engine/deposit/bridgeInTransition"
+} from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
 import {
   bridgeInFees,
   selectQuote,
-} from "@obsidion/wallet-features/engine/deposit/bridgeInQuoteView"
+} from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useFundingCapacity } from "../useFundingCapacity"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
-import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
+import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
 import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"

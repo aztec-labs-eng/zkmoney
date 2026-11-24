@@ -22,7 +22,7 @@ import { errorMessage } from "../../../errors/catalog"
 import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
-import { openCreationProbe } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import { openCreationProbe } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
@@ -36,7 +36,7 @@ import { OperationHandOff } from "../../operations/OperationHandOff"
 import {
   boundTicketSignup,
   claimPublishesAddress,
-} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
@@ -45,7 +45,7 @@ import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
-import type { SignupStage } from "@obsidion/wallet-features/engine/onboarding/tagClaim"
+import type { SignupStage } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { useRegistrationStage } from "../../registration/openRegistration"
@@ -57,7 +57,7 @@ import { OnboardingSpinnerBody } from "../OnboardingCard"
 import {
   onboardingErrors,
   REGISTRATIONS_PAUSED_NOTICE,
-} from "@obsidion/wallet-features/engine/onboarding/onboardingErrorCopy"
+} from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { formatTokenAmount, swapAssetsLabel } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import {
@@ -93,19 +93,19 @@ import {
 } from "@obsidion/wallet-features/registration/registrationAsk"
 import { admissionRules, askedTotal, askRules } from "../../registration/askRules"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
-import { pendingEntry } from "@obsidion/wallet-features/engine/registration/registrationTasks"
+import { pendingEntry } from "@obsidion/wallet-features/flows/registration/registrationTasks"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
 import styles from "./OnboardingScreen.module.css"
-import { retryChoiceFor } from "@obsidion/wallet-features/engine/onboarding/createFailure"
+import { retryChoiceFor } from "@obsidion/wallet-features/flows/onboarding/createFailure"
 import {
   openSignupFlow,
   type SignupInputs,
-} from "@obsidion/wallet-features/engine/onboarding/signupFlow"
+} from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { signupFront } from "./signupFront"
-import type { InviteNote } from "@obsidion/wallet-features/engine/onboarding/signupTransition"
+import type { InviteNote } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useDepositTokens } from "../../sipa/useDepositTokens"
 
