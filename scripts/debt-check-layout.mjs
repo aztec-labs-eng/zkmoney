@@ -39,6 +39,12 @@ export function importSpecs(text) {
   return [...text.matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4])
 }
 
+// The module each `declare module` in a source file's text augments. An augmentation depends on that
+// module as an import does, so platform/'s rule counts it.
+export function augmentedModules(text) {
+  return [...text.matchAll(/declare\s+module\s+["']([^"']+)["']/g)].map((m) => m[1])
+}
+
 // Whether an import from a web-wallet platform/ file, resolved to the repository path `target`,
 // breaks "platform/ imports only platform/": it reaches web-wallet code outside platform/, or any
 // wallet-features file, whose folders join the features' ranked graph.

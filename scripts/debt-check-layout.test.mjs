@@ -1,6 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { addedTo, importSpecs, layoutFolders, leavesPlatform } from "./debt-check-layout.mjs"
+import {
+  addedTo,
+  augmentedModules,
+  importSpecs,
+  layoutFolders,
+  leavesPlatform,
+} from "./debt-check-layout.mjs"
 
 const PREAMBLE = [
   "## Layout",
@@ -71,4 +77,21 @@ test("platform/ may import only platform/ and packages other than wallet-feature
   assert.equal(leaves("web/src/config/env.ts"), true)
   assert.equal(leaves("wf/src/flows/contacts/inbox.ts"), true)
   assert.equal(leaves("wf/src/fmt.ts"), true)
+})
+
+test("a declare module names the module it augments, which no import scan sees", () => {
+  const text = [
+    'import type { BackupScreenDeps } from "./backupScreenDeps"',
+    'declare module "@obsidion/wallet-features/flows/backupPasskey/backupScreen" {',
+    "  interface BackupScreenParts {",
+    "    deps: BackupScreenDeps",
+    "  }",
+    "}",
+    "declare module '@obsidion/front-core/headless' {}",
+  ].join("\n")
+  assert.deepEqual(augmentedModules(text), [
+    "@obsidion/wallet-features/flows/backupPasskey/backupScreen",
+    "@obsidion/front-core/headless",
+  ])
+  assert.deepEqual(importSpecs(text), ["./backupScreenDeps"])
 })

@@ -11,7 +11,13 @@ import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { changesIn, ratchetCounts, rises } from "./debtTags.mjs"
-import { addedTo, importSpecs, layoutFolders, leavesPlatform } from "./debt-check-layout.mjs"
+import {
+  addedTo,
+  augmentedModules,
+  importSpecs,
+  layoutFolders,
+  leavesPlatform,
+} from "./debt-check-layout.mjs"
 import { classUsersOf, hasOwnStyles } from "./debt-check-styles.mjs"
 import { readTree } from "./storeMap.mjs"
 
@@ -265,7 +271,8 @@ for (const [i, { file, line, text }] of added.entries()) {
 // and a component on a lint list has its folder, copy file and CSS module. wallet-features holds
 // features that moved out of web-wallet, one folder each (`src/<x>/` for `features/<x>/`, and
 // `src/flows/<x>/` for its flows and Tasks): they join the same ranked graph, so platform/ imports
-// none of them, and nothing in wallet-features imports web-wallet.
+// none of them and augments none with `declare module`, and nothing in wallet-features imports
+// web-wallet.
 const SRC = "packages/web-wallet/src"
 const FEATURES = "packages/wallet-features/src"
 const FEATURES_PACKAGE = "@obsidion/wallet-features/"
@@ -311,7 +318,9 @@ for (const [file, text] of [...contents, ...featureContents]) {
   const from = areaOf(file)
   const own = featureOf(from)
   if (own && !rank.has(own)) unranked.add(folderOf(file))
-  for (const spec of importSpecs(text)) {
+  const specs = importSpecs(text)
+  if (from === "platform") specs.push(...augmentedModules(text))
+  for (const spec of specs) {
     const target = spec.startsWith(FEATURES_PACKAGE)
       ? `${FEATURES}/${spec.slice(FEATURES_PACKAGE.length)}.ts`
       : resolveMock(spec, file, headFiles)
