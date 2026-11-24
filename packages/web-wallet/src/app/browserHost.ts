@@ -7,8 +7,11 @@ import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
 import {
   isPasskeyCancelled,
   isPasskeyPolicyError,
+  isPhysicalOnly,
   mayStartLaptopCeremony,
+  passkeyWritten,
   PhoneUnreachableError,
+  providerNameFor,
   routeForChoice,
 } from "@obsidion/passkey-web"
 import { requestLinkOrigin } from "@obsidion/wallet-features/engine/requests/requestLinkCreation"
@@ -26,6 +29,7 @@ import { noteBackupSignIn, type BackupSignInFacts } from "../features/identity/b
 import { PasskeyMismatchError } from "../features/identity/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../features/identity/signUpSheetOptions"
 import { desktopBridgeChannel, injectedWalletChannel } from "../features/sipa/l1ExitChannels"
+import { backupRefusal } from "../platform/auth/backupCreation"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import {
   DesktopBridgeUpdateRequiredError,
@@ -88,6 +92,10 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       isRefusal: (error): error is Error => isPasskeyPolicyError(error),
       passkeyTelemetry: { begin: (context) => passkeyTelemetry.begin(context) },
       backupPasskeyOutcomeFor: (error) => backupPasskeyOutcomeFor(error),
+      written: (error) => passkeyWritten(error),
+      backupRefusal: (error) => backupRefusal(error),
+      providerName: (aaguid) => providerNameFor(aaguid),
+      isPhysicalOnly: (transports) => isPhysicalOnly(transports),
     },
     session: {
       activeNamespace,

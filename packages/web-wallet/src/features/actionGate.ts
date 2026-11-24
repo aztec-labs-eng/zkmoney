@@ -9,7 +9,7 @@ import {
   balanceMovingCopy,
   linkWaitsCopy,
   savingsWaitsCopy,
-} from "./backupPasskey/backupPasskeyCopy"
+} from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { useBalanceMoving, useRerootPending } from "./backupPasskey/backupRotations"
 import {
   upgradeLockNow,

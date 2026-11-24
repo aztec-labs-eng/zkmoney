@@ -2,12 +2,12 @@ import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import {
   requestAmountLabel,
   toCents,
+  tokenFigure,
   usdAtomicFloor,
   usdBalance,
   usdFigure,
   usdFromCents,
 } from "@obsidion/wallet-features/format"
-import { groupedCents } from "@obsidion/wallet-features/groupedCents"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   AMOUNT_MAX_DECIMALS,
@@ -85,16 +85,19 @@ export function chargedAmount(amount: string, fee: string, decimals: number): st
   }
 }
 
-export { requestAmountLabel, toCents, usdAtomicFloor, usdBalance, usdFigure, usdFromCents }
+export {
+  requestAmountLabel,
+  toCents,
+  tokenFigure,
+  usdAtomicFloor,
+  usdBalance,
+  usdFigure,
+  usdFromCents,
+}
 
 /** `$12.34` — two-decimal dollars for a whole-token (USD-pegged) display amount. */
 export function usd(amount: number): string {
   return `$${amount.toFixed(2)}`
-}
-
-/** `0.25 USDC` / `1,200 DAI`: a token amount by {@link groupedCents}. */
-export function tokenFigure(display: string, symbol: string): string {
-  return `${groupedCents(display) ?? display} ${symbol}`
 }
 
 export function tokenAtomicFloor(atomic: bigint, symbol: string, decimals = DEFAULT_DECIMALS) {

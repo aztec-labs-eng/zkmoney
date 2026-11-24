@@ -32,6 +32,10 @@ const passkey: PasskeyPolicy = {
     },
   },
   backupPasskeyOutcomeFor: () => "failed",
+  written: () => false,
+  backupRefusal: () => undefined,
+  providerName: () => undefined,
+  isPhysicalOnly: () => false,
 }
 
 const screen = (onLaptop: boolean, reach = "reachable"): GateScreen => ({

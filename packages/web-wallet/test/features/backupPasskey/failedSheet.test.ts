@@ -7,11 +7,11 @@ import {
   backupFailure,
   stateFailure,
   type BackupFailure,
-} from "../../../src/features/backupPasskey/backupFailure"
-import type { BackupScreen } from "../../../src/features/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
+import type { BackupScreen } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { failedSheet } from "../../../src/features/backupPasskey/screens/FailedScreen/failedSheet"
 import { SignerKeyMismatchError } from "../../../src/platform/auth/webauthnSigning"
-import { signedRecord } from "../../support/backupAdd"
+import { signedRecord, BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
 const PLACE: BackupAddOptions = {
@@ -28,33 +28,41 @@ const sheet = (failure: BackupFailure, over: { under?: BackupScreen; canCancel?:
 
 describe("failedSheet", () => {
   it("retries a closed prompt, back to the picker before an attempt is saved, else dropping it", () => {
-    expect(sheet(backupFailure(closed(), "add"), { under: OVER_PLACE })).toEqual({
+    expect(sheet(backupFailure(closed(), "add", BACKUP_PASSKEY), { under: OVER_PLACE })).toEqual({
       kind: "closed",
       primary: "retry",
       secondary: "back",
     })
-    expect(sheet(backupFailure(closed(), "fund"), { canCancel: true }).secondary).toBe("cancel")
+    expect(
+      sheet(backupFailure(closed(), "fund", BACKUP_PASSKEY), { canCancel: true }).secondary,
+    ).toBe("cancel")
   })
 
   it("sends a security key's refusal to the phone only where the picker offers it", () => {
-    const key = backupFailure(new BackupPasskeyRefusedError("key-no-prf"), "add")
+    const key = backupFailure(new BackupPasskeyRefusedError("key-no-prf"), "add", BACKUP_PASSKEY)
     expect(sheet(key, { under: OVER_PLACE }).primary).toBe("phone")
     expect(sheet(key).primary).toBe("retry")
     const onPhone = { ...OVER_PLACE, place: { ...PLACE, selected: "phone" as const } }
     expect(sheet(key, { under: onPhone }).primary).toBe("retry")
-    const unverified = backupFailure(new BackupPasskeyRefusedError("unverified"), "add")
+    const unverified = backupFailure(
+      new BackupPasskeyRefusedError("unverified"),
+      "add",
+      BACKUP_PASSKEY,
+    )
     expect(sheet(unverified, { under: OVER_PLACE }).primary).toBe("retry")
   })
 
   it("offers no retry for a credential id the account cannot store, only dropping the attempt", () => {
-    const tooLong = backupFailure(new BackupCredentialIdLengthError(129), "approve")
+    const tooLong = backupFailure(new BackupCredentialIdLengthError(129), "approve", BACKUP_PASSKEY)
     expect(sheet(tooLong, { canCancel: true })).toEqual({ kind: "refused", primary: "cancel" })
   })
 
   it("always offers to read the keys again after another device's change", () => {
     const conflict = new BackupSetConflictError("keys", [], [])
-    expect(sheet(backupFailure(conflict, "add")).primary).toBe("keys")
-    expect(sheet(backupFailure(conflict, "approve"), { canCancel: true }).primary).toBe("keys")
+    expect(sheet(backupFailure(conflict, "add", BACKUP_PASSKEY)).primary).toBe("keys")
+    expect(
+      sheet(backupFailure(conflict, "approve", BACKUP_PASSKEY), { canCancel: true }).primary,
+    ).toBe("keys")
     expect(sheet(stateFailure("changed", signedRecord())).primary).toBe("keys")
   })
 
@@ -64,7 +72,7 @@ describe("failedSheet", () => {
       primary: "check",
       secondary: "cancel",
     })
-    expect(sheet(backupFailure(new Error("rpc"), "approve"))).toEqual({
+    expect(sheet(backupFailure(new Error("rpc"), "approve", BACKUP_PASSKEY))).toEqual({
       kind: "failed",
       primary: "retry",
       secondary: "report",
@@ -72,7 +80,7 @@ describe("failedSheet", () => {
   })
 
   it("offers no retry for a session key this browser recorded wrong", () => {
-    const mismatch = backupFailure(new SignerKeyMismatchError(), "approve")
+    const mismatch = backupFailure(new SignerKeyMismatchError(), "approve", BACKUP_PASSKEY)
     expect(sheet(mismatch, { canCancel: true })).toEqual({
       kind: "mismatch",
       primary: "cancel",

@@ -43,9 +43,9 @@ import {
 import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
 import { claimChosenName } from "../../features/onboarding/oxideOnboarding"
-import { selectHistoryRow } from "../../features/backupPasskey/accountHistory"
+import { selectHistoryRow } from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
 import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
-import historyCopy from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
+import historyCopy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import usageDataCopy from "../usageData.copy"
 import copy from "./SettingsScreen.copy"
 

@@ -88,6 +88,8 @@ import {
   fasterOffers,
   type FasterOffer,
   loadFasterWithdrawal,
+  rotationView,
+  savedRotations,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -102,19 +104,23 @@ import type {
   FrontWork,
   SharedWork,
 } from "@obsidion/wallet-features/engine/sessionTasks"
-import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
-import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
-import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
+import {
+  selectAccountHistory,
+  type AccountHistory,
+} from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
+import { backupAddReleases } from "@obsidion/wallet-features/engine/backupPasskey/backupAddTime"
+import {
+  accountKeys,
+  readKeysOnDone,
+} from "@obsidion/wallet-features/engine/backupPasskey/accountKeys"
 import { webAccountRecordState } from "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"
 import {
   metadataRecordStates,
   oldVersionsByRecord,
 } from "@obsidion/wallet-features/engine/migration/metadataRecord"
-import { savedRotations } from "../features/backupPasskey/backupRotations"
-import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
+import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccount"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
-import { rotationView } from "../features/backupPasskey/backupRotations"
 import { signInDeps } from "../features/identity/signInDeps"
 import {
   oweRegistrationBroadcast,

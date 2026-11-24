@@ -17,6 +17,7 @@ import type {
   Network,
   ObsidionAccount,
   ObsidionWallet,
+  RecoveryMetadata,
 } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
@@ -95,6 +96,13 @@ export interface PasskeyTracker<P extends PasskeyTypes = PasskeyTypes> {
 /** How a backup passkey's sign-in that threw reads: cancelled, refused by the device, or failed. */
 export type BackupPasskeyFailure = "cancelled" | "refused" | "failed"
 
+/** A backup passkey the device refused, in the front's words. */
+export interface BackupPasskeyRefusal {
+  words: string
+  /** The words say where to delete the passkey the attempt left on the device. */
+  removalAdvice: boolean
+}
+
 /**
  * The front's passkey policy, which a ceremony gate asks before it holds a sheet, and how a
  * ceremony's failure reads. `P` names the policy's own terms, which the engine passes through
@@ -130,6 +138,14 @@ export interface PasskeyPolicy<
   passkeyTelemetry: T
   /** How a backup passkey's sign-in that threw reads to the front's telemetry. */
   backupPasskeyOutcomeFor(error: unknown): BackupPasskeyFailure
+  /** A passkey was saved on the device before the error: the account never lists it. */
+  written(error: unknown): boolean
+  /** The device's refusal of a backup passkey, in the front's words; undefined for any other error. */
+  backupRefusal(error: unknown): BackupPasskeyRefusal | undefined
+  /** The manager a passkey made with this AAGUID is saved in; undefined where naming one would be a guess. */
+  providerName(aaguid: string | undefined): string | undefined
+  /** A non-empty list naming only physical transports: the shape a hardware key's creation reports. */
+  isPhysicalOnly(transports: readonly string[] | undefined): boolean
 }
 
 /** The front's session holder, and its storage of the session a sign-out ends. */
@@ -349,6 +365,25 @@ export type RememberedAccount = {
 export type WalletKey<K = unknown> = { pubkeyHex: string; record?: K }
 
 /**
+ * A passkey's record in the front's identity map, as a reader sees it. `userHandle` is the
+ * passkey's `user.id`, base64url, from its creation. `securityKey` is the creation driver's
+ * verdict, kept apart from `authenticatorType`, which every sign-up record writes as platform.
+ * `backupEligible` is the authenticator's flag, from creation or, for a passkey this device did not
+ * create, its first prompt here; false means the passkey lives on one device.
+ */
+export type StoredRecoveryMetadata = RecoveryMetadata & {
+  userHandle?: string
+  securityKey?: true
+  backupEligible?: boolean
+}
+
+/** What the device recorded of the authenticator holding a passkey, and when it last opened a session. */
+export type AuthenticatorRecord = Pick<
+  StoredRecoveryMetadata,
+  "prfAaguid" | "authenticatorType" | "securityKey" | "transports" | "inferredTransports"
+> & { usedAt?: number }
+
+/**
  * The front's map of the passkeys this device opened wallets with, read from the device's stored
  * `map`. `K` names the front's own record of a key, which the engine passes through.
  */
@@ -362,10 +397,7 @@ export interface IdentityMap<K = unknown> {
   /** The keys of the set `credentialId`'s record names, in its order, when it opens a wallet. */
   walletKeysFor(map: string | null, rpId: string, credentialId: string): WalletKey<K>[] | undefined
   /** The authenticator the device recorded for the passkey holding `pubkeyHex`. */
-  authenticatorFor(
-    map: string | null,
-    pubkeyHex: string,
-  ): { prfAaguid?: string; usedAt?: number } | undefined
+  authenticatorFor(map: string | null, pubkeyHex: string): AuthenticatorRecord | undefined
   /** Whether any passkey on the device opened a wallet under `rpId`. */
   hasOpeningBreadcrumb(map: string | null, rpId: string): boolean
 }

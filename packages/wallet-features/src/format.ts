@@ -1,5 +1,6 @@
 /** Money formatting every front shares: whole cents, dollar figures and coin figures. */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { groupedCents } from "./groupedCents"
 
 /** Whole cents, rounded up or down in the token's integer arithmetic. */
 export function toCents(amount: bigint, decimals: number, up: boolean): bigint {
@@ -29,6 +30,11 @@ export function usdBalance(balance: string): string {
   const n = Number(balance)
   if (!Number.isFinite(n)) return `$${balance}`
   return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+/** `0.25 USDC` / `1,200 DAI`: a token amount by {@link groupedCents}. */
+export function tokenFigure(display: string, symbol: string): string {
+  return `${groupedCents(display) ?? display} ${symbol}`
 }
 
 /** Request-link face: grouped dollars, or "Any amount" when the row carries no fixed amount. */
