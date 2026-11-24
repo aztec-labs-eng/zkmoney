@@ -537,6 +537,7 @@
   "packages/web-wallet/src/features/paylink/paylinkSignupQuote.ts",
   "packages/web-wallet/src/features/paylink/paylinkSource.ts",
   "packages/web-wallet/src/features/paylink/paylinkTasks.ts",
+  "packages/web-wallet/src/features/paylink/registrationProverTip.ts",
   "packages/web-wallet/src/features/paylink/senderLine.ts",
   "packages/web-wallet/src/features/paylink/sponsoredPaylink.ts",
   "packages/web-wallet/src/features/paylink/ticketClaim.ts",

@@ -34,7 +34,11 @@ import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
-import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
+import { FASTER_BLOCKED_COPY, SpeedRow } from "../withdraw/speedChoice"
+import {
+  useSpeedChoice,
+  useSpeedOutcome,
+} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import {
   withdrawalReceiveAsset,
   type WithdrawalReceiveAsset,
@@ -282,7 +286,7 @@ export function ClaimToL1Modal({
   }, [link.tokenAddress, config, chain])
   // The proof binds a tipped leg's escrow, so the leg keeps its tip and offer until the user
   // picks Standard, whatever later quotes say.
-  const speedChoice = useSpeedChoice({
+  const speedChoice = useSpeedChoice(useSession(), {
     active: offersSpeed && phase !== "recipient",
     amount: amountAtomic,
     held: swapLeg && swapLeg.proverTip > 0n ? swapLeg.offer : undefined,
@@ -334,6 +338,7 @@ export function ClaimToL1Modal({
         amountAtomic >
           displayQuote.fee.floorAtomic - displayQuote.fee.proverTip + speedChoice.offer.proverTip
       : undefined,
+    FASTER_BLOCKED_COPY,
   )
   const { proverTip } = speedOutcome
   const swapMinimumAtomic = swapFloorAtomic(displayQuote)

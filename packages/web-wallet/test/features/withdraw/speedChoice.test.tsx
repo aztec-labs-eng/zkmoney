@@ -25,10 +25,11 @@ vi.mock(
 )
 
 const { useSpeedChoice, useSpeedOutcome } = await import(
-  "../../../src/features/withdraw/speedChoice"
+  "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 )
+const { FASTER_BLOCKED_COPY } = await import("../../../src/features/withdraw/speedChoice")
 const { openTestSession } = await import("../../support/session")
-const { closeSession } = await import("../../../src/session/session")
+const { closeSession, useSession } = await import("../../../src/session/session")
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -54,12 +55,12 @@ describe("useSpeedChoice + useSpeedOutcome", () => {
 
   type Props = { initial?: "standard" | "faster"; covers?: boolean; amount?: bigint }
   function Harness({ initial, covers, amount = AMOUNT }: Props) {
-    const choice = useSpeedChoice({
+    const choice = useSpeedChoice(useSession(), {
       active: true,
       amount,
       initialSpeed: initial,
     })
-    const outcome = useSpeedOutcome(choice, covers)
+    const outcome = useSpeedOutcome(choice, covers, FASTER_BLOCKED_COPY)
     seen = { speed: choice.speed, pricedTip: choice.pricedTip, ...outcome }
     choose = choice.setSpeed
     return null

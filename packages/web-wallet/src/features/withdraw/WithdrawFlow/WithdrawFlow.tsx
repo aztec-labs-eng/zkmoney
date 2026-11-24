@@ -108,7 +108,11 @@ import {
 import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
 import privacyCopy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
 import type { PrivacyRing } from "@obsidion/wallet-features/withdraw/privacyRing"
-import { FASTER_BLOCKED_COPY, type SpeedChoice, type SpeedOutcome } from "../speedChoice"
+import { FASTER_BLOCKED_COPY } from "../speedChoice"
+import type {
+  SpeedChoice,
+  SpeedOutcome,
+} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import { useFasterWithdrawal } from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
 import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
 import { ratePrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"

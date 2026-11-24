@@ -44,7 +44,7 @@ import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
 import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useActiveWithdrawalFee } from "@obsidion/wallet-features/flows/withdraw/useActiveWithdrawalFee"
-import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
+import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
@@ -378,7 +378,7 @@ export function OnboardingScreen({
       }
     : undefined
   const ticketWithdrawalFee = useActiveWithdrawalFee(rendered, !mock && ticketStash !== null)
-  const ticketSpeed = useRegistrationSpeed({
+  const ticketSpeed = useRegistrationSpeed(rendered, {
     active: !mock && ticketStash !== null,
     noteAmount: ticketStash?.amount !== undefined ? BigInt(ticketStash.amount) : undefined,
     schedule: ticketSchedule,

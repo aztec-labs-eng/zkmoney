@@ -25,7 +25,7 @@ import {
 } from "@obsidion/wallet-features/paylink/claimWindow"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
-import { useRegistrationSpeed } from "../registrationProverTip"
+import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
 import { planLinkClaimSwap } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import {
   bindLinkDeposit,
@@ -165,7 +165,7 @@ export function ClaimLinkSheet({
     session,
     quoting || (reviewing && reviewTerms?.withdrawalFee === undefined),
   )
-  const reviewSpeed = useRegistrationSpeed({
+  const reviewSpeed = useRegistrationSpeed(session, {
     active: quoting,
     noteAmount: paylinkAmount,
     schedule: reviewSchedule,
@@ -180,7 +180,7 @@ export function ClaimLinkSheet({
   const voucher = useLinkVoucher(session, unfunded ? link : null, { deadlineMs: DETECT_BUDGET_MS })
   const fundSchedule = unfunded?.schedule
   const fundFee = useActiveWithdrawalFee(session, !!unfunded)
-  const fundSpeed = useRegistrationSpeed({
+  const fundSpeed = useRegistrationSpeed(session, {
     active: !!unfunded && voucher.uses !== 0,
     noteAmount: paylinkAmount,
     schedule: fundSchedule,

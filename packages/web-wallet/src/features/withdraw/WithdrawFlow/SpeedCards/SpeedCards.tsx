@@ -2,7 +2,10 @@ import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { fmt } from "../../../../lib/fmt"
 import { usdFigure } from "../../../../ui/format"
-import type { SpeedChoice, SpeedOutcome } from "../../speedChoice"
+import type {
+  SpeedChoice,
+  SpeedOutcome,
+} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/SpeedCards/SpeedCards.copy"
