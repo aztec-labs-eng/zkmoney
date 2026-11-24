@@ -10,7 +10,7 @@ import { backupPasskeySettingsEnabled } from "../../../../config/features"
 import { fmt } from "../../../../lib/fmt"
 import { usdFromCents } from "../../../../ui/format"
 import { AccountProtection } from "../../AccountProtection/AccountProtection"
-import { addCost } from "../../backupCost"
+import { addCost } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { reportAddTapped } from "../../backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
