@@ -67,10 +67,18 @@ import {
   type PasskeyRequestScope,
   currentDevicePosture,
 } from "@obsidion/passkey-web"
-import { GateCancelledError, type CeremonyGate, isGateCancelled } from "../identity/ceremonyGate"
-import { markMovedAccount, movedAccount, type MovedAccount } from "../identity/movedAccount"
 import {
-  PasskeyMismatchError,
+  GateCancelledError,
+  type CeremonyGate,
+  isGateCancelled,
+} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../platform/browserPlatform"
+import {
+  markMovedAccount,
+  movedAccount,
+  type MovedAccount,
+} from "@obsidion/wallet-features/engine/identity/movedAccount"
+import {
   adoptRecoveredAccount,
   attemptFrom,
   ceremonyPath,
@@ -80,8 +88,9 @@ import {
   settleRecovery,
   type CeremonyRequest,
   type InstalledKey,
-  type SignInDeps,
-} from "../identity/passkeyAccount"
+} from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+import { PasskeyMismatchError } from "../identity/passkeyMismatch"
+import type { WebSignIn } from "../identity/signInDeps"
 import type { OnboardingKeys } from "../../session/account"
 import { accountServiceFor, registrationSessionDeps } from "../registration/registrationDeps"
 import {
@@ -330,7 +339,7 @@ function signInRequest(options: {
  */
 async function enterKeyMaterial(options: {
   auth: WebAlphaAuthService
-  gate: CeremonyGate
+  gate: CeremonyGate<BrowserPasskey>
   chooser?: boolean
   phone?: boolean
   hints?: SignInHints
@@ -785,11 +794,11 @@ export async function enterWithPasskey(
   page: PageFacts,
   handle: string | undefined,
   options: {
-    signIn: SignInDeps
+    signIn: WebSignIn
     contractService: ContractService
     tiers?: AnchorTier[]
     grantToken?: string
-    gate: CeremonyGate
+    gate: CeremonyGate<BrowserPasskey>
     chooser?: boolean
     /** Steer a laptop's prompt to the phone, the wrong-key card's way on. */
     phone?: boolean
@@ -994,7 +1003,7 @@ async function enterOnce(
       undefined,
       active,
     )
-    if (moved) markMovedAccount(derived)
+    if (moved) markMovedAccount(options.signIn.session.page.platform.storage, derived)
     // The commit stands, but a scope that ended while the account was persisted hands nothing back:
     // no result reaches a screen the user left.
     throwIfEnded()

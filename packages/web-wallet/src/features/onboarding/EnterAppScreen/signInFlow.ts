@@ -31,9 +31,14 @@ import {
 } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { leavePage } from "../../../platform/storage/walletStorage"
 import { collectOnboardingKeys, saveIdentity } from "../../../session/account"
-import { handOffAccount, servesAnotherAccount, signedInAccount } from "../../../session/session"
+import { handOffAccount, servesAnotherAccount } from "../../../session/session"
 import { stillCommitted } from "../../../session/stillCommitted"
-import { type CeremonyGate, isGateCancelled } from "../../identity/ceremonyGate"
+import {
+  type CeremonyGate,
+  isGateCancelled,
+} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../../platform/browserPlatform"
+import { signInDeps } from "../../identity/signInDeps"
 import {
   DIFFERENT_PASSKEY,
   GRANTED_REGISTRATION,
@@ -145,7 +150,7 @@ export interface SignInInputs {
   params: URLSearchParams
   /** The destination router state carries. */
   nextRoute?: string
-  gate: { gate: CeremonyGate; cancel(): void }
+  gate: { gate: CeremonyGate<BrowserPasskey>; cancel(): void }
 }
 
 export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
@@ -273,7 +278,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     op?.abort()
     latest().gate.cancel()
   }
-  const promptGate: CeremonyGate = (options) => {
+  const promptGate: CeremonyGate<BrowserPasskey> = (options) => {
     dispatch({ type: "prompted" })
     return latest().gate.gate(options)
   }
@@ -610,7 +615,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
         result = await begun.run(
           (scope) =>
             io.enterWithPasskey(wallet, session.page, tag || undefined, {
-              signIn: { session, accounts: () => signedInAccount(session) },
+              signIn: signInDeps(session),
               contractService,
               ...(grantToken ? { grantToken } : {}),
               gate: promptGate,

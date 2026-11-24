@@ -11,7 +11,8 @@ import {
   openSignupFlow,
   type SignupInputs,
 } from "../../../src/features/onboarding/OnboardingScreen/signupFlow"
-import type { GateResult } from "../../../src/features/identity/ceremonyGate"
+import type { GateResult } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../../src/platform/browserPlatform"
 import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession } from "../../../src/session/session"
@@ -31,7 +32,7 @@ import { openTestSession } from "../../support/session"
 import { setIdentity } from "../../support/identity"
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
-const LAPTOP: GateResult = {
+const LAPTOP: GateResult<BrowserPasskey> = {
   choice: "computer",
   route: "this-device",
   reach: "ok",

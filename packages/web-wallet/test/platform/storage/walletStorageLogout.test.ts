@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { signOut } from "../../../src/features/identity/signOut"
+import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
 import {
   closeWalletStore,
   openWalletStore,

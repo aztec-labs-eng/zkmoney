@@ -3,6 +3,7 @@
  * session it opens shares it. It reaches the host only through `WalletPlatform`.
  */
 import type { Pace } from "@obsidion/core/cadence"
+import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
 import type {
   ContractService,
   ContractServiceOptions,
@@ -19,9 +20,76 @@ import { queries, type QueryFactory } from "../runtime/query"
 import type { Service } from "../runtime/service"
 import { createPageWallet, type PageWallet } from "../runtime/wallet"
 import { createClock } from "../store/clock"
-import { openDatabase, type Database, type DatabaseBackend } from "../store/database"
+import { openDatabase, type Database, type DatabaseBackend, type Write } from "../store/database"
 import { memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createTurn, type Turn } from "../store/turns"
+import type { Namespace } from "../session/session"
+
+/**
+ * The front's passkey policy, which a ceremony gate asks before it holds a sheet. `P` names the
+ * policy's own terms, which the engine passes through without reading them.
+ */
+export interface PasskeyPolicy<P extends PasskeyTypes = PasskeyTypes> {
+  /** What a sign-in, a phone, or a failed probe says: no phone reach known, and no laptop creation. */
+  unprobed: { reach: P["reach"]; creation: P["creation"] }
+  /** Whether a laptop may start a creation, with what the browser said about reaching a phone. */
+  mayStartLaptopCeremony(reach: P["reach"]): boolean
+  /** The refusal of a creation on a laptop that cannot reach a phone. */
+  phoneUnreachable(): Error
+  /** The route a creation's pick asks for. */
+  routeForChoice(choice: P["choice"]): SignInRoute
+  /** The creation sheet's options for what the probes said, with the page's own reads taken now. */
+  sheetOptions(input: {
+    reach: P["reach"]
+    creation: P["creation"]
+    preferred?: P["choice"]
+    refusals: number
+  }): {
+    options: readonly { id: P["choice"]; supported: readonly string[] }[]
+    selected: P["choice"]
+  }
+}
+
+/** The front's session holder, and its storage of the session a sign-out ends. */
+export interface SessionHolder {
+  /** The namespace the device's pointers name: where the session's identity is saved. */
+  activeNamespace(device: ReadonlyStore<unknown>): Namespace
+  /** Stops the open session's tasks. */
+  stopSession(): void
+  /** Removes the session from every other rollup's database, and any copy an older build left. */
+  clearSessionEverywhere(rollupVersion: string): Promise<void>
+  /** Stages the device's session as signed out: the cached key alone when the pointers stay. */
+  stageSignedOutKeys(w: Write, keepPointers: boolean): void
+}
+
+/** Where the front goes when the wallet leaves the page. */
+export interface Navigation {
+  /** Leaves for sign-in with a full reload. */
+  leavePage(): Promise<void>
+}
+
+/** This tab's stash, which outlives its reload; it throws where the tab has no storage. */
+export interface TabStash {
+  get(key: string): string | null
+  set(key: string, value: string): void
+  remove(key: string): void
+}
+
+/** How the front shows a failure, and the errors its screens tell apart. */
+export interface PlatformErrors {
+  /** Reports a logout that failed; `retry` runs the failed step again. */
+  logoutFailed(error: unknown, retry?: () => void): void
+  /** The session changed while the work ran: a commit, a sign-out, or another tab's. */
+  sessionChanged(): Error
+  /** The asserted passkey derives a different account than the one the claim was started with. */
+  passkeyMismatch(): Error
+}
+
+/** What the front reports of the wallet's work. */
+export interface PlatformTelemetry {
+  /** Hears a key's commit: a backup passkey's sign-in reports that it succeeded. */
+  keyCommitted(key: { credentialId: string; pubkey: string }): void
+}
 
 /** What a front gives the engine: each field is a capability of its host. */
 export interface WalletPlatform {
@@ -37,6 +105,12 @@ export interface WalletPlatform {
   now: () => number
   /** When the page started, ms epoch. */
   startedAt: number
+  passkey: PasskeyPolicy
+  session: SessionHolder
+  navigation: Navigation
+  storage: { tabStash: TabStash }
+  errors: PlatformErrors
+  telemetry: PlatformTelemetry
 }
 
 /** The resolved config the page's engine reads. */
@@ -48,6 +122,8 @@ export interface PageConfig {
 
 /** The engine's page: every session it opens shares it. */
 export interface Page extends PageWallet {
+  /** The host the page was built on: the capabilities that differ between fronts. */
+  platform: WalletPlatform
   database: Database
   visible: ReadonlyStore<boolean>
   /** Every poll on outside state waits on it; a test world wakes it. */
@@ -90,6 +166,7 @@ export function openPage(platform: WalletPlatform, config: PageConfig): Page {
     registerSponsorFpc: false,
   })
   return {
+    platform,
     database: openDatabase(platform.databaseBackend),
     visible,
     pace,

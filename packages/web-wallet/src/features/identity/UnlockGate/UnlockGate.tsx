@@ -29,7 +29,7 @@ import { useAsyncAction } from "../../../ui/hooks"
 import { BootSplash } from "../../../ui/PxeBoot"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
-import copy from "./UnlockGate.copy"
+import copy from "@obsidion/wallet-features/identity/UnlockGate/UnlockGate.copy"
 import {
   BACKUP_ENVELOPE,
   PasskeyRefusal,
@@ -38,7 +38,7 @@ import {
   type RouteRefusal,
 } from "../PasskeyRefusal"
 import { KeyCards } from "../KeyCards"
-import { signOut } from "../signOut"
+import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
 import { useSession } from "../../../session/session"
 
 /** Another key of the session's wallet: one this browser holds a record for, or the way to find it. */

@@ -3,19 +3,21 @@
  * added on another device): the check a cached session and a record-pinned sign-in run once the
  * tag's user record names another address than the record's.
  */
-import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { bestEffortSync } from "@obsidion/core/errors"
 import {
-  MAX_PASSKEY_CANDIDATES,
   authKeyPubkeyHex,
+  MAX_PASSKEY_CANDIDATES,
   resolveOxideIdentity,
+  type AnchoredKey,
   type BoundedAuthKeys,
   type OxideIdentityDeps,
   type VerifiedOxideIdentity,
-} from "@obsidion/front-core"
-import { bestEffortSync } from "@obsidion/core/errors"
+  type WalletPlatform,
+} from "@obsidion/front-core/headless"
 import { normalizePubkeyHex } from "@obsidion/sdk"
-import type { Address } from "viem"
-import { tabStash } from "../../platform/storage/tabStash"
+
+type Fr = AnchoredKey["msk"]
+type Address = Parameters<typeof resolveOxideIdentity>[1]
 
 export interface MovedAccountCheck {
   generations: OxideIdentityDeps
@@ -77,16 +79,19 @@ export async function movedAccount(check: MovedAccountCheck): Promise<MovedAccou
 
 const MARK = "zkm.once.movedAccount"
 
+/** The front's storage, whose tab stash keeps the mark across the reload. */
+type Storage = WalletPlatform["storage"]
+
 /** Leaves the reloaded page the account the wallet moved to; a tab without storage shows no line. */
-export function markMovedAccount(address: string): void {
-  bestEffortSync(() => tabStash.set(MARK, address), undefined)
+export function markMovedAccount(storage: Storage, address: string): void {
+  bestEffortSync(() => storage.tabStash.set(MARK, address), undefined)
 }
 
 /** The account the mark names; undefined without one, or without storage. */
-export function movedAccountMark(): string | undefined {
-  return bestEffortSync(() => tabStash.get(MARK) ?? undefined, undefined)
+export function movedAccountMark(storage: Storage): string | undefined {
+  return bestEffortSync(() => storage.tabStash.get(MARK) ?? undefined, undefined)
 }
 
-export function clearMovedAccountMark(): void {
-  bestEffortSync(() => tabStash.remove(MARK), undefined)
+export function clearMovedAccountMark(storage: Storage): void {
+  bestEffortSync(() => storage.tabStash.remove(MARK), undefined)
 }

@@ -15,7 +15,8 @@ import { errorMessage } from "../../../errors/catalog"
 import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
-import { openCreationProbe, useCeremonyGate } from "../../identity/ceremonyGate"
+import { openCreationProbe } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
@@ -145,8 +146,10 @@ const NOTE_TEXT = {
 function TicketSheet(
   props: Omit<Parameters<typeof PhoneSteps>[0], "reach" | "creation" | "loading">,
 ) {
-  const { auth } = useSession()
-  const probed = useStore(useScreenFlow(undefined, () => openCreationProbe(auth)).answers)
+  const { auth, page } = useSession()
+  const probed = useStore(
+    useScreenFlow(undefined, () => openCreationProbe(page.platform.passkey, auth)).answers,
+  )
   return (
     <PhoneSteps
       {...props}

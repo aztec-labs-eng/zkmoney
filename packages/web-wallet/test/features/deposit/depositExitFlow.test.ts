@@ -24,7 +24,7 @@ import {
   type DepositExitInputs,
   type ExitAction,
 } from "../../../src/features/deposit/DepositExitModal/depositExitFlow"
-import { GateCancelledError } from "../../../src/features/identity/ceremonyGate"
+import { GateCancelledError } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
 import { SweepRefusedError } from "../../../src/features/sipa/sipaSweep"
 import { closeSession } from "../../../src/session/session"
 import { WalletPromptOpenError } from "../../../src/session/walletPrompt"

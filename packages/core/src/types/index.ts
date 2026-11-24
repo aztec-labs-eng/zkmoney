@@ -363,6 +363,35 @@ export type PrfSlot = "first" | "second"
  */
 export type SignInRoute = "this-device" | "phone" | "security-key"
 
+/**
+ * What a browser said about reaching a phone for a passkey ceremony. The wallet's flows pass it
+ * from the probe to the passkey policy and the screen without reading it.
+ */
+export type PasskeyReach = string
+
+/**
+ * What a browser said about creating a passkey on this computer's own password manager. The
+ * wallet's flows pass it from the probe to the creation sheet without reading it.
+ */
+export type PasskeyCreation = object
+
+/** An option of the passkey creation sheet: a password manager, this computer, or a phone. */
+export type PasskeyChoice = string
+
+/** Why the passkey creation sheet re-opens after a creation made nothing. */
+export type PasskeyReopen = string
+
+/**
+ * The passkey policy's terms. A front's policy names narrower ones, which the wallet's flows hand
+ * back to its screens as they are.
+ */
+export interface PasskeyTypes {
+  reach: PasskeyReach
+  creation: PasskeyCreation
+  choice: PasskeyChoice
+  reopen: PasskeyReopen
+}
+
 // ── Cross-cutting transaction/UI enum types ──────────────────────────
 
 export {

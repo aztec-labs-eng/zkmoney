@@ -22,8 +22,8 @@ import {
   movedAccountCatchUp,
   type CatchUpDeps,
 } from "../../src/app/movedAccountCatchUp"
-import { isGateCancelled } from "../../src/features/identity/ceremonyGate"
-import { isCommittedFailure } from "../../src/features/identity/passkeyAccount"
+import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import { isCommittedFailure } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
 import type { OnboardingKeys } from "../../src/session/account"
 import { giveAccountRecord } from "../support/accountRecord"

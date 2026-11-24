@@ -43,11 +43,13 @@ import {
 } from "../../../session/walletPrompt"
 import type { WalletPromptToken } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../../deposit/WalletPromptNote/WalletPromptNote"
-import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
+import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"
 import { GateStep } from "../../identity/PhoneSteps"
-import { reusePasskeyAccount } from "../../identity/passkeyAccount"
+import { reusePasskeyAccount } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+import { signInDeps } from "../../identity/signInDeps"
+import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
@@ -79,7 +81,7 @@ import {
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import type { LimitsTopic } from "../../limits/aboutLimitsView"
 import type { RegistrationFunding } from "../../registration/registrationFunding"
-import { useSession, signedInAccount } from "../../../session/session"
+import { useSession } from "../../../session/session"
 import copy from "./RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 
@@ -476,7 +478,7 @@ export function ManualSweepAction({
       const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
           obsidionWallet,
-          { session, accounts: () => signedInAccount(session) },
+          signInDeps(session),
           record.l2Address,
           undefined,
           gate,

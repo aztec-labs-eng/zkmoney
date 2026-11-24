@@ -73,6 +73,7 @@ import {
   type PageSessionDeps,
   type PageSessions,
 } from "../session/session"
+import { browserHost } from "./browserHost"
 import { sessionFront } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device, type DeviceState } from "../platform/storage/deviceKeys"
@@ -81,7 +82,7 @@ import { tabStash } from "../platform/storage/tabStash"
 import type { PageTheme } from "../platform/storage/theme"
 import { bindTestDatabase } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
-import { browserPlatform } from "../platform/browserPlatform"
+import { browserPlatform, type BrowserPlatform } from "../platform/browserPlatform"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import { chainClock, type ChainClock } from "../features/paylink/chainClock"
@@ -186,6 +187,7 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   preparedTicket: PreparedTicket
   ticketOffer: PageTicketOffer
   theme: PageTheme
+  platform: BrowserPlatform
 }
 
 /** Where each screen of a demo page opens. */
@@ -219,7 +221,7 @@ export function openPage(
     l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
   } = {},
 ): Page {
-  const platform = browserPlatform(config.network, pace)
+  const platform = browserPlatform(config.network, pace, browserHost())
   const engine = openEnginePage(platform, { network: config.network, contractServiceOptions })
   const { database, prover, query, now, contractService } = engine
   bindTestDatabase(database)
@@ -269,6 +271,7 @@ export function openPage(
     preparedTicket: createPreparedTicket(noirWasm),
     ticketOffer: pageTicketOffer(query, config),
     theme: platform.theme,
+    platform,
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource,
     wagmi,

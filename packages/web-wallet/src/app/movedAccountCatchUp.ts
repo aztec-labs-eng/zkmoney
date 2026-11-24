@@ -27,14 +27,19 @@ import type {
 import type { Address } from "viem"
 import { l1PublicClient } from "../config/oxideTuple"
 import { rotationView, savedRotations } from "../features/backupPasskey/backupRotations"
-import { markMovedAccount, movedAccount, sameAddress } from "../features/identity/movedAccount"
+import {
+  markMovedAccount,
+  movedAccount,
+  sameAddress,
+} from "@obsidion/wallet-features/engine/identity/movedAccount"
 import {
   accountSaved,
   adoptRecoveredAccount,
   deriveAddressWith,
   markCommitted,
   recoveryRecord,
-} from "../features/identity/passkeyAccount"
+} from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+import { signInDeps } from "../features/identity/signInDeps"
 import { generationAddresses } from "../features/registration/generationAddresses"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
 import { unlockedSessionKeys } from "../features/registration/registrationResume"
@@ -205,7 +210,7 @@ export async function catchUpMovedAccount(
   }
   const { held, session: committed } = await adoptRecoveredAccount(
     wallet,
-    { session: { auth, device, page: session.page }, accounts: () => signedInAccount(session) },
+    signInDeps(session),
     {
       credentialId: record.credentialId,
       pubkey: record.pubkey,
@@ -237,7 +242,7 @@ export async function catchUpMovedAccount(
   } catch (err) {
     throw markCommitted(err)
   }
-  markMovedAccount(moved.address)
+  markMovedAccount(session.page.platform.storage, moved.address)
   deps.reload(session, moved.address)
 }
 
@@ -287,6 +292,6 @@ async function finishSwitch(
     if (staleIdentity) await moveIdentity(session, deps, address, owns)
     if (!owns()) throw new SessionChangedError()
   })
-  if (passkeys) markMovedAccount(address)
+  if (passkeys) markMovedAccount(session.page.platform.storage, address)
   deps.reload(session, address)
 }

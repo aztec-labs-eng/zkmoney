@@ -54,10 +54,17 @@ import {
 } from "../../../session/account"
 import { handOffAccount, signedInAccount } from "../../../session/session"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import { isGateCancelled, PHONE_CREATION, type CeremonyGate } from "../../identity/ceremonyGate"
+import {
+  isGateCancelled,
+  type CeremonyGate,
+} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { isPasskeyNotOffered } from "../../identity/PasskeyRefusal"
-import { PasskeyMismatchError, reusePasskeyAccount } from "../../identity/passkeyAccount"
-import { signOut } from "../../identity/signOut"
+import { reusePasskeyAccount } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+import { PasskeyMismatchError } from "../../identity/passkeyMismatch"
+import { signInDeps } from "../../identity/signInDeps"
+import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
+import { PHONE_CREATION } from "../../identity/signUpSheetOptions"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { markNewAccountHere } from "../../migration/upgradeLock"
 import {
@@ -186,7 +193,7 @@ export interface SignupDeps {
 /** The screen's latest render: what the flow reads when it acts, not when it opened. */
 export interface SignupInputs {
   navigate: NavigateFunction
-  gate: { gate: CeremonyGate; cancel(): void; dismiss(): void }
+  gate: { gate: CeremonyGate<BrowserPasskey>; cancel(): void; dismiss(): void }
   /** The ticket signup's hold and speed, from the paylink's hooks. */
   ticketHeld: boolean
   ticketSpeed?: Pick<RegistrationSpeed, "decision" | "settle">
@@ -419,15 +426,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     const wallet = valueOf(session.wallet)
     if (!wallet) throw new WalletError("wallet.notReady")
     return passkeyAttempt(REUSE_PASSKEY, (scope) =>
-      io.reuse(
-        wallet,
-        { session, accounts: () => signedInAccount(session) },
-        address,
-        hints,
-        latest().gate.gate,
-        signal,
-        scope,
-      ),
+      io.reuse(wallet, signInDeps(session), address, hints, latest().gate.gate, signal, scope),
     )
   }
 

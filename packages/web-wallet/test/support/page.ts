@@ -20,7 +20,9 @@ import {
   type Database,
   type PrimedReads,
 } from "@obsidion/front-core"
+import { browserHost } from "../../src/app/browserHost"
 import type { Page } from "../../src/app/sessionDeps"
+import type { BrowserPlatform } from "../../src/platform/browserPlatform"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
@@ -122,6 +124,17 @@ export const testWagmi = createConfig({
 export const defaultConfig = (globalThis as { [TEST_CONFIG]?: WebWalletConfig })[TEST_CONFIG]!
 
 /**
+ * The page's platform, built on its first read: a suite that stubs a module its host names and
+ * never reaches the host never builds it.
+ */
+function lazyPlatform(build: () => BrowserPlatform): BrowserPlatform {
+  let built: BrowserPlatform | undefined
+  return new Proxy({} as BrowserPlatform, {
+    get: (_, key) => (built ??= build())[key as keyof BrowserPlatform],
+  })
+}
+
+/**
  * A visible page over the test's wallet database, with `auth` and `config` in place of its own, its
  * reads `primed`.
  */
@@ -138,6 +151,7 @@ export function testPage(
   const visible = memoryStore(true).readonly
   const now = () => Date.now()
   const query = queries({ pace, visible, now })
+  const theme = pageTheme({ dataset: {} })
   const chain = createPageChain(
     config,
     { query, database: testCore().database, now },
@@ -175,7 +189,17 @@ export function testPage(
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
     ticketOffer: pageTicketOffer(query, config),
-    theme: pageTheme({ dataset: {} }),
+    theme,
+    platform: lazyPlatform(() => ({
+      ...browserHost(),
+      databaseBackend: opfsBackend,
+      contractStorage: {} as never,
+      visible,
+      pace,
+      now,
+      startedAt: performance.timeOrigin,
+      theme,
+    })),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },

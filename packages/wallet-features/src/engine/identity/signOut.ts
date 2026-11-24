@@ -1,21 +1,21 @@
-import { stageIdentity, type Database, type ReadonlyStore } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
-import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 import {
-  NO_SESSION,
-  clearSessionEverywhere,
-  type SessionLock,
-} from "../../platform/storage/activeStorage"
-import { stageDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
-import { activeNamespace } from "../../session/session"
+  stageIdentity,
+  type Database,
+  type ReadonlyStore,
+  type WalletPlatform,
+} from "@obsidion/front-core/headless"
 
-/** The page's auth service, database, device keys and session lock: the session a sign-out ends. */
+/**
+ * The page's auth service, database, device keys and session lock: the session a sign-out ends,
+ * and the front's session holder that keeps it.
+ */
 export interface SignOutPage {
-  config: Pick<WebWalletConfig, "profileRollupVersion">
-  auth: Pick<WebAlphaAuthService, "lockOut">
+  config: { profileRollupVersion: string }
+  auth: { lockOut(): void }
   database: Database
-  device: ReadonlyStore<DeviceState>
-  sessionLock: SessionLock
+  device: ReadonlyStore<unknown>
+  sessionLock<T>(run: () => Promise<T>): Promise<T>
+  platform: Pick<WalletPlatform, "session">
 }
 
 export type SignOutOptions = {
@@ -35,12 +35,13 @@ export type SignOutOptions = {
  * under them.
  */
 export async function signOut(page: SignOutPage, options: SignOutOptions = {}): Promise<void> {
+  const { session } = page.platform
   page.auth.lockOut()
   await page.sessionLock(async () => {
-    if (!options.localOnly) await clearSessionEverywhere(page.config.profileRollupVersion)
+    if (!options.localOnly) await session.clearSessionEverywhere(page.config.profileRollupVersion)
     await page.database.write(async (w) => {
-      stageIdentity(w, activeNamespace(page.device).prefix, null)
-      stageDeviceKeys(w, options.keepPointers ? { msk: null } : NO_SESSION)
+      stageIdentity(w, session.activeNamespace(page.device).prefix, null)
+      session.stageSignedOutKeys(w, options.keepPointers === true)
     })
   })
 }
