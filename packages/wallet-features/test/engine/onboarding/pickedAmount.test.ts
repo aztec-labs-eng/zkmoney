@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { pickedAmount } from "../../../src/features/onboarding/steps/DepositAddress/registrationPayFlow"
+import { pickedAmount } from "../../../src/engine/onboarding/registrationPayFlow"
 
 describe("pickedAmount", () => {
   it("keeps the fee token's units", () => {
