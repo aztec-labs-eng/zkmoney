@@ -13,7 +13,7 @@ import type {
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
 import type { DepositStart, FundStart } from "@obsidion/wallet-features/deposit/depositStart"
-import { bridgeLanding, tokenAddress } from "../features/deposit/bridgeChains"
+import { bridgeLanding, tokenAddress } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
 import { acrossBridge } from "../session/walletChains"
 import { DEMO_NETWORK_ID } from "./demoFixtures"
 import { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS, DEMO_TOKEN_DECIMALS } from "./fakeL1Rpc"

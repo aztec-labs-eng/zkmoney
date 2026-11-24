@@ -91,7 +91,7 @@ import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
-import { bridgeRoutes } from "../bridgeChains"
+import { bridgeRoutes } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
 import { acrossBridge } from "../../../session/walletChains"
 import {
   DepositFlow,

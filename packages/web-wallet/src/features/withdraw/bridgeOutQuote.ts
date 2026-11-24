@@ -26,7 +26,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { acrossBridge } from "../../session/walletChains"
 import type { PageFacts } from "../../session/pageChain"
-import { fillReader } from "../deposit/bridgeChains"
+import { fillReader } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
 import { SWAP_QUOTE_REFRESH_MS } from "./swapQuotes"
 import { withdrawalExecutor } from "./withdrawalFee"
 

@@ -23,8 +23,8 @@ import {
   type FundDepositDeps,
 } from "@obsidion/wallet-features/engine/deposit/fundDeposit"
 import { openFundFlow } from "@obsidion/wallet-features/engine/deposit/fundFromWalletFlow"
-import { openBridgeInFlow } from "../../../src/features/deposit/BridgeInModal/bridgeInFlow"
-import { bridgeInStart } from "../../../src/features/deposit/BridgeInModal/bridgeInTransition"
+import { openBridgeInFlow } from "@obsidion/wallet-features/engine/deposit/bridgeInFlow"
+import { bridgeInStart } from "@obsidion/wallet-features/engine/deposit/bridgeInTransition"
 import { FAKE_ACTIVE_KEY, fakeCapacityStore } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
 import { createWalletPrompt } from "@obsidion/front-core"
@@ -220,6 +220,7 @@ async function sendFromBridge(ask: Ask) {
           } as never,
         }),
       },
+      platform: testPlatform(),
       quote,
       reader: () => ({
         waitForTransactionReceipt: (async () => ({ status: "success" })) as never,

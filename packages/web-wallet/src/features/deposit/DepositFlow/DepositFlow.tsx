@@ -18,8 +18,12 @@ import {
 } from "../../../platform/storage/lastDepositNetwork"
 import { useSession } from "../../../session/session"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
-import { firstDepositNetwork, tokenAddress } from "../bridgeChains"
-import type { BridgeRoute } from "../bridgeChains"
+import {
+  firstDepositNetwork,
+  tokenAddress,
+} from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+import type { BridgeRoute } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+import type { AcrossChain } from "@obsidion/config-client"
 import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { CoinBalance } from "../CoinBalance/CoinBalance"
 import { coinPricing } from "@obsidion/wallet-features/deposit/coinBalance"
@@ -122,7 +126,7 @@ export function DepositFlow({
   token: DepositTokenOption
   onPickToken: (token: DepositTokenOption) => void
   /** The other chains, in profile order. */
-  routes: BridgeRoute[]
+  routes: BridgeRoute<AcrossChain>[]
   /** The saved wallet the flow was opened from. */
   saved?: SavedL1Wallet
   /** The connected wallet; named over the picker when the flow sends from it. */

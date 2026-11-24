@@ -125,7 +125,11 @@ import {
   fundDeposit,
   type FundDepositParams,
 } from "@obsidion/wallet-features/engine/deposit/fundDeposit"
-import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
+import {
+  bridgeFills,
+  listedBridgeSymbol,
+} from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+import { bridgeFillDetectors } from "../session/bridgeFillDetectors"
 import { createSipaAddresses } from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
 import { sipaPipeline } from "@obsidion/wallet-features/engine/deposit/sipaTasks"
 import { historicImports } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
@@ -787,7 +791,7 @@ export function sessionFront(
       db,
       deposits: sipaDeposits,
       bridgeIns: session.bridgeIns,
-      fills: bridgeFills(config, session.page.query),
+      fills: bridgeFills(session.page, bridgeFillDetectors(config)),
       provider: (bridge) => ({ across: acrossDeposits }[bridge]),
       origin,
       listsChain: (chainId) => !!acrossBridge(config)?.chains.some((c) => c.chainId === chainId),

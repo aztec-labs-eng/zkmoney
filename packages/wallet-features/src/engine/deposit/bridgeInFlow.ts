@@ -16,16 +16,12 @@ import {
   type ReadonlyStore,
   saveSendingWallet,
   type SavedWallets,
-} from "@obsidion/front-core"
-import { showReportableError } from "../../../errors/errorModal"
-import { isWalletRejection } from "../../../session/l1Wallet"
-import type { ScreenFlow } from "../../../ui/useScreenFlow"
-import { bridgeCharged, isUnreachable } from "../bridgeChains"
-import {
-  isFundingRefusal,
-  runFundingPreflight,
-  UNKNOWN_CAPACITY,
-} from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
+  type L1Wallet,
+  type PlatformErrors,
+  type WalletPlatform,
+} from "@obsidion/front-core/headless"
+import { bridgeCharged, isUnreachable } from "./bridgeChains"
+import { isFundingRefusal, runFundingPreflight, UNKNOWN_CAPACITY } from "./fundingPreflight"
 import {
   bridgeInTransition,
   bridgeQuoteKey,
@@ -35,7 +31,6 @@ import {
   type BridgeInState,
   type BridgeInStep,
 } from "./bridgeInTransition"
-import type { L1Wallet } from "@obsidion/front-core"
 
 /** How far the send's fresh quote may be worse than the review before the review shows it. */
 export const REPRICE_PERCENT = 1n
@@ -45,6 +40,8 @@ export type OriginReader = Pick<PublicClient, "waitForTransactionReceipt" | "get
 
 export interface BridgeInDeps {
   l1Wallet: Pick<L1Wallet, "view" | "clients">
+  /** Where the sheet reports, and how the wallet's refusals read. */
+  platform: Pick<WalletPlatform, "errors" | "l1Wallet">
   /** The page's quote per request. */
   quote: (request: BridgeInQuoteRequest) => QueryEntry<BridgeInQuote>
   reader: (chainId: number) => OriginReader
@@ -56,7 +53,7 @@ export interface BridgeInDeps {
   track: () => void
   now: () => number
   initial: BridgeInState
-  report?: typeof showReportableError
+  report?: PlatformErrors["report"]
 }
 
 export interface BridgeInInputs {
@@ -103,8 +100,9 @@ export interface BridgeInSend {
   depositFee: { shown: string; row: string }
 }
 
-export interface BridgeInFlow extends ScreenFlow {
+export interface BridgeInFlow {
   state: ReadonlyStore<BridgeInState>
+  start(signal: AbortSignal): void
   go(step: BridgeInStep): void
   type(side: "from" | "to", text: string, maxed?: boolean): void
   pickChain(chain: number, token?: string): void
@@ -118,8 +116,8 @@ export interface BridgeInFlow extends ScreenFlow {
 const originOf = (r: BridgeInQuoteRequest) => `${r.originChainId}:${r.inputToken}`
 
 export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInputs): BridgeInFlow {
-  const { l1Wallet, bridgeIns, now } = deps
-  const report = deps.report ?? showReportableError
+  const { l1Wallet, platform, bridgeIns, now } = deps
+  const report = deps.report ?? platform.errors.report
   const state = memoryStore<BridgeInState>(deps.initial)
   const dispatch = (event: BridgeInEvent) => state.set(bridgeInTransition(state.get(), event))
   let ended = new AbortController().signal
@@ -304,12 +302,12 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
         await track(started, account, hash, send)
       } catch (e) {
         // Nothing left the wallet: the record ends here rather than at its quote's expiry.
-        if (started && !bridged && isWalletRejection(e))
+        if (started && !bridged && platform.l1Wallet.isRejection(e))
           void bestEffort("unknown", bridgeIns.apply(started, [{ type: "dropped", at: now() }]))
         if (isFundingRefusal(e))
           failure = e.code === "deposit.capacityChanged" ? "capacity" : "fee-changed"
         else if (isUnreachable(e)) failure = "unreachable"
-        else if (!isWalletRejection(e) && !ended.aborted) report(e, "deposit:bridge-in")
+        else if (!platform.l1Wallet.isRejection(e) && !ended.aborted) report(e, "deposit:bridge-in")
       } finally {
         dispatch({ type: "stopped", failure })
       }

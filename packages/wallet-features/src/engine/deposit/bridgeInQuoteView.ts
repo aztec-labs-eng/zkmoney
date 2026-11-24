@@ -1,7 +1,7 @@
 /** What the bridge-in sheet shows of its quote, from its flow's state. */
-import type { BridgeInQuote } from "@obsidion/front-core"
+import type { BridgeInQuote } from "@obsidion/front-core/headless"
 import { addDollars, bridgeCharged, bridgeDollarFee, bridgeFeeUsd } from "./bridgeChains"
-import type { BridgeInState } from "./BridgeInModal/bridgeInTransition"
+import type { BridgeInState } from "./bridgeInTransition"
 
 /** The answer shown for `key`, if the sheet holds one for it. */
 export const selectQuote = (s: BridgeInState, key: string | undefined) =>

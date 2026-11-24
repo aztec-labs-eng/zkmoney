@@ -41,7 +41,7 @@ import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { BridgeInModal } from "../deposit/BridgeInModal/BridgeInModal"
-import { bridgeRoutes } from "../deposit/bridgeChains"
+import { bridgeRoutes } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
 import { acrossBridge } from "../../session/walletChains"
 import {
   DepositFlow,

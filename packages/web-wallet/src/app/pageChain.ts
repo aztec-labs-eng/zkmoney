@@ -1,5 +1,14 @@
 import { WalletError } from "@obsidion/core/errors"
-import { createPublicClient, erc20Abi, type Address, type Hex } from "viem"
+import {
+  createPublicClient,
+  erc20Abi,
+  http,
+  type Address,
+  type Chain,
+  type Hex,
+  type PublicClient,
+  type Transport,
+} from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -35,11 +44,10 @@ import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
 import type { PageChain, PageFacts } from "../session/pageChain"
 import {
-  bridgeChainClients,
   bridgeInQueries,
   bridgeInSource,
   type OriginTokenFacts,
-} from "../features/deposit/bridgeChains"
+} from "@obsidion/wallet-features/engine/deposit/bridgeChains"
 import {
   acrossBridgeOut,
   bridgeOutQueries,
@@ -58,7 +66,7 @@ import {
 import { swapQuotes } from "../features/withdraw/swapQuotes"
 import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
-import { acrossBridge } from "../session/walletChains"
+import { acrossBridge, bridgeChainFor } from "../session/walletChains"
 import { resolveTagViaRegistry } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
 
@@ -93,6 +101,23 @@ export const depositTokenReads = (
   })
 
 const lower = (address: string) => address.toLowerCase()
+
+/** A bridge chain's public client, one per chain of `config`'s profile; an unlisted chain throws. */
+function bridgeChainClients(
+  config: Pick<WebWalletConfig, "features">,
+): (chainId: number) => PublicClient<Transport, Chain> {
+  const clients = new Map<number, PublicClient<Transport, Chain>>()
+  return (chainId) => {
+    let client = clients.get(chainId)
+    if (!client) {
+      const chain = acrossBridge(config)?.chains.find((c) => c.chainId === chainId)
+      if (!chain) throw new WalletError("invariant", `No bridge chain ${chainId} to read`)
+      client = createPublicClient({ chain: bridgeChainFor(chain), transport: http() })
+      clients.set(chainId, client)
+    }
+    return client
+  }
+}
 
 /**
  * The page's chain reads over `config` and the engine's chain `core`: its chain reads and the web
