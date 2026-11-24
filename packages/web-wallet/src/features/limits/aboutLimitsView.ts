@@ -5,7 +5,6 @@
  * than falling back to a default.
  */
 import type { AllowanceUsage } from "@obsidion/front-core"
-import type { IconName } from "@obsidion/web-ds"
 import { formatPeriod } from "@obsidion/wallet-features/allowance/allowanceView"
 import { capacityAmount } from "@obsidion/wallet-features/limits/fundingCapacity"
 import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
@@ -92,10 +91,14 @@ const DEFAULT_FORMAT: AboutLimitsFormat = {
   time: (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
 }
 
-export type LimitsStatusIcon = Extract<
-  IconName,
-  "hourglass" | "check-circle" | "clock" | "alert-triangle" | "info-circle" | "x-circle"
->
+/** The status icons the sheet draws, by name; each front draws a name with its own icon set. */
+export type LimitsStatusIcon =
+  | "hourglass"
+  | "check-circle"
+  | "clock"
+  | "alert-triangle"
+  | "info-circle"
+  | "x-circle"
 
 export interface LimitsRow {
   label: string
