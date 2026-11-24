@@ -1,4 +1,4 @@
-import * as actual from "@obsidion/front-core"
+import * as actual from "../../../src/app/depositProcessing"
 import { createPace } from "@obsidion/core/cadence"
 import {
   createSipaProcessingObserver,
@@ -10,18 +10,14 @@ import {
 import { depositCapacityStore } from "./capacity"
 import { fixtureState } from "./control"
 import { DEMO_ORIGIN, captureSipaPortalTerms } from "./processing-origin"
-export * from "@obsidion/front-core"
 
 /**
  * The production observer over the capture's capacity stores (`?capacityFixture=`, `capacity.ts`) and the demo portal,
  * so pending-deposit reasons render without a chain. Active in demo mode with a flow fixture; the original module
  * answers otherwise.
  */
-export const depositProcessingObserver: typeof actual.depositProcessingObserver = (
-  page,
-  deposits,
-) => {
-  if (!fixtureState()) return actual.depositProcessingObserver(page, deposits)
+export const depositProcessing: typeof actual.depositProcessing = (page, deposits) => {
+  if (!fixtureState()) return actual.depositProcessing(page, deposits)
   const { l1ChainId } = page.config
   // The seeded demo deposits predate origin and decimals and name another chain. Read, never written, as deposits on
   // the demo portal and chain.

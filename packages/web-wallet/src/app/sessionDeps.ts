@@ -32,7 +32,6 @@ import {
   type DepositTokens,
   type ArrivalGrid,
   depositCapacityRegistry,
-  depositProcessingObserver,
   l1Balances,
   type L1Balances,
   readL1DepositTokenBalance,
@@ -53,7 +52,6 @@ import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
 import { l1ChainFor, l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
-import { isDemoMode } from "../dev/demoFlag"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { pageBackupReminder, type BackupReminder } from "../features/backupPasskey/backupReminder"
@@ -86,6 +84,7 @@ import {
   type PageSessions,
 } from "../session/session"
 import { browserHost, browserL1Exits, browserL1Wallet } from "./browserHost"
+import { depositProcessing } from "./depositProcessing"
 import { sessionFront } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device, type DeviceState } from "../platform/storage/deviceKeys"
@@ -331,9 +330,7 @@ export function openPage(
         createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
       threshold: config.fpcRefuelThreshold,
     }),
-    // Demo mode has no L1 chain to read.
-    sipaProcessingObserver: (deposits) =>
-      import.meta.env.DEV && isDemoMode() ? undefined : depositProcessingObserver(page, deposits),
+    sipaProcessingObserver: (deposits) => depositProcessing(page, deposits),
     ...createPageReads({ config, chain }, query, {
       bridgeOut: chain.bridgeOut,
       bridgeInProvider,

@@ -16,6 +16,7 @@ export function flowFixturePlugin(walletDir) {
       ["features/broadcasts/slotExecutor.ts", "slot-executor.ts"],
       ["session/useL1Wallet.ts", "l1-wallet.ts"],
       ["../../front-core/src/engine/deposits/l1DepositTokenBalance.ts", "deposit-balance.ts"],
+      ["app/depositProcessing.ts", "deposit-processing.ts"],
       ["features/allowance/readAllowance.ts", "allowance.ts"],
       ["features/withdraw/withdrawQuote.tsx", "withdraw-quote.ts"],
       ["features/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
@@ -95,13 +96,6 @@ export function flowFixturePlugin(walletDir) {
       }
       if (source === "@obsidion/front-core" && capacityReaders.has(owner)) {
         return path.join(fixtures, "capacity.ts")
-      }
-      // The page reads pending deposits' processing through the processing fixture.
-      if (
-        source === "@obsidion/front-core" &&
-        owner === path.join(walletDir, "src/app/sessionDeps.ts")
-      ) {
-        return path.join(fixtures, "deposit-processing.ts")
       }
       // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.
       if (
