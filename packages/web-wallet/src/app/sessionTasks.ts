@@ -112,7 +112,7 @@ import {
   metadataRecordStates,
   oldVersionsByRecord,
 } from "@obsidion/wallet-features/engine/migration/metadataRecord"
-import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
+import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccount"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { signInDeps } from "../features/identity/signInDeps"

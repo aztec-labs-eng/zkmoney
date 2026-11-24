@@ -17,7 +17,8 @@ import { approvalsLeft, MoveSteps, type MoveStepRow } from "../../../ui/MoveStep
 import stepsCopy from "../../../ui/MoveSteps/MoveSteps.copy"
 import { selectHeldTotal, type CheckStatus, type MoveRowView } from "../accountHistory"
 import { reportHistoryChecked, reportMoveEnded } from "../backupFunnel"
-import { getPreviousAccountWatcher, type MoveForecast } from "../previousAccountWatcher"
+import { getPreviousAccountWatcher } from "../previousAccount"
+import type { MoveForecast } from "../previousAccountWatcher"
 import copy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import styles from "./AccountHistorySheet.module.css"
 
