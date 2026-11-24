@@ -1195,16 +1195,19 @@ async function sendNextChunk(
       // eslint-disable-next-line local/no-swallow -- ZKM-1671
     ).catch(() => undefined)
     if (rejected) {
-      await save(deps, record, (c) =>
-        c.move?.runs.at(-1)?.chunks[at]?.txHash === sent
-          ? runsWith(c, at, {
-              ...replanned,
-              txHash: undefined,
-              expiresAtMs: undefined,
-              submittedAt: undefined,
-            })
-          : null,
-      // eslint-disable-next-line local/no-swallow -- ZKM-1671
+      await save(
+        deps,
+        record,
+        (c) =>
+          c.move?.runs.at(-1)?.chunks[at]?.txHash === sent
+            ? runsWith(c, at, {
+                ...replanned,
+                txHash: undefined,
+                expiresAtMs: undefined,
+                submittedAt: undefined,
+              })
+            : null,
+        // eslint-disable-next-line local/no-swallow -- ZKM-1671
       ).catch(() => undefined)
     }
     if (isSpendEnvelopeRefusal(err)) {
