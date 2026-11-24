@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { NO_SERVICE, serviceStatus, type WithdrawalRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useWithdrawals } from "../withdraw/useWithdrawals"
+import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
 import {
   linkWithdrawalIdentity,
   linkVoucherUses,
@@ -145,7 +145,7 @@ export function useLinkVoucher(
 export function useLinkWithdrawal(
   link: PaymentLink | null | undefined,
 ): WithdrawalRecord | undefined {
-  const { records } = useWithdrawals()
+  const { records } = useWithdrawals(useSession())
   const fragment = link?.fragment
   const identity = useMemo(() => {
     if (!fragment) return undefined

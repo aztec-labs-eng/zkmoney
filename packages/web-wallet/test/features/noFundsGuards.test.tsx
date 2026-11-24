@@ -30,7 +30,7 @@ vi.mock("../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
 vi.mock("../../../wallet-features/src/flows/withdraw/withdrawGateway", () => ({
   submitSponsoredWithdrawal: vi.fn(),
 }))
-vi.mock("../../src/features/withdraw/useWithdrawals", () => ({
+vi.mock("../../../wallet-features/src/flows/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ records: [], hydrated: true, checkAgain: vi.fn() }),
 }))
 vi.mock("../../../wallet-features/src/flows/contacts/contactPay", () => ({

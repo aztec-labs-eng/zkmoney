@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 const records: { list: unknown[] } = { list: [] }
 const linkVoucherUses = vi.fn()
 
-vi.mock("../../../src/features/withdraw/useWithdrawals", () => ({
+vi.mock("../../../../wallet-features/src/flows/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ records: records.list }),
 }))
 vi.mock("../../../../wallet-features/src/flows/paylink/paylinkExit", () => ({

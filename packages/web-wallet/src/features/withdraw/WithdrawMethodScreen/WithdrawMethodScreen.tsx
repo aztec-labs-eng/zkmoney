@@ -15,15 +15,15 @@ import { shortL1Addr } from "../../../ui/format"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { PrivacyBadge, PrivacyPopover, PrivacyRatedModal } from "../PrivacyBadge/PrivacyBadge"
-import { useWalletPrivacy } from "../useWalletPrivacy"
+import { useWalletPrivacy } from "@obsidion/wallet-features/flows/withdraw/useWalletPrivacy"
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { preferredBridgeChain } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { useOxideTuple } from "../useOxideTuple"
-import { useFreshAddressAvailable } from "../useSwapAvailability"
-import { useEtherfiAvailable } from "../useEtherfi"
+import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
+import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
+import { useEtherfiAvailable } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { WithdrawFlow } from "../WithdrawFlow/WithdrawFlow"
 import type { WithdrawLocationState } from "../../../session/routeStates"
@@ -152,19 +152,20 @@ export function WithdrawMethodScreen({
   /** Where the landing and its flow open on their first showing. */
   start?: WithdrawStart
 }) {
-  const { page } = useSession()
+  const session = useSession()
+  const { page } = session
   const { config } = page
   // The start holds for the flow's first showing only: closing it ends it.
   const [opening, setOpening] = useState(start)
-  const available = useFreshAddressAvailable()
+  const available = useFreshAddressAvailable(session)
   const { wallets: saved, failed: savedFailed } = useSavedL1WalletList(Infinity)
-  const rated = useWalletPrivacy(saved)
+  const rated = useWalletPrivacy(session, saved)
   const [ratedOpen, setRatedOpen] = useState(false)
   // The saved wallet whose privacy popover opens above its badge.
   const [popAbove, setPopAbove] = useState<string>()
-  const etherfiAvailable = useEtherfiAvailable(etherfiEntryShown)
+  const etherfiAvailable = useEtherfiAvailable(session, etherfiEntryShown)
   const etherfi = etherfiEntryShown && etherfiAvailable
-  const tuple = useOxideTuple()
+  const tuple = useOxideTuple(session)
   const routesRead = useStore(tuple ? page.bridgeOutRoutes(tuple.l2Token) : UNREAD)
   const routes = routesRead.status === "ready" ? routesRead.value : NO_ROUTES
   const withdrawChains = [
