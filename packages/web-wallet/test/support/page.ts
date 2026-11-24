@@ -31,7 +31,6 @@ import { createNode, Network } from "@obsidion/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
 import { browserAuthErrors, browserIdentityMap } from "../../src/platform/browserPlatform"
 import type { Page } from "../../src/app/sessionDeps"
-import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
@@ -61,6 +60,7 @@ import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEsti
 import { networkReadiness } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
 import { l1PublicClient } from "../../src/config/oxideTuple"
 import { pageBackupReminder } from "../../src/features/backupPasskey/backupReminder"
+import { createWalletPrompt } from "@obsidion/front-core"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>

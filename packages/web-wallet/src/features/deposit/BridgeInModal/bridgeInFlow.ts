@@ -18,7 +18,7 @@ import {
   type SavedWallets,
 } from "@obsidion/front-core"
 import { showReportableError } from "../../../errors/errorModal"
-import { isWalletRejection, type L1Wallet } from "../../../session/l1Wallet"
+import { isWalletRejection } from "../../../session/l1Wallet"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
 import { bridgeCharged, isUnreachable } from "../bridgeChains"
 import {
@@ -35,6 +35,7 @@ import {
   type BridgeInState,
   type BridgeInStep,
 } from "./bridgeInTransition"
+import type { L1Wallet } from "@obsidion/front-core"
 
 /** How far the send's fresh quote may be worse than the review before the review shows it. */
 export const REPRICE_PERCENT = 1n

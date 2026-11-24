@@ -52,7 +52,7 @@ import {
 } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
 import { stillCommitted } from "../session/stillCommitted"
-import { WalletPromptOpenError } from "../session/walletPrompt"
+import { WalletPromptOpenError } from "@obsidion/front-core"
 
 /**
  * The browser's passkey policy, the session holder and the tab's storage, the page's exits, the

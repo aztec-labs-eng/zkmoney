@@ -17,8 +17,6 @@ import {
   type DepositTokenOption,
   InsufficientL1BalanceError,
 } from "@obsidion/front-core"
-import type { L1WalletView } from "../../../src/session/l1Wallet"
-import { createWalletPrompt } from "../../../src/session/walletPrompt"
 import {
   SWITCH_WAIT_MS,
   openFundFlow,
@@ -31,6 +29,8 @@ import {
 import { selectFeeChanged, selectShortfall } from "../../../src/features/deposit/fundFromWalletView"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import type { FundDepositParams } from "../../../src/features/deposit/fundDeposit"
+import { createWalletPrompt } from "@obsidion/front-core"
+import type { L1WalletView } from "@obsidion/front-core"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
 const TOKEN = `0x${"da".repeat(20)}` as Hex

@@ -18,14 +18,14 @@ import {
   type UsdValuation,
   type DepositTokenOption,
 } from "@obsidion/front-core"
-import type { L1WalletView } from "../../../src/session/l1Wallet"
-import { createWalletPrompt } from "../../../src/session/walletPrompt"
 import { fundDeposit, type FundDepositDeps } from "../../../src/features/deposit/fundDeposit"
 import { openFundFlow } from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletFlow"
 import { openBridgeInFlow } from "../../../src/features/deposit/BridgeInModal/bridgeInFlow"
 import { bridgeInStart } from "../../../src/features/deposit/BridgeInModal/bridgeInTransition"
 import { FAKE_ACTIVE_KEY, fakeCapacityStore } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
+import { createWalletPrompt } from "@obsidion/front-core"
+import type { L1WalletView } from "@obsidion/front-core"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const ADDRESS = `0x${"5e".repeat(20)}` as Address

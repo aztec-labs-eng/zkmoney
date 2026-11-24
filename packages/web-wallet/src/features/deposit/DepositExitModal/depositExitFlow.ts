@@ -26,7 +26,6 @@ import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { isWalletRejection } from "../../../session/l1Wallet"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import { WalletPromptOpenError, type WalletPromptToken } from "../../../session/walletPrompt"
 import {
   isGateCancelled,
   type CeremonyGate,
@@ -38,6 +37,7 @@ import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import { recoverDeposit } from "../recovery/sipaRecovery"
 import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { selfSweep } from "@obsidion/wallet-features/engine/sipa/selfSweep"
+import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
 
 /** Which exit the user is running. */
 export type ExitAction = "sweep" | "recover"

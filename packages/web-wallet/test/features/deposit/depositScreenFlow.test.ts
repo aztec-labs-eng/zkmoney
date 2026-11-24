@@ -16,7 +16,6 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core"
 import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
-import type { L1WalletView } from "../../../src/session/l1Wallet"
 import {
   COPIED_MS,
   openDepositScreenFlow,
@@ -34,6 +33,7 @@ import {
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import type { SentDeposit } from "../../../src/features/deposit/sentDepositRecord"
+import type { L1WalletView } from "@obsidion/front-core"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
 const OTHER = `0x${"b2".repeat(20)}` as Hex

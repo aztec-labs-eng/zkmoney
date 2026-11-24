@@ -27,9 +27,9 @@ import {
 } from "../../../src/features/deposit/DepositExitModal/depositExitFlow"
 import { GateCancelledError } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
 import { closeSession } from "../../../src/session/session"
-import { WalletPromptOpenError } from "../../../src/session/walletPrompt"
 import { seedRegistration } from "../../support/registrationFixtures"
 import { openTestSession } from "../../support/session"
+import { WalletPromptOpenError } from "@obsidion/front-core"
 
 type Exits = DepositExitDeps["exits"]
 type Opts = Parameters<Exits["sweep"]>[1]

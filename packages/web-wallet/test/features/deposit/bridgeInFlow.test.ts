@@ -18,7 +18,6 @@ import {
   type BridgeInQuoteRequest,
   type BridgeIns,
 } from "@obsidion/front-core"
-import type { L1WalletView } from "../../../src/session/l1Wallet"
 import {
   openBridgeInFlow,
   type BridgeInSend,
@@ -30,6 +29,7 @@ import {
 import { bridgeInFees, selectQuote } from "../../../src/features/deposit/bridgeInQuoteView"
 import { bridgeSize } from "../../../src/features/deposit/bridgeChains"
 import { testQuery } from "../../support/query"
+import type { L1WalletView } from "@obsidion/front-core"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const FRESH = `0x${"f0".repeat(20)}` as Address

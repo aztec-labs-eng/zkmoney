@@ -2,7 +2,7 @@
 import type { Hex } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type Session } from "@obsidion/front-core"
-import type { L1Wallet, L1WalletView } from "../../src/session/l1Wallet"
+import type { L1Wallet, L1WalletView } from "@obsidion/front-core"
 
 export const DISCONNECTED: L1WalletView = {
   account: null,

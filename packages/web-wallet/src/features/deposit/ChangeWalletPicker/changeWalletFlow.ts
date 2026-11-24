@@ -1,7 +1,7 @@
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
-import type { L1Wallet } from "../../../session/l1Wallet"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
+import type { L1Wallet } from "@obsidion/front-core"
 
 export interface ChangeWalletState {
   /** The wallet's account dialog is up. */

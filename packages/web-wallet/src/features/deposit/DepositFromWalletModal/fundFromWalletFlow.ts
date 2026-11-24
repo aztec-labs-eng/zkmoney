@@ -21,12 +21,7 @@ import {
   DesktopSendOpenError,
   DesktopSendUnresolvedError,
 } from "../../../platform/desktopBridge"
-import { isWalletRejection, type L1Wallet } from "../../../session/l1Wallet"
-import {
-  WalletPromptOpenError,
-  type WalletPrompt,
-  type WalletPromptToken,
-} from "../../../session/walletPrompt"
+import { isWalletRejection } from "../../../session/l1Wallet"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
 import { browserSubmission, holdEnds, type FundDepositParams } from "../fundDeposit"
 import {
@@ -43,6 +38,12 @@ import {
 import type { FundStart } from "../depositStart"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 import type { SentDeposit } from "../sentDepositRecord"
+import {
+  WalletPromptOpenError,
+  type WalletPrompt,
+  type WalletPromptToken,
+} from "@obsidion/front-core"
+import type { L1Wallet } from "@obsidion/front-core"
 
 /** How long a wallet that said it switched chains has to report the new chain. */
 export const SWITCH_WAIT_MS = 60_000
