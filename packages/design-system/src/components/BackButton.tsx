@@ -12,7 +12,7 @@ export function BackButton({ label, onClick, testId }: BackButtonProps) {
   return (
     <button
       type="button"
-      className="zkm-btn-reset zkm-pressable zkm-back-button"
+      className="zkm-btn-reset zkm-pressable zkm-hover zkm-back-button"
       aria-label={label}
       onClick={onClick}
       data-testid={testId}

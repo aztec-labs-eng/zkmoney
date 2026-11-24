@@ -257,10 +257,7 @@
 .ww-scan .ww-scan__continue {
   min-height: 48px;
   padding: 10px 16px;
-  border: 0;
   border-radius: var(--radius-full);
-  /* Darken the brand gradient to keep small white action text readable. */
-  background: linear-gradient(rgb(0 0 0 / 24%), rgb(0 0 0 / 24%)), var(--gradient-brand);
   font-weight: 600;
 }
 @media (max-height: 700px) {

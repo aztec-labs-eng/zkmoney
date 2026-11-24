@@ -354,12 +354,10 @@
     .zkm-hero-card,
     .zkm-promo,
     .zkm-privacy-banner,
-    .zkm-primary-btn--gradient,
-    .zkm-top-nav-icon--brand,
+    .zkm-gradient-button,
     .zkm-amount-chip--selected,
     .zkm-coming-soon,
     .zkm-activity-row__glyph,
-    .zkm-activity-action--gradient,
     .zkm-search-row__dot,
     .zkm-next-steps__number,
     .zkm-alert-badge,
@@ -666,14 +664,25 @@
   color: var(--ink);
   overflow: hidden;
 }
-.zkm-primary-btn--gradient {
+/* ---- The gradient button ----
+   Every brand-gradient button wears this one class over its own shape and size: PrimaryGradientButton,
+   a row's gradient action, PillButton's brand tone, PaymentBubble's primary, InviteCard's Share, the
+   brand top-bar icon, and the wallet's own few. The fill is the whole button: no border, no ring. The
+   class is doubled so it outranks a button's own base fill, whichever stylesheet that sits in. */
+.zkm-gradient-button.zkm-gradient-button {
+  --zkm-hover-base: var(--gradient-brand);
+  border: none;
   background: var(--gradient-brand);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: var(--text-primary);
 }
 .zkm-primary-btn--disabled {
   cursor: default;
   color: rgba(var(--ink-rgb), 0.5);
 }
-.zkm-primary-btn--gradient.zkm-primary-btn--disabled {
+.zkm-gradient-button.zkm-gradient-button.zkm-primary-btn--disabled {
   /* opaque dimmed gradient: brand gradient at 30% composited over the theme's base */
   background: linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%),
     var(--brand-disabled-base);
@@ -1173,9 +1182,6 @@
 .zkm-activity-action--neutral {
   background: rgba(var(--ink-rgb), 0.1);
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
-}
-.zkm-activity-action--gradient {
-  background: var(--gradient-brand);
 }
 .zkm-activity-action--sm {
   flex: none;

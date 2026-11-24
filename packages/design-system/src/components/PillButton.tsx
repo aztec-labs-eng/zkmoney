@@ -53,7 +53,7 @@ export function PillButton({
         size === "md" && "zkm-shell-pill--md",
         size === "control" && "zkm-shell-pill--control",
         iconOnly && "zkm-shell-pill--icon",
-        tone === "brand" && "zkm-shell-pill--brand zkm-on-brand",
+        tone === "brand" && "zkm-gradient-button",
       ]
         .filter(Boolean)
         .join(" ")}

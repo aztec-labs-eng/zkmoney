@@ -187,7 +187,6 @@ function Savings() {
   const rows = selectHoldingRows(savings, page.config.holdingCopy, feed.arriving.vaultSwapping)
   // A move in needs a vault the profile still lists; with none, only a move out can go.
   const canAdd = savingsOffered && (savings.lines.length === 0 || moveInLine(savings) !== undefined)
-  const held = savings.lines.some((l) => (l.shares ?? 0n) > 0n)
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const openMove = (direction: SavingsDirection) => guard("savings", () => setSheet(direction))
   const openVaultMove = (move: SavingsDirection, holdingId: string) =>
@@ -197,15 +196,13 @@ function Savings() {
     ...(canAdd
       ? [{ title: copy.actions.add, icon: "arrow-down-line", onClick: () => openMove("in") }]
       : []),
-    ...(held
-      ? [
-          {
-            title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveOut,
-            icon: "arrow-left-right-fill",
-            onClick: () => openMove("out"),
-          },
-        ]
-      : []),
+    // Shown and enabled with nothing held too, as Wallet's Withdraw at a zero balance: its sheet
+    // opens with nothing available, and Review stays off.
+    {
+      title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveOut,
+      icon: "arrow-left-right-fill",
+      onClick: () => openMove("out"),
+    },
   ]
 
   return (

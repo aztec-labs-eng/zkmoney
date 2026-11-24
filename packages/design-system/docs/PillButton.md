@@ -7,8 +7,9 @@ the end of a page title. `icon` puts a 12px glyph before the label and `trailing
 the padding is wider on the side without a glyph. `size="md"` is the larger capsule, a 14px label
 and a 16px glyph with 6px over and under, 20px either side and an 8px gap, as Figma's Button draws
 it (2601:39557, 3297:4729), for a page's own action in `PageHeader`'s `trailing` where the frame
-asks for it, as "Add contact +". `tone="brand"` fills it with the brand gradient, as View beside a
-neutral Decline on a request row; `disabled` dims it while its action runs, as Decline all.
+asks for it, as "Add contact +". `tone="brand"` makes it the gradient button (`zkm-gradient-button`,
+see GradientButton), at `size="md"` the size of the neutral pill beside it, as View beside Decline
+on a request row; `disabled` dims it while its action runs, as Decline all.
 
 `size="control"` is the 32px capsule on the brighter `--surface-segment-selected` fill, with a 14px
 label and a 16px glyph, for a control that opens a panel over the page, as the Activity "Filters"

@@ -48,7 +48,7 @@ export function InviteCard({
         </button>
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable zkm-hover zkm-invite-card__action zkm-invite-card__action--share"
+          className="zkm-btn-reset zkm-pressable zkm-hover zkm-invite-card__action zkm-gradient-button"
           onClick={onShare}
         >
           {shareLabel}

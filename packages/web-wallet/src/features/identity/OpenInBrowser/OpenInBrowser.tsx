@@ -122,7 +122,7 @@ export function OpenInBrowser({
           ) : way.kind === "link" ? (
             <>
               <a
-                className={`zkm-pressable zkm-primary-btn zkm-primary-btn--gradient ${styles.open}`}
+                className={`zkm-pressable zkm-primary-btn zkm-gradient-button ${styles.open}`}
                 data-testid="open-in-browser-link"
                 href={way.href}
                 onClick={() => counted && inAppCardTapped(counted, "open_link")}

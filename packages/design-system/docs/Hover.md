@@ -6,8 +6,8 @@ One hover effect for everything a pointer can click, set once in `styles.css`: t
 token (ink at 4%, so it follows the theme and the on-brand ink) laid over the element as a
 background image. Because it is a layer and not a replacement, a card keeps its own tint underneath
 and lightens by the same step as a bare row. An element painted with a gradient names that gradient
-in `--zkm-hover-base` so it stays under the fill, as the brand top-bar button, a brand `PillButton`
-and the `InviteCard` Share do.
+in `--zkm-hover-base` so it stays under the fill, as every `zkm-gradient-button` does (see
+GradientButton).
 
 Add the `zkm-hover` class to the clickable element. It also sets the pointer cursor. The fill
 applies only under `@media (hover: hover)`, so a tap on a phone never leaves a row lit, and never on

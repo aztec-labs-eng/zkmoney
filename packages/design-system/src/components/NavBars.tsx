@@ -75,7 +75,7 @@ export function TopNavIconButton({
         {
           glass: "zkm-glass-circle--faint",
           outline: "zkm-top-nav-icon--outline",
-          brand: "zkm-top-nav-icon--outline zkm-top-nav-icon--brand",
+          brand: "zkm-top-nav-icon--outline zkm-gradient-button",
         }[variant],
       ].join(" ")}
       onClick={onClick}
