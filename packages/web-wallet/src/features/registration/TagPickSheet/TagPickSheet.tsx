@@ -9,7 +9,7 @@ import { TagAvailabilityNotes } from "../TagAvailabilityNotes/TagAvailabilityNot
 import {
   openTagPickFlow,
   type TagPickDeps,
-} from "@obsidion/wallet-features/engine/registration/tagPickFlow"
+} from "@obsidion/wallet-features/flows/registration/tagPickFlow"
 import { fireOnboardingEvent } from "../../../lib/analytics"
 import copy from "@obsidion/wallet-features/registration/TagPickSheet/TagPickSheet.copy"
 import styles from "./TagPickSheet.module.css"

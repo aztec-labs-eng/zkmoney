@@ -14,8 +14,8 @@ import {
 import { providerNameFor, type BackupAddOptions, type UserAgentInfo } from "@obsidion/passkey-web"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import type { BackupStep } from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
-import type { EntryFacts } from "@obsidion/wallet-features/engine/backupPasskey/backupPasskeyFacts"
+import type { BackupStep } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import type { EntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import {
   pendingRecord,
   promptsLine,
@@ -30,7 +30,7 @@ import {
   type EntryInput,
   type KeysRead,
   type MoveTokens,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import {
   createdRecord,
   PLAN,

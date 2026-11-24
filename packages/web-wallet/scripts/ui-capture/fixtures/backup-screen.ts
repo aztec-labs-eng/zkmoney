@@ -1,6 +1,6 @@
-import * as actual from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import * as actual from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { backupFixture, CAPTURE_NOW } from "./backup-passkey"
-export * from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+export * from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 
 /**
  * The host's input under the open fixture; what the fixture leaves out, taps still change. Once the

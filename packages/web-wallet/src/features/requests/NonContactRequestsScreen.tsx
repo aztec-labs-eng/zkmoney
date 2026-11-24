@@ -11,7 +11,7 @@ import {
 } from "@obsidion/web-ds"
 import { useBack } from "../../ui/hooks"
 import { requestAmountLabel } from "../../ui/format"
-import { declineRequestById } from "@obsidion/wallet-features/engine/contacts/requestActions"
+import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useSession } from "../../session/session"
 import { IncomingRequestDetailModal } from "./IncomingRequestDetailModal"
 import { RequestsUnavailableNotice } from "./RequestsUnavailableNotice/RequestsUnavailableNotice"

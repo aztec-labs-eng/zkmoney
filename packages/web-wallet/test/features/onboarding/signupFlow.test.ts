@@ -15,9 +15,9 @@ import {
 import {
   openSignupFlow,
   type SignupInputs,
-} from "@obsidion/wallet-features/engine/onboarding/signupFlow"
+} from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import { signupFront } from "../../../src/features/onboarding/OnboardingScreen/signupFront"
-import type { GateResult } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { GateResult } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../../src/platform/browserPlatform"
 import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"

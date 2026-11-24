@@ -45,13 +45,13 @@ import {
   type PlannedLeg,
   type SwapCommit,
   type WithdrawStage,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import {
   FEE_UNAVAILABLE_COPY,
   useSwapSimulation,
   WithdrawalEstimate,
 } from "../withdraw/withdrawQuote"
-import { paylinkTuple } from "@obsidion/wallet-features/engine/paylink/paylinkSource"
+import { paylinkTuple } from "@obsidion/wallet-features/flows/paylink/paylinkSource"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
@@ -69,19 +69,19 @@ import { useTxAmountCap } from "../token/useTxAmountCap"
 import { ChainIcon } from "../../ui/ChainIcon/ChainIcon"
 import { PickerList } from "../../ui/PickerList/PickerList"
 import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
-import type { ClaimToL1Choice } from "@obsidion/wallet-features/engine/paylink/claimFlow"
+import type { ClaimToL1Choice } from "@obsidion/wallet-features/flows/paylink/claimFlow"
 import claimCopy from "./ClaimToL1Modal.copy"
 import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"
-import type { BridgeOutChoice } from "@obsidion/wallet-features/engine/withdraw/bridgeOut"
-import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
-import { openClaimRouteFlow } from "@obsidion/wallet-features/engine/paylink/claimRouteFlow"
+import type { BridgeOutChoice } from "@obsidion/wallet-features/flows/withdraw/bridgeOut"
+import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { openClaimRouteFlow } from "@obsidion/wallet-features/flows/paylink/claimRouteFlow"
 import {
   claimBridgeChoice,
   claimBridgeCovers,
   selectClaimBridge,
-} from "@obsidion/wallet-features/engine/paylink/claimBridgeView"
+} from "@obsidion/wallet-features/flows/paylink/claimBridgeView"
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
 const UNREAD = memoryStore<undefined>(undefined).readonly

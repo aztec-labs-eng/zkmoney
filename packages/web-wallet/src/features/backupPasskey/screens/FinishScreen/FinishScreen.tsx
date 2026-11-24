@@ -9,7 +9,7 @@ import {
   promptsLine,
   type BackupMoveRow,
   type BackupScreenProps,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import {
   AddTracker,

@@ -8,7 +8,7 @@ import { useAfter, useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
 import { handOffAccount, useSession } from "../../session/session"
 import { usePxeBoot } from "../../ui/PxeBoot"
-import { warnFailure } from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
+import { warnFailure } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import { buildBackupFlowDeps } from "./backupPasskeyRuntime"
 import { getRotationDriver } from "./rotationDrive"
 

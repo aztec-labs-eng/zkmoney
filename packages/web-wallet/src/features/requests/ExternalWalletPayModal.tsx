@@ -41,7 +41,7 @@ import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { BridgeInModal } from "../deposit/BridgeInModal/BridgeInModal"
-import { bridgeRoutes } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+import { bridgeRoutes } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { acrossBridge } from "../../session/walletChains"
 import {
   DepositFlow,
@@ -62,18 +62,18 @@ import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySourc
 import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { useTargetCapacity } from "../deposit/targetCapacity"
 import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
-import type { AccountlessResolveResult } from "@obsidion/wallet-features/engine/requests/accountlessRequest"
-import { requestAmountDisplay } from "@obsidion/wallet-features/engine/requests/requestLink"
+import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
+import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import {
   clearPayment,
   holdPayment,
   paymentHeld,
-} from "@obsidion/wallet-features/engine/requests/unresolvedPayment"
+} from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
 import { bridgePaymentHold } from "./bridgePaymentHold"
 import { useRowTxAmountCap } from "../token/useTxAmountCap"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
-import { openPayFlow } from "@obsidion/wallet-features/engine/requests/payFlow"
-import { payFixedAmounts } from "@obsidion/wallet-features/engine/requests/payTransition"
+import { openPayFlow } from "@obsidion/wallet-features/flows/requests/payFlow"
+import { payFixedAmounts } from "@obsidion/wallet-features/flows/requests/payTransition"
 import payCopy from "./ExternalWalletPayModal.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"

@@ -1,4 +1,4 @@
-import type { BridgeOutChain } from "../engine/withdraw/bridgeOutQuote"
+import type { BridgeOutChain } from "../flows/withdraw/bridgeOutQuote"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
 /** Where ether.fi Cash shows the user the address its balance is funded at. */
