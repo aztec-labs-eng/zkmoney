@@ -186,6 +186,7 @@ describe("capture service boundary contracts", () => {
           tag: "ada",
           senderTag: "bob",
           amountDisplay: "24",
+          walletAsset: { logo: "", price: 1 },
         },
         (stage) => {
           if (stage === "proving") throw cancelled
@@ -230,6 +231,7 @@ describe("capture service boundary contracts", () => {
           tag: "ada",
           senderTag: "bob",
           amountDisplay: "24",
+          walletAsset: { logo: "", price: 1 },
         },
         () => {},
       ),

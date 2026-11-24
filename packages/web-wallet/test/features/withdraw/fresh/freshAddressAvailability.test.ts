@@ -1,14 +1,12 @@
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import {
   useFreshAddressAvailable,
   useSwapEscrowAvailable,
-} from "../../../../src/features/withdraw/freshAddressAvailability"
+} from "../../../../src/features/withdraw/useSwapAvailability"
 import { openTestSession } from "../../../support/session"
-
-vi.hoisted(() => vi.stubEnv("VITE_FRESH_ADDRESS_SHOWCASE", "true"))
 
 describe.each([
   ["useFreshAddressAvailable", useFreshAddressAvailable],
@@ -16,7 +14,7 @@ describe.each([
 ])("%s", (_, hook) => {
   it("opens under the showcase flag without reading the manifest", async () => {
     const { chain } = openTestSession({
-      config: { network: Network.TESTNET, features: {} } as never,
+      config: { network: Network.TESTNET, features: {}, swapRouteShowcase: true } as never,
     }).page
     const host = document.createElement("div")
     const Probe = () => createElement("span", null, String(hook()))

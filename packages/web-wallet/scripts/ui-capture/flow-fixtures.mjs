@@ -7,7 +7,7 @@ export function flowFixturePlugin(walletDir) {
     [
       ["dev/seedDemo.ts", "seed.ts"],
       ["dev/demoDeposit.ts", "demo-deposit.ts"],
-      ["features/contacts/contactPay.ts", "contact-pay.ts"],
+      ["../../wallet-features/src/engine/contacts/contactPay.ts", "contact-pay.ts"],
       ["../../wallet-features/src/engine/paylink/sponsoredPaylink.ts", "paylinks.ts"],
       ["../../wallet-features/src/engine/paylink/paylinkExit.ts", "paylink-exit.ts"],
       ["../../wallet-features/src/engine/withdraw/withdrawGateway.ts", "withdraw.ts"],
@@ -17,11 +17,11 @@ export function flowFixturePlugin(walletDir) {
       ["session/useL1Wallet.ts", "l1-wallet.ts"],
       ["../../front-core/src/engine/deposits/l1DepositTokenBalance.ts", "deposit-balance.ts"],
       ["app/depositProcessing.ts", "deposit-processing.ts"],
-      ["features/allowance/readAllowance.ts", "allowance.ts"],
+      ["../../front-core/src/engine/sponsorship/readAllowance.ts", "allowance.ts"],
       ["features/withdraw/withdrawQuote.tsx", "swap-simulation.ts"],
       ["features/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
       ["features/withdraw/useEtherfiAddressVerdict.ts", "etherfi-check.ts"],
-      ["features/requests/accountlessRequest.ts", "request-landing.ts"],
+      ["../../wallet-features/src/engine/requests/accountlessRequest.ts", "request-landing.ts"],
       ["lib/feedback.ts", "feedback.ts"],
       ["features/registration/webRegistration.ts", "registration.ts"],
       [

@@ -4,7 +4,7 @@ import { ChecklistRow, SheetCard, SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../../ui/format"
-import { lockedUntil } from "../../../migration/residualNotes"
+import { lockedUntil } from "@obsidion/wallet-features/engine/migration/residualNotes"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { reportBlockAction } from "../../backupFunnel"
 import type {
