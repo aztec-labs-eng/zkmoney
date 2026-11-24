@@ -827,9 +827,6 @@ importers:
       '@obsidion/wallet-features':
         specifier: workspace:*
         version: link:../wallet-features
-      '@oxide/l1-contracts':
-        specifier: workspace:*
-        version: link:../../vendor/oxide/yarn-project/l1-contracts
       viem:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)

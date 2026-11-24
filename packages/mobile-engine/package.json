@@ -25,7 +25,6 @@
     "@obsidion/passkey-web": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@obsidion/wallet-features": "workspace:*",
-    "@oxide/l1-contracts": "workspace:*",
     "viem": "2.57.1"
   },
   "devDependencies": {

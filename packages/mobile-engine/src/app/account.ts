@@ -3,10 +3,10 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { loadOxideDeployment, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
   claimSipaDeposits,
+  createChainFacts,
   createContacts,
   createOxideL1Reader,
   createOxideTeeSignerSource,
@@ -18,7 +18,6 @@ import {
   keyedService,
   memoryStore,
   openTeeSigner,
-  portalTokenImmutables,
   resolveTagViaRegistry,
   scanSipaDeposits,
   setupSipaDiscovery,
@@ -35,13 +34,10 @@ import {
   WebAuthnAlphaAuthProvider,
   predictAccountAddressLocally,
   readClaimFpcIdentityCatalog,
-  readDeploymentTable,
   sipaNullifierHidingKey,
   type ObsidionWallet,
-  type OxideTokenImmutables,
 } from "@obsidion/sdk"
-import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
-import { defineChain, erc20Abi, type Address, type PublicClient } from "viem"
+import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
@@ -81,8 +77,6 @@ export interface PageDeps {
   payment: Pick<PaymentStage, "hear">
 }
 
-type PortalClient = ConstructorParameters<typeof OxidePortalContract>[0]
-
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
 const TEE_READY_MS = 90_000
 
@@ -98,40 +92,18 @@ const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K)
 export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const { wallet, l1, l1Scans, network, l1ChainId } = ctx
   const contracts = wallet.contractService
-  const portalAt = (portal: string) =>
-    new OxidePortalContract(l1 as unknown as PortalClient, portal as Address)
-
-  const deployment = page.query<[], PinnedOxideDeployment>("deployment", {
-    load: () => loadOxideDeployment({ ...ctx.oxide, network }),
-  })
+  const chain = createChainFacts(
+    { network, oxideProfile: ctx.oxide },
+    { query: page.query, client: () => l1 },
+  )
   /** The rows a deposit settles on, each token's symbol and decimals read off L1. */
   const rows = page.query<[], SipaRow[]>("depositRows", {
-    load: async (signal) => {
-      const table = await readDeploymentTable(l1, (await deployment().read(signal)).deployment)
-      return sipaRows(table, l1ChainId, async (address) => {
-        const [symbol, decimals] = await Promise.all([
-          l1.readContract({ address, abi: erc20Abi, functionName: "symbol" }),
-          l1.readContract({ address, abi: erc20Abi, functionName: "decimals" }),
-        ])
-        return { symbol, decimals }
-      })
-    },
+    load: async (signal) =>
+      sipaRows(await chain.deploymentTable.read(signal), l1ChainId, (address) =>
+        chain.tokenMetadata(address).read(signal),
+      ),
   })
-  const txAmountCap = page.query<[string], bigint>("txAmountCap", {
-    load: (portal) => portalAt(portal).getTxAmountCap(),
-  })
-  const tokenImmutables = page.query<[string], OxideTokenImmutables>("tokenImmutables", {
-    load: async (token, signal) => {
-      const { bridges } = (await deployment().read(signal)).deployment
-      const bridge = bridges.find((b) => same(b.l2Token, token))
-      if (!bridge) throw new WalletError("config.invalid", `no bridge lists the token ${token}`)
-      return portalTokenImmutables(portalAt(bridge.portal), bridge.tuple.l2TokenImmutables)
-    },
-  })
-  TokenService.setImmutablesSource((token) => tokenImmutables(token.toString()).read())
-
-  /** The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain. */
-  const pinnedTuple = async () => (await deployment().read()).pinned.tuple
+  TokenService.setImmutablesSource((token) => chain.tokenImmutablesOf(token.toString()).read())
 
   /** What names an account on Ethereum, for this rollup alone. */
   const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
@@ -316,7 +288,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           db,
           stealthPublicKey,
           recoveryAccount,
-          txAmountCap: (row) => txAmountCap(row.portal).read(signal),
+          txAmountCap: (row) => chain.txAmountCap(row.portal).read(signal),
           l1ChainId,
           networkId: wallet.networkId,
           // No deposit to the account predates the deployment.
@@ -340,7 +312,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
   return {
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
-      const tuple = await pinnedTuple()
+      // The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain.
+      const tuple = await chain.oxideTuple.read()
       const found = await signIn(await signInChain(tuple), assertion)
       const held = await wallet.pxe.getRegisteredAccounts()
       return {
