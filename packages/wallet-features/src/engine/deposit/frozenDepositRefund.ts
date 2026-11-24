@@ -11,6 +11,7 @@ import {
   tokenMetadata,
   type DepositTokenFacts,
   type L1ExitChannel,
+  type OpenSourceChain,
   type Page,
   type Session,
   type SipaDeposit,
@@ -26,7 +27,7 @@ import {
   openOldVersionExit,
   type WithdrawableSource,
 } from "../migration/oldVersionWithdraw"
-import { sweptDepositsOf, type OpenSourceChain } from "../migration/sourceSipaSources"
+import { sweptDepositsOf } from "../migration/sourceSipaSources"
 import {
   runFrozenExit,
   type FrozenExitProgress,

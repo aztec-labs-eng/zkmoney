@@ -33,7 +33,7 @@ import {
 } from "@obsidion/wallet-features/engine/withdraw/withdrawQuoteView"
 import { openL1Wallet } from "../../../src/session/l1Wallet"
 import { testPlatform, testWagmi } from "../../support/page"
-import { testQuery } from "../../support/query"
+import { answered, testQuery } from "../../support/query"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 const BASE = 8453
@@ -156,7 +156,11 @@ function fakeAuth() {
   }
 }
 
-function harness(initial: WithdrawState, over: Partial<WithdrawFlowDeps> = {}) {
+function harness(
+  initial: WithdrawState,
+  over: Partial<WithdrawFlowDeps> = {},
+  quotes: WithdrawQuotes = QUOTES,
+) {
   const saved: WithdrawPlan[] = []
   const auth = fakeAuth()
   const bridge = bridgeQuotes()
@@ -176,12 +180,13 @@ function harness(initial: WithdrawState, over: Partial<WithdrawFlowDeps> = {}) {
         throw new WalletError("unknown", "no swap here")
       },
     }),
+    executorTerms: answered({ fee: dai("0.1") - WITHDRAW_RELAYER_TIP }),
     ...over,
   }
   const balance = { wallet: WALLET }
   const inputs = (): WithdrawInputs => ({
-    view: selectWithdrawQuote(flow.state.get(), QUOTES, balance),
-    quotes: QUOTES,
+    view: selectWithdrawQuote(flow.state.get(), quotes, balance),
+    quotes,
     balance,
     screener: passThroughScreener,
     network: "Ethereum",
@@ -315,5 +320,47 @@ describe("openWithdrawFlow: solve", () => {
     // The first guess is To plus the fixed fee; the second lands within a cent of To.
     expect(bridge.asked[0]).toBe(dai("99.5"))
     expect(flow.state.get().solve?.from).toBe(dai("100"))
+  })
+
+  const atStandard = () =>
+    harness(
+      { ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1), speed: "standard" },
+      {},
+      {
+        ...QUOTES,
+        offer: {
+          proverTip: dai("0.4"),
+          standardEtaSeconds: 1800,
+          tippedEtaSeconds: 480,
+          worstSpeedupSeconds: 1320,
+          measured: true,
+        },
+      },
+    )
+
+  it("solves a typed To again at the speed picked, pricing the direct fee at its tip", async () => {
+    const { flow } = atStandard()
+    flow.typed("20", "to")
+    await expect
+      .poll(() => flow.state.get().solve)
+      .toMatchObject({ from: dai("20.1"), fee: dai("0.1") })
+    // The last render's quote was priced without the tip; the solve prices Fast's own.
+    flow.speed("faster")
+    await expect
+      .poll(() => flow.state.get().solve)
+      .toMatchObject({ from: dai("20.5"), fee: dai("0.5") })
+  })
+
+  it("solves a direct To whose first guess falls under the new speed's fee", async () => {
+    const { flow } = atStandard()
+    flow.typed("0.2", "to")
+    await expect
+      .poll(() => flow.state.get().solve)
+      .toMatchObject({ from: dai("0.3"), fee: dai("0.1") })
+    // The guess at Standard's fee is 0.3, under Fast's 0.5.
+    flow.speed("faster")
+    await expect
+      .poll(() => flow.state.get().solve)
+      .toMatchObject({ from: dai("0.7"), fee: dai("0.5") })
   })
 })

@@ -62,7 +62,7 @@ import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySourc
 import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { useTargetCapacity } from "../deposit/targetCapacity"
 import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
-import type { AccountlessResolveResult } from "./accountlessRequest"
+import type { AccountlessResolveResult } from "@obsidion/wallet-features/engine/requests/accountlessRequest"
 import { requestAmountDisplay } from "@obsidion/wallet-features/engine/requests/requestLink"
 import {
   clearPayment,
@@ -71,9 +71,9 @@ import {
 } from "@obsidion/wallet-features/engine/requests/unresolvedPayment"
 import { bridgePaymentHold } from "./bridgePaymentHold"
 import { useRowTxAmountCap } from "../token/useTxAmountCap"
-import type { PayStart } from "./payStart"
-import { openPayFlow } from "./payFlow"
-import { payFixedAmounts } from "./payTransition"
+import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
+import { openPayFlow } from "@obsidion/wallet-features/engine/requests/payFlow"
+import { payFixedAmounts } from "@obsidion/wallet-features/engine/requests/payTransition"
 import payCopy from "./ExternalWalletPayModal.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"

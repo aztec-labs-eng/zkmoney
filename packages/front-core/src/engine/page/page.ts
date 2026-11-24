@@ -2,15 +2,19 @@
  * The Page's engine: what a front builds once, from its platform and the resolved config. Every
  * session it opens shares it. It reaches the host only through `WalletPlatform`.
  */
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Pace } from "@obsidion/core/cadence"
+import type { ErrorCode } from "@obsidion/core/errors"
 import type {
   PasskeyChoice,
   PasskeyCreation,
   PasskeyReach,
   PasskeyTypes,
+  OxideEnvTuple,
   SignInRoute,
   SourceAccountKeys,
   SourceGenerationModule,
+  SourceGenerationSession,
 } from "@obsidion/core/types"
 import type {
   AlphaAuthProvider,
@@ -25,6 +29,7 @@ import type {
   RecoveryMetadata,
 } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
+import type { RequestBroadcaster } from "../../xmtp/RequestBroadcaster"
 import type { AccountRecord } from "../account/account"
 import type { ProofSealer } from "../account/zkJwtProofs"
 import type { IdentityView, WalletIdentity } from "../account/identity"
@@ -239,6 +244,29 @@ export interface SourceGenerations {
   withSigner<T>(wrap: (sign: SourceSign) => SourceSign, step: () => Promise<T>): Promise<T>
 }
 
+/**
+ * Where a retired deployment is read: through a PXE of this release, or, on a rollup of another
+ * Aztec generation, through that generation's session.
+ */
+export type SourceChain =
+  | { kind: "pxe"; wallet: ObsidionWallet; account: ObsidionAccount }
+  | { kind: "generation"; session: SourceGenerationSession }
+
+/**
+ * Opens the account's chain on `historic`, a retired tuple, from `active`, the account on this
+ * rollup. The front opens it: another generation's session runs from that generation's own bundle.
+ */
+export type OpenSourceChain = (
+  active: { wallet: ObsidionWallet; account: ObsidionAccount },
+  current: OxideEnvTuple,
+  historic: OxideEnvTuple,
+) => Promise<SourceChain>
+
+/** The keys a retired rollup's account opens under: the session's secret key and passkey provider. */
+export interface SourceChainKeys extends Pick<AlphaAuthService, "getSecretKey"> {
+  sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined>
+}
+
 /** Where the front goes when the wallet leaves the page. */
 export interface Navigation {
   /** Leaves for sign-in with a full reload. */
@@ -323,6 +351,14 @@ export interface PlatformErrors {
   message(error: unknown): string
   /** A `WalletError`'s words, its data filled in; undefined for any other error. */
   words(error: unknown): string | undefined
+}
+
+/** How the front sends a payment request between contacts. */
+export interface PlatformMessaging {
+  /** A broadcaster over the front's live sender, or null while it cannot send. */
+  broadcaster(): RequestBroadcaster | null
+  /** The code a send fails with while the front cannot send. */
+  unavailableCode(): ErrorCode
 }
 
 /** An analytics event's properties: flat values only. */
@@ -778,10 +814,16 @@ export interface WalletPlatform {
     locks: DeviceLocks
   }
   generations: SourceGenerations
+  /**
+   * Opens the account's chain on a retired deployment: through the node `page`'s profile names for
+   * it, under `auth`'s keys.
+   */
+  sourceChainOpener(page: Session["page"], auth: SourceChainKeys): OpenSourceChain
   /** Starts the backend a local refund proves on; later calls share the first start. */
   startProver(): Promise<unknown>
   errors: PlatformErrors
   telemetry: PlatformTelemetry
+  messaging: PlatformMessaging
   provers: PlatformProvers
   googleSignIn: GoogleSignIn
   /** Seals an account's proofs under its key for `domain`, so only that account opens them. */

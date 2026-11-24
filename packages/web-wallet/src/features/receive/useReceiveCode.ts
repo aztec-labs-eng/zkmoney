@@ -1,15 +1,9 @@
 import {
-  loadRecords,
-  receivesForRequest,
   isUnfundedSipaDeposit,
   payerAddedToContacts,
-  randomCodeRequestId,
-  payerForPaidLink,
-  type ContactRow,
   type ReceiveCode,
   NO_SERVICE,
   serviceStatus,
-  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../session/contacts"
@@ -18,98 +12,24 @@ import { isDemoMode } from "../../dev/demoFlag"
 import { useSession } from "../../session/session"
 import { useDepositWatch } from "../sipa/useDepositWatch"
 import {
-  createAndStoreRequestLink,
-  requestLinkOrigin,
-} from "@obsidion/wallet-features/engine/requests/requestLinkCreation"
-import {
-  CODE_ADDRESS_MAX_AGE_MS,
   clearCode,
   codeIsStale,
   currentCode,
   nextCode,
   openCode,
-  receiveCodeId,
   setCodeAmount,
   type CodeDeps,
   type CodeForm,
 } from "@obsidion/wallet-features/receive/receiveCode"
+import {
+  watchRequestPayment,
+  type CodePayment,
+  type PaidCode,
+} from "@obsidion/wallet-features/engine/receive/watchRequestPayment"
+import { walletCodeDeps } from "@obsidion/wallet-features/engine/receive/walletCodeDeps"
 
 /** How often a failed or address-less code is retried. */
 const POLL_MS = 10_000
-
-export interface CodePayment {
-  amount: number
-  via: "private" | "ethereum"
-  /** Who paid; an Ethereum payment names nobody. */
-  payer?: string
-  /** The payer is a full contact. */
-  added?: boolean
-  /** The paid code held an address, so the next one holds a new one. */
-  hadAddress: boolean
-}
-
-/** A payment as saved: `added` is read from the payer's contact as it changes. */
-type PaidCode = Omit<CodePayment, "added"> & { payerId?: string }
-
-/**
- * Calls `onPaid` once, when the code's request reads paid: by a receive carrying its id, else by a
- * deposit to its address. A failed read leaves it to the next update. Returns the stop.
- */
-export function watchRequestPayment(
-  code: ReceiveCode,
-  deps: {
-    session: Pick<Session, "requests" | "transfers" | "sipaDeposits">
-    contacts: () => readonly ContactRow[]
-    onPaid: (found: Omit<PaidCode, "hadAddress">) => void
-  },
-): () => void {
-  const { requests, transfers, sipaDeposits } = deps.session
-  /** What a claimed deposit to the code's address credited; the request's own amount without one. */
-  const sweptAmount = async (requested: number) => {
-    if (!code.address) return requested
-    const credited = Number((await sipaDeposits.get(code.address))?.amount)
-    return credited > 0 ? credited : requested
-  }
-  let done = false
-  // One read at a time; a failed one lets the next update try again.
-  let reading = false
-  const check = async () => {
-    const row = requests.view.get().find((r) => r.id === code.requestId)
-    if (done || reading || row?.status !== "fulfilled") return
-    reading = true
-    try {
-      const hash = row.fulfillmentTxHash?.toLowerCase()
-      const paying = await loadRecords(transfers.where("request", code.requestId.toLowerCase()))
-      const receives = receivesForRequest(paying, code.requestId)
-      const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
-      if (!tx) {
-        const amount = await sweptAmount(row.amount)
-        if (done) return
-        done = true
-        return deps.onPaid({ via: "ethereum", amount })
-      }
-      if (done) return
-      done = true
-      const payer = payerForPaidLink(row, receives, deps.contacts())
-      deps.onPaid({
-        via: "private",
-        amount: tx.token.amount * (tx.token.price || 1),
-        payer: payer?.displayName,
-        payerId: payer?.contact?.id,
-      })
-    } finally {
-      reading = false
-    }
-  }
-  const onChange = () =>
-    void check().catch((err) => console.warn("[receive] payment read failed:", err))
-  onChange()
-  const unsubscribe = requests.view.subscribe(onChange)
-  return () => {
-    done = true
-    unsubscribe()
-  }
-}
 
 /**
  * Receive's code and what paid it. Watches the address on Ethereum and the request id on private
@@ -119,6 +39,7 @@ export function useReceiveCode(enabled: boolean) {
   const identity = useStore(useSession().identity).value
   const tag = identity?.handle
   const session = useSession()
+  const { now } = session.page
   const rollupAddress = useStore(session.page.networkId)
   const { requests, sipaDeposits, sipaAddresses, receiveCodes, token } = session
   const contracts = useStore(session.contractService, serviceStatus)
@@ -141,45 +62,8 @@ export function useReceiveCode(enabled: boolean) {
   }, [paidWith, payerContact])
 
   const walletDeps = useMemo((): CodeDeps | null => {
-    if (!enabled || !tag || !rollupAddress || !built || !token || !sipaAddresses || !receiveCodes)
-      return null
-    return {
-      codes: receiveCodes,
-      id: receiveCodeId(rollupAddress, tag),
-      requester: identity?.address,
-      readyAddress: () =>
-        sipaAddresses.readyAddress(CODE_ADDRESS_MAX_AGE_MS).catch((err) => {
-          console.warn("[receive] no ready address:", err)
-          return null
-        }),
-      mint: async (args) => {
-        const info = await (await token.ready()).fetchTokenInformation()
-        return createAndStoreRequestLink(
-          {
-            requestId: randomCodeRequestId(),
-            compact: true,
-            requesterTag: tag,
-            requesterAddress: identity?.address,
-            tokenAddress: info.address,
-            tokenDecimals: info.decimals,
-            tokenSymbol: info.symbol,
-            networkId: rollupAddress,
-            baseUrl: requestLinkOrigin(location.origin, session.network),
-            ...args,
-          },
-          requests,
-          async (sipa) => (await sipaDeposits.get(sipa))?.origin,
-        )
-      },
-      cancel: (requestId) => requests.cancel(requestId),
-      paid: async (code) => {
-        const saved = (await requests.all()).find((r) => r.id === code.requestId)
-        if (saved?.status === "fulfilled") return true
-        if (!code.address) return false
-        const record = await sipaDeposits.get(code.address)
-        return !!record && !isUnfundedSipaDeposit(record)
-      },
-    }
+    if (!enabled || !tag || !rollupAddress || !built) return null
+    return walletCodeDeps(session, { tag, networkId: rollupAddress, requester: identity?.address })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1941
   }, [
     enabled,
@@ -229,18 +113,18 @@ export function useReceiveCode(enabled: boolean) {
     },
     [deps, run],
   )
-  const refresh = useCallback(() => load((d) => currentCode(d, Date.now())), [load])
+  const refresh = useCallback(() => load((d) => currentCode(d, now())), [load, now])
 
   // Each visit opens on a plain code, retried while it cannot be made.
   // eslint-disable-next-line local/effect-hook -- ZKM-1941
-  useEffect(() => load((d) => openCode(d, Date.now())), [load])
+  useEffect(() => load((d) => openCode(d, now())), [load, now])
   // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     if (!failed || code) return
     // eslint-disable-next-line local/timer-in-view -- ZKM-1941
-    const timer = setTimeout(() => load((d) => openCode(d, Date.now())), POLL_MS)
+    const timer = setTimeout(() => load((d) => openCode(d, now())), POLL_MS)
     return () => clearTimeout(timer)
-  }, [failed, code, load])
+  }, [failed, code, load, now])
 
   // A paid code never shows again: it is dropped at once and its replacement retried until minted.
   const retry = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -252,7 +136,7 @@ export function useReceiveCode(enabled: boolean) {
       setPayment({ ...found, hadAddress: !!paidCode.address })
       setCode(undefined)
       const replace = () =>
-        void run(() => nextCode(deps, paidCode, Date.now()))
+        void run(() => nextCode(deps, paidCode, now()))
           .then(setCode)
           .catch((err) => {
             console.warn("[receive] next code not minted, retrying:", err)
@@ -261,7 +145,7 @@ export function useReceiveCode(enabled: boolean) {
           })
       replace()
     },
-    [deps, run],
+    [deps, run, now],
   )
 
   // Ethereum: the rail's record of the address. A funded record is the payment.
@@ -279,11 +163,11 @@ export function useReceiveCode(enabled: boolean) {
   useEffect(() => {
     if (!code || payment || demo) return
     const replaceStale = () => {
-      if (!code.address || codeIsStale(code, Date.now(), deps?.requester)) refresh()
+      if (!code.address || codeIsStale(code, now(), deps?.requester)) refresh()
     }
     // eslint-disable-next-line local/timer-in-view -- ZKM-1941
     return session.page.pace.every(POLL_MS, replaceStale)
-  }, [code, payment, demo, refresh, deps?.requester, session.page.pace])
+  }, [code, payment, demo, refresh, deps?.requester, session.page.pace, now])
 
   // Private: a receive carrying the code's request id pays it.
   // eslint-disable-next-line local/effect-hook -- ZKM-1941
@@ -300,14 +184,14 @@ export function useReceiveCode(enabled: boolean) {
     async (form: CodeForm) => {
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!deps) throw new Error("wallet not ready")
-      setCode(await run(() => setCodeAmount(deps, form, Date.now())))
+      setCode(await run(() => setCodeAmount(deps, form, now())))
     },
-    [deps, run],
+    [deps, run, now],
   )
   const clearAmount = useCallback(async () => {
     if (!deps) return
-    setCode(await run(() => clearCode(deps, Date.now())))
-  }, [deps, run])
+    setCode(await run(() => clearCode(deps, now())))
+  }, [deps, run, now])
 
   return {
     tag,

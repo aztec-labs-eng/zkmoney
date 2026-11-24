@@ -25,8 +25,8 @@ import {
   paylinkWindowRevert,
 } from "@obsidion/front-core"
 import type { AcrossBridge } from "@obsidion/config-client"
+import { itemNote } from "@obsidion/wallet-features/engine/migration/residualNotes"
 import { rowLabels, stepCounter } from "../features/backupPasskey/screens/AddTracker/trackerSteps"
-import { itemNote } from "../features/migration/residualNotes"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import {
   operationText,

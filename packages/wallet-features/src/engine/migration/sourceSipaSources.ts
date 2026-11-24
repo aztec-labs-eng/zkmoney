@@ -4,11 +4,7 @@
  * logs. A new device finds them too.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type {
-  OxideEnvTuple,
-  SourceGenerationSession,
-  SourceSipaScan as SourceSipaScanParams,
-} from "@obsidion/core/types"
+import type { OxideEnvTuple, SourceSipaScan as SourceSipaScanParams } from "@obsidion/core/types"
 import {
   deploymentScanRange,
   composeWireNameHash,
@@ -22,6 +18,7 @@ import {
   WalletError,
   type Page,
   type RefundableSipaSource,
+  type SourceChain,
 } from "@obsidion/front-core/headless"
 import {
   fetchHistoricalResolverKeys,
@@ -29,28 +26,8 @@ import {
   resolverSelectionPolicy,
   fetchSipaEvents,
   predictAccountAddress,
-  type ObsidionAccount,
-  type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Address, Hex, PublicClient } from "viem"
-
-/**
- * Where a retired deployment is read: through a PXE of this release, or, on a rollup of another
- * Aztec generation, through that generation's session.
- */
-export type SourceChain =
-  | { kind: "pxe"; wallet: ObsidionWallet; account: ObsidionAccount }
-  | { kind: "generation"; session: SourceGenerationSession }
-
-/**
- * Opens the account's chain on `historic`, a retired tuple, from `active`, the account on this
- * rollup. The front opens it: another generation's session runs from that generation's own bundle.
- */
-export type OpenSourceChain = (
-  active: { wallet: ObsidionWallet; account: ObsidionAccount },
-  current: OxideEnvTuple,
-  historic: OxideEnvTuple,
-) => Promise<SourceChain>
 
 /** The derivations a scan finds the account's SIPAs with. */
 export interface SipaDerivation {
