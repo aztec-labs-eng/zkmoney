@@ -7,11 +7,16 @@ import {
   runBackgroundOperation,
   runListedOperation,
   type OperationInput,
-} from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+} from "../../operations/operations"
+import { flowCancelled } from "../../operations/flowCancelled"
 import type { MigrationSendGate } from "@obsidion/sdk"
-import type { Session } from "@obsidion/front-core"
+import type { Page, Session } from "@obsidion/front-core/headless"
 import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
+
+/** The session an upgrade's sends run in: its operations, and the page's prover, clock and platform. */
+type GatedSession = Pick<Session, "operations"> & {
+  page: Pick<Page, "prover" | "now" | "platform">
+}
 
 /**
  * Runs one upgrade step that sends one transaction as its own background operation: it waits its
@@ -19,7 +24,7 @@ import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
  * inside another background operation, because it would wait for itself.
  */
 export const backgroundSend =
-  (session: Pick<Session, "operations" | "page">): MigrationSendGate =>
+  (session: GatedSession): MigrationSendGate =>
   (step) =>
     runBackgroundOperation(
       session,
@@ -35,7 +40,7 @@ export const backgroundSend =
  * each transaction through {@link backgroundSend}.
  */
 export function runGatedMigrationQueue<T extends MigrationQueueJob>(
-  session: Pick<Session, "operations" | "page">,
+  session: GatedSession,
   operation: OperationInput,
   jobs: T[],
   options: Omit<Parameters<typeof runMigrationQueue<T>>[1], "prepare" | "exclusive"> & {

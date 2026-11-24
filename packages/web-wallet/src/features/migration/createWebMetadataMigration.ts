@@ -33,7 +33,7 @@ import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
 import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
-import { SourceBusyError } from "./migrationErrors"
+import { SourceBusyError } from "@obsidion/wallet-features/migration/migrationErrors"
 import { sharePriceAt } from "../savings/savingsLine"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 

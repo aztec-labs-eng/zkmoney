@@ -3,7 +3,7 @@ import type {
   MetadataMigrationController,
   MetadataMigrationSummary,
   MetadataMigrationRecord,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 export interface MigrationQueueJob {
   controller: MetadataMigrationController
