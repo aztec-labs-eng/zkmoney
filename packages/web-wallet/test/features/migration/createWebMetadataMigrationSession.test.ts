@@ -10,42 +10,11 @@ const h = vi.hoisted(() => ({
   sign: vi.fn(async () => ({ signature: "0x01" })),
 }))
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(({
-    openDatabase,
-    memoryStore,
-    queries,
-    ACROSS_INPUT_DECIMALS,
-    TICKET_SIGNUP_PREFIX,
-    TICKET_SPENT_KEY,
-  }) => ({
-    openDatabase,
-    memoryStore,
-    queries,
-    ACROSS_INPUT_DECIMALS,
-    TICKET_SIGNUP_PREFIX,
-    TICKET_SPENT_KEY,
-  }))(await importOriginal<typeof import("@obsidion/front-core")>()),
-  createMetadataMigrationSession: h.session,
-  portalContract: vi.fn(),
-  pubkeyToR1KeyArg: (hex: string) => ({ qx: hex, qy: hex }),
-  UpgradeActivity: { get: () => ({}) },
-  WalletSyncCoordinator: {},
-  BROADCASTS_STORAGE_KEY: "broadcasts",
-  OPERATIONS_STORAGE_KEY: "operations",
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   createLocalMetadataMigrationSource: vi.fn(),
   FrozenMetadataMigrationSource: class {},
   frozenRuntimeFromSourceGeneration: vi.fn(),
-}))
-vi.mock("../../../src/config/oxideTuple", () => ({
-  l1MulticallClient: () => ({}),
-}))
-vi.mock("../../../src/session/account", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/session/account")>()),
-  collectOnboardingKeys: async () => ({ secretKey: {}, pubkeyHex: "0x04ab", authProvider: {} }),
 }))
 vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   historicTokenContext: vi.fn(),
@@ -55,9 +24,9 @@ vi.mock("../../../../wallet-features/src/engine/migration/sourceSipaSources", ()
 }))
 
 const { createWebMetadataMigration } = await import(
-  "../../../src/features/migration/createWebMetadataMigration"
+  "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"
 )
-const { seedDeviceKeys, testCore } = await import("../../support/page")
+const { seedDeviceKeys, testCore, testPlatform } = await import("../../support/page")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
 const { FakeLocks } = await import("../../support/fakeLocks")
@@ -71,7 +40,11 @@ type Run = {
 }
 
 const tuple = { portal: `0x${"ab".repeat(20)}` } as never
-const account = { getAddress: () => `0x${"01".repeat(32)}` } as never
+const passkey = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+const account = {
+  getAddress: () => `0x${"01".repeat(32)}`,
+  getAuthProvider: () => passkey,
+} as never
 
 beforeEach(() => {
   localStorage.clear()
@@ -84,11 +57,17 @@ async function compose(): Promise<Run> {
     wallet: {} as never,
     account,
     deposits: { get: async () => undefined },
-    auth: { signMetadataChallenge: h.sign } as never,
+    auth: {
+      signMetadataChallenge: h.sign,
+      sessionKeys: async () => ({ secretKey: {}, authProvider: passkey }),
+    } as never,
     own: {
       page: {
         config: { network: "sandbox" },
-        chain: fakeReads({ feeTokenBridgeTuple: async () => tuple }),
+        chain: Object.assign(fakeReads({ feeTokenBridgeTuple: async () => tuple }), {
+          l1MulticallClient: () => ({}),
+        }),
+        platform: testPlatform(),
       },
       namespace: { id: "wallet-1" },
       device: testCore().device,
@@ -100,6 +79,8 @@ async function compose(): Promise<Run> {
     toTokenService: {} as never,
     historic: tuple,
     current: tuple,
+    sourceChain: vi.fn(),
+    steps: { session: h.session as never },
   })
   return run as unknown as Run
 }

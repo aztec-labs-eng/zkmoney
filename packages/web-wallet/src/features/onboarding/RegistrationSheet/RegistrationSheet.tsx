@@ -2,14 +2,13 @@ import { useState, type ReactNode } from "react"
 import type { Address } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
-import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
+import { formatDateLabel, formatTimeLabel, registrationOverLimit } from "@obsidion/front-core"
 import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { OnboardingCard } from "../OnboardingCard"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {
   DepositAddressRow,
   DepositPayBlock,
-  registrationOverLimit,
   useRegistrationFunding,
 } from "../steps/DepositAddress/DepositAddress"
 import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
@@ -33,7 +32,7 @@ import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
 import { fmt, fmtNodes } from "../../../lib/fmt"
-import copy from "./RegistrationSheet.copy"
+import copy from "@obsidion/wallet-features/onboarding/RegistrationSheet/RegistrationSheet.copy"
 import styles from "./RegistrationSheet.module.css"
 import { useDepositTokens } from "../../sipa/useDepositTokens"
 import { depositTokenIcon } from "../../../ui/CoinIcon/coinIcons"

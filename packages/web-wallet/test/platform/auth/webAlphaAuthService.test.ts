@@ -34,7 +34,7 @@ import {
   type UserAgentInfo,
   parseUserAgent,
 } from "@obsidion/passkey-web"
-import { backupNudge } from "../../../src/features/backupPasskey/backupReminder"
+import { backupNudge } from "@obsidion/wallet-features/backupPasskey/backupReminder"
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"

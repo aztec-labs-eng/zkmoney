@@ -14,6 +14,7 @@ import {
   loadOxideGenerations,
   createOxideL1Reader,
   MAX_PASSKEY_CANDIDATES,
+  readInstalledPasskeyKey,
   highFees,
   pageTokenServices,
   passThroughScreener,
@@ -39,12 +40,12 @@ import { browserGoogleSignIn } from "../../src/platform/googleRelay"
 import type { Page } from "../../src/app/sessionDeps"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
-import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
+import { createPreparedTicket } from "@obsidion/wallet-features/engine/onboarding/goldenTicket"
 import { pageTicketOffer } from "@obsidion/front-core"
 import { createPageReads, depositTokenReads, slotGrids } from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
-import { sourceGenerations } from "../../src/platform/browserPlatform"
+import { sourceGenerations, startBrowserProver } from "../../src/platform/browserPlatform"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -65,7 +66,7 @@ import { chainClock } from "@obsidion/front-core"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
 import { networkReadiness } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
 import { l1PublicClient } from "../../src/config/oxideTuple"
-import { pageBackupReminder } from "../../src/features/backupPasskey/backupReminder"
+import { pageBackupReminder } from "@obsidion/wallet-features/engine/backupPasskey/backupReminderState"
 import { createWalletPrompt } from "@obsidion/front-core"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
@@ -144,6 +145,8 @@ function lazy<T extends object>(build: () => T): T {
 /** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
 export const testPlatform = () => ({
   ...browserHost(),
+  identityMap: browserIdentityMap,
+  authErrors: browserAuthErrors,
   now: () => Date.now(),
   l1Wallet: browserL1Wallet(testWagmi),
   l1: browserL1Exits(defaultConfig, testWagmi, createPace()),
@@ -199,6 +202,11 @@ export function testPage(
       loadOxideGenerations(wallet, contractService, { chain }),
     readAuthKeys: (account) =>
       createOxideL1Reader(chain.l1Client()).readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
+    readInstalledPasskeyKey: (masterKeys, pubkeyCandidates, deps) =>
+      readInstalledPasskeyKey(masterKeys, pubkeyCandidates, {
+        ...deps,
+        reader: createOxideL1Reader(chain.l1Client()),
+      }),
     landingRate: query<[], { rate: undefined }>("landingRate", {
       load: async () => ({ rate: undefined }),
     })(),
@@ -217,6 +225,7 @@ export function testPage(
       proofSealer: browserProofSealer,
       l1: browserL1Exits(config, testWagmi, pace),
       generations: sourceGenerations,
+      startProver: startBrowserProver,
       databaseBackend: opfsBackend,
       contractStorage: {} as never,
       visible,
