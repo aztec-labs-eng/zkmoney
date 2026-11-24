@@ -33,8 +33,10 @@ const { decodeLinkFragment } = await import("@obsidion/sdk")
 const { requestLinkOrigin } = await import(
   "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 )
-const { useShortRequestLink } = await import("../../../src/features/requests/shortRequestLink")
-const { closeSession } = await import("../../../src/session/session")
+const { useShortRequestLink } = await import(
+  "@obsidion/wallet-features/flows/requests/useShortRequestLink"
+)
+const { closeSession, useSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
 let CODE = {
@@ -56,7 +58,7 @@ const roots: ReturnType<typeof createRoot>[] = []
 async function mount() {
   let seen: ReturnType<typeof useShortRequestLink> | undefined
   const Probe = () => {
-    seen = useShortRequestLink(CODE)
+    seen = useShortRequestLink(useSession(), CODE)
     return null
   }
   const root = createRoot(document.createElement("div"))

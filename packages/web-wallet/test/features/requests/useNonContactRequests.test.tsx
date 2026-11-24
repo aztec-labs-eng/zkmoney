@@ -4,8 +4,13 @@ import { testPage, testCore } from "../../support/page"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, it } from "vitest"
 import type { StoredRequest } from "@obsidion/front-core"
-import { useNonContactRequests } from "../../../src/features/requests/useNonContactRequests"
-import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
+import {
+  activeNamespace,
+  closeSession,
+  switchSession,
+  useSession,
+} from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
@@ -26,7 +31,7 @@ const pending: StoredRequest = {
 
 let listed: string[] = []
 function Inbox() {
-  listed = useNonContactRequests().requests.map((r) => r.id)
+  listed = useNonContactRequests(useSession()).requests.map((r) => r.id)
   return null
 }
 

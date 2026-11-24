@@ -21,7 +21,7 @@ import {
   requesterHandle,
   requestersSummary,
 } from "@obsidion/wallet-features/requests/nonContactView"
-import { useNonContactRequests } from "./useNonContactRequests"
+import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
 import { isDemoMode } from "../../dev/demoFlag"
 
 /** Link into the non-contact requests inbox; nothing while it is empty or turned off. */
@@ -33,7 +33,7 @@ export function NonContactRequestsEntry({
   title?: string
 }) {
   const navigate = useNavigate()
-  const { requests } = useNonContactRequests()
+  const { requests } = useNonContactRequests(useSession())
   if (requests.length === 0) return null
   const tags = [...new Set(requests.map((r) => r.contactTag))]
   return (
@@ -116,7 +116,7 @@ export function NonContactRequestsScreen() {
   const session = useSession()
   const guard = useActionGuard(session, isDemoMode())
   const back = useBack("/contacts")
-  const { requests, allowed, unavailable } = useNonContactRequests()
+  const { requests, allowed, unavailable } = useNonContactRequests(session)
   const [detailId, setDetailId] = useState<string | null>(null)
   // Closes when the request leaves the list: expired, answered, declined, or no longer checkable.
   const detail = requests.find((r) => r.id === detailId)

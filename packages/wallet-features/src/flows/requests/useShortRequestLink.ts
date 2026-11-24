@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react"
-import { NO_SERVICE, serviceStatus, signerKitOf } from "@obsidion/front-core"
+import {
+  NO_SERVICE,
+  serviceStatus,
+  signerKitOf,
+  type Requests,
+  type Session,
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import { type LinkKey, randomLinkKey, shortLinksEnabled } from "@obsidion/sdk"
-import { shortRequestUrl } from "@obsidion/wallet-features/flows/shortLinks"
-import { useSession } from "../../session/session"
-import {
-  codePayload,
-  publishCode,
-  type ShareableRequest,
-} from "@obsidion/wallet-features/flows/requests/shortRequest"
+import { shortRequestUrl } from "../shortLinks"
+import { codePayload, publishCode, type AnnounceDeps, type ShareableRequest } from "./shortRequest"
 
 /** `idle` until handed out; `failed` already holds the fresh key the next hand-out publishes. */
 export type ShortLinkStatus = "idle" | "publishing" | "ready" | "failed"
@@ -31,8 +32,13 @@ const changed = () => listeners.forEach((listener) => listener())
  * a tap may send it. The code's own link stands in while the wallet can't publish, on a deployment
  * that states no locator, and in the QR until the short one resolves.
  */
-export function useShortRequestLink(code: ShareableRequest | undefined) {
-  const session = useSession()
+export function useShortRequestLink(
+  session: Pick<Session, "wallet" | "account" | "contractService" | "network"> & {
+    requests: Requests
+  } & Parameters<typeof publishCode>[0] &
+    AnnounceDeps["session"],
+  code: ShareableRequest | undefined,
+) {
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
   const contracts = useStore(session.contractService, serviceStatus) === "ready"
@@ -43,7 +49,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
     return () => void listeners.delete(rerender)
   }, [])
 
-  const enabled = useShortLinksEnabled(contracts)
+  const enabled = useShortLinksEnabled(session.contractService, contracts)
   const deps = walletBuilt && unlocked && contracts && enabled
 
   const bytes = useMemo(() => (code ? codePayload(code) : undefined), [code])
@@ -96,8 +102,10 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   return { url, qrUrl, status, publish }
 }
 
-function useShortLinksEnabled(contracts: boolean): boolean {
-  const { contractService } = useSession()
+function useShortLinksEnabled(
+  contractService: Session["contractService"],
+  contracts: boolean,
+): boolean {
   const [enabled, setEnabled] = useState(false)
   // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {

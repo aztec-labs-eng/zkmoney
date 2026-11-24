@@ -33,7 +33,7 @@ import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
 import { StrandedRecoveryModal } from "../../features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
 import { NON_CONTACT_REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { useNonContactRequests } from "../../features/requests/useNonContactRequests"
+import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
 import { RESET_PATH } from "../ResetScreen"
 import {
   ConfigProfileModal,
@@ -94,7 +94,6 @@ export function SettingsScreen() {
   const consent = useStore(device, (s) => s.analyticsConsent)
   const setConsent = (granted: boolean) => void saveSetting(database, "analyticsConsent", granted)
   const theme = useStore(page.theme.current)
-  const nonContact = useNonContactRequests()
   const [modal, setModal] = useState<
     | "feedback"
     | "bug"
@@ -112,6 +111,7 @@ export function SettingsScreen() {
     | "history"
   >()
   const session = useSession()
+  const nonContact = useNonContactRequests(session)
   const tagChangeable = useRegistrationTagChangeable(session)
   const allowance = useSponsoredAllowance(session)
   const historyRow = useStore(session.accountHistory, selectHistoryRow)
@@ -294,7 +294,7 @@ export function SettingsScreen() {
             trailing={
               <GradientToggle
                 isOn={nonContact.allowed}
-                onChange={(on) => void nonContact.setAllowed(on)}
+                onChange={(on) => void saveSetting(database, "allowNonContactRequests", on)}
               />
             }
           />

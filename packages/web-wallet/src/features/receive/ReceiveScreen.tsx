@@ -18,7 +18,7 @@ import { StyledQr } from "../../ui/StyledQr"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack, useLinkSharing, useWakeLock } from "../../ui/hooks"
 import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
-import { useShortRequestLink } from "../requests/shortRequestLink"
+import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import {
@@ -62,7 +62,7 @@ export function ReceiveScreen() {
     !awaitingActivation,
     { contacts, demo: import.meta.env.DEV && isDemoMode() ? demoCode : undefined },
   )
-  const shortLink = useShortRequestLink(code)
+  const shortLink = useShortRequestLink(session, code)
   const publishing = shortLink.status === "publishing"
   const { copied, copy, share } = useLinkSharing(
     shortLink.url,

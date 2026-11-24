@@ -1,24 +1,44 @@
-import { useMemo } from "react"
-import { nonContactInbox, type PaymentRequest } from "@obsidion/front-core"
+import { useMemo, useState } from "react"
+import {
+  memoryStore,
+  nonContactInbox,
+  selectContactDirectory,
+  type Page,
+  type PaymentRequest,
+  type ReadonlyStore,
+  type RecordSet,
+  type Requests,
+  type Session,
+  type StoredContact,
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { useContactDirectory } from "../../session/contacts"
-import { saveSetting } from "../../platform/storage/deviceKeys"
-import { useSession } from "../../session/session"
 
 /** Pending requests from people outside the contact book. Empty while the Settings toggle is off. */
-export function useNonContactRequests(): {
+export function useNonContactRequests(
+  session: Pick<Session, "contacts"> & {
+    requests: Requests
+    device: ReadonlyStore<{ allowNonContactRequests: boolean }>
+    page: Pick<Page, "wallClock">
+  },
+): {
   requests: PaymentRequest[]
   /** The contacts could not be read, so no request is listed before a reload. */
   unavailable: boolean
   allowed: boolean
-  setAllowed: (allowed: boolean) => Promise<void>
 } {
-  const { requests: store, database, device } = useSession()
+  const { requests: store, device } = session
   const allowed = useStore(device, (s) => s.allowNonContactRequests)
-  const { contacts, hydrated, failed } = useContactDirectory()
+  const [noContacts] = useState(
+    () =>
+      memoryStore<RecordSet<StoredContact>>({ records: [], loaded: true, failed: false }).readonly,
+  )
+  const { contacts, hydrated, failed } = useStore(
+    session.contacts?.view ?? noContacts,
+    selectContactDirectory,
+  )
   const all = useStore(store.view)
   const loaded = useStore(store.loaded)
-  const { wallClock } = useSession().page
+  const { wallClock } = session.page
   const now = useStore(wallClock)
   // Without a current read of the contacts a requester can be classified wrongly, and without the
   // payments a paid request reads as pending.
@@ -31,6 +51,5 @@ export function useNonContactRequests(): {
     requests,
     unavailable: allowed && failed,
     allowed,
-    setAllowed: (on) => saveSetting(database, "allowNonContactRequests", on),
   }
 }
