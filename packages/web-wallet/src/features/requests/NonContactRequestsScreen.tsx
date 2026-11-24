@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useActionGuard } from "../actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import type { PaymentRequest } from "@obsidion/front-core"
 import {
   GlassCircleButton,
@@ -22,6 +22,7 @@ import {
   requestersSummary,
 } from "@obsidion/wallet-features/requests/nonContactView"
 import { useNonContactRequests } from "./useNonContactRequests"
+import { isDemoMode } from "../../dev/demoFlag"
 
 /** Link into the non-contact requests inbox; nothing while it is empty or turned off. */
 export function NonContactRequestsEntry({
@@ -112,9 +113,9 @@ function RequestRow({
  */
 export function NonContactRequestsScreen() {
   const navigate = useNavigate()
-  const guard = useActionGuard()
-  const back = useBack("/contacts")
   const session = useSession()
+  const guard = useActionGuard(session, isDemoMode())
+  const back = useBack("/contacts")
   const { requests, allowed, unavailable } = useNonContactRequests()
   const [detailId, setDetailId] = useState<string | null>(null)
   // Closes when the request leaves the list: expired, answered, declined, or no longer checkable.

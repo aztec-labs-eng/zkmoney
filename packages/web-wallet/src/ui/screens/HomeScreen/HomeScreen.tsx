@@ -34,7 +34,7 @@ import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
 import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard"
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
-import { useActionGuard } from "../../../features/actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
@@ -118,9 +118,9 @@ const QUICK_SLIDES = [
 /** The rail's promo slides, one per view. The row scrolls natively; the arrows only move it. */
 function QuickActions() {
   const navigate = useNavigate()
-  const guard = useActionGuard()
-  const row = useRef<HTMLDivElement>(null)
   const session = useSession()
+  const guard = useActionGuard(session, isDemoMode())
+  const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable(session) === true
   const savings = useSavings(session)
   const apy = selectOfferedRate(savings)
@@ -308,7 +308,7 @@ function Home() {
     | "calculator"
     | null
   >(null)
-  const guard = useActionGuard()
+  const guard = useActionGuard(session, isDemoMode())
   const openMove = (direction: SavingsDirection, amount?: string) =>
     guard("savings", () =>
       setSheet(direction === "in" && amount !== undefined ? { amount } : direction),

@@ -31,7 +31,7 @@ vi.mock("../../../src/errors/errorModal", async (importOriginal) => ({
 }))
 
 const { ActionGate, ContactRoute } = await import("../../../src/App")
-const { useActionGuard } = await import("../../../src/features/actionGate")
+const { useActionGuard } = await import("@obsidion/wallet-features/flows/useActionGate")
 const { useBalanceMovingPause } = await import(
   "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 )
@@ -136,7 +136,7 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     await save(moving())
     let guard!: ReturnType<typeof useActionGuard>
     function Probe() {
-      guard = useActionGuard()
+      guard = useActionGuard(useSession(), false)
       return null
     }
     await render(<Probe />)
@@ -159,7 +159,7 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     await setIdentity({ address: ONE_KEY, handle: "taga" })
     let guard!: ReturnType<typeof useActionGuard>
     function Probe() {
-      guard = useActionGuard()
+      guard = useActionGuard(useSession(), false)
       return null
     }
     await render(<Probe />)

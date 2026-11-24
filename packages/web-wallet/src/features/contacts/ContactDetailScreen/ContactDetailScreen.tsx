@@ -2,7 +2,7 @@ import { amountError, decimalInput, parseAmount } from "../../../ui/format"
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import type { Address } from "viem"
-import { useActionGuard } from "../../actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import {
   requestAmountBucket,
   accountContacts,
@@ -110,7 +110,7 @@ export function ContactDetailScreen() {
 function ContactDetail() {
   const session = useSession()
   const navigate = useNavigate()
-  const guard = useActionGuard()
+  const guard = useActionGuard(session, isDemoMode())
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()

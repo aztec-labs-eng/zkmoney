@@ -19,7 +19,9 @@ vi.mock("../../../wallet-features/src/flows/registration/useSponsoredRailPending
   useSponsoredRailPending: () => false,
 }))
 
-const { claimVerdictNow, useActionGuard } = await import("../../src/features/actionGate")
+const { claimVerdictNow, useActionGuard } = await import(
+  "@obsidion/wallet-features/flows/useActionGate"
+)
 const { migrationDialogReason, setUpgradeStatus } = await import(
   "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 )
@@ -27,7 +29,7 @@ const { openTestSession } = await import("../support/session")
 const { defaultConfig } = await import("../support/page")
 const { platformStorage } = await import("../../src/platform/storage/platformStorage")
 const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
-const { closeSession } = await import("../../src/session/session")
+const { closeSession, useSession } = await import("../../src/session/session")
 let session: ReturnType<typeof openTestSession>
 beforeEach(async () => {
   session = openTestSession()
@@ -46,7 +48,7 @@ describe("starting an action from a press", () => {
   function press(action: Action, options?: { hold?: boolean }) {
     let guard!: ReturnType<typeof useActionGuard>
     function Probe() {
-      guard = useActionGuard()
+      guard = useActionGuard(useSession(), false)
       return null
     }
     const root = createRoot(document.createElement("div"))
@@ -116,7 +118,7 @@ describe("starting an action from a press", () => {
     "a claim after a failed check, with a record that reads %s, is %s",
     async (record, verdict) => {
       setUpgradeStatus({ state: "failed", registration: false })
-      expect(await claimVerdictNow(lockPage, "0xabc", null, record)).toBe(verdict)
+      expect(await claimVerdictNow(lockPage, "0xabc", null, false, record)).toBe(verdict)
     },
   )
 

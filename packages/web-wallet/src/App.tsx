@@ -23,7 +23,7 @@ import { enteredIdentity } from "./session/account"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import { BalanceMovingScreen } from "./features/backupPasskey/BalanceMovingScreen"
 import { LinkWaitsScreen } from "./features/backupPasskey/LinkWaitsScreen"
-import { useActionVerdict } from "./features/actionGate"
+import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { UnlockGate } from "./features/identity/UnlockGate/UnlockGate"
@@ -253,7 +253,7 @@ function ClaimPendingGate() {
  * checking on every cold load, so that reads as loading.
  */
 export function ActionGate({ action }: { action: WalletAction }) {
-  const verdict = useActionVerdict(action)
+  const verdict = useActionVerdict(useSession(), action, isDemoMode())
   const { pace } = useSession().page
   switch (verdict) {
     case "open":
@@ -291,7 +291,7 @@ function UpgradeFirst({ action, to }: { action: WalletAction; to: string }) {
 export function ContactRoute() {
   const location = useLocation()
   const from = (location.state as { from?: string } | null)?.from
-  const verdict = useActionVerdict("send")
+  const verdict = useActionVerdict(useSession(), "send", isDemoMode())
   const pay = useOutlet()
   if (pay && verdict === "upgrade")
     return <UpgradeFirst action="send" to={location.pathname.replace(/\/send\/?$/, "")} />

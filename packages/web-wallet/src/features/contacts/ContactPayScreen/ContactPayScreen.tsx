@@ -35,7 +35,7 @@ import {
 import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
-import { useActionVerdict } from "../../actionGate"
+import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import { findContactEntry } from "@obsidion/wallet-features/contacts/contactsView"
 import { lookUpUnsavedContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
 import { PayAmountForm } from "../PayAmountForm"
@@ -45,6 +45,7 @@ import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
+import { isDemoMode } from "../../../dev/demoFlag"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
@@ -181,7 +182,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // Found at send time, from a fresh manifest the chat's cached read may not agree with: the sheet
   // says why itself.
   const [refused, setRefused] = useState(false)
-  const railReady = useActionVerdict("send") === "open"
+  const railReady = useActionVerdict(session, "send", isDemoMode()) === "open"
   const ready = isSend ? railReady && allBuilt : tokenBuilt
   const busy = useUserFlowActive(useSession())
   // Paying a request saves an unsaved payee; a sender the wallet added from a transfer is approved by

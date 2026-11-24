@@ -32,12 +32,16 @@ const state = vi.hoisted(() => ({
   path: "",
   back: null as (() => void) | null,
 }))
-vi.mock("../../src/features/actionGate", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../src/features/actionGate")>()
+vi.mock("../../../wallet-features/src/flows/useActionGate", async (importOriginal) => {
+  const real = await importOriginal<
+    typeof import("../../../wallet-features/src/flows/useActionGate")
+  >()
   return {
     ...real,
-    useActionGuard: (): ReturnType<typeof real.useActionGuard> => {
-      const guard = real.useActionGuard()
+    useActionGuard: (
+      ...args: Parameters<typeof real.useActionGuard>
+    ): ReturnType<typeof real.useActionGuard> => {
+      const guard = real.useActionGuard(...args)
       return (action, run, options) => {
         state.asked.push(action)
         if (state.realGuard) guard(action, run, options)
