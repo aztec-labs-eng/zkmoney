@@ -51,9 +51,6 @@ vi.mock("../../../../src/session/useL1Wallet", () => ({
 }))
 vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
 vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
-vi.mock("../../../../src/features/migration/migrationDialog", () => ({
-  openMigrationDialog: vi.fn(),
-}))
 vi.mock("../../../../../wallet-features/src/flows/migration/oldVersionWithdraw", () => {
   // One list for each `m.extra`, as the store keeps one until it changes.
   const lists = new WeakMap<unknown[], unknown[]>()

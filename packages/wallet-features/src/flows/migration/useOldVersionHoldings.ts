@@ -1,13 +1,14 @@
 import { useMemo, useSyncExternalStore } from "react"
-import { memoryStore, type BalanceEntry, type RecordSet } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { isDemoMode } from "../../dev/demoFlag"
-import { useSession } from "../../session/session"
 import {
-  oldVersionHoldings,
-  oldVersionReads,
-  savedOldSavingsSources,
-} from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
+  memoryStore,
+  type BalanceEntry,
+  type RecordSet,
+  type Session,
+} from "@obsidion/front-core/headless"
+import { useStore } from "@obsidion/front-core/react"
+import type { metadataRecordStates } from "./metadataRecord"
+import { oldVersionHoldings, oldVersionReads, savedOldSavingsSources } from "./oldVersionBalance"
+import type { UpgradeLockPage } from "./upgradeLock"
 import { useRecordState } from "./useRecordState"
 import { useUpgradeLock } from "./useUpgradeLock"
 
@@ -18,8 +19,13 @@ const NO_BALANCES = memoryStore<RecordSet<BalanceEntry>>({
 }).readonly
 
 /** What the signed-in account holds on old versions, and whether Home waits for it. */
-export function useOldVersionHoldings(): ReturnType<typeof oldVersionHoldings> {
-  const session = useSession()
+export function useOldVersionHoldings(
+  session: Pick<Session, "balanceStore" | "identity"> & {
+    page: UpgradeLockPage
+    metadataRecordState?: ReturnType<typeof metadataRecordStates> | null
+  },
+  demo: boolean,
+): ReturnType<typeof oldVersionHoldings> {
   const { page } = session
   const { records, loaded, failed } = useStore(session.balanceStore?.view ?? NO_BALANCES)
   const changed = useSyncExternalStore(
@@ -40,8 +46,8 @@ export function useOldVersionHoldings(): ReturnType<typeof oldVersionHoldings> {
     [scanned, saved],
   )
   const account = useStore(session.identity, (s) => s.value?.address)
-  const lock = useUpgradeLock(account).state
-  const record = useRecordState()
+  const lock = useUpgradeLock(session, account, demo).state
+  const record = useRecordState(session)
   return useMemo(
     () =>
       oldVersionHoldings(page, {
@@ -53,10 +59,10 @@ export function useOldVersionHoldings(): ReturnType<typeof oldVersionHoldings> {
         record,
         free,
         sources,
-        demo: isDemoMode(),
+        demo,
       }),
     // `changed` re-reads the marks.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
-    [page, records, loaded, failed, account, free, changed, lock, record, sources],
+    [page, records, loaded, failed, account, free, changed, lock, record, sources, demo],
   )
 }

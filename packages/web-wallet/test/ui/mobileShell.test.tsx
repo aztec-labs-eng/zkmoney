@@ -136,7 +136,7 @@ import { seedOnboarded, setIdentity } from "../support/identity"
 import { pendingRecord, seedRegistration } from "../support/registrationFixtures"
 import { ESCALATION_MAX_AGE_MS } from "@obsidion/front-core"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
+import { useMigrationDialogRequest } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 
 const ADDRESS = "0x123"
 

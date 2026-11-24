@@ -25,7 +25,7 @@ import { BalanceMovingScreen } from "./features/backupPasskey/BalanceMovingScree
 import { LinkWaitsScreen } from "./features/backupPasskey/LinkWaitsScreen"
 import { useActionVerdict } from "./features/actionGate"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
-import { openMigrationDialog } from "./features/migration/migrationDialog"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { UnlockGate } from "./features/identity/UnlockGate/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen/EnterAppScreen"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"

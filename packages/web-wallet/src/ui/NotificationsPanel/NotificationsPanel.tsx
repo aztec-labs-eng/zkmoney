@@ -18,7 +18,7 @@ import { usePhoneLayout } from "../usePhoneLayout"
 import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
-import { openMigrationDialog } from "../../features/migration/migrationDialog"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import type { Bell } from "@obsidion/wallet-features/notifications/notifications"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"

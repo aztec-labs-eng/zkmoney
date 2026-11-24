@@ -1,16 +1,19 @@
 import { useSyncExternalStore } from "react"
-import { isDemoMode } from "../../dev/demoFlag"
-import { useSession } from "../../session/session"
 import {
   upgradeLockNow,
   upgradeLockReads,
   type CheckedLock,
-} from "@obsidion/wallet-features/flows/migration/upgradeLock"
+  type UpgradeLockPage,
+} from "./upgradeLock"
 
 /** The account's upgrade lock, re-read whenever it may change. The demo is never locked. */
-export function useUpgradeLock(account: string | undefined): CheckedLock {
+export function useUpgradeLock(
+  session: { page: UpgradeLockPage },
+  account: string | undefined,
+  demo: boolean,
+): CheckedLock {
   const [changes, checked] = upgradeLockReads
   useSyncExternalStore(changes.subscribe, changes.get)
   useSyncExternalStore(checked.subscribe, checked.get)
-  return upgradeLockNow(useSession().page, isDemoMode() ? undefined : account)
+  return upgradeLockNow(session.page, demo ? undefined : account)
 }

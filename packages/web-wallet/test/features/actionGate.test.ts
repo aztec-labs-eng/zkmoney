@@ -21,7 +21,7 @@ vi.mock("../../../wallet-features/src/flows/registration/useSponsoredRailPending
 
 const { claimVerdictNow, useActionGuard } = await import("../../src/features/actionGate")
 const { migrationDialogReason, setUpgradeStatus } = await import(
-  "../../src/features/migration/migrationDialog"
+  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 )
 const { openTestSession } = await import("../support/session")
 const { defaultConfig } = await import("../support/page")
