@@ -1,6 +1,9 @@
-import { fixed, memoryStore, type Balances, type Session } from "@obsidion/front-core"
-import { accountKeys, readKeysOnDone } from "../../src/features/backupPasskey/accountKeys"
-import { rotationView } from "../../src/features/backupPasskey/backupRotations"
+import { fixed, memoryStore, rotationView, type Balances, type Session } from "@obsidion/front-core"
+import {
+  accountKeys,
+  readKeysOnDone,
+  type AccountKeyReads,
+} from "@obsidion/wallet-features/engine/backupPasskey/accountKeys"
 import { activeNamespace, switchSession } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
@@ -21,6 +24,8 @@ export interface SessionValues {
   oxideGenerations?: Page["oxideGenerations"]
   /** The page's read of an account's installed keys; the page's own otherwise. */
   readAuthKeys?: Page["readAuthKeys"]
+  /** The key list's front-core reads; the real ones otherwise. */
+  keyReads?: AccountKeyReads
   wallet?: unknown
   contractService?: unknown
   account?: unknown
@@ -109,9 +114,15 @@ export function openTestSession(values: SessionValues = {}): Session {
   for (const [name, value] of Object.entries(values)) {
     if (
       value === undefined ||
-      ["config", "primed", "capacity", "sponsors", "oxideGenerations", "readAuthKeys"].includes(
-        name,
-      )
+      [
+        "config",
+        "primed",
+        "capacity",
+        "sponsors",
+        "oxideGenerations",
+        "readAuthKeys",
+        "keyReads",
+      ].includes(name)
     )
       continue
     Object.defineProperty(session, name, {
@@ -142,7 +153,7 @@ export function openTestSession(values: SessionValues = {}): Session {
       value: { ...session.page, ...pageOver },
     })
   // The session's own read sees its own services, not the values given here.
-  const keys = accountKeys(session.page.query, session)
+  const keys = accountKeys(session.page.query, session, values.keyReads)
   Object.defineProperty(session, "accountKeys", { configurable: true, value: keys })
   readKeysOnDone(keys, rotationView(session), session.identity)
   return session

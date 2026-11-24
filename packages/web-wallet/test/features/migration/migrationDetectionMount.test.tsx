@@ -251,7 +251,7 @@ vi.mock("../../../src/features/migration/probeAccountResiduals", () => ({
   reconcilePendingPaylinks: h.reconcile,
   migrationFeatureListed: h.featureListed,
 }))
-vi.mock("../../../src/features/migration/createWebMetadataMigration", () => {
+vi.mock("../../../../wallet-features/src/engine/migration/createWebMetadataMigration", () => {
   const create = async (...args: unknown[]) => ({
     holdings: async () => true,
     ...(await h.metadataSession(...args)),
@@ -292,7 +292,9 @@ vi.mock("../../../src/dev/demoFlag", async (importOriginal) => ({
 }))
 const freeze = vi.hoisted(() => ({ onFrozen: () => {} }))
 vi.mock("../../../../wallet-features/src/engine/migration/freezeWatch", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/wallet-features/engine/migration/freezeWatch")>()),
+  ...(await importOriginal<
+    typeof import("@obsidion/wallet-features/engine/migration/freezeWatch")
+  >()),
   watchForFreeze: (_config: unknown, _tuples: unknown, onFrozen: () => void) => {
     freeze.onFrozen = onFrozen
     return () => {}
@@ -335,7 +337,9 @@ const { platformStorage } = await import("../../../src/platform/storage/platform
 /** The page the upgrade's marks and lock read, over the suite's current config. */
 const lockPage = () => ({ config: h.config, platform: { storage: platformStorage } })
 const { loadRecords, selectEntry } = await import("@obsidion/front-core")
-const { ManifestUnavailableError } = await import("@obsidion/wallet-features/engine/migration/freezeWatch")
+const { ManifestUnavailableError } = await import(
+  "@obsidion/wallet-features/engine/migration/freezeWatch"
+)
 const { acquireUpgradeLock, upgradeLock } = await import(
   "@obsidion/wallet-features/engine/migration/upgradeLock"
 )

@@ -1,4 +1,4 @@
-import * as actual from "@obsidion/front-core"
+import * as actual from "@obsidion/front-core/headless"
 import type { Hex } from "viem"
 import {
   BACKUP_OWNER,
@@ -7,7 +7,7 @@ import {
   sessionPubkeyHex,
   type FixtureKey,
 } from "./backup-passkey"
-export * from "@obsidion/front-core"
+export * from "@obsidion/front-core/headless"
 
 /*
  * The Passkeys sheet's key read, answered from the open backup fixture: the account it resolves

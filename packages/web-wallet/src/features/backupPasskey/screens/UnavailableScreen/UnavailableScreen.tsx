@@ -1,8 +1,8 @@
 import { SheetShell } from "@obsidion/web-ds"
 import { backupPasskeySettingsEnabled } from "../../../../config/features"
 import { BackupStandIn } from "../../BackupPasskeyPanel"
-import type { BackupScreenProps } from "../../backupScreen"
-import copy from "./UnavailableScreen.copy"
+import type { BackupScreenProps } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/UnavailableScreen/UnavailableScreen.copy"
 
 /**
  * B2, no route on this network: entered from A1's button, or raised over the step a missing route

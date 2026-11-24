@@ -12,7 +12,7 @@ import {
   withOperation,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
-import { recoverSponsoredLink } from "../../../src/features/paylink/sponsoredPaylink"
+import { recoverSponsoredLink } from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 

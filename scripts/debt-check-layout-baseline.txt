@@ -374,6 +374,7 @@ outside browserSupport.ts  # ZKM-1668
 outside config/endpointOverrides.ts  # ZKM-1668
 outside config/env.ts  # ZKM-1668
 outside config/features.ts  # ZKM-1668
+outside config/hostProfileUrl.ts  # ZKM-1668
 outside config/oxideTuple.ts  # ZKM-1668
 outside config/profilePolicy.ts  # ZKM-1668
 outside config/profilePrefetch.ts  # ZKM-1668
@@ -426,26 +427,26 @@ rank features/deposit/DepositScreen/DepositScreen.tsx -> features/requests/eip68
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationDialog.ts  # ZKM-1881
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/withdraw/ManualExitSheet.tsx  # ZKM-1881
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> packages/wallet-features/src/migration/migrationErrors.ts  # ZKM-1881
-rank features/deposit/recovery/frozenDepositRefund.ts -> features/migration/createWebMetadataMigration.ts  # ZKM-1881
-rank features/deposit/recovery/frozenDepositRefund.ts -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
-rank features/deposit/recovery/frozenDepositRefund.ts -> packages/wallet-features/src/engine/migration/sourceSipaSources.ts  # ZKM-1881
-rank features/deposit/recovery/frozenDepositRefund.ts -> packages/wallet-features/src/engine/withdraw/frozenExitRun.ts  # ZKM-1881
-rank features/deposit/recovery/previousVersionSipa.ts -> packages/wallet-features/src/engine/migration/sourceHistoryReplay.ts  # ZKM-1881
-rank features/deposit/recovery/previousVersionSipa.ts -> packages/wallet-features/src/engine/migration/sourceSipaSources.ts  # ZKM-1881
+rank packages/wallet-features/src/engine/deposit/frozenDepositRefund.ts -> packages/wallet-features/src/engine/migration/createWebMetadataMigration.ts  # ZKM-1881
+rank packages/wallet-features/src/engine/deposit/frozenDepositRefund.ts -> packages/wallet-features/src/engine/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank packages/wallet-features/src/engine/deposit/frozenDepositRefund.ts -> packages/wallet-features/src/engine/migration/sourceSipaSources.ts  # ZKM-1881
+rank packages/wallet-features/src/engine/deposit/frozenDepositRefund.ts -> packages/wallet-features/src/engine/withdraw/frozenExitRun.ts  # ZKM-1881
+rank packages/wallet-features/src/engine/deposit/previousVersionSipa.ts -> packages/wallet-features/src/engine/migration/sourceHistoryReplay.ts  # ZKM-1881
+rank packages/wallet-features/src/engine/deposit/previousVersionSipa.ts -> packages/wallet-features/src/engine/migration/sourceSipaSources.ts  # ZKM-1881
 rank features/identity/OpenInBrowser/OpenInBrowser.tsx -> features/contacts/connectReceive.ts  # ZKM-1881
 rank features/identity/OpenInBrowser/OpenInBrowser.tsx -> features/paylink/claimStash.ts  # ZKM-1881
 rank features/migration/MigrationDetectionMount/MigrationDetectionMount.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
 rank features/migration/probeAccountResiduals.ts -> features/paylink/chainTime.ts  # ZKM-1881
 rank features/operations/OperationHandOff.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
 rank features/paylink/ClaimLinkModal.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
-rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> features/backupPasskey/backupPasskeyCopy.ts  # ZKM-1881
 rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> features/onboarding/steps/ClaimReviewStep.tsx  # ZKM-1881
+rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> packages/wallet-features/src/backupPasskey/backupPasskeyCopy.ts  # ZKM-1881
 rank features/paylink/NewLinkScreen/NewLinkScreen.tsx -> features/contacts/SendScreen/SendScreen.tsx  # ZKM-1881
 rank features/paylink/PaylinkOnboardingScreen.tsx -> features/onboarding/OnboardingScreen/OnboardingScreen.tsx  # ZKM-1881
 rank features/paylink/PaylinkVisitorScreen.tsx -> features/onboarding/InvitationChrome.tsx  # ZKM-1881
 rank features/paylink/sponsoredPaylink.ts -> features/contacts/registryResolution.ts  # ZKM-1881
-rank features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.tsx -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.tsx -> packages/wallet-features/src/engine/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/migrationDialog.ts  # ZKM-1881
-rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
-rank features/withdraw/oldVersionSelfRefund.ts -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
-rank features/withdraw/zkMoneyExit.ts -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank features/withdraw/OldVersionWithdrawScreen.tsx -> packages/wallet-features/src/engine/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank packages/wallet-features/src/engine/withdraw/oldVersionSelfRefund.ts -> packages/wallet-features/src/engine/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank packages/wallet-features/src/engine/withdraw/zkMoneyExit.ts -> packages/wallet-features/src/engine/migration/oldVersionWithdraw.ts  # ZKM-1881
