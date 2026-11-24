@@ -9,10 +9,10 @@ import {
   registrationId,
   openSession,
   type SessionDeps,
+  type SessionFeatures,
 } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import type { WebWalletConfig } from "../../src/config/env"
-import { sessionTasks } from "../../src/app/sessionTasks"
 import { setUpgradeStatus } from "../../src/features/migration/migrationDialog"
 import { checkUpgradeLock } from "../../src/features/migration/upgradeLock"
 import { stashClaimLink } from "../../src/features/paylink/claimStash"
@@ -36,8 +36,8 @@ afterEach(() => {
 
 /** An account's session whose wallet, account and token are ready, running only `names`. */
 function open(names: string[], over: Partial<Core> = {}, sessionOver: Partial<SessionDeps> = {}) {
-  let services: ReturnType<typeof sessionTasks>["parts"] | undefined
-  let tasks: ReturnType<typeof sessionTasks>["tasks"] = []
+  let services: SessionFeatures["parts"] | undefined
+  let tasks: SessionFeatures["tasks"] = []
   const features = (core: Core) => {
     const ready = {
       ...core,
@@ -45,7 +45,7 @@ function open(names: string[], over: Partial<Core> = {}, sessionOver: Partial<Se
       token: fixed("token", {}),
       ...over,
     }
-    const real = sessionTasks(ready as unknown as Core)
+    const real = page.features(ready as unknown as Core)
     services = real.parts
     tasks = real.tasks.filter((t) => names.includes(t.name))
     return { ...real, tasks }

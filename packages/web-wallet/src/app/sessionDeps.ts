@@ -25,6 +25,7 @@ import {
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import { createNode, TokenService, type FpcRefuelService, type ObsidionWallet } from "@obsidion/sdk"
+import { sessionTasks } from "@obsidion/wallet-features/engine/sessionTasks"
 import type { Config } from "wagmi"
 import type { Address } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
@@ -67,7 +68,7 @@ import {
   type PageSessionDeps,
   type PageSessions,
 } from "../session/session"
-import { sessionTasks } from "./sessionTasks"
+import { sessionFront } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device, type DeviceState } from "../platform/storage/deviceKeys"
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
@@ -336,7 +337,7 @@ export const pageSessionDeps =
       },
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
-      features: sessionTasks,
+      features: sessionTasks(sessionFront),
       page,
       rollup: page.rollup,
       ...(namespace.id

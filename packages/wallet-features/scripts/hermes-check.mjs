@@ -1,6 +1,7 @@
 // Bundles every source file with Metro, as the React Native app bundles the files it imports, and
 // compiles the bundle with the Hermes compiler. The app runs this package's Selectors in Hermes, so a
-// file that Metro cannot resolve or Hermes cannot compile fails here, not on a phone.
+// file that Metro cannot resolve or Hermes cannot compile fails here, not on a phone. Until S9 it
+// skips src/engine/: see SKIPPED_UNTIL_S9.
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
@@ -22,8 +23,14 @@ const hermesc = path.join(
 if (!existsSync(hermesc) || (process.platform === "linux" && process.arch !== "x64"))
   throw new Error(`hermes-compiler ships no hermesc for ${process.platform}-${process.arch}`)
 
+// src/engine/ holds the flows and Tasks. They import front-core and the SDK and run where the engine
+// runs, the web wallet and the mobile app's hidden web view, not Hermes. S9's native PXE removes the
+// hidden web view: delete this skip then, and the check bundles the whole package again.
+const SKIPPED_UNTIL_S9 = `engine${path.sep}`
+
 const files = readdirSync(src, { recursive: true })
   .filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts"))
+  .filter((file) => !file.startsWith(SKIPPED_UNTIL_S9))
   .sort()
 if (files.length === 0) throw new Error(`no source files under ${src}`)
 

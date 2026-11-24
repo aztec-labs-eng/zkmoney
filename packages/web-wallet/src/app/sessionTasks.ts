@@ -1,13 +1,12 @@
 /**
- * A session's feature tasks and parts, built over its core. `openSession` takes them from
- * here through its deps, so `session/` imports no feature.
+ * The web's part of a session: the Tasks and parts of each domain it still wires over the session's
+ * core, which wallet-features' builder joins to the shared ones. `openSession` takes them through
+ * its deps, so `session/` imports no feature.
  */
 import type { Holding } from "@obsidion/core/oxide"
 import {
   BroadcastDeferred,
   TransferEventScanner,
-  WalletSyncCoordinator,
-  balanceScope,
   bestEffort,
   bridgeInRebuild,
   bridgeInTracker,
@@ -44,7 +43,6 @@ import {
   reorg,
   savingsLookup,
   sipaBroadcasts,
-  transferScan,
   type BalanceStore,
   type Contacts,
   type Loaded,
@@ -59,7 +57,6 @@ import {
   type ReadonlyStore,
   type SipaBroadcastsDeps,
   type SessionDeps,
-  type SessionFeatures,
   type SignInDeps,
   type SipaProcessingState,
   type Service,
@@ -70,12 +67,16 @@ import {
 import {
   PaylinkService,
   createTransferEventSource,
-  createWalletSyncSource,
   encodePaylinkInline,
   type FpcRefuelTarget,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
+import type {
+  AccountReads,
+  AccountScan,
+  FrontWork,
+} from "@obsidion/wallet-features/engine/sessionTasks"
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
 import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
@@ -117,7 +118,6 @@ import {
   operationsSettle,
   provingMarks,
 } from "../features/operations/operationsTasks"
-import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
@@ -317,8 +317,11 @@ const broadcastGate = (
         },
 })
 
-/** Builds the session's feature tasks and parts over its core. */
-export function sessionTasks(core: Core): SessionFeatures {
+/** Builds the web's Tasks and parts over a session's core; `accountScan` builds the shared ones. */
+export function sessionFront(
+  core: Core,
+  accountScan: (reads: AccountReads) => AccountScan,
+): FrontWork {
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake, contacts, balanceStore, page } = core
@@ -422,42 +425,17 @@ export function sessionTasks(core: Core): SessionFeatures {
         holdBroadcast,
       },
     )
-    const scan = transferScan({
-      now: deps.page.now,
-      wallet,
+    const { scan, paylinks } = accountScan({
       account,
       token,
-      contractService,
-      tag: () => session.identity.get().value?.handle,
+      balanceStore,
+      resolveTag: (tag) => resolveTagForCommit(deps.page, tag),
+      contactsByL2: () => createContactsByL2(contacts),
+      transactions: () =>
+        mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
       endpointScope: () => deps.page.config.nodeEndpointDigest,
-      visible: deps.visible,
-      coordinator: ({ wallet, account, token, contractService }, readBalances) =>
-        new WalletSyncCoordinator({
-          source: createWalletSyncSource({
-            readBalances,
-            prepareToken: async () => void (await token.getTokenContract()),
-            wallet,
-            tokenAddress: token.metadata.address,
-            accountAddress: account.getAddress().toString(),
-            contractService,
-          }),
-          db,
-          transactionStore: transfers,
-          operations: session.operations,
-          // A fresh manifest: the contact cache never vouches for a sender.
-          tags: createTagForwardResolver((tag) => resolveTagForCommit(deps.page, tag)),
-          contacts: createContactsByL2(contacts),
-          token: token.metadata,
-          balance: {
-            store: balanceStore,
-            scope: balanceScope(deps.page.config.network, account.getCompleteAddress().toString()),
-            tokenAddress: token.metadata.address,
-          },
-          // A pending row settles wherever it sits, even past the newest rows.
-          transactions: mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
-          withdrawals: withdrawals.list,
-          milestones,
-        }),
+      secretKey: () => page.auth.getSecretKey(),
+      linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
     })
     const sighted = memoryStore(false)
     const ports = movesPorts({
@@ -478,18 +456,6 @@ export function sessionTasks(core: Core): SessionFeatures {
       runnable: derived([bound], runnableRails),
       vaultSwaps: derived([bound], vaultSwapTargets),
     }
-    const paylinks = paylinkSweep(
-      { wallet, account, token, contractService },
-      chainPass({
-        transfers,
-        paylinks: session.paylinks,
-        operations: session.operations,
-        db,
-        secretKey: () => page.auth.getSecretKey(),
-        endpointScope: () => deps.page.config.nodeEndpointDigest,
-      }),
-      wake,
-    )
     const rescanDeps: RescanDeps = {
       store: withdrawals,
       deployment: () => session.page.chain.oxideTuple.read(),
@@ -624,7 +590,7 @@ export function sessionTasks(core: Core): SessionFeatures {
         }),
       )
     }
-    return { scan, ports, rails, moves, settle, holding, paylinks, claim, tasks }
+    return { scan, ports, rails, moves, settle, holding, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -975,8 +941,6 @@ export function sessionTasks(core: Core): SessionFeatures {
       upgradePricing: runPricing,
       /** The account's sponsored-transaction allowance; null for a visitor. */
       sponsoredAllowance: allowance,
-      /** The sent links' rescan and claim sweep. */
-      paylinkSweep: work?.paylinks ?? NO_SWEEP,
       subscriptionChecks: session.subscriptionChecks,
       oweFpcRefuel: session.oweFpcRefuel,
       /** When the account's nudges to add a backup passkey were put off; none without the add. */
@@ -1013,7 +977,6 @@ export function sessionTasks(core: Core): SessionFeatures {
     },
     close() {
       for (const stop of stops) stop()
-      work?.scan.dispose()
       work?.ports.close()
       work?.moves.close()
       sipaKeys?.close()

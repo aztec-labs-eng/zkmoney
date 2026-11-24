@@ -1287,6 +1287,9 @@ importers:
       '@obsidion/front-core':
         specifier: workspace:*
         version: link:../front-core
+      '@obsidion/sdk':
+        specifier: workspace:*
+        version: link:../sdk
     devDependencies:
       '@obsidion/lint-config':
         specifier: workspace:*
