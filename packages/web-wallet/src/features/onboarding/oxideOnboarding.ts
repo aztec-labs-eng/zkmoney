@@ -19,40 +19,43 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
-  MAX_PASSKEY_CANDIDATES,
-  composeWireNameHash,
-  matchWireNameHash,
-  createOxideL1Reader,
-  deriveBootstrapKey,
-  readInstalledPasskeyKey,
+  activeWithdrawalFee,
+  type AnchorTier,
   claimedTag,
   collectingDeriver,
-  signIn,
-  startOxideRegistrationSession,
-  StoredAddressMismatchError,
-  type AnchorTier,
-  type PendingRegistrationRecord,
+  composeWireNameHash,
+  createOxideL1Reader,
+  deriveBootstrapKey,
+  generationAddresses,
+  generationFactories,
+  goldenTicketCoverage,
+  matchWireNameHash,
+  MAX_PASSKEY_CANDIDATES,
+  type NameClaims,
   type NameTakenReason,
+  type OnboardingKeys,
   type OxideL1Reader,
-  UnverifiedOxideIdentityError,
-  type SignInChain,
-  type SignInStep,
   type OxideRegistrationSessionDeps,
   type OxideRegistrationStage,
-  goldenTicketCoverage,
-  type NameClaims,
+  type Page,
+  type PendingRegistrationRecord,
+  readInstalledPasskeyKey,
+  type RegistrationPage,
   type RegistrationRecovery,
   type RegistrationRoute,
   type RegistrationStore,
   type RegistrationTerms,
   type Session,
-  type OnboardingKeys,
-  type RegistrationPage,
-  generationAddresses,
-  generationFactories,
-  type Page,
+  signIn,
+  type SignInChain,
+  type SignInStep,
+  startOxideRegistrationSession,
+  StoredAddressMismatchError,
+  type TicketDevice,
+  type TicketSignupStash,
+  UnverifiedOxideIdentityError,
+  updateTicketSignup,
   type WalletPlatform,
-  activeWithdrawalFee,
 } from "@obsidion/front-core"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
@@ -62,7 +65,6 @@ import {
   wireTermsFundTicket,
 } from "@obsidion/wallet-features/registration/registrationAsk"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
-import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import type { RegistrationPayloads } from "@obsidion/wallet-features/engine/broadcasts/registrationExecutor"
@@ -116,7 +118,6 @@ import { enterTiers } from "./recoveryProbes"
 import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 
 import { attributeInboundInvite } from "@obsidion/wallet-features/engine/invite/inboundInvite"
-import type { TicketDevice } from "../paylink/ticketSignupAccount"
 
 export type ClaimStatus = "reserved" | "claimed"
 

@@ -15,7 +15,6 @@ const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   enterWithPasskey: vi.fn(),
   /** The payment link waiting in this browser, if any. */
-  claimStash: undefined as string | undefined,
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
   saveIdentity: vi.fn(),
@@ -65,7 +64,6 @@ vi.mock("../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
   saveIdentity: h.saveIdentity,
 }))
-vi.mock("../../../src/features/paylink/claimStash", () => ({ peekClaimStash: () => h.claimStash }))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../../../src/lib/analytics", () => ({
@@ -303,7 +301,6 @@ beforeEach(() => {
   h.boundNameGrantOwner.mockReset().mockResolvedValue(false)
   h.confirmTag.mockReset()
   h.typedTag = undefined
-  h.claimStash = undefined
   h.recordsStale = false
   h.reach = "unknown"
   h.accountServiceTestMode = false

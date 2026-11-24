@@ -11,6 +11,7 @@
  * Unreachable while `emailLockedLinksEnabled` is off.
  */
 import { WalletError } from "@obsidion/core/errors"
+import type { GoogleSignIn } from "@obsidion/front-core"
 
 export const GOOGLE_CALLBACK_PATH = "/auth/google/callback"
 
@@ -51,6 +52,12 @@ export function relayGoogleCallback(hash: string): boolean {
   channel.postMessage(result)
   channel.close()
   return true
+}
+
+/** The platform's Google sign-in: the popup below. */
+export const browserGoogleSignIn: GoogleSignIn = {
+  idToken: ({ nonce, clientId, loginHint, signal }) =>
+    signInWithGoogleIdToken(nonce, clientId, loginHint, signal),
 }
 
 /**

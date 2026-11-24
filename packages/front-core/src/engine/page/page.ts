@@ -5,6 +5,7 @@
 import type { Pace } from "@obsidion/core/cadence"
 import type { PasskeyTypes, SignInRoute, SourceGenerationModule } from "@obsidion/core/types"
 import type {
+  AlphaAuthService,
   ContractService,
   ContractServiceOptions,
   IContractServiceStorage,
@@ -14,6 +15,7 @@ import type {
 } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
+import type { ProofSealer } from "../account/zkJwtProofs"
 import type { IdentityView, WalletIdentity } from "../account/identity"
 import {
   contractServiceFactory,
@@ -29,9 +31,12 @@ import { openDatabase, type Database, type DatabaseBackend, type Write } from ".
 import { memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createTurn, type Turn } from "../store/turns"
 import type { Namespace, Session, SessionParts } from "../session/session"
+import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
+import type { IZkJwtProver } from "../../core/services/zkJwt"
 import type { PrimedReads } from "../../oxide/chainFacts"
 import type { RetiredDatabase } from "../../core/migration/historicActivityImport"
 import type { IStorageAdapter } from "../../core/storages/adapter"
+import type { KnownDerivedKeyDomain } from "../../core/storages/derived-key-domains"
 import type { OxideIdentityDeps } from "../../oxide/oxideIdentityGeneration"
 import type { BoundedAuthKeys } from "../../oxide/oxideRegistration"
 import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
@@ -252,6 +257,10 @@ export interface PlatformTelemetry {
   event(name: string, props?: TelemetryProps): void
   /** Sends a signup funnel event, with the visit's landing attribution where the front adds it. */
   onboardingEvent(name: string, props?: TelemetryProps): void
+  /** Whether the user's consent lets product events leave the device. */
+  analyticsEnabled(): boolean
+  /** Sends a payment link's lifecycle event, on its own route, when analytics is on. */
+  paylinkEvent(event: PaylinkLifecycleEvent): void
   /** Reports the first page a visitor with no account sees in a tab, once per tab. */
   landing(page: string): void
   /** The analytics code a failure reports under. */
@@ -260,6 +269,34 @@ export interface PlatformTelemetry {
   firstInTab(name: string): boolean
   /** A stopwatch: each call returns the milliseconds since the last, or since it started. */
   lapTimer(): () => number
+}
+
+/** A golden ticket's proof, which a signup from a payment link spends the link's ticket with. */
+export interface GoldenTicketProver {
+  /** Loads the circuit and the prover ahead of the proof, which needs the passkey's owner. */
+  warm(): Promise<void>
+  prove(inputs: Record<string, unknown>): Promise<{ proof: Uint8Array; publicInputs: string[] }>
+}
+
+/** The circuits the front proves in its own runtime. */
+export interface PlatformProvers {
+  /** An email-locked payment link's zkJWT. */
+  zkJwt: IZkJwtProver
+  goldenTicket: GoldenTicketProver
+}
+
+/** How the front signs the user in with Google for an ID token. */
+export interface GoogleSignIn {
+  /**
+   * Google's ID token for the account the user picks, its `nonce` claim set to `nonce`.
+   * `loginHint` pre-selects an account; the token is checked whichever account comes back.
+   */
+  idToken(request: {
+    nonce: string
+    clientId: string
+    loginHint?: string
+    signal?: AbortSignal
+  }): Promise<string>
 }
 
 /** A remembered account for the sign-in screen: a record that opens a wallet and names the tag it claimed. */
@@ -453,6 +490,13 @@ export interface WalletPlatform {
   generations: SourceGenerations
   errors: PlatformErrors
   telemetry: PlatformTelemetry
+  provers: PlatformProvers
+  googleSignIn: GoogleSignIn
+  /** Seals an account's proofs under its key for `domain`, so only that account opens them. */
+  proofSealer(
+    auth: Pick<AlphaAuthService, "getDerivedKey">,
+    domain: KnownDerivedKeyDomain,
+  ): ProofSealer
   links: LinkOrigins
   identityMap: IdentityMap
   authErrors: AuthErrors

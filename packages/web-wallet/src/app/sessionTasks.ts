@@ -143,7 +143,7 @@ import {
   bellRows,
   notificationSources,
 } from "@obsidion/wallet-features/notifications/notifications"
-import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
+import { claimPublishesAddress } from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { admissionRules, askRules } from "../features/registration/askRules"
 import { registrationPricing } from "@obsidion/wallet-features/engine/registration/registrationPricing"
@@ -403,7 +403,12 @@ export function sessionFront(
   /** They write from the session's own stores, so they run with no wallet. */
   const writers = [
     operationTasks.provingMarks,
-    withdrawReports({ withdrawals, funnel: session.withdrawFunnel, claims: session.owedClaims }),
+    withdrawReports({
+      page: session.page,
+      withdrawals,
+      funnel: session.withdrawFunnel,
+      claims: session.owedClaims,
+    }),
     ...(session.backupRotations && session.backupFunnel
       ? [backupReports({ rotations: session.backupRotations, funnel: session.backupFunnel })]
       : []),
@@ -755,7 +760,7 @@ export function sessionFront(
     sipaDeposits,
     withdrawals,
     registrationRecovery: recovery,
-    linkFunds: (record) => claimPublishesAddress(record),
+    linkFunds: (record) => claimPublishesAddress(session.page.platform.storage.tabStash, record),
     confirmTag,
     now: session.page.now,
   })
@@ -900,7 +905,7 @@ export function sessionFront(
        * this tab publishes the address itself, so it only keeps the fresh payload for that claim.
        */
       oweRegistrationBroadcast: (async (record, owed) => {
-        if (!claimPublishesAddress(record))
+        if (!claimPublishesAddress(page.platform.storage.tabStash, record))
           return oweRegistrationBroadcast(registrationBroadcasts, wakeBroadcasts, record, owed)
         if (owed?.payload) registrationPayloads.set(record.sipaAddress.toLowerCase(), owed.payload)
       }) satisfies NonNullable<OxideResumeDeps["oweBroadcast"]>,

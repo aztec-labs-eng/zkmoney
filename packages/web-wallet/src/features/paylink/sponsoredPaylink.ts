@@ -1,6 +1,9 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../session/pageChain"
-import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
+import {
+  assertPaylinkSwapSource,
+  readPaylinkSource,
+} from "@obsidion/wallet-features/engine/paylink/paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "@obsidion/wallet-features/engine/shortLinks"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
@@ -19,62 +22,68 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import type { Network, PaylinkL1Proof } from "@obsidion/sdk"
 import {
+  type AddressScreener,
+  allowanceCovers,
   bestEffort,
   broadcastAttemptEnded,
   broadcastJob,
-  refundRuns,
-  withdrawalFailure,
+  type BurnTx,
+  cacheFreshClaim,
+  canCancelAt,
+  type Chain,
+  chainOf,
+  type ChainSession,
+  committedProverTip,
+  createRegistrationBroadcaster,
+  currentRegistration,
+  deadline,
+  deriveAllowanceState,
+  goldenTicketCoverage,
+  latestChainSeconds,
   linkIdFor,
   linkIdOf,
-  loadRecords,
-  paylinkIdentity,
-  type PaylinkRecord,
-  type Write,
-  chainOf,
-  type Chain,
-  type ChainSession,
+  linkMadeBy,
   type LinkOrigins,
-  type Session,
-  type WalletPlatform,
-  committedProverTip,
+  loadedRegistrations,
+  loadRecords,
+  newWithdrawalLocalId,
+  noteSubscribed,
+  type OperationKind,
+  owePaylinkClaim,
+  parseEscrowAmount,
+  paylinkAmountBucket,
+  paylinkIdentity,
+  type PaylinkLifecycleEvent,
+  paylinkPh,
+  type PaylinkRecord,
+  type PaylinkRecovery,
+  PaylinkWindowClosedError,
+  paylinkWindows,
+  type PendingRegistrationRecord,
   quoteExpired,
   RAIL_REGISTERED,
   RAIL_VOUCHER,
-  cacheFreshClaim,
-  createRegistrationBroadcaster,
-  registrationBroadcastCalls,
-  noteSubscribed,
-  withdrawalExecutorFee,
+  readPaylinkNote,
   recordBurnDuration,
+  refundRuns,
+  registrationBroadcastCalls,
+  reportPaylinkClaims,
+  type Session,
+  type SubmissionTracker,
+  TimeoutError,
+  type TokenInTxService,
   trackSubmission,
   trackWithdrawalSubmission,
-  type BurnTx,
   TxInFlightError,
-  type PaylinkRecovery,
-  type SubmissionTracker,
-  parseEscrowAmount,
-  PaylinkWindowClosedError,
-  type TokenInTxService,
-  newWithdrawalLocalId,
   upsertSavedL1WalletContact,
-  type AddressScreener,
-  type WithdrawalRecord,
-  readPaylinkNote,
-  paylinkWindows,
+  type WalletPlatform,
   withdrawalAmounts,
+  withdrawalExecutorFee,
+  withdrawalFailure,
   withdrawalRecipients,
-  currentRegistration,
-  goldenTicketCoverage,
-  allowanceCovers,
-  deriveAllowanceState,
-  type OperationKind,
-  type PendingRegistrationRecord,
-  deadline,
-  TimeoutError,
+  type WithdrawalRecord,
   withTimeout,
-  canCancelAt,
-  linkMadeBy,
-  loadedRegistrations,
+  type Write,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -115,12 +124,7 @@ import {
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
-import {
-  firePaylinkEvent,
-  paylinkAmountBucket,
-  paylinkPh,
-  type PaylinkEvent,
-} from "../../lib/analytics"
+import { firePaylinkEvent } from "../../lib/analytics"
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
 import { emailLockedLinksEnabled } from "../../config/features"
 import {
@@ -128,8 +132,6 @@ import {
   historicTokenContext,
 } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { latestChainSeconds } from "./chainTime"
-import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
 import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
@@ -584,7 +586,7 @@ export async function creatorLinkFor(
  * already succeeded by the time this runs, so nothing here may fail it.
  */
 function emitPaylinkStage(
-  stage: PaylinkEvent["stage"],
+  stage: PaylinkLifecycleEvent["stage"],
   flavor: LinkFlavor,
   deps: ReadyPaylinkDeps,
   secret: { toBuffer(): Uint8Array },
@@ -1618,7 +1620,7 @@ async function claimLinkToL1Flow(
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
-  await owePaylinkClaim(deps.session.owedClaims, paylinkId, {
+  await owePaylinkClaim(deps.session.page, deps.session.owedClaims, paylinkId, {
     rollupAddress: deps.rollupAddress,
     secret: params.secret,
     flavor,
@@ -1670,7 +1672,7 @@ async function claimLinkToL1Flow(
     "unknown",
     deps.session.withdrawals
       .all()
-      .then((burns) => reportPaylinkClaims(burns, deps.session.owedClaims)),
+      .then((burns) => reportPaylinkClaims(deps.session.page, burns, deps.session.owedClaims)),
   )
   if (!result) return record
   void recordBurnDuration(deps.session.burnDurations, Date.now() - startedAt)

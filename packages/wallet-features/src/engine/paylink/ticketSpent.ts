@@ -1,6 +1,9 @@
-import { DEVICE_KEYS, type DeviceState } from "../../platform/storage/deviceKeys"
-import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
-import type { TicketDevice } from "./ticketSignupAccount"
+import {
+  TICKET_SPENT_KEY,
+  type TicketDevice,
+  type TicketDeviceKeys,
+} from "@obsidion/front-core/headless"
+import { linkIdentity } from "./linkIdentity"
 
 /**
  * Links whose golden ticket the claim server refused as spent, by identity, never the bearer
@@ -28,13 +31,18 @@ export async function rememberTicketSpent(own: TicketDevice, fragment: string): 
   const id = identityOf(fragment)
   if (!id) return
   await own.database.write(async (w) => {
-    const key = DEVICE_KEYS.ticketSpent
-    w.put(key, JSON.stringify([...new Set([...spentIds(await w.get(key)), id])]))
+    w.put(
+      TICKET_SPENT_KEY,
+      JSON.stringify([...new Set([...spentIds(await w.get(TICKET_SPENT_KEY)), id])]),
+    )
   })
 }
 
 /** The link's ticket is known spent: it is treated as a link with no ticket. */
-export function ticketKnownSpent(device: DeviceState, fragment: string): boolean {
+export function ticketKnownSpent(
+  device: Pick<TicketDeviceKeys, "ticketSpent">,
+  fragment: string,
+): boolean {
   const id = identityOf(fragment)
   return id !== null && spentIds(device.ticketSpent).includes(id)
 }

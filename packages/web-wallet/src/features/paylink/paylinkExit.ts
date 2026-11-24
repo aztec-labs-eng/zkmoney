@@ -26,20 +26,25 @@ import {
 } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
-  bestEffort,
-  withdrawalRecipients,
-  paylinkIdentity,
   type AddressScreener,
-  type WithdrawalRecord,
+  bestEffort,
   chainOf,
   type ChainSession,
-  type Session,
+  owePaylinkClaim,
+  paylinkIdentity,
   RAIL_VOUCHER,
+  reportPaylinkClaims,
+  type Session,
   withdrawalExecutorFee,
+  withdrawalRecipients,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
-import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
+import {
+  assertPaylinkSwapSource,
+  paylinkTuple,
+  readPaylinkSource,
+} from "@obsidion/wallet-features/engine/paylink/paylinkSource"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
@@ -246,7 +251,7 @@ async function cashOutLinkFlow(
   op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
   if (deps.rollupAddress) {
-    await owePaylinkClaim(deps.session.owedClaims, paylinkId, {
+    await owePaylinkClaim(deps.session.page, deps.session.owedClaims, paylinkId, {
       rollupAddress: deps.rollupAddress,
       secret: params.secret,
       flavor: params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
@@ -305,7 +310,7 @@ async function cashOutLinkFlow(
     "unknown",
     deps.session.withdrawals
       .all()
-      .then((burns) => reportPaylinkClaims(burns, deps.session.owedClaims)),
+      .then((burns) => reportPaylinkClaims(deps.session.page, burns, deps.session.owedClaims)),
   )
   return record
 }

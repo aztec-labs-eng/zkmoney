@@ -3,7 +3,7 @@
  * where ClaimLinkModal replays it (ULT-671 page 6). Kept for the tab, so the prompt survives a
  * refresh; cleared when the modal is declined, closed, or the claim settles.
  */
-import type { tabStash } from "../../platform/storage/tabStash"
+import type { TabStash } from "../page/page"
 
 export const CLAIM_STASH_KEY = "obsidion.pending-claim"
 
@@ -46,8 +46,6 @@ export interface TicketSignupStash {
   /** The withdrawal fee that split was priced with, base units. */
   withdrawalFee?: string
 }
-
-type TabStash = typeof tabStash
 
 export function stashClaimLink(stash: TabStash, fragment: string): void {
   stash.set(CLAIM_STASH_KEY, fragment)

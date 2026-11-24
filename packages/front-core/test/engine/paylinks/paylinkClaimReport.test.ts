@@ -3,29 +3,24 @@
  * record shows the burn mined, at most once from this browser, and only with consent.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { paylinkPh } from "../../../src/engine/paylinks/paylinkAnalytics"
 import {
-  createOwedClaims,
-  memoryBackend,
-  openDatabase,
-  type MemoryBackend,
-  type OwedClaims,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+  owePaylinkClaim,
+  reportPaylinkClaims,
+  type ClaimReportPage,
+} from "../../../src/engine/paylinks/paylinkClaimReport"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
+import { createOwedClaims, type OwedClaims } from "../../../src/engine/transfers/owedClaims"
 
-const a = vi.hoisted(() => ({
-  enabled: true,
-  firePaylinkEvent: vi.fn(),
-}))
-vi.mock("../../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/lib/analytics")>()),
-  analyticsEnabled: () => a.enabled,
-  firePaylinkEvent: a.firePaylinkEvent,
-}))
-
-const { owePaylinkClaim, reportPaylinkClaims } = await import(
-  "../../../../src/features/paylink/paylinkClaimReport"
-)
-const { paylinkPh } = await import("../../../../src/lib/analytics")
+const a = { enabled: true, firePaylinkEvent: vi.fn() }
+const page: ClaimReportPage = {
+  now: () => Date.now(),
+  platform: {
+    telemetry: { analyticsEnabled: () => a.enabled, paylinkEvent: a.firePaylinkEvent },
+  },
+}
 
 const ROLLUP = "0x" + "ab".repeat(20)
 const SECRET = { toBuffer: () => new Uint8Array(32).fill(9) }
@@ -45,7 +40,7 @@ const record = (phase: WithdrawalRecord["phase"], patch: Partial<WithdrawalRecor
   } as unknown as WithdrawalRecord)
 
 const owe = (claims: OwedClaims, amount = 25n * 10n ** 18n) =>
-  owePaylinkClaim(claims, LINK, {
+  owePaylinkClaim(page, claims, LINK, {
     rollupAddress: ROLLUP,
     secret: SECRET,
     flavor: "direct",
@@ -67,10 +62,10 @@ beforeEach(() => {
 describe("paylink claim report", () => {
   it("sends one claimed event once the burn is mined, carrying only the hash, flavor and range", async () => {
     await owe(storage)
-    await reportPaylinkClaims([record("submitting")], storage)
+    await reportPaylinkClaims(page, [record("submitting")], storage)
     expect(a.firePaylinkEvent).not.toHaveBeenCalled()
 
-    await reportPaylinkClaims([record("l2_mined")], storage)
+    await reportPaylinkClaims(page, [record("l2_mined")], storage)
     expect(a.firePaylinkEvent).toHaveBeenCalledTimes(1)
     expect(a.firePaylinkEvent).toHaveBeenCalledWith({
       stage: "claimed",
@@ -86,16 +81,20 @@ describe("paylink claim report", () => {
     expect(wire).not.toContain(LINK.slice(2))
 
     // Later phases and reloads find nothing left to send.
-    await reportPaylinkClaims([record("finalizing_l1")], storage)
-    await reportPaylinkClaims([record("done")], createOwedClaims({ db: openDatabase(backend) }))
+    await reportPaylinkClaims(page, [record("finalizing_l1")], storage)
+    await reportPaylinkClaims(
+      page,
+      [record("done")],
+      createOwedClaims({ db: openDatabase(backend) }),
+    )
     expect(a.firePaylinkEvent).toHaveBeenCalledTimes(1)
   })
 
   it("sends one event when two surfaces see the burn mined at once", async () => {
     await owe(storage)
     await Promise.all([
-      reportPaylinkClaims([record("l2_mined")], storage),
-      reportPaylinkClaims([record("awaiting_proven")], storage),
+      reportPaylinkClaims(page, [record("l2_mined")], storage),
+      reportPaylinkClaims(page, [record("awaiting_proven")], storage),
     ])
     expect(a.firePaylinkEvent).toHaveBeenCalledTimes(1)
   })
@@ -105,7 +104,7 @@ describe("paylink claim report", () => {
     await owe(storage)
     expect([...backend.entries.keys()].filter((k) => k.startsWith("acct/owedClaims/"))).toEqual([])
     a.enabled = true
-    await reportPaylinkClaims([record("l2_mined")], storage)
+    await reportPaylinkClaims(page, [record("l2_mined")], storage)
     expect(a.firePaylinkEvent).not.toHaveBeenCalled()
   })
 })

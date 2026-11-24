@@ -17,16 +17,15 @@ import {
   type PreparedGoldenTicketWitness,
 } from "@obsidion/sdk"
 import {
+  type AccountServiceClient,
   AccountServiceError,
   bestEffort,
-  deriveBootstrapKey,
-  type AccountServiceClient,
   type Chain,
+  deriveBootstrapKey,
+  type GoldenTicketProver,
+  type TicketDevice,
 } from "@obsidion/front-core"
-import { proveGoldenTicketInBrowser, warmGoldenTicketProver } from "../paylink/goldenTicketProver"
-import type { NoirWasm } from "../../platform/noirProver"
-import { rememberTicketSpent } from "../paylink/ticketSpent"
-import type { TicketDevice } from "../paylink/ticketSignupAccount"
+import { rememberTicketSpent } from "@obsidion/wallet-features/engine/paylink/ticketSpent"
 
 export type GoldenTicketOutcome =
   | "created"
@@ -50,16 +49,16 @@ export const PREPARED_ROOT_MAX_AGE_BLOCKS = 100
 
 /**
  * The page's one prepared witness of a link, bar its owner, read once per wallet and link, and the
- * witness wasm its proof runs on.
+ * prover its proof runs on.
  */
-export function createPreparedTicket(wasm: NoirWasm) {
+export function createPreparedTicket(prover: GoldenTicketProver) {
   let prepared:
     | { wallet: ObsidionWallet; fragment: string; witness: Promise<PreparedGoldenTicketWitness> }
     | undefined
   const holds = (wallet: ObsidionWallet, fragment: string) =>
     prepared?.wallet === wallet && prepared.fragment === fragment
   return {
-    wasm,
+    prover,
     holds,
     /** A failed read is not kept. */
     read(chain: Chain, fragment: string): Promise<PreparedGoldenTicketWitness> {
@@ -91,9 +90,7 @@ export function prewarmGoldenTicket(
   chain: Chain,
   fragment: string,
 ): void {
-  warmGoldenTicketProver(prepared.wasm).catch((err) =>
-    console.warn("golden ticket prover warm-up failed", err),
-  )
+  prepared.prover.warm().catch((err) => console.warn("golden ticket prover warm-up failed", err))
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   prepared.read(chain, fragment).catch(() => {})
 }
@@ -179,7 +176,7 @@ export async function redeemGoldenTicketForLink(args: {
     return { status: "cannot_cover", amount }
   args.onProving?.()
   try {
-    const { proof } = await proveGoldenTicketInBrowser(ticket.inputs, prepared.wasm)
+    const { proof } = await prepared.prover.prove(ticket.inputs)
     await settled
     const { status } = await args.accountService.redeemGoldenTicket({
       proof: `0x${Buffer.from(proof).toString("hex")}`,

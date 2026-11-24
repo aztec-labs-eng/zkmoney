@@ -7,7 +7,7 @@ import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { registrationOffer } from "@obsidion/wallet-features/registration/registrationAsk"
 import { rememberReissuedClaim } from "@obsidion/wallet-features/engine/registration/receivedClaims"
 import { askRules } from "../../../src/features/registration/askRules"
-import { releaseLinkDeposit } from "../../../src/features/paylink/ticketContinuation"
+import { releaseLinkDeposit } from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
 import { checkpointRegistrationTerms } from "../../../src/features/onboarding/oxideOnboarding"
 import {
   SIPA,

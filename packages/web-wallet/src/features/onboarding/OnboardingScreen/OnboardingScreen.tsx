@@ -3,14 +3,16 @@ import type { ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address } from "viem"
 import {
-  isRegistrationEscalated,
-  normalizeTag,
-  pendingRecordState,
-  selectPendingEntry,
-  claimTerms,
-  reservedUntil,
-  registrationAddressPublished,
   canManualRegistrationSweep,
+  claimTerms,
+  isRegistrationEscalated,
+  isTicketSignupCreating,
+  normalizeTag,
+  peekTicketSignup,
+  pendingRecordState,
+  registrationAddressPublished,
+  reservedUntil,
+  selectPendingEntry,
   ticketSignupFunding,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -29,15 +31,13 @@ import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passke
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
-import { peekTicketSignup } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { OperationHandOff } from "../../operations/OperationHandOff"
-import { isTicketSignupCreating } from "../../paylink/ticketSignupAccount"
 import {
   boundTicketSignup,
   claimPublishesAddress,
-  ticketHoldNotice,
-} from "../../paylink/ticketContinuation"
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useActiveWithdrawalFee } from "../../withdraw/useActiveWithdrawalFee"
@@ -258,7 +258,7 @@ export function OnboardingScreen({
   const inlineNotice =
     s.note &&
     (s.note.kind === "ticketHold"
-      ? ticketHoldNotice(s.note.state, s.note.tag)
+      ? ticketHoldNotice(rendered.page.platform.errors, s.note.state, s.note.tag)
       : NOTE_TEXT[s.note.kind])
   const closeBusySheet = () => flow.closeBusySheet(gateState.kind !== "idle")
 
@@ -288,7 +288,7 @@ export function OnboardingScreen({
   const broadcastSpent = record?.replaced?.broadcastSpent === true
   // A ticket-funded claim waiting on this tab: the link pays for the registration. The hosted
   // wizard owns the marker outright; a pending reservation only the link its terms name.
-  const ticketStash = fromPaylink ? peekTicketSignup(tabStash) : boundTicketSignup(terms)
+  const ticketStash = fromPaylink ? peekTicketSignup(tabStash) : boundTicketSignup(tabStash, terms)
   const paylinkStashed = ticketStash !== null
   const pendingUrgent =
     openPending &&
@@ -814,7 +814,9 @@ export function OnboardingScreen({
   const entrySettles = mock
     ? settles
     : record !== null &&
-      pendingEntry(admissionRules, rendered, record, nowMs, claimPublishesAddress).settles
+      pendingEntry(admissionRules, rendered, record, nowMs, (r) =>
+        claimPublishesAddress(tabStash, r),
+      ).settles
   const pendingAddressShown =
     step === "pending" && entrySettles && gateState.kind !== "awaiting-action"
 

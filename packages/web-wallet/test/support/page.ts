@@ -29,7 +29,13 @@ import {
 } from "@obsidion/front-core"
 import { createNode, Network } from "@obsidion/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
-import { browserAuthErrors, browserIdentityMap } from "../../src/platform/browserPlatform"
+import {
+  browserAuthErrors,
+  browserIdentityMap,
+  browserProofSealer,
+  browserProvers,
+} from "../../src/platform/browserPlatform"
+import { browserGoogleSignIn } from "../../src/platform/googleRelay"
 import type { Page } from "../../src/app/sessionDeps"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
@@ -155,6 +161,7 @@ export function testPage(
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
+  const provers = browserProvers(noirWasm, browserHost().telemetry)
   const wallet = createPageWallet({ contractService: {} as never })
   const pace = createPace()
   const visible = memoryStore(true).readonly
@@ -197,7 +204,7 @@ export function testPage(
     })(),
     preBoot: createPreBoot(),
     noirWasm,
-    preparedTicket: createPreparedTicket(noirWasm),
+    preparedTicket: createPreparedTicket(provers.goldenTicket),
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme,
     platform: lazy(() => ({
@@ -205,6 +212,9 @@ export function testPage(
       l1Wallet: browserL1Wallet(testWagmi),
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,
+      provers,
+      googleSignIn: browserGoogleSignIn,
+      proofSealer: browserProofSealer,
       l1: browserL1Exits(config, testWagmi, pace),
       generations: sourceGenerations,
       databaseBackend: opfsBackend,

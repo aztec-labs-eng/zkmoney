@@ -6,21 +6,22 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  memoryStore,
-  startRuntime,
-  TxInFlightError,
-  WalletError,
+  createClaims,
   type ErrorCode,
+  memoryStore,
   type OperationRecord,
   type RegistrationTerms,
+  startRuntime,
+  stashClaimLink,
+  TimeoutError,
+  TxInFlightError,
+  WalletError,
   type Withdrawals,
 } from "@obsidion/front-core"
 import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { createClaims } from "@obsidion/front-core"
 import { claimNote } from "../../../../src/features/paylink/sponsoredPaylink"
-import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import {
@@ -32,7 +33,6 @@ import {
   ticketClaimView,
 } from "../../../../src/features/paylink/ticketClaim"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import { TimeoutError } from "@obsidion/front-core"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import {

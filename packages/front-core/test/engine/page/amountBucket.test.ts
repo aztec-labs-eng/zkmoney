@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { amountBucket } from "../src/amountBucket"
+import { amountBucket } from "../../../src/engine/page/amountBucket"
 
 const atomic = (human: string, decimals: number): bigint => {
   const [int, frac = ""] = human.split(".")

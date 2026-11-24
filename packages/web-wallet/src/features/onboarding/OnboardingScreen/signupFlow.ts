@@ -2,33 +2,49 @@
 import type { NavigateFunction } from "react-router-dom"
 import type { Hex } from "viem"
 import {
+  beginTicketSignupAccount,
+  boundToTicketSignup,
   broadcastJob,
   broadcastSettled,
+  cacheConfirmedNameClaim,
+  chainOf,
+  type ChosenTag,
+  clearClaimStash,
+  clearTicketSignup,
+  closeRegistration,
+  commitRegistrationProverTip,
+  completeTicketSignupAccount,
   createAccount,
   currentRegistration as latestOpenRegistration,
+  drawTag,
+  feeField,
+  isTicketSignupCreating,
   latestRegistration,
+  loadedRegistrations,
+  loadRegistrationTerms,
+  loadTicketSignupAccount,
+  loadTicketSignupAttempt,
   memoryStore,
   normalizeTag,
+  obtainEmailClaimProof,
+  type OnboardingKeys,
+  peekClaimStash,
+  peekTicketSignup,
+  type PendingRegistrationRecord,
+  RECEIVE_TO_ACCOUNT,
+  type RegistrationRoute,
+  restartTicketSignupAccount,
+  routeGrantIsCurrent,
+  saveTicketSignupAccount,
   selectPendingExit,
+  type Session,
+  tagField,
+  type TicketSignupStash,
   TxInFlightError,
+  updateTicketSignup,
   valueOf,
   WalletError,
   within,
-  type PendingRegistrationRecord,
-  type RegistrationRoute,
-  chainOf,
-  type Session,
-  commitRegistrationProverTip,
-  feeField,
-  loadRegistrationTerms,
-  type ChosenTag,
-  type OnboardingKeys,
-  cacheConfirmedNameClaim,
-  closeRegistration,
-  loadedRegistrations,
-  drawTag,
-  routeGrantIsCurrent,
-  tagField,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
@@ -73,17 +89,7 @@ import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
 import { PHONE_CREATION } from "../../identity/signUpSheetOptions"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { markNewAccountHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
-import {
-  clearClaimStash,
-  clearTicketSignup,
-  peekClaimStash,
-  peekTicketSignup,
-  RECEIVE_TO_ACCOUNT,
-  updateTicketSignup,
-  type TicketSignupStash,
-} from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
-import { obtainEmailClaimProof } from "../../paylink/emailClaim"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { openStashedLink } from "../../paylink/linkStatus"
 import {
@@ -96,17 +102,10 @@ import {
   viewLink,
   type SponsoredPaylinkDeps,
 } from "../../paylink/sponsoredPaylink"
-import { ticketActivation, ticketSignupRegistration } from "../../paylink/ticketContinuation"
 import {
-  beginTicketSignupAccount,
-  boundToTicketSignup,
-  completeTicketSignupAccount,
-  isTicketSignupCreating,
-  loadTicketSignupAccount,
-  loadTicketSignupAttempt,
-  restartTicketSignupAccount,
-  saveTicketSignupAccount,
-} from "../../paylink/ticketSignupAccount"
+  ticketActivation,
+  ticketSignupRegistration,
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
 import {
   expectsEarned,

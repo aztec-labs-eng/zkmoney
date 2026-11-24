@@ -19,7 +19,7 @@ const { SOURCE } = vi.hoisted(() => ({
     token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
   },
 }))
-vi.mock("../../../../src/features/paylink/paylinkSource", () => ({
+vi.mock("../../../../../wallet-features/src/engine/paylink/paylinkSource", () => ({
   paylinkTuple: async () => SOURCE,
 }))
 vi.mock("../../../../src/session/useL1Wallet", () => ({ useL1Wallet: () => ({}) }))
@@ -44,7 +44,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({ email: "a@example.com" }),
 }))
-vi.mock("../../../../src/features/paylink/emailClaim", () => ({
+vi.mock("../../../../../front-core/src/engine/paylinks/emailClaim", () => ({
   obtainEmailL1Proof: (_clientId: unknown, ...a: unknown[]) => verify(...a),
   emailL1Caller: caller,
 }))

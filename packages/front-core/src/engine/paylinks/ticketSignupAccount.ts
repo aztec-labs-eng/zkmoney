@@ -1,10 +1,27 @@
-import { WalletError, type Database, type ReadonlyStore } from "@obsidion/front-core"
-import { TICKET_SIGNUP_PREFIX, type DeviceState } from "../../platform/storage/deviceKeys"
+import { WalletError } from "../errors"
+import type { Database } from "../store/database"
+import type { ReadonlyStore } from "../store/store"
+
+/** A ticket signup's key: one per relying party and link. */
+export const TICKET_SIGNUP_PREFIX = "obsidion.ticket-signup.account:"
+
+/** The device key that lists the links whose ticket this device saw refused as spent. */
+export const TICKET_SPENT_KEY = "obsidion.ticket-spent"
+
+/** The device keys a payment link's ticket reads, as the front's device store holds them. */
+export interface TicketDeviceKeys {
+  /** The saved ticket signups, by key. */
+  ticketSignups: ReadonlyMap<string, string>
+  /** The `TICKET_SPENT_KEY` list as saved; null when absent. */
+  ticketSpent: string | null
+  /** Set once the saved keys were read: before then nothing here is known. */
+  loaded: boolean
+}
 
 /** The page's device keys and the database they commit through. */
 export interface TicketDevice {
   database: Database
-  device: ReadonlyStore<DeviceState>
+  device: ReadonlyStore<TicketDeviceKeys>
 }
 
 /** Public account binding for a ticket signup interrupted before its registration was saved. */
@@ -29,7 +46,7 @@ export const isTicketSignupCreating = (
 ): attempt is TicketSignupCreating => attempt !== null && "phase" in attempt
 
 /** The saved ticket signups; unknown, so a throw, until the device keys load. */
-function signups(device: ReadonlyStore<DeviceState>): ReadonlyMap<string, string> {
+function signups(device: ReadonlyStore<TicketDeviceKeys>): ReadonlyMap<string, string> {
   const state = device.get()
   if (!state.loaded) throw new WalletError("wallet.notReady")
   return state.ticketSignups

@@ -13,19 +13,14 @@ import {
   paylinkL1Caller,
   plainUserPayload,
   stablecoinUserPayload,
+  type AlphaAuthService,
   type SwappedStablecoinPayout,
 } from "@obsidion/sdk"
-import {
-  generateZkJwtProof,
-  type ZkJwtProof,
-  type ZkJwtProofs,
-  type Session,
-  type WithdrawalPayout,
-} from "@obsidion/front-core"
-import { requireTupleField } from "../../config/oxideTuple"
-import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
-import { signInWithGoogleIdToken } from "./googleRelay"
-import { WebZkJwtProver } from "./zkJwtProver"
+import { generateZkJwtProof } from "../../core/services/zkJwt/generateZkJwtProof"
+import type { ZkJwtProof, ZkJwtProofs } from "../account/zkJwtProofs"
+import type { WalletPlatform } from "../page/page"
+import { requireTupleField } from "../registration/registrationFacts"
+import type { WithdrawalPayout } from "../withdrawals/withdrawalFee"
 
 /** The proof shape the paylink claim submits. */
 export interface CachedZkProof {
@@ -44,9 +39,16 @@ const claimProof = ({ proof, vkey, publicInputs, metadata }: ZkJwtProof): Cached
   provider: metadata.provider,
 })
 
-/** What a claim reads its proofs through: the account's key and its sealed proofs. */
-export interface EmailClaimOwner extends Pick<Session, "page"> {
-  auth: ConstructorParameters<typeof MskWebCryptoProvider>[0]
+/** The page an email claim signs in on: its Google client, and the platform's sign-in and provers. */
+export interface EmailClaimPage {
+  config: { googleClientId?: string }
+  platform: Pick<WalletPlatform, "googleSignIn" | "provers">
+}
+
+/** What a claim reads its proofs through: its page, the account's key and its sealed proofs. */
+export interface EmailClaimOwner {
+  page: EmailClaimPage & { platform: Pick<WalletPlatform, "proofSealer"> }
+  auth: Pick<AlphaAuthService, "getDerivedKey">
   zkJwtProofs: ZkJwtProofs
 }
 
@@ -83,7 +85,7 @@ export function emailL1Caller(
  * {@link emailL1Caller} ahead of it. No account/cache access.
  */
 export async function obtainEmailL1Proof(
-  { config, noirWasm }: Pick<Session["page"], "config" | "noirWasm">,
+  { config, platform }: EmailClaimPage,
   caller: Fr,
   params: EmailLock,
   onStage: (stage: EmailClaimStage) => void,
@@ -98,13 +100,18 @@ export async function obtainEmailL1Proof(
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, caller.toBigInt())
   onStage("signing-in")
-  const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email, signal)
+  const jwt = await platform.googleSignIn.idToken({
+    nonce,
+    clientId,
+    loginHint: params.email,
+    signal,
+  })
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!isActive()) throw new Error("Cancelled")
   assertJwtEmailMatchesCommitment(jwt, "google", BigInt(params.commitment), params.email)
   onStage("proving-jwt")
   const bundle = await generateZkJwtProof(
-    new WebZkJwtProver(noirWasm),
+    platform.provers.zkJwt,
     jwt,
     "google",
     preimage,
@@ -142,7 +149,7 @@ export async function obtainEmailClaimProof(
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!commitment) throw new Error("This link's escrow has not been read yet — try again")
   const caller = claimerAddress.toString()
-  const sealer = new MskWebCryptoProvider(own.auth, "zkjwt-store")
+  const sealer = own.page.platform.proofSealer(own.auth, "zkjwt-store")
 
   const saved = await own.zkJwtProofs.find(sealer, caller, commitment)
   if (saved) return claimProof(saved)
@@ -155,7 +162,12 @@ export async function obtainEmailClaimProof(
   onStage?.("signing-in")
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, claimerAddress.toBigInt())
-  const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email, signal)
+  const jwt = await own.page.platform.googleSignIn.idToken({
+    nonce,
+    clientId,
+    loginHint: params.email,
+    signal,
+  })
 
   // Wrong-account guard: catches a commitment mismatch before the expensive prove.
   assertJwtEmailMatchesCommitment(jwt, "google", BigInt(commitment), params.email)
@@ -163,8 +175,13 @@ export async function obtainEmailClaimProof(
   // The claims the registry + circuit check: aud must be in the registry allowlist, iss/jwk
   // must match its seeded keys, email must hash to the link's commitment, iat must be fresh.
   onStage?.("proving-jwt")
-  const prover = new WebZkJwtProver(own.page.noirWasm)
-  const proof = await generateZkJwtProof(prover, jwt, "google", preimage, caller)
+  const proof = await generateZkJwtProof(
+    own.page.platform.provers.zkJwt,
+    jwt,
+    "google",
+    preimage,
+    caller,
+  )
   await own.zkJwtProofs.save(sealer, proof)
   return claimProof(proof)
 }

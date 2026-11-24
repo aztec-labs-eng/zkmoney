@@ -21,6 +21,7 @@ import {
   fixed,
   memoryBackend,
   openDatabase,
+  paylinkPh,
   type OwedClaims,
 } from "@obsidion/front-core"
 
@@ -55,13 +56,11 @@ vi.mock("../../../../../wallet-features/src/engine/migration/historicTokenContex
 
 const fakeAuth = () => ({})
 
-const PH = "f0".repeat(32)
 const analytics = vi.hoisted(() => ({ enabled: true, firePaylinkEvent: vi.fn() }))
 vi.mock("../../../../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/lib/analytics")>()),
   analyticsEnabled: () => analytics.enabled,
   firePaylinkEvent: analytics.firePaylinkEvent,
-  paylinkPh: async () => PH,
 }))
 
 const SWAP_ESCROW = `0x${"ee".repeat(20)}` as Address
@@ -84,7 +83,7 @@ const { planPayoutLeg, linkSecret } = vi.hoisted(() => ({
           },
         },
   ),
-  linkSecret: { toString: () => "test-secret" },
+  linkSecret: { toString: () => "test-secret", toBuffer: () => new Uint8Array(32).fill(3) },
 }))
 vi.mock(
   "../../../../../wallet-features/src/engine/withdraw/withdrawGateway",
@@ -113,7 +112,10 @@ const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: (fragment: string) => ({
-    secret: fragment === "fragment" ? linkSecret : { toString: () => fragment },
+    secret:
+      fragment === "fragment"
+        ? linkSecret
+        : { toString: () => fragment, toBuffer: () => new Uint8Array(32).fill(4) },
     paylinkType: "paylink_direct",
     classId: { toString: () => "0xclass" },
     chainId: 31337,
@@ -125,12 +127,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { cashOutLink, cashOutSummary } = await import("../../../../src/features/paylink/paylinkExit")
-const { reportPaylinkClaims } = await import("../../../../src/features/paylink/paylinkClaimReport")
+const { reportPaylinkClaims } = await import("@obsidion/front-core")
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"
 )
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
+const PH = await paylinkPh({ rollupAddress: `0x${"ab".repeat(20)}`, secret: linkSecret })
 /** The flow's own owed claims, apart from the session's: the claim lands in what the deps carry. */
 let claims: OwedClaims
 beforeEach(() => {
@@ -306,6 +309,7 @@ describe("cashOutLink", () => {
       ).toHaveLength(0)
       // Nothing was owed for the refused link.
       await reportPaylinkClaims(
+        deps().session.page,
         [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
         claims,
       )
@@ -386,6 +390,7 @@ describe("cashOutLink claim reporting", () => {
     expect(wire).not.toContain(ESCROW.toString())
     // The withdrawals view reporting again finds nothing owed.
     await reportPaylinkClaims(
+      deps().session.page,
       [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
       claims,
     )
@@ -397,6 +402,7 @@ describe("cashOutLink claim reporting", () => {
     await cashOutLink(deps(), "fragment", RECIPIENT)
     analytics.enabled = true
     await reportPaylinkClaims(
+      deps().session.page,
       [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
       claims,
     )

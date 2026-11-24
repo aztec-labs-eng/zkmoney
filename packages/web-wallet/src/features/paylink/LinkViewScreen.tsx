@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { serviceStatus, chainOf } from "@obsidion/front-core"
+import { chainOf, serviceStatus, stashClaimLink } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
   DEFAULT_CONTRACTS,
@@ -16,7 +16,6 @@ import { showReportableError } from "../../errors/errorModal"
 import { enteredIdentity } from "../../session/account"
 import { OnboardingLayout } from "../../ui/OnboardingLayout"
 import { BootSplash } from "../../ui/PxeBoot"
-import { stashClaimLink } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
 import { EmailPaylinkUnsupportedError, emitLinkOpened } from "./sponsoredPaylink"

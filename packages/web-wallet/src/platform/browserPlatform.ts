@@ -7,6 +7,8 @@ import type {
   AuthErrors,
   IdentityMap,
   PasskeyPolicy,
+  PlatformProvers,
+  PlatformTelemetry,
   ReadonlyStore,
   SourceGenerations,
   WalletPlatform,
@@ -30,8 +32,13 @@ import {
   walletKeysFor,
 } from "./auth/WebPasskeyIdentityMap"
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
+import { browserGoldenTicketProver } from "./goldenTicketProver"
+import { browserGoogleSignIn } from "./googleRelay"
+import { MskWebCryptoProvider } from "./storage/MskWebCryptoProvider"
+import type { NoirWasm } from "./noirProver"
 import { pageTheme, type PageTheme } from "./storage/theme"
 import { opfsBackend } from "./storage/walletStorage"
+import { WebZkJwtProver } from "./zkJwtProver"
 
 /** Whether the tab is shown: the page's polls pause while it is not. */
 export const documentVisible: ReadonlyStore<boolean> = {
@@ -71,6 +78,7 @@ export type BrowserHost = Pick<
   | "storage"
   | "errors"
   | "telemetry"
+  | "provers"
   | "links"
   | "l1Wallet"
   | "l1"
@@ -86,6 +94,16 @@ export const browserIdentityMap: IdentityMap<AccountKey> = {
   hasOpeningBreadcrumb,
 }
 
+/** The page's circuit provers, over its witness wasm; a proof reports on `telemetry`. */
+export const browserProvers = (wasm: NoirWasm, telemetry: PlatformTelemetry): PlatformProvers => ({
+  zkJwt: new WebZkJwtProver(wasm),
+  goldenTicket: browserGoldenTicketProver(wasm, telemetry),
+})
+
+/** Seals an account's proofs with WebCrypto, under its key for the domain. */
+export const browserProofSealer: WalletPlatform["proofSealer"] = (auth, domain) =>
+  new MskWebCryptoProvider(auth, domain)
+
 /** What this browser's auth service puts on the errors a sign-in ends in. */
 export const browserAuthErrors: AuthErrors = {
   mismatchVerdict: mismatchVerdictOf,
@@ -99,6 +117,8 @@ export function browserPlatform(network: Network, pace: Pace, host: BrowserHost)
     ...host,
     identityMap: browserIdentityMap,
     authErrors: browserAuthErrors,
+    googleSignIn: browserGoogleSignIn,
+    proofSealer: browserProofSealer,
     generations: sourceGenerations,
     databaseBackend: opfsBackend,
     contractStorage: new BrowserContractServiceStorage(network),

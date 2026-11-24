@@ -12,11 +12,11 @@ import { getZkJwtVkey, zkJwtInputMap, type JwtInput } from "@obsidion/sdk"
 import { PROOF_FIELD_COUNT } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { IZkJwtProver, ZkJwtProofResult } from "@obsidion/front-core"
-import { proveNoirCircuit, type NoirCircuit, type NoirWasm } from "../../platform/noirProver"
+import { proveNoirCircuit, type NoirCircuit, type NoirWasm } from "./noirProver"
 
 // Lazy: the compiled circuit is a multi-MB JSON — fetched on the first proof, not at page load.
 const getZkJwtCircuit = (): Promise<NoirCircuit> =>
-  import("../../../../contracts/src/artifacts/target/zkJWT/zkJWT.json").then(
+  import("../../../contracts/src/artifacts/target/zkJWT/zkJWT.json").then(
     (m) => (m.default ?? m) as unknown as NoirCircuit,
   )
 

@@ -16,6 +16,7 @@ import {
   type BackupRotationPhase,
   type BackupRotationRecord,
   lap,
+  amountBucket,
 } from "@obsidion/front-core"
 import type { BackupAddChoice } from "@obsidion/passkey-web"
 import { fireEvent, type AnalyticsEvent, type AnalyticsProps } from "../../lib/analytics"
@@ -34,7 +35,6 @@ import {
 } from "./backupScreen"
 import type { PreviousMoveOutcome } from "./previousAccountWatcher"
 import type { SheetKind, SheetMove } from "./screens/FailedScreen/failedSheet"
-import { amountBucket } from "@obsidion/wallet-features/amountBucket"
 
 /** `"<n>"` below `top`, then `"<top>+"`. */
 const upTo = (n: number, top: number) => (n >= top ? `${top}+` : String(n))

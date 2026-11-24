@@ -6,14 +6,14 @@ import {
   type PendingRegistrationRecord,
   type RegistrationTerms,
   type Session,
+  stashClaimLink,
+  TICKET_SIGNUP_PREFIX,
 } from "@obsidion/front-core"
 import {
   ticketActivation,
   ticketSignupCommitted,
   ticketSignupResumable,
-} from "../../../../src/features/paylink/ticketContinuation"
-import { TICKET_SIGNUP_PREFIX } from "../../../../src/platform/storage/deviceKeys"
-import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { closeSession } from "../../../../src/session/session"

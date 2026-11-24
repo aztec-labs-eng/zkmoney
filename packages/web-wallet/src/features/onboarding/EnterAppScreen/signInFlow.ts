@@ -2,14 +2,17 @@
 import type { NavigateFunction } from "react-router-dom"
 import {
   composeWireNameHash,
+  isTicketSignupCreating,
   latestRegistration,
+  loadedRegistrations,
+  loadTicketSignupAttempt,
   memoryStore,
   normalizeTag,
+  peekClaimStash,
+  probeNameAvailability,
+  type Session,
   valueOf,
   WalletError,
-  type Session,
-  loadedRegistrations,
-  probeNameAvailability,
 } from "@obsidion/front-core"
 import { bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
@@ -48,10 +51,8 @@ import {
   PASSKEY_NOT_ON_DEVICE,
 } from "../../identity/PasskeyRefusal"
 import { resolveSignInTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
-import { peekClaimStash } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
-import { isTicketSignupCreating, loadTicketSignupAttempt } from "../../paylink/ticketSignupAccount"
 import { BY_TAG_FAILURE_CODES, diagnoseMiss, lookupPasskeyByTag } from "../findPasskeyByTag"
 import {
   claimTag,

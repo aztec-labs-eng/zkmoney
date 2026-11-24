@@ -1,22 +1,23 @@
 import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
+  currentRegistration,
+  depositDetailOffer,
+  depositOwed,
+  depositPhaseCopy,
   formatDateLabel,
   formatTimeLabel,
-  memoryStore,
-  SIPA_PROCESSING_COPY,
-  depositPhaseCopy,
-  depositDetailOffer,
-  currentRegistration,
-  depositOwed,
   fundsIn,
-  registrationRecoveryNeeded,
-  selectSipaDeposit,
-  type SipaProcessingState,
-  quoteExpired,
-  reservedUntil,
-  registrationRecordForSipa,
   loadedRegistrations,
+  memoryStore,
+  peekClaimStash,
+  quoteExpired,
+  registrationRecordForSipa,
+  registrationRecoveryNeeded,
+  reservedUntil,
+  selectSipaDeposit,
+  SIPA_PROCESSING_COPY,
+  type SipaProcessingState,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { railStage, type RailStage } from "./railStage"
@@ -30,7 +31,6 @@ import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModa
 import { usePolledChainSeconds } from "../../paylink/chainTime"
 import { useClaimCountdown } from "../../paylink/claimWindow"
 import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
-import { peekClaimStash } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import {
   claimLinkId,
@@ -40,7 +40,10 @@ import {
   ticketClaimView,
 } from "../../paylink/ticketClaim"
 import { useActionVerdict } from "../../actionGate"
-import { openTicketClaimReview, ticketActivation } from "../../paylink/ticketContinuation"
+import {
+  openTicketClaimReview,
+  ticketActivation,
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import {
