@@ -49,7 +49,7 @@ import {
   useOpenRegistration,
   useRegistrationTagConfirmed,
 } from "../../registration/openRegistration"
-import { buildErc20TransferUriWithoutAmount } from "../../requests/eip681"
+import { buildErc20TransferUriWithoutAmount } from "@obsidion/wallet-features/eip681"
 import { DepositFromWalletModal } from "../DepositFromWalletModal/DepositFromWalletModal"
 import {
   DepositSentStatus,

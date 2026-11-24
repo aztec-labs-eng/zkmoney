@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
-import type { RequestInlinePacket } from "@obsidion/front-core"
-import { requestAmountDisplay, validateRequestPacket } from "../../../src/features/requests/requestLink"
+import type { RequestInlinePacket } from "@obsidion/front-core/headless"
+import {
+  requestAmountDisplay,
+  validateRequestPacket,
+} from "../../../src/engine/requests/requestLink"
 
 const ROLLUP = "0xrollup"
 const L2_TOKEN = `0x${"1b".repeat(32)}`

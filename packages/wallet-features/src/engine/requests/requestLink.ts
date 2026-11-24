@@ -6,14 +6,14 @@
  * the accountless surface must reject it (token pairing is unverifiable).
  */
 import { formatUnits } from "viem"
-import type { RequestInlinePacket, Requests } from "@obsidion/front-core"
+import type { RequestInlinePacket } from "@obsidion/front-core/headless"
 
 export type RequestLinkProblem = "expired" | "wrongNetwork" | "wrongToken" | "legacyUnverifiable"
 
 export function validateRequestPacket(
   packet: RequestInlinePacket,
   env: { rollupAddress: string; l2Token: string; requireTokenAddress: boolean },
-  now: number = Date.now(),
+  now: number,
 ): RequestLinkProblem | null {
   if (packet.expiresAt && now > packet.expiresAt) return "expired"
   // A Receive code names no network or token: it is for the payer's own.
@@ -31,10 +31,4 @@ export function validateRequestPacket(
 export function requestAmountDisplay(packet: RequestInlinePacket): string {
   if (packet.amountAtomic <= 0n) return ""
   return formatUnits(packet.amountAtomic, packet.tokenDecimals ?? 6)
-}
-
-declare module "@obsidion/front-core" {
-  interface SessionParts {
-    requests: Requests
-  }
 }

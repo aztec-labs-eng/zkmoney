@@ -12,8 +12,8 @@ const lint = migrated({
 
 // The web wallet and the React Native app both run this code, the app in Hermes. So it holds no
 // React, no view code and no browser global, and it reaches front-core only through ./headless.
-// Only src/engine/ runs front-core and the SDK, and Hermes does not load it until S9: every other
-// file imports them, and src/engine/ itself, for their types only.
+// Only src/engine/ runs front-core, the SDK and viem, and Hermes does not load it until S9: every
+// other file imports them, and src/engine/ itself, for their types only.
 const VIEWS =
   "Keep React and view code out of wallet-features: a view draws what a Selector returns."
 const FRONT_CORE = "Import front-core through @obsidion/front-core/headless."
@@ -24,7 +24,7 @@ const BROWSER =
 const COPY =
   "A copy file imports nothing: it holds its domain's words, and Selectors return codes for them."
 const ENGINE =
-  "Hermes runs this file: import front-core, the SDK and src/engine/ for types only, and put code that runs them in src/engine/."
+  "Hermes runs this file: import front-core, the SDK, viem and src/engine/ for types only, and put code that runs them in src/engine/."
 const IMPORTS = [
   {
     regex:
@@ -39,6 +39,7 @@ const IMPORTS = [
 const OUTSIDE_ENGINE = [
   ...IMPORTS,
   { regex: "^@obsidion/(front-core/headless|sdk(/.*)?)$", message: ENGINE, allowTypeImports: true },
+  { regex: "^viem(/.*)?$", message: ENGINE, allowTypeImports: true },
   { regex: "^(\\.\\.?/)+engine(/.*)?$", message: ENGINE, allowTypeImports: true },
 ]
 const BROWSER_GLOBALS = [
