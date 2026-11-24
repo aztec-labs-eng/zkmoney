@@ -29,10 +29,11 @@ import {
   type Loaded,
   WalletError,
   type Session,
+  type ChainReads,
+  type CorePage,
 } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import type { SavingsPrice, SavingsPriceRead } from "@obsidion/front-core"
-import type { PageChain } from "../../session/pageChain"
 
 /** The shares held, valued at the vault's price. */
 export interface SavingsPosition {
@@ -91,7 +92,7 @@ export const NO_SAVINGS: ReadonlyStore<SavingsLine> = memoryStore<SavingsLine>({
 
 /** What one whole share of the holding held at `portal` redeems for. */
 export async function sharePriceAt(
-  chain: Pick<PageChain, "holdings" | "holdingPrice">,
+  chain: Pick<ChainReads, "holdings" | "holdingPrice">,
   portal: string,
   signal?: AbortSignal,
 ): Promise<bigint> {
@@ -400,9 +401,15 @@ export const selectVaultSwappable = (
       (holdingId === undefined || line.id === holdingId) && (targets.get(line.id)?.length ?? 0) > 0,
   )
 
+/** What the Savings line reads of its page. */
+export interface SavingsPage {
+  config: CorePage["config"]
+  chain: Pick<ChainReads, "holdings" | "savingsPrices">
+}
+
 /** The session's Savings, rebuilt as its holdings, prices, shares and moves change. */
 export function savingsLine(
-  session: Pick<Session, "page" | "moves" | "withdrawals">,
+  session: Pick<Session, "moves" | "withdrawals"> & { page: SavingsPage },
   account: Service<ObsidionAccount>,
   balances: { view: ReadonlyStore<RecordSet<BalanceEntry>> },
 ): ReadonlyStore<SavingsLine> {

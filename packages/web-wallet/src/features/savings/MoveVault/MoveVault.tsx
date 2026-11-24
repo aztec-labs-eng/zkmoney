@@ -6,6 +6,7 @@ import { PickerMenu } from "../../../ui/PickerMenu/PickerMenu"
 import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
 import { COIN, holdingFace } from "../HoldingLineRow/HoldingLineRow"
 import type { HoldingRowView } from "../holdingRows"
+import type { HoldingWords } from "../../../config/env"
 import copy from "./MoveVault.copy"
 import styles from "./MoveVault.module.css"
 
@@ -13,7 +14,7 @@ import styles from "./MoveVault.module.css"
 const TRANSFER_COIN = 32
 
 /** A vault as a row of a picker: its coin, name and rate. */
-export function vaultPickerItem(row: HoldingRowView): PickerItem {
+export function vaultPickerItem(row: HoldingRowView<HoldingWords>): PickerItem {
   const face = holdingFace(row)
   return {
     id: row.id,
@@ -25,7 +26,7 @@ export function vaultPickerItem(row: HoldingRowView): PickerItem {
 }
 
 /** A vault as a side of the transfer widget: its asset, and its rate under it. */
-export function vaultTransferAsset(row: HoldingRowView): TransferAsset {
+export function vaultTransferAsset(row: HoldingRowView<HoldingWords>): TransferAsset {
   const face = holdingFace(row)
   return {
     icon: <CoinIcon token={{ icon: face.icon }} size={TRANSFER_COIN} />,
@@ -43,8 +44,8 @@ export function MoveVault({
   choices,
   onPick,
 }: {
-  row: HoldingRowView | undefined
-  choices: readonly HoldingRowView[]
+  row: HoldingRowView<HoldingWords> | undefined
+  choices: readonly HoldingRowView<HoldingWords>[]
   onPick: (id: string) => void
 }) {
   const [open, setOpen] = useState(false)
