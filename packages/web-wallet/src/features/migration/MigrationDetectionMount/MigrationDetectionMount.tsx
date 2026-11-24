@@ -1,11 +1,11 @@
 import {
   upgradeApprovals,
   type MigrationQueueJob,
-} from "@obsidion/wallet-features/engine/migration/runMigrationQueue"
+} from "@obsidion/wallet-features/flows/migration/runMigrationQueue"
 import {
   backgroundSend,
   runGatedMigrationQueue,
-} from "@obsidion/wallet-features/engine/migration/gatedMigration"
+} from "@obsidion/wallet-features/flows/migration/gatedMigration"
 import { reloadPage, walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import { Modal } from "../../../ui/Modal"
@@ -72,20 +72,24 @@ import {
 } from "../migrationFunnel"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
 import { saveSetting } from "../../../platform/storage/deviceKeys"
-import type { HistoricResidualSummary } from "@obsidion/wallet-features/engine/migration/historicResiduals"
+import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
 import {
   migrationFeatureListed,
   probeAccountResiduals,
   reconcilePendingPaylinks,
   type ResidualDestination,
-} from "../probeAccountResiduals"
+} from "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
 import {
   FREEZE_POLL_MS,
   ManifestUnavailableError,
   watchForFeature,
   watchForFreeze,
-} from "@obsidion/wallet-features/engine/migration/freezeWatch"
-import { itemNote, lockedUntil, money } from "../residualNotes"
+} from "@obsidion/wallet-features/flows/migration/freezeWatch"
+import {
+  itemNote,
+  lockedUntil,
+  money,
+} from "@obsidion/wallet-features/flows/migration/residualNotes"
 import { useSession } from "../../../session/session"
 import { runListedOperation } from "@obsidion/wallet-features/operations/operations"
 import {
@@ -99,7 +103,12 @@ import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "../UpgradeIntro"
-import { beforeApproval, grantApproval, resetApprovals, useApprovalAsk } from "../approvalGate"
+import {
+  beforeApproval,
+  grantApproval,
+  resetApprovals,
+} from "@obsidion/wallet-features/flows/migration/approvalGate"
+import { useApprovalAsk } from "../useApprovalAsk"
 import {
   UpgradeChoose,
   UpgradeDone,
@@ -133,13 +142,14 @@ import {
   upgradePhaseText,
   upgradeStopReason,
   upgradeStopText,
-} from "../upgradeCopy"
+} from "@obsidion/wallet-features/migration/upgradeCopy"
 import "../migration.css"
+import { sourceChainOpener } from "../../../platform/sourceChain"
 import {
   createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
   webMetadataMigrationKey,
-} from "../createWebMetadataMigration"
+} from "@obsidion/wallet-features/flows/migration/createWebMetadataMigration"
 import {
   migrationDialogReason,
   setUpgradeStatus,
@@ -147,7 +157,10 @@ import {
   type MigrationDialogReason,
 } from "../migrationDialog"
 import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
-import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
+import {
+  oldVersionWithdrawals,
+  setWithdrawableSources,
+} from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
@@ -160,15 +173,15 @@ import {
   releaseOldHoldingsWait,
   setOldVersionDestinations,
   upgradeMovedFunds,
-} from "@obsidion/wallet-features/engine/migration/oldVersionBalance"
+} from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
 import { useOldVersionHoldings } from "../useOldVersionHoldings"
 import {
   acquireUpgradeLock,
   checkUpgradeLock,
   releaseUpgradeLock,
-} from "@obsidion/wallet-features/engine/migration/upgradeLock"
+} from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import { useUpgradeLock } from "../useUpgradeLock"
-import { savingsTotal, sharePriceAt } from "../../savings/savingsLine"
+import { savingsTotal, sharePriceAt } from "@obsidion/front-core"
 import styles from "./MigrationDetectionMount.module.css"
 import copy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { fmt } from "../../../lib/fmt"
@@ -551,6 +564,7 @@ export function MigrationDetectionMount() {
             deposits: sipaDeposits,
             auth,
             own: session,
+            sourceChain: sourceChainOpener(session.page, auth),
             handle: identity.get().value?.handle,
             contractService,
             toTokenService: await destinationTokenService(
@@ -781,6 +795,7 @@ export function MigrationDetectionMount() {
               deposits: sipaDeposits,
               auth,
               own: session,
+              sourceChain: sourceChainOpener(session.page, auth),
               handle: identity.get().value?.handle,
               contractService,
               toTokenService: await destinationTokenService(
@@ -903,6 +918,7 @@ export function MigrationDetectionMount() {
                   deposits: sipaDeposits,
                   auth,
                   own: session,
+                  sourceChain: sourceChainOpener(session.page, auth),
                   handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: await destinationTokenService(
@@ -925,6 +941,7 @@ export function MigrationDetectionMount() {
                   deposits: sipaDeposits,
                   auth,
                   own: session,
+                  sourceChain: sourceChainOpener(session.page, auth),
                   handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: tokenService,
@@ -954,7 +971,7 @@ export function MigrationDetectionMount() {
   useEffect(() => setWithdrawableSources(withdrawable), [withdrawable])
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => setWithdrawableSources([]), [])
-  const withdrawn = useOldVersionWithdrawals()
+  const withdrawn = useStore(oldVersionWithdrawals)
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (withdrawn) void refresh()
@@ -1053,6 +1070,7 @@ export function MigrationDetectionMount() {
           deposits: sipaDeposits,
           auth,
           own: session,
+          sourceChain: sourceChainOpener(session.page, auth),
           handle: identity.get().value?.handle,
           contractService: ask.contractService,
           toTokenService: ask.tokenService,
@@ -1535,6 +1553,7 @@ export function MigrationDetectionMount() {
         deposits: sipaDeposits,
         auth,
         own: session,
+        sourceChain: sourceChainOpener(session.page, auth),
         handle: identity.get().value?.handle,
         contractService: contractService!,
         toTokenService: await destinationTokenService(
@@ -1728,6 +1747,7 @@ export function MigrationDetectionMount() {
           deposits: sipaDeposits,
           auth,
           own: session,
+          sourceChain: sourceChainOpener(session.page, auth),
           handle: identity.get().value?.handle,
           contractService,
           toTokenService: await destinationTokenService(

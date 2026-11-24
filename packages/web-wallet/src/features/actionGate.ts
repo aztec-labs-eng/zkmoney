@@ -9,12 +9,12 @@ import {
   balanceMovingCopy,
   linkWaitsCopy,
   savingsWaitsCopy,
-} from "./backupPasskey/backupPasskeyCopy"
+} from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { useBalanceMoving, useRerootPending } from "./backupPasskey/backupRotations"
 import {
   upgradeLockNow,
   type UpgradeLockPage,
-} from "@obsidion/wallet-features/engine/migration/upgradeLock"
+} from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import { useUpgradeLock } from "./migration/useUpgradeLock"
 import { balanceMovingNow, type BackupRotations } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -26,7 +26,7 @@ import {
   type WalletAction,
 } from "@obsidion/wallet-features/actionGate"
 import { openMigrationDialog, upgradeStatus, useUpgradeStatus } from "./migration/migrationDialog"
-import { useWithdrawableSources } from "./migration/oldVersionWithdraw"
+import { withdrawableSources } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 import { useNameClaimPending, useRegistrationDepositOwed } from "./registration/openRegistration"
 import { useSponsoredRailPending } from "./registration/sponsoredRailReadiness"
 
@@ -44,7 +44,7 @@ export function useActionState(): ActionState {
     locked: lock.state === "held",
     lockChecked: lock.checked,
     demo: isDemoMode(),
-    oldWithdrawable: useWithdrawableSources().length > 0,
+    oldWithdrawable: useStore(withdrawableSources).length > 0,
     moving: useBalanceMoving(identity?.address),
   }
 }

@@ -15,8 +15,9 @@ import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
 import { PickerList } from "../../../ui/PickerList/PickerList"
 import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
-import { fixedCents, floorAtomic, floorTo, shortL1Addr, usdFigure } from "../../../ui/format"
-import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
+import { amountError, floorAtomic, floorTo, shortL1Addr, usdFigure } from "../../../ui/format"
+import { fixedCents } from "@obsidion/wallet-features/money"
+import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
 import { groupedCents } from "@obsidion/wallet-features/groupedCents"
 import { useSession } from "../../../session/session"
 import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
@@ -40,23 +41,30 @@ import {
   bridgeValuation,
   isNativeToken,
   tokenAddress,
-} from "../bridgeChains"
+} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
-import type { CarriedAmount } from "../DepositScreen/depositScreenTransition"
+import type { CarriedAmount } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import bridgeCopy from "@obsidion/wallet-features/deposit/BridgeInModal/BridgeInModal.copy"
 import brandCopy from "../../../ui/brand/brand.copy"
-import type { BridgeInStart } from "../depositStart"
+import type { BridgeInStart } from "@obsidion/wallet-features/deposit/depositStart"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { openBridgeInFlow } from "./bridgeInFlow"
-import { bridgeInStart, bridgeQuoteKey, type BridgeInStep } from "./bridgeInTransition"
-import { bridgeInFees, selectQuote } from "../bridgeInQuoteView"
+import { openBridgeInFlow } from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
+import {
+  bridgeInStart,
+  bridgeQuoteKey,
+  type BridgeInStep,
+} from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
+import {
+  bridgeInFees,
+  selectQuote,
+} from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useFundingCapacity } from "../useFundingCapacity"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
-import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
+import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
 import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
@@ -165,6 +173,7 @@ export function BridgeInModal({
     openBridgeInFlow(
       {
         l1Wallet: page.l1Wallet,
+        platform: page.platform,
         quote: page.bridgeInQuote,
         reader: page.chain.bridgeChainClient,
         depositFee: (token) => page.rowDepositFee(token as Address).read(),
@@ -261,14 +270,9 @@ export function BridgeInModal({
     originSwap,
     rate: s.rate && s.rate.origin === feeOrigin ? s.rate.quote : undefined,
   })
-  const {
-    toTyped,
-    exactOutput,
-    sendsAll,
-    error: typedError,
-    typed: typedAtomic,
-    output: outputAtomic,
-  } = size
+  const { toTyped, exactOutput, sendsAll, typed: typedAtomic, output: outputAtomic } = size
+  const typedError =
+    size.decimals === undefined ? undefined : amountError(s.amount.text, size.decimals)
   const amount = sendsAll && maxText !== undefined ? maxText : s.amount.text
   // The most the wallet is charged, which the review shows as From.
   const charged = (q: BridgeInQuote) => bridgeCharged(q, fixedAmount !== undefined)

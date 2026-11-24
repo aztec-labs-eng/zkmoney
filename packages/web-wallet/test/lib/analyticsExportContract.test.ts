@@ -8,6 +8,7 @@ import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import ts from "typescript"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { paylinkAmountBucket } from "@obsidion/front-core"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
@@ -27,7 +28,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const analytics = await import("../../src/lib/analytics")
-const { emitLinkOpened } = await import("../../src/features/paylink/sponsoredPaylink")
+const { emitLinkOpened } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
 
 const SRC = join(__dirname, "../../src/")
 
@@ -267,7 +268,7 @@ describe("paylink bodies through the ingest route", () => {
       secret: { toBuffer: () => new Uint8Array(32).fill(7) },
     })
     bodies.length = 0
-    emitLinkOpened("0x" + "ab".repeat(20), "fragment")
+    emitLinkOpened({ paylinkEvent: analytics.firePaylinkEvent }, "0x" + "ab".repeat(20), "fragment")
     await vi.waitFor(() => expect(bodies).toHaveLength(1))
     expect(JSON.parse(bodies[0]!)).toMatchObject({ stage: "link_opened", amount_bucket: "unknown" })
     const res = await post(bodies[0]!)
@@ -280,7 +281,7 @@ describe("paylink bodies through the ingest route", () => {
     const amounts = [undefined, 0n, 5n, 10n, 50n, 100n, 500n, 1000n].map((whole) =>
       whole === undefined ? undefined : whole * 10n ** BigInt(decimals),
     )
-    const buckets = new Set(amounts.map((a) => analytics.paylinkAmountBucket(a, decimals)))
+    const buckets = new Set(amounts.map((a) => paylinkAmountBucket(a, decimals)))
     // The route's closed set is exactly what the wallet can emit.
     expect([...buckets].sort()).toEqual([...PAYLINK_AMOUNT_BUCKETS].sort())
     for (const stage of ["created", "link_opened", "claimed", "refunded"] as const) {

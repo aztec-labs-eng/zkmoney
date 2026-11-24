@@ -2,8 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { NO_SERVICE, serviceStatus, type WithdrawalRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
-import { linkWithdrawalIdentity, linkVoucherUses, type PaylinkExitDeps } from "./paylinkExit"
-import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
+import {
+  linkWithdrawalIdentity,
+  linkVoucherUses,
+  type PaylinkExitDeps,
+} from "@obsidion/wallet-features/flows/paylink/paylinkExit"
+import type { SponsoredPaylinkDeps } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../session/session"
 

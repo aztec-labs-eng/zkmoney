@@ -9,7 +9,7 @@ const linkVoucherUses = vi.fn()
 vi.mock("../../../src/features/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ records: records.list }),
 }))
-vi.mock("../../../src/features/paylink/paylinkExit", () => ({
+vi.mock("../../../../wallet-features/src/flows/paylink/paylinkExit", () => ({
   linkWithdrawalIdentity: (fragment: string) => ({ id: `hash:${fragment}` }),
   linkVoucherUses: (...args: unknown[]) => linkVoucherUses(...args),
 }))

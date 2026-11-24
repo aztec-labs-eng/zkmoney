@@ -8,11 +8,11 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useActionGuard, useActionVerdict } from "../../actionGate"
-import { balanceMovingCopy } from "../../backupPasskey/backupPasskeyCopy"
+import { balanceMovingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
 import { useRegistrationTerms } from "../../registration/registrationTerms"
-import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
+import { useActiveWithdrawalFee } from "../../withdraw/useActiveWithdrawalFee"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { usePolledChainSeconds } from "../chainTime"
 import { ClaimLinkModal, ClaimProvingModal } from "../ClaimLinkModal"
@@ -26,18 +26,23 @@ import {
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useRegistrationSpeed } from "../registrationProverTip"
-import { planLinkClaimSwap } from "../sponsoredPaylink"
+import { planLinkClaimSwap } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import {
   bindLinkDeposit,
-  ticketHoldNotice,
   ticketSignupCommitted,
   ticketSignupContinuation,
   unfundedRegistration,
-} from "../ticketContinuation"
-import { claimLinkId, claimRefused } from "../ticketClaim"
+} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
+import { claimLinkId, claimRefused } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
 import { useLinkVoucher, usePaylinkDeps } from "../usePaylinkDeps"
 import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
-import { DETECT_BUDGET_MS, openClaimFlow, reviewQuote, type ClaimInputs } from "./claimFlow"
+import {
+  DETECT_BUDGET_MS,
+  openClaimFlow,
+  reviewQuote,
+  type ClaimInputs,
+} from "@obsidion/wallet-features/flows/paylink/claimFlow"
 
 /**
  * Home's claim of an inbound paylink (ULT-671 pages 6–7). The prompt gives way to the claim sheet
@@ -125,7 +130,11 @@ export function ClaimLinkSheet({
     continuation?.activation.state === "ready" && link?.flavor === "direct" && !tapOnly && !tried
 
   const hold = continuation
-    ? ticketHoldNotice(continuation.activation.state, continuation.record.tag)
+    ? ticketHoldNotice(
+        session.page.platform.errors,
+        continuation.activation.state,
+        continuation.record.tag,
+      )
     : undefined
   const submitted = continuation?.activation.state === "submitted"
   // The review's amount: the note as the signup read it, else as this sheet's own read has it.

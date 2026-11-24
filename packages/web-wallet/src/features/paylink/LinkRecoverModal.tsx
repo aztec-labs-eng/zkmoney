@@ -26,7 +26,10 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { whenLabel } from "../../ui/detailRows"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import type { CreatorLinkAction } from "@obsidion/front-core"
-import { recoverSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
+import {
+  recoverSponsoredLink,
+  type SponsoredPaylinkDeps,
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"

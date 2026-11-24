@@ -19,7 +19,7 @@ const { SOURCE } = vi.hoisted(() => ({
     token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
   },
 }))
-vi.mock("../../../../src/features/paylink/paylinkSource", () => ({
+vi.mock("../../../../../wallet-features/src/flows/paylink/paylinkSource", () => ({
   paylinkTuple: async () => SOURCE,
 }))
 vi.mock("../../../../src/session/useL1Wallet", () => ({ useL1Wallet: () => ({}) }))
@@ -44,16 +44,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({ email: "a@example.com" }),
 }))
-vi.mock("../../../../src/features/paylink/emailClaim", () => ({
+vi.mock("../../../../../front-core/src/engine/paylinks/emailClaim", () => ({
   obtainEmailL1Proof: (_clientId: unknown, ...a: unknown[]) => verify(...a),
   emailL1Caller: caller,
 }))
 vi.mock("../../../../src/features/withdraw/withdrawQuote", () => ({
   FEE_UNAVAILABLE_COPY: "fee-unavailable",
   SWAP_QUOTE_REFRESH_MS: 30_000,
-  withdrawalFeeDisplay: (state: { fee?: { floorAtomic?: bigint } }) =>
-    state.fee ? String(state.fee.floorAtomic ?? 1n) : undefined,
-  swapFloorAtomic: (state: { fee?: { floorAtomic?: bigint } }) => state.fee?.floorAtomic ?? 1n,
   useSwapSimulation: simulation,
   WithdrawalEstimate: ({ state }: { state: { estimate?: { amountOut: bigint } } }) => (
     <span>Swap estimate {String(state.estimate?.amountOut ?? "")}</span>

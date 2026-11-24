@@ -5,6 +5,7 @@ import {
   type RememberedAccount,
   type WalletKey as KeyOfWallet,
   type Write,
+  type StoredRecoveryMetadata,
 } from "@obsidion/front-core"
 import type { AccountKey } from "@obsidion/passkey-web"
 import type { FeePayerEntry, RecoveryMetadata } from "@obsidion/sdk"
@@ -12,19 +13,6 @@ import { DEVICE_KEYS } from "../storage/deviceKeys"
 import { readFromOtherDatabases } from "../storage/walletStorage"
 const MAP_VERSION = 1
 const MAP_KEY = DEVICE_KEYS.passkeyMap
-
-/**
- * The record as a reader sees it. `userHandle` is the passkey's `user.id`, base64url, from its
- * creation. `securityKey` is the creation driver's verdict, kept apart from `authenticatorType`,
- * which every sign-up record writes as platform. `backupEligible` is the authenticator's flag, from
- * creation or, for a passkey this browser did not create, its first prompt here; false means the
- * passkey lives on one device.
- */
-export type StoredRecoveryMetadata = RecoveryMetadata & {
-  userHandle?: string
-  securityKey?: true
-  backupEligible?: boolean
-}
 
 /** Where a synced passkey answered a laptop's prompt from: a phone over QR, or this computer. */
 export type PasskeyAnswer = "remote" | "local"

@@ -31,7 +31,7 @@ import {
   savePreparedLink,
   saveRefundSubmitted,
   type LinkDraft,
-} from "../../../src/features/paylink/sponsoredPaylink"
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 
 const TX_HASH = `0x${"ab".repeat(32)}`

@@ -2,10 +2,14 @@ import { Icon, PrimaryGradientButton, RowChevron } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
-import { privacyHeadline } from "../privacyRing"
-import type { PrivacyLevel, PrivacyRing, RingTone } from "../privacyRing"
-import type { WalletPrivacy } from "../useWalletPrivacy"
-import copy from "./PrivacyBadge.copy"
+import {
+  privacyHeadline,
+  type PrivacyLevel,
+  type PrivacyRing,
+  type RingTone,
+} from "@obsidion/wallet-features/withdraw/privacyRing"
+import type { WalletPrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
+import copy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
 import styles from "./PrivacyBadge.module.css"
 
 const TONE_COLOR: Record<RingTone, string> = {

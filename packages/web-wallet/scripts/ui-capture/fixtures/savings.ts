@@ -1,8 +1,8 @@
 import { memoryStore } from "@obsidion/front-core"
 import { DEMO_COMPLETE_ADDRESS } from "../../../src/dev/demoFixtures"
-import * as actual from "../../../src/features/savings/savingsLine"
+import * as actual from "../../../../front-core/src/engine/balances/savingsLine"
 import { savingsFixture } from "./savings-seed"
-export * from "../../../src/features/savings/savingsLine"
+export * from "../../../../front-core/src/engine/balances/savingsLine"
 
 type Account = Parameters<typeof actual.savingsLine>[1]
 

@@ -1,7 +1,7 @@
 import { Modal } from "../../../ui/Modal"
 import { Warning } from "../../../ui/Warning"
 import { useState } from "react"
-import { formatUnits, parseUnits, type Address, type Hex } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import { Network } from "@obsidion/sdk"
 import { WalletError } from "@obsidion/core/errors"
 import { errorMessage } from "../../../errors/catalog"
@@ -25,7 +25,7 @@ import {
   tokenFigure,
   usdFigure,
 } from "../../../ui/format"
-import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
+import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import sheetCopy from "@obsidion/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
@@ -39,7 +39,7 @@ import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useCopy } from "../../../ui/hooks"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
-import type { DepositStage } from "../sipaAddresses"
+import type { DepositStage } from "@obsidion/wallet-features/deposit/depositStart"
 import { useL1TokenBalance } from "../useL1TokenBalance"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
 import { useFundingCapacity } from "../useFundingCapacity"
@@ -49,18 +49,25 @@ import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import type { FundStart } from "../depositStart"
-import type { CarriedAmount } from "../DepositScreen/depositScreenTransition"
-import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
-import { openFundFlow, type FundInputs } from "./fundFromWalletFlow"
-import type { FundNote } from "./fundFromWalletTransition"
-import { selectFeeChanged, selectShortfall } from "../fundFromWalletView"
+import type { FundStart } from "@obsidion/wallet-features/deposit/depositStart"
+import type { CarriedAmount } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
+import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
+import {
+  openFundFlow,
+  type FundInputs,
+} from "@obsidion/wallet-features/flows/deposit/fundFromWalletFlow"
+import type { FundNote } from "@obsidion/wallet-features/flows/deposit/fundFromWalletTransition"
+import {
+  selectFeeChanged,
+  selectShortfall,
+} from "@obsidion/wallet-features/deposit/fundFromWalletView"
 import { useDepositTokens } from "../../sipa/useDepositTokens"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 import {
   usdFigureGrouped,
   type LimitProblem,
 } from "@obsidion/wallet-features/limits/publicLimitWords"
+import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": sheetCopy.stages.minting,
@@ -80,24 +87,6 @@ export function receivedAmount(sent: string, fee: string, decimals: number): str
   }
 }
 
-/**
- * Amount entry → ERC-20 transfer from the connected L1 wallet (or, on the desktop
- * launcher, a helper page in the user's default browser) to the generated deposit address. `onSent`
- * fires as soon as the transfer is broadcast, with what the caller needs to show the deposit's
- * progress before discovery fills its record; `onSendFailed` fires if it then fails to confirm.
- */
-export interface SentDeposit {
-  address: DepositAddress["address"]
-  txHash: Hex
-  /** Charged amount, display units of the sent token. */
-  amount: string
-  tokenSymbol: string
-  tokenAddress: Address
-  tokenDecimals: number
-  walletName?: string
-  walletAddress?: Hex
-}
-
 /** What a stopped send says, in the sheet's words. */
 function noteText(note: FundNote, network: string): string {
   if ("code" in note) return errorMessage(new WalletError(note.code))
@@ -105,6 +94,12 @@ function noteText(note: FundNote, network: string): string {
   return note.error.message
 }
 
+/**
+ * Amount entry → ERC-20 transfer from the connected L1 wallet (or, on the desktop
+ * launcher, a helper page in the user's default browser) to the generated deposit address. `onSent`
+ * fires as soon as the transfer is broadcast, with what the caller needs to show the deposit's
+ * progress before discovery fills its record; `onSendFailed` fires if it then fails to confirm.
+ */
 export function DepositFromWalletModal({
   l1,
   walletLabel,
@@ -216,6 +211,7 @@ export function DepositFromWalletModal({
     openFundFlow(
       {
         l1Wallet: page.l1Wallet,
+        platform: page.platform,
         walletPrompt: page.walletPrompt,
         pace: page.pace,
         now: page.now,

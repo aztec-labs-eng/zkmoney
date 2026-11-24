@@ -1,16 +1,19 @@
 // @vitest-environment node
 // How a sign-in on /enter ends when it does not enter: the card, its retry, and the cancels.
 import { describe, expect, it } from "vitest"
-import { AccountServiceTimeoutError, StoredAddressMismatchError } from "@obsidion/front-core"
+import {
+  AccountServiceTimeoutError,
+  saveTicketSignupAccount,
+  stashClaimLink,
+  StoredAddressMismatchError,
+} from "@obsidion/front-core"
 import { DeviceBoundPasskeyError, PhoneRequiredError } from "@obsidion/passkey-web"
-import copy from "../../../src/features/onboarding/EnterAppScreen/EnterAppScreen.copy"
-import { missDiagnosisCard } from "../../../src/features/onboarding/EnterAppScreen/signInSettle"
-import { BY_TAG_FAILURE_CODES } from "../../../src/features/onboarding/findPasskeyByTag"
-import { saveTicketSignupAccount } from "../../../src/features/paylink/ticketSignupAccount"
-import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
-import { stashClaimLink } from "../../../src/features/paylink/claimStash"
+import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
+import { missDiagnosisCard } from "@obsidion/wallet-features/flows/onboarding/signInSettle"
+import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
+import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
 import { savedIdentity } from "../../support/identity"
 import { committed, seedDeviceKeys, testCore } from "../../support/page"
 import {

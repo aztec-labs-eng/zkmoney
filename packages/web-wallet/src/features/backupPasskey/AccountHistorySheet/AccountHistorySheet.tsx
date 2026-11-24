@@ -15,10 +15,15 @@ import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
 import { approvalsLeft, MoveSteps, type MoveStepRow } from "../../../ui/MoveSteps/MoveSteps"
 import stepsCopy from "../../../ui/MoveSteps/MoveSteps.copy"
-import { selectHeldTotal, type CheckStatus, type MoveRowView } from "../accountHistory"
+import {
+  selectHeldTotal,
+  type CheckStatus,
+  type MoveRowView,
+} from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
 import { reportHistoryChecked, reportMoveEnded } from "../backupFunnel"
-import { getPreviousAccountWatcher, type MoveForecast } from "../previousAccountWatcher"
-import copy from "./AccountHistorySheet.copy"
+import { getPreviousAccountWatcher } from "../previousAccount"
+import type { MoveForecast } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
+import copy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import styles from "./AccountHistorySheet.module.css"
 
 /**

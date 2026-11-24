@@ -4,26 +4,26 @@ import {
   type SipaDeposit,
   WalletError,
   serviceStatus,
+  type OnboardingKeys,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
-import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { GateStep } from "../../identity/PhoneSteps"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
-import type { OnboardingKeys } from "../../../session/account"
-import { reusePasskeyAccount } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { signInDeps } from "../../identity/signInDeps"
 import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { askedTotal } from "../../registration/askRules"
-import { formatDepositDue } from "../../registration/depositAmounts"
+import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { useSession } from "../../../session/session"
-import copy from "./RegistrationRefundAction.copy"
+import copy from "@obsidion/wallet-features/onboarding/RegistrationRefundAction/RegistrationRefundAction.copy"
 import { fmt } from "../../../lib/fmt"
 
 /**

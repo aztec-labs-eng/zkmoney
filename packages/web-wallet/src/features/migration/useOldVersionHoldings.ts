@@ -7,7 +7,7 @@ import {
   oldVersionHoldings,
   oldVersionReads,
   savedOldSavingsSources,
-} from "@obsidion/wallet-features/engine/migration/oldVersionBalance"
+} from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
 import { useUpgradeLock } from "./useUpgradeLock"
 
 const NO_BALANCES = memoryStore<RecordSet<BalanceEntry>>({

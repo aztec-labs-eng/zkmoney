@@ -1,6 +1,7 @@
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useCopy } from "../../ui/hooks"
-import { inviteLink, type Invite } from "./useInvite"
+import type { Invite } from "@obsidion/wallet-features/flows/invite/loadInvite"
+import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
 import "./invite.css"
 
 export function InviteFriendRow(props: {
@@ -33,11 +34,11 @@ export function InviteFriendRow(props: {
             type="button"
             className="zkm-btn-reset zkm-pressable ww-invite-row__link"
             disabled={!code}
-            onClick={() => code && void copy(`https://${inviteLink(code)}`)}
+            onClick={() => code && void copy(`https://${inviteLink(code, location.hostname)}`)}
           >
             <span>
               Your invite link
-              <code>{code ? inviteLink(code) : "Creating your link…"}</code>
+              <code>{code ? inviteLink(code, location.hostname) : "Creating your link…"}</code>
             </span>
             <span className="ww-invite-row__copy">
               <Icon name={copied ? "check" : "copy"} size={16} />
@@ -78,7 +79,7 @@ export function InviteFriendActions(props: {
         <PrimaryGradientButton
           title={copied ? "Copied!" : "Copy invite link"}
           isDisabled={!code}
-          onClick={() => code && void copy(`https://${inviteLink(code)}`)}
+          onClick={() => code && void copy(`https://${inviteLink(code, location.hostname)}`)}
         />
       )}
       <button

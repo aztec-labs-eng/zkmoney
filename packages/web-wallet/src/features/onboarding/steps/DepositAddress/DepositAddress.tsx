@@ -3,14 +3,10 @@ import { formatUnits, type Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   addressShareDecision,
-  fixedAmountLimits,
-  NOMINAL_USD_VALUATION,
   isCapacityAffirmative,
   registrationAt,
   registrationPayment,
   unresolvedSendState,
-  type DepositAdmission,
-  type PortalCapacityStore,
   type DepositTokenOption,
   capacityHold,
   registrationAdmission,
@@ -50,12 +46,17 @@ import {
   formatDepositAmount,
   type DepositTerms,
 } from "../../../deposit/DepositTermsRows/DepositTermsRows"
-import { formatDepositDue } from "../../../registration/depositAmounts"
+import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import connectIcon from "../../../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../../../assets/deposit/ethereum.webp"
 import { fmt } from "../../../../lib/fmt"
-import copy from "./DepositAddress.copy"
-import { openRegistrationPayFlow, pickedAmount } from "./registrationPayFlow"
+import copy from "@obsidion/wallet-features/onboarding/steps/DepositAddress/DepositAddress.copy"
+import {
+  openRegistrationPayFlow,
+  pickedAmount,
+  type PayInputs,
+  type RegistrationFunding,
+} from "@obsidion/wallet-features/flows/onboarding/registrationPayFlow"
 import { useDepositTokensRead } from "../../../sipa/useDepositTokens"
 import { depositTokenIcon } from "../../../../ui/CoinIcon/coinIcons"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
@@ -65,18 +66,6 @@ type OverLimit = "public" | "protocol"
 const OVER_LIMIT_COPY: Record<OverLimit | CapacityHold, string> = {
   ...copy.row.overLimit,
   public: fmt(copy.row.overLimit.public, { limit: formatPublicLimit() }),
-}
-
-/** What a connected payment to a registration address needs from shared capacity. */
-export interface RegistrationFunding {
-  /** The bucket of the portal the address forwards to; unset while it is not known. */
-  store?: PortalCapacityStore
-  /** The portal's answer for the ask; unset until the address's fee is read. */
-  admission?: DepositAdmission
-  /** A fresh reading fits the ask, so a new payment may start. */
-  canFund: boolean
-  /** Why a new payment is held, when it is. */
-  reason?: string
 }
 
 /**
@@ -130,27 +119,6 @@ export function useRegistrationFunding(input: {
       reason: canFund ? undefined : view.statusText ?? copy.capacityUnconfirmed,
     },
   }
-}
-
-/**
- * Which per-deposit limit a registration ask is over, if any. The token is the portal token the
- * ask is quoted in. Figures not read yet leave their check open rather than failing it.
- */
-export function registrationOverLimit(input: {
-  token?: Address
-  chainId?: number
-  decimals: number
-  askAtomic?: bigint
-  scheduleFeeAtomic?: bigint
-  txAmountCap?: bigint
-}): OverLimit | undefined {
-  const { token, chainId, decimals, askAtomic, scheduleFeeAtomic, txAmountCap } = input
-  // The ask is in the fee token, which the table always accepts.
-  const valuation = token && chainId !== undefined ? NOMINAL_USD_VALUATION : undefined
-  return fixedAmountLimits(
-    { kind: "registration", decimals, askAtomic, scheduleFeeAtomic, txAmountCap },
-    valuation,
-  )?.over
 }
 
 /**
@@ -224,17 +192,9 @@ export function DepositAddressRow({
   )
 }
 
-export interface PayTarget {
-  address: Address
+export interface PayTarget
+  extends Pick<PayInputs, "address" | "chainId" | "total" | "ask" | "overLimit" | "funding"> {
   token: Address
-  chainId: number
-  /** Base units; zero means the sender picks the amount. */
-  total: bigint
-  /** The whole ask when `total` is a top-up's remainder: an address holding it is paid. */
-  ask?: bigint
-  /** The ask is over a per-deposit limit, so no new payment starts. */
-  overLimit?: OverLimit
-  funding: RegistrationFunding
   /** A top-up is paid in the token already at the address: the sweep reads each token on its own. */
   heldToken?: Address
   /** What `total` covers, shown before the wallet is asked; unset for a top-up. */
@@ -289,7 +249,6 @@ function ConnectedWalletPay(target: PayTarget) {
   const inputs = {
     ...target,
     account: l1.account,
-    wagmi: l1.wagmi,
     cleared,
     feeToken,
     tokens,

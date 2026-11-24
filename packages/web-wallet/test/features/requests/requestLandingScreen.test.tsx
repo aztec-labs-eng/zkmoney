@@ -16,7 +16,7 @@ import type { ChainIdentity } from "@obsidion/core/types"
 import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
 import { fmt } from "../../../src/lib/fmt"
 import copy from "../../../src/features/requests/RequestLandingScreen.copy"
-import { requesterMismatch } from "../../../src/features/requests/accountlessRequestErrors"
+import { requesterMismatch } from "@obsidion/wallet-features/requests/accountlessRequestErrors"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}`
@@ -52,9 +52,6 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
   fireEvent,
 }))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagForCommit: (_page: unknown, tag: string) => tagLookup(tag),
-}))
 vi.mock("../../../src/config/env", async () => {
   const { http } = await import("viem")
   return {
@@ -72,10 +69,6 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readPortalChainIdentity: portal,
-}))
-vi.mock("../../../src/features/requests/accountlessRequest", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/requests/accountlessRequest")>()),
-  resolveAccountlessRequest: resolve,
 }))
 // The sheet pulls wagmi/RainbowKit; the landing is what these cover.
 vi.mock("../../../src/features/requests/ExternalWalletPayModal", () => ({
@@ -110,6 +103,7 @@ const { RequestLandingScreen } = await import("../../../src/features/requests/Re
 const { L1IdentityUnavailableError } = await import("@obsidion/front-core")
 
 const { openTestSession } = await import("../../support/session")
+const { assignReads } = await import("../../support/fakeReads")
 const { defaultConfig } = await import("../../support/page")
 const config = {
   ...defaultConfig,
@@ -174,7 +168,11 @@ describe("RequestLandingScreen accountless landing", () => {
     })
     await setIdentity(null)
     // The identity gate reads the passkey map from the open session's device keys.
-    openTestSession({ config, primed: { tuple: { token: L1_TOKEN, l2Token: L2_TOKEN } as never } })
+    const session = openTestSession({
+      config,
+      primed: { tuple: { token: L1_TOKEN, l2Token: L2_TOKEN } as never },
+    })
+    assignReads(session.page.chain, { resolveTag: (tag: string) => tagLookup(tag) })
     config.endpoints = defaultConfig.endpoints
     getNodeInfo.mockClear()
     container = document.createElement("div")
@@ -203,7 +201,13 @@ describe("RequestLandingScreen accountless landing", () => {
               <Route
                 key={path}
                 path={path}
-                element={<RequestLandingScreen node={node} chainIdentity={chainIdentity} />}
+                element={
+                  <RequestLandingScreen
+                    node={node}
+                    chainIdentity={chainIdentity}
+                    resolveRequest={resolve}
+                  />
+                }
               >
                 <Route index element={<div>signup</div>} />
               </Route>

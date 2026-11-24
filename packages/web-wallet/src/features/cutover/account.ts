@@ -1,5 +1,5 @@
-import { logout, stopPageWallet } from "@obsidion/wallet-features/engine/identity/logout"
-import { isLogoutBlockedByRegistration } from "../registration/webRegistration"
+import { logout, stopPageWallet } from "@obsidion/wallet-features/flows/identity/logout"
+import { isLogoutBlockedByRegistration } from "@obsidion/front-core"
 import type { CutoverAccount } from "./parts"
 import { useSession } from "../../session/session"
 

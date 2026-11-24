@@ -8,7 +8,8 @@ import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import {
   registrationPricing,
   retryPricing,
-} from "../../../src/features/registration/registrationPricing"
+} from "@obsidion/wallet-features/flows/registration/registrationPricing"
+import { askRules } from "../../../src/features/registration/askRules"
 import { closeSession, namespaceOf, switchSession } from "../../../src/session/session"
 import { testPage } from "../../support/page"
 import { PAID } from "../../support/registrationPrices"
@@ -27,7 +28,7 @@ function pricing(schedule: RegistrationSchedule = PAID) {
     visible: memoryStore(true),
     now: () => Date.now(),
   })
-  const built = registrationPricing(query, reads)
+  const built = registrationPricing(query, reads, askRules)
   return { ...built, reads }
 }
 

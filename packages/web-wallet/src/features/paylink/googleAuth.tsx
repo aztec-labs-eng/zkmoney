@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { relayGoogleCallback } from "./googleRelay"
+import { relayGoogleCallback } from "../../platform/googleRelay"
 
 /** Runs inside the popup once Google redirects back to our origin, and hands the result over. */
 export function GoogleCallbackScreen() {

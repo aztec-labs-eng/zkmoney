@@ -4,7 +4,7 @@ import {
   OnboardingScreen,
   type OnboardingScreenProps,
 } from "../onboarding/OnboardingScreen/OnboardingScreen"
-import { pendingTicketRegistration } from "./ticketContinuation"
+import { pendingTicketRegistration } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { usePaylinkKit } from "./usePaylinkDeps"
 import { useSession } from "../../session/session"
 

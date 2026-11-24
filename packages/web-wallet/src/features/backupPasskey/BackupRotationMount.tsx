@@ -3,14 +3,14 @@
  * the first balance is in, so it advances with Settings closed and after a reload.
  */
 import { useEffect } from "react"
-import { serviceStatus, type After } from "@obsidion/front-core"
+import { ownsRotation, serviceStatus, type After } from "@obsidion/front-core"
 import { useAfter, useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
 import { handOffAccount, useSession } from "../../session/session"
 import { usePxeBoot } from "../../ui/PxeBoot"
-import { warnFailure } from "./backupFailure"
+import { warnFailure } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import { buildBackupFlowDeps } from "./backupPasskeyRuntime"
-import { getRotationDriver, ownsRotation } from "./rotationDrive"
+import { getRotationDriver } from "./rotationDrive"
 
 const AFTER: After = { firstBalance: true }
 export function BackupRotationMount(): null {

@@ -31,7 +31,7 @@ afterEach(closeSession)
 describe("starting an action from a press", () => {
   // The wallet's mount reads the account's upgrade runs once a page; until then every press waits.
   beforeEach(async () => {
-    const { checkUpgradeLock } = await import("@obsidion/wallet-features/engine/migration/upgradeLock")
+    const { checkUpgradeLock } = await import("@obsidion/wallet-features/flows/migration/upgradeLock")
     await checkUpgradeLock(lockPage, "0xabc")
   })
   function press(action: Action, options?: { hold?: boolean }) {

@@ -4,7 +4,7 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { usePhoneLayout } from "../../../../ui/usePhoneLayout"
 import { useSession } from "../../../../session/session"
 import { OnboardingCard } from "../../OnboardingCard"
-import { tagSubmit, type TagField } from "../../../registration/nameAvailability"
+import { tagSubmit, type TagField } from "@obsidion/front-core"
 import {
   GoldenTicketArt,
   GoldenTicketHead,
@@ -13,7 +13,7 @@ import {
   ticketIntroShows,
 } from "../GoldenTicketHead"
 import { SignupStepper } from "../SignupStepper"
-import copy from "./ChooseTagStep.copy"
+import copy from "@obsidion/wallet-features/onboarding/steps/ChooseTagStep/ChooseTagStep.copy"
 import styles from "./ChooseTagStep.module.css"
 import {
   TagAvailabilityNotes,

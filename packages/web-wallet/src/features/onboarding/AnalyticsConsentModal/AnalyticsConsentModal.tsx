@@ -5,8 +5,8 @@ import { isDemoMode } from "../../../dev/demoFlag"
 import { ANALYTICS_CONSENT_COPY } from "../../../lib/analytics"
 import { saveSetting } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
-import { isTagPresentationPending } from "../../registration/webRegistration"
-import copy from "./AnalyticsConsentModal.copy"
+import { isTagPresentationPending } from "@obsidion/front-core"
+import copy from "@obsidion/wallet-features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal.copy"
 import { useDomEffect } from "../../../ui/useDomEffect"
 
 /** Asks once, in the wallet, after onboarding ends: the identity holds no pending tag. */

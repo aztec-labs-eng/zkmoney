@@ -2,8 +2,7 @@
 /** A held subscription stays known; a missing one is read again unless its subscribe landed. */
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it } from "vitest"
-import { memoryStore, queries } from "@obsidion/front-core"
-import { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
+import { memoryStore, queries, createSubscriptionChecks } from "@obsidion/front-core"
 
 const KEY = "0xacc|0xfpc|1"
 

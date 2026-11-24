@@ -42,14 +42,18 @@ import {
 } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
-import { claimChosenName } from "../../features/onboarding/oxideOnboarding"
-import { selectHistoryRow } from "../../features/backupPasskey/accountHistory"
+import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+import { askRules } from "../../features/registration/askRules"
+import { selectHistoryRow } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
 import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
-import historyCopy from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
+import historyCopy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import usageDataCopy from "../usageData.copy"
 import copy from "./SettingsScreen.copy"
 
 // ponytail: hoist to config once a FAQ page exists.
+/** The chosen-name claim under this build's asks. */
+const claimName = claimChosenName(askRules)
+
 const FAQ_URL = "https://docs.zk.money/docs/faq"
 const X_URL = "https://x.com/zk_money"
 
@@ -399,7 +403,7 @@ export function SettingsScreen() {
       {modal === "name" && identity?.handle && (
         <ChooseNameSheet
           tag={identity.handle}
-          claim={claimChosenName}
+          claim={claimName}
           onClose={() => setModal(undefined)}
         />
       )}

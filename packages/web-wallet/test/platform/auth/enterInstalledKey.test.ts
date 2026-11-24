@@ -6,12 +6,12 @@
  * key; a nameless account is not read, and the second assertion recovers the same one.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
+import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WebSignIn } from "../../../src/features/identity/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
-import { testPage, committed, pageOver } from "../../support/page"
+import { testPage, committed, pageOver, testPlatform } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { closeSession, commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
@@ -29,10 +29,6 @@ const h = vi.hoisted(() => ({
   generations: undefined as unknown,
 }))
 
-vi.mock("../../../src/config/oxideTuple", () => ({
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
-  l1PublicClient: () => ({}),
-}))
 const FACTORY = `0x${"11".repeat(20)}` as const
 const NAME = `0x${"ab".repeat(32)}`
 const NAMELESS = `0x${"0".repeat(64)}`
@@ -56,25 +52,25 @@ const unnamedGenerations = {
     },
   ],
 }
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => h.generations ?? unnamedGenerations,
-  generationFactories: () => [FACTORY],
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  createOxideL1Reader: () => ({
-    readNameOf: h.readNameOf,
-    getCode: h.getCode,
-    readAuthKeys: h.readAuthKeys,
-    readAuthKeysCounted: async (account: string, max: number) => {
-      const entries = await h.readAuthKeys(account, max)
-      return { entries, authKeyCount: entries.length }
-    },
-  }),
-}))
+/** The L1 reads the installed-key read takes. */
+const installedReader = {
+  readNameOf: h.readNameOf,
+  getCode: h.getCode,
+  readAuthKeysCounted: async (account: string, max: number) => {
+    const entries = await h.readAuthKeys(account, max)
+    return { entries, authKeyCount: entries.length }
+  },
+}
 
-const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
-const { credentialIdToMetadata, deriveBootstrapKey } = await import("@obsidion/front-core")
+const { enterWithPasskey } = await import(
+  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+)
+const {
+  credentialIdToMetadata,
+  deriveBootstrapKey,
+  MAX_PASSKEY_CANDIDATES,
+  readInstalledPasskeyKey,
+} = await import("@obsidion/front-core")
 let accounts = recordingAccounts()
 /** What a sign-in reads beside its request: the account records and the session it starts in. */
 const signInDeps: WebSignIn = {
@@ -103,7 +99,17 @@ const oxideTuple = async () => ({
   registry: `0x${"22".repeat(20)}`,
   ensDomain: "zkmoney.eth",
 })
-const page = { config: { rpId: "localhost" }, chain: fakeReads({ oxideTuple }) } as never
+const page = {
+  config: { rpId: "localhost" },
+  platform: testPlatform(),
+  chain: fakeReads({ oxideTuple }),
+  oxideGenerations: async () => h.generations ?? unnamedGenerations,
+  readAuthKeys: (account: string) =>
+    installedReader.readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
+  readInstalledPasskeyKey: (
+    ...[masterKeys, pubkeyCandidates, deps]: Parameters<Page["readInstalledPasskeyKey"]>
+  ) => readInstalledPasskeyKey(masterKeys, pubkeyCandidates, { ...deps, reader: installedReader }),
+} as never
 
 /** A gate that starts one attempt, picks `route`, and lets the approve-again tap through. */
 function gateFor(route?: "this-device" | "phone" | "security-key") {

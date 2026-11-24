@@ -11,7 +11,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 /** Whether the open registration is one a payment link funds. */
 const ticket = vi.hoisted(() => ({ value: false }))
-vi.mock("../../src/features/paylink/ticketContinuation", () => ({
+vi.mock("../../../wallet-features/src/flows/paylink/ticketContinuation", () => ({
   pendingTicketRegistration: () => ticket.value,
   ticketSignupCommitted: () => false,
 }))

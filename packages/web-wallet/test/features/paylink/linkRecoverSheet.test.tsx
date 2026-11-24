@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
   fireEvent: vi.fn(),
 }))
 
-vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
+vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: (...args: unknown[]) =>
     asOperation(h.recoverSponsoredLink, "paylink-reclaim")(...args),
 }))

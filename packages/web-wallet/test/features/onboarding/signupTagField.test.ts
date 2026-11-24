@@ -1,13 +1,13 @@
 // @vitest-environment node
 /** The signup's tag field: what is typed, and the probe its step runs, over a real session. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { composeWireNameHash } from "@obsidion/front-core"
+import { composeWireNameHash, stashTicketSignup } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   openSignupFlow,
   type SignupInputs,
-} from "../../../src/features/onboarding/OnboardingScreen/signupFlow"
-import { stashTicketSignup } from "../../../src/features/paylink/claimStash"
+} from "@obsidion/wallet-features/flows/onboarding/signupFlow"
+import { signupFront } from "../../../src/features/onboarding/OnboardingScreen/signupFront"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
@@ -77,6 +77,7 @@ async function open(over: Partial<SignupInputs> = {}, grant?: { handle: string; 
   const flow = openSignupFlow(
     {
       session,
+      front: signupFront(session.page),
       io: {
         fireOnboarding: vi.fn(),
         landing: vi.fn(),

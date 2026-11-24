@@ -15,7 +15,6 @@ import {
 import { savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
-import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { showReportableError } from "../../errors/errorModal"
@@ -29,9 +28,9 @@ import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
   skipUnrefundableSource,
-  useWithdrawableSources,
+  withdrawableSources,
   type WithdrawableSource,
-} from "../migration/oldVersionWithdraw"
+} from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 import { openMigrationDialog } from "../migration/migrationDialog"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
@@ -43,7 +42,7 @@ import {
   type FrozenExitSent,
   type FrozenFunds,
   type FrozenSourceFunds,
-} from "./frozenExitRun"
+} from "@obsidion/wallet-features/flows/withdraw/frozenExitRun"
 import {
   reviewCopy,
   withdrawDoneCopy,
@@ -60,7 +59,7 @@ import {
   type AccountAmounts,
   type ZkMoneyExitStage,
   type ZkMoneyQuote,
-} from "./zkMoneyExit"
+} from "@obsidion/wallet-features/flows/withdraw/zkMoneyExit"
 import { useSession } from "../../session/session"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }
@@ -73,9 +72,12 @@ const add = (a: FrozenSourceFunds, b: FrozenSourceFunds) => ({
 type SourceRead = { ws: WithdrawableSource; read: FrozenExitRead; symbol: string }
 
 /** Each source's candidates, read once to its tip: every figure on the screen comes from them. */
-async function scanSources(config: WebWalletConfig, sources: readonly WithdrawableSource[]) {
+async function scanSources(
+  page: Parameters<typeof openOldVersionExit>[0],
+  sources: readonly WithdrawableSource[],
+) {
   const read = async (ws: WithdrawableSource): Promise<SourceRead> => {
-    const exit = await openOldVersionExit(config, ws)
+    const exit = await openOldVersionExit(page, ws)
     return { ws, read: await exit.runtime.candidates({ fresh: true }), symbol: exit.symbol }
   }
   const [main, savings] = await Promise.all([
@@ -110,7 +112,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const session = useSession()
   const { config } = session.page
   const navigate = useNavigate()
-  const sources = useWithdrawableSources()
+  const sources = useStore(withdrawableSources)
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const bridgeMode = isDesktopL1SubmitActive()
   // An old version's Savings shares are worth the price of the holding on their token, which the
@@ -133,7 +135,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const [done, setDone] = useState<FrozenExitDone>()
   const [view, setView] = useState<"choose" | "destination" | "zk-review" | "review">("choose")
   const [moves] = useState(() => refundedMoves(session))
-  const [zk] = useState(() => zkMoneyExit(moves, config, pace))
+  const [zk] = useState(() => zkMoneyExit(moves, session.page, pace))
   const [route, setRoute] = useState<"zk-money" | "wallet">("zk-money")
   const [typed, setTyped] = useState("")
   const [checked, setChecked] = useState(false)
@@ -163,7 +165,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     setQuote(undefined)
     setFeeFailed(false)
     setGasUsd(undefined)
-    scanSources(config, opened.current)
+    scanSources(session.page, opened.current)
       .then(({ reads, ...next }) => {
         if (!live) return
         setScanned(next)
@@ -302,7 +304,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
           ]
           for (const source of order) {
             const usd = (amount: bigint) => (source.savings ? shareUsd(amount) : amount)
-            const exit = await openOldVersionExit(config, source, to)
+            const exit = await openOldVersionExit(session.page, source, to)
             let before = 0n
             const result = await exit.lock(() =>
               runFrozenExit(moves, exit.runtime, channel, (batch) => {

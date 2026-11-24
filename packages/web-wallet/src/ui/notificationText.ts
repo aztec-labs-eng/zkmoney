@@ -25,18 +25,19 @@ import {
   paylinkWindowRevert,
 } from "@obsidion/front-core"
 import type { AcrossBridge } from "@obsidion/config-client"
-import { itemNote } from "../features/migration/residualNotes"
+import { itemNote } from "@obsidion/wallet-features/flows/migration/residualNotes"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import {
   operationText,
   type FailureWords,
 } from "@obsidion/wallet-features/operations/operationEntries"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
-import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
+import { withdrawalSent } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { fmt } from "../lib/fmt"
-import { fixedCents, shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
+import { shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
+import { fixedCents } from "@obsidion/wallet-features/money"
 import copy from "./notifications.copy"
-import { withdrawalFailureText } from "../features/withdraw/withdrawalFailure"
+import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
 
 export interface NotificationText {
   title: string

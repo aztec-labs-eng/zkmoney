@@ -1,5 +1,15 @@
+import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
 import { WalletError } from "@obsidion/core/errors"
-import { createPublicClient, erc20Abi, type Address, type Hex } from "viem"
+import {
+  createPublicClient,
+  erc20Abi,
+  http,
+  type Address,
+  type Chain,
+  type Hex,
+  type PublicClient,
+  type Transport,
+} from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -22,6 +32,7 @@ import {
   type QueryEntry,
   type QueryFactory,
   type RegistryTagResolution,
+  type TagResolver,
   type DepositTokens,
   loadDepositDisplayFacts,
   loadDepositTokens,
@@ -29,43 +40,44 @@ import {
   type ArrivalGrid,
   activeCapacityKey,
   loadArrivalGrid,
+  withdrawalExecutor,
+  etherfiVerdicts,
+  type EtherfiAddressVerdict,
+  simulateSwapForTuple,
+  type ExecutorTerms,
+  type SwapArgs,
+  type SwapQuote,
+  swapQuotes,
+  type FasterWithdrawalQuote,
+  trackerRails,
+  withdrawalReads,
 } from "@obsidion/front-core"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
 import type { PageChain, PageFacts } from "../session/pageChain"
 import {
-  bridgeChainClients,
   bridgeInQueries,
   bridgeInSource,
   type OriginTokenFacts,
-} from "../features/deposit/bridgeChains"
+} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import {
   acrossBridgeOut,
   bridgeOutQueries,
   type BridgeOutAsk,
   type BridgeOutChain,
+  type BridgeOutFacts,
   type BridgeOutPriced,
   type WebBridgeOut,
-} from "../features/withdraw/bridgeOutQuote"
-import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
-import {
-  simulateSwapForTuple,
-  type ExecutorTerms,
-  type SwapArgs,
-  type SwapQuote,
-} from "../features/withdraw/withdrawQuote"
-import { swapQuotes } from "../features/withdraw/swapQuotes"
-import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
-import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
-import { acrossBridge } from "../session/walletChains"
-import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
-import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { etherfiDeps } from "@obsidion/front-core"
+import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
+import { acrossBridge, bridgeChainFor } from "../session/walletChains"
+import { resolveTagViaRegistry } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
 export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
 
-const paylinkSource = () => import("../features/paylink/paylinkSource")
-const withdrawalFee = () => import("../features/withdraw/withdrawalFee")
+const paylinkSource = () => import("@obsidion/wallet-features/flows/paylink/paylinkSource")
 
 /** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
 export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>
@@ -92,6 +104,23 @@ export const depositTokenReads = (
   })
 
 const lower = (address: string) => address.toLowerCase()
+
+/** A bridge chain's public client, one per chain of `config`'s profile; an unlisted chain throws. */
+function bridgeChainClients(
+  config: Pick<WebWalletConfig, "features">,
+): (chainId: number) => PublicClient<Transport, Chain> {
+  const clients = new Map<number, PublicClient<Transport, Chain>>()
+  return (chainId) => {
+    let client = clients.get(chainId)
+    if (!client) {
+      const chain = acrossBridge(config)?.chains.find((c) => c.chainId === chainId)
+      if (!chain) throw new WalletError("invariant", `No bridge chain ${chainId} to read`)
+      client = createPublicClient({ chain: bridgeChainFor(chain), transport: http() })
+      clients.set(chainId, client)
+    }
+    return client
+  }
+}
 
 /**
  * The page's chain reads over `config` and the engine's chain `core`: its chain reads and the web
@@ -125,7 +154,7 @@ export function createPageChain(
   const { bridgeChainClient } = chainReads
   const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
   const tagResolutions = query<[string], RegistryTagResolution>("tagResolution", {
-    load: (tag) => resolveTagViaRegistry({ config, chain: reads }, tag),
+    load: (tag) => resolveTagViaRegistry({ chain: reads }, tag),
     stale: 0,
   })
 
@@ -140,10 +169,7 @@ export function createPageChain(
   })
   const paylinkExecutors = query<[string], WithdrawalExecutor>("paylinkExecutor", {
     load: async (token) => {
-      const [{ paylinkTuple }, { withdrawalExecutor }] = await Promise.all([
-        paylinkSource(),
-        withdrawalFee(),
-      ])
+      const { paylinkTuple } = await paylinkSource()
       return withdrawalExecutor(
         reads,
         await paylinkTuple({ config, chain: reads }, token),
@@ -171,6 +197,12 @@ export function createPageChain(
     ...chainReads,
     capacityKey: (rowToken) => capacityKeys(rowToken),
     bridgeOut,
+    acrossEscrowFactory: async (tuple) => {
+      const across = acrossBridge(config)
+      if (!across?.oxide.exit) return undefined
+      const { deployment } = await core.oxideDeployment.read()
+      return acrossEscrowFactory(acrossExit(across, deployment), tuple)
+    },
     withdrawalRails: keyedService(
       "withdrawalRails",
       { retry: "manual" },
@@ -178,10 +210,7 @@ export function createPageChain(
     ),
     ...withdrawalReads(client, query),
     activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
-      load: async (signal) => {
-        const { withdrawalExecutor } = await withdrawalFee()
-        return withdrawalExecutor(reads, await tuple.read(signal), "stablecoin")
-      },
+      load: async (signal) => withdrawalExecutor(reads, await tuple.read(signal), "stablecoin"),
     })(),
     paylinkExecutor: paylinkExecutors,
     paylinkTuple: paylinkTuples,
@@ -212,7 +241,7 @@ export function createPageChain(
 
 /** What a demo page reads in place of each remote value. */
 export interface PageLoaders {
-  bridgeOutQuote: (facts: PageFacts, ask: BridgeOutAsk) => Promise<BridgeOutPriced>
+  bridgeOutQuote: (facts: BridgeOutFacts, ask: BridgeOutAsk) => Promise<BridgeOutPriced>
   bridgeOutRoutes: (token: string) => Promise<BridgeOutChain[]>
   bridgeInQuote: (request: BridgeInQuoteRequest) => Promise<BridgeInQuote>
   originBalance: (chainId: number, token: Address, account: Address) => Promise<bigint>
@@ -234,6 +263,8 @@ export interface PageLoaders {
   ethUsd: () => Promise<bigint>
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
+  /** A tag's Registry resolution. */
+  resolveTag: TagResolver
 }
 
 /** The page's bridge and L1-address Services and Queries, each built once. */
@@ -309,7 +340,7 @@ export function createPageReads(
           load: loaders.etherfiVerdict,
           stale: 0,
         })
-      : etherfiVerdicts(query, config),
+      : etherfiVerdicts(query, () => etherfiDeps(config, () => chain.l1Client())),
     /** The swap simulations a withdrawal prices its route with, keyed by its inputs. */
     swapQuote: swapQuotes(query, {
       active: (signal) => chain.oxideTuple.read(signal),

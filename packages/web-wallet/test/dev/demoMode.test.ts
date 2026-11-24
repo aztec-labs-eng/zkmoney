@@ -1044,7 +1044,9 @@ describe("withdrawal self-finalize", () => {
   it("drives the delayed record to a finalization hash without advancing its phase", async () => {
     await seed("activity")
     const { injectedWalletChannel } = await import("../../src/features/sipa/l1ExitChannels")
-    const { selfFinalizeWithdrawal } = await import("../../src/features/withdraw/selfFinalize")
+    const { selfFinalizeWithdrawal } = await import(
+      "@obsidion/wallet-features/flows/withdraw/selfFinalize"
+    )
     const { demoFinalizationBuilder } = await import("../../src/dev/demoFinalization")
     const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
     const { DEMO_RECEIPT_DELAY_MS } = await import("../../src/dev/fakeL1Rpc")
