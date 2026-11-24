@@ -1,28 +1,37 @@
 // @vitest-environment node
 // The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { Network } from "@obsidion/core/constants"
+import { seededLink, watchLink as watch } from "../../../src/engine/paylink/linkStatus"
+import { decodeLink } from "../../../src/engine/paylink/sponsoredPaylink"
+import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
 
 const tab = new Map<string, string>()
-vi.stubGlobal("sessionStorage", {
-  getItem: (key: string) => tab.get(key) ?? null,
-  setItem: (key: string, value: string) => void tab.set(key, value),
-  removeItem: (key: string) => void tab.delete(key),
-})
+const tabStash = {
+  get: (key: string) => tab.get(key) ?? null,
+  set: (key: string, value: string) => void tab.set(key, value),
+  remove: (key: string) => void tab.delete(key),
+}
 
-const viewLink = vi.fn()
-vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
-  viewLink: (...a: unknown[]) => viewLink(...a),
-  decodeLink: (_page: unknown, fragment: string) => ({
-    fragment,
-    status: "unclaimed",
-    flavor: "direct",
-  }),
-}))
-import { seededLink, watchLink } from "../../../src/features/paylink/linkStatus"
-import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
-
-const page = { config: {} } as never
+const links = {
+  origin: "https://wallet.test",
+  linkHost: false,
+  emailLocked: false,
+  requestOrigin: () => "https://request.test",
+}
+const page = {
+  config: {
+    network: Network.SANDBOX,
+    holdings: undefined,
+    l1ChainId: 31337,
+    profileRollupVersion: "1",
+  },
+  platform: { storage: { tabStash }, links },
+} as never
 const deps = { session: { page } } as never
+/** The link's escrow read, answered by each test. */
+const viewLink = vi.fn()
+const watchLink = (...a: Parameters<typeof watch>) => watch(a[0], a[1], a[2], a[3], a[4], viewLink)
 const unknownTiming = { status: "unclaimed" as const }
 const known = { status: "unclaimed" as const, claimableFrom: 1_800_000_100 }
 
@@ -90,16 +99,15 @@ describe("the tab's read of a link", () => {
     await vi.advanceTimersByTimeAsync(0)
 
     // A reload: the link opens with the amount, window, memo, sender and funding tx, and nothing else.
+    const { amount, claimableFrom, claimableUntil, memo, senderTag, txHash } = read
     expect(seededLink(page, PAYLINK_FRAGMENT)).toEqual({
-      fragment: PAYLINK_FRAGMENT,
-      status: "unclaimed",
-      flavor: "direct",
-      amount: "25",
-      claimableFrom: 1_800_000_100,
-      claimableUntil: 1_800_086_500,
-      memo: "Pizza dinner",
-      senderTag: "river",
-      txHash: "0xfund",
+      ...decodeLink(page, PAYLINK_FRAGMENT),
+      amount,
+      claimableFrom,
+      claimableUntil,
+      memo,
+      senderTag,
+      txHash,
     })
     expect(JSON.stringify([...tab])).not.toContain("never@cached.example")
 

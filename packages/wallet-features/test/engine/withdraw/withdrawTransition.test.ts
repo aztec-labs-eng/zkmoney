@@ -1,13 +1,13 @@
 /** The withdraw flow's state changes: steps, the amount, the kept quotes, the review and the burn. */
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
-import { withdrawInitial } from "../../../src/features/withdraw/WithdrawFlow/withdrawScreenFlow"
+import { withdrawInitial } from "../../../src/engine/withdraw/withdrawScreenFlow"
 import {
   withdrawTransition,
   type WithdrawEvent,
   type WithdrawState,
-} from "../../../src/features/withdraw/WithdrawFlow/withdrawTransition"
-import type { WithdrawPlan } from "../../../src/features/withdraw/withdrawQuoteView"
+} from "../../../src/engine/withdraw/withdrawTransition"
+import type { WithdrawPlan } from "../../../src/engine/withdraw/withdrawQuoteView"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 const dai = (amount: string) => parseUnits(amount, 18)

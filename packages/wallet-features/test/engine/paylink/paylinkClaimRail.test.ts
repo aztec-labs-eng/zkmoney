@@ -5,18 +5,14 @@
  * retryable error rather than a refusal.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { claimRail as railOf, VoucherReadError } from "../../../src/engine/paylink/sponsoredPaylink"
 
 const VOUCHER = { fpcAddress: {}, fpcArtifact: {}, railId: 2 }
 const REGISTERED = { fpcAddress: {}, fpcArtifact: {}, railId: 1 }
-const { paylinkVoucherUses } = vi.hoisted(() => ({ paylinkVoucherUses: vi.fn() }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  paylinkVoucherUses,
-}))
-
-const { claimRail, VoucherReadError } = await import(
-  "../../../../src/features/paylink/sponsoredPaylink"
-)
+/** The escrow's voucher read: how many sponsored transactions the link still holds. */
+const paylinkVoucherUses = vi.fn()
+const claimRail: typeof railOf = (deps, params, fundRegistration) =>
+  railOf(deps, params, fundRegistration, paylinkVoucherUses)
 
 const claimSponsorRail = vi.fn()
 const claimSponsorContext = vi.fn()
@@ -50,7 +46,7 @@ describe("claimRail — an ordinary claim", () => {
     paylinkVoucherUses.mockRejectedValueOnce(unreadable)
     const failure = await claimRail(deps, params, false).catch((err: unknown) => err)
     expect(failure).toBeInstanceOf(VoucherReadError)
-    expect((failure as Error).message).toMatch(/couldn't check whether this link still pays/)
+    expect((failure as VoucherReadError).code).toBe("paylink.voucherUnread")
     expect((failure as Error).cause).toBe(unreadable)
   })
 

@@ -9,37 +9,33 @@ import {
   type QueryEntry,
   type QueryState,
   type ReadonlyStore,
+  type WalletPlatform,
   type WithdrawalRecord,
-  type Session,
   recordBurnDuration,
   type SwapQuote,
   ACTIVE_SOURCE,
   type SwapKey,
   amountBucket,
-} from "@obsidion/front-core"
+  ETHERFI_PROVIDER,
+} from "@obsidion/front-core/headless"
 import type { BridgeOutToken } from "@obsidion/sdk"
-import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
-import { ETHERFI_PROVIDER } from "../../../session/savedL1Wallets"
-import type { WithdrawFlowEntry } from "../../../session/routeStates"
-import type { useProvingOutcome } from "../../../ui/hooks"
-import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
-import { failureCodeOf } from "@obsidion/wallet-features/operations/operations"
-import { submitBridgeOut } from "../bridgeOut"
+import { failureCodeOf } from "../../operations/operations"
+import { submitBridgeOut } from "./bridgeOut"
 import {
   answerFloor,
   bridgeOutDecimals,
   bridgeOutSendable,
   type BridgeOutAnswer,
   type BridgeOutAsk,
-} from "../bridgeOutQuote"
-import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "../etherfi"
-import { submitFreshAddressWithdrawal } from "@obsidion/wallet-features/engine/withdraw/freshAddressGateway"
+  type BridgeOutReads,
+} from "./bridgeOutQuote"
+import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "./etherfiContact"
+import { submitFreshAddressWithdrawal } from "./freshAddressGateway"
 import {
   submitSponsoredWithdrawal,
-  type WithdrawDeps,
+  type WithdrawSession,
   type WithdrawStage,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+} from "./withdrawGateway"
 import {
   CENT,
   bridgeFee,
@@ -53,14 +49,15 @@ import {
   type WithdrawQuoteView,
   type WithdrawQuotes,
   type WithdrawStep,
-} from "../withdrawQuoteView"
-import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
-import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
-import { connectedRecipient } from "@obsidion/wallet-features/engine/withdraw/walletRecipient"
+} from "./withdrawQuoteView"
+import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
+import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import { connectedRecipient } from "./walletRecipient"
 import type { WithdrawStart } from "./withdrawStart"
+import type { WithdrawFlowEntry } from "../../withdrawEntry"
 import { withdrawTransition, type WithdrawEvent, type WithdrawState } from "./withdrawTransition"
-import type { SavedL1Wallet } from "@obsidion/front-core"
-import type { L1Wallet } from "@obsidion/front-core"
+import type { SavedL1Wallet } from "@obsidion/front-core/headless"
+import type { L1Wallet } from "@obsidion/front-core/headless"
 
 /** What a submitted withdrawal's record tells the flow. */
 export type SentRecord = Pick<WithdrawalRecord, "localId" | "phase" | "rawAmount" | "tokenDecimals">
@@ -78,6 +75,8 @@ export interface WithdrawFlowDeps {
   auth: { beginSigning(): AbortController; endSigning(window: AbortController): void }
   /** Whether a send failed because the user closed its passkey prompt. */
   passkey: Pick<PasskeyPolicy, "isCancelled">
+  /** Where a send's events and failures go. */
+  platform: Pick<WalletPlatform, "telemetry" | "errors">
   /** Saves the recipient as a contact; absent for a visitor. */
   saveRecipient?: (plan: WithdrawPlan, etherfi: boolean) => Promise<unknown>
   saveEtherfi?: (address: `0x${string}`, previous?: `0x${string}`) => Promise<unknown>
@@ -85,6 +84,29 @@ export interface WithdrawFlowDeps {
   l1Wallet: Pick<L1Wallet, "connectAnother" | "view">
   bridgeOutQuote: (ask: BridgeOutAsk) => QueryEntry<BridgeOutAnswer>
   swapQuote: (key: SwapKey) => QueryEntry<SwapQuote>
+}
+
+/** The session a withdrawal screen runs in: a withdrawal's, with its page's bridge-out reads, L1 wallet and quotes. */
+export type WithdrawScreenSession = WithdrawSession & {
+  auth: WithdrawFlowDeps["auth"]
+  page: { chain: BridgeOutReads } & Pick<
+    WithdrawFlowDeps,
+    "l1Wallet" | "bridgeOutQuote" | "swapQuote"
+  >
+}
+
+/** A send's proving report: the stage it reached, and whether it finished or the user cancelled it. */
+export interface ProvingOutcome {
+  start(stage: string): void
+  updateStage(stage: string): void
+  finish(): void
+  cancel(): void
+}
+
+/** The hand-off a send's surface shows: its beat, and the leave that hands the operation to the bell. */
+export interface SendHandOff {
+  beat: "preparing" | "signing" | "proving"
+  leave(): void
 }
 
 /** What the flow reads from the latest render. */
@@ -98,8 +120,8 @@ export interface WithdrawInputs {
   /** The recipient is an ether.fi Cash address, which saves as ether.fi. */
   etherfiCash: boolean
   saved: readonly SavedL1Wallet[]
-  outcome: ReturnType<typeof useProvingOutcome>
-  handOff: { current: OperationHandOffHandle | null }
+  outcome: ProvingOutcome
+  handOff: { current: SendHandOff | null }
   /** The connect picker's opener, and whether it is up. */
   openPicker: () => void | Promise<void>
   pickerShown: () => boolean
@@ -135,13 +157,13 @@ export function withdrawInitial(
 }
 
 /** The gateway a plan's route takes. */
-export function sendPlan(session: Session) {
+export function sendPlan(session: WithdrawScreenSession) {
   return (
     plan: WithdrawPlan,
     screener: AddressScreener,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<WithdrawalRecord> => {
-    const deps: WithdrawDeps = { screener, session }
+    const deps = { screener, session }
     const { route } = plan
     const recipient = { recipient: plan.recipient, recipientAlias: plan.name }
     if (route.kind === "bridge")
@@ -178,7 +200,7 @@ export function sendPlan(session: Session) {
 
 /** The flow's services from the session it runs in. */
 export function withdrawFlowDeps(
-  session: Session,
+  session: WithdrawScreenSession,
   initial: WithdrawState,
   signing?: ReadonlyStore<boolean>,
 ): WithdrawFlowDeps {
@@ -189,6 +211,7 @@ export function withdrawFlowDeps(
     send: sendPlan(session),
     auth: session.auth,
     passkey: page.platform.passkey,
+    platform: page.platform,
     saveRecipient: contacts
       ? (plan, etherfi) =>
           upsertSavedL1WalletContact(contacts, {
@@ -524,7 +547,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       dispatch({ type: "speed", speed })
     },
     /** The passkey beat of a live burn's hand-off. */
-    beat(beat: OperationHandOffHandle["beat"]) {
+    beat(beat: SendHandOff["beat"]) {
       dispatch({ type: "signing", signing: beat !== "proving" })
     },
     solve,
@@ -574,9 +597,10 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       const cancelled = (cancel = new AbortController())
       const signingWindow = (ceremony = deps.auth.beginSigning())
       dispatch({ type: "submitted", plan, chain: network })
+      const { telemetry, errors } = deps.platform
       outcome.start("building")
-      fireEvent("withdraw_confirmed")
-      const elapsed = lapTimer()
+      telemetry.event("withdraw_confirmed")
+      const elapsed = telemetry.lapTimer()
       const onStage = (stage: WithdrawStage) => {
         // Only here: past `proving` the burn may be away, and a cancel would drop its record.
         if (stage === "proving" && cancelled.signal.aborted) throw cancelled.signal.reason
@@ -596,7 +620,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         const durationMs = elapsed()
         if (mined && plan.route.kind !== "bridge")
           void bestEffort("unknown", deps.recordBurn(durationMs))
-        fireEvent("withdraw_submitted", {
+        telemetry.event("withdraw_submitted", {
           duration_ms: mined ? durationMs : undefined,
           amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
         })
@@ -611,9 +635,9 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
           return
         }
         outcome.finish()
-        fireEvent("action_failed", { action: context, code: failureCode(e) })
+        telemetry.event("action_failed", { action: context, code: telemetry.failureCode(e) })
         if (s().closed) return
-        showReportableError(e, context)
+        errors.report(e, context)
         dispatch({ type: "failed", code: failureCodeOf(e) })
       } finally {
         deps.auth.endSigning(signingWindow)

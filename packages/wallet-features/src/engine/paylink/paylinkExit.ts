@@ -33,24 +33,26 @@ import {
   owePaylinkClaim,
   paylinkIdentity,
   RAIL_VOUCHER,
+  type Page,
   reportPaylinkClaims,
   type Session,
   withdrawalExecutorFee,
   withdrawalRecipients,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
-import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
+} from "@obsidion/front-core/headless"
+import type { OperationHandle } from "../../operations/operations"
 import {
   assertPaylinkSwapSource,
   paylinkTuple,
   readPaylinkSource,
-} from "@obsidion/wallet-features/engine/paylink/paylinkSource"
-import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
-import { historicTeeSigner } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
-import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+  type PaylinkSourcePage,
+} from "./paylinkSource"
+import { linkIdentity } from "./linkIdentity"
+import { flowCancelled } from "../../operations/flowCancelled"
+import { runLinkBurn } from "./linkBurn"
+import { historicTeeSigner } from "../migration/historicTokenContext"
+import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
+import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
   burnPayout,
   currentDeployment,
@@ -64,15 +66,19 @@ import {
   withdrawalOptions,
   type SwapCommit,
   type PlannedLeg,
+  type WithdrawChain,
   type WithdrawStage,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+} from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
+import type { BridgeOutReads } from "../withdraw/bridgeOutQuote"
 
 /** What a bearer exit needs beside the session's wallet and contracts: no account. */
 export interface PaylinkExitDeps {
   /** Active network's rollup address, a `paylinkPh` input; without it the claim is not reported. */
   rollupAddress?: string
-  session: ChainSession & BurnSession & Pick<Session, "owedClaims" | "page">
+  session: ChainSession &
+    BurnSession &
+    Pick<Session, "owedClaims"> & { page: PaylinkSourcePage & { chain: BridgeOutReads } }
 }
 
 /** The voucher rail's sponsor context plus the link's escrow, registered in this PXE. */
@@ -91,7 +97,7 @@ async function voucherDeps(session: PaylinkExitDeps["session"], fragment: string
  * read again for it.
  */
 export async function linkVoucherUses(
-  session: ChainSession & Pick<Session, "page">,
+  session: ChainSession & { page: PaylinkSourcePage & Pick<Page, "sponsors"> },
   fragment: string,
   tokenAddress?: string,
 ): Promise<number> {
@@ -165,7 +171,9 @@ export function cashOutLink(
  * secret, so the destination can take back a swap the route cannot deliver.
  */
 export async function planCashOutSwap(
-  session: ChainSession & Pick<Session, "page">,
+  session: ChainSession & {
+    page: PaylinkSourcePage & { chain: Pick<WithdrawChain, "oxideTuple" | "withdrawalExecutorAt"> }
+  },
   fragment: string,
   amount: bigint,
   recipient: Address,
@@ -277,7 +285,7 @@ async function cashOutLinkFlow(
       tokenSymbol: token.symbol,
       tokenDecimals: token.decimals,
       phase: "submitting",
-      startTime: Date.now(),
+      startTime: deps.session.page.now(),
       deployment: await currentDeployment(tuple, payout),
       ...(bridgeLeg
         ? bridgeLeg.record

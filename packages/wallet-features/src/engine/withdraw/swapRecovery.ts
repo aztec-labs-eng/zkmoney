@@ -8,8 +8,7 @@
  * deposit exits, the escrow reader, and the account, salt and passkey the recovery opens with.
  */
 import { displayTokenSymbol } from "@obsidion/core/constants"
-import { isAddress, type Address, type Hex } from "viem"
-import type { Config } from "wagmi"
+import { isAddress, type Address, type Hex, type PublicClient } from "viem"
 import {
   buildBurnReleaseArgs,
   decodePaylinkInline,
@@ -25,26 +24,30 @@ import {
   runStablecoinPayoutRecovery,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
+  oxideAccountPasskey,
+  requireTupleField,
   signAccountDigestWithPasskey,
   WalletError,
   type WithdrawalRecord,
-  type Session,
   type L1ExitChannel,
   type L1ExitStage,
-} from "@obsidion/front-core"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
-import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
-import { getL1Clients } from "../../session/l1Wallet"
-import {
-  sessionSwapRecoverer,
-  type SwapRecoverer,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+} from "@obsidion/front-core/headless"
+import { sessionSwapRecoverer, type SwapRecoverer, type WithdrawSession } from "./withdrawGateway"
+
+/**
+ * The front-core calls an exit makes: front-core's own, unless a suite passes its fakes. The
+ * runners own the L1 calls and the store write; the reader and the passkey open a recovery.
+ */
+export const SWAP_EXIT_RAILS = {
+  runSwapEscrowExecute,
+  runSwapEscrowRecovery,
+  runStablecoinPayoutRecovery,
+  createOxideL1Reader,
+  oxideAccountPasskey,
+}
+export type SwapExitRails = typeof SWAP_EXIT_RAILS
 
 export interface SwapExitOptions {
-  wagmi: Config
   /** Recovery only: where the DAI goes. Defaults to the withdrawal's own recipient. */
   destination?: Address
   /** Injected-wallet mode: pins the submitting account to the app's selection. */
@@ -54,8 +57,11 @@ export interface SwapExitOptions {
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
   /** The session whose burn this is. */
-  session: Pick<Session, "withdrawals" | "auth" | "page">
+  session: Pick<WithdrawSession, "withdrawals" | "auth" | "page">
 }
+
+/** Where an exit's L1 call goes out, from the page's platform: its helper page, else the connected wallet. */
+type ExitPage = Pick<WithdrawSession["page"], "platform" | "chain" | "config">
 
 /** The helper page's line for what a burn took. */
 const amountLine = (burn: Pick<WithdrawalRecord, "amount" | "tokenSymbol">): [string, string] => [
@@ -74,40 +80,34 @@ async function swapExitChannel(
   title: string,
   opts: SwapExitOptions,
 ): Promise<L1ExitChannel> {
-  const { config } = opts.session.page
-  if (!isDesktopL1SubmitActive()) {
-    return await injectedWalletChannel(config, {
-      pace: opts.session.page.pace,
-      wagmi: opts.wagmi,
-      from: opts.from,
-      onStage: opts.onStage,
-    })
-  }
-  return desktopBridgeChannel({
+  const { config, chain, platform } = opts.session.page
+  if (!platform.l1.viaHelperPage())
+    return await platform.l1.walletChannel({ from: opts.from, onStage: opts.onStage })
+  return platform.l1.helperPageChannel({
     destination: paid.address,
     chainId: config.l1ChainId,
-    publicClient: l1PublicClient(config),
+    publicClient: chain.l1Client(),
     display: {
       title,
       lines: [amountLine(record), [paid.label, paid.address]],
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
-    pace: opts.session.page.pace,
   })
 }
 
 async function escrowReader(
-  page: PageFacts,
+  page: Pick<ExitPage, "chain">,
 ): Promise<{ reader: L1SwapEscrowReader; dai: Address }> {
   const dai = requireTupleField(await page.chain.oxideTuple.read(), "token") as Address
-  return { reader: new L1SwapEscrowReader(l1PublicClient(page.config), { dai }), dai }
+  return { reader: new L1SwapEscrowReader(page.chain.l1Client(), { dai }), dai }
 }
 
 /** Run `record`'s swap yourself. Resolves to the L1 tx hash. */
 export async function executeSwapWithdrawal(
   record: WithdrawalRecord,
   opts: SwapExitOptions,
+  rails: SwapExitRails = SWAP_EXIT_RAILS,
 ): Promise<Hex> {
   const { reader, dai } = await escrowReader(opts.session.page)
   const channel = await swapExitChannel(
@@ -116,7 +116,7 @@ export async function executeSwapWithdrawal(
     "Run your zk.money swap",
     opts,
   )
-  return await runSwapEscrowExecute({
+  return await rails.runSwapEscrowExecute({
     record,
     channel,
     reader,
@@ -133,6 +133,7 @@ export async function executeSwapWithdrawal(
 export async function recoverSwapWithdrawal(
   record: WithdrawalRecord,
   opts: SwapExitOptions,
+  rails: SwapExitRails = SWAP_EXIT_RAILS,
 ): Promise<Hex> {
   const target = opts.destination ?? record.recipient
   if (!isAddress(target)) {
@@ -146,11 +147,11 @@ export async function recoverSwapWithdrawal(
       "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
     )
   }
-  const { config } = opts.session.page
-  const l1 = l1PublicClient(config)
+  const { config, chain } = opts.session.page
+  const l1 = chain.l1Client()
   const { account, secret, signAccount } = opts.linkFragment
-    ? bearerRecoverer(record, opts.linkFragment, config.l1ChainId, opts)
-    : await walletRecoverer(opts.session, l1)
+    ? bearerRecoverer(record, opts.linkFragment, opts)
+    : await walletRecoverer(opts.session, l1, rails)
   const { reader, dai } = await escrowReader(opts.session.page)
   const channel = await swapExitChannel(
     record,
@@ -158,7 +159,7 @@ export async function recoverSwapWithdrawal(
     "Recover your zk.money withdrawal",
     opts,
   )
-  return await runSwapEscrowRecovery({
+  return await rails.runSwapEscrowRecovery({
     record,
     channel,
     reader,
@@ -179,7 +180,8 @@ export async function recoverSwapWithdrawal(
  */
 export async function recoverStablecoinPayout(
   record: WithdrawalRecord,
-  opts: SwapExitOptions & { session: Session },
+  opts: SwapExitOptions & { session: WithdrawSession },
+  rails: SwapExitRails = SWAP_EXIT_RAILS,
 ): Promise<Hex> {
   const target = opts.destination ?? record.recipient
   if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
@@ -187,18 +189,18 @@ export async function recoverStablecoinPayout(
   if (!nonce || !record.l2TxHash || !record.deployment?.executor || !canBuildRelease(record)) {
     throw new WalletError("withdraw.detailsUnstored", record.localId)
   }
-  const { config } = opts.session.page
-  const l1 = l1PublicClient(config)
+  const { config, chain } = opts.session.page
+  const l1 = chain.l1Client()
   const { account, secret, signAccount } = opts.linkFragment
-    ? bearerRecoverer(record, opts.linkFragment, config.l1ChainId, opts)
-    : await walletRecoverer(opts.session, l1)
+    ? bearerRecoverer(record, opts.linkFragment, opts)
+    : await walletRecoverer(opts.session, l1, rails)
   const channel = await swapExitChannel(
     record,
     { label: "Recovered to", address: target },
     "Recover your zk.money withdrawal",
     opts,
   )
-  return await runStablecoinPayoutRecovery({
+  return await rails.runStablecoinPayoutRecovery({
     record,
     release: () => payoutRelease(record, target, opts.session),
     recovery: { account, salt: deriveStablecoinPayoutRecoverySalt(secret, nonce) },
@@ -218,14 +220,14 @@ export async function recoverStablecoinPayout(
 async function payoutRelease(
   record: WithdrawalRecord,
   tipRecipient: Address,
-  session: Session,
+  session: WithdrawSession,
 ): Promise<WithdrawArgs> {
   const {
     portal: portalAddress,
     l2Token,
     executor,
   } = record.deployment as Required<NonNullable<WithdrawalRecord["deployment"]>>
-  const l1 = l1PublicClient(session.page.config)
+  const l1 = session.page.chain.l1Client()
   const [portal, signer] = await Promise.all([
     session.page.chain.portalDomain(portalAddress).read(),
     session.page.chain.teeSignerOfToken(l2Token),
@@ -256,31 +258,30 @@ export type MoveSendWatch = Pick<SwapExitOptions, "from" | "onHelperOpened" | "o
  * amount of `watch.burn`. It reports to `watch` as a swap exit's channel does.
  */
 export async function l1ExitChannel(
-  session: Pick<Session, "page">,
+  session: { page: ExitPage },
   title: string,
   paid: { label: string; address: Address },
   watch: MoveSendWatch = {},
 ): Promise<L1ExitChannel> {
-  const { config, pace, wagmi } = session.page
+  const { config, chain, platform } = session.page
   const { from, onHelperOpened, onStage, burn } = watch
-  if (!isDesktopL1SubmitActive())
-    return await injectedWalletChannel(config, { pace, wagmi, from, onStage })
-  return desktopBridgeChannel({
+  if (!platform.l1.viaHelperPage()) return await platform.l1.walletChannel({ from, onStage })
+  return platform.l1.helperPageChannel({
     destination: paid.address,
     chainId: config.l1ChainId,
-    publicClient: l1PublicClient(config),
+    publicClient: chain.l1Client(),
     display: { title, lines: [...(burn ? [amountLine(burn)] : []), [paid.label, paid.address]] },
     onHelperOpened,
     onStage,
-    pace,
   })
 }
 
 type Recoverer = SwapRecoverer & { signAccount: (account: Address, digest: Hex) => Promise<Hex> }
 
 export async function walletRecoverer(
-  session: Pick<Session, "auth" | "page">,
-  l1: ReturnType<typeof l1PublicClient>,
+  session: Pick<WithdrawSession, "auth" | "page">,
+  l1: PublicClient,
+  rails: Pick<SwapExitRails, "createOxideL1Reader" | "oxideAccountPasskey"> = SWAP_EXIT_RAILS,
 ): Promise<Recoverer> {
   const { config, chain } = session.page
   const keys = await session.auth.sessionKeys()
@@ -288,8 +289,8 @@ export async function walletRecoverer(
   if (!keys) throw new Error("Unlock your wallet with your passkey and try again.")
   const tuple = await chain.oxideTuple.read()
   const { account, secret } = await sessionSwapRecoverer(session, tuple, keys.secretKey)
-  const passkey = await oxideAccountPasskey(keys.authProvider)
-  const reader = createOxideL1Reader(l1)
+  const passkey = await rails.oxideAccountPasskey(keys.authProvider)
+  const reader = rails.createOxideL1Reader(l1)
   return {
     account,
     secret,
@@ -308,10 +309,10 @@ export async function walletRecoverer(
 function bearerRecoverer(
   record: WithdrawalRecord,
   fragment: string,
-  l1ChainId: number,
-  { wagmi, from }: Pick<SwapExitOptions, "wagmi" | "from">,
+  { session, from }: Pick<SwapExitOptions, "session" | "from">,
 ): Recoverer {
-  if (isDesktopL1SubmitActive()) {
+  const { config, platform } = session.page
+  if (platform.l1.viaHelperPage()) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Open this link in a browser with the recipient's wallet to recover the funds.")
   }
@@ -322,7 +323,10 @@ function bearerRecoverer(
     // ponytail: EOA personal_sign only (what the escrow checks for an address with no code); a smart-wallet
     // recipient would need its own ERC-1271 signing flow.
     signAccount: async (signer, digest) => {
-      const { walletClient, account: connected } = await getL1Clients(wagmi, l1ChainId, from)
+      const { walletClient, account: connected } = await platform.l1Wallet.clients(
+        config.l1ChainId,
+        from,
+      )
       if (connected.toLowerCase() !== signer.toLowerCase()) {
         // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error(

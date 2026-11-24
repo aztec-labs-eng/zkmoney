@@ -1,5 +1,4 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AcrossChain } from "@obsidion/config-client"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -8,8 +7,9 @@ import {
   type WithdrawalRecord,
   accountKitOf,
   type Chain,
+  requireTupleField,
   withdrawalExecutor,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   acrossBridgeRoute,
   buildAcrossBridgeOut,
@@ -21,12 +21,10 @@ import {
 } from "@obsidion/sdk"
 import { formatUnits, type Address, type Hex } from "viem"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { requireTupleField } from "../../config/oxideTuple"
-import { usdBalance } from "../../ui/format"
-import type { PageFacts } from "../../session/pageChain"
-import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import { usdBalance } from "../../format"
+import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
+import { runOperation } from "../../operations/operations"
+import { flowCancelled } from "../../operations/flowCancelled"
 import {
   burnContext,
   runSponsoredBurn,
@@ -34,12 +32,17 @@ import {
   type SwapRecoverer,
   type WithdrawDeps,
   type WithdrawStage,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
-import { readAcrossExit, requireAcrossEscrowFactory, type BridgeOutPriced } from "./bridgeOutQuote"
+} from "./withdrawGateway"
+import {
+  requireAcrossEscrowFactory,
+  type BridgeOutChainProfile,
+  type BridgeOutPriced,
+  type BridgeOutReads,
+} from "./bridgeOutQuote"
 
 /** What a bridge-out pays and lands, chosen and priced before the burn. */
 export interface BridgeOutChoice {
-  chain: AcrossChain
+  chain: BridgeOutChainProfile
   token: BridgeOutToken
   quote: BridgeOutPriced
 }
@@ -62,21 +65,21 @@ interface BridgeLeg {
  * sdk options that broadcast the escrow's run. `recoverer` takes back what Across refunds.
  */
 export async function planBridgeLeg(
-  { config, chain }: PageFacts,
+  { chain }: { chain: BridgeOutReads },
   deps: Pick<Chain, "wallet" | "contractService">,
   tuple: OxideEnvTuple,
   args: BridgeLegArgs,
 ): Promise<BridgeLeg> {
   const l2Broadcaster = requireTupleField(tuple, "l2Broadcaster")
-  const [executor, broadcaster, exit] = await Promise.all([
+  const [executor, broadcaster, factory] = await Promise.all([
     withdrawalExecutor(chain, tuple, "plain"),
     registerBroadcaster(deps.wallet, deps.contractService, l2Broadcaster),
-    readAcrossExit({ config, chain }),
+    requireAcrossEscrowFactory(chain, tuple),
   ])
   return bridgeLeg(tuple, {
     ...args,
     broadcaster,
-    factory: requireAcrossEscrowFactory(exit, tuple),
+    factory,
     executor: executor.address,
   })
 }
@@ -144,7 +147,7 @@ export function bridgeLeg(
  * comes from this wallet's secret, so a refund can be recovered from a restored wallet.
  */
 export function submitBridgeOut(
-  deps: WithdrawDeps,
+  deps: WithdrawDeps & { session: { page: { chain: BridgeOutReads } } },
   args: BridgeOutChoice & {
     recipient: Address
     recipientAlias?: string

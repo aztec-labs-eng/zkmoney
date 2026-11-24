@@ -41,7 +41,7 @@ import {
   linkOf,
   ticketClaimGate,
   ticketClaimView,
-} from "../../paylink/ticketClaim"
+} from "@obsidion/wallet-features/engine/paylink/ticketClaim"
 import { useActionVerdict } from "../../actionGate"
 import {
   openTicketClaimReview,

@@ -70,7 +70,9 @@ vi.mock("../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
   saveIdentity: h.saveIdentity,
 }))
-vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
+vi.mock("../../../../wallet-features/src/engine/paylink/sponsoredPaylink", () => ({
+  decodeLink: vi.fn(),
+}))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../../../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,

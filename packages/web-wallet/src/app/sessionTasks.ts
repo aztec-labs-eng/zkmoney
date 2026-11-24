@@ -58,6 +58,7 @@ import {
   type Prover,
   type ReadonlyStore,
   type Requests,
+  type SavingsLine,
   type Task,
   type SipaBroadcastsDeps,
   type SessionDeps,
@@ -119,6 +120,7 @@ import {
   oweRegistrationBroadcast,
   registrationExecutor,
   type RegistrationPayloads,
+  type RegistrationRebuildFront,
 } from "@obsidion/wallet-features/engine/broadcasts/registrationExecutor"
 import { rotationExecutor } from "@obsidion/wallet-features/engine/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "@obsidion/wallet-features/engine/broadcasts/slotExecutor"
@@ -144,7 +146,8 @@ import {
   notificationSources,
 } from "@obsidion/wallet-features/notifications/notifications"
 import { claimPublishesAddress } from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
-import { ticketClaim } from "../features/paylink/ticketClaim"
+import { TICKET_CLAIM_IO, ticketClaim } from "@obsidion/wallet-features/engine/paylink/ticketClaim"
+import { claimVerdictNow } from "../features/actionGate"
 import { admissionRules, askRules } from "../features/registration/askRules"
 import { registrationPricing } from "@obsidion/wallet-features/engine/registration/registrationPricing"
 import { registrationRecovery } from "@obsidion/wallet-features/engine/registration/registrationRecovery"
@@ -161,7 +164,10 @@ import {
   registrationRebuildFront,
 } from "../features/registration/webRegistration"
 import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
-import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
+import {
+  movesPorts,
+  shareRescanTokens,
+} from "@obsidion/wallet-features/engine/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "@obsidion/front-core"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { upgradePricing } from "@obsidion/wallet-features/engine/migration/upgradeRunAccount"
@@ -434,18 +440,24 @@ export function sessionFront(
     contacts: Contacts,
     balanceStore: BalanceStore,
   ) => {
+    const owner = {
+      ...session,
+      auth: page.auth,
+      database: deps.database,
+      device: page.device,
+      namespace,
+      claims: page.claims,
+      signup: page.signup,
+      registrationPayloads,
+      holdBroadcast,
+    }
     const claim = ticketClaim(
       { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
+      { ...owner, registrationFront: registrationRebuildFront(session.page.config, owner) },
       {
-        ...session,
-        auth: page.auth,
-        database: deps.database,
-        device: page.device,
-        namespace,
-        claims: page.claims,
-        signup: page.signup,
-        registrationPayloads,
-        holdBroadcast,
+        ...TICKET_CLAIM_IO,
+        open: async (own, address) =>
+          (await claimVerdictNow(own.page, address, own.backupRotations)) === "open",
       },
     )
     const { scan, paylinks } = accountScan({
@@ -716,6 +728,7 @@ export function sessionFront(
     subscriptionChecks: session.subscriptionChecks,
     oweFpcRefuel: session.oweFpcRefuel,
   }
+  const registrationFront = registrationRebuildFront(session.page.config, registrationBroadcasts)
   const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
     buildWebDetectionDeps(session.page.config, registrationBroadcasts),
   )
@@ -772,7 +785,7 @@ export function sessionFront(
       slot: slotExecutor(wallet, { ...session, sipaKeys, sipaDiscovery }),
       registration: registrationExecutor(
         wallet,
-        registrationRebuildFront(session.page.config, registrationBroadcasts),
+        registrationFront,
         registrationBroadcasts,
         contractService,
       ),
@@ -900,6 +913,7 @@ export function sessionFront(
       onboardingMock: page.onboardingMock,
       demoDepositAddress: page.demoDepositAddress,
       holdBroadcast,
+      registrationFront,
       /**
        * Owing is a ledger write; the ledger proves it once the wallet is up. A ticket's claim on
        * this tab publishes the address itself, so it only keeps the fresh payload for that claim.
@@ -1021,10 +1035,19 @@ declare module "@obsidion/front-core" {
     registrationPayloads: RegistrationPayloads
     oweRegistrationBroadcast: NonNullable<OxideResumeDeps["oweBroadcast"]>
     holdBroadcast: (address: string) => () => void
+    registrationFront: RegistrationRebuildFront
     fasterOffer: FasterOffer
+    moveCommands: ReturnType<typeof openMoves> | null
+    moveQuote: ReturnType<typeof moveQuotes> | null
+    vaultSwapQuote: ReturnType<typeof vaultSwapQuotes> | null
+    vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>
+    recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
+    runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
+    savingsLine: ReadonlyStore<SavingsLine>
   }
   interface SessionTasks {
     sipaBroadcasts: Task
+    settleMoves: Task | null
   }
   interface SessionTasks {
     bridgeInTracker: Task

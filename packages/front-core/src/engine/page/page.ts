@@ -290,6 +290,8 @@ export interface PlatformTelemetry {
   firstInTab(name: string): boolean
   /** A stopwatch: each call returns the milliseconds since the last, or since it started. */
   lapTimer(): () => number
+  /** Names the flow the passkey signatures report under until the returned release runs. */
+  signingFlow(flow: string): () => void
 }
 
 /** A golden ticket's proof, which a signup from a payment link spends the link's ticket with. */
@@ -311,6 +313,7 @@ export interface GoogleSignIn {
   /**
    * Google's ID token for the account the user picks, its `nonce` claim set to `nonce`.
    * `loginHint` pre-selects an account; the token is checked whichever account comes back.
+   * Rejects with {@link GoogleSignInCancelled} when the user backs out or `signal` aborts.
    */
   idToken(request: {
     nonce: string
@@ -318,6 +321,14 @@ export interface GoogleSignIn {
     loginHint?: string
     signal?: AbortSignal
   }): Promise<string>
+}
+
+/** The sign-in ended without a token because the user backed out, not because anything failed. */
+export class GoogleSignInCancelled extends Error {
+  constructor() {
+    super("Google sign-in was cancelled")
+    this.name = "GoogleSignInCancelled"
+  }
 }
 
 /** A remembered account for the sign-in screen: a record that opens a wallet and names the tag it claimed. */
@@ -412,6 +423,10 @@ export interface LinkOrigins {
   origin: string
   /** Whether the zk.money apex routes short links. */
   linkHost: boolean
+  /** Whether this build opens and makes email-locked links. */
+  emailLocked: boolean
+  /** E2e builds only: the seconds a new link's claim waits after its funding, in place of the default. */
+  claimGraceSeconds?: bigint
   /** The origin a request link opens on, while the apex doesn't route short links. */
   requestOrigin(network: Network): string
 }

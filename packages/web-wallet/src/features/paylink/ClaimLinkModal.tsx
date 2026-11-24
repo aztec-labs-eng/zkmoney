@@ -13,8 +13,7 @@ import { Modal } from "../../ui/Modal"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
-import type { CreateStage, LinkStatus, PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import type { EmailClaimStage } from "@obsidion/front-core"
+import type { LinkStatus, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
@@ -23,12 +22,8 @@ import {
   actionUpgradeTitle,
   claimUpgradeLead,
 } from "@obsidion/wallet-features/migration/upgradeCopy"
+import type { ClaimBeat } from "@obsidion/wallet-features/engine/paylink/claimFlow"
 import copy from "./ClaimLinkModal.copy"
-
-export type ClaimStage = CreateStage | EmailClaimStage
-
-/** The beats the claim sheet holds the user for before the passkey. */
-export type ClaimBeat = EmailClaimStage | "building"
 
 const BEAT_LABEL: Record<ClaimBeat, string> = {
   "signing-in": "Signing in with Google…",

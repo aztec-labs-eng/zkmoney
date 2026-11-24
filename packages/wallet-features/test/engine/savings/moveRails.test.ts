@@ -17,11 +17,11 @@ import {
   type MoveRecord,
   type MovesAccount,
   type RecordSet,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import prod from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import staging from "../../../../front-core/test/fixtures/oxideReleases.v6-staging.json"
-import { liveMoveRails, moveRails } from "../../../src/features/savings/movesSession"
+import { liveMoveRails, moveRails } from "../../../src/engine/savings/movesSession"
 
 type Routes = Parameters<typeof moveRails>[2]
 

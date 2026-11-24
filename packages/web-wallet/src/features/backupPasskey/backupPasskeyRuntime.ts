@@ -86,7 +86,7 @@ import {
   linkRefundable,
   recoverSponsoredLink,
   type SponsoredPaylinkDeps,
-} from "../paylink/sponsoredPaylink"
+} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import {
   currentDeployment,

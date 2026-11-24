@@ -9,6 +9,9 @@ import { task, type Task } from "../runtime/runtime"
 
 const UNKNOWN_PROVIDER = "unknown"
 
+/** Provider slug of the saved ether.fi Cash address; a real slug, so it never collapses into a manual row. */
+export const ETHERFI_PROVIDER = "etherfi"
+
 export interface UpsertDepositL1WalletContactParams {
   address: string
   walletId?: string | null
