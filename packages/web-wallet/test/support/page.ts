@@ -44,7 +44,7 @@ import { pageTicketOffer } from "@obsidion/front-core"
 import { createPageReads, depositTokenReads, slotGrids } from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
-import { sourceGenerations } from "../../src/platform/browserPlatform"
+import { sourceGenerations, startBrowserProver } from "../../src/platform/browserPlatform"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -217,6 +217,7 @@ export function testPage(
       proofSealer: browserProofSealer,
       l1: browserL1Exits(config, testWagmi, pace),
       generations: sourceGenerations,
+      startProver: startBrowserProver,
       databaseBackend: opfsBackend,
       contractStorage: {} as never,
       visible,
