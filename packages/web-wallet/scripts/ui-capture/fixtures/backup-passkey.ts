@@ -16,10 +16,10 @@ import {
 } from "@obsidion/passkey-web"
 import { GPM_AAGUID } from "@obsidion/core/constants"
 import { EcdsaK256AlphaAuthProvider, pubkeyHexOf, RotationRouteNotLiveError } from "@obsidion/sdk"
+import type { EntryFacts } from "@obsidion/wallet-features/engine/backupPasskey/backupPasskeyFacts"
 import type { Address, Hex } from "viem"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { DEMO_SIGNING_KEY_HEX } from "../../../src/dev/demoFixtures"
-import type { EntryFacts } from "../../../src/features/backupPasskey/backupPasskeyFacts"
 import { CAPTURE_OFFER } from "./faster-offer"
 import type {
   BackupScreenId,

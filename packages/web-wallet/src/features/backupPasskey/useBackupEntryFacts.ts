@@ -20,7 +20,7 @@ import {
   withdrawalInFlight,
   type ChainReads,
   type EntryFacts,
-} from "./backupPasskeyFacts"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupPasskeyFacts"
 
 function useBackupLinks(
   account: string | undefined,

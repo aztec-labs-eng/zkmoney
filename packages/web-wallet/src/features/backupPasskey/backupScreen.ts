@@ -54,7 +54,7 @@ import {
   type EntryBlock,
   type OpenEntryBlock,
 } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import type { EntryFacts } from "./backupPasskeyFacts"
+import type { EntryFacts } from "@obsidion/wallet-features/engine/backupPasskey/backupPasskeyFacts"
 import type { FundFit } from "@obsidion/wallet-features/engine/backupPasskey/fundFitFlow"
 
 /** A passkey on the account, as the key list read it. */

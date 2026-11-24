@@ -4,8 +4,8 @@
  * rebuilds them from chain, so the fact waits for a complete pass and follows the rows after it.
  */
 import { describe, expect, it } from "vitest"
-import type { OperationRecord, PaylinkRecord, RecordSet } from "@obsidion/front-core"
-import { selectBackupLinks } from "../../../src/features/backupPasskey/backupPasskeyFacts"
+import type { OperationRecord, PaylinkRecord, RecordSet } from "@obsidion/front-core/headless"
+import { selectBackupLinks } from "../../../src/engine/backupPasskey/backupPasskeyFacts"
 
 const ACCOUNT = `0x${"11".repeat(32)}`
 const TOKEN = "0xtoken"

@@ -7,7 +7,10 @@ import { useSession } from "../../session/session"
 import { selectMoveUnfinished } from "./accountHistory"
 import { fundingBlock } from "@obsidion/wallet-features/engine/backupPasskey/backupAddTime"
 import { useBackupAddRelease, useFundingRow } from "./useBackupAddTime"
-import { savingsMoving, withdrawalInFlight } from "./backupPasskeyFacts"
+import {
+  savingsMoving,
+  withdrawalInFlight,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupPasskeyFacts"
 import {
   backupNudge,
   homeNudge,

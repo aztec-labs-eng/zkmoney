@@ -1,13 +1,30 @@
 // @vitest-environment node
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import type { MoveRecord, WithdrawalRecord } from "@obsidion/front-core/headless"
 import type { FundingAmount, SpendShape } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import {
   chainFacts,
   savingsMoving,
   withdrawalInFlight,
-} from "../../../src/features/backupPasskey/backupPasskeyFacts"
-import { moveRecord as move } from "../../support/moves"
+} from "../../../src/engine/backupPasskey/backupPasskeyFacts"
+
+/** A Savings move in from a Sky escrow, burned and waiting for its deposit. */
+const move = (over: Partial<MoveRecord> = {}): MoveRecord =>
+  ({
+    id: "m1",
+    holdingId: "fea-sky",
+    rail: "skyEscrow",
+    escrow: { factory: `0x${"fa".repeat(20)}`, address: `0x${"e1".repeat(20)}`, tip: 0n },
+    direction: "in",
+    amount: 10n ** 18n,
+    withdrawalLocalId: "w1",
+    nonce: "0x02",
+    recipientCommitment: "0x03",
+    scanFrom: 0n,
+    phase: "burned",
+    startTime: 0,
+    ...over,
+  } as MoveRecord)
 
 const DAI = 10n ** 18n
 const funding = (amount: bigint): FundingAmount =>

@@ -5,6 +5,8 @@ import {
   FUNDING_STATUS,
   fundingFits,
   getOxideToken,
+  l1PublicClient,
+  requireTupleField,
   isMoveSettled,
   operationIndex,
   unreadDeposits,
@@ -19,9 +21,11 @@ import {
   type RecordSet,
   type MoveRecord,
   type WithdrawalRecord,
+  type KeyedSession,
+  type PageChainConfig,
   type Session,
   unlockedSessionKeys,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   fundingAmount,
   readBridgeDestination,
@@ -30,13 +34,13 @@ import {
   type SpendShape,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import {
   moveCount,
   readMoveBalances,
   spendShapes,
   type MoveBalance,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupMoveTokens"
+  type MoveReads,
+} from "./backupMoveTokens"
 
 /** What the entry reads off the chain before it can be pressed. */
 export interface ChainFacts {
@@ -96,9 +100,15 @@ export function chainFacts(
   }
 }
 
+/** The session the entry's chain reads run in: its keys, its wallet and the page's L1 and chain. */
+type ChainReadsSession = KeyedSession &
+  Pick<Session, "wallet" | "contractService"> & {
+    page: { config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">; chain: MoveReads }
+  }
+
 /** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
 export async function readChainReads(
-  session: Pick<Session, "auth" | "page" | "wallet" | "contractService">,
+  session: ChainReadsSession,
 ): Promise<ChainReads & { token: string }> {
   const [wallet, contractService] = await Promise.all([
     session.wallet.ready(),
