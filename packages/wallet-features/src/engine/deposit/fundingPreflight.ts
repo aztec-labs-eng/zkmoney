@@ -2,6 +2,7 @@
  * The last check before a wallet is asked to fund a deposit address: a new capacity read, never a cached one, and
  * the fee the form showed. It reserves nothing; it only stops a transfer that is known not to fit right now.
  */
+import { WalletError } from "@obsidion/core/errors"
 import {
   capacityAllowsFunding,
   fundingEligibility,
@@ -11,7 +12,6 @@ import {
   type RequiredCredit,
   type UnknownCapacityPolicy,
 } from "@obsidion/front-core/headless"
-import copy from "../../deposit/fundingPreflight.copy"
 
 /** Only capacity known not to take the deposit holds it: an unread bucket or an unknown conversion credit does not. */
 export const UNKNOWN_CAPACITY: UnknownCapacityPolicy = "proceed"
@@ -22,17 +22,13 @@ export const UNKNOWN_CAPACITY: UnknownCapacityPolicy = "proceed"
  */
 export const PROCEED_READ_WAIT_MS = 8_000
 
-/** Nothing was sent: the form should show the new state and let the user decide again. */
-export class FundingPreflightError extends Error {
-  constructor(
-    readonly reason: "capacity" | "quote-changed",
-    message: string,
-    readonly eligibility?: CapacityEligibility,
-  ) {
-    super(message)
-    this.name = "FundingPreflightError"
-  }
-}
+/**
+ * A refusal of `runFundingPreflight`. Nothing was sent: the form should show the new state and let the user decide
+ * again.
+ */
+export const isFundingRefusal = (e: unknown): e is WalletError =>
+  e instanceof WalletError &&
+  (e.code === "deposit.feeChanged" || e.code === "deposit.capacityChanged")
 
 export async function runFundingPreflight(input: {
   /** Unset: the deployment's bucket is not known, so neither is its capacity. */
@@ -50,14 +46,14 @@ export async function runFundingPreflight(input: {
     input.freshFee !== undefined &&
     input.shownFee !== input.freshFee
   ) {
-    throw new FundingPreflightError("quote-changed", copy.feeChanged)
+    throw new WalletError("deposit.feeChanged")
   }
   const policy = input.unknownCapacity ?? "hold"
   const eligibility: CapacityEligibility = input.store
     ? await freshEligibility(input.store, input.required, policy, input.now)
     : { kind: "unavailable", error: new Error("capacity bucket not known") }
   if (!capacityAllowsFunding(eligibility, policy)) {
-    throw new FundingPreflightError("capacity", copy.capacityChanged, eligibility)
+    throw new WalletError("deposit.capacityChanged", eligibility.kind)
   }
 }
 

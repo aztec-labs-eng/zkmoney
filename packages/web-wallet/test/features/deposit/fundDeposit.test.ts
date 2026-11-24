@@ -22,7 +22,7 @@ import {
 } from "../../../src/features/deposit/fundDeposit"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import {
-  FundingPreflightError,
+  isFundingRefusal,
   runFundingPreflight,
 } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import { sandboxConfig } from "../../support/seedBootConfig"
@@ -272,10 +272,10 @@ describe("fundDeposit of USDT with the connected-deposit check", () => {
   })
 
   it("requests no transfer against an empty bucket, on either path", async () => {
-    await expect(sendStable(connectedCheck(empty()))).rejects.toBeInstanceOf(FundingPreflightError)
+    await expect(sendStable(connectedCheck(empty()))).rejects.toSatisfy(isFundingRefusal)
     expect(order).not.toContain("transfer")
     bridge.active = true
-    await expect(sendStable(connectedCheck(empty()))).rejects.toBeInstanceOf(FundingPreflightError)
+    await expect(sendStable(connectedCheck(empty()))).rejects.toSatisfy(isFundingRefusal)
     expect(bridge.submit).not.toHaveBeenCalled()
   })
 })

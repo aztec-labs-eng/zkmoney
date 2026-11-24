@@ -24,7 +24,6 @@ import { fundDeposit, type FundDepositDeps } from "../../../src/features/deposit
 import { openFundFlow } from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletFlow"
 import { openBridgeInFlow } from "../../../src/features/deposit/BridgeInModal/bridgeInFlow"
 import { bridgeInStart } from "../../../src/features/deposit/BridgeInModal/bridgeInTransition"
-import { FundingPreflightError } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import { FAKE_ACTIVE_KEY, fakeCapacityStore } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
 
@@ -164,7 +163,7 @@ async function sendFromEthereum(ask: Ask) {
   await flow.send()
   const s = flow.state.get()
   const refused =
-    s.note && "error" in s.note && s.note.error instanceof FundingPreflightError
+    s.note && "code" in s.note && s.note.code === "deposit.capacityChanged"
       ? "capacity"
       : s.review.changed
       ? "fee-changed"

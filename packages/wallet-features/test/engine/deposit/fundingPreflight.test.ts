@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
+import { WalletError } from "@obsidion/core/errors"
 import {
   createPortalCapacityStore,
   memoryStore,
@@ -14,7 +15,6 @@ import {
 } from "@obsidion/front-core/headless"
 import { PortalCapacityUnsupportedError, type PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
-  FundingPreflightError,
   runFundingPreflight,
   PROCEED_READ_WAIT_MS,
 } from "../../../src/engine/deposit/fundingPreflight"
@@ -127,8 +127,8 @@ describe("runFundingPreflight under proceed", () => {
       await vi.advanceTimersByTimeAsync(PROCEED_READ_WAIT_MS)
       expect(pending).toHaveLength(2)
       expect(await check).toMatchObject({
-        reason: "capacity",
-        eligibility: { kind: "exceeds-available" },
+        code: "deposit.capacityChanged",
+        detail: "exceeds-available",
       })
     })
 
@@ -142,8 +142,8 @@ describe("runFundingPreflight under proceed", () => {
       )
       await vi.advanceTimersByTimeAsync(PROCEED_READ_WAIT_MS)
       expect(await check).toMatchObject({
-        reason: "capacity",
-        eligibility: { kind: "unsupported" },
+        code: "deposit.capacityChanged",
+        detail: "unsupported",
       })
     })
   })
@@ -157,7 +157,7 @@ describe("runFundingPreflight under proceed", () => {
   })
 
   it("stops an amount above the per-operation cap, even when the read after it fails", async () => {
-    const overCap = { reason: "capacity", eligibility: { kind: "exceeds-operation-cap" } }
+    const overCap = { code: "deposit.capacityChanged", detail: "exceeds-operation-cap" }
     expect(await refusal(proceed(available(50_000n * DAI), known(6_000n)))).toMatchObject(overCap)
     const { store, pending } = controlled()
     void store.refresh()
@@ -179,7 +179,7 @@ describe("runFundingPreflight under proceed", () => {
         query: testQuery(),
       })
     const error = await refusal(proceed(withReference(11155111), UNKNOWN))
-    expect(error).toMatchObject({ reason: "capacity", eligibility: { kind: "unavailable" } })
+    expect(error).toMatchObject({ code: "deposit.capacityChanged", detail: "unavailable" })
     await expect(proceed(withReference(KEY.chainId, false), UNKNOWN)).resolves.toBeUndefined()
     await expect(proceed(withReference(KEY.chainId), UNKNOWN)).resolves.toBeUndefined()
   })
@@ -197,8 +197,8 @@ describe("runFundingPreflight on a fee change", () => {
         now,
       }),
     )
-    expect(error).toBeInstanceOf(FundingPreflightError)
-    expect(error).toMatchObject({ reason: "quote-changed", eligibility: undefined })
+    expect(error).toBeInstanceOf(WalletError)
+    expect(error).toMatchObject({ code: "deposit.feeChanged", detail: undefined })
     expect(read).not.toHaveBeenCalled()
   })
 })
@@ -219,7 +219,7 @@ describe("runFundingPreflight under hold", () => {
       ],
     ] as const) {
       const error = await refusal(runFundingPreflight({ store, required, now }))
-      expect(error).toMatchObject({ reason: "capacity" })
+      expect(error).toMatchObject({ code: "deposit.capacityChanged" })
     }
   })
 })

@@ -22,7 +22,7 @@ import { isWalletRejection, type L1Wallet } from "../../../session/l1Wallet"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
 import { bridgeCharged, isUnreachable } from "../bridgeChains"
 import {
-  FundingPreflightError,
+  isFundingRefusal,
   runFundingPreflight,
   UNKNOWN_CAPACITY,
 } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
@@ -305,8 +305,8 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
         // Nothing left the wallet: the record ends here rather than at its quote's expiry.
         if (started && !bridged && isWalletRejection(e))
           void bestEffort("unknown", bridgeIns.apply(started, [{ type: "dropped", at: now() }]))
-        if (e instanceof FundingPreflightError)
-          failure = e.reason === "capacity" ? "capacity" : "fee-changed"
+        if (isFundingRefusal(e))
+          failure = e.code === "deposit.capacityChanged" ? "capacity" : "fee-changed"
         else if (isUnreachable(e)) failure = "unreachable"
         else if (!isWalletRejection(e) && !ended.aborted) report(e, "deposit:bridge-in")
       } finally {

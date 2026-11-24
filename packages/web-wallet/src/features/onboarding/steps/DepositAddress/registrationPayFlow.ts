@@ -28,7 +28,7 @@ import {
   isWrongNetwork,
 } from "../../../../session/l1Wallet"
 import {
-  FundingPreflightError,
+  isFundingRefusal,
   runFundingPreflight,
 } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import { WalletPromptOpenError } from "../../../../session/walletPrompt"
@@ -145,8 +145,11 @@ export function openRegistrationPayFlow(session: Session, latest: () => PayInput
         }
         // A new read of the address's own bucket right before the wallet prompt. It reserves nothing.
         const { store, admission } = funding
-        if (!store || !admission || admission.problem)
-          throw new FundingPreflightError("capacity", copy.capacityUnconfirmed)
+        if (!store || !admission || admission.problem) {
+          set({ run: undefined })
+          set({ refusal: copy.capacityUnconfirmed })
+          return
+        }
         await runFundingPreflight({ store, required: admission.required, now: Date.now })
         // Saved before the wallet is asked: after a reload, the wallet may still send it.
         await session.unresolvedSends.apply({
@@ -201,7 +204,7 @@ export function openRegistrationPayFlow(session: Session, latest: () => PayInput
       set({ run: hash && !failed ? { stage: "check", hash } : undefined })
       if (e instanceof WalletPromptOpenError) set({ refusal: e.message })
       else if (session.page.walletPrompt.cancelled(request)) return
-      else if (e instanceof FundingPreflightError) set({ refusal: e.message })
+      else if (isFundingRefusal(e)) set({ refusal: errorCopy(e) })
       else if (isHoldRefusal(e)) set({ refusal: errorCopy(e) })
       else if (isWalletDisconnect(e)) {
         showErrorModal({

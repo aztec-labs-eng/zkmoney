@@ -30,7 +30,7 @@ import {
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
 import { browserSubmission, holdEnds, type FundDepositParams } from "../fundDeposit"
 import {
-  FundingPreflightError,
+  isFundingRefusal,
   runFundingPreflight,
   UNKNOWN_CAPACITY,
 } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
@@ -225,13 +225,14 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
       // Stopped before any transfer: the form shows why.
       if (isHoldRefusal(e)) return dispatch({ type: "failed", at: "form", note: { code: e.code } })
       // Stopped before any transfer: the review shows the new fee.
-      if (e instanceof FundingPreflightError && e.reason === "quote-changed") {
+      if (isFundingRefusal(e) && e.code === "deposit.feeChanged") {
         latest().onFeeChanged?.()
         return dispatch({ type: "failed", at: "ready", feeChanged: true })
       }
       // Stopped before any transfer: the form shows the new capacity.
+      if (isFundingRefusal(e))
+        return dispatch({ type: "failed", at: "form", note: { code: e.code } })
       if (
-        e instanceof FundingPreflightError ||
         e instanceof DesktopRecheckTimeoutError ||
         e instanceof DesktopBridgeUpdateRequiredError ||
         e instanceof DesktopSendOpenError

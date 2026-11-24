@@ -29,7 +29,6 @@ import {
   fundTransition,
 } from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletTransition"
 import { selectFeeChanged, selectShortfall } from "../../../src/features/deposit/fundFromWalletView"
-import { FundingPreflightError } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import type { FundDepositParams } from "../../../src/features/deposit/fundDeposit"
 
@@ -197,7 +196,7 @@ describe("a send that stops before any transfer", () => {
 
   it("returns to the review with the new fee flagged, and asks the caller to read it again", async () => {
     const { flow, callbacks } = world(async () => {
-      throw new FundingPreflightError("quote-changed", "fee moved")
+      throw new WalletError("deposit.feeChanged")
     })
     await flow.send()
     expect(callbacks.onFeeChanged).toHaveBeenCalledOnce()
