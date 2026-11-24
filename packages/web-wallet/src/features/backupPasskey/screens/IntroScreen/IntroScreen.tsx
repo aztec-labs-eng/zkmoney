@@ -7,7 +7,7 @@ import { reportIntroAnswered } from "../../backupFunnel"
 import type {
   BackupScreenProps,
   IntroCost,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 
 /** The fee and its breakdown. */

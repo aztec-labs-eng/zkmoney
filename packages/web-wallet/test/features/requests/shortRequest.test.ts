@@ -29,7 +29,7 @@ import {
   codePayload,
   publishCode,
   requestLinkSummary,
-} from "@obsidion/wallet-features/engine/requests/shortRequest"
+} from "@obsidion/wallet-features/flows/requests/shortRequest"
 import { closeSession } from "../../../src/session/session"
 import { requestAmountLabel } from "../../../src/ui/format"
 import { operationEntry, operationRecord } from "../../support/operations"

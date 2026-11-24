@@ -19,7 +19,7 @@ import {
 } from "@obsidion/wallet-features/onboarding/activationSteps"
 import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
 import { chooseOwnName } from "../../registration/chooseOwnName"
-import { claimChosenName } from "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
+import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { usePastUserCheck } from "../../registration/pastUser"
 import { useRegistrationAsk } from "../../registration/RegistrationAskLine/RegistrationAskLine"

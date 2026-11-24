@@ -34,7 +34,7 @@ vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (im
   return mockLoadDepositFacts(importOriginal, () => singleToken(h.tuple.token as Address))
 })
 
-const { recoverDeposit } = await import("@obsidion/wallet-features/engine/deposit/sipaRecovery")
+const { recoverDeposit } = await import("@obsidion/wallet-features/flows/deposit/sipaRecovery")
 const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { seedRegistration } = await import("../../../support/registrationFixtures")

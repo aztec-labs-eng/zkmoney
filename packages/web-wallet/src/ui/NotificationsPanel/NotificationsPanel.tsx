@@ -28,7 +28,7 @@ import { operationIdOf } from "@obsidion/wallet-features/operations/operationEnt
 import {
   openTicketClaimReview,
   pendingTicketRegistration,
-} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { TabLine, type TabPlace } from "../../features/operations/TabLine"
 import styles from "./NotificationsPanel.module.css"
 

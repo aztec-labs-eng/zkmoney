@@ -19,12 +19,12 @@ import {
   holdEnds,
   type FundDepositDeps,
   type FundDepositParams,
-} from "@obsidion/wallet-features/engine/deposit/fundDeposit"
+} from "@obsidion/wallet-features/flows/deposit/fundDeposit"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import {
   isFundingRefusal,
   runFundingPreflight,
-} from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
+} from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { testQuery } from "../../support/query"
 import { testPlatform } from "../../support/page"

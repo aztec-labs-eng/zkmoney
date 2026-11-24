@@ -1,6 +1,6 @@
 import { HISTORIC_ACTIVITY_IMPORTED_KEY, type Session } from "@obsidion/front-core"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { ProbeSteps } from "@obsidion/wallet-features/engine/migration/probeAccountResiduals"
+import type { ProbeSteps } from "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
 import { assignReads } from "../../support/fakeReads"
 import { holdingsOf } from "../../support/holdings"
 import { testPage } from "../../support/page"
@@ -76,38 +76,38 @@ const fakeAuth = () => ({
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({
   webStorage: { getItem: h.getItem },
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/upgradeLock", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/upgradeLock", () => ({
   retiredSourceSettled: h.settled,
   recordRetiredSourceRead: h.recordRead,
   retiredSourceCandidate: h.candidate,
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/sourceSavingsDeposits", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
   isReadableSource: h.isReadableSource,
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/sourceFrozenEscrows", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/sourceFrozenEscrows", () => ({
   sourceFrozenEscrows: h.sourceFrozenEscrows,
   sourceLinkRows: h.sourceLinkRows,
   markRefundedSourceLinks: h.markRefundedSourceLinks,
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/historicActivityImport", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/historicActivityImport", () => ({
   importHistoricActivityOnce: h.importOnce,
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/historicResiduals", async (original) => ({
+vi.mock("../../../../wallet-features/src/flows/migration/historicResiduals", async (original) => ({
   ...(await original<
-    typeof import("@obsidion/wallet-features/engine/migration/historicResiduals")
+    typeof import("@obsidion/wallet-features/flows/migration/historicResiduals")
   >()),
   probeHistoricResiduals: h.probe,
   countPendingWithdrawals: () => 0,
 }))
 
 const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks } = await import(
-  "@obsidion/wallet-features/engine/migration/probeAccountResiduals"
+  "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
 )
 const { ManifestUnavailableError } = await import(
-  "@obsidion/wallet-features/engine/migration/freezeWatch"
+  "@obsidion/wallet-features/flows/migration/freezeWatch"
 )
 const { closeSession, switchSession } = await import("../../../src/session/session")
 const { fixed } = await import("@obsidion/front-core")
