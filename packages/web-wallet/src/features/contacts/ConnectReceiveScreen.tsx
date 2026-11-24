@@ -18,11 +18,10 @@ import { ContactsScreen } from "./ContactsScreen/ContactsScreen"
 import {
   confirmConnect,
   previewConnect,
-  stashInboundConnect,
   stashToPayload,
-  takeConnectStash,
   type ConnectPreview,
 } from "@obsidion/wallet-features/engine/contacts/connectReceive"
+import { stashInboundConnect, takeConnectStash } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 

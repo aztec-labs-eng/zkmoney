@@ -45,10 +45,7 @@ import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
-import {
-  hasConnectStash,
-  stashInboundConnect,
-} from "@obsidion/wallet-features/engine/contacts/connectReceive"
+import { hasConnectStash, stashInboundConnect } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
