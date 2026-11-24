@@ -77,7 +77,7 @@ import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import { withdrawalExecutorFee, type WithdrawalPayout } from "./withdrawalFee"
 import type { PageChain } from "../../session/pageChain"
-import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
+import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 

@@ -26,7 +26,7 @@ import {
 } from "@obsidion/front-core"
 import type { AcrossBridge } from "@obsidion/config-client"
 import { itemNote } from "../features/migration/residualNotes"
-import { sponsorshipErrorCopy } from "../features/allowance/sponsorshipError"
+import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import {
   operationText,
   type FailureWords,

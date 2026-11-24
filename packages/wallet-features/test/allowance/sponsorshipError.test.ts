@@ -4,7 +4,8 @@
  * account's and never renews, so those failures keep their flow's own report.
  */
 import { describe, expect, it } from "vitest"
-import { sponsorshipErrorCopy } from "../../../src/features/allowance/sponsorshipError"
+import { sponsorshipErrorCopy } from "../../src/allowance/sponsorshipError"
+import words from "../../src/allowance/sponsorshipError.copy"
 
 const exhausted = new Error("Simulation failed", {
   cause: new Error("Assertion failed: allowance exhausted"),
@@ -19,8 +20,8 @@ describe("sponsorshipErrorCopy", () => {
     "request-link:create",
   ])("explains a refused %s batch, wherever the reason sits", (context) => {
     const copy = sponsorshipErrorCopy(exhausted, context)
-    expect(copy?.title).toBe("No sponsored transactions left")
-    expect(copy?.message).toMatch(/was not sent/)
+    expect(copy?.title).toBe(words.exhausted.title)
+    expect(copy?.message).toBe(words.exhausted.message)
     expect(copy?.message).not.toMatch(/pay|fee/i)
   })
 
@@ -36,8 +37,8 @@ describe("sponsorshipErrorCopy", () => {
         "Invalid tx: Insufficient fee payer balance (required=7484993534692000000, available=7303099756045634134)",
       )
       const copy = sponsorshipErrorCopy(drained, context)
-      expect(copy?.title).toBe("Sponsored transactions paused")
-      expect(copy?.message).toMatch(/was not sent/)
+      expect(copy?.title).toBe(words.paused.title)
+      expect(copy?.message).toBe(words.paused.message)
     },
   )
 
@@ -49,9 +50,9 @@ describe("sponsorshipErrorCopy", () => {
           '"Gas settings exceed whitelist max_fee")\'',
       )
       const copy = sponsorshipErrorCopy(overCap, context)
-      expect(copy?.title).toBe("Network fees are too high")
-      expect(copy?.message).toMatch(/was not sent/)
-      expect(copy?.link?.href).toBe("https://docs.zk.money/docs/limits")
+      expect(copy?.title).toBe(words.feesTooHigh.title)
+      expect(copy?.message).toBe(words.feesTooHigh.message)
+      expect(copy?.link).toEqual({ label: words.feesTooHigh.link })
     },
   )
 
