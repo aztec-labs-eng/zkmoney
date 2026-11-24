@@ -18,7 +18,6 @@ import { chatOf, givenName, headWords, personOf, type Person } from "../../logic
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
-import { copy as own } from "./ContactScreen.copy"
 
 interface Props {
   engine: EngineClient
@@ -134,7 +133,12 @@ export function ContactScreen({
       )}
       {addProblem && <Announced tone="bad">{addProblem}</Announced>}
       {chat.length === 0 ? (
-        <EmptyState art="chat" title={copy.empty.title} body={own.emptyBody} />
+        <EmptyState
+          art="chat"
+          title={copy.empty.title}
+          // The app can only send to a contact, so the web's "Send or request funds" names the one.
+          body="Send funds"
+        />
       ) : (
         <View style={styles.chat}>
           {chat.map((line, i) => (
