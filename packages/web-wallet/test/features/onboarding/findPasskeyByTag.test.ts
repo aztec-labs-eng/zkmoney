@@ -72,9 +72,6 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
 }))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveSignInTagForCommit: h.resolveSignInTagForCommit,
-}))
 vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) => {
   const original = await importOriginal<
     typeof import("../../../src/platform/storage/activeStorage")
@@ -100,8 +97,13 @@ const { PasskeyMismatchError } = await import("../../../src/features/identity/pa
 const { collectOnboardingKeys } = await import("../../../src/session/account")
 const byTag = await import("../../../src/features/onboarding/findPasskeyByTag")
 const { diagnoseUnknown } = byTag
-const lookup = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: { config: {} } as never })
-const miss = (e: object, t: string) => byTag.diagnoseMiss(e as never, t, { config: {} } as never)
+/** A page whose Registry answers with the suite's sign-in resolution. */
+const registryPage = {
+  config: {},
+  chain: { resolveTag: (tag: string) => h.resolveSignInTagForCommit(tag) },
+} as never
+const lookup = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: registryPage })
+const miss = (e: object, t: string) => byTag.diagnoseMiss(e as never, t, registryPage)
 const {
   composeWireNameHash,
   credentialIdHash,

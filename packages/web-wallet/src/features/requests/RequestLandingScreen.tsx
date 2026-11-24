@@ -286,9 +286,7 @@ function SignedInRequest({
         const [rollupAddress, tuple, payeeProblem] = await Promise.all([
           rollupAddressOf(config, node, chainIdentity),
           chain.oxideTuple.read(),
-          standing
-            ? standingProblem(resolveTagForCommit({ config, chain }, packet.requesterTag))
-            : null,
+          standing ? standingProblem(resolveTagForCommit({ chain }, packet.requesterTag)) : null,
         ])
         if (cancelled) return
         const found = standing
