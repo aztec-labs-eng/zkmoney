@@ -170,32 +170,11 @@ it.each([
       await act(async () => root.render(<Holdings />))
       expect(shown.main).toBe(main)
       expect(shown.pending).toBe(false)
-      // A later check that offers to move them shows them, as for an upgrade released here.
+      // Only a lock released here counts them again once a check offers to move them.
       act(() => markUpgradeMovesFunds(page, "0xabc", true))
-      expect(shown.main).toBe(12n * wad)
+      expect(shown.main).toBe(main)
     } finally {
       act(() => root.unmount())
     }
   },
 )
-
-it("does not wait on an old version this browser never read once the record names the account here", async () => {
-  walletStorage.setItem(`webwallet.oldSavingsSources/${PINNED}`, JSON.stringify([]))
-  Object.defineProperty(session(), "metadataRecordState", {
-    configurable: true,
-    value: () =>
-      memoryStore({ status: "ready" as const, value: "current", refreshing: false }).readonly,
-  })
-  let shown!: ReturnType<typeof useOldVersionHoldings>
-  function Holdings() {
-    shown = useOldVersionHoldings()
-    return null
-  }
-  const root = createRoot(document.createElement("div"))
-  try {
-    await act(async () => root.render(<Holdings />))
-    expect(shown.pending).toBe(false)
-  } finally {
-    act(() => root.unmount())
-  }
-})

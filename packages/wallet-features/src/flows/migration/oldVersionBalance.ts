@@ -103,9 +103,9 @@ export function savedOldSavingsSources(page: UpgradeLockPage): string | null {
  * What the signed-in account holds on old versions, and whether Home waits for it: no check has
  * read every old version yet. Home hides the total once the upgrade lock is taken, and shows it again
  * after the upgrade only while the last check offers to move funds: an upgrade that did not see them,
- * or funds that reached an old version since. An account whose L1 record names it here counts as
- * upgraded, as it does for the action gate. Recorded amounts keep each account's holdings
- * available for the upgrade snapshot.
+ * or funds that reached an old version since. An account whose L1 record names it here, with no lock
+ * in this browser, does not count them: its actions are open, and a check that offers to move funds
+ * holds them again. Recorded amounts keep each account's holdings available for the upgrade snapshot.
  */
 export function oldVersionHoldings(
   page: UpgradeLockPage,
@@ -145,7 +145,7 @@ export function oldVersionHoldings(
   // A held lock's figure already counts them.
   const counted =
     (lock === "pending" && !current) ||
-    (current && !!account && upgradeMovedFunds(page, account) === true)
+    (lock === "released" && !!account && upgradeMovedFunds(page, account) === true)
   return {
     total: counted ? recordedTotal : 0n,
     main: counted ? recordedMain : 0n,
@@ -154,7 +154,6 @@ export function oldVersionHoldings(
     recordedSavings,
     pending:
       lock === "pending" &&
-      !current &&
       !!account &&
       !o.demo &&
       !free &&
