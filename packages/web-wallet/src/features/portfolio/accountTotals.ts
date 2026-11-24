@@ -1,6 +1,6 @@
 import { selectHomeMain, type BalanceView, type Feed } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useUpgradeLock } from "../migration/upgradeLock"
+import { useUpgradeLock } from "../migration/useUpgradeLock"
 import { useSession } from "../../session/session"
 import { useSavingsEstimate } from "../savings/savingsEstimate"
 import { useSavings } from "../savings/useSavings"

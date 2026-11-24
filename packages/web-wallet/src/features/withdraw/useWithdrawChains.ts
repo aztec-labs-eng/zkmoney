@@ -2,7 +2,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import chainsCopy from "../../ui/chains.copy"
 import type { BridgeOutChain } from "./bridgeOutQuote"
-import { UNREAD } from "../fees/highFees"
+import { UNREAD } from "@obsidion/front-core"
 import { useOxideTuple } from "./useOxideTuple"
 
 const NO_ROUTES: BridgeOutChain[] = []
