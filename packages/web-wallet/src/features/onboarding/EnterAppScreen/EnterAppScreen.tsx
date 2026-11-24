@@ -15,15 +15,14 @@ import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
+import { PasskeyRefusal, promptCauses } from "../../identity/PasskeyRefusal"
 import {
   GRANTED_REGISTRATION,
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
-  PasskeyRefusal,
   SET_UNREAD,
   STORED_ADDRESS_MISMATCH,
-  promptCauses,
-} from "../../identity/PasskeyRefusal"
+} from "@obsidion/front-core"
 import { GateStep } from "../../identity/PhoneSteps"
 import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
 import { peekClaimStash } from "@obsidion/front-core"

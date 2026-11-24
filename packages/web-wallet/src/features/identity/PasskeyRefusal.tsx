@@ -22,6 +22,21 @@ import {
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
+import {
+  STORED_ADDRESS_MISMATCH,
+  GRANTED_REGISTRATION,
+  RESERVED_REGISTRATION,
+  PASSKEY_NOT_OFFERED,
+  NO_PASSKEY_RECORDED,
+  PASSKEY_NOT_ON_DEVICE,
+  PASSKEY_KEY_MISMATCH,
+  REGISTRY_UNANCHORED,
+  NOT_REPRODUCED_HERE,
+  DIFFERENT_PASSKEY,
+  INCONCLUSIVE,
+  BACKUP_ENVELOPE,
+  SET_UNREAD,
+} from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { showReportableError } from "../../errors/errorModal"
 import { PASSKEYS_DOCS_URL } from "../../lib/links"
@@ -113,58 +128,8 @@ function AppleFloorLine() {
   )
 }
 
-/** This browser holds the account's record and the passkey no longer reproduces it. */
-export const STORED_ADDRESS_MISMATCH = "StoredAddressMismatchError"
-
-/**
- * The name the sign-in screen keys a signup whose turn has come but which was never finished.
- * Nothing is wrong and nothing is waiting — the tag is simply not claimed yet, and a wallet
- * without one has no route that can spend.
- */
-export const GRANTED_REGISTRATION = "GrantedRegistrationError"
-
-/**
- * The name the sign-in screen keys a signup account-service still holds a tag for: reserved under
- * this passkey's key, never registered, so there is no wallet to open until it is finished.
- */
-export const RESERVED_REGISTRATION = "ReservedRegistrationError"
-
-/**
- * The sign-in prompt closed without a passkey. A deliberate cancel and a sheet that offered
- * nothing look the same to the wallet, so the card names the likely causes and offers the tag.
- */
-export const PASSKEY_NOT_OFFERED = "PasskeyNotOfferedError"
-
 export const isPasskeyNotOffered = (error: unknown): boolean =>
   isPasskeyCancelled(error) || isNoCredentialError(error)
-
-/** The tag's account has no readable passkey credential on L1. */
-export const NO_PASSKEY_RECORDED = "NoPasskeyRecordedError"
-
-/** The tag's credential was asked for by id and this device did not offer it. */
-export const PASSKEY_NOT_ON_DEVICE = "PasskeyNotOnDeviceError"
-
-/** The pinned passkey answered, but nothing it derives is the tag's account. */
-export const PASSKEY_KEY_MISMATCH = "PasskeyKeyMismatchError"
-
-/** The pinned passkey derives the tag's account, but no anchor confirmed the record. */
-export const REGISTRY_UNANCHORED = "RegistryUnanchoredError"
-
-/** The tag lists this passkey, but this attempt did not open the wallet. Never a divergence claim. */
-export const NOT_REPRODUCED_HERE = "NotReproducedHereError"
-
-/** The tag's complete key set does not hold this passkey. */
-export const DIFFERENT_PASSKEY = "DifferentPasskeyError"
-
-/** The tag's account holds more keys than could be read, so membership cannot be settled. */
-export const INCONCLUSIVE = "InconclusiveError"
-
-/** A backup passkey answered, but its envelope did not open: wrong key material, layout, or no user verification. */
-export const BACKUP_ENVELOPE = "PasskeyEnvelopeError"
-
-/** The passkey's account holds more keys than the sign-in could read; the tag-first sign-in reads them all. */
-export const SET_UNREAD = "PasskeySetUnreadError"
-
 /** The wallet's own refusals beside the shared rows: raised by onboarding, keyed by name like the rest. */
 const WALLET_ROWS: Record<string, RefusalRow> = {
   ...IN_APP_BROWSER_ROWS,

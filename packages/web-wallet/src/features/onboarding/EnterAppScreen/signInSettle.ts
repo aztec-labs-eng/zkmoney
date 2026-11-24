@@ -15,10 +15,10 @@ import { failureCode } from "../../../lib/analytics"
 import { fmt } from "../../../lib/fmt"
 import type { MismatchVerdict, Observation } from "../../../platform/auth/WebAlphaAuthService"
 import { mismatchVerdictOf, observedOf } from "../../../platform/auth/WebAlphaAuthService"
+import { isPasskeyNotOffered, type RouteRefusal } from "../../identity/PasskeyRefusal"
 import {
   DIFFERENT_PASSKEY,
   INCONCLUSIVE,
-  isPasskeyNotOffered,
   NO_PASSKEY_RECORDED,
   NOT_REPRODUCED_HERE,
   PASSKEY_KEY_MISMATCH,
@@ -28,8 +28,7 @@ import {
   RESERVED_REGISTRATION,
   SET_UNREAD,
   STORED_ADDRESS_MISMATCH,
-  type RouteRefusal,
-} from "../../identity/PasskeyRefusal"
+} from "@obsidion/front-core"
 import { isCommittedFailure } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { PasskeyMismatchError } from "../../identity/passkeyMismatch"
 import {
