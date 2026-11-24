@@ -10,7 +10,7 @@ import { saveTicketSignupAccount } from "../../../src/features/paylink/ticketSig
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { stashClaimLink } from "../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
 import { savedIdentity } from "../../support/identity"
 import { committed, seedDeviceKeys, testCore } from "../../support/page"
 import {

@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import { decodePaylinkInline } from "@obsidion/sdk"
-import type { Contact } from "@obsidion/front-core"
-import { scanPayload } from "../../../src/features/scan/scanPayload"
+import type { Contact } from "@obsidion/front-core/headless"
+import { scanPayload } from "../../../src/engine/scan/scanPayload"
 import {
   CONNECT_LINK,
   CONNECT_FRAGMENT,

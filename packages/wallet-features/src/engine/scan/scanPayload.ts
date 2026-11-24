@@ -8,10 +8,10 @@ import {
   parsePayLink,
   parseUserTagFromQRPayload,
   type Contact,
-} from "@obsidion/front-core"
-import { previewConnect } from "@obsidion/wallet-features/engine/contacts/connectReceive"
-import { pastedLinkRoute } from "@obsidion/wallet-features/engine/paylink/pastedLink"
-import type { ScanErrorCode, ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
+} from "@obsidion/front-core/headless"
+import { previewConnect } from "../contacts/connectReceive"
+import { pastedLinkRoute } from "../paylink/pastedLink"
+import type { ScanErrorCode, ScanResult } from "../../scan/scanHandoff"
 
 interface ScanIdentity {
   ownTag?: string

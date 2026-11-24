@@ -19,7 +19,7 @@ vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
   }),
 }))
 import { seededLink, watchLink } from "../../../src/features/paylink/linkStatus"
-import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
 
 const page = { config: {} } as never
 const deps = { session: { page } } as never
