@@ -30,7 +30,7 @@ import {
 } from "../../support/passkeyTelemetryHarness"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import type { PaylinkKit } from "../../../src/features/paylink/usePaylinkDeps"
+import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { openTestSession } from "../../support/session"
 import { setIdentity } from "../../support/identity"
 

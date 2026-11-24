@@ -1,25 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { NO_SERVICE, serviceStatus, type WithdrawalRecord } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
 import {
-  linkWithdrawalIdentity,
-  linkVoucherUses,
-  type PaylinkExitDeps,
-} from "@obsidion/wallet-features/flows/paylink/paylinkExit"
-import type { SponsoredPaylinkDeps } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import { useSession } from "../../session/session"
+  NO_SERVICE,
+  serviceStatus,
+  type Page,
+  type Session,
+  type WithdrawalRecord,
+} from "@obsidion/front-core/headless"
+import { useStore } from "@obsidion/front-core/react"
+import { useWithdrawals } from "../withdraw/useWithdrawals"
+import { linkWithdrawalIdentity, linkVoucherUses, type PaylinkExitDeps } from "./paylinkExit"
+import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
+import { selectLinkWithdrawal } from "../../paylink/linkWithdrawal"
+import type { PaymentLink } from "../../paylink/types"
 
 /** The paylink deps once the PXE, contracts and enclave are up, before an account signs. */
 export type PaylinkKit = Omit<SponsoredPaylinkDeps, "account">
+
+/** What the deps read of the front's page beside what the calls do: the rollup it is on. */
+type RollupPage = { page: Pick<Page, "networkId"> }
+
+/** The session a sponsored paylink call runs in, with the services the deps wait on. */
+type KitSession = PaylinkKit["session"] &
+  Pick<Session, "page" | "token" | "teeSigner" | "contractService"> &
+  RollupPage
+
+/** The session a bearer cash-out runs in, with the services the deps wait on. */
+type ExitSession = PaylinkExitDeps["session"] &
+  Pick<Session, "page" | "teeSigner" | "contractService"> &
+  RollupPage
 
 /**
  * Everything a sponsored paylink call needs except the signing account — live on the visitor
  * page, where the PXE is up but the passkey has not been reused yet.
  */
-export function usePaylinkKit(): PaylinkKit | undefined {
-  const session = useSession()
+export function usePaylinkKit(session: KitSession): PaylinkKit | undefined {
   const rollupAddress = useStore(session.page.networkId)
   const token = useStore(session.token ?? NO_SERVICE, serviceStatus)
   const teeSigner = useStore(session.teeSigner, serviceStatus)
@@ -37,9 +51,11 @@ export function usePaylinkKit(): PaylinkKit | undefined {
  * Everything a sponsored paylink call needs, or undefined until all contexts are live —
  * `rollupAddress` hydrates one node call after the wallet, so the gate covers both.
  */
-export function usePaylinkDeps(): SponsoredPaylinkDeps | undefined {
-  const kit = usePaylinkKit()
-  const unlocked = useStore(useSession().account ?? NO_SERVICE, serviceStatus) === "ready"
+export function usePaylinkDeps(
+  session: KitSession & Pick<Session, "account">,
+): SponsoredPaylinkDeps | undefined {
+  const kit = usePaylinkKit(session)
+  const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
   return useMemo(() => (kit && unlocked ? { ...kit } : undefined), [kit, unlocked])
 }
 
@@ -47,8 +63,7 @@ export function usePaylinkDeps(): SponsoredPaylinkDeps | undefined {
  * What a bearer cash-out needs: the PXE-backed wallet, the contracts, and the enclave co-signer —
  * no account, since the whole point is a holder who has none. Undefined until the enclave connects.
  */
-export function useLinkExitDeps(): PaylinkExitDeps | undefined {
-  const session = useSession()
+export function useLinkExitDeps(session: ExitSession): PaylinkExitDeps | undefined {
   const rollupAddress = useStore(session.page.networkId)
   const teeSigner = useStore(session.teeSigner, serviceStatus)
   const contracts = useStore(session.contractService, serviceStatus)
@@ -70,6 +85,7 @@ const VOUCHER_ANSWER_MS = 12_000
  * the link carries none, so the caller can hold the choice back rather than offer one that fails.
  */
 export function useLinkVoucher(
+  session: ExitSession & Parameters<typeof linkVoucherUses>[0] & Pick<Session, "wallet">,
   link: PaymentLink | null | undefined,
   /** `enabled: false` holds the read (answer stays unknown): for a caller whose own read of the
    *  escrow is still running, which a fresh escrow's note must land for first. `deadlineMs`: how
@@ -84,8 +100,7 @@ export function useLinkVoucher(
   error: string | undefined
   retry: () => void
 } {
-  const deps = useLinkExitDeps()
-  const session = useSession()
+  const deps = useLinkExitDeps(session)
   // Checking funding requires neither an account nor the signer used for the eventual burn.
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const contracts = useStore(session.contractService, serviceStatus) === "ready"
@@ -143,9 +158,10 @@ export function useLinkVoucher(
  * paid for this wallet's own account, and the signup that started it is still on screen.
  */
 export function useLinkWithdrawal(
+  session: Parameters<typeof useWithdrawals>[0],
   link: PaymentLink | null | undefined,
 ): WithdrawalRecord | undefined {
-  const { records } = useWithdrawals(useSession())
+  const { records } = useWithdrawals(session)
   const fragment = link?.fragment
   const identity = useMemo(() => {
     if (!fragment) return undefined
@@ -156,13 +172,7 @@ export function useLinkWithdrawal(
     }
   }, [fragment])
   return useMemo(
-    () =>
-      identity
-        ? records.find(
-            (r) =>
-              r.phase !== "failed" && r.intent !== "registration" && r.paylinkId === identity.id,
-          )
-        : undefined,
+    () => (identity ? selectLinkWithdrawal(records, identity.id) : undefined),
     [records, identity],
   )
 }
