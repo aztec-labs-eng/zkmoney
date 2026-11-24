@@ -15,7 +15,7 @@ import {
 import { fmt } from "../../../lib/fmt"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
-import { bridgeInPaid } from "../../../features/deposit/bridgeInView"
+import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
 import { withdrawalSent } from "../../../features/withdraw/oldVersionWithdrawals"
 import {
   savingsMoveFigure,
