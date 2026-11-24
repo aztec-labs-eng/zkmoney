@@ -59,7 +59,6 @@ vi.mock("../../../src/features/registration/rails", () => ({ RAIL_REGISTERED: "r
 vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   historicTokenContext: h.historicTokenContext,
 }))
-vi.mock("../../../src/platform/sourceChain", () => ({ sourceChain: h.sourceChain }))
 vi.mock("../../../../wallet-features/src/engine/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
 }))
@@ -110,6 +109,7 @@ async function sourceFor(destination = current, withdrawal?: { tipRecipient?: `0
     deposits: { get: async () => undefined },
     auth: {} as never,
     own,
+    openSourceChain: h.sourceChain,
     handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,
@@ -224,6 +224,7 @@ it("passes an ordinary-recovery queue role through to the shared session", async
     deposits: { get: async () => undefined },
     auth: {} as never,
     own,
+    openSourceChain: h.sourceChain,
     handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,
@@ -257,6 +258,7 @@ describe("a manifest that can't be read", () => {
     deposits: { get: async () => undefined },
     auth: {} as never,
     own,
+    openSourceChain: h.sourceChain,
     handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,

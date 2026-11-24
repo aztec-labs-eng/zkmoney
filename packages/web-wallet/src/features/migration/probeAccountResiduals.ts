@@ -158,6 +158,8 @@ export async function probeAccountResiduals(
   account: ObsidionAccount,
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined,
+  /** Opens a retired deployment's chain. */
+  openSourceChain = sourceChain,
 ): Promise<{
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
@@ -253,7 +255,7 @@ export async function probeAccountResiduals(
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
   // A retired deployment on another rollup is read through that rollup's node and PXE.
   const chainFor = (tuple: OxideEnvTuple) =>
-    sourceChain(session.page, { wallet, account }, current, tuple, session.auth)
+    openSourceChain(session.page, { wallet, account }, current, tuple, session.auth)
   const found = await probeHistoricResiduals({
     wallet,
     account,

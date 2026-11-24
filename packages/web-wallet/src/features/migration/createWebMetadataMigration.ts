@@ -94,6 +94,8 @@ export async function createWebMetadataMigration(params: {
   tipRecipient?: Address
   /** Swept deposits the account's own scan misses, such as an address no `SIPA` event announced. */
   extraDeposits?: FrozenDepositDescriptor[]
+  /** Opens a retired deployment's chain. */
+  openSourceChain?: typeof sourceChain
 }) {
   const { config, chain: pageChain } = params.own.page
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
@@ -116,7 +118,7 @@ export async function createWebMetadataMigration(params: {
   const key = webMetadataMigrationKey(params.current, params.historic, params.account)
   const hasSource = params.historic.portal.toLowerCase() !== params.current.portal.toLowerCase()
   const chain = hasSource
-    ? await sourceChain(
+    ? await (params.openSourceChain ?? sourceChain)(
         { config, chain: pageChain },
         { wallet: params.wallet, account: params.account },
         params.current,
