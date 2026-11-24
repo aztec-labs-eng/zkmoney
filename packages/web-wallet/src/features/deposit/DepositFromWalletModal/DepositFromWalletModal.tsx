@@ -40,9 +40,9 @@ import { useCopy } from "../../../ui/hooks"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
 import type { DepositStage } from "@obsidion/wallet-features/deposit/depositStart"
-import { useL1TokenBalance } from "../useL1TokenBalance"
+import { useL1TokenBalance } from "@obsidion/wallet-features/flows/deposit/useL1TokenBalance"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
-import { useFundingCapacity } from "../useFundingCapacity"
+import { useFundingCapacity } from "@obsidion/wallet-features/flows/deposit/useFundingCapacity"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import { LimitNotice } from "../../limits/publicLimit"
@@ -228,7 +228,7 @@ export function DepositFromWalletModal({
   const { phase, stage, submitUrl } = s
   const account = phase === "depositing" && s.sendingFrom !== undefined ? s.sendingFrom : l1.account
   // Read through the app's own L1 node, so the wallet's current chain does not matter.
-  const balance = useL1TokenBalance({ account, token: token.address })
+  const balance = useL1TokenBalance(session, { account, token: token.address })
   const { verdict, cleared, rescreen } = useScreenedAddress(account, "deposit")
   const stalled = useWalletPromptStall(phase === "depositing" && stage === "sending")
 
@@ -305,7 +305,7 @@ export function DepositFromWalletModal({
   const settlement = depositTokens ? settlementOf(depositTokens, token) : token
   const capacitySymbol = exactCredit ? token.symbol : settlement.symbol
   const capacitySource = { kind: "active", token: token.settlesIn } as const
-  const capacity = useFundingCapacity({
+  const capacity = useFundingCapacity(session, {
     rowToken: token.settlesIn,
     amountAtomic,
     decimals: token.decimals,

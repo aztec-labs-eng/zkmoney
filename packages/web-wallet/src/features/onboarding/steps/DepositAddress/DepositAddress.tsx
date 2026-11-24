@@ -31,7 +31,7 @@ import { useScreenFlow } from "../../../../ui/useScreenFlow"
 import { useL1Wallet } from "../../../../session/useL1Wallet"
 import { useSession } from "../../../../session/session"
 import { DepositTokensStatus } from "../../../deposit/DepositCoinModal/DepositCoinModal"
-import { useTargetCapacity } from "../../../deposit/targetCapacity"
+import { useTargetCapacity } from "@obsidion/wallet-features/flows/deposit/useTargetCapacity"
 import { capacityShareWarning } from "../../../deposit/AddressCapacity"
 import {
   fundingCapacityView,
@@ -86,7 +86,9 @@ export function useRegistrationFunding(input: {
   capacityWarning?: string
   funding: RegistrationFunding
 } {
+  const session = useSession()
   const capacity = useTargetCapacity(
+    session,
     input.address ? { kind: "recorded", sipaAddress: input.address } : { kind: "unproven" },
   )
   const admission = registrationAdmission(capacity, input.askAtomic, {

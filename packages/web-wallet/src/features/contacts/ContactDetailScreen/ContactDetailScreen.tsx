@@ -788,6 +788,7 @@ function ContactDetail() {
       )}
       {depositDetail && (
         <DepositDetailModal
+          session={session}
           readsFills={readsBridgeFills(session.page.config)}
           record={depositDetail.record}
           onClose={() => setDepositDetail(undefined)}

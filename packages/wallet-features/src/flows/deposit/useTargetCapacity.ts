@@ -13,19 +13,37 @@ import {
   unprovenPortal,
   UNREAD,
   type CapacityTarget,
+  type ChainReads,
+  type PageChainConfig,
+  type PortalCapacityKey,
+  type PortalCapacityRegistry,
+  type QueryEntry,
   type PortalCapacityState,
   type TargetCapacity,
-} from "@obsidion/front-core"
+  type Session,
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
 
 const UNPROVEN = unprovenPortal("The portal this address forwards to can't be confirmed.")
 
 const noSubscribe = () => () => {}
 const noState = () => undefined
 
-export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
-  const { page, sipaDeposits } = useSession()
+export function useTargetCapacity(
+  {
+    page,
+    sipaDeposits,
+  }: Pick<Session, "sipaDeposits"> & {
+    page: {
+      config: Pick<PageChainConfig, "l1ChainId">
+      capacity: PortalCapacityRegistry
+      chain: Pick<ChainReads, "sipaPortalTerms"> & {
+        capacityKey(rowToken?: string): QueryEntry<PortalCapacityKey>
+      }
+    }
+  },
+  target: CapacityTarget,
+): TargetCapacity {
   const { config, chain } = page
   const { record, recordLoading } = targetRecord(target, useStore(sipaDeposits.view))
   const route = useMemo(() => (record ? sipaRecordRoute(record) : undefined), [record])

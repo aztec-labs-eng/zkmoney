@@ -1,22 +1,25 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react"
 import type {
   CapacityEligibility,
+  Page,
   PortalCapacityState,
+  PortalCapacityKey,
+  PortalCapacityRegistry,
   PortalCapacityStore,
+  QueryEntry,
   RequiredCredit,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
 import {
   fundingCapacityView,
   type FundingCapacityView,
   type FundingMode,
-} from "@obsidion/wallet-features/limits/fundingCapacity"
+} from "../../limits/fundingCapacity"
 import {
   depositCapacityStore,
   fundingEligibility,
   type UnknownCapacityPolicy,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 const noSubscribe = () => () => {}
 const noState = () => undefined
@@ -36,19 +39,28 @@ export interface FundingCapacity {
  * Live shared-capacity state for new funding to the active deployment. `amountAtomic` is the entered amount in the
  * settlement token's base units; it is the credit only when `exactCredit`.
  */
-export function useFundingCapacity(input: {
-  /** The row the picked token settles on; the pinned bridge's when unset. */
-  rowToken?: string
-  amountAtomic?: bigint
-  decimals: number
-  exactCredit: boolean
-  mode: FundingMode
-  symbol: string
-  sentSymbol: string
-  minimumAtomic?: bigint
-  unknownCapacity?: UnknownCapacityPolicy
-}): FundingCapacity {
-  const { page } = useSession()
+export function useFundingCapacity(
+  {
+    page,
+  }: {
+    page: Pick<Page, "now"> & {
+      capacity: PortalCapacityRegistry
+      chain: { capacityKey(rowToken?: string): QueryEntry<PortalCapacityKey> }
+    }
+  },
+  input: {
+    /** The row the picked token settles on; the pinned bridge's when unset. */
+    rowToken?: string
+    amountAtomic?: bigint
+    decimals: number
+    exactCredit: boolean
+    mode: FundingMode
+    symbol: string
+    sentSymbol: string
+    minimumAtomic?: bigint
+    unknownCapacity?: UnknownCapacityPolicy
+  },
+): FundingCapacity {
   // Each row is its own bucket, its key read once per page.
   const keyRead = page.chain.capacityKey(input.rowToken)
   const keyState = useStore(keyRead)
@@ -75,7 +87,7 @@ export function useFundingCapacity(input: {
       ? fundingEligibility({
           state,
           required,
-          now: Date.now(),
+          now: page.now(),
           staleAfterMs: store.policy.staleAfterMs,
           unknownCapacity: input.unknownCapacity,
         })

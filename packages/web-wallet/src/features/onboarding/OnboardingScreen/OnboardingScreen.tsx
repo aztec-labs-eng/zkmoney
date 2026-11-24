@@ -68,7 +68,7 @@ import { RegistrationSheet, type RegistrationCheck } from "../RegistrationSheet/
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { RegistrationRefundAction } from "../RegistrationRefundAction/RegistrationRefundAction"
 import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
-import { useSipaProcessing } from "../../deposit/sipaProcessing"
+import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
 import { InvitationStep, type InviteNotice } from "../steps/InvitationStep/InvitationStep"
 import { ClaimTagModal } from "../steps/ClaimTagModal"
@@ -294,7 +294,7 @@ export function OnboardingScreen({
   const alreadyEntered = enteredIdentity(identityView, passkeyMap, config.rpId) !== null
   const stage = useRegistrationStage(record)
   // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
-  const { shown: sweepHold } = useSipaProcessing(record?.sipaAddress)
+  const { shown: sweepHold } = useSipaProcessing(rendered, record?.sipaAddress)
   const sweepBlocker = sweepHold?.blocker
   // The deadline and signed schedule outlive the in-memory claim through the persisted terms, so a
   // reload still shows them. A fresh claim outranks the stored copy of one.

@@ -48,7 +48,7 @@ import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import { DepositProcessingNotice } from "../DepositProcessingNotice/DepositProcessingNotice"
-import { useSipaProcessing } from "../sipaProcessing"
+import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
@@ -133,7 +133,7 @@ export function DepositExitModal({
     state: processingState,
     shown: processing,
     capacityKey,
-  } = useSipaProcessing(record.sipaAddress)
+  } = useSipaProcessing(session, record.sipaAddress)
   // Capacity gates the sweep live; recovery never waits on it.
   const sweepBlocked = !sipaSweepAllowed(processingState)
 

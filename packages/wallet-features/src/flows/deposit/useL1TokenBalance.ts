@@ -2,13 +2,11 @@ import {
   memoryStore,
   type QueryState,
   type ReadonlyStore,
+  type L1Balances,
   type L1TokenBalance,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
-import { useSession } from "../../session/session"
-
-export type { L1TokenBalance }
 
 /** No wallet connected: nothing to read. */
 const UNREAD: ReadonlyStore<QueryState<never>> = memoryStore({
@@ -22,11 +20,13 @@ const answer = (s: QueryState<L1TokenBalance>) => (s.status === "ready" ? s.valu
  * The connected wallet's L1 balance of `token` (default: the manifest token), from the page's
  * query. The receive form uses it as the amount ceiling.
  */
-export function useL1TokenBalance(opts: {
-  account: Address | null
-  token?: Address
-}): L1TokenBalance | undefined {
+export function useL1TokenBalance(
+  { page }: { page: { l1Balance: L1Balances } },
+  opts: {
+    account: Address | null
+    token?: Address
+  },
+): L1TokenBalance | undefined {
   const { account, token } = opts
-  const { page } = useSession()
   return useStore(account ? page.l1Balance(account, token) : UNREAD, answer)
 }

@@ -631,6 +631,7 @@ export function ActivityDetailHost({
           savedWallets.find((w) => w.address.toLowerCase() === bridgeIn.depositor.toLowerCase())
         return (
           <DepositDetailModal
+            session={session}
             readsFills={readsBridgeFills(session.page.config)}
             record={record}
             bridgeIn={
