@@ -2522,13 +2522,16 @@
 
 /* ---- NotificationRow ---- */
 /* Figma 2685:43538: a full-width row, 12px 20px, 12px between the 36px brand disc, the text and the
-   meta; the meta is the 11px time, then 8px to the 6px green unread dot or the spinner. Leila,
-   24 Nov: the clear button sits after them, at the trailing edge. */
+   meta; the meta is the 11px time, then 8px to the 6px green unread dot or the spinner, which end at
+   the row's padding. Leila, 24 Nov: the clear button shows only while the pointer is on the dot,
+   in its place; a 24px target centered on the dot's slot. */
 .zkm-notification-row {
+  --zkm-notification-row-pad-x: var(--space-20);
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  padding: var(--space-12) var(--space-20);
+  padding: var(--space-12) var(--zkm-notification-row-pad-x);
   transition: background-color 0.15s ease;
 }
 .zkm-notification-row:hover {
@@ -2599,14 +2602,11 @@
   border-radius: var(--radius-full);
   background: var(--accent-green);
 }
-/* A row without a clear button keeps its slot, so every time and status line up. */
-.zkm-notification-row__dismiss-slot {
-  flex: none;
-  width: 24px;
-}
 .zkm-notification-row__dismiss {
+  position: absolute;
+  top: 50%;
+  right: calc(var(--zkm-notification-row-pad-x) - 9px);
   display: grid;
-  flex: none;
   place-items: center;
   width: 24px;
   height: 24px;
@@ -2614,18 +2614,24 @@
   color: var(--text-secondary);
   cursor: pointer;
   opacity: 0;
+  transform: translateY(-50%);
 }
-.zkm-notification-row:hover .zkm-notification-row__dismiss,
-.zkm-notification-row:focus-within .zkm-notification-row__dismiss {
-  opacity: 1;
-}
-.zkm-notification-row__dismiss:hover {
+.zkm-notification-row__dismiss:is(:hover, :focus-visible) {
   background: rgba(var(--ink-rgb), 0.12);
   color: var(--text-primary);
+  opacity: 1;
 }
+.zkm-notification-row:has(.zkm-notification-row__dismiss:is(:hover, :focus-visible))
+  .zkm-notification-row__dot {
+  opacity: 0;
+}
+/* No pointer to rest on the dot: the clear button stays in its place. */
 @media (hover: none) {
   .zkm-notification-row__dismiss {
     opacity: 1;
+  }
+  .zkm-notification-row:has(.zkm-notification-row__dismiss) .zkm-notification-row__dot {
+    opacity: 0;
   }
 }
 .zkm-notification-row__open:focus-visible,
@@ -2633,7 +2639,6 @@
   outline: 2px solid var(--blue-400);
   outline-offset: 2px;
 }
-
 /* ---- TileBadge ---- */
 /* Figma 2601:52619: an 18px disc in a 2px ring outside it, 2px past the 44px tile's corner. */
 .zkm-tile-badge {

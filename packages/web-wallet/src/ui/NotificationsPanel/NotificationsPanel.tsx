@@ -428,16 +428,18 @@ function stageOf(operation: OperationRecord): string | undefined {
 function OperationRow({ operation, place }: { operation: OperationRecord; place?: TabPlace }) {
   const flow = flowCopy(operation.flow)
   const stage = stageOf(operation)
+  // Handed to the network: the tab may close, so the row says only that it waits to confirm.
+  const sent = operation.state === "sent"
   return (
     <NotificationRow
       icon={ICON[flow.icon] ?? "bell"}
-      title={flow.live}
+      title={sent ? copy.panel.confirming : flow.live}
       description={
         stage && stage !== flow.live
           ? fmt(copy.panel.operation, { summary: operation.summary, stage })
           : operation.summary
       }
-      detail={<TabLine operationId={operation.operationId} place={place} />}
+      detail={sent ? undefined : <TabLine operationId={operation.operationId} place={place} />}
       time={rowTimestamp(operation.startedAt)}
       status="pending"
       statusLabel={copy.panel.pending}

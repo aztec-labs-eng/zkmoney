@@ -246,6 +246,7 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     box-shadow: none;
   }
   :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row {
+    --zkm-notification-row-pad-x: var(--space-12);
     padding: var(--space-12);
     border-radius: var(--radius-16);
     background: rgba(var(--ink-rgb), 0.04);
@@ -261,13 +262,5 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     white-space: normal;
     overflow: visible;
     overflow-wrap: anywhere;
-  }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row__dismiss {
-    width: 32px;
-    height: 44px;
-    opacity: 1;
-  }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row__dismiss-slot {
-    width: 32px;
   }
 }
