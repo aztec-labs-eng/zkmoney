@@ -32,6 +32,7 @@ import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"
 import {
+  backupPasskeySettingsEnabled,
   e2ePaylinkGraceSeconds,
   emailLockedLinksEnabled,
   zkMoneyLinkHostEnabled,
@@ -40,7 +41,7 @@ import { errorCopy, errorMessage } from "../errors/catalog"
 import { showErrorModal, showReportableError } from "../errors/errorModal"
 import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSignIn"
 import { PasskeyMismatchError } from "../platform/auth/passkeyMismatch"
-import { PHONE_CREATION, signUpSheetOptions } from "../features/identity/signUpSheetOptions"
+import { PHONE_CREATION, signUpSheetOptions } from "../platform/auth/signUpSheetOptions"
 import { desktopBridgeChannel, injectedWalletChannel } from "../features/sipa/l1ExitChannels"
 import { backupRefusal } from "../platform/auth/backupCreation"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
@@ -105,7 +106,8 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       mayStartLaptopCeremony,
       phoneUnreachable: () => new PhoneUnreachableError(),
       routeForChoice,
-      sheetOptions: signUpSheetOptions,
+      sheetOptions: (input) =>
+        signUpSheetOptions({ ...input, backupAddable: backupPasskeySettingsEnabled }),
       isCancelled: (error) => isPasskeyCancelled(error),
       isRefusal: (error): error is Error => isPasskeyPolicyError(error),
       passkeyTelemetry: { begin: (context) => passkeyTelemetry.begin(context) },
