@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { AuthWitness } from "@aztec-labs/aztec.js/authorization"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -528,7 +529,7 @@ export async function buildBackupFlowDeps(input: {
   const coverableMoves = async (destination: string, amount: bigint, fpc: AztecAddress) => {
     const user = keys.account.getAddress()
     const [holdings, { open }] = await Promise.all([
-      readMoveBalances(chain, wallet, contractService, user),
+      readMoveBalances(chain, spendShapes(wallet, contractService, user)),
       linksOf(user.toString()),
     ])
     const links = open.flatMap((row) => {
@@ -815,12 +816,10 @@ export async function buildBackupFlowDeps(input: {
         // Each further signature is one more prompt now; a closed one leaves its moves and the rest to ask later.
         for (let at = 3; at < moves.length; at += 4) {
           const intents = moves.slice(at, at + 4).map((m) => m.intent)
-          const witness = await signIntents(
-            keys.account.getAuthProvider(),
-            user,
-            chainInfo,
-            intents,
-          ).catch(() => undefined)
+          const witness = await bestEffort(
+            "unknown",
+            signIntents(keys.account.getAuthProvider(), user, chainInfo, intents),
+          )
           if (!witness) break
           batches.push({ intents, witness })
         }
