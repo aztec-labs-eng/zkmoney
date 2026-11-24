@@ -58,6 +58,7 @@ import {
   type Prover,
   type ReadonlyStore,
   type Requests,
+  type Task,
   type SipaBroadcastsDeps,
   type SessionDeps,
   type SignInDeps,
@@ -126,7 +127,7 @@ import {
 } from "@obsidion/wallet-features/engine/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
 import { createSipaAddresses } from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
-import { sipaPipeline } from "../features/deposit/sipaTasks"
+import { sipaPipeline } from "@obsidion/wallet-features/engine/deposit/sipaTasks"
 import { historicImports } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
 import { upgradeStatusStore } from "../features/migration/migrationDialog"
 import { upgradeLockReads } from "@obsidion/wallet-features/engine/migration/upgradeLock"
@@ -1004,5 +1005,12 @@ declare module "@obsidion/front-core" {
   interface SessionParts {
     requests: Requests
     demoDepositAddress: ((tag: string) => ShownAddress) | undefined
+  }
+  interface SessionTasks {
+    bridgeInTracker: Task
+    bridgeInRebuild: Task
+    sipaCheck: Task | null
+    sipaScan: Task | null
+    sipaClaim: Task | null
   }
 }
