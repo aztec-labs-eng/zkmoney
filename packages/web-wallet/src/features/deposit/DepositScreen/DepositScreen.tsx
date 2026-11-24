@@ -77,7 +77,7 @@ import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
 import { useTargetCapacity } from "../targetCapacity"
 import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
-import { permittedAccount, pickAccount, savedInWallet } from "../../../session/l1Wallet"
+import { pickAccount, savedInWallet } from "../../../session/l1Wallet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { ChangeWalletPicker, ConnectedTrailing } from "../ChangeWalletPicker/ChangeWalletPicker"
 import { NEVER_READ, useDepositWatch } from "../../sipa/useDepositWatch"
@@ -102,7 +102,6 @@ import {
 } from "../DepositFlow/DepositFlow"
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { balanceAccount } from "@obsidion/wallet-features/deposit/coinBalance"
-import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import {
@@ -137,6 +136,8 @@ import {
   formatPublicLimit,
   usdFigureGrouped,
 } from "@obsidion/wallet-features/limits/publicLimitWords"
+import type { SavedL1Wallet } from "@obsidion/front-core"
+import { permittedAccount } from "@obsidion/front-core"
 
 /** A sent deposit in these phases shows its detail and its Recover action, not its status. */
 const SENT_ENDED: SIPADepositPhase[] = ["recoverable", "recovered"]

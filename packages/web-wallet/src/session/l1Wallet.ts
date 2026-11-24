@@ -12,7 +12,14 @@ import {
   type Hex,
 } from "viem"
 import type { Config } from "wagmi"
-import { L1_PLACEHOLDER_NAME, batch, derived, liveStore, memoryStore } from "@obsidion/front-core"
+import {
+  L1_PLACEHOLDER_NAME,
+  batch,
+  derived,
+  liveStore,
+  memoryStore,
+  permittedAccount,
+} from "@obsidion/front-core"
 import type { Contact, L1Clients, ReadonlyStore } from "@obsidion/front-core"
 import {
   disconnect as wagmiDisconnect,
@@ -427,13 +434,6 @@ function until<T, R>(
     off = store.subscribe(check)
     check()
   })
-}
-
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
-/** The wallet's spelling of `address`, if the wallet permits it. */
-export function permittedAccount(accounts: readonly Hex[], address: string): Hex | undefined {
-  return accounts.find((a) => sameAddress(a, address))
 }
 
 /**

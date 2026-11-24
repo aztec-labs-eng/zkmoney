@@ -57,7 +57,6 @@ import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { Warning } from "../../../ui/Warning"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { useL1Wallet } from "../../../session/useL1Wallet"
-import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import { ChangeWalletPicker } from "../../deposit/ChangeWalletPicker/ChangeWalletPicker"
 import walletCopy from "@obsidion/wallet-features/deposit/ChangeWalletPicker/ChangeWalletPicker.copy"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
@@ -123,6 +122,7 @@ import chainsCopy from "../../../ui/chains.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import styles from "./WithdrawFlow.module.css"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
+import type { SavedL1Wallet } from "@obsidion/front-core"
 
 /** A token amount floored to its coin's display decimals, grouped. */
 const shownAmount = (atomic: bigint, decimals: number, symbol: string) => {

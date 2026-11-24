@@ -9,12 +9,13 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { isEtherfiContact, type SavedL1Wallet } from "../../session/savedL1Wallets"
+import { isEtherfiContact } from "../../session/savedL1Wallets"
 import { localVerdict, useDepositFunders, withdrawalsTo } from "./addressFacts"
 import type { AddressFacts } from "./addressFacts"
 import { privacyLevel, privacyRing } from "./privacyRing"
 import type { PrivacyLevel, PrivacyRing } from "./privacyRing"
 import { useWithdrawals } from "./useWithdrawals"
+import type { SavedL1Wallet } from "@obsidion/front-core"
 
 /** One wallet's ring, its level, and the public name behind its identity segment. */
 export interface WalletPrivacy {

@@ -16,7 +16,7 @@ import type { BridgeOutToken } from "@obsidion/sdk"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import type { L1Wallet } from "../../../session/l1Wallet"
-import { ETHERFI_PROVIDER, type SavedL1Wallet } from "../../../session/savedL1Wallets"
+import { ETHERFI_PROVIDER } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
 import type { useProvingOutcome } from "../../../ui/hooks"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
@@ -58,6 +58,7 @@ import type { WithdrawalReceiveAsset } from "../withdrawAssets"
 import { connectedRecipient } from "./walletRecipient"
 import type { WithdrawStart } from "./withdrawStart"
 import { withdrawTransition, type WithdrawEvent, type WithdrawState } from "./withdrawTransition"
+import type { SavedL1Wallet } from "@obsidion/front-core"
 
 /** What a submitted withdrawal's record tells the flow. */
 export type SentRecord = Pick<WithdrawalRecord, "localId" | "phase" | "rawAmount" | "tokenDecimals">

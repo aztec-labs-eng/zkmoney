@@ -16,7 +16,6 @@ import {
   lastDepositNetwork,
   rememberDepositNetwork,
 } from "../../../platform/storage/lastDepositNetwork"
-import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import { useSession } from "../../../session/session"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { firstDepositNetwork, tokenAddress } from "../bridgeChains"
@@ -29,6 +28,7 @@ import walletCopy from "@obsidion/wallet-features/deposit/ChangeWalletPicker/Cha
 import copy from "@obsidion/wallet-features/deposit/DepositFlow/DepositFlow.copy"
 import styles from "./DepositFlow.module.css"
 import type { DepositTokenOption } from "@obsidion/front-core"
+import type { SavedL1Wallet } from "@obsidion/front-core"
 
 type Step = "pick" | "intro" | "method" | "privacy"
 export type DepositFlowStep = Step

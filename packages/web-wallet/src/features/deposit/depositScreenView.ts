@@ -5,7 +5,6 @@ import {
   type UnresolvedSend,
   type UnresolvedSendState,
 } from "@obsidion/front-core"
-import { permittedAccount } from "../../session/l1Wallet"
 import type {
   AccountWait,
   DepositEntry,
@@ -13,6 +12,7 @@ import type {
   DepositSheet,
   WalletView,
 } from "./DepositScreen/depositScreenTransition"
+import { permittedAccount } from "@obsidion/front-core"
 
 /** The sheet the deposit modal shows over its own steps. */
 export type EntrySheet = DepositSheet | { kind: "switch"; wait: AccountWait }
