@@ -1,20 +1,25 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { memoryStore } from "@obsidion/front-core"
-import type { BackupRecord } from "../../platform/auth/WebPasskeyIdentityMap"
+import type { StoredRecoveryMetadata } from "@obsidion/front-core"
 import type { AddStep } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+
+/** What the device's identity map recorded for the session's passkey, as the nudges read it. */
+type PasskeyRecord = Pick<
+  StoredRecoveryMetadata,
+  "backupEligible" | "securityKey" | "backup" | "passkeySet"
+>
 
 /**
  * Whether a record's passkey lives on one device: its backup-eligible flag is false. A record
  * written before the flag was kept counts when the creation driver judged it a security key; any
  * other waits for its next prompt here.
  */
-function deviceBound(record: BackupRecord): boolean {
+function deviceBound(record: PasskeyRecord): boolean {
   if (record.backupEligible !== undefined) return !record.backupEligible
   return record.securityKey === true
 }
 
 /** Whether this browser last wrote the record's account with a second passkey. */
-const hasBackup = (record: BackupRecord) =>
+const hasBackup = (record: PasskeyRecord) =>
   record.backup !== undefined || (record.passkeySet?.length ?? 1) > 1
 
 const DOLLAR = 10n ** BigInt(DEFAULT_DECIMALS)
@@ -35,7 +40,7 @@ export type BackupNudgeFacts = {
   /** The session has the add: the build offers it, to an account. */
   enabled: boolean
   /** The session passkey's record. */
-  record: BackupRecord | undefined
+  record: PasskeyRecord | undefined
   /** A read of this device's saved backup adds found none; one in progress has its own lines. */
   noAddSaved: boolean
   /** The chain lists a second key, as after a backup added on a browser other than this one. */
@@ -90,14 +95,3 @@ export function homeNudge(facts: HomeNudgeFacts): HomeNudge | undefined {
   if (threshold === undefined || facts.busy || putOffAt === "unread") return undefined
   return putOffAt === null || threshold > putOffAt ? { kind: "oneKey", threshold } : undefined
 }
-
-/** The page's reminder state. */
-export const pageBackupReminder = () => ({
-  /**
-   * Set when the Passkeys sheet reads more than one key on the account. Held for the page, which
-   * serves one account; the next sign-in here writes the chain's key set to the record.
-   */
-  seenOnChain: memoryStore(false),
-})
-
-export type BackupReminder = ReturnType<typeof pageBackupReminder>

@@ -56,7 +56,10 @@ import { l1ChainFor, l1Transport, type WebBootConfig, type WebWalletConfig } fro
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
-import { pageBackupReminder, type BackupReminder } from "../features/backupPasskey/backupReminder"
+import {
+  pageBackupReminder,
+  type BackupReminder,
+} from "../features/backupPasskey/backupReminderState"
 import { registrationCustody } from "@obsidion/wallet-features/engine/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "@obsidion/front-core"
