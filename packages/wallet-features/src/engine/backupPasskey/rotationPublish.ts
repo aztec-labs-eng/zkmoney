@@ -4,17 +4,18 @@ import {
   broadcastSettled,
   rotationDepositOrigin,
   type BackupRotationRecord,
+  type Session,
   type SipaDeposit,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { PersistedRotation } from "@obsidion/sdk"
 import type { Address } from "viem"
-import {
-  oweRotationBroadcast,
-  type RotationSession,
-} from "@obsidion/wallet-features/engine/broadcasts/rotationBroadcastExecutor"
+import { oweRotationBroadcast, type RotationSession } from "../broadcasts/rotationBroadcastExecutor"
+
+/** The session's stores a rotation's deposit address is written to, and the page's clock. */
+type PublishSession = RotationSession & { page: Pick<Session["page"], "now"> }
 
 export interface RotationDepositInput {
-  session: RotationSession
+  session: PublishSession
   record: BackupRotationRecord
   l1ChainId: number
   /** The wallet's network, stamped on the deposit record. */
@@ -59,7 +60,7 @@ export async function seedRotationDeposit(input: RotationDepositInput): Promise<
     networkId: input.networkId,
     amount: "0",
     tokenSymbol: WALLET_TOKEN_SYMBOL,
-    startTime: Date.now(),
+    startTime: input.session.page.now(),
     tokenAddress: input.token,
     intent: "add-passkey" as const,
   }
@@ -89,7 +90,7 @@ export async function publishRotationAddress(
  * fresh one when the ledger lost the job; the flow decides when. False while a send is already owed.
  */
 export async function republishRotationAddress(
-  session: RotationSession,
+  session: PublishSession,
   owner: Address,
   record: BackupRotationRecord,
   sinceBlock: () => Promise<number>,
@@ -103,7 +104,7 @@ export async function republishRotationAddress(
     return true
   }
   if (job.state !== "landed") return false
-  const at = Date.now()
+  const at = session.page.now()
   const reopened = await sipaDeposits.apply(sipa, {
     type: "broadcastRepublish",
     sinceBlock: await sinceBlock(),

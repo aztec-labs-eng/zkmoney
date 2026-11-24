@@ -101,8 +101,8 @@ vi.mock("../../../../wallet-features/src/engine/deposit/strandedToken", async (i
   >()),
   readStrandedToken: fakes.readStrandedToken,
 }))
-vi.mock("../../../src/features/backupPasskey/rotationPublish", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/backupPasskey/rotationPublish")>()),
+vi.mock("../../../../wallet-features/src/engine/backupPasskey/rotationPublish", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../wallet-features/src/engine/backupPasskey/rotationPublish")>()),
   seedRotationDeposit: fakes.seed,
 }))
 vi.mock("../../../../wallet-features/src/engine/paylink/sponsoredPaylink", () => ({

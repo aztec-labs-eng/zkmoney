@@ -114,7 +114,7 @@ import {
   publishRotationAddress,
   republishRotationAddress,
   seedRotationDeposit,
-} from "./rotationPublish"
+} from "@obsidion/wallet-features/engine/backupPasskey/rotationPublish"
 import { activeNamespace, signedInAccount } from "../../session/session"
 import { linkFragmentOf } from "../../ui/screens/activityView"
 
