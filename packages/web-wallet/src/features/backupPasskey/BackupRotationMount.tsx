@@ -10,7 +10,8 @@ import { handOffAccount, useSession } from "../../session/session"
 import { usePxeBoot } from "../../ui/PxeBoot"
 import { warnFailure } from "./backupFailure"
 import { buildBackupFlowDeps } from "./backupPasskeyRuntime"
-import { getRotationDriver, ownsRotation } from "./rotationDrive"
+import { getRotationDriver } from "./rotationDrive"
+import { ownsRotation } from "./rotationDrives"
 
 const AFTER: After = { firstBalance: true }
 export function BackupRotationMount(): null {

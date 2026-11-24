@@ -1,7 +1,8 @@
 import { useState } from "react"
 import { PasskeysSheet } from "../../ui/PasskeysSheet/PasskeysSheet"
 import { moveCopy } from "./backupPasskeyCopy"
-import { approvalWaiting, useRotationDrives } from "./rotationDrive"
+import { useRotationDrives } from "./rotationDrive"
+import { approvalWaiting } from "./rotationDrives"
 
 /** Home's line while a rotation's move waits for the user's tap; the tap itself is in Settings. */
 export function RotationApprovalLine() {
