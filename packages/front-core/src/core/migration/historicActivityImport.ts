@@ -10,7 +10,7 @@
  * tries again.
  */
 import type { IStorageAdapter } from "../storages/adapter"
-import { storedTransfers, type Transfers } from "../../engine/transfers"
+import { storedTransfers, type Transfers } from "../../engine/transfers/transfers"
 import type { Transaction } from "../../types/transactions"
 import {
   isSettledSipaPhase,
@@ -18,10 +18,10 @@ import {
   type SipaDeposit,
   type SipaDepositFields,
   type SipaDeposits,
-} from "../../engine/sipaDeposits"
+} from "../../engine/deposits/sipaDeposits"
 import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalRecord } from "../services/bridge/types"
-import { storedWithdrawals, type Withdrawals } from "../../engine/withdrawals"
-import type { MoveStore } from "../../engine/moves"
+import { storedWithdrawals, type Withdrawals } from "../../engine/withdrawals/withdrawals"
+import type { MoveStore } from "../../engine/moves/moves"
 import {
   retiredSavingsMoves,
   savedMoveRecord,
@@ -112,6 +112,7 @@ export async function importHistoricActivity(
   const snapshots = await deps.readOtherDatabases(snapshotOf)
   const assertOwner = () => {
     if (deps.ownsStorage && !deps.ownsStorage()) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("the account changed during the import")
     }
   }

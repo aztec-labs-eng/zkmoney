@@ -7,42 +7,46 @@ import {
   RatePill,
   Spinner,
 } from "@obsidion/web-ds"
-import { type SavingsDirection, selectHome, selectHomeMain, useStore } from "@obsidion/front-core"
+import {
+  earnedInputsNote,
+  moveInLine,
+  peekClaimStash,
+  type SavingsAccount,
+  type SavingsDirection,
+  type SavingsLine,
+  savingsTotal,
+  selectEarnedPending,
+  selectHome,
+  selectHomeMain,
+  selectOfferedRate,
+  selectSavingsRate,
+  selectVaultSwappable,
+} from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNotice/HighGasNotice"
 import { PhoneIcon } from "../../PhoneIcon"
 import { usePhoneLayout } from "../../usePhoneLayout"
 import { LostRegistrationNoticeCard } from "../../../features/onboarding/LostRegistrationNoticeCard/LostRegistrationNoticeCard"
-import { inviteLink, useInvite } from "../../../features/invite/useInvite"
+import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
+import { useInvite } from "../../../features/invite/useInvite"
 import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard"
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
 import { useActionGuard } from "../../../features/actionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
-import { peekClaimStash } from "../../../features/paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { ClaimLinkSheet } from "../../../features/paylink/ClaimLinkSheet/ClaimLinkSheet"
-import {
-  AccountSwitcher,
-  type SavingsAccount,
-} from "../../../features/savings/AccountSwitcher/AccountSwitcher"
+import { AccountSwitcher } from "../../../features/savings/AccountSwitcher/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
 import { useSavings } from "../../../features/savings/useSavings"
-import {
-  earnedInputsNote,
-  moveInLine,
-  savingsTotal,
-  selectEarnedPending,
-  selectSavingsRate,
-  selectVaultSwappable,
-  type SavingsLine,
-} from "../../../features/savings/savingsLine"
 import {
   ESTIMATE_TITLE,
   splitTicking,
@@ -66,15 +70,16 @@ import gift from "../../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../../features/migration/UpgradeIntro"
 import { RotationApprovalLine } from "../../../features/backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../../features/identity/MovedAccountLine/MovedAccountLine"
-import { useOldVersionHoldings } from "../../../features/migration/oldVersionBalance"
+import { useOldVersionHoldings } from "../../../features/migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
 import { oldVersionLeftovers } from "../../../features/migration/oldVersionLeftovers"
-import { useUpgradeLock } from "../../../features/migration/upgradeLock"
+import { useUpgradeLock } from "../../../features/migration/useUpgradeLock"
 import iosApp from "../../../assets/home/ios-app.webp"
 import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
 import shareTag from "../../../assets/home/share-tag.webp"
 import { useFreshAddressAvailable } from "../../../features/withdraw/freshAddressAvailability"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import { useCopy, useLinkSharing } from "../../hooks"
 import styles from "./HomeScreen.module.css"
@@ -118,8 +123,7 @@ function QuickActions() {
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable() === true
   const savings = useSavings()
-  const { feed } = useActivityHost()
-  const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
+  const apy = selectOfferedRate(savings)
   const slides = [
     ...(savings.available
       ? [
@@ -270,7 +274,7 @@ function Home() {
   const phone = usePhoneLayout()
   const [inviteOpen, setInviteOpen] = useState(true)
   const { code: inviteCode } = useInvite()
-  const inviteText = inviteCode && inviteLink(inviteCode)
+  const inviteText = inviteCode && inviteLink(inviteCode, location.hostname)
   const inviteUrl = inviteText && `https://${inviteText}`
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
@@ -360,7 +364,7 @@ function Home() {
     onSavings && !hideBal && earned === undefined && !calculating
       ? `${earnedInputsNote(savings)}; estimate=${estimate.value ?? "none"}`
       : undefined
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (hidden !== undefined) console.info(`[savings] earnings hidden: ${hidden}`)
   }, [hidden])

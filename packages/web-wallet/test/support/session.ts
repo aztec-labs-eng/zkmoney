@@ -1,11 +1,12 @@
-import { fixed, memoryStore, type Balances } from "@obsidion/front-core"
+import { fixed, memoryStore, type Balances, type Session } from "@obsidion/front-core"
 import { accountKeys, readKeysOnDone } from "../../src/features/backupPasskey/accountKeys"
 import { rotationView } from "../../src/features/backupPasskey/backupRotations"
-import { activeNamespace, switchSession, type Session } from "../../src/session/session"
+import { activeNamespace, switchSession } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
 import type { WebWalletConfig } from "../../src/config/env"
-import type { PrimedReads } from "../../src/app/pageChain"
+import type { PrimedReads } from "@obsidion/front-core"
+import { fakeCapacityOn, type CapacityFake } from "./fakeCapacity"
 
 /** What a screen reads from the session beside its stores; each a fake of the real value. */
 export interface SessionValues {
@@ -14,6 +15,12 @@ export interface SessionValues {
   config?: WebWalletConfig
   /** What the page's reads start from in place of the manifest. */
   primed?: PrimedReads
+  /** The page's sponsor reads given here; the page's own otherwise. */
+  sponsors?: Partial<Page["sponsors"]>
+  /** The page's identity generations read; the page's own otherwise. */
+  oxideGenerations?: Page["oxideGenerations"]
+  /** The page's read of an account's installed keys; the page's own otherwise. */
+  readAuthKeys?: Page["readAuthKeys"]
   wallet?: unknown
   contractService?: unknown
   account?: unknown
@@ -43,6 +50,8 @@ export interface SessionValues {
   backupAddRelease?: unknown
   vaultSwapTargets?: unknown
   vaultSwapQuote?: unknown
+  /** The page's capacity stores and active key; the network's otherwise. */
+  capacity?: CapacityFake
 }
 
 /** Values the session holds as they are, not as services. */
@@ -93,9 +102,16 @@ export function sessionPage(auth?: unknown, over: Partial<Page> = {}, primed?: P
  */
 export function openTestSession(values: SessionValues = {}): Session {
   const page = sessionPage(values.auth, values.config && { config: values.config }, values.primed)
+  if (values.capacity) fakeCapacityOn(page, values.capacity)
   const session = page.switchTo(activeNamespace(testCore().device))
   for (const [name, value] of Object.entries(values)) {
-    if (value === undefined || name === "config" || name === "primed") continue
+    if (
+      value === undefined ||
+      ["config", "primed", "capacity", "sponsors", "oxideGenerations", "readAuthKeys"].includes(
+        name,
+      )
+    )
+      continue
     Object.defineProperty(session, name, {
       configurable: true,
       value:
@@ -112,6 +128,16 @@ export function openTestSession(values: SessionValues = {}): Session {
     Object.defineProperty(session, "page", {
       configurable: true,
       value: { ...session.page, networkId: memoryStore(networkId).readonly },
+    })
+  const pageOver = {
+    ...(values.sponsors && { sponsors: { ...session.page.sponsors, ...values.sponsors } }),
+    ...(values.oxideGenerations && { oxideGenerations: values.oxideGenerations }),
+    ...(values.readAuthKeys && { readAuthKeys: values.readAuthKeys }),
+  }
+  if (Object.keys(pageOver).length)
+    Object.defineProperty(session, "page", {
+      configurable: true,
+      value: { ...session.page, ...pageOver },
     })
   // The session's own read sees its own services, not the values given here.
   const keys = accountKeys(session.page.query, session)

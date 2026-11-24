@@ -1,6 +1,6 @@
 import { bestEffort } from "@obsidion/core/errors"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/sdk"
-import { GOOGLE_CALLBACK_PATH } from "./features/paylink/googleRelay"
+import { GOOGLE_CALLBACK_PATH } from "./platform/googleRelay"
 import { warmSyncBackend } from "./platform/barretenberg"
 import { ACTIVE_TAB_LOCK } from "./platform/storage/activeTabLifecycle"
 import { originWasFresh } from "./platform/storage/freshOrigin"

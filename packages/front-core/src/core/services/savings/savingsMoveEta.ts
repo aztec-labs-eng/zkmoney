@@ -4,7 +4,7 @@
  * its deposit reaching L2 and the claim (the deposit arrival chain, with the escrow run as the
  * sweep). Time remaining where a leg's start is on the record, the typical duration where it is not.
  */
-import { isMoveSettled, type MoveRecord } from "../../../engine/moveTransition"
+import { isMoveSettled, type MoveRecord } from "../../../engine/moves/moveTransition"
 import type { WithdrawalRecord } from "../bridge/types"
 import { SWEEP_PICKUP_SECONDS, depositArrivalSeconds } from "../deposits/depositArrival"
 

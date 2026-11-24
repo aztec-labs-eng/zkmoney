@@ -12,6 +12,8 @@ export const MANIFEST_ENTRY = {
   rollupVersion: "4127419662",
   chainId: "11155111",
   plainWithdrawalExecutor: "0x1111111111111111111111111111111111111111",
+  stablecoinWithdrawalExecutor: "0x7777777777777777777777777777777777777777",
+  stablecoinWithdrawalSubsidy: "0x8888888888888888888888888888888888888888",
   l2Broadcaster: "0x0a5dbd2ca68a79e98182f7fd9103d361361044df646999f20ca6523437fde0c3",
   token: "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e",
   nameRegistry: "0xf6f71b313ce6b2da11e17c8bd80fb11af9887cec",

@@ -11,10 +11,10 @@ import {
   serviceStatus,
   signRotation,
   UNREAD,
-  useStore,
   type BackupRotationRecord,
   type QueryState,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
@@ -24,8 +24,8 @@ import { handOffAccount, useSession } from "../../../session/session"
 import { Opened, useScreenFlow } from "../../../ui/useScreenFlow"
 import { useSponsoredAllowance } from "../../allowance/useSponsoredAllowance"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
-import { EmptyDepositError } from "../../deposit/depositReadErrors"
-import type { StrandedToken } from "../../deposit/recovery/sipaRecovery"
+import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
+import type { StrandedToken } from "../../deposit/recovery/strandedToken"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
@@ -249,7 +249,7 @@ export function BackupPasskeyScreens({
     setAsking(undefined)
   }
   const open = useRef<AbortController>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     const controller = new AbortController()
     open.current = controller
@@ -456,7 +456,7 @@ function useFlowDeps(record: BackupRotationRecord | null, walletBuilt: boolean):
   if (!walletBuilt && built) setBuilt(undefined)
   const current = record && walletBuilt && built && sameOwner(built.owner, record.owner)
   // Every write of the record builds again after a failed build, as the chain may have answered.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (!record || !walletBuilt || current) return
     let stale = false

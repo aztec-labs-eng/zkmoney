@@ -1,8 +1,7 @@
 // @vitest-environment node
 /** The USD valuation the published limit reads for a picked deposit token. */
 import { describe, expect, it } from "vitest"
-import { NOMINAL_USD_VALUATION } from "@obsidion/front-core"
-import { depositValuation } from "../../../src/features/deposit/depositValuation"
+import { NOMINAL_USD_VALUATION, depositValuation } from "@obsidion/front-core"
 import { ROW_SUSDS, savingsRowTokens, tokenOption } from "../../support/depositTokens"
 
 describe("depositValuation", () => {

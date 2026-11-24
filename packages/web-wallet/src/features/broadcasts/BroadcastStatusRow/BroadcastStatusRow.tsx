@@ -4,36 +4,18 @@
  */
 import type { ReactNode } from "react"
 import { ProvingStage } from "@obsidion/core/types"
-import { selectSipaDeposit, useStore } from "@obsidion/front-core"
-import type { SipaBroadcast } from "@obsidion/front-core"
+import { selectSipaDeposit } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { Spinner } from "@obsidion/web-ds"
 import { useSession } from "../../../session/session"
-import copy from "./BroadcastStatusRow.copy"
+import { broadcastStatus } from "@obsidion/wallet-features/broadcasts/broadcastStatus"
+import copy from "@obsidion/wallet-features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.copy"
 
 const STAGE: Record<ProvingStage, string> = {
   [ProvingStage.Simulating]: copy.stage.preparing,
   [ProvingStage.Witgen]: copy.stage.preparing,
   [ProvingStage.Proving]: copy.stage.proving,
   [ProvingStage.Mining]: copy.stage.mining,
-}
-
-const WAITS = { unlock: "unlock", registration: "registration", balanceMove: "moving" } as const
-
-type Status =
-  | "published"
-  | "waiting"
-  | "proving"
-  | "unlock"
-  | "registration"
-  | "moving"
-  | "retrying"
-
-function statusOf(job: SipaBroadcast, now: number): Status {
-  if (job.state === "landed") return "published"
-  if (job.state === "proving" || job.state === "sent") return "proving"
-  if (job.wait) return WAITS[job.wait]
-  if (job.failures > 0 || (job.retryAt ?? 0) > now) return "retrying"
-  return "waiting"
 }
 
 /** `fallback` reads while no broadcast is owed for the address yet, e.g. before a tick owes it. */
@@ -59,7 +41,7 @@ export function BroadcastStatusRow({
         <span>{fallback}</span>
       </div>
     )
-  const status = statusOf(job, now)
+  const status = broadcastStatus(job, now)
   if (status === "published") return null
   const working = status !== "unlock" && status !== "registration" && status !== "moving"
   const line = status === "proving" ? (stage ? STAGE[stage] : copy.proving) : copy[status]

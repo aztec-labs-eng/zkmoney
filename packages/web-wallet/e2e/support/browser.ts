@@ -124,12 +124,16 @@ type JsonRpcResponse = { id: number | string } & Record<string, unknown>
  * installed passkey key and falls back to the second assertion. The wallet batches JSON-RPC, so a
  * batch is forwarded whole and only its `eth_getCode` answers are replaced, matched by id.
  * `deployed` collects each rewritten address that really had code, once its answer is sent.
+ * `restore` ends the rewriting and leaves the route in place: removing a page's last route makes
+ * Playwright continue the page's requests in flight, which a context route is still answering.
  */
 export async function hideL1AccountCode(page: Page, rpcUrl: string) {
   const origin = new URL(rpcUrl).origin
   const deployed: string[] = []
-  const matches = (url: URL) => url.origin === origin
-  const handler = async (route: Route) => {
+  let hiding = true
+  // A glob, not a predicate: a predicate sends every request of the page through this route.
+  await page.route(`${origin}/**`, async (route: Route) => {
+    if (!hiding) return route.fallback()
     const body = route.request().postDataJSON() as JsonRpcRequest | JsonRpcRequest[] | null
     const requests = body === null ? [] : Array.isArray(body) ? body : [body]
     if (!requests.some((request) => request.method === "eth_getCode")) return route.fallback()
@@ -161,9 +165,13 @@ export async function hideL1AccountCode(page: Page, rpcUrl: string) {
       json: Array.isArray(body) ? replies : replies[0],
     })
     deployed.push(...hadCode)
+  })
+  return {
+    deployed,
+    restore: () => {
+      hiding = false
+    },
   }
-  await page.route(matches, handler)
-  return { deployed, restore: () => page.unroute(matches, handler) }
 }
 
 /**

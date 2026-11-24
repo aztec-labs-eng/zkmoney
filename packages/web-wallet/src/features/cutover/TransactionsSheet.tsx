@@ -4,7 +4,7 @@
  */
 import type { ReactNode } from "react"
 import { ActivityListSkeleton } from "../../ui/Skeletons"
-import { transactionsCopy as copy } from "./cutoverCopy"
+import { transactionsCopy as copy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import { Badge, CutoverSheet, Lead, SheetTitle } from "./parts"
 
 export interface TransactionGroup {

@@ -1,9 +1,9 @@
 /**
  * This browser's device keys: the session tuple, the passkey identity map, the local settings and
- * preferences, the ticket signups and spent tickets, the request payments held, and the e2e build's
- * create request and parked deposits. They sit beside the accounts' namespaces in the rollup's
- * wallet database and keep the keys older builds wrote. Writes commit through the page's
- * `Database`, so a failed write rejects and changes nothing.
+ * preferences, the ticket signups and spent tickets, the request payments held, the UTC day of the
+ * last daily wallet ping, and the e2e build's create request and parked deposits. They sit beside
+ * the accounts' namespaces in the rollup's wallet database and keep the keys older builds wrote.
+ * Writes commit through the page's `Database`, so a failed write rejects and changes nothing.
  */
 import {
   CONFIG_STORAGE_KEY_PREFIX,
@@ -11,8 +11,19 @@ import {
   type LocalConfig,
 } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
-import { memoryStore, type Database, type ReadonlyStore, type Write } from "@obsidion/front-core"
+import {
+  memoryStore,
+  TICKET_SIGNUP_PREFIX,
+  TICKET_SPENT_KEY,
+  type Database,
+  type ReadonlyStore,
+  type Write,
+} from "@obsidion/front-core"
 import type { PasskeyEnvironment } from "@obsidion/passkey-web"
+import {
+  UNRESOLVED_PAYMENTS_KEY,
+  type UnresolvedPayments,
+} from "@obsidion/wallet-features/engine/requests/unresolvedPayment"
 import { carryLocalPrefs } from "./storageMigrations/localPrefs"
 import { dropOlderPayments, olderPayments, withOlder } from "./storageMigrations/olderPaymentHolds"
 import { walletStoreIsPersistent } from "./walletStorage"
@@ -39,18 +50,13 @@ export const DEVICE_KEYS = {
   analyticsConsent: setting("analyticsConsent"),
   allowNonContactRequests: setting("allowNonContactRequests"),
   lastCreateRequest: "webwallet.e2e.lastCreateRequest",
-  ticketSpent: "obsidion.ticket-spent",
+  ticketSpent: TICKET_SPENT_KEY,
   pendingDeposits: "webwallet.pendingDeposits",
-  unresolvedPayments: "webwallet.unresolved-payments",
+  unresolvedPayments: UNRESOLVED_PAYMENTS_KEY,
   lastDepositNetwork: "webwallet.deposit.lastNetwork",
+  walletOpenedOn: "webwallet.wallet-opened-on",
   ...PREF_KEYS,
 } as const
-
-/** Request payments held, by `<network>:<payee>`: each may still be on its way. */
-export type UnresolvedPayments = ReadonlyMap<string, { at: number; submission: string }>
-
-/** A ticket signup's key: one per relying party and link. */
-export const TICKET_SIGNUP_PREFIX = "obsidion.ticket-signup.account:"
 
 export type DeviceKey = keyof typeof DEVICE_KEYS
 type Pref = keyof typeof PREF_KEYS
@@ -155,6 +161,17 @@ export const countHintShowing = (db: Database, max: number): Promise<number> =>
     const shown = count((await w.get(PREF_KEYS.localPasskeyHintShown)) ?? "") ?? 0
     if (shown < max) w.put(PREF_KEYS.localPasskeyHintShown, String(shown + 1))
     return shown
+  })
+
+/**
+ * Saves `day`, a UTC `YYYY-MM-DD`, as the day of this browser's daily wallet ping, read and written
+ * in one transaction. Resolves true only when it was not saved already, so the day's ping goes once.
+ */
+export const markWalletOpened = (db: Database, day: string): Promise<boolean> =>
+  db.write(async (w) => {
+    if ((await w.get(DEVICE_KEYS.walletOpenedOn)) === day) return false
+    w.put(DEVICE_KEYS.walletOpenedOn, day)
+    return true
   })
 
 /**

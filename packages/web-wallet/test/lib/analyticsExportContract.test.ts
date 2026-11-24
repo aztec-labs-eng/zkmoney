@@ -8,6 +8,7 @@ import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import ts from "typescript"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { paylinkAmountBucket } from "@obsidion/front-core"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
@@ -280,7 +281,7 @@ describe("paylink bodies through the ingest route", () => {
     const amounts = [undefined, 0n, 5n, 10n, 50n, 100n, 500n, 1000n].map((whole) =>
       whole === undefined ? undefined : whole * 10n ** BigInt(decimals),
     )
-    const buckets = new Set(amounts.map((a) => analytics.paylinkAmountBucket(a, decimals)))
+    const buckets = new Set(amounts.map((a) => paylinkAmountBucket(a, decimals)))
     // The route's closed set is exactly what the wallet can emit.
     expect([...buckets].sort()).toEqual([...PAYLINK_AMOUNT_BUCKETS].sort())
     for (const stage of ["created", "link_opened", "claimed", "refunded"] as const) {

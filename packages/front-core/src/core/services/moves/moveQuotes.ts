@@ -1,6 +1,6 @@
-import type { MoveDirection, MoveQuote } from "../../../engine/moveTransition"
-import type { QueryEntry, QueryFactory } from "../../../engine/query"
-import type { Service } from "../../../engine/service"
+import type { MoveDirection, MoveQuote } from "../../../engine/moves/moveTransition"
+import type { QueryEntry, QueryFactory } from "../../../engine/runtime/query"
+import type { Service } from "../../../engine/runtime/service"
 import { withHolding, withVaultSwap } from "./openMoves"
 import type { MovePorts } from "./types"
 

@@ -8,7 +8,10 @@ import {
 } from "@obsidion/front-core"
 import type { PersistedRotation } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { oweRotationBroadcast, type RotationSession } from "../broadcasts/rotationBroadcastExecutor"
+import {
+  oweRotationBroadcast,
+  type RotationSession,
+} from "@obsidion/wallet-features/engine/broadcasts/rotationBroadcastExecutor"
 
 export interface RotationDepositInput {
   session: RotationSession

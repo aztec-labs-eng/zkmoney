@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { backupLinkHold, backupLinks } from "../../src/core/services/paylink/creatorLinkAction"
-import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
+import type { PaylinkRecord } from "../../src/engine/paylinks/paylinkTransition"
 import type { TransactionStatus } from "../../src/types"
 
 const TOKEN = "0xToken"

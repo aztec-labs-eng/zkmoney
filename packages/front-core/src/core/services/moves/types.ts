@@ -3,7 +3,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideBridge } from "@obsidion/core/oxide"
 import type { SwapRecovery, WithdrawalOptions, WithdrawArgs } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
-import type { ReadonlyStore } from "../../../engine/store"
+import type { ReadonlyStore } from "../../../engine/store/store"
 import type {
   MoveDeposit,
   MoveDirection,
@@ -11,7 +11,7 @@ import type {
   MoveRail,
   MoveRailFields,
   MoveRecord,
-} from "../../../engine/moveTransition"
+} from "../../../engine/moves/moveTransition"
 
 /** What a port reads a holding's route from. */
 export interface RouteHolding {

@@ -31,7 +31,12 @@ export function IncomingRequestDetailModal({
   const amount = requestAmountLabel(request.amount)
   const handle = `${request.contactTag}.zk.money`
   return (
-    <Modal variant="bare" label="Payment request" className="ww-txd ww-txd--request" onClose={onClose}>
+    <Modal
+      variant="bare"
+      label="Payment request"
+      className="ww-txd ww-txd--request"
+      onClose={onClose}
+    >
       <PayModalChrome
         name={request.contactTag}
         title={amount}

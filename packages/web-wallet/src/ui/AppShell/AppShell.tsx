@@ -10,21 +10,27 @@ import { useCallback, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "../../features/registration/openRegistration"
-import { useActionGuard, type WalletAction } from "../../features/actionGate"
+import { useActionGuard } from "../../features/actionGate"
+import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { useTagUnpicked } from "../../features/onboarding/useTagUnpicked"
 import { TagSearchBar } from "../../features/contacts/TagSearchBar"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { enteredIdentity } from "../../session/account"
 import { LogoutPrompt, type LogoutKind } from "../../features/identity/LogoutPrompt/LogoutPrompt"
 import {
   isLogoutBlockedByRegistration,
   isTagPresentationPending,
-  useTagPresentationPending,
-} from "../../features/registration/webRegistration"
+  NO_SERVICE,
+  serviceStatus,
+  WalletError,
+} from "@obsidion/front-core"
+import { useTagPresentationPending } from "../../features/registration/webRegistration"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { nextTheme, type Theme } from "../../platform/storage/theme"
 import { ScannerModal } from "../../features/scan/ScannerModal"
-import { scanPayload } from "../../features/scan/scanPayload"
+import { scanPayload } from "@obsidion/wallet-features/engine/scan/scanPayload"
 import { useScanNavigation } from "../../features/scan/ScanNavigation"
 import { useScanShare } from "../../features/scan/useScanShare"
 import { BrandLockup } from "../BrandLockup"
@@ -34,7 +40,7 @@ import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
-import { NO_SERVICE, serviceStatus, useStore, WalletError } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useSavingsAvailable } from "../../features/savings/useSavings"
@@ -106,7 +112,10 @@ const GLASS_RAMP = 24
 /** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw"])
-/** Nav items that start an action. */
+/**
+ * Nav items that start an action. A press on one never waits in the upgrade sheet: its route, or each
+ * way out of the Send picker, waits for the check.
+ */
 const NAV_ACTIONS: Record<string, WalletAction> = {
   "/deposit": "deposit",
   "/send": "send",
@@ -195,7 +204,7 @@ export function SidebarLayout({
         currentIdentity.handle !== identity.handle ||
         !(await session.auth.getSecretKey())
       ) {
-        return { kind: "error", message: copy.scanLocked }
+        return { kind: "error", code: "locked" }
       }
       return scanPayload(payload, {
         ownTag: currentIdentity.handle,
@@ -288,10 +297,14 @@ export function SidebarLayout({
       return true
     }
     let went = false
-    guard(action, () => {
-      went = true
-      navigate(path, { replace })
-    })
+    guard(
+      action,
+      () => {
+        went = true
+        navigate(path, { replace })
+      },
+      { hold: false },
+    )
     return went
   }
 

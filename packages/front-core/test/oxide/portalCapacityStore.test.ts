@@ -12,8 +12,8 @@ import {
   type PortalCapacityKey,
   type PortalCapacityStoreOptions,
 } from "../../src/oxide/portalCapacityStore"
-import { queries } from "../../src/engine/query"
-import { memoryStore } from "../../src/engine/store"
+import { queries } from "../../src/engine/runtime/query"
+import { memoryStore } from "../../src/engine/store/store"
 
 const pageQuery = (visible = memoryStore(true)) =>
   queries({ pace: createPace(), visible: visible.readonly, now: () => Date.now() })

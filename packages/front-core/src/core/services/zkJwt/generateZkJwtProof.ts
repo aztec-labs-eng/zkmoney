@@ -1,7 +1,7 @@
 import { prepareJwtFromProvider, PublicKeyRegistry, type JwtProvider } from "@obsidion/sdk"
 import { ZKJWT_PUBLIC_INPUT_COUNT } from "@obsidion/core/constants"
 import type { IZkJwtProver } from "./IZkJwtProver"
-import { ZKJWT_EMAIL_HASH_VERSION, type ZkJwtProof } from "../../../engine/zkJwtProofs"
+import { ZKJWT_EMAIL_HASH_VERSION, type ZkJwtProof } from "../../../engine/account/zkJwtProofs"
 
 /** Generate a proof without storage; callers decide whether it should be cached. */
 export async function generateZkJwtProof(
@@ -21,6 +21,7 @@ export async function generateZkJwtProof(
   onProving?.()
   const result = await prover.prove(input, callerAddress)
   if (result.publicInputs.length !== ZKJWT_PUBLIC_INPUT_COUNT) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `zkJWT proof returned ${result.publicInputs.length} public inputs; expected ${ZKJWT_PUBLIC_INPUT_COUNT}`,
     )

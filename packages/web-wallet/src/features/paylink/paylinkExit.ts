@@ -24,38 +24,49 @@ import {
   tokenDecimalsForNetwork,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import {
-  bestEffort,
-  withdrawalRecipients,
-  paylinkIdentity,
   type AddressScreener,
+  bestEffort,
+  chainOf,
+  type ChainSession,
+  owePaylinkClaim,
+  paylinkIdentity,
+  RAIL_VOUCHER,
+  reportPaylinkClaims,
+  type Session,
+  withdrawalExecutorFee,
+  withdrawalRecipients,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
-import type { OperationHandle } from "../operations/operations"
-import { withTimeout } from "../../lib/withTimeout"
-import { claimSponsorRail } from "../registration/claimSponsorship"
-import { RAIL_VOUCHER } from "../registration/rails"
-import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
-import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
-import { linkIdentity } from "./linkIdentity"
-import { runLinkBurn } from "./linkBurn"
-import { historicTeeSigner } from "../migration/historicTokenContext"
-import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
-import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import {
+  assertPaylinkSwapSource,
+  paylinkTuple,
+  readPaylinkSource,
+} from "@obsidion/wallet-features/engine/paylink/paylinkSource"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
+import { historicTeeSigner } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
+import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import {
+  burnPayout,
   currentDeployment,
-  planSwapLeg,
+  planPayoutLeg,
+  splitLeg,
+  stablecoinRecordFields,
   runBurn,
   type BurnSession,
   swapRecordFields,
+  payoutOptions,
   withdrawalOptions,
   type SwapCommit,
-  type SwapLeg,
+  type PlannedLeg,
   type WithdrawStage,
-} from "../withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
-import { chainOf, type ChainSession, type Session } from "../../session/session"
 
 /** What a bearer exit needs beside the session's wallet and contracts: no account. */
 export interface PaylinkExitDeps {
@@ -68,18 +79,16 @@ export interface PaylinkExitDeps {
 async function voucherDeps(session: PaylinkExitDeps["session"], fragment: string) {
   const chain = await chainOf(session)
   const source = await readPaylinkSource(chain, fragment, session.page)
-  const { sponsor } = await claimSponsorRail(chain, RAIL_VOUCHER, { tuple: source.tuple })
+  const { sponsor } = await session.page.sponsors.rail(chain, RAIL_VOUCHER, { tuple: source.tuple })
   return { ...chain, sponsor, ...source }
 }
-
-/** Bound on the escrow read; the visitor page holds its CTAs until this settles. */
-const VOUCHER_READ_TIMEOUT_MS = 10_000
 
 /**
  * Sponsored transactions this link's escrow still holds — how many cash-outs it can pay for. Zero
  * for a link created without a voucher, and for one whose voucher has been spent. Registering the
- * escrow in this PXE is part of the read, so it is slower than a plain simulation. `tokenAddress`:
- * the note's token as a read already found it, so the note is not read again for it.
+ * escrow in this PXE is part of the read, so it is slower than a plain simulation, and its caller
+ * bounds the wait. `tokenAddress`: the note's token as a read already found it, so the note is not
+ * read again for it.
  */
 export async function linkVoucherUses(
   session: ChainSession & Pick<Session, "page">,
@@ -91,8 +100,8 @@ export async function linkVoucherUses(
   const tuple = tokenAddress
     ? await paylinkTuple(session.page, tokenAddress)
     : (await readPaylinkSource(chain, fragment, session.page)).tuple
-  const { sponsor } = await claimSponsorRail(chain, RAIL_VOUCHER, { tuple })
-  return withTimeout(paylinkVoucherUses({ ...chain, sponsor }, params), VOUCHER_READ_TIMEOUT_MS)
+  const { sponsor } = await session.page.sponsors.rail(chain, RAIL_VOUCHER, { tuple })
+  return paylinkVoucherUses({ ...chain, sponsor }, params)
 }
 
 /** Stable recovery identity of a link's withdrawal record. */
@@ -106,8 +115,11 @@ export function cashOutNet(amountAtomic: bigint, withdrawalFee: bigint): bigint 
   return net > 0n ? net : 0n
 }
 
+/** A cash-out as an operation's one line, after its verb ("Withdrawing"). */
+export const cashOutSummary = (chain = "Ethereum") => `Paylink to ${chain}`
+
 /**
- * Burn the link's escrow to `recipient`, swap route included (a non-DAI output burns to the planned
+ * Burn the link's escrow to `recipient`, swap route included (an ETH output burns to the planned
  * escrow with the deploy broadcast riding the burn). Returns the persisted record, already mined on
  * L2 and armed with the chain watcher; the L1 release is oxide's relayer, as for every withdrawal.
  * The link has one burn operation, so a cash-out while one runs or after one was sent is refused.
@@ -121,15 +133,16 @@ export function cashOutLink(
   /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
-  /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
-  swap?: SwapLeg,
+  /** A leg planned ahead of the burn (an email proof binds to it); planned here otherwise. */
+  swap?: PlannedLeg,
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   return runLinkBurn(
     deps.session,
+    flowCancelled(deps.session.page.platform),
     fragment,
-    `Cash-out to ${bridge?.chain.name ?? "Ethereum"}`,
+    cashOutSummary(bridge?.chain.name),
     (op) =>
       cashOutLinkFlow(
         op,
@@ -147,8 +160,8 @@ export function cashOutLink(
 }
 
 /**
- * The swap leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
- * A bearer has no wallet: the escrow's recovery commits to the destination, salted from the link's
+ * The leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
+ * A bearer has no wallet: the leg's recovery commits to the destination, salted from the link's
  * secret, so the destination can take back a swap the route cannot deliver.
  */
 export async function planCashOutSwap(
@@ -158,13 +171,14 @@ export async function planCashOutSwap(
   recipient: Address,
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
-): Promise<SwapLeg | undefined> {
+): Promise<PlannedLeg | undefined> {
   const chain = await chainOf(session)
   const reads = session.page.chain
   const { params, note, tuple } = await readPaylinkSource(chain, fragment, session.page)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   const recoverer = { account: recipient, secret: params.secret }
-  return planSwapLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
+  return planPayoutLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
 }
 
 async function cashOutLinkFlow(
@@ -176,7 +190,7 @@ async function cashOutLinkFlow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
-  planned?: SwapLeg,
+  planned?: PlannedLeg,
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
@@ -186,6 +200,7 @@ async function cashOutLinkFlow(
   // throw (verdict unknown) aborts too — fail closed. A bridge screens on its destination chain.
   const verdict = await deps.screener.screen(recipient, bridge?.chain.chainId)
   if (!verdict.compliant) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
 
@@ -198,10 +213,6 @@ async function cashOutLinkFlow(
     "link",
     decimals,
   )
-  const withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple)
-  if (amount <= withdrawalFee + WITHDRAW_RELAYER_TIP) {
-    throw new Error("This link holds too little to cover the withdrawal fee")
-  }
   const tokenAddress = note.tokenAddress
   const [signer, token] = await Promise.all([
     historicTeeSigner(deps.session.page.chain, tuple),
@@ -220,21 +231,27 @@ async function cashOutLinkFlow(
       recipient,
       recoverer: { account: recipient, secret: params.secret },
     }))
-  const swap = bridgeLeg
-    ? undefined
-    : planned ??
-      (await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote))
+  const { swap, stablecoin } = splitLeg(
+    bridgeLeg
+      ? undefined
+      : planned ??
+          (await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote)),
+  )
   assertPaylinkSwapSource(swap, tuple)
-  const { config } = deps.session.page
+  const payout = burnPayout({ swap, escrow: bridgeLeg })
+  const withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple, payout)
+  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP
+  if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
+  const l1 = deps.session.page.chain.l1Client()
   const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
-    : withdrawalOptions(config, tuple, swap)
+    ? { ...withdrawalOptions(l1, tuple), escrow: bridgeLeg.escrow }
+    : payoutOptions(l1, tuple, swap, stablecoin)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
   op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
   if (deps.rollupAddress) {
-    await owePaylinkClaim(deps.session.owedClaims, paylinkId, {
+    await owePaylinkClaim(deps.session.page, deps.session.owedClaims, paylinkId, {
       rollupAddress: deps.rollupAddress,
       secret: params.secret,
       flavor: params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
@@ -261,8 +278,10 @@ async function cashOutLinkFlow(
       tokenDecimals: token.decimals,
       phase: "submitting",
       startTime: Date.now(),
-      deployment: await currentDeployment(tuple),
-      ...(bridgeLeg ? bridgeLeg.record : swapRecordFields(swap, quote)),
+      deployment: await currentDeployment(tuple, payout),
+      ...(bridgeLeg
+        ? bridgeLeg.record
+        : { ...swapRecordFields(swap, quote), ...stablecoinRecordFields(stablecoin) }),
     },
     burn: (seeded, onTxHash) => {
       onStage?.("proving")
@@ -291,7 +310,7 @@ async function cashOutLinkFlow(
     "unknown",
     deps.session.withdrawals
       .all()
-      .then((burns) => reportPaylinkClaims(burns, deps.session.owedClaims)),
+      .then((burns) => reportPaylinkClaims(deps.session.page, burns, deps.session.owedClaims)),
   )
   return record
 }

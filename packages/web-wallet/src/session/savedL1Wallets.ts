@@ -1,16 +1,10 @@
 import { useCallback } from "react"
 import type { Address } from "viem"
-import { isUserLabel, useStore } from "@obsidion/front-core"
-import type { Contact, RecordSet } from "@obsidion/front-core"
+import { isUserLabel } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
+import type { Contact, RecordSet, SavedL1Wallet } from "@obsidion/front-core"
 import { contactBook } from "./contacts"
 import { useSession } from "./session"
-
-export interface SavedL1Wallet {
-  address: Address
-  /** The user's label, else the wallet app it was funded from; unset when neither is known. */
-  name?: string
-  entry: Contact
-}
 
 /** Provider slug of the saved ether.fi Cash address; a real slug, so it never collapses into a manual row. */
 export const ETHERFI_PROVIDER = "etherfi"

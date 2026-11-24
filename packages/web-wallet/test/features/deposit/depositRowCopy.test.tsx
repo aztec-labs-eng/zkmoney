@@ -12,7 +12,6 @@ import {
   singleToken,
   twoRowTokens,
 } from "../../support/depositTokens"
-import { settlementToken } from "../../../src/features/sipa/loadDepositFacts"
 import { tokenFigure } from "../../../src/ui/format"
 import { fmt } from "../../../src/lib/fmt"
 import {
@@ -20,7 +19,8 @@ import {
   fundingAssetsLabel,
   swapAssetsLabel,
 } from "../../../src/features/deposit/DepositTermsRows/DepositTermsRows"
-import copy from "../../../src/features/deposit/DepositTermsRows/DepositTermsRows.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositTermsRows/DepositTermsRows.copy"
+import { settlementToken } from "@obsidion/front-core"
 
 describe("what a row's token credits", () => {
   it("finds the row a funding token settles on", () => {

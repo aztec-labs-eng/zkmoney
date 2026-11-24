@@ -12,7 +12,7 @@ export function validateSuites(entries = suites) {
       .map((p) => `playwright:${p}`),
     // The email paylink suite is not run in CI.
     ...readdirSync(resolve(root, "packages/sdk/test/sandbox"))
-      .filter((p) => p.endsWith(".relayer.test.ts") && p !== "paylinkEmailSwap.relayer.test.ts")
+      .filter((p) => p.endsWith(".relayer.test.ts") && p !== "paylinkEmail.relayer.test.ts")
       .map((p) => `vitest:test/sandbox/${p}`),
   ]
   const seen = new Set()

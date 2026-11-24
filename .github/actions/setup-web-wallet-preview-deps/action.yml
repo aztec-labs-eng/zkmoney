@@ -20,6 +20,7 @@ runs:
           packages/contracts/dist
           packages/sdk/dist
           packages/front-core/dist
+          packages/wallet-features/dist
           vendor/oxide/yarn-project/oxide-lib-tee/dest
           vendor/oxide/yarn-project/oxide-lib/dest
           vendor/oxide/yarn-project/resolver-lib/dest
@@ -42,7 +43,10 @@ runs:
           'packages/contracts/tsconfig.json',
           'packages/sdk/src/**', 'packages/sdk/package.json', 'packages/sdk/tsconfig.json', 'packages/sdk/tsconfig.build.json',
           'packages/front-core/src/**', 'packages/front-core/package.json',
-          'packages/front-core/tsconfig.json', 'packages/front-core/tsconfig.build.json', 'packages/oxide-build/package.json',
+          'packages/front-core/tsconfig.json', 'packages/front-core/tsconfig.build.json',
+          'packages/wallet-features/src/**', 'packages/wallet-features/package.json',
+          'packages/wallet-features/tsconfig.json', 'packages/wallet-features/tsconfig.build.json',
+          'packages/oxide-build/package.json',
           'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json',
           'packages/lint-config/tsconfig.strict.json', 'vendor/oxide/**' ) }}
 

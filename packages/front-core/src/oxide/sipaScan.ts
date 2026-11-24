@@ -115,8 +115,8 @@ import {
   type SipaObservation,
   type SIPAPendingSweep,
   type SIPASweep,
-} from "../engine/sipaDeposits"
-import type { Database } from "../engine/database"
+} from "../engine/deposits/sipaDeposits"
+import type { Database } from "../engine/store/database"
 
 /**
  * Overlap re-read on a resumed scan, so a `Sweep` cannot fall between two windows when

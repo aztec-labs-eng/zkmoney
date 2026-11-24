@@ -5,6 +5,7 @@ import { sepolia } from "viem/chains"
 import type { WebWalletConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { l1AddressUrl as etherscanAddress, l1TxUrl as etherscanTx } from "../lib/explorer"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../session/session"
 import { useCopy } from "./hooks"
 

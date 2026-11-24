@@ -1,7 +1,7 @@
 import { Fragment } from "react"
 import type { HoldingWords } from "../../../config/env"
 import { fmtNodes } from "../../../lib/fmt"
-import copy from "./SavingsTerms.copy"
+import copy from "@obsidion/wallet-features/savings/SavingsTerms/SavingsTerms.copy"
 import styles from "./SavingsTerms.module.css"
 
 /** Where zk.money's own terms live. */

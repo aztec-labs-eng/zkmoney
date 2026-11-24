@@ -63,6 +63,7 @@ import { computeStealthRecipientHash } from "../../../src/oxide/token/contentHas
 import {
   aztecL1WiringFromNodeInfo,
   deploySandboxOxidePortalStack,
+  HARNESS_STABLECOIN_SUBSIDY,
   mintTestTokens,
   type PortalCapsOpts,
   type PublishL2Token,
@@ -398,6 +399,7 @@ export type OxideTokenSandbox = {
   /** Each account's secret key, in the same order. */
   secretKeys: Fr[]
   tokenService: TokenService
+  /** A burn to its recipient, as the wallet sends one: DAI through the stablecoin executor. */
   withdrawal: WithdrawalOptions
   tokenContract: OxideTokenContract
   /** The TEE signer the wallet signs with, registered for the token's portal. */
@@ -732,8 +734,11 @@ async function finishSandbox(core: SandboxCore): Promise<OxideTokenSandbox> {
         token: oxideStack.l1Deployment.testToken,
         l2Token: tokenContract.address.toString(),
         plainWithdrawalExecutor: oxideStack.l1Deployment.plainWithdrawalExecutor,
+        stablecoinWithdrawalExecutor: oxideStack.l1Deployment.stablecoinWithdrawalExecutor,
+        stablecoinWithdrawalSubsidy: HARNESS_STABLECOIN_SUBSIDY,
         l2Broadcaster: core.broadcaster.toString(),
       },
+      stablecoin: { route: "DAI" },
     },
     tokenContract,
     teeSigner,

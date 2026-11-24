@@ -4,9 +4,13 @@
  * or for the funding that landed in a given L2 block, and read again at the offer's cadence.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { BurnDurations, BurnLanding, WithdrawalSpeedupEstimate } from "@obsidion/front-core"
+import {
+  type BurnDurations,
+  type BurnLanding,
+  type WithdrawalSpeedupEstimate,
+  SWAP_QUOTE_REFRESH_MS,
+} from "@obsidion/front-core"
 import { backupAddReleases, fundingBlock } from "../../../src/features/backupPasskey/backupAddTime"
-import { SWAP_QUOTE_REFRESH_MS } from "../../../src/features/withdraw/swapQuotes"
 import { testQuery } from "../../support/query"
 
 const estimate = (standard: number, tipped: number) =>

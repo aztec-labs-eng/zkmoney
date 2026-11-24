@@ -636,6 +636,9 @@
   border-radius: 9999px;
   font-family: var(--font-body);
   font-size: 11px;
+  /* Whole pixels of its own, so the clock rounds alike with the label wherever the badge rests,
+     and a row's line height does not stretch the badge (ZKM-2220). */
+  line-height: 16px;
   box-shadow: 0 0 5px rgba(0, 0, 0, 0.1);
 }
 

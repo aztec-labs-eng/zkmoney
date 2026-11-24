@@ -128,3 +128,113 @@ test("the phone card keeps the address on one line inside the card at 375px", { 
     await context.close()
   }
 })
+
+// The Move funds sheet on the savings fixtures, with a picker beside each amount.
+async function moveFundsSheet(width, height, report) {
+  const context = await browser.newContext({
+    viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: "reduce", hasTouch: true, isMobile: true,
+    colorScheme: "dark", serviceWorkers: "block", locale: "en-US", timezoneId: "UTC",
+  })
+  await context.grantPermissions(["local-network-access"], { origin: base.origin })
+  await installCaptureGuard(context, base, report)
+  const page = await context.newPage()
+  page.setDefaultTimeout(20_000)
+  await page.clock.setFixedTime(new Date(FIXTURE_TIME))
+  await page.goto(`${base.origin}/savings?demo=fresh&flowFixture=success&savingsFixture=switch`, { waitUntil: "domcontentloaded" })
+  await page.getByTestId("savings-balance").waitFor({ state: "visible" })
+  await page.getByRole("button", { name: "Move funds", exact: true }).first().click()
+  await page.getByTestId("move-change-to").waitFor({ state: "visible" })
+  const dialog = page.locator("dialog.ww-modal-overlay:modal")
+  await animationsDone(dialog)
+  return { context, page, dialog }
+}
+
+const headerGeometry = (dialog) => dialog.evaluate((el) => {
+  const sheet = el.querySelector(":scope > .ww-modal")
+  const box = (node) => {
+    const r = node.getBoundingClientRect()
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }
+  }
+  const list = sheet.querySelector('[role="listbox"]')
+  return {
+    sheet: box(sheet),
+    paddingBottom: parseFloat(getComputedStyle(sheet).paddingBottom),
+    scrollTop: sheet.scrollTop,
+    close: box(sheet.querySelector(".ww-deposit-warning__close")),
+    title: box(sheet.querySelector(".ww-deposit-sheet__head .zkm-gradient-text")),
+    list: list && box(list),
+  }
+})
+
+for (const { width, height } of [{ width: 375, height: 600 }, { width: 402, height: 879 }]) {
+  test(`opening a picker keeps the sheet's header and size in place at ${width}x${height}`, { timeout: 120_000 }, async () => {
+    const report = {}
+    const { context, page, dialog } = await moveFundsSheet(width, height, report)
+    try {
+      const closed = await headerGeometry(dialog)
+      await page.getByTestId("move-change-to").click()
+      await dialog.locator('[role="listbox"]').waitFor({ state: "visible" })
+      await animationsDone(dialog)
+      const open = await headerGeometry(dialog)
+      assert.ok(open.scrollTop > 0, "the list scrolls the sheet's body, so the header is exercised")
+      near(open.sheet.top, closed.sheet.top, "sheet top")
+      near(open.sheet.bottom, closed.sheet.bottom, "sheet bottom")
+      for (const side of ["top", "right"]) near(open.close[side], closed.close[side], `close button ${side}`)
+      near(open.title.top, closed.title.top, "title top")
+      assert.ok(open.close.top - open.sheet.top >= 24 - 0.5, `close button keeps its top inset: ${open.close.top - open.sheet.top}px`)
+      assert.ok(open.list.bottom <= open.sheet.bottom - open.paddingBottom + 0.5,
+        `list ends ${open.sheet.bottom - open.list.bottom}px above the sheet's edge, clear of its ${open.paddingBottom}px padding`)
+      assert.deepEqual(verificationErrors(report), [])
+    } finally {
+      await context.close()
+    }
+  })
+}
+
+test("a step with a crumb keeps its corner buttons and crumb 24px in at 390x667", { timeout: 120_000 }, async () => {
+  const report = {}
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 667 }, deviceScaleFactor: 1, reducedMotion: "reduce", hasTouch: true, isMobile: true,
+    colorScheme: "dark", serviceWorkers: "block", locale: "en-US", timezoneId: "UTC",
+  })
+  try {
+    await context.grantPermissions(["local-network-access"], { origin: base.origin })
+    await installCaptureGuard(context, base, report)
+    const page = await context.newPage()
+    page.setDefaultTimeout(20_000)
+    await page.clock.setFixedTime(new Date(FIXTURE_TIME))
+    await page.goto(`${base.origin}/?demo=fresh`, { waitUntil: "domcontentloaded" })
+    await page.locator(".ww-shell").waitFor({ state: "visible" })
+    await page.goto(`${base.origin}/dev/mock/deposit/method`, { waitUntil: "domcontentloaded" })
+    const dialog = page.locator("dialog.ww-modal-overlay:modal")
+    await dialog.locator(".ww-deposit-warning__close").waitFor({ state: "visible" })
+    await animationsDone(dialog)
+    const measure = () => dialog.evaluate((el) => {
+      const sheet = el.querySelector(":scope > .ww-modal")
+      const top = sheet.getBoundingClientRect().top
+      const inset = (selector) => sheet.querySelector(selector).getBoundingClientRect().top - top
+      return {
+        padding: parseFloat(getComputedStyle(sheet).paddingTop),
+        scrollTop: sheet.scrollTop,
+        back: inset(".ww-deposit-warning__back"),
+        close: inset(".ww-deposit-warning__close"),
+        crumb: inset(":scope > [class*=crumbBar]"),
+      }
+    })
+    const still = await measure()
+    assert.ok(still.padding > 32, `the crumb deepens the sheet's top padding: ${still.padding}px`)
+    for (const name of ["back", "close", "crumb"]) near(still[name], 24, `${name} inset`)
+    // What useKeyboardInset writes while a keyboard leaves 260px: the capped sheet scrolls its body.
+    await dialog.evaluate((el) => {
+      el.style.setProperty("--ww-visible-height", "260px")
+      const sheet = el.querySelector(":scope > .ww-modal")
+      sheet.scrollTop = sheet.scrollHeight
+    })
+    const scrolled = await measure()
+    assert.ok(scrolled.scrollTop > 0, "the capped sheet scrolls its body")
+    for (const name of ["back", "close", "crumb"]) near(scrolled[name], 24, `${name} inset with the body scrolled`)
+    assert.deepEqual(verificationErrors(report), [])
+  } finally {
+    await context.close()
+  }
+})

@@ -26,8 +26,10 @@ body:has(dialog.ww-modal-overlay[open]) {
 body:has(dialog.ww-modal-overlay[open]) .ww-main {
   overflow: hidden;
 }
+/* The page keeps its scroll bar's room while a sheet hides the bar, so nothing behind it moves (ZKM-2181). */
 .ww-main {
   overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
 }
 
 @media (max-width: 640px) {
@@ -71,8 +73,47 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   }
   .ww-modal.ww-deposit-warning,
   .ww-modal.ww-feedback {
+    --sheet-pad-top: 32px;
     gap: 24px;
-    padding-top: 32px;
+    padding-top: var(--sheet-pad-top);
+  }
+  /* The header stays put while the body scrolls, as it does when a picker's list hangs past the
+     content (ZKM-2199). The corner buttons are fixed at their static place, 24px in: a fixed box
+     does not move with the card's scroll, and while the card slides in its transform makes it
+     their containing block, so they ride in with it. */
+  .ww-modal.ww-modal > :is(.ww-deposit-warning__close, .ww-deposit-warning__back) {
+    position: fixed;
+    top: auto;
+    z-index: 4;
+    margin-top: calc(24px - var(--sheet-pad-top, var(--space-24)));
+  }
+  /* The heading the sheet opens on sticks with the padding above it, and the body fades out under
+     it. The margin cancels the padding, so a sheet that does not scroll lays out as before; the
+     inset cancels it too, since a sticky box keeps clear of its scroll box's padding. */
+  .ww-modal.ww-modal:not(.ww-modal--page)
+    > :is(.ww-deposit-sheet__head, .ww-modal__head):nth-child(
+      1 of :not(.ww-deposit-warning__close, .ww-deposit-warning__back)
+    ) {
+    position: sticky;
+    top: calc(-1 * var(--sheet-pad-top, var(--space-24)));
+    z-index: 3;
+    align-self: stretch;
+    margin-top: calc(-1 * var(--sheet-pad-top, var(--space-24)));
+    padding-top: var(--sheet-pad-top, var(--space-24));
+    background: var(--surface-sheet);
+  }
+  .ww-modal.ww-modal:not(.ww-modal--page)
+    > :is(.ww-deposit-sheet__head, .ww-modal__head):nth-child(
+      1 of :not(.ww-deposit-warning__close, .ww-deposit-warning__back)
+    )::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: 0;
+    height: 16px;
+    background: linear-gradient(var(--surface-sheet), transparent);
+    pointer-events: none;
   }
   .ww-modal .ww-pay__head,
   .ww-modal .ww-create-modal__head,

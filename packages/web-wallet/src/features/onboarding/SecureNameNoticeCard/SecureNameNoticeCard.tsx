@@ -1,20 +1,25 @@
 import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
+  currentRegistration,
+  depositDetailOffer,
+  depositOwed,
+  depositPhaseCopy,
   formatDateLabel,
   formatTimeLabel,
-  memoryStore,
-  SIPA_PROCESSING_COPY,
-  depositPhaseCopy,
-  depositDetailOffer,
-  currentRegistration,
-  depositOwed,
   fundsIn,
+  loadedRegistrations,
+  memoryStore,
+  peekClaimStash,
+  quoteExpired,
+  registrationRecordForSipa,
   registrationRecoveryNeeded,
+  reservedUntil,
   selectSipaDeposit,
-  useStore,
+  SIPA_PROCESSING_COPY,
   type SipaProcessingState,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { railStage, type RailStage } from "./railStage"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -22,11 +27,10 @@ import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import rowCopy from "../../../ui/activity/ActivityRow.copy"
-import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { usePolledChainSeconds } from "../../paylink/chainTime"
-import { claimWaitSeconds, useClaimCountdown } from "../../paylink/claimWindow"
-import { peekClaimStash } from "../../paylink/claimStash"
+import { useClaimCountdown } from "../../paylink/claimWindow"
+import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
 import { tabStash } from "../../../platform/storage/tabStash"
 import {
   claimLinkId,
@@ -36,22 +40,22 @@ import {
   ticketClaimView,
 } from "../../paylink/ticketClaim"
 import { useActionVerdict } from "../../actionGate"
-import { openTicketClaimReview, ticketActivation } from "../../paylink/ticketContinuation"
+import {
+  openTicketClaimReview,
+  ticketActivation,
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import {
-  loadedRegistrations,
   useRegistrationEscalated,
   useRegistrationPublishStalled,
 } from "../../registration/webRegistration"
 import { useOpenRegistration } from "../../registration/openRegistration"
 import {
-  quoteExpired,
-  reservedUntil,
   signedWithoutSchedule,
   termsUnpriced,
-  useRegistrationTerms,
-} from "../../registration/registrationTerms"
+} from "@obsidion/wallet-features/registration/registrationAsk"
+import { useRegistrationTerms } from "../../registration/registrationTerms"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
 import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
@@ -161,7 +165,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const publishStalled = useRegistrationPublishStalled(record)
   // Whether this page is claiming the stashed link, for a ticket-funded name, or will on its own.
   const stashed = peekClaimStash(tabStash)
-  const stashedLink = stashed === null ? null : linkOf(config, stashed)
+  const stashedLink = stashed === null ? null : linkOf(session.page, stashed)
   const claims = useStore(session.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)
   const operations = useStore(session.operations.view, (view) => view.records)
@@ -199,7 +203,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         ? ticketClaimView(
             ticketClaimGate({
               activation: ticket.state,
-              link: linkOf(config, ticket.stash.fragment),
+              link: linkOf(session.page, ticket.stash.fragment),
               chainNow,
               open: claimOpen,
             }),

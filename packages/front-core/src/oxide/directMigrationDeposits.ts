@@ -12,7 +12,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { MigrationDirectDeposit } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
-import { directDepositKey, type SipaDeposits } from "../engine/sipaDeposits"
+import { directDepositKey, type SipaDeposits } from "../engine/deposits/sipaDeposits"
 import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
 import { logger } from "../utils/logger"
 import { sipaRowByPortal, type SipaRow } from "./sipaRows"
@@ -85,9 +85,11 @@ async function ensure(
   const commitment = direct.recipientCommitment.toLowerCase() as Hex
   const portal = deps.destinationPortal(batch)
   const row = portal && sipaRowByPortal(deps.rows, portal)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!row) throw new Error(`no rail row for the destination portal ${portal}`)
   const { recipientCommitment, sharedSecret } = await deps.secret(direct)
   if (recipientCommitment.toLowerCase() !== commitment)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("the batch's commitment does not derive from its coordinates")
   const from = BigInt(batch.fromBlock ?? 0).toString()
   // An address handed out and not yet paid: the rail's first sight of the deposit fills the rest.

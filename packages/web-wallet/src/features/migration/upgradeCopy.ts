@@ -1,8 +1,8 @@
 import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/front-core"
-import type { WalletAction } from "../actionGate"
-import type { SavingsAccount } from "../savings/AccountSwitcher/AccountSwitcher"
+import type { WalletAction } from "@obsidion/wallet-features/actionGate"
+import type { SavingsAccount } from "@obsidion/front-core"
 import type { UpgradeStatus } from "./migrationDialog"
-import { usd } from "../../ui/format"
+import { usdBalance } from "../../ui/format"
 
 /** Where a run stands, as the upgrade dialog says it. */
 export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
@@ -115,7 +115,7 @@ export const offerCopy = {
 
 /** A migration operation's one line, from a decimal amount. */
 export function migrationSummary(amount: string): string {
-  return `${usd(Number(amount))} to the new version`
+  return `${usdBalance(amount)} to the new version`
 }
 
 export const keepOpenCopy = {
