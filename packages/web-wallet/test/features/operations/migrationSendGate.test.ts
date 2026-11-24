@@ -162,6 +162,7 @@ describe("an upgrade on the real proving gate", () => {
       [{ controller: funds }],
       {
         signal: signal.signal,
+        runMetadata: runMetadataMigration,
         pollMs: POLL_MS,
         onActive: () => () => {},
         onPrepared: () => events.push("prepared"),
