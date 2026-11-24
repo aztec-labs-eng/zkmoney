@@ -5,7 +5,6 @@ import type { PaymentRequest } from "@obsidion/front-core"
 import {
   avatarColors,
   AvatarStack,
-  BackButton,
   CountBadge,
   EmptyState,
   GradientInitialAvatar,
@@ -13,6 +12,7 @@ import {
   InfoBox,
   MenuList,
   MenuListRow,
+  PageHeader,
   PillButton,
 } from "@obsidion/web-ds"
 import { fmt } from "../../lib/fmt"
@@ -152,18 +152,20 @@ export function NonContactRequestsScreen() {
 
   return (
     <div className={styles.page} data-testid="non-contact-requests">
-      <div className={styles.head}>
-        <BackButton label={copy.back} onClick={back} />
-        <h1 className={styles.title}>{copy.title}</h1>
-        {requests.length > 0 && (
-          <PillButton
-            label={copy.declineAll}
-            size="md"
-            disabled={decliningAll}
-            onClick={() => void declineAll()}
-          />
-        )}
-      </div>
+      <PageHeader
+        title={copy.title}
+        back={{ label: copy.back, onClick: back }}
+        trailing={
+          requests.length > 0 ? (
+            <PillButton
+              label={copy.declineAll}
+              size="md"
+              disabled={decliningAll}
+              onClick={() => void declineAll()}
+            />
+          ) : undefined
+        }
+      />
       <InfoBox>{copy.explainer}</InfoBox>
       {unavailable ? (
         <RequestsUnavailableNotice />

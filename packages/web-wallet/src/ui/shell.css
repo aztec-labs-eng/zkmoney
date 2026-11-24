@@ -233,9 +233,6 @@
     position: sticky;
     top: 0;
     z-index: 10;
-    --ww-column-inset: calc(
-      (100cqi - min(100cqi, var(--shell-content-width) + 160px)) / 2 + var(--shell-gutter)
-    );
     margin: calc(-1 * var(--ww-content-top)) calc(-1 * var(--ww-column-inset)) 0;
     --ww-header-glass-color: var(--glass-header-desktop);
     /* The bar's controls keep 40px from its edges until the page's gutter is narrower, then line up
@@ -297,6 +294,11 @@
     var(--space-24),
     calc((100cqi + var(--scrollbar-size) - var(--shell-content-width)) / 2),
     80px
+  );
+  /* From the page column's edge to .ww-main's: what the top bar, and a contact's thread, reach across
+     to meet the window. */
+  --ww-column-inset: calc(
+    (100cqi - min(100cqi, var(--shell-content-width) + 160px)) / 2 + var(--shell-gutter)
   );
   /* The bar's room is kept, so a page that grows past the window does not shift sideways. */
   scrollbar-gutter: stable;

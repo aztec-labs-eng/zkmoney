@@ -8,8 +8,10 @@ in the secondary color, as "Portfolio USD". `hideBalance` adds a 20px eye button
 `aria-pressed`, so pass a `label` that names the action. `trailing` sits at the far end of the row.
 
 `back` puts a round back button before the title, for a page the user reached from another, as New
-request: a `BackButton`, the same 40px ringed disc with a chevron at every width, and the title
-drops to 24px (20px on a phone). Its `label` names the button.
+request: a `BackButton`, the same 40px ringed disc with a chevron at every width, 16px before a 20px
+title (Figma 586:37217). Its `label` names the button. The back button, the title and `trailing`
+share one vertical center; on a phone a subpage's `trailing` takes its own line under the title, as
+Decline all under "Requests from non-contacts".
 
 Use it once per page, as the first thing in the content column. Section titles under it use
 `SectionHeader`.

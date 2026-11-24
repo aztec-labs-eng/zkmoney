@@ -43,21 +43,36 @@
   font-weight: 600;
   color: var(--text-primary);
 }
+/* The thread reaches the window's right edge, so its scrollbar sits there, outside the messages,
+   which keep the page's gutter (Figma 2643:55394). */
 .thread {
+  --thread-out: var(--ww-column-inset);
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: var(--space-12);
   min-height: 0;
-  padding: var(--space-8) 0;
+  margin-right: calc(-1 * var(--thread-out));
+  padding: var(--space-8) var(--thread-out) var(--space-8) 0;
   overflow-y: auto;
+}
+@media (max-width: 640px) {
+  .thread {
+    --thread-out: calc(var(--ww-page-x) + var(--ww-safe-area-right));
+  }
+}
+/* A mouse's scrollbar takes room: it is kept, out of the gutter, so the messages never shift. */
+@media (hover: hover) and (pointer: fine) {
+  .thread {
+    scrollbar-gutter: stable;
+    padding-right: calc(var(--thread-out) - var(--scrollbar-size));
+  }
 }
 /* The thread fades out under the actions rather than ending in a hard edge. */
 @media (min-width: 641px) {
   .thread {
     mask-image: linear-gradient(to bottom, black calc(100% - var(--space-24)), transparent);
     padding-bottom: var(--space-24);
-    scrollbar-gutter: stable;
   }
 }
 /* A short thread sits at the foot, by the actions, as a chat does. */
