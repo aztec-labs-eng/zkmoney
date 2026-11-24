@@ -2,6 +2,7 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 const h = vi.hoisted(() => ({
@@ -10,7 +11,7 @@ const h = vi.hoisted(() => ({
   announced: [] as string[],
 }))
 const wallet = { sendTx: h.sendTx }
-const account = { getAddress: () => "0xuser" }
+const account = { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`) }
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
