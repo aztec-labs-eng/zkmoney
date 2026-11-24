@@ -58,7 +58,7 @@ describe("a reservation", () => {
     flow.login()
     await flush()
     expect(io.claimTag).toHaveBeenCalledTimes(1)
-    expect(io.claimTag.mock.calls[0]![1]).toBe("bob")
+    expect(io.claimTag.mock.calls[0]![2]).toBe("bob")
     expect(await savedIdentity()).toMatchObject({ handle: "bob", pending: true })
     expect(navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(flow.state.get().refusal).toBeUndefined()
@@ -86,7 +86,7 @@ describe("a reservation", () => {
     flow.showPasskeys()
     await flush()
     expect(flow.state.get().confirming).toBe(false)
-    expect(io.claimTag.mock.calls[0]?.[1]).toBe(tag)
+    expect(io.claimTag.mock.calls[0]?.[2]).toBe(tag)
   })
 
   it("nothing names asks for its tag, which a carried name never fills", async () => {

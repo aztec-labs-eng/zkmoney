@@ -39,6 +39,7 @@ import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScree
 import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
 import { claimChosenName } from "./features/onboarding/oxideOnboarding"
+import { askRules } from "./features/registration/askRules"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
@@ -452,7 +453,9 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     <Route element={<ActionGate action="deposit" />}>
                                       <Route
                                         path="deposit"
-                                        element={<DepositScreen claimName={claimChosenName} />}
+                                        element={
+                                          <DepositScreen claimName={claimChosenName(askRules)} />
+                                        }
                                       />
                                       {DevMock && (
                                         <Route

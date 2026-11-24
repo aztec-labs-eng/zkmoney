@@ -969,6 +969,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     const { handle } = s()
     const tag = replacing?.refunded?.tag ?? replacing?.replaced?.tag ?? handle
     const outcome = await io.claimTag(
+      askRules,
       session,
       tag,
       keys,

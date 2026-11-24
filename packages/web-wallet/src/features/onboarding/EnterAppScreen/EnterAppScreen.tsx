@@ -34,6 +34,7 @@ import { CreateWalletStep } from "../steps/CreateWalletStep/CreateWalletStep"
 import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import styles from "./EnterAppScreen.module.css"
 import { openSignInFlow } from "./signInFlow"
+import { askRules } from "../../registration/askRules"
 import type { ConfirmError } from "./signInTransition"
 
 /** The refusal for a passkey that opens no wallet: `NoWalletForPasskeyError`'s name. */
@@ -82,7 +83,8 @@ export function EnterAppScreen() {
   })
   const flow = useScreenFlow(
     { navigate, params, nextRoute, gate: { gate, cancel: cancelGate } },
-    (latest) => openSignInFlow({ session: opened, origin: location.origin }, latest),
+    (latest) =>
+      openSignInFlow({ session: opened, origin: location.origin, rules: askRules }, latest),
   )
   const s = useStore(flow.state)
   const { refusal, confirming, reserved, shown: start, busy } = s

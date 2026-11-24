@@ -52,6 +52,7 @@ import {
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
 } from "@obsidion/front-core"
+import type { AskRules } from "@obsidion/wallet-features/registration/registrationAsk"
 import { resolveSignInTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
@@ -141,6 +142,8 @@ export interface SignInDeps {
   session: Session
   /** The page's origin: a destination outside it is dropped. */
   origin: string
+  /** The build's registration asks, which a claim the sign-in finishes is quoted under. */
+  rules: AskRules
   io?: Partial<typeof SIGN_IN_IO>
 }
 
@@ -384,7 +387,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       if (!ours()) return
       const wallet = valueOf(result.session.wallet)
       if (!wallet) throw new WalletError("wallet.notReady")
-      outcome = await io.claimTag(result.session, tag, keys, config, wallet)
+      outcome = await io.claimTag(deps.rules, result.session, tag, keys, config, wallet)
     } catch (e) {
       if (!ours()) return
       failEntry(entry.action, failureCode(e))

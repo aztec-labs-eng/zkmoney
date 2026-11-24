@@ -26,6 +26,7 @@ import {
   unknownResult,
 } from "../../support/signIn"
 import { signInSuite } from "../../support/signInFlow"
+import { askRules } from "../../../src/features/registration/askRules"
 
 const open = signInSuite()
 let events: PasskeyCeremonyProps[]
@@ -55,7 +56,7 @@ async function arrive(search = "", prepare: (opened: Opened) => void = () => {})
   const io = { ...opened.io, telemetry: () => telemetry }
   const params = new URLSearchParams(search)
   const flow = openSignInFlow(
-    { session: opened.session, origin: "http://localhost:3000", io: io as never },
+    { session: opened.session, origin: "http://localhost:3000", rules: askRules, io: io as never },
     () => ({ navigate: opened.navigate, params, gate: opened.gate }),
   )
   flow.start(opened.ended.signal)

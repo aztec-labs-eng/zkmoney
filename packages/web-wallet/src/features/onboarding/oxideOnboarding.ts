@@ -10,7 +10,6 @@
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
 import type { PageFacts } from "../../session/pageChain"
-import { askRules } from "../registration/askRules"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -41,7 +40,10 @@ import {
   UnverifiedOxideIdentityError,
   enterTiers,
   type WalletPlatform,
+  accountServiceFor,
+  registrationSessionDeps,
 } from "@obsidion/front-core"
+import type { AskRules } from "@obsidion/wallet-features/registration/registrationAsk"
 import { bestEffort } from "@obsidion/core/errors"
 import {
   claimWith,
@@ -84,7 +86,6 @@ import {
 } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { PasskeyMismatchError } from "../identity/passkeyMismatch"
 import type { WebSignIn } from "../identity/signInDeps"
-import { accountServiceFor, registrationSessionDeps } from "../registration/registrationDeps"
 import {
   type AccountPasskeys,
   type BeginRecoveryResult,
@@ -343,8 +344,9 @@ export type ClaimSession = Pick<
   | "contractService"
 >
 
-/** `claimWith` over this browser's account service, chain reads and ticket. */
+/** `claimWith` over this browser's account service, chain reads and ticket, under the build's asks. */
 export function claimTag(
+  rules: AskRules,
   session: ClaimSession,
   handle: string,
   keys: OnboardingKeys,
@@ -359,7 +361,7 @@ export function claimTag(
   route?: RegistrationRoute,
 ): Promise<ClaimTagOutcome> {
   const deps: ClaimDeps = {
-    rules: askRules,
+    rules,
     registrations: session.registrations,
     nameClaims: session.nameClaims,
     recovery: session.registrationRecovery,
@@ -381,11 +383,13 @@ export function claimTag(
   return claimWith(deps, { ...request, ticket, linkDeposit, route })
 }
 
-/** A claim on a chosen name over the registration still owed its deposit. */
+/** A claim on a chosen name over the registration still owed its deposit, under the build's asks. */
 export const claimChosenName =
+  (rules: AskRules) =>
   (session: ClaimSession, wallet: ObsidionWallet, earned: boolean, route: RegistrationRoute) =>
   (tag: string, keys: OnboardingKeys, replaced: PendingRegistrationRecord) =>
     claimTag(
+      rules,
       session,
       tag,
       keys,
