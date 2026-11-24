@@ -32,7 +32,7 @@ import { l1PublicClient } from "../config/oxideTuple"
 import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { openedSession } from "../session/session"
-import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
+import { networkHasSwapStack } from "@obsidion/front-core"
 import { fireEvent } from "../lib/analytics"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { NodeUnreachableError } from "../platform/wallet"

@@ -95,25 +95,22 @@ import {
   ETHERFI_RECEIVE_ASSETS,
   etherfiRoutes,
   ETHERFI_SHARE_ADDRESS_URL,
-  useSavedEtherfiAddress,
-} from "../etherfi"
+} from "@obsidion/wallet-features/withdraw/etherfi"
+import { useSavedEtherfiAddress } from "../useEtherfi"
 import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/engine/withdraw/etherfiContact"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { useEtherfiAddressVerdict } from "../useEtherfiAddressVerdict"
-import {
-  networkHasSwapStack,
-  useFreshAddressAvailable,
-  useSwapEscrowAvailable,
-} from "../freshAddressAvailability"
+import { networkHasSwapStack } from "@obsidion/front-core"
+import { useFreshAddressAvailable, useSwapEscrowAvailable } from "../useSwapAvailability"
 import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
 import privacyCopy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
 import type { PrivacyRing } from "@obsidion/wallet-features/withdraw/privacyRing"
 import { FASTER_BLOCKED_COPY, type SpeedChoice, type SpeedOutcome } from "../speedChoice"
 import { useFasterWithdrawal } from "../useFasterWithdrawal"
 import { useWithdrawals } from "../useWithdrawals"
-import { ratePrivacy } from "../useWalletPrivacy"
+import { ratePrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
-import { isEtherfiContact, useSavedL1Wallets } from "../../../session/savedL1Wallets"
+import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
 import { FEE_UNAVAILABLE_COPY, useSwapSimulation } from "../withdrawQuote"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
@@ -145,7 +142,7 @@ import chainsCopy from "../../../ui/chains.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import styles from "./WithdrawFlow.module.css"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
-import type { SavedL1Wallet } from "@obsidion/front-core"
+import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"
 
 /** A token amount floored to its coin's display decimals, grouped. */
 const shownAmount = (atomic: bigint, decimals: number, symbol: string) => {

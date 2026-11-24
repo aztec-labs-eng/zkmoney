@@ -8,7 +8,7 @@ import {
   type PrivacyRing,
   type RingTone,
 } from "@obsidion/wallet-features/withdraw/privacyRing"
-import type { WalletPrivacy } from "../useWalletPrivacy"
+import type { WalletPrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
 import copy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
 import styles from "./PrivacyBadge.module.css"
 
