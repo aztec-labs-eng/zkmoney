@@ -251,5 +251,5 @@ The answer holds the keys to its account. Record it from a sandbox account you c
 - Add a dependency with `pnpm exec expo install <package>`, which picks the version the Expo SDK supports.
 - Expo changes its APIs with each SDK. Read the docs for the SDK in `package.json` (`https://docs.expo.dev/versions/v<major>.0.0/`) before using one.
 - The app icon, the launch screens' tile and the Play listing's graphics are rendered from `assets/brand-tile.svg`. After changing it, run `pnpm brand:render` and commit the images it writes ([the store build's settings](../../docs/mobile/README.md#the-store-builds-settings)).
-- `pnpm typecheck` and `pnpm test` run without Xcode. CI runs neither yet.
+- `pnpm typecheck` and `pnpm test` run without Xcode. CI runs `pnpm test` (`scripts/test-cmds.sh`) but not the typecheck. To run one test file, give Node the app's resolve hook, which reads wallet-features' source: `node --import ./scripts/test-resolve.mjs --test src/logic/payment/payment.test.ts`.
 - `pnpm test:swift` runs the XCTests in `modules/wallet-engine/ios/Tests`, which cover the native module's Foundation-only logic. It uses `swift test` where Swift is installed, as on a Mac with Xcode, and Docker's `swift:6.0-noble` image elsewhere. A test file's sources are listed in `scripts/test-swift.mjs`.

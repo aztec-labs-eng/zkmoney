@@ -239,6 +239,7 @@ test("a slow Preparing says how long it has run, from 20 s on", () => {
   assert.equal(slowFor("preparing", since + 1, NOW), undefined)
   assert.equal(slowFor("preparing", since, NOW), "0:20")
   assert.equal(slowFor("preparing", since - 3_000, NOW), "0:23")
+  assert.equal(slowFor("preparing", since - 3_999, NOW), "0:23")
   assert.equal(slowFor("passkey", since, NOW), undefined)
 })
 
