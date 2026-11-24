@@ -19,6 +19,8 @@ export type FrozenExitRead = Awaited<ReturnType<FrozenExitRuntime["candidates"]>
 export const FROZEN_EXIT_RUNNING = "A withdrawal is already running. Wait for it to finish."
 
 /** Why a run stops at a batch whose refund it already sent, until the portal stops listing it. */
+export const FROZEN_REFUND_FAILED = "The refund didn't go through, so nothing moved. Try again."
+
 export const FROZEN_EXIT_UNCONFIRMED =
   "A refund already sent is still unconfirmed. Wait a minute and try again."
 
@@ -121,7 +123,7 @@ async function refundAll(
     const ok = await channel.waitForReceipt(hash)
     pending = undefined
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!ok) throw new Error("The refund didn't go through, so nothing moved. Try again.") // debt-check-ignore: copy sweep AZT-354 reworded an existing message
+    if (!ok) throw new Error(FROZEN_REFUND_FAILED) // debt-check-ignore: copy sweep AZT-354 reworded an existing message
     ids.forEach((id) => sent.add(id))
     progress.refunded += amount
     progress.hashes.push(hash)
