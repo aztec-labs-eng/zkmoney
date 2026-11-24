@@ -44,6 +44,8 @@ import {
   createRegistrationBroadcaster,
   registrationBroadcastCalls,
   noteSubscribed,
+  withdrawalExecutorFee,
+  recordBurnDuration,
   trackSubmission,
   trackWithdrawalSubmission,
   type BurnTx,
@@ -74,7 +76,6 @@ import {
   linkMadeBy,
   loadedRegistrations,
 } from "@obsidion/front-core"
-import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
   PaylinkService,
   type ContractService,
@@ -111,7 +112,6 @@ import {
   registrationOffer,
   signedSchedule,
 } from "@obsidion/wallet-features/registration/registrationAsk"
-import { recordBurnDuration } from "../withdraw/burnTiming"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
@@ -132,7 +132,7 @@ import { latestChainSeconds } from "./chainTime"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
-import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import {
   burnPayout,
   currentDeployment,
@@ -147,7 +147,7 @@ import {
   type SwapCommit,
   type PlannedLeg,
   type WithdrawStage,
-} from "../withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { CreateStage, LinkFlavor, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
@@ -1224,7 +1224,7 @@ export async function registrationSlice(
   }
   let withdrawal: WithdrawalOptions
   try {
-    withdrawal = payoutOptions(deps.session.page.config, tuple)
+    withdrawal = payoutOptions(deps.session.page.chain.l1Client(), tuple)
   } catch (err) {
     throw unpriced("withdrawal state", err)
   }
@@ -1613,8 +1613,8 @@ async function claimLinkToL1Flow(
   const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
-    : payoutOptions(config, tuple, swap, stablecoin)
+    ? { ...withdrawalOptions(chain.l1Client(), tuple), escrow: bridgeLeg.escrow }
+    : payoutOptions(chain.l1Client(), tuple, swap, stablecoin)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)

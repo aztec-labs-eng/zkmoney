@@ -5,7 +5,7 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { assignReads } from "../../../support/fakeReads"
+import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -27,11 +27,14 @@ const ACCOUNT = `0x${"ac".repeat(20)}` as Address
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 /** The source executor's withdrawal fee. */
 const FEE = parseUnits("0.1", 18)
+const PORTAL = `0x${"70".repeat(20)}`
+const EXECUTORS = fakeExecutors(PORTAL, FEE)
 const SWAP_TUPLE = {
+  ...EXECUTORS.tuple,
   l2Token: `0x${"11".repeat(32)}`,
   swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
   accountFactory: `0x${"af".repeat(20)}`,
-  portal: `0x${"70".repeat(20)}`,
+  portal: PORTAL,
   token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2Broadcaster: `0x${"1b".repeat(32)}`,
@@ -65,7 +68,7 @@ vi.mock("../../../../src/config/env", async (importOriginal) => ({
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped; swap tests
 // override the tuple. A swap asks the account factory for the claimer's account, which recovers
 // the escrow.
-const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}`, l2Token: SWAP_TUPLE.l2Token }
+const PORTAL_ONLY = { portal: PORTAL, l2Token: SWAP_TUPLE.l2Token, ...EXECUTORS.tuple }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
@@ -73,10 +76,6 @@ vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
     readContract: async ({ functionName }: { functionName: string }) =>
       functionName === "predictAccountAddress" ? ACCOUNT : undefined,
   }),
-}))
-vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
-  withdrawalExecutorFee: async () => FEE,
-  withdrawalExecutor: async () => ({ fee: FEE }),
 }))
 vi.mock("../../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   findHistoricTuple: vi.fn(),
@@ -93,10 +92,12 @@ vi.mock("../../../../src/lib/analytics", () => ({
   paylinkPh: async () => "ph",
   paylinkAmountBucket: (amount: bigint | undefined) => (amount === undefined ? "unknown" : "<500"),
 }))
+const recordBurnDuration = vi.hoisted(() => vi.fn(async (_durations: unknown, _ms: number) => {}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   upsertSavedL1WalletContact: vi.fn(),
   readPaylinkNote: async () => ({ amount: escrowAmount }),
+  recordBurnDuration,
 }))
 
 // The burn is the sdk's; here it only reports a mined tx. planSwapOnWithdraw stays real.
@@ -122,12 +123,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   }),
 }))
 
-const recordBurnDuration = vi.hoisted(() => vi.fn(async (_durations: unknown, _ms: number) => {}))
-vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/withdraw/burnTiming")>()),
-  recordBurnDuration,
-}))
-
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
   await import("../../../../src/features/paylink/sponsoredPaylink")
 const { TxInFlightError, fixed } = await import("@obsidion/front-core")
@@ -141,6 +136,7 @@ beforeEach(() => {
   assignReads(page.chain, {
     oxideTuple: async () => mockTuple(),
     txAmountCap: async () => TX_AMOUNT_CAP,
+    withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
   })
   Object.assign(page.sponsors, { context: async () => ({ fpcAddress: {}, policy: {} }) })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))

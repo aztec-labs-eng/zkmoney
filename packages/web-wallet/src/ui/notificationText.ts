@@ -37,7 +37,7 @@ import { fmt } from "../lib/fmt"
 import { shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
 import { fixedCents } from "@obsidion/wallet-features/money"
 import copy from "./notifications.copy"
-import { withdrawalFailureText } from "../features/withdraw/withdrawalFailure"
+import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
 
 export interface NotificationText {
   title: string

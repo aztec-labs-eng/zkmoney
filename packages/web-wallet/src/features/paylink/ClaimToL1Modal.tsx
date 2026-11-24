@@ -4,7 +4,16 @@ import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "vi
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { memoryStore, paylinkWindowRevert, type AddressScreener } from "@obsidion/front-core"
+import {
+  memoryStore,
+  type AddressScreener,
+  type FasterWithdrawal,
+  type WithdrawalPayout,
+  swapFloorAtomic,
+  withdrawalFeeDisplay,
+  type WithdrawalQuoteState,
+  paylinkWindowRevert,
+} from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import type { PaylinkL1Proof, SwappedStablecoinPayout } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -22,23 +31,22 @@ import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
-import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
-import type { WithdrawalPayout } from "../withdraw/withdrawalFee"
 import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
-import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import {
+  withdrawalReceiveAsset,
+  type WithdrawalReceiveAsset,
+} from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import {
   isStablecoinLeg,
   type PlannedLeg,
   type SwapCommit,
   type WithdrawStage,
-} from "../withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import {
   FEE_UNAVAILABLE_COPY,
-  swapFloorAtomic,
   useSwapSimulation,
   WithdrawalEstimate,
-  withdrawalFeeDisplay,
-  type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
 import { paylinkTuple } from "./paylinkSource"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
@@ -60,7 +68,7 @@ import { ChainIcon } from "../../ui/ChainIcon/ChainIcon"
 import { PickerList } from "../../ui/PickerList/PickerList"
 import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import claimCopy from "./ClaimToL1Modal.copy"
-import withdrawCopy from "../withdraw/WithdrawFlow/WithdrawFlow.copy"
+import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"
 import type { BridgeOutChoice } from "../withdraw/bridgeOut"
@@ -679,7 +687,7 @@ export function ClaimToL1Modal({
           <span>Token</span>
           <b>
             <img
-              src={bridge ? withdrawalReceiveAsset(bridge.token).icon : receiveOption.icon}
+              src={receiveAssetIcon(bridge ? bridge.token : receiveOption.id)}
               alt=""
               width={16}
               height={16}

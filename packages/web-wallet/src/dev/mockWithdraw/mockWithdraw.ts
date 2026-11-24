@@ -14,6 +14,9 @@ import {
   type WithdrawalRecord,
   type WithdrawalSpeedupEstimate,
   type Session,
+  type EtherfiAddressVerdict,
+  type LoadFasterWithdrawal,
+  type SwapQuote,
 } from "@obsidion/front-core"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
@@ -29,15 +32,12 @@ import {
 import type { L1AddressActivity } from "@obsidion/front-core"
 import { ETHERFI_CONTACT_NAME } from "../../features/withdraw/etherfi"
 import { ETHERFI_PROVIDER } from "../../session/savedL1Wallets"
-import type { EtherfiAddressVerdict } from "../../features/withdraw/etherfiCheck"
-import type { FreshQuote } from "../../features/withdraw/freshAddressGateway"
-import type { LoadFasterWithdrawal } from "../../features/withdraw/useFasterWithdrawal"
-import type { SwapQuote } from "../../features/withdraw/withdrawQuote"
+import type { FreshQuote } from "@obsidion/wallet-features/engine/withdraw/freshAddressGateway"
 import type { WithdrawStep } from "../../features/withdraw/withdrawQuoteView"
 import type { WithdrawStart } from "../../features/withdraw/WithdrawFlow/withdrawStart"
 import type { WithdrawSent } from "../../features/withdraw/WithdrawFlow/withdrawTransition"
-import type { WithdrawStage } from "../../features/withdraw/withdrawGateway"
-import type { WithdrawalReceiveAsset } from "../../features/withdraw/withdrawAssets"
+import type { WithdrawStage } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE, demoAcrossExit } from "../demoFixtures"
 import { playJourney, savedWallet, seedSavedWallets, type DemoMock } from "../demoMock"
 import type { WithdrawMockName } from "../../app/devRoutes"

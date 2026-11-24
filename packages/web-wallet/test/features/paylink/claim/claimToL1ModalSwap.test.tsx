@@ -51,9 +51,6 @@ vi.mock("../../../../src/features/paylink/emailClaim", () => ({
 vi.mock("../../../../src/features/withdraw/withdrawQuote", () => ({
   FEE_UNAVAILABLE_COPY: "fee-unavailable",
   SWAP_QUOTE_REFRESH_MS: 30_000,
-  withdrawalFeeDisplay: (state: { fee?: { floorAtomic?: bigint } }) =>
-    state.fee ? String(state.fee.floorAtomic ?? 1n) : undefined,
-  swapFloorAtomic: (state: { fee?: { floorAtomic?: bigint } }) => state.fee?.floorAtomic ?? 1n,
   useSwapSimulation: simulation,
   WithdrawalEstimate: ({ state }: { state: { estimate?: { amountOut: bigint } } }) => (
     <span>Swap estimate {String(state.estimate?.amountOut ?? "")}</span>

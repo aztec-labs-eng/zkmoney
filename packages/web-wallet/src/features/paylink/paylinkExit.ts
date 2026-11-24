@@ -35,8 +35,8 @@ import {
   type ChainSession,
   type Session,
   RAIL_VOUCHER,
+  withdrawalExecutorFee,
 } from "@obsidion/front-core"
-import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
@@ -45,7 +45,7 @@ import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelle
 import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
 import { historicTeeSigner } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import {
   burnPayout,
   currentDeployment,
@@ -60,7 +60,7 @@ import {
   type SwapCommit,
   type PlannedLeg,
   type WithdrawStage,
-} from "../withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 
 /** What a bearer exit needs beside the session's wallet and contracts: no account. */
@@ -237,10 +237,10 @@ async function cashOutLinkFlow(
   const withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple, payout)
   const fee = withdrawalFee + WITHDRAW_RELAYER_TIP
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
-  const { config } = deps.session.page
+  const l1 = deps.session.page.chain.l1Client()
   const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
-    : payoutOptions(config, tuple, swap, stablecoin)
+    ? { ...withdrawalOptions(l1, tuple), escrow: bridgeLeg.escrow }
+    : payoutOptions(l1, tuple, swap, stablecoin)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
   op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)

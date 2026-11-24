@@ -20,9 +20,9 @@ import {
   type ZkJwtProof,
   type ZkJwtProofs,
   type Session,
+  type WithdrawalPayout,
 } from "@obsidion/front-core"
 import { requireTupleField } from "../../config/oxideTuple"
-import type { WithdrawalPayout } from "../withdraw/withdrawalFee"
 import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
 import { signInWithGoogleIdToken } from "./googleRelay"
 import { WebZkJwtProver } from "./zkJwtProver"

@@ -4,7 +4,7 @@
  * owns, in the same store as the wallet's own, so the tracker finalizes it like any other.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { assignReads } from "../../../support/fakeReads"
+import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -28,9 +28,11 @@ const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 /** The escrow's whole balance; the burn takes all of it and the portal's fee comes out of it. */
 const ESCROW = parseUnits("25", 18)
-const SOURCE = { portal: `0x${"70".repeat(20)}`, l2Token: `0x${"11".repeat(32)}` }
 /** The source executor's withdrawal fee. */
 const FEE = parseUnits("0.1", 18)
+const PORTAL = `0x${"70".repeat(20)}`
+const EXECUTORS = fakeExecutors(PORTAL, FEE)
+const SOURCE = { portal: PORTAL, l2Token: `0x${"11".repeat(32)}`, ...EXECUTORS.tuple }
 /** The L1 client every burn's sdk options carry. */
 const L1 = { l1: true }
 
@@ -43,10 +45,6 @@ vi.mock("../../../../src/config/env", async (importOriginal) => ({
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
   l1PublicClient: () => L1,
-}))
-vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
-  withdrawalExecutorFee: async () => FEE,
-  withdrawalExecutor: async () => ({ fee: FEE }),
 }))
 const claimSponsorRail = vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } }))
 
@@ -88,10 +86,15 @@ const { planPayoutLeg, linkSecret } = vi.hoisted(() => ({
   ),
   linkSecret: { toString: () => "test-secret" },
 }))
-vi.mock("../../../../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/withdraw/withdrawGateway")>()),
-  planPayoutLeg,
-}))
+vi.mock(
+  "../../../../../wallet-features/src/engine/withdraw/withdrawGateway",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@obsidion/wallet-features/engine/withdraw/withdrawGateway")
+    >()),
+    planPayoutLeg,
+  }),
+)
 
 const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi.hoisted(() => ({
   exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({
@@ -137,6 +140,7 @@ beforeEach(() => {
     oxideTuple: async () => SOURCE,
     txAmountCap: async () => 5166n * 10n ** 18n,
     tokenImmutablesOf: async () => ({ symbol: "DAI", decimals: 18 }),
+    withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
   })
   Object.assign(page.sponsors, { rail: claimSponsorRail })
   switchSession(activeNamespace(testCore().device), pageSessionDeps(page))

@@ -10,7 +10,7 @@ export function flowFixturePlugin(walletDir) {
       ["features/contacts/contactPay.ts", "contact-pay.ts"],
       ["features/paylink/sponsoredPaylink.ts", "paylinks.ts"],
       ["features/paylink/paylinkExit.ts", "paylink-exit.ts"],
-      ["features/withdraw/withdrawGateway.ts", "withdraw.ts"],
+      ["../../wallet-features/src/engine/withdraw/withdrawGateway.ts", "withdraw.ts"],
       ["../../wallet-features/src/engine/deposit/fundDeposit.ts", "deposits.ts"],
       ["../../wallet-features/src/engine/deposit/sipaAddresses.ts", "deposit-addresses.ts"],
       ["../../wallet-features/src/engine/broadcasts/slotExecutor.ts", "slot-executor.ts"],
@@ -18,9 +18,9 @@ export function flowFixturePlugin(walletDir) {
       ["../../front-core/src/engine/deposits/l1DepositTokenBalance.ts", "deposit-balance.ts"],
       ["app/depositProcessing.ts", "deposit-processing.ts"],
       ["features/allowance/readAllowance.ts", "allowance.ts"],
-      ["features/withdraw/withdrawQuote.tsx", "withdraw-quote.ts"],
+      ["features/withdraw/withdrawQuote.tsx", "swap-simulation.ts"],
       ["features/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
-      ["features/withdraw/etherfiCheck.ts", "etherfi-check.ts"],
+      ["features/withdraw/useEtherfiAddressVerdict.ts", "etherfi-check.ts"],
       ["features/requests/accountlessRequest.ts", "request-landing.ts"],
       ["lib/feedback.ts", "feedback.ts"],
       ["features/registration/webRegistration.ts", "registration.ts"],
@@ -97,6 +97,14 @@ export function flowFixturePlugin(walletDir) {
         owner === path.join(walletDir, "src/app/sessionTasks.ts")
       ) {
         return path.join(fixtures, "savings-quotes.ts")
+      }
+      // The page prices a swap-on-withdraw through the withdraw quote fixture, which carries the
+      // capacity fixture's reads too.
+      if (
+        source === "@obsidion/front-core" &&
+        owner === path.join(walletDir, "src/app/pageChain.ts")
+      ) {
+        return path.join(fixtures, "withdraw-quote.ts")
       }
       if (source === "@obsidion/front-core" && capacityReaders.has(owner)) {
         return path.join(fixtures, "capacity.ts")

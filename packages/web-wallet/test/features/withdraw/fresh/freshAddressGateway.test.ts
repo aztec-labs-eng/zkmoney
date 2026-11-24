@@ -4,7 +4,7 @@
  * withdrawal executor swaps the gas share; the ETH route's escrow takes none.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { assignReads } from "../../../support/fakeReads"
+import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
 import type { AccountKit } from "@obsidion/front-core"
@@ -17,14 +17,16 @@ const BURN_TX = `0x${"0b".repeat(32)}` as Hex
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 const RECIPIENT = getAddress(`0x${"dd".repeat(20)}`) as Address
 const ACCOUNT = getAddress(`0x${"ac".repeat(20)}`)
+const PORTAL = `0x${"70".repeat(20)}`
+// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+const EXECUTORS = fakeExecutors(PORTAL)
 const SWAP_TUPLE = {
   swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
   accountFactory: `0x${"af".repeat(20)}`,
-  portal: `0x${"70".repeat(20)}`,
+  portal: PORTAL,
   token: `0x${"da".repeat(20)}`,
   l2Broadcaster: `0x${"1b".repeat(32)}`,
-  plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
-  stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
+  ...EXECUTORS.tuple,
   l2Token: `0x${"2a".repeat(32)}`,
 }
 
@@ -47,14 +49,6 @@ const INPUT = {
   quote: QUOTE,
 }
 
-// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
-vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
-  withdrawalExecutorFee: async () => 0n,
-  activeWithdrawalFee: async () => 0n,
-  activeWithdrawalExecutor: async () => ({ fee: 0n }),
-  withdrawalExecutor: async () => ({ fee: 0n }),
-  useActiveWithdrawalFee: () => 0n,
-}))
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
   l1Transport: () => ({}),
@@ -73,7 +67,7 @@ const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
 const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 
 const { submitFreshAddressWithdrawal } = await import(
-  "../../../../src/features/withdraw/freshAddressGateway"
+  "@obsidion/wallet-features/engine/withdraw/freshAddressGateway"
 )
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"
@@ -84,6 +78,7 @@ beforeEach(() => {
   assignReads(page.chain, {
     oxideTuple: async () => ({ ...SWAP_TUPLE }),
     currentTxAmountCap: async () => TX_AMOUNT_CAP,
+    withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
   })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })

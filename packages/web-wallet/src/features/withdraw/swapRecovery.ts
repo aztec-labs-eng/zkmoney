@@ -38,7 +38,10 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
 import { getL1Clients } from "../../session/l1Wallet"
-import { sessionSwapRecoverer, type SwapRecoverer } from "./withdrawGateway"
+import {
+  sessionSwapRecoverer,
+  type SwapRecoverer,
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 
 export interface SwapExitOptions {
   wagmi: Config

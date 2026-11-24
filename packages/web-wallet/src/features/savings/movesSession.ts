@@ -84,7 +84,7 @@ import {
   withdrawalOptions,
   type BurnSession,
   type RescanToken,
-} from "../withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import { moveSummary } from "./moveSummary"
 
 const RETRY = { baseMs: 30_000, maxMs: 30_000 }
@@ -309,7 +309,7 @@ function browserAccount(
       const kit = { ...parts, tokenService: main }
       const sponsor = await kit.session.page.sponsors.context(kit, RAIL_REGISTERED)
       const tokenInfo = await sourceToken.fetchTokenInformation()
-      const options = withdrawalOptions(page.config, source.tuple)
+      const options = withdrawalOptions(page.chain.l1Client(), source.tuple)
       const { escrow, multiStep } = request.withdrawal
       const skyArgs = escrow && "sky" in escrow.memo ? escrow.memo.sky : undefined
       if (!skyArgs && !multiStep)

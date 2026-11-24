@@ -5,13 +5,17 @@ import {
   memoryStore,
   upsertSavedL1WalletContact,
   type AddressScreener,
+  type PasskeyPolicy,
   type QueryEntry,
   type QueryState,
   type ReadonlyStore,
   type WithdrawalRecord,
   type Session,
+  recordBurnDuration,
+  type SwapQuote,
+  ACTIVE_SOURCE,
+  type SwapKey,
 } from "@obsidion/front-core"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
@@ -28,16 +32,13 @@ import {
   type BridgeOutAnswer,
   type BridgeOutAsk,
 } from "../bridgeOutQuote"
-import { recordBurnDuration } from "../burnTiming"
 import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "../etherfi"
-import { submitFreshAddressWithdrawal } from "../freshAddressGateway"
+import { submitFreshAddressWithdrawal } from "@obsidion/wallet-features/engine/withdraw/freshAddressGateway"
 import {
   submitSponsoredWithdrawal,
   type WithdrawDeps,
   type WithdrawStage,
-} from "../withdrawGateway"
-import type { SwapQuote } from "../withdrawQuote"
-import { ACTIVE_SOURCE, type SwapKey } from "../swapQuotes"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import {
   CENT,
   bridgeFee,
@@ -52,9 +53,9 @@ import {
   type WithdrawQuotes,
   type WithdrawStep,
 } from "../withdrawQuoteView"
-import type { WithdrawalSpeed } from "../WithdrawalSpeedPicker"
-import type { WithdrawalReceiveAsset } from "../withdrawAssets"
-import { connectedRecipient } from "./walletRecipient"
+import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { connectedRecipient } from "@obsidion/wallet-features/engine/withdraw/walletRecipient"
 import type { WithdrawStart } from "./withdrawStart"
 import { withdrawTransition, type WithdrawEvent, type WithdrawState } from "./withdrawTransition"
 import type { SavedL1Wallet } from "@obsidion/front-core"
@@ -75,6 +76,8 @@ export interface WithdrawFlowDeps {
     onStage: (stage: WithdrawStage) => void,
   ): Promise<SentRecord>
   auth: { beginSigning(): AbortController; endSigning(window: AbortController): void }
+  /** Whether a send failed because the user closed its passkey prompt. */
+  passkey: Pick<PasskeyPolicy, "isCancelled">
   /** Saves the recipient as a contact; absent for a visitor. */
   saveRecipient?: (plan: WithdrawPlan, etherfi: boolean) => Promise<unknown>
   saveEtherfi?: (address: `0x${string}`, previous?: `0x${string}`) => Promise<unknown>
@@ -185,6 +188,7 @@ export function withdrawFlowDeps(
     signing,
     send: sendPlan(session),
     auth: session.auth,
+    passkey: page.platform.passkey,
     saveRecipient: contacts
       ? (plan, etherfi) =>
           upsertSavedL1WalletContact(contacts, {
@@ -601,7 +605,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
           void bestEffort("unknown", deps.saveRecipient(plan, etherfiCash))
         dispatch({ type: "staged", stage: undefined, localId: record.localId })
       } catch (e) {
-        if (cancelled.signal.aborted || isPasskeyCancelled(e)) {
+        if (cancelled.signal.aborted || deps.passkey.isCancelled(e)) {
           outcome.cancel()
           if (!s().closed) dispatch({ type: "cancelled" })
           return

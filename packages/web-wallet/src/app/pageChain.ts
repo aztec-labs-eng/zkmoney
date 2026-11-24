@@ -39,6 +39,17 @@ import {
   type ArrivalGrid,
   activeCapacityKey,
   loadArrivalGrid,
+  withdrawalExecutor,
+  etherfiVerdicts,
+  type EtherfiAddressVerdict,
+  simulateSwapForTuple,
+  type ExecutorTerms,
+  type SwapArgs,
+  type SwapQuote,
+  swapQuotes,
+  type FasterWithdrawalQuote,
+  trackerRails,
+  withdrawalReads,
 } from "@obsidion/front-core"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
@@ -56,25 +67,15 @@ import {
   type BridgeOutPriced,
   type WebBridgeOut,
 } from "../features/withdraw/bridgeOutQuote"
-import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
-import {
-  simulateSwapForTuple,
-  type ExecutorTerms,
-  type SwapArgs,
-  type SwapQuote,
-} from "../features/withdraw/withdrawQuote"
-import { swapQuotes } from "../features/withdraw/swapQuotes"
-import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
+import { etherfiDeps } from "../features/withdraw/etherfiClients"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge, bridgeChainFor } from "../session/walletChains"
 import { resolveTagViaRegistry } from "@obsidion/wallet-features/engine/contacts/registryResolution"
-import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
 
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
 export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
 
 const paylinkSource = () => import("../features/paylink/paylinkSource")
-const withdrawalFee = () => import("../features/withdraw/withdrawalFee")
 
 /** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
 export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>
@@ -166,10 +167,7 @@ export function createPageChain(
   })
   const paylinkExecutors = query<[string], WithdrawalExecutor>("paylinkExecutor", {
     load: async (token) => {
-      const [{ paylinkTuple }, { withdrawalExecutor }] = await Promise.all([
-        paylinkSource(),
-        withdrawalFee(),
-      ])
+      const { paylinkTuple } = await paylinkSource()
       return withdrawalExecutor(
         reads,
         await paylinkTuple({ config, chain: reads }, token),
@@ -204,10 +202,7 @@ export function createPageChain(
     ),
     ...withdrawalReads(client, query),
     activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
-      load: async (signal) => {
-        const { withdrawalExecutor } = await withdrawalFee()
-        return withdrawalExecutor(reads, await tuple.read(signal), "stablecoin")
-      },
+      load: async (signal) => withdrawalExecutor(reads, await tuple.read(signal), "stablecoin"),
     })(),
     paylinkExecutor: paylinkExecutors,
     paylinkTuple: paylinkTuples,
@@ -337,7 +332,7 @@ export function createPageReads(
           load: loaders.etherfiVerdict,
           stale: 0,
         })
-      : etherfiVerdicts(query, config),
+      : etherfiVerdicts(query, () => etherfiDeps(config)),
     /** The swap simulations a withdrawal prices its route with, keyed by its inputs. */
     swapQuote: swapQuotes(query, {
       active: (signal) => chain.oxideTuple.read(signal),

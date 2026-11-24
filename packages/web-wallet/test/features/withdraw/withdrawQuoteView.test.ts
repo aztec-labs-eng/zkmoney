@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { BalanceView } from "@obsidion/front-core"
+import type { BalanceView, WithdrawalQuoteState } from "@obsidion/front-core"
 import { withdrawInitial } from "../../../src/features/withdraw/WithdrawFlow/withdrawScreenFlow"
 import type { WithdrawState } from "../../../src/features/withdraw/WithdrawFlow/withdrawTransition"
 import {
@@ -10,7 +10,6 @@ import {
   type BridgeOutChain,
   type BridgeOutPriced,
 } from "../../../src/features/withdraw/bridgeOutQuote"
-import type { WithdrawalQuoteState } from "../../../src/features/withdraw/withdrawQuote"
 import {
   bridgeKey,
   feeRoute,

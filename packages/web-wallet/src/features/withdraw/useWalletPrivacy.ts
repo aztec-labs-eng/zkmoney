@@ -10,10 +10,18 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import { isEtherfiContact } from "../../session/savedL1Wallets"
-import { localVerdict, useDepositFunders, withdrawalsTo } from "./addressFacts"
-import type { AddressFacts } from "./addressFacts"
-import { privacyLevel, privacyRing } from "./privacyRing"
-import type { PrivacyLevel, PrivacyRing } from "./privacyRing"
+import {
+  localVerdict,
+  withdrawalsTo,
+  type AddressFacts,
+} from "@obsidion/wallet-features/withdraw/addressFacts"
+import { useDepositFunders } from "./useAddressFacts"
+import {
+  privacyLevel,
+  privacyRing,
+  type PrivacyLevel,
+  type PrivacyRing,
+} from "@obsidion/wallet-features/withdraw/privacyRing"
 import { useWithdrawals } from "./useWithdrawals"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 

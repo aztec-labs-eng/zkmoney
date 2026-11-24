@@ -84,6 +84,9 @@ import {
   seedRegistrationCandidates,
   chainFunding,
   broadcastState,
+  fasterOffers,
+  type FasterOffer,
+  loadFasterWithdrawal,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -143,8 +146,6 @@ import {
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { admissionRules, askRules } from "../features/registration/askRules"
-import { fasterOffers } from "../features/withdraw/fasterOffers"
-import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
 import { registrationPricing } from "@obsidion/wallet-features/engine/registration/registrationPricing"
 import { registrationRecovery } from "@obsidion/wallet-features/engine/registration/registrationRecovery"
 import {
@@ -171,7 +172,7 @@ import {
   rescanWithdrawals,
   withdrawalRescan,
   type RescanDeps,
-} from "../features/withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import { createContactsByL2 } from "@obsidion/wallet-features/engine/contacts/inboxPorts"
 import { saveIdentity } from "../session/account"
 import { signedInAccount } from "../session/session"
@@ -1015,6 +1016,7 @@ declare module "@obsidion/front-core" {
     registrationPayloads: RegistrationPayloads
     oweRegistrationBroadcast: NonNullable<OxideResumeDeps["oweBroadcast"]>
     holdBroadcast: (address: string) => () => void
+    fasterOffer: FasterOffer
   }
   interface SessionTasks {
     sipaBroadcasts: Task
