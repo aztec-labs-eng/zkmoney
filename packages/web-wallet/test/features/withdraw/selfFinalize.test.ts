@@ -47,10 +47,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   buildWithdrawFinalizationCall: sdk.buildWithdrawFinalizationCall,
 }))
 vi.mock("../../../src/platform/desktopBridge", () => bridge)
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  l1Transport: () => () => ({ request: async () => null }),
-}))
 
 const { WithdrawFinalizationError } = await import("@obsidion/sdk")
 const { finalizeChannel, finalizeWalletFor, selfFinalize, selfFinalizeWithdrawal } = await import(

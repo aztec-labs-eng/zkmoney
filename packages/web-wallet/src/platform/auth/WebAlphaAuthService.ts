@@ -19,7 +19,6 @@ import {
   type RecoverResult,
   type SignInAuth,
   type SignupAuth,
-  type UnsettledRecovery,
   type WebAuthnData,
   type Write,
   WalletError,
@@ -145,9 +144,6 @@ export type RecoverPasskeyRequest = {
 }
 
 export type { MismatchVerdict, Observation }
-export type { AccountPasskeys, BeginRecoveryResult, UnsettledRecovery }
-export type { RecoverResult as WebRecoverResult }
-export { isUnsettled }
 
 /** An unlock ceremony in flight, with the signal that decides who may join it. */
 type UnlockFlight = { promise: Promise<void>; signal?: AbortSignal }

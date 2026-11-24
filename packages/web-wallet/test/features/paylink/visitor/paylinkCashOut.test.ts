@@ -37,10 +37,6 @@ const SOURCE = { portal: PORTAL, l2Token: `0x${"11".repeat(32)}`, ...EXECUTORS.t
 /** The L1 client every burn's sdk options carry. */
 const L1 = { l1: true }
 
-vi.mock("../../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/config/env")>()),
-  l1Transport: () => ({}),
-}))
 // The portal alone resolves no withdrawal wiring, so the record carries no deployment and the chain
 // watcher is skipped — the assertions here are about what the burn writes, not about finalization.
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({

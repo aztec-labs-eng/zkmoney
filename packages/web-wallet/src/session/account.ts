@@ -8,8 +8,6 @@ import { bestEffort } from "@obsidion/core/errors"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
 import { activeNamespace } from "./session"
 
-export { collectOnboardingKeys, sessionOwnsAccount } from "@obsidion/front-core"
-
 /** Where the page's identity writes go: the committed account's namespace. */
 type IdentityPage = Pick<Session["page"], "database" | "device" | "config">
 

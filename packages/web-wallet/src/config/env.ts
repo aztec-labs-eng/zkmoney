@@ -671,5 +671,3 @@ export async function resolveBootConfig(
     ...(customProfileUrl ? { customProfileUrl } : {}),
   }
 }
-
-export { l1Transport } from "@obsidion/front-core"

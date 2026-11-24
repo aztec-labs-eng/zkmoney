@@ -3,6 +3,7 @@ import { act, StrictMode, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { RouteRefusal } from "@obsidion/front-core"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 
 declare global {
@@ -11,7 +12,6 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const { PasskeyRefusal } = await import("../../../src/features/identity/PasskeyRefusal")
-type RouteRefusal = import("../../../src/features/identity/PasskeyRefusal").RouteRefusal
 const errors = await import("@obsidion/passkey-web")
 const { stashClaimLink } = await import("@obsidion/front-core")
 const { CONNECT_STASH_KEY } = await import("@obsidion/wallet-features/connectStash")

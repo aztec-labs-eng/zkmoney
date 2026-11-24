@@ -25,6 +25,7 @@ import {
   type RequestInlinePacket,
   serviceStatus,
   loadDepositTokens,
+  l1Transport,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -37,7 +38,7 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { fireEvent, reportLanding } from "../../lib/analytics"
 import { usdBalance } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"

@@ -51,8 +51,9 @@ import {
   type FasterWithdrawalQuote,
   trackerRails,
   withdrawalReads,
+  l1Transport,
 } from "@obsidion/front-core"
-import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
+import { l1ChainFor, type WebWalletConfig } from "../config/env"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
 import type { PageChain, PageFacts } from "../session/pageChain"
 import {

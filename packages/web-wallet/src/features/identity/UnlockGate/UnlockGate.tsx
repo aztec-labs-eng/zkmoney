@@ -7,6 +7,7 @@ import {
   serviceStatus,
   type Service,
   type ServiceState,
+  type RouteRefusal,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionAccount } from "@obsidion/sdk"
@@ -30,7 +31,7 @@ import { BootSplash } from "../../../ui/PxeBoot"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/identity/UnlockGate/UnlockGate.copy"
-import { PasskeyRefusal, isPasskeyNotOffered, type RouteRefusal } from "../PasskeyRefusal"
+import { PasskeyRefusal, isPasskeyNotOffered } from "../PasskeyRefusal"
 import { BACKUP_ENVELOPE, STORED_ADDRESS_MISMATCH } from "@obsidion/front-core"
 import { KeyCards } from "../KeyCards"
 import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"

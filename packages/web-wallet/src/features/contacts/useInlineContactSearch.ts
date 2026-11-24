@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { accountContacts, normalizeTag, type ContactRow } from "@obsidion/front-core"
+import {
+  accountContacts,
+  normalizeTag,
+  probeNameAvailability,
+  type ContactRow,
+} from "@obsidion/front-core"
 import { useInlineAddContact, useStore, type InlineAddedContact } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import {
@@ -11,7 +16,6 @@ import {
   inlinePanelState,
   shouldResolveInline,
 } from "@obsidion/wallet-features/contacts/contactsView"
-import { probeNameAvailability } from "../registration/nameAvailability"
 import { addContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
 
 /**

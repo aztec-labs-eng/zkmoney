@@ -30,28 +30,6 @@ vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const originalFetch = globalThis.fetch
 
-// viem's HTTP transport cannot run under jsdom; the app's L1 reads go through `fetch`, which the
-// demo's RPC stub answers.
-vi.mock("../../src/config/env", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/config/env")>()
-  const { custom } = await import("viem")
-  return {
-    ...actual,
-    l1Transport: (config: { l1RpcUrl: string }) =>
-      custom({
-        request: async ({ method, params }) => {
-          const response = await fetch(config.l1RpcUrl, {
-            method: "POST",
-            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-          })
-          const { result, error } = await response.json()
-          if (error) throw new Error(error.message)
-          return result
-        },
-      }),
-  }
-})
-
 /** The injected provider, un-narrowed: these tests probe methods viem's union doesn't model. */
 const injected = () =>
   window.ethereum as unknown as {

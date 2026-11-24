@@ -2,6 +2,7 @@ import { useMemo } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import {
+  collectOnboardingKeys,
   memoryStore,
   NO_SERVICE,
   serviceStatus,
@@ -13,7 +14,6 @@ import { bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import type { TabKey, tabStash } from "../../platform/storage/tabStash"
 import type { WebWalletConfig } from "../../config/env"
-import { collectOnboardingKeys } from "../../session/account"
 import { isWalletRejection } from "../../session/l1Wallet"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 import { useSession } from "../../session/session"

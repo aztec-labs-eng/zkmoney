@@ -61,10 +61,6 @@ const prepared = {
 // The escrow note the burn spends; the link itself carries no amount.
 let escrowAmount = parseUnits("120", 18)
 
-vi.mock("../../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/config/env")>()),
-  l1Transport: () => ({}),
-}))
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped; swap tests
 // override the tuple. A swap asks the account factory for the claimer's account, which recovers
 // the escrow.

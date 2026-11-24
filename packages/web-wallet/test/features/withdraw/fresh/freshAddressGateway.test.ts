@@ -49,10 +49,6 @@ const INPUT = {
   quote: QUOTE,
 }
 
-vi.mock("../../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/config/env")>()),
-  l1Transport: () => ({}),
-}))
 const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
   functionName === "predictAccountAddress" ? ACCOUNT : undefined,
 )

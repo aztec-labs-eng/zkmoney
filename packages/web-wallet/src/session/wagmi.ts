@@ -12,7 +12,8 @@ import {
   walletConnectWallet,
   zerionWallet,
 } from "@rainbow-me/rainbowkit/wallets"
-import { l1Transport, type WebWalletConfig } from "../config/env"
+import { l1Transport } from "@obsidion/front-core"
+import type { WebWalletConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { rabbyWallet } from "./rabbyWallet"
 import { walletChains } from "./walletChains"

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeExecutors, fakeReads } from "../../support/fakeReads"
 import { testPage, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
+import { getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { stablecoinPayoutMinOut, type ScannedWithdrawEvent } from "@obsidion/sdk"
 import {
@@ -47,11 +47,6 @@ const SWAP_TUPLE = {
 
 // The executor's withdrawal fee is priced in its own suites; here it costs nothing.
 const executorAt = vi.fn(async (..._args: unknown[]) => ({ fee: 0n }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  // The tracker's rails build an L1 client this suite never reads.
-  l1Transport: () => custom({ request: async () => undefined }),
-}))
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped. Swap tests
 // override the tuple per-test via mockTuple.
 const PORTAL_ONLY = { portal: PORTAL, ...EXECUTORS.tuple }

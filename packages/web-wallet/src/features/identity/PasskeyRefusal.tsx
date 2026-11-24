@@ -44,8 +44,6 @@ import { OpenInBrowser } from "./OpenInBrowser/OpenInBrowser"
 
 export type { RefusalState }
 
-export type { RouteRefusal }
-
 /** The update line, worded by the macOS version Client Hints report; a late answer still counts. */
 function MacUpdateLine() {
   const info = useStore(useSession().page.userAgent)

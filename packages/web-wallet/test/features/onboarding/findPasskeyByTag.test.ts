@@ -82,10 +82,10 @@ const { isCommittedFailure } = await import(
   "@obsidion/wallet-features/flows/identity/passkeyAccount"
 )
 const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
-const { collectOnboardingKeys } = await import("../../../src/session/account")
 const byTag = await import("@obsidion/wallet-features/flows/onboarding/findPasskeyByTag")
 const { diagnoseUnknown } = byTag
 const {
+  collectOnboardingKeys,
   composeWireNameHash,
   credentialIdHash,
   credentialIdToMetadata,

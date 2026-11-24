@@ -13,6 +13,7 @@ import {
   selectRecoveredMsk,
   memoryBackend,
   openDatabase,
+  isUnsettled,
   type Database,
 } from "@obsidion/front-core"
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
@@ -37,7 +38,7 @@ import {
 import { backupNudge } from "@obsidion/wallet-features/backupPasskey/backupReminder"
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
-import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"
+import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import {
   type BackupRecord,
   WebPasskeyIdentityMap,

@@ -37,6 +37,7 @@ import {
   readL1DepositTokenBalance,
   registrationFunnel,
   pageSpeedupEstimator,
+  l1Transport,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -52,7 +53,7 @@ import { createPublicClient, type Address } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
-import { l1ChainFor, l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
+import { l1ChainFor, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccount"
