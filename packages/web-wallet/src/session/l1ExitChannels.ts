@@ -14,10 +14,10 @@ import {
   type L1ExitChannel,
   type L1ExitStage,
 } from "@obsidion/front-core"
-import { l1ChainFor, type WebWalletConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { submitViaDesktopBridge } from "../../platform/desktopBridge"
-import { getL1Clients } from "../../session/l1Wallet"
+import { l1ChainFor, type WebWalletConfig } from "../config/env"
+import { l1PublicClient } from "../config/oxideTuple"
+import { submitViaDesktopBridge } from "../platform/desktopBridge"
+import { getL1Clients } from "./l1Wallet"
 import copy from "./l1ExitChannels.copy"
 
 /**

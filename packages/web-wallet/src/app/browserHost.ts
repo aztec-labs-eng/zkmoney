@@ -44,7 +44,7 @@ import { sendErrorReport } from "../errors/shareErrorReport"
 import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSignIn"
 import { PasskeyMismatchError } from "../platform/auth/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../platform/auth/signUpSheetOptions"
-import { desktopBridgeChannel, injectedWalletChannel } from "../features/sipa/l1ExitChannels"
+import { desktopBridgeChannel, injectedWalletChannel } from "../session/l1ExitChannels"
 import { backupRefusal, securityKeyWithoutPrf } from "../platform/auth/backupCreation"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import {
