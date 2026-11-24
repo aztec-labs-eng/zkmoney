@@ -40,6 +40,8 @@ import {
   NATIVE_ETH,
   type SipaFundingToken,
   type Session,
+  healRegistrationDeposits,
+  type RegistrationSeedStores,
 } from "@obsidion/front-core"
 import {
   predictAccountAddress,
@@ -51,10 +53,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../../session/pageChain"
 import { l1PublicClient, requireTupleField } from "../../../config/oxideTuple"
-import {
-  healRegistrationDeposits,
-  type RegistrationSeedStores,
-} from "../../registration/registrationDepositSeed"
 import {
   registrationCandidates,
   seedRegistrationCandidates,

@@ -24,6 +24,7 @@ const FIELDS: Record<Field, true> = {
 
 /** Members that are no read: a fake for one stands as given. */
 const PLAIN = new Set([
+  "l1Client",
   "invalidateDeployment",
   "broadcasterArtifact",
   "ensClient",

@@ -16,7 +16,7 @@ import type {
   WithdrawalExecutor,
   WithdrawalExecutorKind,
 } from "@obsidion/sdk"
-import type { Address, Hex } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import type { WebWalletConfig } from "../config/env"
 import type { OxideEnv } from "../config/oxideTuple"
 
@@ -26,6 +26,8 @@ import type { OxideEnv } from "../config/oxideTuple"
  * that takes arguments is a keyed read: it returns one entry per key.
  */
 export interface PageChain extends ChainFacts, ChainReads {
+  /** An L1 client over the page's chain and RPC. */
+  l1Client(): PublicClient
   /** The oxide env every onboarding rail builds. */
   oxideEnv: QueryEntry<OxideEnv>
   /** The capacity bucket new deposits of `rowToken`'s row fund, the pinned bridge's when unset. */

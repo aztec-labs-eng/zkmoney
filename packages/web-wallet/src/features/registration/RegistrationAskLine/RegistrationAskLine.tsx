@@ -1,9 +1,8 @@
 import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { isTicketSignup } from "@obsidion/front-core"
+import { isTicketSignup, quoteExpired } from "@obsidion/front-core"
 import { useOpenRegistration } from "../openRegistration"
 import {
-  quoteExpired,
   quotedRegistrationKind,
   registrationQuote,
   scheduleForRecord,

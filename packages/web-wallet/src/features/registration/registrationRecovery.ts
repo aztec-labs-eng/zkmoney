@@ -5,6 +5,8 @@ import {
   type PendingRegistrationRecord,
   type RegistrationRecovery,
   type RegistrationRecoveryDeps,
+  healRegistrationDeposits,
+  type RegistrationSeedStores,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { l1PublicClient } from "../../config/oxideTuple"
@@ -13,11 +15,12 @@ import { useSession } from "../../session/session"
 import { loadDepositTokens, sipaFundingTokens, tokenMetadata } from "../sipa/loadDepositFacts"
 import { admissionFloor, refundedEntry } from "@obsidion/wallet-features/registration/admission"
 import { askRules } from "./askRules"
-import { healRegistrationDeposits, type RegistrationSeedStores } from "./registrationDepositSeed"
 
 export function registrationRecovery(
   own: RegistrationSeedStores &
-    Pick<RegistrationRecoveryDeps, "registrations" | "sipaDeposits"> & { page: PageFacts },
+    Pick<RegistrationRecoveryDeps, "registrations" | "sipaDeposits"> & {
+      page: PageFacts & { now: () => number }
+    },
 ): RegistrationRecovery {
   const { config } = own.page
   return createRegistrationRecovery({

@@ -2,11 +2,14 @@
 import { vi } from "vitest"
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { createRegistrationRecovery, type Session } from "@obsidion/front-core"
+import {
+  createRegistrationRecovery,
+  type Session,
+  makeRegistrationDepositSeeder,
+} from "@obsidion/front-core"
 import type { ClaimDeps } from "../../src/features/onboarding/oxideOnboarding"
 import { admissionFloor, refundedEntry } from "@obsidion/wallet-features/registration/admission"
 import { askRules } from "../../src/features/registration/askRules"
-import { makeRegistrationDepositSeeder } from "../../src/features/registration/registrationDepositSeed"
 
 export const OWNER = `0x${"11".repeat(20)}` as Address
 export const OLD = `0x${"22".repeat(20)}` as Address
@@ -126,6 +129,7 @@ export function claimHarness(session: Session, tag = "demo") {
         feeToken: TOKEN,
         l1ChainId: ENV.l1ChainId,
         networkId: "0xnet",
+        now: () => Date.now(),
       }),
       r1Key: { qx: HASH, qy: HASH },
       credentialId: "Y3JlZC1pZC0wMDE",

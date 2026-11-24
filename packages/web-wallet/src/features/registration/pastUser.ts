@@ -1,7 +1,7 @@
 import { useMemo } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
-import { memoryStore, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
+import { memoryStore, NO_SERVICE, serviceStatus, readStash } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
@@ -19,7 +19,6 @@ import {
 } from "./pastUserClaim"
 import { NotPastUserError, provePastUser, signPastUserMessage } from "./pastUserProver"
 import { accountServiceFor } from "./registrationDeps"
-import { readStash } from "./signupStash"
 
 /** `not_found` and `claimed` end a check that cannot pass with this wallet. */
 export type PastUserStep = "connect" | "sign" | "check" | "confirmed" | "not_found" | "claimed"

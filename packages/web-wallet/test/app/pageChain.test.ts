@@ -203,6 +203,7 @@ describe("createPageChain", () => {
       Exclude<
         keyof PageChain,
         | "invalidateDeployment"
+        | "l1Client"
         | "broadcasterArtifact"
         | "ensClient"
         | "ensName"

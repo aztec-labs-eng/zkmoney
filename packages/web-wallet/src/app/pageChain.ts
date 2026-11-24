@@ -183,6 +183,7 @@ export function createPageChain(
   const reads: PageChain & { bridgeOut: BridgeOutBuilder } = {
     ...chainFacts,
     ...chainReads,
+    l1Client: client,
     /** Kept for {@link RESOLVER_OPERATOR_REUSE_MS}: the resolver operator is reused that long. */
     oxideEnv: query<[], OxideEnv>("oxideEnv", {
       load: async (signal) => {

@@ -1,8 +1,7 @@
 /** A sheet that picks a tag: what is typed, whether it is free, and the pick it runs. */
-import { derived, memoryStore, normalizeTag } from "@obsidion/front-core"
+import { derived, memoryStore, normalizeTag, type SignupStash } from "@obsidion/front-core"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { nameCheck, type NameAvailability, type ProbePage } from "./nameAvailability"
-import type { SignupStash } from "./signupStash"
 
 const VERDICTS: Partial<Record<NameAvailability, string>> = {
   "available": "available",

@@ -7,6 +7,7 @@ import {
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
 } from "@obsidion/front-core"
+export { requireTupleField } from "@obsidion/front-core"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { PageChain } from "../session/pageChain"
 import { l1Transport, type WebWalletConfig } from "./env"
@@ -48,22 +49,6 @@ export function fleetUrl(
   tuple: Pick<OxideEnvTuple, "enclaveUrl">,
 ): string {
   return config.enclaveUrl ? `${config.enclaveUrl}/rpc` : tuple.enclaveUrl
-}
-
-/**
- * Read a manifest field a rail cannot run without — a thin manifest fails
- * here, naming the field, instead of as a TypeError deep in the flow.
- */
-export function requireTupleField<K extends keyof OxideEnvTuple>(
-  tuple: OxideEnvTuple,
-  field: K,
-): NonNullable<OxideEnvTuple[K]> {
-  const value = tuple[field]
-  if (value === undefined || value === null || (typeof value === "string" && !value.trim())) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`oxide manifest lacks ${String(field)}`)
-  }
-  return value
 }
 
 /** One L1 public client over the configured chain + RPC. */

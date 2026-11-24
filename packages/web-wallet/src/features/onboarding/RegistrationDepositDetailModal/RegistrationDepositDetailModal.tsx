@@ -14,6 +14,8 @@ import {
   type PendingRegistrationRecord,
   type RegistrationStage,
   serviceStatus,
+  reservedUntil,
+  type RegistrationFunding,
 } from "@obsidion/front-core"
 import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
@@ -57,7 +59,6 @@ import { canManualRegistrationSweep } from "@obsidion/front-core"
 import { registrationDepositState } from "./registrationDepositState"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import type { RegistrationTerms } from "@obsidion/front-core"
-import { reservedUntil } from "../../registration/registrationTerms"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
@@ -80,7 +81,6 @@ import {
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import type { LimitsTopic } from "../../limits/aboutLimitsView"
-import type { RegistrationFunding } from "../../registration/registrationFunding"
 import { useSession } from "../../../session/session"
 import copy from "./RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"

@@ -7,13 +7,13 @@ import {
   type PendingRegistrationRecord,
   type RegistrationTerms,
   type Session,
+  feeField,
+  updateRegistrationTerms,
+  quoteExpired,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
-  feeField,
-  updateRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
-  quoteExpired,
   registrationOffer,
   signedSchedule,
 } from "../registration/registrationTerms"

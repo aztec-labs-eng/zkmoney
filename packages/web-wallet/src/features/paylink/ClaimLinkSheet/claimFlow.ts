@@ -7,6 +7,7 @@ import {
   WalletError,
   type RegistrationTerms,
   type Session,
+  committedProverTip,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
@@ -40,7 +41,6 @@ import {
   ticketSignupContinuation,
   ticketSignupSpent,
 } from "../ticketContinuation"
-import { committedProverTip } from "../../registration/registrationTerms"
 import { paylinkSignupQuote, type PaylinkSignupQuote } from "../paylinkSignupQuote"
 import type { PaymentLink } from "../types"
 import type { LinkFunding } from "../claims"
