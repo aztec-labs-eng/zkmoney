@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   tokensToMove,
   type PreviousHolding,
-} from "../../../src/features/backupPasskey/previousAccountWatcher"
+} from "../../../src/engine/backupPasskey/previousAccountWatcher"
 
 const MAIN = "0xmain"
 const SKY = "0xsky"

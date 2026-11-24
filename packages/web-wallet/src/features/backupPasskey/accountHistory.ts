@@ -4,7 +4,7 @@ import type {
   MoveRun,
   PreviousAccountState,
   PreviousHolding,
-} from "./previousAccountWatcher"
+} from "@obsidion/wallet-features/engine/backupPasskey/previousAccountWatcher"
 
 const MAX_REFUSALS = 3
 

@@ -102,7 +102,10 @@ import {
   spendShapes,
 } from "@obsidion/wallet-features/engine/backupPasskey/backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
-import { sponsoredTokenService, walletOutcomeNode } from "./sponsoredSends"
+import {
+  sponsoredTokenService,
+  walletOutcomeNode,
+} from "@obsidion/wallet-features/engine/backupPasskey/sponsoredSends"
 import { fundingSummary } from "@obsidion/wallet-features/engine/backupPasskey/fundingFigures"
 import {
   rerootToPasskeySet,

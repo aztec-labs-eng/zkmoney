@@ -14,7 +14,7 @@ import {
 import type {
   PreviousAccountState,
   PreviousHolding,
-} from "../../../src/features/backupPasskey/previousAccountWatcher"
+} from "@obsidion/wallet-features/engine/backupPasskey/previousAccountWatcher"
 
 const CENT = 10n ** 16n
 const PREVIOUS = `0x${"0a".repeat(32)}`

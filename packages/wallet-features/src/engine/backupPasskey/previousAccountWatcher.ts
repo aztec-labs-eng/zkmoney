@@ -5,7 +5,7 @@
  */
 import { WalletError } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   bestEffort,
   deriveBootstrapKey,
@@ -21,13 +21,14 @@ import {
   type PreviousMoveDeps,
   type PreviousMoveResult,
   type SavedPreviousAccount,
+  type Page,
   type Session,
   type TxOutcome,
   RAIL_REGISTERED,
   type SponsorParts,
   unlockedSessionKeys,
   getOxideToken,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   normalizePubkeyHex,
   readSpendShape,
@@ -37,18 +38,19 @@ import {
   type RecoveryMetadata,
   type TokenService,
 } from "@obsidion/sdk"
-import { usdAtomicFloor } from "../../ui/format"
-import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
-import {
-  backupMoveTokens,
-  moveCap,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupMoveTokens"
-import { sponsoredTokenService, walletOutcomeNode } from "./sponsoredSends"
+import { usdAtomicFloor } from "../../format"
+import { l2TokenService } from "../../token/l2TokenService"
+import { backupMoveTokens, moveCap, type MoveReads } from "./backupMoveTokens"
+import { sponsoredTokenService, walletOutcomeNode, type SponsoredSendPage } from "./sponsoredSends"
+
+/** What the watcher reads of the page beside a sponsored send's: the tokens it moves and its clock. */
+type WatcherPage = SponsoredSendPage &
+  Pick<Page, "oxideGenerations" | "pace" | "now"> & { chain: MoveReads }
 
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
   /** The session these parts are of: its keys sign and its record names the account. */
-  session: SponsorParts & Pick<Session, "contractService" | "auth">
+  session: SponsorParts & Pick<Session, "contractService"> & { page: WatcherPage }
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {

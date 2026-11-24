@@ -39,7 +39,7 @@ import {
   type BackupScreenId,
   type CancelFrom,
 } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
-import type { PreviousMoveOutcome } from "./previousAccountWatcher"
+import type { PreviousMoveOutcome } from "@obsidion/wallet-features/engine/backupPasskey/previousAccountWatcher"
 import type { SheetKind, SheetMove } from "./screens/FailedScreen/failedSheet"
 
 /** `"<n>"` below `top`, then `"<top>+"`. */

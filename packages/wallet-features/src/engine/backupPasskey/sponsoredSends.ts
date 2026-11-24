@@ -1,11 +1,17 @@
-import { TxHash } from "@aztec-labs/stdlib/tx"
-import type { OutcomeNode, Session } from "@obsidion/front-core"
-import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
+import { TxHash } from "@aztec-labs/aztec.js/tx"
+import type { OutcomeNode, TokenServices } from "@obsidion/front-core/headless"
+import type { ObsidionAccount, ObsidionWallet, RegisteredTeeSigner } from "@obsidion/sdk"
+import { l2TokenService } from "../../token/l2TokenService"
+
+/** What a sponsored send reads of its page: the token's service, and the co-signer of its sends. */
+export type SponsoredSendPage = {
+  tokenServices: TokenServices
+  chain: { teeSignerOfToken(token: string): Promise<RegisteredTeeSigner> }
+}
 
 /** The token's service for `account` with the co-signer its sponsored sends go through. */
 export async function sponsoredTokenService(
-  page: Pick<Session["page"], "chain" | "tokenServices">,
+  page: SponsoredSendPage,
   account: ObsidionAccount,
   token: string,
 ) {

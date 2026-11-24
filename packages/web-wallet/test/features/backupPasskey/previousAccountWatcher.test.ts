@@ -22,7 +22,7 @@ import {
 import type {
   PreviousAccountReads,
   PreviousAccountState,
-} from "../../../src/features/backupPasskey/previousAccountWatcher"
+} from "@obsidion/wallet-features/engine/backupPasskey/previousAccountWatcher"
 
 const h = vi.hoisted(() => {
   return {
