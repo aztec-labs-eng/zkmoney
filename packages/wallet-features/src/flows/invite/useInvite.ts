@@ -1,30 +1,27 @@
 import { useEffect, useState } from "react"
-import { loadInvite, type Invite } from "@obsidion/wallet-features/flows/invite/loadInvite"
-import { useSession } from "../../session/session"
+import type { Page } from "@obsidion/front-core/headless"
+import { useStore } from "@obsidion/front-core/react"
+import { loadInvite, type Invite, type InviteSession } from "./loadInvite"
 
 /** `enabled`: off where no account exists yet, so nothing is read. */
-export function useInvite(enabled = true): Invite {
+export function useInvite(
+  session: InviteSession & { page: Pick<Page, "visible"> },
+  enabled = true,
+): Invite {
   const [invite, setInvite] = useState<Invite>({ credited: false })
-  const session = useSession()
+  // A friend's deposit lands while this tab is away; the credit shows on return.
+  const visible = useStore(session.page.visible)
   // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || !visible) return
     let alive = true
-    const load = () =>
-      loadInvite(session).then(
-        (next) => alive && setInvite(next),
-        (e) => console.warn("invite lookup failed", e),
-      )
-    void load()
-    // A friend's deposit lands while this tab is away; the credit shows on return.
-    const shown = () => {
-      if (document.visibilityState !== "hidden") void load()
-    }
-    document.addEventListener("visibilitychange", shown)
+    void loadInvite(session).then(
+      (next) => alive && setInvite(next),
+      (e) => console.warn("invite lookup failed", e),
+    )
     return () => {
       alive = false
-      document.removeEventListener("visibilitychange", shown)
     }
-  }, [enabled, session])
+  }, [enabled, session, visible])
   return invite
 }
