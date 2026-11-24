@@ -80,7 +80,7 @@ import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCap
 import { pickAccount, savedInWallet } from "../../../session/l1Wallet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { ChangeWalletPicker, ConnectedTrailing } from "../ChangeWalletPicker/ChangeWalletPicker"
-import { NEVER_READ, useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
+import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { OneTimeAddressPoints, type OneTimeAddressPoint } from "../OneTimeAddressWarning"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPrivacyDisclaimer"
@@ -289,7 +289,7 @@ function DepositScreenBody({
         platform: session.page.platform,
         clock: session.page,
         records: session.sipaDeposits.view,
-        passedAt: session.sipaPipeline?.passedAt ?? NEVER_READ,
+        passedAt: session.sipaPipeline?.passedAt,
         owed: registrationOwed(session),
         friendlyError,
         // Over Home the flow opens at once; on the page a card opens it. A registration skips the

@@ -16,7 +16,6 @@ import {
   settlementDecimals,
   settlementSymbol as settledSymbol,
   settlementToken,
-  type Session,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import walletLineIcon from "../../../assets/deposit/wallet-line.svg"
@@ -78,7 +77,7 @@ export function DepositDetailModal({
 }: {
   /** Full text of the notification that opened this detail. */
   notice?: string
-  session: Session
+  session: Parameters<typeof useSipaProcessing>[0] & Parameters<typeof useDepositTokens>[0]
   record: SipaDeposit
   /** Whether the profile reads deposits' funding for bridge fills. */
   readsFills: boolean

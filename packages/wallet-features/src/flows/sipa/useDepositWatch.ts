@@ -1,3 +1,4 @@
+import { useState } from "react"
 import type { Address } from "viem"
 import {
   memoryStore,
@@ -6,8 +7,6 @@ import {
   type Task,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-
-export const NEVER_READ = memoryStore<number | undefined>(undefined).readonly
 
 /** What the address holds, in fee-token units, and the token holding it once there is one. */
 export interface DepositWatch {
@@ -44,7 +43,8 @@ export function useDepositWatch(
 ): DepositWatch {
   const record = useSipaRecord(session, address)
   const { sipaPipeline, tasks, wake } = session
-  const passAt = useStore(address && sipaPipeline ? sipaPipeline.observedAt : NEVER_READ)
+  const [neverRead] = useState(() => memoryStore<number | undefined>(undefined).readonly)
+  const passAt = useStore(address && sipaPipeline ? sipaPipeline.observedAt : neverRead)
   const read = tasks.sipaCheck
   const balance = BigInt(record?.heldBalance ?? 0)
   return {
