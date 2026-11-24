@@ -9,6 +9,7 @@ import { useAfter, useStore } from "@obsidion/front-core/react"
 import { gatedLinks } from "@obsidion/wallet-features/backupPasskey/backupEntryGate"
 import { useSession } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/useOldVersionHoldings"
+import { upgradeMovedFunds } from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/useUpgradeLock"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 import {
@@ -110,7 +111,14 @@ export function useBackupEntryFacts(active: boolean): {
       ...(open.hold && { linkHold: open.hold }),
       savingsMoving: savingsMoving(moves.records, withdrawals.records),
       withdrawalInFlight: withdrawalInFlight(withdrawals.records),
-      historicBalance: holdings.total > 0n || upgrade === "held",
+      // Home leaves out recorded funds of an account current only by its L1 record, but the add
+      // must still wait while a check offers to move them.
+      historicBalance:
+        holdings.total > 0n ||
+        upgrade === "held" ||
+        (!!identity &&
+          upgradeMovedFunds(session.page, identity) === true &&
+          holdings.recordedMain + holdings.recordedSavings > 0n),
     },
     refresh,
   }
