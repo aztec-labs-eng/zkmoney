@@ -104,7 +104,7 @@ import {
   spendShapes,
 } from "@obsidion/wallet-features/engine/backupPasskey/backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
-import { fundingSummary } from "./backupPasskeyCopy"
+import { fundingSummary } from "./fundingFigures"
 import {
   rerootToPasskeySet,
   sessionChanged,

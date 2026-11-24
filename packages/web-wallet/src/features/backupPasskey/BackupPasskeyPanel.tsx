@@ -6,12 +6,12 @@ import { shortAddr, toCents, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { failureLine, type BackupFailure } from "./backupFailure"
+import { formatDai } from "./fundingFigures"
 import {
   approveCopy,
   attentionLine,
   costCopy,
   entryCopy,
-  formatDai,
   fundCopy,
   moveCopy,
   panelCopy,
