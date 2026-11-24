@@ -48,7 +48,6 @@ vi.mock("../../src/features/actionGate", async (importOriginal) => {
 })
 vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
-  openRegistration: () => null,
   useRegistrationTagChangeable: () => false,
   useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => state.owed,

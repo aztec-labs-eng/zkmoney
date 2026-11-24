@@ -51,8 +51,8 @@ import {
 } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { ChooseNameSheet } from "../ChooseNameSheet/ChooseNameSheet"
+import { registrationOwed } from "@obsidion/wallet-features/engine/registration/openRegistration"
 import {
-  registrationOwed,
   useOpenRegistration,
   useRegistrationTagConfirmed,
 } from "../../registration/openRegistration"
