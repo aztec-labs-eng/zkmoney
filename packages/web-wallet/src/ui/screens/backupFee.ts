@@ -7,7 +7,7 @@ import {
 } from "@obsidion/front-core"
 import type { StatusLabel } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
-import { recoveryCopy } from "../../features/backupPasskey/backupPasskeyCopy"
+import { recoveryCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { fmt } from "../../lib/fmt"
 import rowCopy from "../activity/ActivityRow.copy"
 import { toCents, usdFigure } from "../format"

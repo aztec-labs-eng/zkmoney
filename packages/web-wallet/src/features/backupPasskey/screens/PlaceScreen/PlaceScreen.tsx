@@ -8,8 +8,8 @@ import { ChoiceCard, SheetLink, SheetShell } from "@obsidion/web-ds"
 import { PASSKEYS_DOCS_URL } from "../../../../lib/links"
 import { KeyWarningLine, StepsNote } from "../../../identity/PhoneSteps"
 import { reportPlaceChosen } from "../../backupFunnel"
-import type { BackupScreenProps } from "../../backupScreen"
-import copy from "./PlaceScreen.copy"
+import type { BackupScreenProps } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/PlaceScreen/PlaceScreen.copy"
 import styles from "./PlaceScreen.module.css"
 
 const picker = BACKUP_ADD_SHEET_COPY

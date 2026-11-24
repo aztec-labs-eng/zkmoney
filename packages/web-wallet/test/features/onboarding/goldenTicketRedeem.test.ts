@@ -9,6 +9,7 @@ import {
   type AccountServiceClient,
   type MemoryBackend,
   type TicketDevice,
+  deriveBootstrapKey,
 } from "@obsidion/front-core"
 import { GoldenTicketWitnessError } from "@obsidion/sdk"
 import { ticketKnownSpent } from "@obsidion/wallet-features/engine/paylink/ticketSpent"
@@ -32,16 +33,15 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   assertGoldenTicketNoteSettled: h.settled,
   decodePaylinkInline: () => h.params,
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  deriveBootstrapKey: () => ({ address: `0x${"11".repeat(20)}` }),
-}))
 
-const ticket = await import("../../../src/features/onboarding/goldenTicket")
+const ticket = await import("@obsidion/wallet-features/engine/onboarding/goldenTicket")
 const { PREPARED_ROOT_MAX_AGE_BLOCKS, prewarmGoldenTicket, redeemGoldenTicketForLink } = ticket
 const prepared = ticket.createPreparedTicket({ prove: h.prove, warm: h.warm })
 
 const DAI = 10n ** 18n
+/** The passkey's master secret, and the bootstrap owner it derives. */
+const secretKey = new Fr(7n)
+const owner = deriveBootstrapKey(secretKey).address.toLowerCase()
 const offer = {
   goldenTicket: { threshold: (2n * DAI).toString(), schedule: { fee: "1", minDeposit: "0" } },
 }
@@ -77,7 +77,7 @@ const redeem = (wallet = walletAt({ block: 5 }), info: object = offer, onProving
     wallet,
     contractService: {} as never,
     accountService: service(info),
-    secretKey: {} as never,
+    secretKey,
     fragment: "frag",
     device,
     prepared,
@@ -134,13 +134,13 @@ describe("redeemGoldenTicketForLink", () => {
     expect(onProving).toHaveBeenCalledTimes(1)
     expect(h.prove.mock.calls[0]![0]).toMatchObject({
       note: "n",
-      owner: new Fr(BigInt(`0x${"11".repeat(20)}`)).toString(),
+      owner: new Fr(BigInt(owner)).toString(),
       threshold: `0x${(2n * DAI).toString(16)}`,
     })
     expect(h.redeem).toHaveBeenCalledWith(
       expect.objectContaining({
         blockNumber: 5,
-        owner: `0x${"11".repeat(20)}`,
+        owner,
         classIds: [new Fr(3n).toString(), new Fr(4n).toString()],
       }),
     )

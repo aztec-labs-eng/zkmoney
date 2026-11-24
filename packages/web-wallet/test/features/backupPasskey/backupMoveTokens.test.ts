@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
 }))
 
 const { backupMoveTokens, moveCap, moveCount, readMoveBalances } = await import(
-  "../../../src/features/backupPasskey/backupMoveTokens"
+  "@obsidion/wallet-features/engine/backupPasskey/backupMoveTokens"
 )
 
 const reads = fakeReads({
