@@ -10,7 +10,7 @@ import {
   withdrawTransitions,
 } from "@obsidion/front-core"
 import { fireEvent } from "../lib/analytics"
-import { reportPaylinkClaims } from "../features/paylink/paylinkClaimReport"
+import { reportPaylinkClaims, type ClaimReportPage } from "../features/paylink/paylinkClaimReport"
 
 /**
  * Reports both each time the withdrawals change, once they are read: before that, an expired claim
@@ -19,10 +19,12 @@ import { reportPaylinkClaims } from "../features/paylink/paylinkClaimReport"
  * from the record's own timestamps.
  */
 export function withdrawReports({
+  page,
   withdrawals,
   funnel,
   claims,
 }: {
+  page: ClaimReportPage
   withdrawals: Pick<Withdrawals, "list">
   funnel: WithdrawFunnel
   claims: OwedClaims
@@ -35,7 +37,7 @@ export function withdrawReports({
       if (!hydrated) return
       await Promise.all([
         reportWithdrawFunnel(records, funnel),
-        reportPaylinkClaims(records, claims),
+        reportPaylinkClaims(page, records, claims),
       ])
     },
   })

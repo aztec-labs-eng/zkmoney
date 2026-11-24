@@ -52,7 +52,6 @@ vi.mock("../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   failureCode: () => "x",
   lapTimer: () => () => 0,
-  amountBucket: () => "under_50",
   requestAmountBucket: () => "under_50",
 }))
 vi.mock("../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))

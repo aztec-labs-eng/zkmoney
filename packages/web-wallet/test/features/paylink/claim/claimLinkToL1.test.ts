@@ -89,8 +89,6 @@ const firePaylinkEvent = vi.hoisted(() => vi.fn())
 vi.mock("../../../../src/lib/analytics", () => ({
   analyticsEnabled: () => true,
   firePaylinkEvent,
-  paylinkPh: async () => "ph",
-  paylinkAmountBucket: (amount: bigint | undefined) => (amount === undefined ? "unknown" : "<500"),
 }))
 const recordBurnDuration = vi.hoisted(() => vi.fn(async (_durations: unknown, _ms: number) => {}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({

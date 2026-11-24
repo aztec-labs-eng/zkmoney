@@ -403,7 +403,12 @@ export function sessionFront(
   /** They write from the session's own stores, so they run with no wallet. */
   const writers = [
     operationTasks.provingMarks,
-    withdrawReports({ withdrawals, funnel: session.withdrawFunnel, claims: session.owedClaims }),
+    withdrawReports({
+      page: session.page,
+      withdrawals,
+      funnel: session.withdrawFunnel,
+      claims: session.owedClaims,
+    }),
     ...(session.backupRotations && session.backupFunnel
       ? [backupReports({ rotations: session.backupRotations, funnel: session.backupFunnel })]
       : []),

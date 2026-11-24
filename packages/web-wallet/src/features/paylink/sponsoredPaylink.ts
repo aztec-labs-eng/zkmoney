@@ -75,6 +75,9 @@ import {
   canCancelAt,
   linkMadeBy,
   loadedRegistrations,
+  paylinkAmountBucket,
+  paylinkPh,
+  type PaylinkLifecycleEvent,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -115,12 +118,7 @@ import {
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
-import {
-  firePaylinkEvent,
-  paylinkAmountBucket,
-  paylinkPh,
-  type PaylinkEvent,
-} from "../../lib/analytics"
+import { firePaylinkEvent } from "../../lib/analytics"
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
 import { emailLockedLinksEnabled } from "../../config/features"
 import {
@@ -584,7 +582,7 @@ export async function creatorLinkFor(
  * already succeeded by the time this runs, so nothing here may fail it.
  */
 function emitPaylinkStage(
-  stage: PaylinkEvent["stage"],
+  stage: PaylinkLifecycleEvent["stage"],
   flavor: LinkFlavor,
   deps: ReadyPaylinkDeps,
   secret: { toBuffer(): Uint8Array },
@@ -1618,7 +1616,7 @@ async function claimLinkToL1Flow(
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
-  await owePaylinkClaim(deps.session.owedClaims, paylinkId, {
+  await owePaylinkClaim(deps.session.page, deps.session.owedClaims, paylinkId, {
     rollupAddress: deps.rollupAddress,
     secret: params.secret,
     flavor,
@@ -1670,7 +1668,7 @@ async function claimLinkToL1Flow(
     "unknown",
     deps.session.withdrawals
       .all()
-      .then((burns) => reportPaylinkClaims(burns, deps.session.owedClaims)),
+      .then((burns) => reportPaylinkClaims(deps.session.page, burns, deps.session.owedClaims)),
   )
   if (!result) return record
   void recordBurnDuration(deps.session.burnDurations, Date.now() - startedAt)

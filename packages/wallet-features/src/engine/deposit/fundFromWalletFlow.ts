@@ -18,6 +18,7 @@ import {
   type WalletPlatform,
   type WalletPrompt,
   type WalletPromptToken,
+  amountBucket,
 } from "@obsidion/front-core/headless"
 import { browserSubmission, holdEnds, type FundDepositParams } from "./fundDeposit"
 import { isFundingRefusal, runFundingPreflight, UNKNOWN_CAPACITY } from "./fundingPreflight"
@@ -30,7 +31,6 @@ import {
 import type { FundStart } from "../../deposit/depositStart"
 import type { DepositAddress, DepositTarget } from "../../sipa/depositTarget"
 import type { SentDeposit } from "../../deposit/sentDepositRecord"
-import { amountBucket } from "../../amountBucket"
 
 /** How long a wallet that said it switched chains has to report the new chain. */
 export const SWITCH_WAIT_MS = 60_000

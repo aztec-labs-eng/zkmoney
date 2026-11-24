@@ -8,6 +8,7 @@ import {
   type SavedL1Wallet,
   type L1Wallet,
   type WalletPlatform,
+  amountBucket,
 } from "@obsidion/front-core/headless"
 import { openDepositHandOutFlow, type HandOutInputs } from "./depositHandOutFlow"
 import {
@@ -23,7 +24,6 @@ import {
 } from "./depositScreenTransition"
 import type { DepositTarget, ShownAddress } from "../../sipa/depositTarget"
 import type { WalletKind } from "../../deposit/depositStart"
-import { amountBucket } from "../../amountBucket"
 
 /** How long the sheet says "Address copied!" before it waits for the funds, to the next second. */
 export const COPIED_MS = 2_000

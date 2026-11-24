@@ -47,7 +47,15 @@ describe("withdrawReports", () => {
 
     const runtime = sessions(startRuntime)
     runtime.tasks.push(
-      withdrawReports({ withdrawals, funnel: createWithdrawFunnel({ db }), claims }),
+      withdrawReports({
+        page: {
+          now: () => Date.now(),
+          platform: { telemetry: { analyticsEnabled: () => true, paylinkEvent: () => {} } },
+        },
+        withdrawals,
+        funnel: createWithdrawFunnel({ db }),
+        claims,
+      }),
     )
     runtime.start()
     await expect.poll(() => saved("acct/withdrawFunnel/")).toEqual(["acct/withdrawFunnel/w1"])

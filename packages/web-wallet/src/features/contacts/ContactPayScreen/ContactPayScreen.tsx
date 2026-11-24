@@ -12,6 +12,7 @@ import {
   WalletError,
   NO_SERVICE,
   serviceStatus,
+  amountBucket,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -38,7 +39,6 @@ import { accountContacts } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
-import { amountBucket } from "@obsidion/wallet-features/amountBucket"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop

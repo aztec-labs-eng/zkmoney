@@ -37,9 +37,11 @@ import { stageDeviceKeys } from "../platform/storage/deviceKeys"
 import { platformStorage } from "../platform/storage/platformStorage"
 import { leavePage } from "../platform/storage/walletStorage"
 import {
+  analyticsEnabled,
   failureCode,
   fireEvent,
   fireOnboardingEvent,
+  firePaylinkEvent,
   lapTimer,
   reportLanding,
 } from "../lib/analytics"
@@ -126,6 +128,8 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1"> {
       event: (...args: Parameters<typeof fireEvent>) => fireEvent(...args),
       onboardingEvent: (...args: Parameters<typeof fireOnboardingEvent>) =>
         fireOnboardingEvent(...args),
+      analyticsEnabled: () => analyticsEnabled(),
+      paylinkEvent: (event) => firePaylinkEvent(event),
       landing: (...args: Parameters<typeof reportLanding>) => reportLanding(...args),
       failureCode: (error) => failureCode(error),
       firstInTab: (name) => firstInTab(name),

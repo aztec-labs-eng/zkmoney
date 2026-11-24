@@ -116,7 +116,6 @@ vi.mock("../../../src/lib/analytics", () => ({
   fireEvent,
   failureCode: () => "x",
   lapTimer: () => () => 0,
-  amountBucket: () => "b",
 }))
 
 const { DepositFromWalletModal } = await import(

@@ -29,6 +29,7 @@ import { openDatabase, type Database, type DatabaseBackend, type Write } from ".
 import { memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createTurn, type Turn } from "../store/turns"
 import type { Namespace, Session, SessionParts } from "../session/session"
+import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
 import type { PrimedReads } from "../../oxide/chainFacts"
 import type { RetiredDatabase } from "../../core/migration/historicActivityImport"
 import type { IStorageAdapter } from "../../core/storages/adapter"
@@ -252,6 +253,10 @@ export interface PlatformTelemetry {
   event(name: string, props?: TelemetryProps): void
   /** Sends a signup funnel event, with the visit's landing attribution where the front adds it. */
   onboardingEvent(name: string, props?: TelemetryProps): void
+  /** Whether the user's consent lets product events leave the device. */
+  analyticsEnabled(): boolean
+  /** Sends a payment link's lifecycle event, on its own route, when analytics is on. */
+  paylinkEvent(event: PaylinkLifecycleEvent): void
   /** Reports the first page a visitor with no account sees in a tab, once per tab. */
   landing(page: string): void
   /** The analytics code a failure reports under. */
