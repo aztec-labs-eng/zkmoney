@@ -9,6 +9,12 @@
     ".": {
       "import": "./dist/index.js",
       "require": "./dist/index.js"
+    },
+    "./link-locator": {
+      "source": "./src/linkLocatorArtifact.ts",
+      "types": "./dist/linkLocatorArtifact.d.ts",
+      "import": "./dist/linkLocatorArtifact.js",
+      "require": "./dist/linkLocatorArtifact.js"
     }
   },
   "scripts": {

@@ -6,4 +6,9 @@ declare const __ENCLAVE_NETWORK__: "mainnet" | "testnet"
 interface ImportMetaEnv {
   /** "true" to render draft FAQ entries with a label. Set by the PR-preview build only. */
   readonly VITE_DOCS_SHOW_DRAFTS?: string
+  /** The donation card's overrides (src/xcard/cardConfig.ts). */
+  readonly VITE_XCARD_WALLET_ORIGIN?: string
+  readonly VITE_XCARD_PROFILE_URL?: string
+  readonly VITE_XCARD_L1_RPC_URL?: string
+  readonly VITE_XCARD_NODE_API_KEY?: string
 }

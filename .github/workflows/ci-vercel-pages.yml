@@ -76,6 +76,8 @@ jobs:
           # Render draft FAQ entries with a label on PR previews only. The production/staging
           # builds run under `vercel build` in the deploy workflow without it.
           VITE_DOCS_SHOW_DRAFTS: "true"
+          # The donation card's Donate opens this PR's wallet preview (src/xcard/cardConfig.ts).
+          XCARD_PR_NUMBER: ${{ github.event.pull_request.number }}
         run: pnpm --filter "${{ matrix.pkg }}" build
 
       - name: Upload bundle

@@ -78,6 +78,9 @@ export function prerender(): Plugin {
         logLevel: "error",
         server: { middlewareMode: true },
         appType: "custom",
+        // Rendering runs through SSR alone; the client dep scan would also walk the donation card's
+        // entry (xcard/donate/index.html), whose workspace imports resolve only in the build.
+        optimizeDeps: { noDiscovery: true, entries: [] },
         define,
       })
       try {

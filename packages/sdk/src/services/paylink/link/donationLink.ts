@@ -3,12 +3,9 @@
 
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { bytesToHex, getAddress, hexToBytes, zeroAddress } from "viem"
-import {
-  bundledLinkLocator,
-  findLinkPayloads,
-  LinkKind,
-  type LinkLocatorClasses,
-} from "./linkLocator.js"
+import { LinkKind } from "./linkFragment.js"
+import { findLinkPayloads, type LinkLocatorClasses } from "./linkPayloads.js"
+import { pinnedLinkLocator } from "./pinnedLinkLocator.js"
 
 /** What a donation link opens: the Ethereum address that receives, its title and its terms page. */
 export interface DonationLink {
@@ -105,7 +102,7 @@ function decodeUtf8(bytes: Uint8Array): string | undefined {
 
 /**
  * The donation a short link's seed stands for: the first payload its key signed that decodes.
- * Undefined until the announce tx lands. A browser with no contract service reads the bundled class.
+ * Undefined until the announce tx lands. A reader with no contract service reads the pinned class.
  */
 export async function resolveShortDonation(
   deps: {
@@ -116,7 +113,7 @@ export async function resolveShortDonation(
 ): Promise<DonationLink | undefined> {
   const found = await findLinkPayloads(
     deps.node,
-    deps.contractService ?? bundledLinkLocator,
+    deps.contractService ?? pinnedLinkLocator,
     LinkKind.Donation,
     seed,
   )

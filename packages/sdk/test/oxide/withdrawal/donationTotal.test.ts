@@ -28,15 +28,31 @@ interface Release {
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-/** An L1 whose `getLogs` filters transfers and portal releases the way a node filters topics. */
-function chainWith(transfers: Transfer[], releases: Release[]): Pick<PublicClient, "getLogs"> {
+/**
+ * An L1 whose `getLogs` filters transfers and portal releases the way a node filters topics and
+ * block range, refusing a range wider than `cap` blocks, and records each range it was asked for.
+ */
+function chainWith(
+  transfers: Transfer[],
+  releases: Release[],
+  head = 100n,
+  cap?: bigint,
+): Pick<PublicClient, "getLogs" | "getBlockNumber"> & { ranges: [bigint, bigint][] } {
+  const ranges: [bigint, bigint][] = []
   return {
+    ranges,
+    getBlockNumber: (async () => head) as never,
     getLogs: (async (filter: {
       address: Address
       event: { name: string }
       args: { from?: Address[]; to?: Address; flow?: number; executor?: Address[] }
       fromBlock: bigint
+      toBlock: bigint
     }) => {
+      if (cap !== undefined && filter.toBlock - filter.fromBlock + 1n > cap)
+        throw new Error("range too wide")
+      if (filter.event.name === "Transfer") ranges.push([filter.fromBlock, filter.toBlock])
+      const inRange = (block: bigint) => block >= filter.fromBlock && block <= filter.toBlock
       if (filter.event.name === "Transfer")
         return transfers
           .filter(
@@ -44,7 +60,7 @@ function chainWith(transfers: Transfer[], releases: Release[]): Pick<PublicClien
               same(t.token, filter.address) &&
               filter.args.from!.some((from) => same(from, t.from)) &&
               same(t.to, filter.args.to!) &&
-              t.block >= filter.fromBlock,
+              inRange(t.block),
           )
           .map((t) => ({ transactionHash: t.tx, args: { from: t.from, to: t.to, value: t.value } }))
       return releases
@@ -53,7 +69,7 @@ function chainWith(transfers: Transfer[], releases: Release[]): Pick<PublicClien
             same(r.portal, filter.address) &&
             r.flow === filter.args.flow &&
             filter.args.executor!.some((executor) => same(executor, r.executor)) &&
-            r.block >= filter.fromBlock,
+            inRange(r.block),
         )
         .map((r) => ({ transactionHash: r.tx, args: { flow: r.flow, executor: r.executor } }))
     }) as never,
@@ -96,6 +112,51 @@ describe("donationTotal", () => {
     expect(await donationTotal(chain, { ...base, fromBlock: 15n })).toEqual({
       total: dai(110),
       count: 2,
+    })
+  })
+
+  it("reads up to the head in windows and sums every window", async () => {
+    const capped = chainWith(transfers, releases, 100n, 25n)
+    expect(await donationTotal(capped, { ...base, window: 25n })).toEqual({
+      total: dai(160),
+      count: 3,
+    })
+    expect(capped.ranges).toEqual([
+      [0n, 24n],
+      [25n, 49n],
+      [50n, 74n],
+      [75n, 99n],
+      [100n, 100n],
+    ])
+  })
+
+  it("adds up across reads that each start after the last one's end", async () => {
+    const first = await donationTotal(chain, { ...base, window: 7n, toBlock: 45n })
+    const rest = await donationTotal(chain, { ...base, window: 7n, fromBlock: 46n })
+    expect({ total: first.total + rest.total, count: first.count + rest.count }).toEqual({
+      total: dai(160),
+      count: 3,
+    })
+  })
+
+  it("joins a release and its transfer in a window's first and last block", async () => {
+    const edges = chainWith(
+      [
+        { tx: "0x20", token: TOKEN, from: PLAIN, to: SEAL, value: dai(1), block: 9n },
+        { tx: "0x21", token: TOKEN, from: PLAIN, to: SEAL, value: dai(2), block: 10n },
+        { tx: "0x22", token: TOKEN, from: PLAIN, to: SEAL, value: dai(4), block: 19n },
+      ],
+      [
+        { tx: "0x20", portal: PORTAL, flow: 0, executor: PLAIN, block: 9n },
+        { tx: "0x21", portal: PORTAL, flow: 0, executor: PLAIN, block: 10n },
+        { tx: "0x22", portal: PORTAL, flow: 0, executor: PLAIN, block: 19n },
+      ],
+      30n,
+      10n,
+    )
+    expect(await donationTotal(edges, { ...base, window: 10n })).toEqual({
+      total: dai(7),
+      count: 3,
     })
   })
 
