@@ -13,11 +13,10 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { FilterChips, PageHeader, PillButton } from "@obsidion/web-ds"
 import { useSession } from "../../../session/session"
-import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
-import { isDemoMode } from "../../../dev/demoFlag"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
-import { useSavingsAvailable } from "../../savings/useSavings"
+import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -74,13 +73,15 @@ export function ActivityScreen() {
 
 function Activity({ pages }: { pages: TransferPages }) {
   const { feed, chainName } = useActivityHost()
-  const { transfers, reads, page: sessionPage } = useSession()
+  const session = useSession()
+  const { transfers, reads, page: sessionPage } = session
   const page = useStore(pages.rows)
   const walletToken =
-    useWalletToken() ?? (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
+    useWalletToken() ??
+    (import.meta.env.DEV && session.page.demo.active() ? DEMO_WALLET_TOKEN : undefined)
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const savingsShown = useSavingsAvailable()
+  const savingsShown = useSavingsAvailable(session)
   const [mainChip, setMainChip] = useState<MainChip>("all")
   const chip: ActivityChip = params.get("account") === "savings" ? "savings" : mainChip
   const list = selectActivityList(feed, pagedItems(feed.items, page), chip)

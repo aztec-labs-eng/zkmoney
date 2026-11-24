@@ -73,7 +73,7 @@ export function NonContactRequestsEntry({
 /** The Contacts card for the same inbox: who asked, how many requests wait, and the way in. */
 export function NonContactRequestsCard() {
   const navigate = useNavigate()
-  const { requests } = useNonContactRequests()
+  const { requests } = useNonContactInbox()
   if (requests.length === 0) return null
   return (
     <MenuList ariaLabel={copy.cardTitle}>

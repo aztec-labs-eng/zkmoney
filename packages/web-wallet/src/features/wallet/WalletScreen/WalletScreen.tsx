@@ -14,27 +14,28 @@ import {
 } from "@obsidion/web-ds"
 import { selectHome, selectRequests } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useActionGuard } from "../../actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { BackupNudge } from "../../backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
-import { inviteLink, useInvite } from "../../invite/useInvite"
-import { useOldVersionHoldings } from "../../migration/useOldVersionHoldings"
+import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
+import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
+import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../migration/OldVersionLeftoversNotice"
-import { oldVersionLeftovers } from "../../migration/oldVersionLeftovers"
+import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
-import { useUpgradeLock } from "../../migration/useUpgradeLock"
+import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
 import { ActivationHome } from "../../onboarding/ActivationHome/ActivationHome"
 import { LandingNotices } from "../../onboarding/LandingNotices/LandingNotices"
 import { ClaimLinkPrompt } from "../../paylink/ClaimLinkPrompt/ClaimLinkPrompt"
 import { useAccountTotals } from "../../portfolio/accountTotals"
-import { useNameClaimPending } from "../../registration/openRegistration"
+import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
-import { useNonContactRequests } from "../../requests/useNonContactRequests"
-import { REQUESTS_PATH } from "../../requests/nonContactView"
+import { useNonContactInbox } from "../../requests/NonContactRequestsScreen"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
-import { useSavings } from "../../savings/useSavings"
+import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
 import {
@@ -74,20 +75,24 @@ export function WalletScreen() {
 
 function Wallet() {
   const navigate = useNavigate()
-  const guard = useActionGuard()
   const session = useSession()
+  const guard = useActionGuard(session, session.page.demo.active())
   const { database, device, identity, page } = session
   const hidden = useStore(device, (s) => s.hideBalances)
   const balance = useStore(session.balances.view)
   const networkId = useStore(page.networkId)
-  const lock = useUpgradeLock(useStore(identity, (s) => s.value?.address))
-  const oldHoldings = useOldVersionHoldings()
-  const savings = useSavings()
-  const claimPending = useNameClaimPending()
+  const lock = useUpgradeLock(
+    session,
+    useStore(identity, (s) => s.value?.address),
+    session.page.demo.active(),
+  )
+  const oldHoldings = useOldVersionHoldings(session, session.page.demo.active())
+  const savings = useSavings(session)
+  const claimPending = useNameClaimPending(session)
   const [moving, setMoving] = useState(false)
   const [box, setBox] = useState<RequestBox>("received")
-  const { code: inviteCode } = useInvite()
-  const inviteUrl = inviteCode && `https://${inviteLink(inviteCode)}`
+  const { code: inviteCode } = useInvite(session)
+  const inviteUrl = inviteCode && `https://${inviteLink(inviteCode, location.hostname)}`
   const {
     copied: inviteCopied,
     copy: copyInvite,
@@ -96,7 +101,7 @@ function Wallet() {
   const { feed, movePrice } = useActivityHost()
   const { hydrated, requestsUnavailable } = feed
   const totals = useAccountTotals(feed)
-  const others = useNonContactRequests().requests.length
+  const others = useNonContactInbox().requests.length
   const requests = selectRequests(feed, others)
   const transactions = selectHome(feed).feed
   const oldVersionLeft = oldVersionLeftovers({
@@ -235,7 +240,7 @@ function Wallet() {
             layout="row"
             title={copy.invite.title}
             body={copy.invite.body}
-            link={inviteLink(inviteCode)}
+            link={inviteLink(inviteCode, location.hostname)}
             copyLabel={inviteCopied ? copy.invite.copied : copy.invite.copy}
             onCopy={() => void copyInvite()}
             shareLabel={copy.invite.share}

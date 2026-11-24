@@ -14,7 +14,7 @@ import {
 } from "@obsidion/web-ds"
 import type { SavingsDirection } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useActionGuard } from "../../actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { BackupNudge } from "../../backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
@@ -23,7 +23,6 @@ import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useAccountTotals } from "../../portfolio/accountTotals"
 import { EarningsCalculatorSheet, apyPercent } from "../../savings/EarningsCalculator"
 import { COIN, holdingFace } from "../../savings/HoldingLineRow/HoldingLineRow"
-import { selectHoldingRows } from "../../savings/holdingRows"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../savings/SavingsArt"
 import {
@@ -31,12 +30,14 @@ import {
   moveInLine,
   savingsTotal,
   selectEarnedPending,
+  selectHoldingRows,
   selectSavingsRate,
   selectVaultSwappable,
   type SavingsLine,
-} from "../../savings/savingsLine"
-import { splitTicking, useSavingsEstimate } from "../../savings/savingsEstimate"
-import { useSavings, useSavingsAvailable } from "../../savings/useSavings"
+} from "@obsidion/front-core"
+import { splitTicking } from "@obsidion/wallet-features/savings/tickingFigure"
+import { useSavingsEstimate } from "@obsidion/wallet-features/flows/savings/useSavingsEstimate"
+import { useSavings, useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { VaultDetails } from "../../savings/VaultDetails/VaultDetails"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
@@ -99,7 +100,7 @@ function SavingsHero({
   actions: HomeQuickAction[]
   children: ReactNode
 }) {
-  const estimate = useSavingsEstimate(savings, !hidden && !held)
+  const estimate = useSavingsEstimate(useSession(), savings, !hidden && !held)
   const value = held
     ? heldValue
     : estimate.value === undefined
@@ -154,12 +155,13 @@ function SavingsHero({
 
 function Savings() {
   const navigate = useNavigate()
-  const guard = useActionGuard()
-  const { database, device, page, balances, vaultSwapTargets } = useSession()
+  const session = useSession()
+  const guard = useActionGuard(session, session.page.demo.active())
+  const { database, device, page, balances, vaultSwapTargets } = session
   const hidden = useStore(device, (s) => s.hideBalances)
   const balance = useStore(balances.view)
-  const savings = useSavings()
-  const savingsOffered = useSavingsAvailable()
+  const savings = useSavings(session)
+  const savingsOffered = useSavingsAvailable(session)
   const { feed } = useActivityHost()
   const totals = useAccountTotals(feed)
   const { items, hydrated } = feed.savings
