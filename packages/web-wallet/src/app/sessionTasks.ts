@@ -118,7 +118,7 @@ import {
 } from "../features/broadcasts/registrationExecutor"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
-import { resolveTagForCommit } from "../features/contacts/registryResolution"
+import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { movedAccountCatchUp } from "@obsidion/wallet-features/engine/identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"

@@ -31,7 +31,10 @@ import {
   xmtpUnavailableCode,
 } from "../../platform/xmtp/xmtpLifecycle"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
-import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
+import {
+  resolveTagForCommit,
+  resolveTagViaRegistry,
+} from "@obsidion/wallet-features/engine/contacts/registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 

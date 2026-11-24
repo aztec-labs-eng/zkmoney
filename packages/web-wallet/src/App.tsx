@@ -45,7 +45,10 @@ import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
-import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
+import {
+  hasConnectStash,
+  stashInboundConnect,
+} from "@obsidion/wallet-features/engine/contacts/connectReceive"
 import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
@@ -311,7 +314,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
   const { contractService, device, page } = useSession()
   const [services] = useState(() => createAppServices(activeTab.node, device, page))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
-  useState(stashInboundConnect)
+  useState(() => stashInboundConnect(window.location, window.history, tabStash))
   const serviceFailure = useStore(contractService, failure)
   const gateFailure = useStore(page.manifestGate, failure)
   // The error boundary renders a failed service, or a mainnet manifest the client refused.

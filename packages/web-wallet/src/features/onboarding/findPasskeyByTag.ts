@@ -14,7 +14,7 @@ import {
 } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { resolveSignInTagForCommit } from "../contacts/registryResolution"
+import { resolveSignInTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import type { EnterResult } from "./oxideOnboarding"
 
 export type PasskeyByTagLookup =

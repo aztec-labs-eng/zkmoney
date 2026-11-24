@@ -8,7 +8,7 @@ import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { isDemoMode } from "../../dev/demoFlag"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
-import { verifyTag } from "./registryResolution"
+import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import {
   announceOutgoingRequest,
   declineIncomingRequest,

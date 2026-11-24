@@ -59,7 +59,7 @@ import { swapQuotes } from "../features/withdraw/swapQuotes"
 import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge } from "../session/walletChains"
-import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
+import { resolveTagViaRegistry } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
 
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */

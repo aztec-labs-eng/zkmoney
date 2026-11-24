@@ -15,8 +15,8 @@ import {
   type Contact,
   type HandshakeInlinePacket,
   type QRHandshakePreview,
-} from "@obsidion/front-core"
-import { tabStash } from "../../platform/storage/tabStash"
+  type TabStash,
+} from "@obsidion/front-core/headless"
 
 export const CONNECT_STASH_KEY = "obsidion.pending-connect"
 
@@ -24,8 +24,6 @@ export interface ConnectStash {
   /** Raw `location.hash` (leading `#` included) — the packet fragment. */
   hash: string
 }
-
-type TabStash = typeof tabStash
 
 interface ConnectLocation {
   pathname: string
@@ -66,10 +64,17 @@ export function stashToPayload(stash: ConnectStash): string {
   return buildHandshakeLink(HANDSHAKE_LINK_HOST, stash.hash.slice(1))
 }
 
-/** Browser entry for App: stash, then drop the fragment from the URL (the packet lives in the stash). */
-export function stashInboundConnect(): void {
-  if (captureConnectStash(window.location, tabStash)) {
-    history.replaceState(null, "", window.location.pathname + window.location.search)
+/**
+ * Browser entry for App: stash `loc`'s fragment, then drop it from the URL through `history` (the
+ * packet lives in the stash).
+ */
+export function stashInboundConnect(
+  loc: ConnectLocation & { search: string },
+  history: { replaceState(data: null, unused: string, url: string): void },
+  stash: TabStash,
+): void {
+  if (captureConnectStash(loc, stash)) {
+    history.replaceState(null, "", loc.pathname + loc.search)
   }
 }
 

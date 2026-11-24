@@ -3,7 +3,10 @@ import { normalizeTag, type ContactRow, type Contacts } from "@obsidion/front-co
 import { useInlineAddContact, useStore, type InlineAddedContact } from "@obsidion/front-core/react"
 import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
-import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
+import {
+  resolveTagForCommit,
+  resolveTagViaRegistry,
+} from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import {
   freshResolutionConfirms,
   inlinePanelState,

@@ -47,7 +47,7 @@ import {
 } from "../../src/platform/auth/WebAlphaAuthService"
 import { createPastUser } from "../../src/features/registration/pastUser"
 import { createClaims } from "@obsidion/front-core"
-import { verifyTag } from "../../src/features/contacts/registryResolution"
+import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { TEST_CONFIG } from "./seedBootConfig"

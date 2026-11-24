@@ -113,7 +113,7 @@ import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { backupPasskeyOutcomeFor } from "../../lib/backupPasskeyTelemetry"
 import { type BackupSignInFacts, noteBackupSignIn } from "../identity/backupSignIn"
 import { enterTiers } from "./recoveryProbes"
-import { resolveTagForCommit } from "../contacts/registryResolution"
+import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 
 import { attributeInboundInvite } from "@obsidion/wallet-features/engine/invite/inboundInvite"
 import type { TicketDevice } from "../paylink/ticketSignupAccount"

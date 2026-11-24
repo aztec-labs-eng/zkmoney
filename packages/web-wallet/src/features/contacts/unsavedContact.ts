@@ -9,7 +9,10 @@ import {
   type Session,
 } from "@obsidion/front-core"
 import { addContact } from "./useInlineContactSearch"
-import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
+import {
+  resolveTagForCommit,
+  resolveTagViaRegistry,
+} from "@obsidion/wallet-features/engine/contacts/registryResolution"
 
 /**
  * A registered tag opened from search but not saved. The contact page and its Send and Request
