@@ -109,10 +109,11 @@ export function flowFixturePlugin(walletDir) {
       if (source === "@obsidion/front-core" && capacityReaders.has(owner)) {
         return path.join(fixtures, "capacity.ts")
       }
-      // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.
+      // The registration funding panel reads a recorded SIPA's terms, through the page's chain reads,
+      // from the processing observer's source.
       if (
         source === "@obsidion/sdk" &&
-        owner === path.join(walletDir, "src/features/deposit/addressCapacity.ts")
+        owner === path.join(walletDir, "../front-core/src/oxide/chainReads.ts")
       ) {
         return path.join(fixtures, "sipa-terms.ts")
       }
