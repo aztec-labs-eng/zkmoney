@@ -1,6 +1,7 @@
 import { UNREAD } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { useSession } from "../../session/session"
 
 /** The manifest tuple: `undefined` while pending or disabled, `null` when it cannot be read. */
 export function useOxideTuple(enabled = true): OxideEnvTuple | null | undefined {

@@ -8,7 +8,8 @@
 
 import { useEffect } from "react"
 import type { After, Contacts, Session, XmtpCursors, XmtpInbox } from "@obsidion/front-core"
-import { useAfter, useSession, useStore } from "@obsidion/front-core/react"
+import { useAfter, useStore } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import { startInbox } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { WebXmtpClient } from "./WebXmtpClient"
 import {

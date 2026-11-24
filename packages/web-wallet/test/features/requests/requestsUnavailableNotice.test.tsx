@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import { NonContactRequestsScreen } from "../../../src/features/requests/NonContactRequestsScreen"
 import { closeSession } from "../../../src/session/session"
-import { inSession, openTestSession } from "../../support/session"
+import { openTestSession } from "../../support/session"
 
 let container: HTMLDivElement
 let root: Root
@@ -33,11 +33,9 @@ describe("RequestsUnavailableNotice", () => {
     await openTestSession({ contacts: { view } }).registrations.ready
     await act(async () =>
       root.render(
-        inSession(
-          <MemoryRouter>
-            <NonContactRequestsScreen />
-          </MemoryRouter>,
-        ),
+        <MemoryRouter>
+          <NonContactRequestsScreen />
+        </MemoryRouter>,
       ),
     )
     expect(container.querySelector('[data-testid="requests-unavailable"]')).not.toBeNull()

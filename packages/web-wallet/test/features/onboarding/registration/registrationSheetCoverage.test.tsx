@@ -67,7 +67,7 @@ const { formatDepositDue, formatDepositSeen } = await import(
   "@obsidion/wallet-features/registration/depositAmounts"
 )
 const { closeSession } = await import("../../../../src/session/session")
-const { inSession, openTestSession } = await import("../../../support/session")
+const { openTestSession } = await import("../../../support/session")
 beforeEach(() => void openTestSession())
 afterEach(closeSession)
 
@@ -101,13 +101,7 @@ const payBlock = () => container.querySelector('[data-testid="pay-block"]')
 const render = (over: Partial<typeof payment> & { received?: bigint }) =>
   act(() => {
     root.render(
-      inSession(
-        <RegistrationSheet
-          tag="taga"
-          title="Get instant access"
-          payment={{ ...payment, ...over }}
-        />,
-      ),
+      <RegistrationSheet tag="taga" title="Get instant access" payment={{ ...payment, ...over }} />,
     )
   })
 

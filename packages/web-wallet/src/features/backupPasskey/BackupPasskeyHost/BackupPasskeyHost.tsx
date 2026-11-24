@@ -15,13 +15,13 @@ import {
   type QueryState,
   type BackupRotationState,
 } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { holdSigningFlow } from "../../../lib/passkeyTelemetry"
 import { reloadPage } from "../../../platform/storage/walletStorage"
-import { handOffAccount } from "../../../session/session"
+import { handOffAccount, useSession } from "../../../session/session"
 import { Opened, useScreenFlow } from "../../../ui/useScreenFlow"
 import { useSponsoredAllowance } from "../../allowance/useSponsoredAllowance"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"

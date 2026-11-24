@@ -10,7 +10,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { l2TxUrl } from "../../../lib/explorer"
 import { fmt } from "../../../lib/fmt"
 import { l1Links, whenLabel } from "../../../ui/detailRows"
@@ -32,6 +32,7 @@ import {
   vaultSwapFigures,
 } from "@obsidion/front-core"
 import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
+import { useSession } from "../../../session/session"
 import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
 import copy from "@obsidion/wallet-features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.copy"
 import styles from "./SavingsMoveDetailModal.module.css"

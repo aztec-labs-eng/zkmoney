@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import { recipientUpgraded } from "@obsidion/wallet-features/flows/contacts/contactPay"
 
 /** {@link recipientUpgraded} for a page: `undefined` while it reads, and `true` without a tag. */

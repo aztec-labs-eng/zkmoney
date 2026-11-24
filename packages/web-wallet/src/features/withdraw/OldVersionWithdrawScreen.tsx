@@ -13,7 +13,7 @@ import {
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import { savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
@@ -60,6 +60,7 @@ import {
   type ZkMoneyExitStage,
   type ZkMoneyQuote,
 } from "@obsidion/wallet-features/flows/withdraw/zkMoneyExit"
+import { useSession } from "../../session/session"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }
 const add = (a: FrozenSourceFunds, b: FrozenSourceFunds) => ({

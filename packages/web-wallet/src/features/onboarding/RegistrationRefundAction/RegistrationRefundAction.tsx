@@ -6,7 +6,7 @@ import {
   serviceStatus,
   type OnboardingKeys,
 } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
@@ -22,6 +22,7 @@ import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { askedTotal } from "../../registration/askRules"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
+import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/onboarding/RegistrationRefundAction/RegistrationRefundAction.copy"
 import { fmt } from "../../../lib/fmt"
 

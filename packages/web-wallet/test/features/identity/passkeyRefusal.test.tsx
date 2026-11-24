@@ -15,7 +15,7 @@ type RouteRefusal = import("../../../src/features/identity/PasskeyRefusal").Rout
 const errors = await import("@obsidion/passkey-web")
 const { stashClaimLink } = await import("@obsidion/front-core")
 const { CONNECT_STASH_KEY } = await import("@obsidion/wallet-features/connectStash")
-const { inSession, openTestSession } = await import("../../support/session")
+const { openTestSession } = await import("../../support/session")
 const { closeSession } = await import("../../../src/session/session")
 
 let container: HTMLDivElement
@@ -51,9 +51,7 @@ describe("PasskeyRefusal after a creation on this computer", () => {
     const onRetry = vi.fn()
     const onPhone = vi.fn()
     await act(async () =>
-      root.render(
-        inSession(<PasskeyRefusal error={refused()} onRetry={onRetry} onPhone={onPhone} busy />),
-      ),
+      root.render(<PasskeyRefusal error={refused()} onRetry={onRetry} onPhone={onPhone} busy />),
     )
     await act(async () => {
       phoneExit()!.click()
@@ -97,7 +95,7 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
     closeSession()
     openTestSession()
     const tree = <MemoryRouter initialEntries={[{ pathname: "/", state }]}>{ui}</MemoryRouter>
-    await act(async () => root.render(inSession(strict ? <StrictMode>{tree}</StrictMode> : tree)))
+    await act(async () => root.render(strict ? <StrictMode>{tree}</StrictMode> : tree))
   }
 
   afterEach(() => {

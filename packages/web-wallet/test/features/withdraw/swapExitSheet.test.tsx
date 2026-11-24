@@ -99,7 +99,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { SwapExitModal } = await import("../../../src/features/withdraw/SwapExitModal")
 const { closeSession } = await import("../../../src/session/session")
-const { inSession, openTestSession } = await import("../../support/session")
+const { openTestSession } = await import("../../support/session")
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -149,12 +149,10 @@ describe("SwapExitModal", () => {
     const props = move ? { record: rec, move } : { record: rec ?? record }
     await act(async () => {
       root.render(
-        inSession(
-          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <SwapExitModal {...props} reason={reason} pace={pace} onClose={vi.fn()} />
-            <SlotProbe />
-          </ScreeningProvider>,
-        ),
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
+          <SwapExitModal {...props} reason={reason} pace={pace} onClose={vi.fn()} />
+          <SlotProbe />
+        </ScreeningProvider>,
       )
     })
     // Let the pass-through screening settle so the recover button enables.

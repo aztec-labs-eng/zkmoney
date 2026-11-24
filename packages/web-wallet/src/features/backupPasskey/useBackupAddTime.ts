@@ -5,7 +5,8 @@ import {
   type BackupRotationRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 
 /**
  * The release for the funding that landed in `landedBlock`, or for one landing now, while a screen

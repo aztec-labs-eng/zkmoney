@@ -6,7 +6,7 @@ import {
   StatusBadge,
 } from "@obsidion/web-ds"
 import googleLogo from "../../assets/paylink/google-logo.png"
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"

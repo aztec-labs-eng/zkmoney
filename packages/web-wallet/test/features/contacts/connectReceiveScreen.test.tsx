@@ -38,7 +38,7 @@ const { decodeInline } = await import("@obsidion/front-core")
 const { ConnectReceiveScreen } = await import("../../../src/features/contacts/ConnectReceiveScreen")
 const { captureConnectStash } = await import("@obsidion/wallet-features/connectStash")
 const { tabStash } = await import("../../../src/platform/storage/tabStash")
-const { inSession, openTestSession } = await import("../../support/session")
+const { openTestSession } = await import("../../support/session")
 const { setIdentity } = await import("../../support/identity")
 const { assignReads } = await import("../../support/fakeReads")
 let root: Root
@@ -75,16 +75,14 @@ afterEach(async () => {
 async function render() {
   await act(async () =>
     root.render(
-      inSession(
-        <StrictMode>
-          <MemoryRouter initialEntries={["/connect"]}>
-            <Routes>
-              <Route path="/connect" element={<ConnectReceiveScreen />} />
-              <Route path="/contacts" element={<div>Contacts destination</div>} />
-            </Routes>
-          </MemoryRouter>
-        </StrictMode>,
-      ),
+      <StrictMode>
+        <MemoryRouter initialEntries={["/connect"]}>
+          <Routes>
+            <Route path="/connect" element={<ConnectReceiveScreen />} />
+            <Route path="/contacts" element={<div>Contacts destination</div>} />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>,
     ),
   )
 }

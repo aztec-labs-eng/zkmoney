@@ -24,9 +24,10 @@ import {
   type WithdrawalRecord,
   bridgeInReturned,
 } from "@obsidion/front-core"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useEnsName, useSession } from "@obsidion/front-core/react"
+import { useEnsName } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { useSession } from "../../../session/session"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow/SavingsMoveRow"

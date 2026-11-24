@@ -20,7 +20,7 @@ import { useDepositWatch } from "../../sipa/useDepositWatch"
 import { useDepositShown } from "../admission"
 import { useRegistrationPublishStalled } from "../webRegistration"
 import { fmt } from "../../../lib/fmt"
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/registration/RegistrationAskLine/RegistrationAskLine.copy"
 
 export interface RegistrationAsk {

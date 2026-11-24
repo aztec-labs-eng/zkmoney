@@ -15,7 +15,7 @@ import styles from "./OpenInBrowser.module.css"
 import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
 import { peekClaimStash } from "@obsidion/front-core"
 import { tabStash } from "../../../platform/storage/tabStash"
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../../session/session"
 import { stampLandingSource, withLandingSource } from "../../../lib/trafficSource"
 import { inAppCardShown, inAppCardTapped, type InAppCardContext } from "../inAppCardTelemetry"
 

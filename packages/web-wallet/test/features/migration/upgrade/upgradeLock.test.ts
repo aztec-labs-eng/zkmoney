@@ -97,10 +97,9 @@ describe("the upgrade lock", () => {
       read = () => checked
       return null
     }
-    const { inSession, openTestSession } = await import("../../../support/session")
-    openTestSession({ config })
+    ;(await import("../../../support/session")).openTestSession({ config })
     const root = createRoot(document.createElement("div"))
-    act(() => root.render(inSession(createElement(Probe))))
+    act(() => root.render(createElement(Probe)))
     await closeWalletStore()
 
     await act(async () => expect(checkUpgradeLock(page, "0xdef")).rejects.toThrow())

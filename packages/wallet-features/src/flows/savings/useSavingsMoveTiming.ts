@@ -3,13 +3,16 @@ import {
   type QueryState,
   type SavingsMoveTiming,
   serviceStatus,
+  type Session,
 } from "@obsidion/front-core/headless"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { useState } from "react"
 
 /** The shared timing once the wallet is up; undefined while it loads or where a read failed. */
-export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {
-  const { page, wallet } = useSession()
+export function useSavingsMoveTiming({
+  page,
+  wallet,
+}: Pick<Session, "page" | "wallet">): SavingsMoveTiming | undefined {
   const [unread] = useState(
     () =>
       memoryStore<QueryState<SavingsMoveTiming>>({ status: "pending", refreshing: false }).readonly,

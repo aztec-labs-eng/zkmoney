@@ -1,7 +1,8 @@
 import { FactBox, GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { Modal } from "../../../ui/Modal"
+import { useSession } from "../../../session/session"
 import { useActivityHost } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
 import { moveNowEta, selectHoldingRows, selectVaultSwappable } from "@obsidion/front-core"
@@ -35,11 +36,12 @@ export function VaultDetails({
   onMoveOut: () => void
   onClose: () => void
 }) {
-  const { savingsLine, device, page, vaultSwapTargets } = useSession()
+  const session = useSession()
+  const { savingsLine, device, page, vaultSwapTargets } = session
   const savings = useStore(savingsLine)
   const hidden = useStore(device, (s) => s.hideBalances)
   const now = useStore(page.wallClock)
-  const timing = useSavingsMoveTiming()
+  const timing = useSavingsMoveTiming(session)
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
     selectVaultSwappable(savings, targets, holdingId),
   )

@@ -18,8 +18,9 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react"
 import { createPortal } from "react-dom"
 import { serviceStatus } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { profiler, type ProfileReport, type ProfileRecord, type Category } from "./index"
+import { useSession } from "../session/session"
 import { useDomEffect } from "../ui/useDomEffect"
 
 // ─── Constants ───────────────────────────────────────────────────────────────

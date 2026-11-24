@@ -10,8 +10,7 @@ import {
   type OperationRecord,
   type Session,
 } from "@obsidion/front-core"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../lib/fmt"
 import { rowTimestamp } from "../format"
 import { Modal } from "../Modal"
@@ -21,6 +20,8 @@ import { notificationText } from "../notificationText"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import { openMigrationDialog } from "../../features/migration/migrationDialog"
 import type { Bell } from "@obsidion/wallet-features/notifications/notifications"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { useSession } from "../../session/session"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { acrossBridge } from "../../session/walletChains"
 import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"

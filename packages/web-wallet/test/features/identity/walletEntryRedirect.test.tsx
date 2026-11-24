@@ -9,7 +9,7 @@ vi.mock("../../../src/ui/PxeBoot", async (importOriginal) => ({
 }))
 
 const { WalletEntryGate } = await import("../../../src/App")
-const { inSession, openTestSession } = await import("../../support/session")
+const { openTestSession } = await import("../../support/session")
 
 const reactEnv = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 const added: HTMLElement[] = []
@@ -34,16 +34,14 @@ it("holds the signed-in page while a sign-out leaves it", async () => {
   reactEnv.IS_REACT_ACT_ENVIRONMENT = false
   const root = createRoot(app)
   root.render(
-    inSession(
-      <MemoryRouter initialEntries={["/"]}>
-        <Routes>
-          <Route element={<WalletEntryGate />}>
-            <Route index element={<i data-testid="home" />} />
-          </Route>
-          <Route path="claim" element={<i data-testid="claim" />} />
-        </Routes>
-      </MemoryRouter>,
-    ),
+    <MemoryRouter initialEntries={["/"]}>
+      <Routes>
+        <Route element={<WalletEntryGate />}>
+          <Route index element={<i data-testid="home" />} />
+        </Route>
+        <Route path="claim" element={<i data-testid="claim" />} />
+      </Routes>
+    </MemoryRouter>,
   )
   await new Promise((resolve) => setTimeout(resolve, 30))
   expect(app.querySelector('[data-testid="home"]')).not.toBeNull()

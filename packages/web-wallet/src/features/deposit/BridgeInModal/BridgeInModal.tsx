@@ -8,7 +8,7 @@ import {
   type BridgeInQuoteRequest,
   type DepositTokenOption,
 } from "@obsidion/front-core"
-import { useLookup, useSession, useStore } from "@obsidion/front-core/react"
+import { useLookup, useStore } from "@obsidion/front-core/react"
 import type { AcrossBridge } from "@obsidion/config-client"
 import { GradientText } from "@obsidion/web-ds"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
@@ -19,6 +19,7 @@ import { amountError, floorAtomic, floorTo, shortL1Addr, usdFigure } from "../..
 import { fixedCents } from "@obsidion/wallet-features/money"
 import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
 import { groupedCents } from "@obsidion/wallet-features/groupedCents"
+import { useSession } from "../../../session/session"
 import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../../ui/flow/AmountStep/AmountStep.copy"

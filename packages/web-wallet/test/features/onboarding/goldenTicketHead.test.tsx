@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { GoldenTicketIntro } from "../../../src/features/onboarding/steps/GoldenTicketHead"
 import { testCore } from "../../support/page"
-import { inSession, openTestSession } from "../../support/session"
+import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
 
@@ -39,14 +39,7 @@ async function renderIntro(onGone: () => void) {
   const root = createRoot(container)
   await act(async () =>
     root.render(
-      inSession(
-        <GoldenTicketIntro
-          amount={25n * ONE}
-          tokenDecimals={18}
-          tokenSymbol="DAI"
-          onGone={onGone}
-        />,
-      ),
+      <GoldenTicketIntro amount={25n * ONE} tokenDecimals={18} tokenSymbol="DAI" onGone={onGone} />,
     ),
   )
   return { container, unmount: () => act(async () => root.unmount()) }

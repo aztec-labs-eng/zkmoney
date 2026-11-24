@@ -82,7 +82,7 @@ const sheet = depositAddressSheet
 const shownBlock = () => sheet()!.querySelector("[data-testid='deposit-spotted'] [data-active]")
 
 const { closeSession } = await import("../../../src/session/session")
-const { inSession, openTestSession } = await import("../../support/session")
+const { openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
     openTestSession({
@@ -102,13 +102,11 @@ describe("DepositScreen with the address sheet", () => {
   const render = () =>
     act(async () => {
       root.render(
-        inSession(
-          <MemoryRouter>
-            <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-              <DepositScreen claimName={noClaim} />
-            </ScreeningProvider>
-          </MemoryRouter>,
-        ),
+        <MemoryRouter>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
+            <DepositScreen claimName={noClaim} />
+          </ScreeningProvider>
+        </MemoryRouter>,
       )
     })
   const openCoin = openDepositSheet

@@ -14,7 +14,7 @@ import {
   type DepositTokenOption,
   amountExceedsBalance,
 } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import {
   amountError,
@@ -38,6 +38,7 @@ import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useCopy } from "../../../ui/hooks"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
+import { useSession } from "../../../session/session"
 import type { DepositStage } from "@obsidion/wallet-features/deposit/depositStart"
 import { useL1TokenBalance } from "../useL1TokenBalance"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"

@@ -9,7 +9,7 @@ import {
 import { Modal } from "../../../ui/Modal"
 import { usePickerDismiss } from "../../../ui/usePickerDismiss"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/deposit/DepositCoinModal/DepositCoinModal.copy"
 import styles from "./DepositCoinModal.module.css"
 import type { DepositTokenOption } from "@obsidion/front-core"

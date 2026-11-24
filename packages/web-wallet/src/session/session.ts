@@ -16,6 +16,7 @@ import {
   type Session,
   type SessionDeps,
 } from "@obsidion/front-core"
+import { useSessionOf } from "@obsidion/front-core/react"
 import type { CommitSecretInput, ObsidionAccount } from "@obsidion/sdk"
 import type { DeviceState } from "../platform/storage/deviceKeys"
 import { WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
@@ -178,3 +179,6 @@ export function signedInAccount(
   if (!record) throw new WalletError("wallet.notReady", "no account session")
   return record
 }
+
+/** The open session; a view renders only once boot opens one. */
+export const useSession = (): Session => useSessionOf(current.readonly)

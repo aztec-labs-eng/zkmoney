@@ -5,7 +5,7 @@ import {
   type ContactActivitySources,
   type ContactRow as DirectoryRow,
 } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
 import {
   ContactRow,
@@ -24,6 +24,7 @@ import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/up
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { TagSearchBar } from "../TagSearchBar"
 import { useNotUpgradedTags } from "../useNotUpgradedTags"
+import { useSession } from "../../../session/session"
 import emptyArt from "../../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"

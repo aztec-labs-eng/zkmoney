@@ -12,7 +12,7 @@ import { closeSession } from "../../src/session/session"
 import type { Session } from "@obsidion/front-core"
 import { SettingsScreen } from "../../src/ui/screens/SettingsScreen"
 import usageDataCopy from "../../src/ui/usageData.copy"
-import { inSession, openTestSession } from "../support/session"
+import { openTestSession } from "../support/session"
 
 let host: HTMLDivElement
 let root: Root
@@ -74,11 +74,9 @@ beforeEach(async () => {
   await session.registrations.ready
   await act(async () =>
     root.render(
-      inSession(
-        <MemoryRouter>
-          <SettingsScreen />
-        </MemoryRouter>,
-      ),
+      <MemoryRouter>
+        <SettingsScreen />
+      </MemoryRouter>,
     ),
   )
 })

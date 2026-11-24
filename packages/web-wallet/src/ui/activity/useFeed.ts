@@ -12,8 +12,7 @@ import {
   type Session,
   rotationView,
 } from "@obsidion/front-core"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { selectBackupShares } from "@obsidion/front-core"
 import {
   useHoldingPrices,
@@ -23,6 +22,8 @@ import {
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/useOldVersionHoldings"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { useSession } from "../../session/session"
 import { feedSources } from "./feedSources"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
@@ -72,9 +73,9 @@ export function useFeed({
   const mainAnchor = useStore(session.balances.view, (v) => v.anchor)
   const lines = useStore(session.savingsLine, (s) => s.lines)
   const sharesReadAt = useStore(session.savingsLine, (s) => s.sharesReadAt)
-  const holdingPrices = useHoldingPrices()
+  const holdingPrices = useHoldingPrices(session)
   // Pending until the deployment's holdings are read.
-  const savingsTokens = useSavingsTokens()
+  const savingsTokens = useSavingsTokens(session)
   const savingsUnknown = savingsTokens === undefined
   const rotations = rotationView(session)
   const moveMain = useStore(rotations, (set) =>

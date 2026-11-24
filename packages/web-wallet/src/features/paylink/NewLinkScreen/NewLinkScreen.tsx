@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { exceedsBalance, parseEscrowAmount, TxInFlightError } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -45,6 +45,7 @@ import {
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
 import { paylinkRowUrl } from "@obsidion/wallet-features/flows/shortLinks"
+import { useSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "@obsidion/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
 import balanceCopy from "../../../ui/balance.copy"

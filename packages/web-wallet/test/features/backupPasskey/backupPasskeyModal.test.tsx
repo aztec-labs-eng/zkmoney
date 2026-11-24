@@ -127,7 +127,7 @@ import {
   testRotations,
   word,
 } from "../../support/backupAdd"
-import { inSession, openTestSession } from "../../support/session"
+import { openTestSession } from "../../support/session"
 import { holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import introCopy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
@@ -188,7 +188,7 @@ async function mount(node = <PasskeysModal onClose={onClose} onAction={onAction}
   document.body.appendChild(container)
   root = createRoot(container)
   await act(async () => {
-    root.render(inSession(node))
+    root.render(node)
   })
   await flush(2)
 }

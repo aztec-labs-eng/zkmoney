@@ -12,7 +12,7 @@ import {
 import { useBack } from "../../ui/hooks"
 import { relativeTimeLabel, requestAmountLabel } from "../../ui/format"
 import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import { IncomingRequestDetailModal } from "./IncomingRequestDetailModal"
 import { RequestsUnavailableNotice } from "./RequestsUnavailableNotice/RequestsUnavailableNotice"
 import {

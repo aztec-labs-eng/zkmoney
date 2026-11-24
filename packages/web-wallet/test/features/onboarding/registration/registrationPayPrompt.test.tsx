@@ -103,7 +103,7 @@ import { sandboxProfile } from "../../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../../support/fakeWalletDb"
 import { defaultConfig, seedDeviceKeys } from "../../../support/page"
 import { pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
-import { inSession, openTestSession } from "../../../support/session"
+import { openTestSession } from "../../../support/session"
 import { testQuery } from "../../../support/query"
 
 testWalletDbs()
@@ -157,7 +157,7 @@ const readTokens = () => act(async () => session.page.depositTokens("registratio
 const row = () => el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
 const note = () => el.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')
 const reason = () => el.querySelector<HTMLElement>('[data-testid="registration-pay-reason"]')
-const render = () => act(() => root.render(inSession(<DepositPayBlock {...props} />)))
+const render = () => act(() => root.render(<DepositPayBlock {...props} />))
 /** A sheet opened later for the same target. */
 const reopen = () => {
   act(() => root.render(null))

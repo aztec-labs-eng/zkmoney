@@ -1,5 +1,6 @@
 import { memoryStore, serviceStatus } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 
 const UNWATCHED = memoryStore<number | undefined>(undefined).readonly
 

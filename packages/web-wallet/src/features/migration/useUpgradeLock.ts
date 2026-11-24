@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import {
   upgradeLockNow,
   upgradeLockReads,

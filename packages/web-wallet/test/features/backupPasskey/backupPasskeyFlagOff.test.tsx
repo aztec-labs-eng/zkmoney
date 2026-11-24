@@ -84,7 +84,7 @@ import {
   testRotations,
   word,
 } from "../../support/backupAdd"
-import { inSession, openTestSession } from "../../support/session"
+import { openTestSession } from "../../support/session"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 
 const ROOT_KEY = { qx: `0x${"10".repeat(32)}`, qy: `0x${"11".repeat(32)}` }
@@ -112,7 +112,7 @@ async function render(node: React.ReactNode) {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  await act(async () => root.render(inSession(node)))
+  await act(async () => root.render(node))
   await flush(3)
 }
 

@@ -27,7 +27,7 @@ const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
-const { inSession, openTestSession } = await import("../../../support/session")
+const { openTestSession } = await import("../../../support/session")
 const { testPage, testCore, defaultConfig } = await import("../../../support/page")
 const { platformStorage } = await import("../../../../src/platform/storage/platformStorage")
 const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
@@ -79,17 +79,15 @@ describe("gates on the wallet's flows", () => {
     ) =>
       act(() => {
         root.render(
-          inSession(
-            <MemoryRouter key={attempt} initialEntries={[`/${path}`]}>
-              <Routes>
-                <Route path="/" element={<div>home screen</div>} />
-                <Route element={<ActionGate action={action} />}>
-                  <Route path={path} element={<div>{path} screen</div>} />
-                </Route>
-              </Routes>
-              <Requests />
-            </MemoryRouter>,
-          ),
+          <MemoryRouter key={attempt} initialEntries={[`/${path}`]}>
+            <Routes>
+              <Route path="/" element={<div>home screen</div>} />
+              <Route element={<ActionGate action={action} />}>
+                <Route path={path} element={<div>{path} screen</div>} />
+              </Route>
+            </Routes>
+            <Requests />
+          </MemoryRouter>,
         )
       })
     afterEach(() => act(() => setUpgradeStatus({ state: "none", registration: false })))
@@ -153,16 +151,14 @@ describe("gates on the wallet's flows", () => {
         const before = requests
         act(() => {
           root.render(
-            inSession(
-              <MemoryRouter initialEntries={[path]}>
-                <Routes>
-                  <Route path="contacts/:idOrTag" element={<ContactRoute />}>
-                    <Route path="send" element={<div>pay sheet</div>} />
-                  </Route>
-                </Routes>
-                <Requests />
-              </MemoryRouter>,
-            ),
+            <MemoryRouter initialEntries={[path]}>
+              <Routes>
+                <Route path="contacts/:idOrTag" element={<ContactRoute />}>
+                  <Route path="send" element={<div>pay sheet</div>} />
+                </Route>
+              </Routes>
+              <Requests />
+            </MemoryRouter>,
           )
         })
         expect(host.textContent).not.toContain("pay sheet")

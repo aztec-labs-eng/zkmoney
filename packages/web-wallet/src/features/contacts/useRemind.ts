@@ -1,7 +1,7 @@
 import { remindedRecently } from "@obsidion/front-core"
 import { useCallback, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import { remindRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 
 export type RemindState = "idle" | "sending" | "sent" | "failed"

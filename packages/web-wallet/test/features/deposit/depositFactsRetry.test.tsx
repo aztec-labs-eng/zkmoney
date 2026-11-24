@@ -46,7 +46,7 @@ const FACTS = {
 }
 
 const { closeSession } = await import("../../../src/session/session")
-const { inSession, openTestSession } = await import("../../support/session")
+const { openTestSession } = await import("../../support/session")
 const { fakeL1Wallet, withL1Wallet } = await import("../../support/fakeL1Wallet")
 let wallet: ReturnType<typeof fakeL1Wallet>
 beforeEach(() => {
@@ -82,11 +82,11 @@ describe("DepositScreen — deposit quote", () => {
   const render = (state?: object) =>
     act(async () => {
       root.render(
-        inSession(<MemoryRouter initialEntries={[{ pathname: "/deposit", state }]}>
+        <MemoryRouter initialEntries={[{ pathname: "/deposit", state }]}>
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
-        </MemoryRouter>),
+        </MemoryRouter>,
       )
     })
 

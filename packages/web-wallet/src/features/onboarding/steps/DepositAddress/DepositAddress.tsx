@@ -14,7 +14,7 @@ import {
   type CapacityHold,
   type TargetCapacity,
 } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import {
   GradientText,
   Icon,
@@ -29,6 +29,7 @@ import { Modal } from "../../../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../../../ui/screening"
 import { useScreenFlow } from "../../../../ui/useScreenFlow"
 import { useL1Wallet } from "../../../../session/useL1Wallet"
+import { useSession } from "../../../../session/session"
 import { DepositTokensStatus } from "../../../deposit/DepositCoinModal/DepositCoinModal"
 import { useTargetCapacity } from "../../../deposit/targetCapacity"
 import { capacityShareWarning } from "../../../deposit/AddressCapacity"

@@ -10,11 +10,12 @@ import {
   type RailQuery,
   type RegistrationRecovery,
 } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import {
   retryPricing,
   type RegistrationPricing,
 } from "@obsidion/wallet-features/flows/registration/registrationPricing"
+import { useSession } from "../../session/session"
 import type { PastUser } from "./pastUser"
 
 const UNREAD = memoryStore<QueryState<never>>({ status: "pending", refreshing: false }).readonly

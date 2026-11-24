@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
+import { useSession } from "../../../session/session"
 import { NO_CLOCK } from "../depositArrival"
 import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
 import copy from "@obsidion/wallet-features/deposit/WaitingBlock/WaitingBlock.copy"

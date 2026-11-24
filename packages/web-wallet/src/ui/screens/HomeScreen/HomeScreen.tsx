@@ -22,8 +22,7 @@ import {
   selectSavingsRate,
   selectVaultSwappable,
 } from "@obsidion/front-core"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNotice/HighGasNotice"
@@ -37,6 +36,8 @@ import { ActivationHome } from "../../../features/onboarding/ActivationHome/Acti
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
 import { useActionGuard } from "../../../features/actionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { useSession } from "../../../session/session"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { ClaimLinkSheet } from "../../../features/paylink/ClaimLinkSheet/ClaimLinkSheet"
 import { AccountSwitcher } from "../../../features/savings/AccountSwitcher/AccountSwitcher"
@@ -119,7 +120,8 @@ function QuickActions() {
   const guard = useActionGuard()
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable() === true
-  const savings = useSavings()
+  const session = useSession()
+  const savings = useSavings(session)
   const apy = selectOfferedRate(savings)
   const slides = [
     ...(savings.available
@@ -241,7 +243,8 @@ function TickingUsd({
   savings: SavingsLine
   at: (estimate: SavingsEstimate) => bigint | undefined
 }) {
-  const estimate = useSavingsEstimate(savings, true)
+  const session = useSession()
+  const estimate = useSavingsEstimate(session, savings, true)
   const value = at(estimate)
   if (value === undefined) return null
   if (!estimate.ticking) return <>{usdAtomicFloor(value)}</>
@@ -285,9 +288,10 @@ function Home() {
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
   const savingsFrozen = frozen && lock.savings !== undefined
-  const { database, device, vaultSwapTargets } = useSession()
+  const session = useSession()
+  const { database, device, vaultSwapTargets } = session
   const hideBal = useStore(device, (s) => s.hideBalances)
-  const savings = useSavings()
+  const savings = useSavings(session)
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
     selectVaultSwappable(savings, targets),
   )
@@ -339,7 +343,7 @@ function Home() {
     ? "—"
     : usdAtomicFloor(mainShown)
   // The last read figures; the ticking ones carry them to now in their own components.
-  const estimate = useSavingsEstimate(savings, false)
+  const estimate = useSavingsEstimate(session, savings, false)
   const savingsShown = savingsFrozen
     ? lock.savings
     : estimate.value === undefined

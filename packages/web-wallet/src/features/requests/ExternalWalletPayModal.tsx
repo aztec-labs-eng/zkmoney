@@ -29,7 +29,7 @@ import {
   type CapacityTarget,
   bridgePaymentHold,
 } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { Modal } from "../../ui/Modal"
@@ -40,6 +40,7 @@ import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal/Deposi
 import { ChangeWalletPicker } from "../deposit/ChangeWalletPicker/ChangeWalletPicker"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../../session/useL1Wallet"
+import { useSession } from "../../session/session"
 import { BridgeInModal } from "../deposit/BridgeInModal/BridgeInModal"
 import { bridgeRoutes } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { acrossBridge } from "../../session/walletChains"

@@ -8,7 +8,7 @@ import { upgradeBatchStatus, type UpgradeBatchItem } from "@obsidion/front-core"
 import { GradientText, Icon, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import { l2TxUrl } from "../../lib/explorer"
 import { Modal } from "../Modal"
 import { whenLabel } from "../detailRows"

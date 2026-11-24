@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ComponentProps } from "react"
 import { createPortal } from "react-dom"
 import { floorToCents } from "../../../ui/format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../../session/session"
 import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import { useDomLayoutEffect } from "../../../ui/useDomEffect"
 

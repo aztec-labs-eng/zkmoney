@@ -156,11 +156,11 @@ describe("wallet-features lint", () => {
 
   it("accepts a hook over react and front-core's ./react in a hook file in src/flows/", async () => {
     const code = [
-      'import { useSession, useStore } from "@obsidion/front-core/react"',
+      'import type { Session } from "@obsidion/front-core/headless"',
+      'import { useStore } from "@obsidion/front-core/react"',
       'import { useMemo } from "react"',
       "",
-      "export function useDemo(): number {",
-      "  const { page } = useSession()",
+      'export function useDemo({ page }: Pick<Session, "page">): number {',
       "  const now = useStore(page.savingsEstimateClock)",
       "  return useMemo(() => now + 1, [now])",
       "}",

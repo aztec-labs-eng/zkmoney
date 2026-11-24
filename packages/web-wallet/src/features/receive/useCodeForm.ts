@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import { amountError, decimalInput } from "../../ui/format"
-import { useLookup, useSession } from "@obsidion/front-core/react"
+import { useLookup } from "@obsidion/front-core/react"
 import { parseRequestAmount, type ReceiveCode } from "@obsidion/front-core"
+import { useSession } from "../../session/session"
 import type { CodeForm } from "@obsidion/wallet-features/receive/receiveCode"
 
 /** Typing settles for this long before the code is minted again. */

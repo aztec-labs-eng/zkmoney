@@ -43,7 +43,7 @@ import {
   WalletSyncCoordinator,
   type Session,
 } from "@obsidion/front-core"
-import { useSession, useStore, useResource } from "@obsidion/front-core/react"
+import { useStore, useResource } from "@obsidion/front-core/react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   PaylinkService,
@@ -91,6 +91,7 @@ import {
   lockedUntil,
   money,
 } from "@obsidion/wallet-features/flows/migration/residualNotes"
+import { useSession } from "../../../session/session"
 import { runListedOperation } from "@obsidion/wallet-features/operations/operations"
 import {
   useCurrentOperation,

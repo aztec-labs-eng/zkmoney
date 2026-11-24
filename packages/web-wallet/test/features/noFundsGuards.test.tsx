@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedOnboarded } from "../support/identity"
 import { liveBalances } from "../support/balances"
 import { memoryStore } from "@obsidion/front-core"
-import { inSession, openTestSession } from "../support/session"
+import { openTestSession } from "../support/session"
 import { testContacts } from "../support/contacts"
 
 const balance = { walletAsset: null as { balanceAtomic: bigint } | null }
@@ -177,7 +177,7 @@ describe.each([
     balance.walletAsset = null
     ;({ container, root } = mountHarness(render()))
     await act(async () => {
-      root.render(inSession(render()))
+      root.render(render())
     })
     await prep(container)
   })
@@ -209,7 +209,7 @@ describe.each([
     expect(lastButton(container).disabled).toBe(true)
     expect(max(container).disabled).toBe(true)
     assetsLoaded = true
-    await act(async () => root.render(inSession(render())))
+    await act(async () => root.render(render()))
     expect(lastButton(container).disabled).toBe(false)
     expect(max(container).disabled).toBe(false)
   })
@@ -261,10 +261,10 @@ describe("ContactPayScreen — paying a request", () => {
 
   it("holds a cached balance until this session's read lands", async () => {
     assetsLoaded = false
-    await act(async () => root.render(inSession(render())))
+    await act(async () => root.render(render()))
     expect(lastButton(container).disabled).toBe(true)
     assetsLoaded = true
-    await act(async () => root.render(inSession(render())))
+    await act(async () => root.render(render()))
     expect(lastButton(container).disabled).toBe(false)
   })
 })

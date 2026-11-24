@@ -9,7 +9,8 @@ import {
   type ReadonlyStore,
   type RecordSet,
 } from "@obsidion/front-core"
-import { useLookup, useSession, useStore } from "@obsidion/front-core/react"
+import { useLookup, useStore } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import {
   addressFacts,
   sameFunders,

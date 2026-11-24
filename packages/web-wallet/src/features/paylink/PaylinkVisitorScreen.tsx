@@ -19,7 +19,7 @@ import {
   withdrawalReleaseEta,
   withdrawalWait,
 } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { fireEvent, fireOnboardingEvent, reportLanding } from "../../lib/analytics"
 import { markTicketChannel } from "../../lib/trafficSource"
@@ -59,6 +59,7 @@ import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { useSession } from "../../session/session"
 import { useOpened } from "../../ui/useScreenFlow"
 
 const NO_CLOCK = memoryStore(0).readonly

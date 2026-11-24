@@ -8,8 +8,7 @@ import {
   StatusPill,
 } from "@obsidion/web-ds"
 import { UNREAD, serviceStatus, type QueryState } from "@obsidion/front-core"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import type { AccountKeys, Row } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
@@ -30,6 +29,8 @@ import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import copy from "./PasskeysModal.copy"
 import { fmt } from "../lib/fmt"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { useSession } from "../session/session"
 
 type KeysState = QueryState<AccountKeys | "unverified">
 

@@ -122,7 +122,7 @@ const { DepositFromWalletModal } = await import(
   "../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal"
 )
 const { closeSession } = await import("../../../src/session/session")
-const { inSession, openTestSession } = await import("../../support/session")
+const { openTestSession } = await import("../../support/session")
 // Not sandbox: the balance ceiling only applies where nothing is minted on the way.
 const config = await (await import("../../support/seedBootConfig")).testnetConfig()
 beforeEach(() => void openTestSession({ config, fundDeposit: deposit, capacity: capacityFake }))
@@ -171,23 +171,21 @@ async function render(
 ) {
   await act(async () => {
     root.render(
-      inSession(
-        <DepositFromWalletModal
-          l1={wallet as never}
-          deposit={{ address: "0xdeadbeef" as Hex, name: "alice" }}
-          token={pick}
-          fee={fee}
-          valuation={valuation ?? undefined}
-          onClose={onClose}
-          onSent={onSent}
-          onSendFailed={onSendFailed}
-          onSendUnresolved={onSendUnresolved}
-          onFeeChanged={onFeeChanged}
-          onApproving={onApproving}
-          onNotApproved={onNotApproved}
-          {...paying}
-        />,
-      ),
+      <DepositFromWalletModal
+        l1={wallet as never}
+        deposit={{ address: "0xdeadbeef" as Hex, name: "alice" }}
+        token={pick}
+        fee={fee}
+        valuation={valuation ?? undefined}
+        onClose={onClose}
+        onSent={onSent}
+        onSendFailed={onSendFailed}
+        onSendUnresolved={onSendUnresolved}
+        onFeeChanged={onFeeChanged}
+        onApproving={onApproving}
+        onNotApproved={onNotApproved}
+        {...paying}
+      />,
     )
   })
   await settleReads()

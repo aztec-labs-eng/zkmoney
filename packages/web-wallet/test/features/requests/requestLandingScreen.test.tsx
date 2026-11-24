@@ -102,7 +102,7 @@ vi.mock("@obsidion/web-ds", () => ({
 const { RequestLandingScreen } = await import("../../../src/features/requests/RequestLandingScreen")
 const { L1IdentityUnavailableError } = await import("@obsidion/front-core")
 
-const { inSession, openTestSession } = await import("../../support/session")
+const { openTestSession } = await import("../../support/session")
 const { assignReads } = await import("../../support/fakeReads")
 const { defaultConfig } = await import("../../support/page")
 const config = {
@@ -217,7 +217,7 @@ describe("RequestLandingScreen accountless landing", () => {
           </Routes>
         </MemoryRouter>
       )
-      root.render(inSession(strict ? <React.StrictMode>{tree}</React.StrictMode> : tree))
+      root.render(strict ? <React.StrictMode>{tree}</React.StrictMode> : tree)
     })
   }
 
@@ -346,7 +346,7 @@ describe("RequestLandingScreen accountless landing", () => {
         }),
     )
     await render(fragmentFor(), true)
-    await act(async () => root.render(inSession(<div>Left the request</div>)))
+    await act(async () => root.render(<div>Left the request</div>))
     await act(async () =>
       finish({
         sipaAddress: SIPA,

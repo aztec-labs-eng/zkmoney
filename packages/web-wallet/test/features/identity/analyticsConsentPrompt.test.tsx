@@ -17,7 +17,7 @@ const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKe
 const { L2_ADDRESS, SIPA, pendingRecord, seedRegistration } = await import(
   "../../support/registrationFixtures"
 )
-const { inSession, openTestSession } = await import("../../support/session")
+const { openTestSession } = await import("../../support/session")
 const { closeSession } = await import("../../../src/session/session")
 const { AnalyticsConsentPrompt } = await import(
   "../../../src/features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
@@ -41,7 +41,7 @@ afterEach(async () => {
   closeSession()
 })
 
-const render = () => act(async () => root.render(inSession(<AnalyticsConsentPrompt />)))
+const render = () => act(async () => root.render(<AnalyticsConsentPrompt />))
 const prompt = () => container.querySelector("dialog")
 
 describe("AnalyticsConsentPrompt", () => {

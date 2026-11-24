@@ -18,7 +18,7 @@ import { platformStorage } from "../../../../src/platform/storage/platformStorag
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"
 import { sandboxConfig } from "../../../support/seedBootConfig"
 import { seedDeviceKeys } from "../../../support/page"
-import { inSession, openTestSession } from "../../../support/session"
+import { openTestSession } from "../../../support/session"
 
 const config = await sandboxConfig()
 const page = { config, platform: { storage: platformStorage } }
@@ -62,7 +62,7 @@ it.each([[false, false]])(
     }
     const root = createRoot(document.createElement("div"))
     try {
-      await act(async () => root.render(inSession(<Holdings />)))
+      await act(async () => root.render(<Holdings />))
       expect(shown.recordedMain).toBe(59n * wad)
       expect(shown.recordedSavings).toBe(40n * wad)
       expect(shown.main).toBe(current ? 0n : 59n * wad)
@@ -89,7 +89,7 @@ it("counts an upgraded account's old versions again while a later check offers t
   }
   const root = createRoot(document.createElement("div"))
   try {
-    await act(async () => root.render(inSession(<Holdings />)))
+    await act(async () => root.render(<Holdings />))
     // No check offers to move them: what is left is abandoned.
     expect(shown.main).toBe(0n)
 
@@ -125,7 +125,7 @@ it("waits while the balance store has not read its records, or failed to", async
   }
   const root = createRoot(document.createElement("div"))
   try {
-    await act(async () => root.render(inSession(<Holdings />)))
+    await act(async () => root.render(<Holdings />))
     expect(shown.pending).toBe(true)
     act(() => view.set({ records: [], loaded: false, failed: true }))
     expect(shown.pending).toBe(true)

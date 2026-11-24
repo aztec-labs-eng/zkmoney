@@ -15,11 +15,12 @@ import {
   type Ref,
 } from "react"
 import type { OperationRecord } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import copy from "@obsidion/wallet-features/operations/OperationHandOff.copy"
+import { useSession } from "../../session/session"
 import { currentOperation } from "@obsidion/wallet-features/operations/operations"
 
 export interface OperationHandOffHandle {

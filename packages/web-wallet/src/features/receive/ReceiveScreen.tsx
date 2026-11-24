@@ -8,7 +8,7 @@ import {
   parseRequestAmount,
   serviceStatus,
 } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { fireEvent } from "../../lib/analytics"
 import { BrandLockup } from "../../ui/BrandLockup"
@@ -30,6 +30,7 @@ import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
 import { RequestContactPicker } from "./RequestContactPicker/RequestContactPicker"
 import { useCodeForm } from "./useCodeForm"
 import { useReceiveCode } from "./useReceiveCode"
+import { useSession } from "../../session/session"
 import { useDomEffect } from "../../ui/useDomEffect"
 
 /**

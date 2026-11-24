@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import { notUpgradedTags } from "@obsidion/wallet-features/flows/contacts/notUpgradedTags"
 
 /**

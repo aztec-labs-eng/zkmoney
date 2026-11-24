@@ -7,8 +7,9 @@ import {
   SettingsRow,
   TextField,
 } from "@obsidion/web-ds"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { sourceChainOpener } from "../../../../platform/sourceChain"
+import { useSession } from "../../../../session/session"
 import { Modal } from "../../../../ui/Modal"
 import { DepositExitModal } from "../../DepositExitModal/DepositExitModal"
 import { FrozenDepositRefundModal } from "../FrozenDepositRefundModal"

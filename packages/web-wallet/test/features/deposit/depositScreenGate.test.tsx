@@ -81,7 +81,7 @@ import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarge
  * opens the address sheet.
  */
 const { closeSession } = await import("../../../src/session/session")
-const { inSession, openTestSession } = await import("../../support/session")
+const { openTestSession } = await import("../../support/session")
 const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
 const { testPage } = await import("../../support/page")
 const deviceDb = testPage().database
@@ -144,13 +144,13 @@ describe("DepositScreen — claiming gate", () => {
   const render = (start = false) =>
     act(async () => {
       root.render(
-        inSession(<MemoryRouter
+        <MemoryRouter
           initialEntries={[{ pathname: "/deposit", state: start ? { startDeposit: true } : null }]}
         >
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
-        </MemoryRouter>),
+        </MemoryRouter>,
       )
     })
 

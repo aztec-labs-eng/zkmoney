@@ -1,6 +1,6 @@
 /** Where the open registration stands, kept current over the session the view runs in. */
 import type { PendingRegistrationRecord, RegistrationStage } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import {
   nameClaimPending,
   openRegistration,
@@ -11,6 +11,7 @@ import {
   type OpenRegistrationReads,
 } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { readRegistrationStage } from "@obsidion/wallet-features/flows/registration/registrationStage"
+import { useSession } from "../../session/session"
 
 /** Re-renders on every store a stage reads, over the session the view runs in, and returns it. */
 function useStageReads(): OpenRegistrationReads {

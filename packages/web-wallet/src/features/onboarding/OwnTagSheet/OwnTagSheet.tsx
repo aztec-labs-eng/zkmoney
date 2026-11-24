@@ -1,7 +1,7 @@
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
 import { TagPickSheet } from "../../registration/TagPickSheet/TagPickSheet"
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/onboarding/OwnTagSheet/OwnTagSheet.copy"
 import styles from "./OwnTagSheet.module.css"
 

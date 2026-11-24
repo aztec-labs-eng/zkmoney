@@ -17,7 +17,7 @@ import {
 } from "@obsidion/wallet-features/requests/shareView"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import { useShortRequestLink } from "./shortRequestLink"
 import paylinkCopy from "./SharePaylinkModal.copy"
 

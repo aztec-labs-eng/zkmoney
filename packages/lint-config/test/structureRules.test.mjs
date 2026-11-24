@@ -23,7 +23,7 @@ const reports = async (rule, file, code) => {
   return result.messages.filter((m) => m.ruleId === rule).length
 }
 
-test("a ui/ file that imports from session/, or front-core's session hooks, reads the Session, types included", async () => {
+test("a ui/ file that imports from session/ reads the Session, types included", async () => {
   for (const code of [
     'import { useSession } from "../session/session"\nexport const a = useSession\n',
     'import type { Session } from "../session/session"\nexport type S = Session\n',
@@ -32,8 +32,6 @@ test("a ui/ file that imports from session/, or front-core's session hooks, read
     "export const load = () => import(`../session/account`)\n",
     'export * from "../session/walletChains"\n',
     'export type S = import("../session/session").Session\n',
-    'import { useSession } from "@obsidion/front-core/react"\nexport const a = useSession\n',
-    'import { SessionSource } from "@obsidion/front-core/react"\nexport const a = SessionSource\n',
   ])
     assert.equal(await reports("local/ui-session", "src/ui/Row.tsx", code), 1, code)
   const nested = 'import { useSession } from "../../session/session"\nexport const a = useSession\n'
@@ -45,7 +43,7 @@ test("session/ imports outside ui/, and ui/ imports of anything else, are allowe
     'import { useSession } from "../../session/session"\nexport const a = useSession\n'
   assert.equal(await reports("local/ui-session", "src/features/x/Row.tsx", session), 0)
   const other =
-    'import { fmt } from "../copy/fmt"\nimport { a } from "./sessionRows"\nimport { useStore } from "@obsidion/front-core/react"\nexport const b = [fmt, a, useStore]\n'
+    'import { fmt } from "../copy/fmt"\nimport { a } from "./sessionRows"\nexport const b = [fmt, a]\n'
   assert.equal(await reports("local/ui-session", "src/ui/Row.tsx", other), 0)
 })
 

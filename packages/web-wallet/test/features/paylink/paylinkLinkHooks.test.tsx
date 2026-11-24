@@ -27,7 +27,7 @@ const { useLinkVoucher, useLinkWithdrawal } = await import(
   "../../../src/features/paylink/usePaylinkDeps"
 )
 const { closeSession } = await import("../../../src/session/session")
-const { inSession, openTestSession } = await import("../../support/session")
+const { openTestSession } = await import("../../support/session")
 
 /** A visitor's session over the wallet and signer `CTX` holds; one left out is not up yet. */
 const openSession = () => {
@@ -82,13 +82,12 @@ function harness<T>(read: (fragment: string) => T): {
     seen.push(read(fragment))
     return <span>{fragment}</span>
   }
-  const render = (fragment: string) =>
-    act(() => root.render(inSession(<Probe fragment={fragment} />)))
+  const render = (fragment: string) => act(() => root.render(<Probe fragment={fragment} />))
   return {
     seen,
     render,
     renderAsync: async (fragment: string) => {
-      await act(async () => root.render(inSession(<Probe fragment={fragment} />)))
+      await act(async () => root.render(<Probe fragment={fragment} />))
     },
   }
 }

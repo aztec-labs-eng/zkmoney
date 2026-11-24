@@ -29,7 +29,7 @@ vi.mock("viem", async (importOriginal) => ({
 const { useEtherfiAddressVerdict } = await import(
   "../../../src/features/withdraw/useEtherfiAddressVerdict"
 )
-const { inSession, openTestSession } = await import("../../support/session")
+const { openTestSession } = await import("../../support/session")
 const { closeSession } = await import("../../../src/session/session")
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
@@ -45,7 +45,7 @@ describe("useEtherfiAddressVerdict", () => {
     return createElement("span", null, verdict)
   }
   const render = (address: typeof TARGET | null, waitMs?: number) =>
-    act(async () => root.render(inSession(createElement(Probe, { address, waitMs }))))
+    act(async () => root.render(createElement(Probe, { address, waitMs })))
   const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 
   beforeEach(() => {

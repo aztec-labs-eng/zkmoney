@@ -1,7 +1,8 @@
 import { useMemo, useSyncExternalStore } from "react"
 import { memoryStore, type BalanceEntry, type RecordSet } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import { isDemoMode } from "../../dev/demoFlag"
+import { useSession } from "../../session/session"
 import {
   oldVersionHoldings,
   oldVersionReads,

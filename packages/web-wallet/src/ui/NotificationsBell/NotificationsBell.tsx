@@ -19,7 +19,7 @@ import {
 import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { acrossBridge } from "../../session/walletChains"
 import { PhoneIcon } from "../PhoneIcon"

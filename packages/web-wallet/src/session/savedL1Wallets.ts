@@ -1,9 +1,10 @@
 import { useCallback } from "react"
 import type { Address } from "viem"
 import { isUserLabel } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import type { Contact, RecordSet, SavedL1Wallet } from "@obsidion/front-core"
 import { contactBook } from "./contacts"
+import { useSession } from "./session"
 
 /** A saved wallet's display name: its label, else the connector name a deposit recorded. */
 const savedName = (entry: Contact): string | undefined =>

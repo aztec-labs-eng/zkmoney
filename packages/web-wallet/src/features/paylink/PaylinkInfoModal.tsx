@@ -2,7 +2,7 @@ import { useState } from "react"
 import { NumberedStepRow } from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
 import { savePrefs } from "../../platform/storage/deviceKeys"
-import { useSession } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import envelope from "../../assets/paylink/paylink-envelope.webp"
 import { StableCopy } from "../../ui/StableCopy"
 

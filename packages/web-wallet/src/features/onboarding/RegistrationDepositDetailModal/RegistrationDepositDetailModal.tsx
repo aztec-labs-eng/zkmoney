@@ -19,7 +19,7 @@ import {
   type L1ExitStage,
   registrationOverLimit,
 } from "@obsidion/front-core"
-import { useScreener, useSession, useStore } from "@obsidion/front-core/react"
+import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { useRegistrationStage } from "../../registration/openRegistration"
 import { useSipaRecord } from "../../sipa/useDepositWatch"
@@ -75,6 +75,7 @@ import {
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
+import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 import { useDepositTokens } from "../../sipa/useDepositTokens"

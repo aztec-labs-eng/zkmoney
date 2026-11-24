@@ -1,5 +1,6 @@
 import { showErrorModal } from "../../errors/errorModal"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import { balanceMovingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { useBalanceMoving } from "./backupRotations"
 

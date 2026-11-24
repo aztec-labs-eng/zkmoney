@@ -14,7 +14,7 @@ import {
   isEtherfiCash,
   type EtherfiAddressVerdict,
 } from "@obsidion/front-core"
-import { useEnsAddress, useLookup, useSession, useStore } from "@obsidion/front-core/react"
+import { useEnsAddress, useLookup, useStore } from "@obsidion/front-core/react"
 import {
   Card,
   GradientText,
@@ -28,6 +28,7 @@ import walletIcon from "../../../assets/deposit/wallet-line.svg"
 import { fireEvent } from "../../../lib/analytics"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
+import { useSession } from "../../../session/session"
 import { l1Links } from "../../../ui/detailRows"
 import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"

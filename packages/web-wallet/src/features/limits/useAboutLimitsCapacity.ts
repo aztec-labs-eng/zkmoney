@@ -5,7 +5,8 @@ import {
   UNREAD,
   type PortalCapacityState,
 } from "@obsidion/front-core"
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
 import { capacityFacts } from "@obsidion/wallet-features/limits/aboutLimitsFacts"
 import type { CapacitySource } from "@obsidion/wallet-features/limits/capacitySources"

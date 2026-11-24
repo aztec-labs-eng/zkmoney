@@ -24,8 +24,7 @@ import {
   type PaylinkRowStatusLabel,
   withOperation,
 } from "@obsidion/front-core"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession, useStore } from "@obsidion/front-core/react"
+import { useStore } from "@obsidion/front-core/react"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
@@ -51,6 +50,8 @@ import { HashRow } from "../../detailRows"
 import { useCopy } from "../../hooks"
 import { linkFragmentOf, type ActivityRowView } from "../activityView"
 import { StatusWithReason } from "../DepositStatusValue"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./TxDetailModal.copy"
 

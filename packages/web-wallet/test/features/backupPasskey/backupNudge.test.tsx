@@ -19,7 +19,7 @@ import { createBackupNudges, memoryBackend, openDatabase } from "@obsidion/front
 import { balancesOf } from "../../support/balances"
 import { OWNER, sent, signedRecord, testRotations } from "../../support/backupAdd"
 import { seedDeviceKeys, testCore } from "../../support/page"
-import { inSession, openTestSession } from "../../support/session"
+import { openTestSession } from "../../support/session"
 
 const KEY = "ab".repeat(64)
 const DOLLAR = 10n ** 18n
@@ -55,7 +55,7 @@ describe("BackupNudge", () => {
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
-    await act(async () => root!.render(inSession(node)))
+    await act(async () => root!.render(node))
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
   }
 

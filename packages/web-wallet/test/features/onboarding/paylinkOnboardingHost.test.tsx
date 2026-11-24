@@ -21,7 +21,7 @@ const { PaylinkOnboardingScreen } = await import(
   "../../../src/features/paylink/PaylinkOnboardingScreen"
 )
 const { closeSession } = await import("../../../src/session/session")
-const { inSession, openTestSession } = await import("../../support/session")
+const { openTestSession } = await import("../../support/session")
 
 const wallet = { wallet: true, networkId: "0xrollup" }
 
@@ -43,7 +43,7 @@ afterEach(async () => {
 
 const render = () =>
   act(async () => {
-    root.render(inSession(<PaylinkOnboardingScreen embedded ticketSignup />))
+    root.render(<PaylinkOnboardingScreen embedded ticketSignup />)
   })
 
 const wizard = () => container.querySelector('[data-testid="wizard"]')

@@ -5,8 +5,6 @@ import { resolveBootConfig, type ResolveBootConfigInput } from "./config/env"
 import { lazy, Suspense, useState } from "react"
 import type { Pace } from "@obsidion/core/cadence"
 import { queries, type QueryEntry } from "@obsidion/front-core"
-import { SessionSource } from "@obsidion/front-core/react"
-import { openedSession } from "./session/session"
 import { demoScenario } from "./dev/demoFlag"
 import { markInAppBrowser } from "./features/identity/inAppHost"
 import { warmBoot } from "./bootWarmup"
@@ -73,22 +71,18 @@ const DemoBoot = import.meta.env.DEV
 
 export default function WalletBoot({ profileFetch }: { profileFetch?: typeof fetch }) {
   const scenario = DemoBoot && demoScenario()
-  return (
-    <SessionSource value={openedSession}>
-      {DemoBoot && scenario ? (
-        <Suspense fallback={null}>
-          <DemoBoot
-            scenario={scenario}
-            read={bootRead}
-            preview={previewInput}
-            real={(pace) => realBoot(pace)}
-          />
-        </Suspense>
-      ) : (
-        <RealBoot profileFetch={profileFetch} />
-      )}
-    </SessionSource>
-  )
+  if (DemoBoot && scenario)
+    return (
+      <Suspense fallback={null}>
+        <DemoBoot
+          scenario={scenario}
+          read={bootRead}
+          preview={previewInput}
+          real={(pace) => realBoot(pace)}
+        />
+      </Suspense>
+    )
+  return <RealBoot profileFetch={profileFetch} />
 }
 
 function RealBoot({ profileFetch }: { profileFetch?: typeof fetch }) {

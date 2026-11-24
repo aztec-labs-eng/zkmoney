@@ -3,7 +3,7 @@ import { act } from "react"
 import { getAddress } from "viem"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { inSession, openTestSession } from "../../../support/session"
+import { openTestSession } from "../../../support/session"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
@@ -121,19 +121,17 @@ afterEach(() => {
 const renderSheet = (amount: string | undefined, flavor: string) =>
   act(async () =>
     root.render(
-      inSession(
-        <ClaimToL1Modal
-          link={
-            { amount, status: "unclaimed", flavor, tokenAddress: `0x${"5c".repeat(32)}` } as never
-          }
-          ready
-          onClose={() => {}}
-          onHandOff={() => {}}
-          onConfirm={onConfirm}
-          planSwap={planSwap}
-          offersSpeed
-        />,
-      ),
+      <ClaimToL1Modal
+        link={
+          { amount, status: "unclaimed", flavor, tokenAddress: `0x${"5c".repeat(32)}` } as never
+        }
+        ready
+        onClose={() => {}}
+        onHandOff={() => {}}
+        onConfirm={onConfirm}
+        planSwap={planSwap}
+        offersSpeed
+      />,
     ),
   )
 
