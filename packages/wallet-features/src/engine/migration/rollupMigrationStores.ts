@@ -5,8 +5,8 @@ import {
   type Loaded,
   type OldVersionWithdrawal,
   type ReadonlyStore,
-} from "@obsidion/front-core"
-import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/engine/withdraw/oldVersionWithdrawals"
+} from "@obsidion/front-core/headless"
+import { getOldVersionWithdrawalStore } from "../withdraw/oldVersionWithdrawals"
 
 /** The rollup migration's page-wide stores (ZKM-1625), which every session of a page reads. */
 export interface RollupMigrationStores {

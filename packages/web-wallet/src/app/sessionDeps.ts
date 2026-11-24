@@ -78,7 +78,7 @@ import { pageTicketOffer, type PageTicketOffer } from "@obsidion/front-core"
 import {
   rollupMigrationStores,
   type RollupMigrationStores,
-} from "../features/migration/rollupMigrationStores"
+} from "@obsidion/wallet-features/engine/migration/rollupMigrationStores"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"

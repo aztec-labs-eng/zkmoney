@@ -19,7 +19,7 @@ import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { composeWireNameHash, memoryStore, registrationCommitments } from "@obsidion/front-core"
 import type { HistoricResidualSummary } from "@obsidion/wallet-features/engine/migration/historicResiduals"
-import type { ProbeSteps } from "../../../src/features/migration/probeAccountResiduals"
+import type { ProbeSteps } from "@obsidion/wallet-features/engine/migration/probeAccountResiduals"
 import { answered } from "../../support/query"
 
 const HEAD = 25_000n
@@ -232,7 +232,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { probeAccountResiduals } = await import(
-  "../../../src/features/migration/probeAccountResiduals"
+  "@obsidion/wallet-features/engine/migration/probeAccountResiduals"
 )
 
 const DEPLOY_BLOCKS: Record<number, bigint> = { 1: 12_000n, 2: 21_000n, 9: 24_000n }

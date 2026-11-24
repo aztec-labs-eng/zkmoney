@@ -2,7 +2,7 @@
  * Each passkey prompt of an upgrade opens from the user's tap on "Use passkey" (Figma 2b and 3c).
  * A tap grants one prompt. A prompt with no grant asks for the next one and waits.
  */
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
+import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
 
 export interface ApprovalAsk {
   /** The approval asked for, counted from 1. */

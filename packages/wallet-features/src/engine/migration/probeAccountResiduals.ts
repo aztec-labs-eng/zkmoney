@@ -23,7 +23,7 @@ import {
   PendingPaylinkMigrationStore,
   setupSipaDiscovery,
   type SourceChainKeys,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   detectHistoricDeployments,
   frozenSourceSummary,
@@ -32,21 +32,18 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { isReadableSource } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
+import { isReadableSource } from "./historicTokenContext"
 import {
   markRefundedSourceLinks,
   sourceFrozenEscrows,
   sourceLinkRows,
   type LinkSession,
-} from "@obsidion/wallet-features/engine/migration/sourceFrozenEscrows"
-import { sourceSavingsDeposits } from "@obsidion/wallet-features/engine/migration/sourceSavingsDeposits"
-import { importHistoricActivityOnce } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
-import { readSourceHistory } from "@obsidion/wallet-features/engine/migration/sourceHistoryReplay"
-import {
-  sourceSipaSources,
-  type SipaDerivation,
-} from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
-import { ManifestUnavailableError } from "@obsidion/wallet-features/engine/migration/freezeWatch"
+} from "./sourceFrozenEscrows"
+import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
+import { importHistoricActivityOnce } from "./historicActivityImport"
+import { readSourceHistory } from "./sourceHistoryReplay"
+import { sourceSipaSources, type SipaDerivation } from "./sourceSipaSources"
+import { ManifestUnavailableError } from "./freezeWatch"
 
 /** A frozen source's links its refunds paid out on L1: escrow note reads, after the history import. */
 const REFUNDED_AFTER: After = {
@@ -61,13 +58,13 @@ import {
   retiredSourceSettled,
   type L1Tip,
   type UpgradeLockPage,
-} from "@obsidion/wallet-features/engine/migration/upgradeLock"
+} from "./upgradeLock"
 import {
   awaitingFreezeResidual,
   countPendingWithdrawals,
   probeHistoricResiduals,
   type HistoricResidualSummary,
-} from "@obsidion/wallet-features/engine/migration/historicResiduals"
+} from "./historicResiduals"
 
 /** The front-core parts a probe runs; a test passes fakes in their place. */
 export interface ProbeSteps {

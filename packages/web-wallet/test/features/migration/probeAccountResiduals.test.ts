@@ -1,6 +1,6 @@
 import { HISTORIC_ACTIVITY_IMPORTED_KEY, type Session } from "@obsidion/front-core"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { ProbeSteps } from "../../../src/features/migration/probeAccountResiduals"
+import type { ProbeSteps } from "@obsidion/wallet-features/engine/migration/probeAccountResiduals"
 import { assignReads } from "../../support/fakeReads"
 import { holdingsOf } from "../../support/holdings"
 import { testPage } from "../../support/page"
@@ -104,7 +104,7 @@ vi.mock("../../../../wallet-features/src/engine/migration/historicResiduals", as
 }))
 
 const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks } = await import(
-  "../../../src/features/migration/probeAccountResiduals"
+  "@obsidion/wallet-features/engine/migration/probeAccountResiduals"
 )
 const { ManifestUnavailableError } = await import(
   "@obsidion/wallet-features/engine/migration/freezeWatch"
