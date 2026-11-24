@@ -3,7 +3,7 @@ import { createPortal } from "react-dom"
 import { floorToCents } from "../../../ui/format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
-import { senderLine } from "../../paylink/senderLine"
+import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import { useDomLayoutEffect } from "../../../ui/useDomEffect"
 
 /** `25.00`: a ticket amount floored to cents, so it never shows more than the link pays. */

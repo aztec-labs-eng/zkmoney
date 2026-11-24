@@ -10,26 +10,26 @@ import {
   loadTicketSignupAttempt,
   peekClaimStash,
   peekTicketSignup,
+  type Page,
   type PendingRegistrationRecord,
   quoteExpired,
   registrationSpentLink,
   type RegistrationTerms,
   type Session,
+  type TabStash,
+  type TicketDevice,
   type TicketSignupStash,
   updateRegistrationTerms,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../registration/registrationTerms"
-import {
-  registrationOffer,
-  signedSchedule,
-} from "@obsidion/wallet-features/registration/registrationAsk"
-import { readRegistrationStage } from "@obsidion/wallet-features/engine/registration/registrationStage"
-import { tabStash } from "../../platform/storage/tabStash"
-import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
+import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
+import { readRegistrationStage } from "../registration/registrationStage"
+import { linkIdentity } from "./linkIdentity"
 
-/** What the continuation reads in the session it runs in. */
-type TicketReads = Pick<Session, "registrations" | "sipaDeposits" | "withdrawals">
+/** What the continuation reads in the session it runs in: its page's clock, and this tab's stash. */
+type TicketReads = Pick<Session, "registrations" | "sipaDeposits" | "withdrawals"> & {
+  page: Session["page"] & Pick<Page, "platform">
+}
 
 /** `linkIdentity` for a fragment that may not decode: null names nothing. */
 function identityOf(fragment: string): string | null {
@@ -46,13 +46,17 @@ function identityOf(fragment: string): string | null {
  * review; the binding lives in the terms, so the link reopened on a tab that lost its marker is
  * still this registration's, and a link the terms do not name never becomes one.
  */
-function markerFor(terms: RegistrationTerms, fragment: string): TicketSignupStash | null {
+function markerFor(
+  stash: TabStash,
+  terms: RegistrationTerms,
+  fragment: string,
+): TicketSignupStash | null {
   if (!terms.paylinkId || terms.paylinkId !== identityOf(fragment)) return null
   const stored = {
     ...(terms.paylinkAmount !== undefined ? { amount: terms.paylinkAmount } : {}),
     ...(terms.paylinkSender !== undefined ? { senderTag: terms.paylinkSender } : {}),
   }
-  const marker = peekTicketSignup(tabStash)
+  const marker = peekTicketSignup(stash)
   if (marker && marker.fragment === fragment)
     return {
       ...marker,
@@ -75,11 +79,12 @@ function markerFor(terms: RegistrationTerms, fragment: string): TicketSignupStas
  * registration's.
  */
 export function boundTicketSignup(
+  stash: TabStash,
   terms: RegistrationTerms | null | undefined,
 ): TicketSignupStash | null {
-  const fragment = peekClaimStash(tabStash)
+  const fragment = peekClaimStash(stash)
   if (!terms || fragment === null) return null
-  return markerFor(terms, fragment)
+  return markerFor(stash, terms, fragment)
 }
 
 /**
@@ -87,8 +92,11 @@ export function boundTicketSignup(
  * are bound to is stashed here. Without that link nothing claims, so the address is the ledger's to
  * publish, as any registration's is once a surface shows it.
  */
-export function claimPublishesAddress(record: Pick<PendingRegistrationRecord, "terms">): boolean {
-  return boundTicketSignup(record.terms) !== null
+export function claimPublishesAddress(
+  stash: TabStash,
+  record: Pick<PendingRegistrationRecord, "terms">,
+): boolean {
+  return boundTicketSignup(stash, record.terms) !== null
 }
 
 /** The open reservation on this browser is one a payment link funds: its pending step claims that link. */
@@ -138,7 +146,7 @@ export function unfundedRegistration(
   session: TicketReads,
   l2Address: string,
   withdrawals: readonly { recipient: string; phase: string }[],
-  nowMs: number = Date.now(),
+  nowMs: number = session.page.now(),
 ): { record: PendingRegistrationRecord; schedule: RegistrationSchedule } | null {
   const record = currentRegistration(loadedRegistrations(session.registrations), l2Address)
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) return null
@@ -179,20 +187,6 @@ export function bindLinkDeposit(
 const unpublishable = (record: PendingRegistrationRecord) =>
   !record.broadcast && record.replaced?.broadcastSpent === true
 
-const FUNDING_REFUSAL_COPY: Record<string, string> = {
-  uncovered: "This payment cannot cover the account deposit.",
-  expired: "The reservation needs a fresh quote. Refresh it on the registration page first.",
-  blocked: "This payment cannot fund the registration at its current price.",
-  unpublished: "The registration's address is still being set up. Try again in a moment.",
-}
-
-/** Words for a claim the registration's funding refused; undefined for any other error. */
-export function fundingRefusalCopy(err: unknown): string | undefined {
-  if (!(err instanceof Error) || err.name !== "RegistrationFundingError") return undefined
-  const reason = (err as Error & { reason?: string }).reason ?? ""
-  return FUNDING_REFUSAL_COPY[reason] ?? "This payment cannot fund the registration right now."
-}
-
 /** An open registration on this browser names this link. */
 export function ticketSignupCommitted(
   session: Pick<Session, "registrations">,
@@ -219,7 +213,8 @@ export function ticketSignupSpent(
  * that signup rather than starting one: the offer's threshold now does not gate it.
  */
 export function ticketSignupResumable(
-  session: Pick<Session, "registrations" | "device" | "page">,
+  session: Pick<Session, "registrations"> &
+    Pick<TicketDevice, "device"> & { page: { config: { rpId: string } } },
   fragment: string,
 ): boolean {
   if (ticketSignupCommitted(session, fragment)) return true
@@ -278,9 +273,10 @@ export function ticketActivation(
   record: PendingRegistrationRecord,
   terms: RegistrationTerms | null,
   withdrawals: readonly { recipient: string; phase: string }[],
-  nowMs: number = Date.now(),
+  nowMs: number = session.page.now(),
 ): TicketActivation | null {
-  return ticketState(session, record, terms, boundTicketSignup(terms), withdrawals, nowMs)
+  const stash = boundTicketSignup(session.page.platform.storage.tabStash, terms)
+  return ticketState(session, record, terms, stash, withdrawals, nowMs)
 }
 
 /**
@@ -302,7 +298,7 @@ export function ticketSignupContinuation(
   fragment: string,
   l2Address: string | undefined,
   withdrawals: readonly { recipient: string; phase: string }[],
-  nowMs: number = Date.now(),
+  nowMs: number = session.page.now(),
 ): TicketSignupContinuation | null {
   if (l2Address === undefined) return null
   const record = currentRegistration(loadedRegistrations(session.registrations), l2Address)
@@ -316,28 +312,11 @@ export function ticketSignupContinuation(
   )
   if (fundsIn(readRegistrationStage(session, record, withdrawals)) && !burnFunded) return null
   const terms = record.terms ?? null
-  const stash = terms && markerFor(terms, fragment)
+  const stash = terms && markerFor(session.page.platform.storage.tabStash, terms, fragment)
   if (!stash) return null
   const activation = ticketState(session, record, terms, stash, withdrawals, nowMs)
   if (!activation || activation.state === "missing_link") return null
   return { stash, record, activation }
-}
-
-/** Why a claim surface holds a ticket-funded claim, for the sheet; nothing for a ready one. */
-export function ticketHoldNotice(
-  state: TicketActivation["state"],
-  tag: string,
-): string | undefined {
-  switch (state) {
-    case "blocked":
-      return PAYLINK_TICKET_REFUSED_MESSAGE
-    case "renew":
-      return `The reservation for @${tag} needs a fresh quote before this payment can fund it. Refresh it on the registration page first.`
-    case "submitted":
-      return `This payment is already claimed. @${tag} registers once the network sweeps the deposit.`
-    default:
-      return undefined
-  }
 }
 
 /**
@@ -345,9 +324,12 @@ export function ticketHoldNotice(
  * what the bell's row and the hero open. False when the bound link is not on this tab.
  */
 export function openTicketClaimReview(
-  session: Pick<Session, "registrations"> & { claims: Pick<Claims, "request"> },
+  session: Pick<Session, "registrations"> & {
+    page: Pick<Page, "platform">
+    claims: Pick<Claims, "request">
+  },
 ): boolean {
-  const stash = peekClaimStash(tabStash)
+  const stash = peekClaimStash(session.page.platform.storage.tabStash)
   if (!stash || !ticketSignupCommitted(session, stash)) return false
   session.claims.request(stash)
   return true

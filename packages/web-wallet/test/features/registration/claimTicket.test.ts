@@ -13,7 +13,7 @@ import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdent
 import {
   ticketSignupContinuation,
   ticketSignupRegistration,
-} from "../../../src/features/paylink/ticketContinuation"
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"

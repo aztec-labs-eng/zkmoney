@@ -37,7 +37,10 @@ import { tabStash } from "../../platform/storage/tabStash"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
 import { ticketKnownSpent } from "@obsidion/wallet-features/engine/paylink/ticketSpent"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
-import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
+import {
+  ticketSignupCommitted,
+  ticketSignupResumable,
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
 import {
   linkBaseUnits,
   ticketThresholdLabel,
@@ -53,7 +56,7 @@ import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
-import { senderLine } from "./senderLine"
+import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../session/session"
 import { useOpened } from "../../ui/useScreenFlow"

@@ -49,7 +49,7 @@ const spent = { value: false }
 vi.mock("../../../../../wallet-features/src/engine/paylink/ticketSpent", () => ({
   ticketKnownSpent: () => spent.value,
 }))
-vi.mock("../../../../src/features/paylink/ticketContinuation", () => ({
+vi.mock("../../../../../wallet-features/src/engine/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => committed.value,
   ticketSignupResumable: () => resumable.value,
 }))

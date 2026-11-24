@@ -40,7 +40,10 @@ import {
   ticketClaimView,
 } from "../../paylink/ticketClaim"
 import { useActionVerdict } from "../../actionGate"
-import { openTicketClaimReview, ticketActivation } from "../../paylink/ticketContinuation"
+import {
+  openTicketClaimReview,
+  ticketActivation,
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import {

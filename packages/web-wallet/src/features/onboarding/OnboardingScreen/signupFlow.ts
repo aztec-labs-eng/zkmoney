@@ -102,7 +102,10 @@ import {
   viewLink,
   type SponsoredPaylinkDeps,
 } from "../../paylink/sponsoredPaylink"
-import { ticketActivation, ticketSignupRegistration } from "../../paylink/ticketContinuation"
+import {
+  ticketActivation,
+  ticketSignupRegistration,
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
 import {
   expectsEarned,

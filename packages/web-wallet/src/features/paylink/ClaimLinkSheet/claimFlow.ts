@@ -40,11 +40,11 @@ import {
   type ViewLinkDeps,
 } from "../sponsoredPaylink"
 import {
-  fundingRefusalCopy,
   releaseLinkDeposit,
   ticketSignupContinuation,
   ticketSignupSpent,
-} from "../ticketContinuation"
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+import { fundingRefusalCopy } from "@obsidion/wallet-features/paylink/ticketHold"
 import {
   paylinkSignupQuote,
   type PaylinkSignupQuote,

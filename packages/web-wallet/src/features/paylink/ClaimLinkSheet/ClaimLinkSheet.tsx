@@ -29,11 +29,11 @@ import { useRegistrationSpeed } from "../registrationProverTip"
 import { planLinkClaimSwap } from "../sponsoredPaylink"
 import {
   bindLinkDeposit,
-  ticketHoldNotice,
   ticketSignupCommitted,
   ticketSignupContinuation,
   unfundedRegistration,
-} from "../ticketContinuation"
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
 import { claimLinkId, claimRefused } from "../ticketClaim"
 import { useLinkVoucher, usePaylinkDeps } from "../usePaylinkDeps"
 import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
@@ -125,7 +125,11 @@ export function ClaimLinkSheet({
     continuation?.activation.state === "ready" && link?.flavor === "direct" && !tapOnly && !tried
 
   const hold = continuation
-    ? ticketHoldNotice(continuation.activation.state, continuation.record.tag)
+    ? ticketHoldNotice(
+        session.page.platform.errors,
+        continuation.activation.state,
+        continuation.record.tag,
+      )
     : undefined
   const submitted = continuation?.activation.state === "submitted"
   // The review's amount: the note as the signup read it, else as this sheet's own read has it.

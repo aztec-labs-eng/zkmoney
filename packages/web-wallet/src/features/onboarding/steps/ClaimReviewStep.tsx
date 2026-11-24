@@ -6,7 +6,7 @@ import { OnboardingCard } from "../OnboardingCard"
 import { ticketAmountFigure } from "./GoldenTicketHead"
 import { PaylinkSignupRows } from "./PaylinkSignupRows/PaylinkSignupRows"
 import { SignupStepper } from "./SignupStepper"
-import { senderLine } from "../../paylink/senderLine"
+import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import copy from "./ClaimReviewStep.copy"
 
 /**
