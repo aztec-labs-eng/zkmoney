@@ -455,7 +455,8 @@ function DepositScreenBody({
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity(session, { kind: "active", token: token.settlesIn })
   const arrivalMinutes = useDepositArrivalMinutes(session)
-  const capacityEligibility = targetEligibility(capacity, { status: "unknown" }, Date.now())
+  const now = useStore(session.page.wallClock)
+  const capacityEligibility = targetEligibility(capacity, { status: "unknown" }, now)
   const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,
     mode: "address",

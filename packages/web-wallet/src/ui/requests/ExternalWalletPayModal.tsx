@@ -187,7 +187,8 @@ export function ExternalWalletPayModal({
           decimals,
         }
       : { status: "unknown" }
-  const eligibility = targetEligibility(capacity, required, Date.now())
+  const now = useStore(page.wallClock)
+  const eligibility = targetEligibility(capacity, required, now)
   const capacityView = fundingCapacityView({
     eligibility,
     mode: fixed ? "fixed" : "address",

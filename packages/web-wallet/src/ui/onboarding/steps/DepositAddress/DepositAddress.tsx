@@ -95,11 +95,8 @@ export function useRegistrationFunding(input: {
     symbol: input.tokenSymbol,
     decimals: input.decimals,
   })
-  const eligibility = targetEligibility(
-    capacity,
-    admission?.required ?? { status: "unknown" },
-    Date.now(),
-  )
+  const now = useStore(session.page.wallClock)
+  const eligibility = targetEligibility(capacity, admission?.required ?? { status: "unknown" }, now)
   const view = fundingCapacityView({
     eligibility,
     mode: "fixed",
