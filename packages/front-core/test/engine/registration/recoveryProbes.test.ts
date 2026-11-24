@@ -1,45 +1,25 @@
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { CandidateProbe } from "@obsidion/front-core"
-import type { Hex } from "viem"
+import { recoverAddress, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
-
-const h = vi.hoisted(() => ({
-  tuple: {
-    registry: "0x00000000000000000000000000000000000000e4",
-    accountFactory: "0x00000000000000000000000000000000000000e5",
-  } as Record<string, string>,
-}))
-
-vi.mock("../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ readContract: vi.fn() }),
-  requireTupleField: (tuple: Record<string, string>, key: string) => {
-    const value = tuple[key]
-    if (!value) throw new Error(`missing ${key}`)
-    return value
-  },
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  resolveOxideAccountFactory: () => h.tuple.accountFactory,
-}))
-
-const {
+import {
+  resolveRecoveredMsk,
+  type CandidateProbe,
+} from "../../../src/core/services/resolveRecoveredMsk"
+import {
   boundGrantCandidateProbe,
   enterTiers,
   reservationCandidateProbe,
   reservedNameHashes,
-} = await import("../../../src/features/onboarding/recoveryProbes")
-const {
+} from "../../../src/engine/registration/recoveryProbes"
+import {
   AccountServiceTimeoutError,
   BOOTSTRAP_SIGNATURE_HEADER,
   DOMAIN_RESERVATION_PREIMAGE,
-  deriveBootstrapKey,
-  resolveRecoveredMsk,
-} = await import("@obsidion/front-core")
-const { recoverAddress } = await import("viem")
-const { sha256 } = await import("@aztec-labs/foundation/crypto/sha256")
+} from "../../../src/oxide/accountServiceClient"
+import { deriveBootstrapKey } from "../../../src/oxide/oxideAccountKeys"
 
 const GENERATIONS = {} as never
 const CONFIG = { accountServiceUrl: "https://as.test.invalid" } as never

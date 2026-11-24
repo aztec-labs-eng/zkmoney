@@ -55,10 +55,14 @@ vi.mock("../../../src/features/onboarding/findPasskeyByTag", async (importOrigin
   ...(await importOriginal<typeof import("../../../src/features/onboarding/findPasskeyByTag")>()),
   lookupPasskeyByTag: h.lookup,
 }))
-vi.mock("../../../src/features/onboarding/recoveryProbes", () => ({
-  reservedNameHashes: h.reservedNameHashes,
-  boundNameGrantOwner: h.boundNameGrantOwner,
-}))
+vi.mock(
+  "../../../../front-core/src/engine/registration/recoveryProbes",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    reservedNameHashes: h.reservedNameHashes,
+    boundNameGrantOwner: h.boundNameGrantOwner,
+  }),
+)
 vi.mock("../../../src/session/account", async (importOriginal) => ({
   // The session's own identity view.
   ...(await importOriginal<typeof import("../../../src/session/account")>()),

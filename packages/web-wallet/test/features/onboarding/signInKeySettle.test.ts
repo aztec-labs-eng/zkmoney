@@ -52,10 +52,6 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
 }))
-vi.mock("../../../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/recoveryProbes")>()),
-  enterTiers: h.enterTiers,
-}))
 const FACTORY = `0x${"11".repeat(20)}` as const
 const REGISTRY = `0x${"22".repeat(20)}` as const
 const identityReader = {
@@ -94,6 +90,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
       },
     }),
     readInstalledPasskeyKey: h.readInstalledPasskeyKey,
+    enterTiers: h.enterTiers,
   }
 })
 

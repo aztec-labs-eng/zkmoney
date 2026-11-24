@@ -55,6 +55,7 @@ import {
   type TicketSignupStash,
   UnverifiedOxideIdentityError,
   updateTicketSignup,
+  enterTiers,
   type WalletPlatform,
 } from "@obsidion/front-core"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
@@ -114,7 +115,6 @@ import {
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { type BackupSignInFacts, noteBackupSignIn } from "../identity/backupSignIn"
-import { enterTiers } from "./recoveryProbes"
 import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 
 import { attributeInboundInvite } from "@obsidion/wallet-features/engine/invite/inboundInvite"

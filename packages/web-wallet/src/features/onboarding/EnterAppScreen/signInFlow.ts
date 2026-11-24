@@ -1,6 +1,7 @@
 /** The sign-in screen's flow: its state, its commands, and the arrival that runs once it shows. */
 import type { NavigateFunction } from "react-router-dom"
 import {
+  boundNameGrantOwner,
   composeWireNameHash,
   isTicketSignupCreating,
   latestRegistration,
@@ -10,6 +11,7 @@ import {
   normalizeTag,
   peekClaimStash,
   probeNameAvailability,
+  reservedNameHashes,
   type Session,
   valueOf,
   WalletError,
@@ -62,7 +64,6 @@ import {
   type EnteredClaim,
   type EnterResult,
 } from "../oxideOnboarding"
-import { boundNameGrantOwner, reservedNameHashes } from "../recoveryProbes"
 import {
   keyOptions,
   oneRowPerWallet,
