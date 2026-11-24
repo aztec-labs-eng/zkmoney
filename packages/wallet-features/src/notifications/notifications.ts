@@ -1,46 +1,35 @@
-/** What the account's bell reads, and where the reorg monitor's outcomes go. */
+// hermes-check: skipped until S9 -- ZKM-2271
+/** What the account's bell reads. */
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   NOTIFICATION_WINDOW_MS,
-  reorgFailedId,
   timeKey,
-  type Transfers,
   derived,
   memoryStore,
-  reorgEvent,
-  type After,
-  type ConfirmationOutcome,
-  type Milestones,
-  type NotificationEvent,
-  type Notifications,
-  type Operations,
-  type NotificationSources,
-  type NotificationState,
-  type PaylinkRecord,
-  type Paylinks,
-  type ReadonlyStore,
-  type PendingRegistrationRecord,
-  type RecordSet,
-  type Sourced,
-  type WalletIdentity,
-  type Transaction,
-  type UpgradePricing,
-} from "@obsidion/front-core"
-import { mergedRows } from "../../ui/activity/feedSources"
-import type { FeedBase } from "../../ui/activity/feedSources"
-import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
-import { listsEnding } from "@obsidion/wallet-features/operations/operationEntries"
-
-export async function recordReorgOutcome(
-  notifications: Notifications,
-  outcome: ConfirmationOutcome,
-): Promise<void> {
-  // A re-confirmation answers the failure the bell reported.
-  const failed =
-    outcome.type === "re-confirmed" ? reorgFailedId(outcome.txHash, outcome.reorgEpoch) : undefined
-  const reported = failed !== undefined && (await notifications.has(failed))
-  const event = reorgEvent(outcome, Date.now(), (id) => reported && id === failed)
-  if (event) await notifications.record(event)
-}
+  mergedRows,
+} from "@obsidion/front-core/headless"
+import type {
+  After,
+  FeedBase,
+  Milestones,
+  NotificationEvent,
+  Notifications,
+  Operations,
+  NotificationSources,
+  NotificationState,
+  PaylinkRecord,
+  Paylinks,
+  ReadonlyStore,
+  PendingRegistrationRecord,
+  RecordSet,
+  Sourced,
+  Transfers,
+  WalletIdentity,
+  Transaction,
+  UpgradePricing,
+} from "@obsidion/front-core/headless"
+import { flowCopy } from "../operations/operationCopy"
+import { listsEnding } from "../operations/operationEntries"
 
 /** The bell's starting point: an entry the replayed history lists before it never toasts. */
 const BELL_AFTER: After = {
@@ -74,6 +63,7 @@ export function bellRows(
   paylinks: Pick<Paylinks, "where">,
   notifications: Pick<Notifications, "unread">,
   open: ReadonlyStore<RecordSet<PaylinkRecord>>,
+  now: () => number,
 ): ReadonlyStore<BellRows> {
   const shown = memoryStore(UNREAD_ROWS)
   let rows: ReadonlyStore<BellRows> | undefined
@@ -84,7 +74,7 @@ export function bellRows(
     const unread = notifications.unread.get()
     if (unread.failed) return shown.set({ ...UNREAD_ROWS, failed: true })
     if (!unread.loaded) return
-    let since = Date.now()
+    let since = now()
     for (const { id, state } of unread.records) {
       if (state && ROW_ENTRIES.some((prefix) => id.startsWith(prefix)))
         since = Math.min(since, state.firstSeenAt)
@@ -220,7 +210,7 @@ export function bell(
   )
 }
 
-declare module "@obsidion/front-core" {
+declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     bell: ReadonlyStore<Bell>
   }

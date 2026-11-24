@@ -19,7 +19,9 @@ import {
   ensContactNames,
   liveStore,
   memoryStore,
+  mergedRows,
   notificationStamps,
+  recordReorgOutcome,
   oldVersionWithdrawalTask,
   payerApprovals,
   previousAccountFind,
@@ -117,8 +119,7 @@ import {
   bell,
   bellRows,
   notificationSources,
-  recordReorgOutcome,
-} from "../features/notifications/notifications"
+} from "@obsidion/wallet-features/notifications/notifications"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding } from "../features/registration/registrationFunding"
@@ -168,13 +169,7 @@ import { stillCommitted } from "../session/stillCommitted"
 import { acrossBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
-import {
-  activityReads,
-  contactActivity,
-  feedBase,
-  feedSources,
-  mergedRows,
-} from "../ui/activity/feedSources"
+import { activityReads, contactActivity, feedBase, feedSources } from "../ui/activity/feedSources"
 import { backupReports } from "./backupReports"
 import { walletOpenedReport } from "./walletOpenedReport"
 import { withdrawReports } from "./withdrawReports"
@@ -271,7 +266,7 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     rotationView(session),
     session.page.wallClock,
   )
-  const rows = bellRows(transfers, paylinks, notifications, reads.open)
+  const rows = bellRows(transfers, paylinks, notifications, reads.open, session.page.now)
   const sources = notificationSources(
     base,
     rows,
@@ -830,7 +825,7 @@ export function sessionFront(
       operations,
       tracker: session.withdrawalTracker,
       onOutcome: (outcome) =>
-        void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
+        void bestEffort("unknown", recordReorgOutcome(notifications, outcome, deps.page.now)),
     }),
     operationTasks.settle,
     operationTasks.interruptedSweep,
