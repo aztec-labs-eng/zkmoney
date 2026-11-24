@@ -24,7 +24,7 @@ import {
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { ActivityRow, SavingsActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
 import { PageEnd, pagedItems } from "../../../ui/activity/pagedRows/pagedRows"
-import { mergedRows } from "../../../ui/activity/feedSources"
+import { mergedRows } from "@obsidion/front-core"
 import { ActivityListSkeleton } from "../../../ui/Skeletons"
 import { selectActivityList, type ActivityChip } from "../activityView"
 import copy from "./ActivityScreen.copy"
