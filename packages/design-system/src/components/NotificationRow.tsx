@@ -18,7 +18,7 @@ export interface NotificationRowProps {
   statusLabel?: string
   /** Opens what the notification is about; without it the row is a status line. */
   onOpen?: () => void
-  /** Clears the notification; the button sits after the time and status. */
+  /** Clears the notification; the button shows over the status dot while the pointer is on it. */
   onDismiss?: () => void
   /** The clear button's accessible name; required with `onDismiss`. */
   dismissLabel?: string
@@ -26,7 +26,8 @@ export interface NotificationRowProps {
 
 /**
  * One notification in the bell's panel (Figma 2685:43538): a 36px brand disc, the title over its
- * description, and the time with its status dot or spinner at the trailing edge, then the clear button.
+ * description, and the time with its status dot or spinner at the trailing edge. The clear button
+ * takes the dot's place while the pointer is on it.
  */
 export function NotificationRow({
   icon,
@@ -75,7 +76,7 @@ export function NotificationRow({
       ) : (
         <div className="zkm-notification-row__open">{body}</div>
       )}
-      {onDismiss ? (
+      {onDismiss && (
         <button
           type="button"
           aria-label={dismissLabel}
@@ -84,8 +85,6 @@ export function NotificationRow({
         >
           <Icon name="x" size={14} strokeWidth={2.5} />
         </button>
-      ) : (
-        <span className="zkm-notification-row__dismiss-slot" aria-hidden />
       )}
     </div>
   )
