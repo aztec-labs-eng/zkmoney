@@ -5,14 +5,16 @@ import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
 import { useL1Links } from "../../ui/detailRows"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
-import { useCutoverAccount } from "../cutover/account"
+import { cutoverAccount } from "@obsidion/wallet-features/flows/cutover/cutoverAccount"
 import {
   upgradingCopy,
   withdrawChoiceCopy as choiceCopy,
   withdrawDoneCopy as doneCopy,
   withdrawingCopy as copy,
 } from "@obsidion/wallet-features/cutover/cutoverCopy"
-import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
+import { useElapsed } from "@obsidion/wallet-features/flows/cutover/useElapsed"
+import { SLOW_AFTER_MS } from "@obsidion/wallet-features/cutover/cutoverView"
+import { useSession } from "../../session/session"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import {
   Badge,
@@ -81,6 +83,7 @@ export function WithdrawChoice(props: {
   onUpgrade: () => void
   overlay?: ReactNode
 }) {
+  const session = useSession()
   const usd = (amount?: bigint) => (amount === undefined ? "…" : usdAtomicFloor(amount))
   const balance = usd(props.total)
   const fee = usd(props.zkMoneyFee)
@@ -92,7 +95,7 @@ export function WithdrawChoice(props: {
   return (
     <>
       <CutoverPage
-        account={useCutoverAccount()}
+        account={cutoverAccount(session)}
         onBack={props.onBack}
         testId="cutover-withdraw-choice"
         footer={
@@ -175,9 +178,10 @@ export function WithdrawChoice(props: {
 
 /** W6 and W7: the zk.money route proves here, then relayers send it. */
 export function ZkProgress(props: { stage: ZkMoneyExitStage; to: string; total: bigint }) {
+  const session = useSession()
   const to = shortL1Addr(props.to)
   const sending = props.stage === "sending"
-  const elapsed = useElapsed(sending)
+  const elapsed = useElapsed(session, sending)
   const slow = elapsed !== undefined && elapsed > SLOW_AFTER_MS
   const steps: Step[] = [
     {
@@ -198,7 +202,7 @@ export function ZkProgress(props: { stage: ZkMoneyExitStage; to: string; total: 
   ]
   return (
     <ProgressScreen
-      account={useCutoverAccount()}
+      account={cutoverAccount(session)}
       testId="cutover-withdrawing"
       percent={sending ? 38 : 1}
       caption={slow ? upgradingCopy.longerRing : sending ? upgradingCopy.left(2) : copy.withdrawing}
@@ -229,6 +233,7 @@ export function WalletProgress(props: {
   /** What earlier refunds of this run sent. */
   sent?: bigint
 }) {
+  const session = useSession()
   const approving = props.stage === "signing" || props.stage === "awaiting-browser"
   const confirming = props.stage === "confirming"
   const proving = !props.stage
@@ -248,7 +253,7 @@ export function WalletProgress(props: {
   const body = copy.approveBody(props.approveIn)
   return (
     <ProgressScreen
-      account={useCutoverAccount()}
+      account={cutoverAccount(session)}
       testId="cutover-wallet-withdrawing"
       percent={proving ? 20 : approving ? 38 : 72}
       caption={approving ? copy.waitingYou : proving ? copy.withdrawing : upgradingCopy.left(2)}
@@ -278,8 +283,9 @@ export function WithdrawDone(props: {
   hashes: Hex[]
   onClose: () => void
 }) {
+  const session = useSession()
   const { l1TxUrl } = useL1Links()
-  const [shown] = useState(useCutoverAccount())
+  const [shown] = useState(cutoverAccount(session))
   const where = props.wallet ? `${props.wallet} (${shortL1Addr(props.to)})` : shortL1Addr(props.to)
   const open = (hash: Hex) => window.open(l1TxUrl(hash), "_blank", "noopener")
   return (

@@ -126,8 +126,8 @@ import {
   upgradeDoneCopy,
   upgradingCopy,
 } from "@obsidion/wallet-features/cutover/cutoverCopy"
-import { useNetworkReady } from "../../cutover/networkReady"
-import { notifyIfArmed } from "../../cutover/notify"
+import { useNetworkReady } from "@obsidion/wallet-features/flows/cutover/useNetworkReady"
+import { notifyIfArmed } from "../../../platform/notify"
 import {
   queueProgress,
   upgradeProgress,
@@ -334,7 +334,7 @@ export function MigrationDetectionMount() {
   const navigate = useNavigate()
   // The withdrawal opens from 1 Choose, so the upgrade's screens step aside for it.
   const withdrawing = useLocation().pathname.startsWith("/withdraw")
-  const networkReady = useNetworkReady()
+  const networkReady = useNetworkReady(session)
   const ask = useApprovalAsk()
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])

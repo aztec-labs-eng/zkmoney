@@ -19,20 +19,8 @@ import { TipRow } from "../../ui/TipRow"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { usePickerDismiss } from "../../ui/usePickerDismiss"
+import type { CutoverAccount } from "@obsidion/wallet-features/flows/cutover/cutoverAccount"
 import "./cutover.css"
-
-/** What the pill's menu signs out with: held behind its own ask while a registration lands. */
-export interface CutoverLogout {
-  blocked: () => boolean
-  run: () => Promise<void>
-}
-
-export interface CutoverAccount {
-  /** The tag without its "@". */
-  tag: string
-  /** With one, the pill opens the menu with Logout. */
-  logout?: CutoverLogout
-}
 
 function PillBody({ account, phone }: { account: CutoverAccount; phone: boolean }) {
   return (

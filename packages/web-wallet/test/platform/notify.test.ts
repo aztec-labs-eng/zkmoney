@@ -11,7 +11,7 @@ class FakeNotification {
 vi.stubGlobal("Notification", FakeNotification)
 
 const { armNotify, notifyIfArmed, notifySupported } = await import(
-  "../../../src/features/cutover/notify"
+  "../../src/platform/notify"
 )
 
 const userAgent = (ua: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua)

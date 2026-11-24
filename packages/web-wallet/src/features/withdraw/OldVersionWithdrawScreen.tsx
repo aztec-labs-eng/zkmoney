@@ -48,8 +48,8 @@ import {
   withdrawDoneCopy,
   withdrawingCopy,
 } from "@obsidion/wallet-features/cutover/cutoverCopy"
-import { useNetworkReady } from "../cutover/networkReady"
-import { notifyIfArmed } from "../cutover/notify"
+import { useNetworkReady } from "@obsidion/wallet-features/flows/cutover/useNetworkReady"
+import { notifyIfArmed } from "../../platform/notify"
 import { TextButton } from "../cutover/parts"
 import { WINDOW_ENDS } from "../../upgradeFreeze"
 import { DestinationSheet, ReviewSheet } from "../cutover/withdrawSheets"
@@ -153,7 +153,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const sourceUsd = (source: WithdrawableSource, amount: bigint) =>
     source.savings ? shareUsd(amount) : amount
   const home = () => navigate("/")
-  const networkReady = useNetworkReady()
+  const networkReady = useNetworkReady(session)
   const funds = scanned?.funds
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
