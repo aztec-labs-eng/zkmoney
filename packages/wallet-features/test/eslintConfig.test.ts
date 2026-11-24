@@ -3,10 +3,10 @@ import { ESLint } from "eslint"
 import { beforeAll, describe, expect, it } from "vitest"
 
 // The package's own lint config over fixture files that exist only in memory, under src/demo/ and
-// src/engine/demo/. The project service gives them the package's tsconfig, as it does the files on
+// src/flows/demo/. The project service gives them the package's tsconfig, as it does the files on
 // disk.
 const root = path.resolve(import.meta.dirname, "..")
-const FIXTURES = ["src/demo/*.ts", "src/demo/*.tsx", "src/engine/demo/*.ts"]
+const FIXTURES = ["src/demo/*.ts", "src/demo/*.tsx", "src/flows/demo/*.ts"]
 const eslint = new ESLint({
   cwd: root,
   overrideConfig: {
@@ -85,15 +85,15 @@ describe("wallet-features lint", () => {
       'import { PaylinkService } from "@obsidion/sdk"\n\nexport const service = PaylinkService\n',
     ],
     [
-      "src/engine/",
-      'import { sessionTasks } from "../engine/sessionTasks"\n\nexport const tasks = sessionTasks\n',
+      "src/flows/",
+      'import { sessionTasks } from "../flows/sessionTasks"\n\nexport const tasks = sessionTasks\n',
     ],
     ["viem", 'import { formatUnits } from "viem"\n\nexport const format = formatUnits\n'],
     [
       "a viem subpath",
       'import { normalize } from "viem/ens"\n\nexport const normalizeName = normalize\n',
     ],
-  ])("rejects a value import of %s outside src/engine/", async (_, code) => {
+  ])("rejects a value import of %s outside src/flows/", async (_, code) => {
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(IMPORT)
   })
 
@@ -107,21 +107,21 @@ describe("wallet-features lint", () => {
       'import type { PaylinkService } from "@obsidion/sdk"\n\nexport type Service = PaylinkService\n',
     ],
     [
-      "src/engine/",
-      'import type { FrontWork } from "../engine/sessionTasks"\n\nexport type Work = FrontWork\n',
+      "src/flows/",
+      'import type { FrontWork } from "../flows/sessionTasks"\n\nexport type Work = FrontWork\n',
     ],
     ["viem", 'import type { Address } from "viem"\n\nexport type Payee = Address\n'],
-  ])("accepts a type import of %s outside src/engine/", async (_, code) => {
+  ])("accepts a type import of %s outside src/flows/", async (_, code) => {
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toEqual([])
   })
 
-  it("still rejects a type import of front-core's root outside src/engine/", async () => {
+  it("still rejects a type import of front-core's root outside src/flows/", async () => {
     const code =
       'import type { ReadonlyStore } from "@obsidion/front-core"\n\nexport type Store = ReadonlyStore<number>\n'
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(IMPORT)
   })
 
-  it("accepts a value import of front-core's ./headless, the SDK and viem in src/engine/", async () => {
+  it("accepts a value import of front-core's ./headless, the SDK and viem in src/flows/", async () => {
     const code = [
       'import { memoryStore } from "@obsidion/front-core/headless"',
       'import { PaylinkService } from "@obsidion/sdk"',
@@ -130,13 +130,13 @@ describe("wallet-features lint", () => {
       "export const parts = { memoryStore, PaylinkService, formatUnits }",
       "",
     ].join("\n")
-    expect(await rulesFor("src/engine/demo/demoTask.ts", code)).toEqual([])
+    expect(await rulesFor("src/flows/demo/demoTask.ts", code)).toEqual([])
   })
 
-  it("rejects an import of front-core's root in src/engine/", async () => {
+  it("rejects an import of front-core's root in src/flows/", async () => {
     const code =
       'import { memoryStore } from "@obsidion/front-core"\n\nexport const store = memoryStore\n'
-    expect(await rulesFor("src/engine/demo/demoTask.ts", code)).toContain(IMPORT)
+    expect(await rulesFor("src/flows/demo/demoTask.ts", code)).toContain(IMPORT)
   })
 
   it.each([
@@ -159,18 +159,18 @@ describe("wallet-features lint", () => {
     ],
     ["the SDK", 'export const load = () => import("@obsidion/sdk")\n'],
     ["viem", 'export const load = () => import("viem")\n'],
-  ])("rejects a dynamic import of %s outside src/engine/", async (_, code) => {
+  ])("rejects a dynamic import of %s outside src/flows/", async (_, code) => {
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(DYNAMIC)
   })
 
-  it("accepts the SDK as an import() type outside src/engine/", async () => {
+  it("accepts the SDK as an import() type outside src/flows/", async () => {
     const code = 'export type Service = import("@obsidion/sdk").PaylinkService\n'
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toEqual([])
   })
 
-  it("accepts a dynamic import of front-core's ./headless in src/engine/", async () => {
+  it("accepts a dynamic import of front-core's ./headless in src/flows/", async () => {
     const code = 'export const load = () => import("@obsidion/front-core/headless")\n'
-    expect(await rulesFor("src/engine/demo/demoTask.ts", code)).toEqual([])
+    expect(await rulesFor("src/flows/demo/demoTask.ts", code)).toEqual([])
   })
 
   it.each([

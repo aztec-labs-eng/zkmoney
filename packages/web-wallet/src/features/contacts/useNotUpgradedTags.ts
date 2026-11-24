@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useSession } from "../../session/session"
-import { notUpgradedTags } from "@obsidion/wallet-features/engine/contacts/notUpgradedTags"
+import { notUpgradedTags } from "@obsidion/wallet-features/flows/contacts/notUpgradedTags"
 
 /**
  * The tags among `tags` still on a retired rollup. A contact carried over from one keeps its old

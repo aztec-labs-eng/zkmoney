@@ -1,7 +1,7 @@
-import * as actual from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+import * as actual from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { PasskeyMismatchError } from "../../../src/features/identity/passkeyMismatch"
 import { fixtureState, pause } from "./control"
-export * from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+export * from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 
 export const reusePasskeyAccount: typeof actual.reusePasskeyAccount = async (...args) => {
   if (!fixtureState()) return actual.reusePasskeyAccount(...args)

@@ -27,7 +27,7 @@ import {
   openRegistrationPayFlow,
   PAY_IO,
   type PayInputs,
-} from "@obsidion/wallet-features/engine/onboarding/registrationPayFlow"
+} from "@obsidion/wallet-features/flows/onboarding/registrationPayFlow"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../../src/errors/errorModal"
 import { closeSession } from "../../../../src/session/session"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"

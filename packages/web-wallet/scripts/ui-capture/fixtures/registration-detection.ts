@@ -1,8 +1,8 @@
-import * as actual from "@obsidion/wallet-features/engine/registration/registrationDetection"
+import * as actual from "@obsidion/wallet-features/flows/registration/registrationDetection"
 import { currentRegistration, loadedRegistrations } from "@obsidion/front-core"
 import { captureSession, fixtureState, operation } from "./control"
 import { putRegistration } from "./registration-seed"
-export * from "@obsidion/wallet-features/engine/registration/registrationDetection"
+export * from "@obsidion/wallet-features/flows/registration/registrationDetection"
 
 export const runDetectionTick: typeof actual.runDetectionTick = async (...args) => {
   if (!fixtureState()) return actual.runDetectionTick(...args)

@@ -5,13 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   failureLine,
   type BackupFailure,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupActions,
   BackupScreen,
   Tracked,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import { AddingScreen } from "../../../src/features/backupPasskey/screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen"

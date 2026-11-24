@@ -22,7 +22,7 @@ import {
 import type {
   PreviousAccountReads,
   PreviousAccountState,
-} from "@obsidion/wallet-features/engine/backupPasskey/previousAccountWatcher"
+} from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 
 const h = vi.hoisted(() => {
   return {
@@ -57,7 +57,7 @@ const READS: PreviousAccountReads = {
   resolveOxideIdentity: h.identity,
   getOxideToken: async (_wallet, _contracts, l2Token) => ({ l2Token } as never),
 }
-vi.mock("../../../../wallet-features/src/engine/backupPasskey/backupMoveTokens", () => ({
+vi.mock("../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens", () => ({
   backupMoveTokens: async () => (h.savingsTuple ? [MAIN_L2, SAVINGS_L2] : [MAIN_L2]),
   moveCap: async (_reads: unknown, token: string) =>
     h.caps[token === SAVINGS_L2 ? SAVINGS_PORTAL : h.feeTuple.portal!] ?? 10n ** 19n,

@@ -33,7 +33,7 @@ import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/back
 import type {
   BackupPayFacts,
   BackupScreenProps,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { AddTracker, approverOf, minutes, retryAction } from "../AddTracker/AddTracker"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 

@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import type { LaptopCreation } from "@obsidion/passkey-web"
 import { browserHost } from "../../../src/app/browserHost"
-import { openCreationProbe, sameList } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import { openCreationProbe, sameList } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { PHONE_CREATION } from "../../../src/features/identity/signUpSheetOptions"
 import { testAuth } from "../../support/page"
 

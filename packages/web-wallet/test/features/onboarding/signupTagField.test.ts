@@ -6,7 +6,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   openSignupFlow,
   type SignupInputs,
-} from "@obsidion/wallet-features/engine/onboarding/signupFlow"
+} from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import { signupFront } from "../../../src/features/onboarding/OnboardingScreen/signupFront"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { closeSession } from "../../../src/session/session"

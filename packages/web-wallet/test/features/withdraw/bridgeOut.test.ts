@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { BridgeOutBroadcaster } from "@obsidion/sdk"
 import { getAddress } from "viem"
-import { bridgeLeg } from "@obsidion/wallet-features/engine/withdraw/bridgeOut"
-import type { BridgeOutPriced } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
+import { bridgeLeg } from "@obsidion/wallet-features/flows/withdraw/bridgeOut"
+import type { BridgeOutPriced } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 
 const address = (byte: string) => getAddress(`0x${byte.repeat(20)}`)

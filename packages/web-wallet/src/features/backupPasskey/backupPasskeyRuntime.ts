@@ -11,7 +11,7 @@ import {
   type BackupFlowDeps,
   type BackupFlowFront,
   type BackupFlowInput,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupFlowDeps"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { linkFragmentOf } from "../../ui/screens/activityView"

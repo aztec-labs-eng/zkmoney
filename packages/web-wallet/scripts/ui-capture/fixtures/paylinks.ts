@@ -1,4 +1,4 @@
-import * as actual from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+import * as actual from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
 import {
@@ -21,7 +21,7 @@ import { captureSession, fixtureState, inOperation, operation, pause } from "./c
 /** The deps' payer: its override, else the session's account. */
 const signerOf = (deps: actual.SponsoredPaylinkDeps) =>
   (deps.account ?? valueOf(deps.session.account!))!
-export * from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+export * from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 
 let fixtureSequence = 0
 

@@ -35,16 +35,16 @@ import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { tabStash } from "../../platform/storage/tabStash"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
-import { ticketKnownSpent } from "@obsidion/wallet-features/engine/paylink/ticketSpent"
+import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
 import {
   ticketSignupCommitted,
   ticketSignupResumable,
-} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import {
   linkBaseUnits,
   ticketThresholdLabel,
-} from "@obsidion/wallet-features/engine/paylink/ticketThresholdUnits"
+} from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
 import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import { fmt } from "../../lib/fmt"
@@ -53,7 +53,7 @@ import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { usePolledChainSeconds } from "./chainTime"
 import { useClaimCountdown } from "./claimWindow"
 import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
-import { cashOutLink, planCashOutSwap } from "@obsidion/wallet-features/engine/paylink/paylinkExit"
+import { cashOutLink, planCashOutSwap } from "@obsidion/wallet-features/flows/paylink/paylinkExit"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
