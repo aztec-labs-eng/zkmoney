@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest"
+import {
+  selectUpgradeStatus,
+  type CheckFacts,
+  type RunFacts,
+} from "../../../src/features/migration/upgradeState"
+
+// Every check answered with nothing to do, on the metadata flow.
+const settled: CheckFacts & RunFacts = {
+  metadataFlow: true,
+  scanned: true,
+  recordChecked: true,
+  movable: [],
+  probeIncomplete: false,
+  quoteFailed: false,
+  resuming: false,
+  registration: { needed: false },
+  railPending: false,
+  railUnread: false,
+  named: true,
+  probed: true,
+  registeredHere: undefined,
+  checkFailed: false,
+  holdingsMissing: false,
+  runActive: false,
+  sourceFollowed: false,
+  followingRun: false,
+  phase: undefined,
+}
+
+const derive = (over: Partial<CheckFacts & RunFacts>) =>
+  selectUpgradeStatus({ ...settled, ...over })
+
+describe("selectUpgradeStatus", () => {
+  it.each<[string, Partial<CheckFacts & RunFacts>, string]>([
+    ["every check answered with nothing to do", {}, "none"],
+    [
+      "off the metadata flow, a complete scan settles",
+      { metadataFlow: false, registration: undefined },
+      "none",
+    ],
+    // Holds with no bound (ZKM-2113): each reads checking.
+    ["the probe has not answered", { probed: false, scanned: false }, "checking"],
+    ["the probe read nothing", { scanned: false }, "checking"],
+    ["the sponsored rail is unread", { railPending: undefined, railUnread: true }, "checking"],
+    ["the registration check has not answered", { registration: undefined }, "checking"],
+    ["an old version's quote has not answered", { movable: [undefined] }, "checking"],
+    ["this browser's registrations are unread", { railPending: true }, "checking"],
+    [
+      "a movable source waits for the saved runs",
+      { movable: [true], recordChecked: false },
+      "checking",
+    ],
+    [
+      "this browser does not hold the registration",
+      { railPending: true, registeredHere: false },
+      "finishing",
+    ],
+    ["this browser holds the registration", { railPending: true, registeredHere: true }, "none"],
+    [
+      "a nameless account has no registration to finish",
+      { railPending: true, named: false },
+      "none",
+    ],
+    ["an old version holds funds to move", { movable: [true] }, "offered"],
+    ["the registration needs its update", { registration: { needed: true } }, "offered"],
+    [
+      "a saved run resumes before the saved runs are read",
+      { resuming: true, recordChecked: false },
+      "offered",
+    ],
+    ["an old version was read in part", { probeIncomplete: true }, "failed"],
+    ["a quote failed", { quoteFailed: true }, "failed"],
+    ["the registration check failed", { registration: { failed: true } }, "failed"],
+    ["the holdings are unread", { holdingsMissing: true }, "failed"],
+    ["a failed check is never offered over", { checkFailed: true, movable: [true] }, "failed"],
+    ["a run the boot follows", { followingRun: true, checkFailed: true }, "running"],
+    [
+      "a run that waits for the user",
+      { resuming: true, phase: "needsApproval", followingRun: true },
+      "stopped",
+    ],
+    ["a sent run that waits for nobody", { resuming: true, phase: "arriving" }, "offered"],
+  ])("%s reads %s", (_, over, state) => {
+    expect(derive(over).status.state).toBe(state)
+  })
+
+  it("shows a followed run as arriving, and its own or a stopped run at its phase", () => {
+    expect(derive({ followingRun: true }).status.phase).toBe("arriving")
+    expect(derive({ runActive: true, phase: "broadcasting" }).status.phase).toBe("broadcasting")
+    expect(derive({ resuming: true, phase: "needsApproval" }).status.phase).toBe("needsApproval")
+  })
+
+  it("hides the stop a running upgrade retries, whether started here or followed", () => {
+    for (const run of [{ runActive: true }, { sourceFollowed: true, followingRun: true }]) {
+      const retry = derive({ ...run, phase: "needsAttention" })
+      expect(retry.retrying).toBe(true)
+      expect(retry.status.phase).toBeUndefined()
+    }
+  })
+
+  it("waits for the user only while no run of its own goes on", () => {
+    expect(derive({ resuming: true, phase: "needsApproval" }).waiting).toBe("needsApproval")
+    expect(
+      derive({ resuming: true, phase: "needsApproval", runActive: true }).waiting,
+    ).toBeUndefined()
+    expect(
+      derive({ resuming: true, phase: "needsApproval", sourceFollowed: true }).waiting,
+    ).toBeUndefined()
+  })
+
+  it("marks the registration only on the metadata flow", () => {
+    expect(derive({ registration: { needed: true } }).status.registration).toBe(true)
+    expect(derive({ railPending: true, registeredHere: false }).status.registration).toBe(true)
+    expect(derive({ resuming: true, metadataFlow: false }).status.registration).toBe(false)
+  })
+})

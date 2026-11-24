@@ -135,8 +135,8 @@ import {
   setUpgradeStatus,
   useMigrationDialogRequest,
   type MigrationDialogReason,
-  type UpgradeState,
 } from "../migrationDialog"
+import { SENT, selectUpgradeCheck, selectUpgradeStatus, type CheckFacts } from "../upgradeState"
 import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
 import {
   useSponsoredRailPending,
@@ -964,13 +964,7 @@ export function MigrationDetectionMount() {
   // Every movable source is frozen and moves only funds, through its destination's migration
   // executor. None updates the record: the registration run does.
   const fundsOnly = residuals.filter((r) => movableState(r) === true)
-  // A source still being checked is neither offered nor written off yet.
-  const checkingMovable = residuals.some((r) => movableState(r) === undefined)
   const probeIncomplete = residuals.some((r) => r.incomplete)
-  const scanFailed = probeIncomplete || !!quoted?.failed
-  // Only a complete inventory with nothing to move or resume falls through to the registration
-  // update, so an unreadable source never reads as an empty one.
-  const nothingToMove = scanned && recordChecked && !scanFailed && !checkingMovable && !resumeSource
   // The registration check for this scan. Its answer does not depend on the quotes, so it runs
   // alongside them; it counts only once they find nothing to move.
   const registrationAsk = useMemo(
@@ -1001,20 +995,22 @@ export function MigrationDetectionMount() {
       contractService,
     ],
   )
-  // The account still has to update its registration on this version. Undefined until this
-  // scan's own check answers, so an earlier answer never stands in.
-  const registrationNeeded =
-    nothingToMove && metadataFlow
-      ? registrationAnswer?.ask === registrationAsk
-        ? registrationAnswer?.needed
-        : undefined
-      : false
-  // Like its answer, a failed check counts only once the quotes find nothing to move.
-  const registrationFailed =
-    nothingToMove &&
-    metadataFlow &&
-    registrationAnswer?.ask === registrationAsk &&
-    !!registrationAnswer?.failed
+  const checkFacts: CheckFacts = {
+    metadataFlow,
+    scanned,
+    recordChecked,
+    movable: residuals.map(movableState),
+    probeIncomplete,
+    quoteFailed: !!quoted?.failed,
+    resuming: !!resumeSource,
+    // Only this scan's own answer counts, so an earlier one never stands in.
+    registration: registrationAnswer?.ask === registrationAsk ? registrationAnswer : undefined,
+    railPending,
+    railUnread,
+    named,
+  }
+  const { checkingMovable, scanFailed, registrationNeeded, registrationFailed, askRegisteredHere } =
+    selectUpgradeCheck(checkFacts)
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!registrationAsk) return
@@ -1059,15 +1055,6 @@ export function MigrationDetectionMount() {
       reading.abort()
     }
   }, [session, auth, device, namespace, balanceStore, registrationAsk, sipaDeposits, identity])
-  // Only a named account that would otherwise read as finishing needs this browser's records. A
-  // nameless one has no registration to finish.
-  const askRegisteredHere =
-    metadataFlow &&
-    nothingToMove &&
-    registrationNeeded === false &&
-    railPending === true &&
-    !railUnread &&
-    named
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!obsidionAccount || !askRegisteredHere) return
@@ -1276,64 +1263,18 @@ export function MigrationDetectionMount() {
   const sourceFollowed = !!source && (following.get(source.portal.toLowerCase()) ?? 0) > 0
   // A background run sends the account's update.
   const updateFollowed = !!current && (following.get(current.portal.toLowerCase()) ?? 0) > 0
-  // A stopped or interrupted upgrade waits for the user: the bell keeps it until the run moves on.
-  const waiting =
-    !runActive &&
-    !sourceFollowed &&
-    !!resumeSource &&
-    metadataRecord &&
-    !SENT.has(metadataRecord.phase)
-      ? metadataRecord.phase
-      : undefined
-  // A run the boot follows to the end, with no dialog.
-  const followingRun = [...following.values()].some((n) => n > 0)
-  // The account's registration is current but not active yet, and nothing here is running it.
-  const finishing = askRegisteredHere && registeredHere === false
-  // Every check answered, and none found anything to do.
-  // A probe that read nothing (a sign-out mid-check) settles nothing.
-  const settled =
-    probed &&
-    nothingToMove &&
-    fundsOnly.length === 0 &&
-    (!metadataFlow ||
-      (registrationNeeded === false &&
-        !railUnread &&
-        (!askRegisteredHere || registeredHere === true)))
-  const state: UpgradeState = runActive
-    ? "running"
-    : // A run that waits for the user shows over another source's followed run, as a follower
-    // that stopped after the registration run was handed to the background does.
-    waiting
-    ? "stopped"
-    : followingRun
-    ? "running"
-    : // An unread run, registration or holdings is never offered over; an unread residual can wait.
-    checkFailed || registrationFailed || holdingsMissing
-    ? "failed"
-    : // A movable source waits until the saved runs are read, so no run is started over one.
-    source && (recordChecked || resumeSource)
-    ? "offered"
-    : scanFailed
-    ? "failed"
-    : finishing
-    ? "finishing"
-    : settled
-    ? "none"
-    : "checking"
-  // A stop while the run is going is one it is trying again: the user sees only the one it ends on.
-  const retrying = (runActive || sourceFollowed) && metadataRecord?.phase === "needsAttention"
-  const runPhase =
-    state === "running"
-      ? runActive || sourceFollowed
-        ? retrying
-          ? undefined
-          : metadataRecord?.phase
-        : "arriving"
-      : state === "stopped"
-      ? metadataRecord?.phase
-      : undefined
-  // The metadata flow is what registers the account on this version.
-  const registration = metadataFlow && (!!source || finishing)
+  const { waiting, retrying, status } = selectUpgradeStatus({
+    ...checkFacts,
+    probed,
+    registeredHere,
+    checkFailed,
+    holdingsMissing,
+    runActive,
+    sourceFollowed,
+    followingRun: [...following.values()].some((n) => n > 0),
+    phase: metadataRecord?.phase,
+  })
+  const { state, phase: runPhase, registration } = status
   // A run's operation keeps the tab, as the bell says.
   const keepOpen = metadataFlow && runActive && losesTransaction
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
@@ -2286,9 +2227,6 @@ function unattended(record: MetadataMigrationRecord): boolean {
     (record.phase !== "needsAttention" || retryableStop(record))
   )
 }
-
-/** Every batch is sent: what is left needs no tab and no user. */
-const SENT: ReadonlySet<string> = new Set(["arriving", "done"])
 
 const logStep = (step: string) =>
   console.log(`[migration] ${step} at ${Math.round(performance.now())}ms`)
