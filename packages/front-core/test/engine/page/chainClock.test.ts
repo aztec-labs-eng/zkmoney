@@ -3,8 +3,10 @@
 import { describe, expect, it } from "vitest"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createPace } from "@obsidion/core/cadence"
-import { fixed, memoryStore, queries } from "@obsidion/front-core"
-import { chainClock } from "../../../src/features/paylink/chainClock"
+import { chainClock } from "../../../src/engine/page/chainClock"
+import { queries } from "../../../src/engine/runtime/query"
+import { fixed } from "../../../src/engine/runtime/service"
+import { memoryStore } from "../../../src/engine/store/store"
 
 const TIP = { block: 31, seconds: 1_794_004_842 }
 

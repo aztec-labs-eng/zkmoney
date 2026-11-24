@@ -55,7 +55,7 @@ import {
   wireTermsFundLink,
   wireTermsFundTicket,
 } from "../registration/registrationTerms"
-import { linkIdentity } from "../paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"

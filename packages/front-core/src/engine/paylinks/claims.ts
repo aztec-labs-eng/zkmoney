@@ -1,4 +1,8 @@
-import { memoryStore } from "@obsidion/front-core"
+import {
+  isPaylinkWindowNotOpenRevert,
+  isPaylinkWindowRevert,
+} from "../../core/services/paylink/refundRevert"
+import { memoryStore } from "../store/store"
 
 /** Home's claim sheet's check of whether a stashed link pays the open registration, for the hero. */
 export interface LinkFunding {
@@ -80,8 +84,12 @@ export function createClaims() {
 
 export type Claims = ReturnType<typeof createClaims>
 
-declare module "@obsidion/front-core" {
-  interface SessionParts {
-    claims: Claims
-  }
+/** Which of the escrow's time gates refused a claim: not open yet, or closed. */
+export type PaylinkWindowRevert = "notOpen" | "closed"
+
+/** The time gate that refused a claim with `error`; undefined for any other error. */
+export function paylinkWindowRevert(error: unknown): PaylinkWindowRevert | undefined {
+  if (isPaylinkWindowNotOpenRevert(error)) return "notOpen"
+  // Expired at the window's end: waiting won't reopen it.
+  if (isPaylinkWindowRevert(error)) return "closed"
 }

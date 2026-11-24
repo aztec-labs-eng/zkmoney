@@ -72,6 +72,15 @@ try {
         // Workspace packages resolve to their source, as they do for typecheck and tests.
         unstable_conditionNames: ["source", "require", "import", "react-native"],
         blockList: [/\/\.git\//, /\/\.test-all\//],
+        // A NodeNext package such as core names a TypeScript sibling with .js, as tsc expects.
+        resolveRequest: (context, name, platform) => {
+          if (/^\.\.?\/.*\.js$/.test(name) && context.originModulePath.endsWith(".ts")) {
+            try {
+              return context.resolveRequest(context, name.slice(0, -3), platform)
+            } catch {}
+          }
+          return context.resolveRequest(context, name, platform)
+        },
       },
       transformer: {
         babelTransformerPath: require.resolve("@react-native/metro-babel-transformer"),

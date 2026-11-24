@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { paylinkSignupQuote } from "../../../src/features/paylink/paylinkSignupQuote"
+import { ticketSignupFunding } from "@obsidion/front-core/headless"
+import { paylinkSignupQuote } from "../../src/paylink/paylinkSignupQuote"
+
+/** A quote over front-core's funding of the same figures, as the views price one. */
+const priced = (figures: Omit<Parameters<typeof paylinkSignupQuote>[0], "funding">) =>
+  paylinkSignupQuote({ ...figures, funding: ticketSignupFunding(figures) })
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 const TICKET = { fee: dai(0.5), min: 0n }
@@ -9,7 +14,7 @@ const FEE = dai(0.1)
 
 describe("paylinkSignupQuote", () => {
   it("burns the executor's fee and the relayer tip, keeps the rest now and the return later", () => {
-    const quote = paylinkSignupQuote({
+    const quote = priced({
       paylink: dai(3),
       schedule: TICKET,
       sweepFee: dai(0.5),
@@ -35,7 +40,7 @@ describe("paylinkSignupQuote", () => {
   })
 
   it("takes a committed prover tip from what the note leaves, on its own line", () => {
-    const quote = paylinkSignupQuote({
+    const quote = priced({
       paylink: dai(3),
       schedule: TICKET,
       sweepFee: dai(0.5),
@@ -51,7 +56,7 @@ describe("paylinkSignupQuote", () => {
       quote.youReceive! + quote.returned + quote.tagFee! + quote.networkFee + quote.provingFee,
     ).toBe(dai(3))
     expect(
-      paylinkSignupQuote({
+      priced({
         paylink: dai(1.11),
         schedule: TICKET,
         proverTip: dai(0.4),
@@ -62,17 +67,17 @@ describe("paylinkSignupQuote", () => {
 
   it("does not cover a note at or below the burn, and prices no coverage without an amount", () => {
     const at = (paylink: bigint) =>
-      paylinkSignupQuote({ paylink, schedule: TICKET, proverTip: 0n, withdrawalFee: FEE }).covers
+      priced({ paylink, schedule: TICKET, proverTip: 0n, withdrawalFee: FEE }).covers
     expect(at(dai(0.71))).toBe(false)
     expect(at(dai(0.71) + 1n)).toBe(true)
-    const unknown = paylinkSignupQuote({ schedule: TICKET, proverTip: 0n, withdrawalFee: FEE })
+    const unknown = priced({ schedule: TICKET, proverTip: 0n, withdrawalFee: FEE })
     expect(unknown.covers).toBeUndefined()
     expect(unknown.youReceive).toBeUndefined()
     expect(unknown.burn).toBe(dai(0.71))
   })
 
   it("names a fee above the live sweep fee as the tag's price, and withholds the verdict until that fee is read", () => {
-    const dearer = paylinkSignupQuote({
+    const dearer = priced({
       schedule: { fee: dai(0.7), min: 0n },
       sweepFee: dai(0.5),
       proverTip: 0n,
@@ -81,14 +86,14 @@ describe("paylinkSignupQuote", () => {
     expect(dearer.tagWaived).toBe(false)
     expect(dearer.tagFee).toBe(dai(0.2))
     expect(dearer.networkFee).toBe(dai(0.5) + FEE + WITHDRAW_RELAYER_TIP + dai(0.01))
-    const unread = paylinkSignupQuote({ schedule: TICKET, proverTip: 0n, withdrawalFee: FEE })
+    const unread = priced({ schedule: TICKET, proverTip: 0n, withdrawalFee: FEE })
     expect(unread.tagWaived).toBeUndefined()
     expect(unread.tagFee).toBeUndefined()
     expect(unread.networkFee).toBe(dai(0.5) + FEE + WITHDRAW_RELAYER_TIP + dai(0.01))
   })
 
   it("frees a ticket's tag whatever the live sweep fee, its whole fee the network's", () => {
-    const ticket = paylinkSignupQuote({
+    const ticket = priced({
       schedule: { fee: dai(0.7), min: 0n },
       sweepFee: dai(0.5),
       proverTip: 0n,
@@ -98,7 +103,7 @@ describe("paylinkSignupQuote", () => {
     expect(ticket.tagWaived).toBe(true)
     expect(ticket.tagFee).toBe(0n)
     expect(ticket.networkFee).toBe(dai(0.7) + FEE + WITHDRAW_RELAYER_TIP + dai(0.01))
-    const unread = paylinkSignupQuote({
+    const unread = priced({
       schedule: TICKET,
       proverTip: 0n,
       withdrawalFee: FEE,
@@ -108,7 +113,7 @@ describe("paylinkSignupQuote", () => {
   })
 
   it("funds a signed minimum once, and names it as returned", () => {
-    const quote = paylinkSignupQuote({
+    const quote = priced({
       paylink: dai(3),
       schedule: { fee: dai(0.5), min: dai(1) },
       proverTip: 0n,

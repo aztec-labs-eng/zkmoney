@@ -36,11 +36,12 @@ import {
   ticketHoldNotice,
 } from "../../paylink/ticketContinuation"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
-import { paylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
+import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
 import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
 import { SpeedRow } from "../../withdraw/speedChoice"
-import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticketThreshold"
+import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
+import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import type { SignupStage } from "../oxideOnboarding"
 import { registrationAddressPublished } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
@@ -66,7 +67,7 @@ import { RegistrationRefundAction } from "../RegistrationRefundAction/Registrati
 import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { heldDepositLine } from "../../deposit/processingCopy"
-import { canManualRegistrationSweep } from "@obsidion/front-core"
+import { canManualRegistrationSweep, ticketSignupFunding } from "@obsidion/front-core"
 import { InvitationStep, type InviteNotice } from "../steps/InvitationStep/InvitationStep"
 import { ClaimTagModal } from "../steps/ClaimTagModal"
 import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
@@ -361,17 +362,20 @@ export function OnboardingScreen({
     ? 0n
     : ticketSpeed.proverTip ?? (ticketBeforePasskey ? 0n : undefined)
   const ticketFee = mock ? 0n : ticketWithdrawalFee
-  const paylinkQuote =
+  const ticketFigures =
     ticketStash && ticketSchedule && ticketProverTip !== undefined && ticketFee !== undefined
-      ? paylinkSignupQuote({
+      ? {
           ...(ticketStash.amount !== undefined ? { paylink: BigInt(ticketStash.amount) } : {}),
           schedule: ticketSchedule,
           sweepFee: relayerFee,
           proverTip: ticketProverTip,
           withdrawalFee: ticketFee,
           ticket: !ticketStash.paid,
-        })
+        }
       : undefined
+  const paylinkQuote =
+    ticketFigures &&
+    paylinkSignupQuote({ ...ticketFigures, funding: ticketSignupFunding(ticketFigures) })
   const chainLabel = depositChainLabel(config)
   const earnedAskLabel = formatDepositDue(
     askedTotal("earned_tag"),
@@ -677,13 +681,13 @@ export function OnboardingScreen({
         />
         {ticketThreshold === "below_threshold" && ticketStash.threshold && (
           <p className="ww-invite-modal-error" role="alert">
-            {belowTicketThresholdCopy(
-              formatTokenAmount(
+            {fmt(ticketCopy.below, {
+              minimum: formatTokenAmount(
                 BigInt(ticketStash.threshold),
                 tokenDecimalsForNetwork(config.network),
                 WALLET_TOKEN_SYMBOL,
               ),
-            )}
+            })}
           </p>
         )}
         {ticketThreshold === "unknown" && (

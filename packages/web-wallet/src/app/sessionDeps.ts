@@ -47,7 +47,7 @@ import { pageBackupReminder, type BackupReminder } from "../features/backupPassk
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
 import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
-import { createClaims, type Claims } from "../features/paylink/claims"
+import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "../features/contacts/registryResolution"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
@@ -58,7 +58,7 @@ import { landingRate, type LandingRate } from "../features/savings/landingRate"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
 import { createPreparedTicket, type PreparedTicket } from "../features/onboarding/goldenTicket"
-import { pageTicketOffer, type PageTicketOffer } from "../features/paylink/ticketOffer"
+import { pageTicketOffer, type PageTicketOffer } from "@obsidion/front-core"
 import {
   rollupMigrationStores,
   type RollupMigrationStores,
@@ -85,7 +85,7 @@ import { pagePace } from "../platform/pagePace"
 import { browserPlatform, type BrowserPlatform } from "../platform/browserPlatform"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { capacityRegistry } from "../features/deposit/capacityRegistry"
-import { chainClock, type ChainClock } from "../features/paylink/chainClock"
+import { chainClock, type ChainClock } from "@obsidion/front-core"
 import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
@@ -265,7 +265,7 @@ export function openPage(
     preBoot: createPreBoot(),
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
-    ticketOffer: pageTicketOffer(query, config),
+    ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme: platform.theme,
     platform,
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
@@ -372,5 +372,6 @@ declare module "@obsidion/front-core" {
     auth: WebAlphaAuthService
     device: ReadonlyStore<DeviceState>
     sessionLock: SessionLock
+    claims: Claims
   }
 }

@@ -29,7 +29,7 @@ import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
-import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
+import { pageTicketOffer } from "@obsidion/front-core"
 import { createPageReads, depositTokenReads, slotGrids } from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
@@ -39,7 +39,7 @@ import {
   type WebAlphaAuthServiceOptions,
 } from "../../src/platform/auth/WebAlphaAuthService"
 import { createPastUser } from "../../src/features/registration/pastUser"
-import { createClaims } from "../../src/features/paylink/claims"
+import { createClaims } from "@obsidion/front-core"
 import { verifyTag } from "../../src/features/contacts/registryResolution"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
@@ -50,7 +50,7 @@ import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
-import { chainClock } from "../../src/features/paylink/chainClock"
+import { chainClock } from "@obsidion/front-core"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
 import { l1PublicClient } from "../../src/config/oxideTuple"
@@ -181,7 +181,7 @@ export function testPage(
     preBoot: createPreBoot(),
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
-    ticketOffer: pageTicketOffer(query, config),
+    ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme,
     platform: lazy(() => ({
       ...browserHost(),

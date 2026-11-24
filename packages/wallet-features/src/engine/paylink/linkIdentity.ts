@@ -1,4 +1,4 @@
-import { paylinkIdentity } from "@obsidion/front-core"
+import { paylinkIdentity } from "@obsidion/front-core/headless"
 import { decodePaylinkInline } from "@obsidion/sdk"
 
 /**

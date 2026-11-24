@@ -4,7 +4,7 @@ import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "vi
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { memoryStore, type AddressScreener } from "@obsidion/front-core"
+import { memoryStore, paylinkWindowRevert, type AddressScreener } from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import type { PaylinkL1Proof, SwappedStablecoinPayout } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -42,9 +42,9 @@ import {
   type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
 import { paylinkTuple } from "./paylinkSource"
-import { claimWindowRevertCopy } from "./claimWindow"
-import type { PaymentLink } from "./types"
-import { closedLinkMessage } from "./claimWindow"
+import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
 import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
@@ -534,7 +534,7 @@ export function ClaimToL1Modal({
         return
       }
       outcome.finish()
-      const windowCopy = claimWindowRevertCopy(e)
+      const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
       if (windowCopy) showErrorModal({ ...windowCopy, context: "paylink:claim-l1" })
       else showReportableError(e, "paylink:claim-l1")
       setPhase("confirm")

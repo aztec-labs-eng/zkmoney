@@ -82,7 +82,7 @@ import {
 } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { obtainEmailClaimProof } from "../../paylink/emailClaim"
-import { linkIdentity } from "../../paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { openStashedLink } from "../../paylink/linkStatus"
 import {
   afterGate,

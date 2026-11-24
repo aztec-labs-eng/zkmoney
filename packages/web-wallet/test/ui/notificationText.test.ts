@@ -2,6 +2,7 @@
 /** A bell entry names its sender as the activity row does, and quotes its figure in dollars. */
 import {
   INTERRUPTED_ERRORS,
+  paylinkWindowRevert,
   truncateMiddle,
   type NotificationEntry,
   type OperationRecord,
@@ -11,7 +12,7 @@ import {
 import { describe, expect, it } from "vitest"
 import { sponsorshipErrorCopy } from "../../src/features/allowance/sponsorshipError"
 import { operationText } from "@obsidion/wallet-features/operations/operationEntries"
-import { claimWindowRevertCopy } from "../../src/features/paylink/claimWindow"
+import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { fmt } from "../../src/lib/fmt"
 import copy from "../../src/ui/notifications.copy"
 import { notificationText } from "../../src/ui/notificationText"
@@ -114,7 +115,7 @@ describe("an operation's entry", () => {
   it("words a claim outside its window as the claim screen does, without its summary", () => {
     const error = "Assertion failed: window not open"
     expect(ended({ flow: "paylink-claim", error }).description).toBe(
-      claimWindowRevertCopy(error)!.message,
+      claimWindowRevertCopy(paylinkWindowRevert(error))!.message,
     )
   })
 })

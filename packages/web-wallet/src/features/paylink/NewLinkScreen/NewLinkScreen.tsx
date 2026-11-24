@@ -16,7 +16,7 @@ import {
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { SendScreen } from "../../contacts/SendScreen/SendScreen"
-import type { CreateStage, PaymentLink } from "../types"
+import type { CreateStage, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
@@ -27,11 +27,10 @@ import { usePaylinkDeps } from "../usePaylinkDeps"
 import { useGoldenTicketOffer } from "../goldenTicketOffer"
 import {
   linkBaseUnits,
-  linkTicketEligibility,
-  TICKET_GRANT_COPY,
-  ticketThresholdHint,
   ticketThresholdLabel,
-} from "../ticketThreshold"
+} from "@obsidion/wallet-features/engine/paylink/ticketThresholdUnits"
+import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
+import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
 import {
@@ -54,7 +53,7 @@ import {
 import { paylinkRowUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { useSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
-import copy from "./NewLinkScreen.copy"
+import copy from "@obsidion/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import { fmt } from "../../../lib/fmt"
 import { useOpened } from "../../../ui/useScreenFlow"
@@ -310,7 +309,7 @@ export function NewLinkScreen() {
                 {feeRows}
                 {ticketMinimum !== undefined && (
                   <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                    {ticketThresholdHint(ticketMinimum)}
+                    {fmt(ticketCopy.hint, { minimum: ticketMinimum })}
                   </span>
                 )}
                 <PrimaryGradientButton
@@ -422,7 +421,7 @@ export function NewLinkScreen() {
                 </div>
                 {grantsTicket && (
                   <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                    {TICKET_GRANT_COPY}
+                    {ticketCopy.grant}
                   </span>
                 )}
                 {/* Reachable when the balance lands after Next — the CTA is dead without this. */}

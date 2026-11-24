@@ -11,8 +11,9 @@ import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
-import { closedLinkMessage, LINK_STATUS_LABEL } from "./claimWindow"
-import type { CreateStage, LinkStatus, PaymentLink } from "./types"
+import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
+import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
+import type { CreateStage, LinkStatus, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import type { EmailClaimStage } from "./emailClaim"
 import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
@@ -86,7 +87,7 @@ export function ClaimLinkModal({
       <div className="ww-create-modal__body">
         <div className="ww-claim-modal__head">
           <StatusBadge
-            label={LINK_STATUS_LABEL[link.status]}
+            label={claimWindowCopy.status[link.status]}
             badgeStyle={BADGE_STYLE[link.status]}
           />
           {loading ? (
