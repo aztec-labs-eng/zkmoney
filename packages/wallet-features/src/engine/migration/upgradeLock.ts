@@ -14,7 +14,7 @@ import {
 
 /** What the lock reads: the deployment the profile pins, and the device's stores. */
 export interface UpgradeLockPage {
-  config: Pick<PageChainConfig, "oxideProfile">
+  config: { oxideProfile: Pick<PageChainConfig["oxideProfile"], "portal"> }
   platform: { storage: Pick<WalletPlatform["storage"], "wallet" | "account"> }
 }
 
@@ -160,23 +160,6 @@ export function markRotatedHere(page: UpgradeLockPage, from: string, to: string)
     if (!key.startsWith(prefix) || !key.endsWith(suffix)) continue
     if (storage.getItem(key) !== SETTLED) continue
     storage.setItem(`${key.slice(0, -suffix.length)}/${to.toLowerCase()}`, SETTLED)
-  }
-}
-
-/**
- * A passkey rotation moved `from` to `to` here. Its keys, and so its accounts on other rollups,
- * stay: `to` is as current as `from`, and what was settled for `from` on them is settled for `to`.
- */
-export function markRotatedHere(config: WebWalletConfig, from: string, to: string): void {
-  if (walletStorage.getItem(createdKey(from)) === pin(config)) return markNewAccountHere(config, to)
-  if (upgradeLock(config, from).state !== "released") return
-  markCreatedHere(config, to)
-  const prefix = `webwallet.retiredSourceRead.v2/${pin(config)}/`
-  const suffix = `/${from.toLowerCase()}`
-  for (const key of walletStorage.keys()) {
-    if (!key.startsWith(prefix) || !key.endsWith(suffix)) continue
-    if (walletStorage.getItem(key) !== SETTLED) continue
-    walletStorage.setItem(`${key.slice(0, -suffix.length)}/${to.toLowerCase()}`, SETTLED)
   }
 }
 
