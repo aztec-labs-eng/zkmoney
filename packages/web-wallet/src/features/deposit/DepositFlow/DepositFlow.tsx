@@ -29,14 +29,7 @@ import copy from "@obsidion/wallet-features/deposit/DepositFlow/DepositFlow.copy
 import styles from "./DepositFlow.module.css"
 import type { DepositTokenOption } from "@obsidion/front-core"
 import type { SavedL1Wallet } from "@obsidion/front-core"
-
-type Step = "pick" | "intro" | "method" | "privacy"
-export type DepositFlowStep = Step
-
-export type WalletKind = "fund" | "bridge"
-
-/** What the landing entry asked for: after the pick, the wallet, the address or the method. */
-export type DepositIntent = "wallet" | "address" | "bridge"
+import type { DepositFlowStep, DepositIntent, WalletKind } from "../depositStart"
 
 /**
  * "start" picks for the intro step and moves on; "change" changes the open step in place; "wallet"
@@ -167,8 +160,8 @@ export function DepositFlow({
   onClose: () => void
 }) {
   const { device, database } = useSession()
-  const first: Step = intro ? "intro" : "pick"
-  const [history, setHistory] = useState<Step[]>(steps ?? [first])
+  const first: DepositFlowStep = intro ? "intro" : "pick"
+  const [history, setHistory] = useState<DepositFlowStep[]>(steps ?? [first])
   const [chainId, setChainId] = useState(startChainId ?? l1ChainId)
   const [symbol, setSymbol] = useState(startSymbol ?? token.symbol)
   const [picking, setPicking] = useState<PickerMode | null>(null)
@@ -237,7 +230,7 @@ export function DepositFlow({
     if (l1Coin) onPickToken(l1Coin)
     return { chainId: nextChain, symbol: kept.symbol }
   }
-  const go = (next: Step) => setHistory((h) => [...h, next])
+  const go = (next: DepositFlowStep) => setHistory((h) => [...h, next])
   /** `l1` is the network about to be picked, where it is not yet the shown one. */
   const toWallet = (l1 = onL1) => onWallet(l1 ? "fund" : "bridge", saved)
   /** Where the first pick leads: the step the intent names when it can start, else the method. */

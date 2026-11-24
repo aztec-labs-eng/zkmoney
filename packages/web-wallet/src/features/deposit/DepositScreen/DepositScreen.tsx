@@ -98,7 +98,6 @@ import {
   type DepositFlowNav,
   type DepositOrigin,
   type DepositFlowSheet,
-  type WalletKind,
 } from "../DepositFlow/DepositFlow"
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { balanceAccount } from "@obsidion/wallet-features/deposit/coinBalance"
@@ -138,6 +137,7 @@ import {
 } from "@obsidion/wallet-features/limits/publicLimitWords"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import { permittedAccount } from "@obsidion/front-core"
+import type { WalletKind } from "../depositStart"
 
 /** A sent deposit in these phases shows its detail and its Recover action, not its status. */
 const SENT_ENDED: SIPADepositPhase[] = ["recoverable", "recovered"]

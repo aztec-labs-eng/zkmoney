@@ -31,9 +31,9 @@ import {
   type submitViaDesktopBridge,
 } from "../../platform/desktopBridge"
 import { isWalletRejection, type getL1Clients } from "../../session/l1Wallet"
-import type { DepositStage } from "./sipaAddresses"
 import { L1_RECEIPT_POLL_MS } from "../sipa/l1ExitChannels"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
+import type { DepositStage } from "./depositStart"
 
 /** The sandbox token's open mint (faucet convenience; a real sender already holds funds). */
 const SANDBOX_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])

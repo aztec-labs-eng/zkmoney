@@ -34,7 +34,6 @@ import {
   runFundingPreflight,
   UNKNOWN_CAPACITY,
 } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
-import type { SentDeposit } from "./DepositFromWalletModal"
 import {
   fundStart,
   fundTransition,
@@ -43,6 +42,7 @@ import {
 } from "./fundFromWalletTransition"
 import type { FundStart } from "../depositStart"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
+import type { SentDeposit } from "../sentDepositRecord"
 
 /** How long a wallet that said it switched chains has to report the new chain. */
 export const SWITCH_WAIT_MS = 60_000

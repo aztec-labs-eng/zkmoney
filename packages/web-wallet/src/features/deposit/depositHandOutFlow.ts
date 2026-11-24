@@ -15,8 +15,9 @@ import {
   addressesPublishing,
 } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import { unpublishedSlots } from "./sipaAddresses"
-import type { DepositStage, SipaAddresses } from "./sipaAddresses"
+import type { SipaAddresses } from "./sipaAddresses"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
+import type { DepositStage } from "./depositStart"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
 export const PUBLISHING_LIMIT = 2

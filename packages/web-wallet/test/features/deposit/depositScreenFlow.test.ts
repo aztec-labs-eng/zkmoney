@@ -31,9 +31,9 @@ import {
   selectEntry,
   selectEntrySheet,
 } from "../../../src/features/deposit/depositScreenView"
-import type { SentDeposit } from "../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 import type { SavedL1Wallet } from "@obsidion/front-core"
+import type { SentDeposit } from "../../../src/features/deposit/sentDepositRecord"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
 const OTHER = `0x${"b2".repeat(20)}` as Hex

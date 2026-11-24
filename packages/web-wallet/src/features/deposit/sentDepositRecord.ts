@@ -6,7 +6,23 @@
  * the charged figures over a placeholder's and takes every other field the store holds.
  */
 import type { SipaDeposit, DepositDisplayFacts } from "@obsidion/front-core"
-import type { SentDeposit } from "./DepositFromWalletModal/DepositFromWalletModal"
+import type { Address, Hex } from "viem"
+
+/**
+ * A transfer the wallet broadcast to a deposit address, with what the caller needs to show the
+ * deposit's progress before discovery fills its record.
+ */
+export interface SentDeposit {
+  address: Address
+  txHash: Hex
+  /** Charged amount, display units of the sent token. */
+  amount: string
+  tokenSymbol: string
+  tokenAddress: Address
+  tokenDecimals: number
+  walletName?: string
+  walletAddress?: Hex
+}
 
 /**
  * Display-only stand-in for the deposit discovery has not recorded yet. It carries the quoted

@@ -1,11 +1,28 @@
 /** Where the deposit screen and its sheets open, in place of their first step. */
-import type { DepositFlowStep, DepositIntent } from "./DepositFlow/DepositFlow"
-import type { SentDeposit } from "./DepositFromWalletModal/DepositFromWalletModal"
 import type { FundNote } from "./DepositFromWalletModal/fundFromWalletTransition"
 import type { CarriedAmount } from "./DepositScreen/depositScreenTransition"
-import type { DepositStage } from "./sipaAddresses"
 import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import type { SavedL1Wallet } from "@obsidion/front-core"
+import type { SentDeposit } from "./sentDepositRecord"
+
+/** The deposit modal's steps. */
+export type DepositFlowStep = "pick" | "intro" | "method" | "privacy"
+
+export type WalletKind = "fund" | "bridge"
+
+/** What the landing entry asked for: after the pick, the wallet, the address or the method. */
+export type DepositIntent = "wallet" | "address" | "bridge"
+
+/** Progress stages for a wallet-driven deposit. */
+export type DepositStage =
+  | "resolving"
+  | "broadcasting"
+  | "connecting"
+  | "minting"
+  | "sending"
+  | "awaiting-browser"
+  | "confirming"
+  | "done"
 
 /** Where the send-from-wallet sheet opens. */
 export interface FundStart {

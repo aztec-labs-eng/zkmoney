@@ -56,17 +56,7 @@ import {
   addressesPublishing,
 } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
-
-/** Progress stages for a wallet-driven deposit. */
-export type DepositStage =
-  | "resolving"
-  | "broadcasting"
-  | "connecting"
-  | "minting"
-  | "sending"
-  | "awaiting-browser"
-  | "confirming"
-  | "done"
+import type { DepositStage } from "./depositStart"
 
 /**
  * How many broadcast addresses the pool keeps ready. Each fill burns one sponsored-broadcast slot
