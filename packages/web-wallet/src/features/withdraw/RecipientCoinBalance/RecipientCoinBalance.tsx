@@ -4,7 +4,7 @@ import { useSession } from "../../../session/session"
 import { CoinBalance } from "../../deposit/CoinBalance/CoinBalance"
 import { readValue } from "@obsidion/wallet-features/deposit/coinBalance"
 import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
-import { withdrawCoinRead } from "../withdrawCoinBalance"
+import { withdrawCoinRead } from "@obsidion/wallet-features/engine/withdraw/withdrawCoinBalance"
 
 /** The recipient's balance of what a withdraw picker row lands. */
 export function RecipientCoinBalance({

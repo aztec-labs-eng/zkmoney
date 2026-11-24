@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { normalizeTag, type ContactRow, type Contacts } from "@obsidion/front-core"
+import { accountContacts, normalizeTag, type ContactRow } from "@obsidion/front-core"
 import { useInlineAddContact, useStore, type InlineAddedContact } from "@obsidion/front-core/react"
-import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import {
   resolveTagForCommit,
@@ -13,24 +12,7 @@ import {
   shouldResolveInline,
 } from "@obsidion/wallet-features/contacts/contactsView"
 import { probeNameAvailability } from "../registration/nameAvailability"
-
-/** Write-through for the shared add-contact hooks over the contact book. */
-export async function addContact(
-  contacts: Pick<Contacts, "addEntry">,
-  name: string,
-  address: string,
-  email?: string,
-  verified?: boolean,
-  tag?: string,
-): Promise<{ success: boolean; errors?: string }> {
-  try {
-    await contacts.addEntry({ name, address, email, verified, tag })
-    return { success: true }
-  } catch (e) {
-    // eslint-disable-next-line local/message-in-state -- ZKM-1895
-    return { success: false, errors: e instanceof Error ? e.message : String(e) }
-  }
-}
+import { addContact } from "@obsidion/wallet-features/engine/contacts/unsavedContact"
 
 /**
  * Registry type-ahead behind any contact search field: debounced resolution of a typed @tag with no

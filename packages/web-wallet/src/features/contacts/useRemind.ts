@@ -1,7 +1,8 @@
 import { remindedRecently } from "@obsidion/front-core"
 import { useCallback, useRef, useState } from "react"
+import { isDemoMode } from "../../dev/demoFlag"
 import { useSession } from "../../session/session"
-import { remindRequestById } from "./requestActions"
+import { remindRequestById } from "@obsidion/wallet-features/engine/contacts/requestActions"
 
 export type RemindState = "idle" | "sending" | "sent" | "failed"
 
@@ -27,7 +28,12 @@ export function useRemind(tokenAddress?: string) {
       inFlight.current.add(id)
       setSending((s) => new Set(s).add(id))
       setFailed((s) => without(s, id))
-      void remindRequestById(session, id, session.identity.get().value?.handle, tokenAddress)
+      // Demo mounts no XMTP; the reminder is acknowledged without a delivery.
+      const reminded =
+        import.meta.env.DEV && isDemoMode()
+          ? session.requests.markReminded(id, session.page.now()).then(() => true)
+          : remindRequestById(session, id, session.identity.get().value?.handle, tokenAddress)
+      void reminded
         .catch((err) => {
           console.warn("[remind] failed:", err)
           return false

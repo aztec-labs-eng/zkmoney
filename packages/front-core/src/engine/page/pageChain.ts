@@ -61,6 +61,15 @@ export interface PageChainConfig
   claimFpcAddress?: string
   /** The retired rollups a sign-in admits: each one's manifest and node. */
   sourceRollups?: readonly (SourceRollupFacts & { nodeUrl: string })[]
+  /**
+   * Preview builds open the swap-backed withdrawal screens on a network without a swap stack.
+   * Their quotes stay unavailable there, so nothing can be confirmed.
+   */
+  swapRouteShowcase?: boolean
+  /** The Ethereum mainnet RPC an ether.fi check reads where the L1 is another chain; a public one stands in when unset. */
+  ethereumMainnetRpcUrl?: string
+  /** The Optimism RPC an ether.fi check reads; a public one stands in when unset. */
+  optimismRpcUrl?: string
 }
 
 /** The transport every L1 client of the page reads through. */
