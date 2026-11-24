@@ -24,8 +24,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { emitLinkOpened } = await import("../../../src/features/paylink/sponsoredPaylink")
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
-
 describe("emitLinkOpened", () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -37,8 +35,7 @@ describe("emitLinkOpened", () => {
 
   it("emits one link_opened carrying only stage/flavor/hash — never the fragment or secret", async () => {
     emitLinkOpened(ROLLUP_ADDRESS, FRAGMENT)
-    await flush()
-    expect(firePaylinkEvent).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(firePaylinkEvent).toHaveBeenCalledTimes(1))
     // The amount lives on chain, so the funnel top carries no bucket.
     expect(firePaylinkEvent).toHaveBeenCalledWith({
       stage: "link_opened",
