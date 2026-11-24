@@ -240,7 +240,19 @@ interface Life {
 
 type Streak = Pick<PreviousAccountState, "refusals" | "cap">
 
+/** The front-core reads the watcher makes, which its tests replace. */
+export interface PreviousAccountReads {
+  /** Whether the L1 user record of the MSK's bootstrap owner names an account. */
+  resolveOxideIdentity: typeof resolveOxideIdentity
+  /** A token's Oxide contract, which a spend shape is read over. */
+  getOxideToken: typeof getOxideToken
+}
+
+const READS: PreviousAccountReads = { resolveOxideIdentity, getOxideToken }
+
 export class PreviousAccountWatcher {
+  constructor(private readonly reads: PreviousAccountReads = READS) {}
+
   private readonly store = memoryStore(NONE)
   /** What Settings → Account history shows. */
   readonly state = this.store.readonly
@@ -531,18 +543,18 @@ export class PreviousAccountWatcher {
 
   /** Whether the holdings were read again within {@link REFRESH_WAIT_MS}. */
   private async refreshed(): Promise<boolean> {
-    let timer: number | undefined
-    const late = new Promise<undefined>((resolve) => {
-      timer = window.setTimeout(resolve, REFRESH_WAIT_MS)
-    })
     const read = bestEffort(
       "balance.unread",
       this.refresh().then(() => true),
     )
+    const pace = this.parts?.session.page.pace
+    if (!pace) return (await read) === true
+    const done = new AbortController()
+    const late = pace.wait(REFRESH_WAIT_MS, done.signal).then(() => undefined)
     try {
       return (await Promise.race([read, late])) === true
     } finally {
-      clearTimeout(timer)
+      done.abort()
     }
   }
 
@@ -602,7 +614,16 @@ export class PreviousAccountWatcher {
           })
         },
       }
-      const deps = await moveDeps(life.parts, previous, account, token, cap, signal, watch)
+      const deps = await moveDeps(
+        this.reads,
+        life.parts,
+        previous,
+        account,
+        token,
+        cap,
+        signal,
+        watch,
+      )
       const result = await movePreviousBalance(deps, signal)
       if (result.kind !== "done") return result
       publish({
@@ -645,9 +666,9 @@ export class PreviousAccountWatcher {
     const plans = await Promise.all(
       tokens.map(async (token) => {
         const [shape, most, dust] = await Promise.all([
-          getOxideToken(previous.wallet, contractService, token.l2Token).then((oxide) =>
-            readSpendShape(previous.wallet, oxide, account.getAddress()),
-          ),
+          this.reads
+            .getOxideToken(previous.wallet, contractService, token.l2Token)
+            .then((oxide) => readSpendShape(previous.wallet, oxide, account.getAddress())),
           cap ?? moveCap(previous.session.page.chain, token.l2Token),
           dustOf(previous, account, token),
         ])
@@ -725,6 +746,7 @@ async function savingsValue(
  * source, and be the account the L1 user record names.
  */
 async function moveDeps(
+  reads: PreviousAccountReads,
   { saved, session: { page } }: Pick<PreviousAccountParts, "saved" | "session">,
   previous: Previous,
   account: ObsidionAccount,
@@ -749,7 +771,7 @@ async function moveDeps(
     shape: async () =>
       readSpendShape(
         wallet,
-        await getOxideToken(wallet, contractService, token.l2Token),
+        await reads.getOxideToken(wallet, contractService, token.l2Token),
         account.getAddress(),
       ),
     cap: cap ?? (await moveCap(session.page.chain, token.l2Token)),
@@ -787,23 +809,24 @@ async function moveDeps(
       if (!record?.passkeySet) return false
       const derived = await wallet.deriveAccountAddress(keys.secretKey, record.passkeySet)
       if (!derived.equals(destination) || destination.equals(previous.address)) return false
-      named ??= namedOnL1(previous, keys.secretKey, destination.toString())
+      named ??= namedOnL1(reads, previous, keys.secretKey, destination.toString())
       return named
     },
     sleep: (ms) => page.pace.wait(ms, signal),
-    now: Date.now,
+    now: () => page.now(),
   }
 }
 
 /** Whether the L1 user record of the MSK's bootstrap owner names `l2Address` on this rollup. */
 async function namedOnL1(
+  reads: PreviousAccountReads,
   { wallet, session }: Previous,
   secretKey: Fr,
   l2Address: string,
 ): Promise<boolean> {
   const contractService = await session.contractService.ready()
   const generations = await session.page.oxideGenerations(wallet, contractService)
-  const outcome = await resolveOxideIdentity(
+  const outcome = await reads.resolveOxideIdentity(
     { ...generations, admissibleRollupVersions: new Set([generations.rollupVersion]) },
     deriveBootstrapKey(secretKey).address,
     l2Address,
@@ -820,9 +843,9 @@ export function getPreviousAccountWatcher(): PreviousAccountWatcher {
   return watcher
 }
 
-/** Test seam: the next `getPreviousAccountWatcher` builds a fresh watcher. */
+/** Test seam: the next `getPreviousAccountWatcher` builds a fresh watcher, over `reads` where given. */
 // eslint-disable-next-line local/test-export -- ZKM-1710
-export function resetPreviousAccountWatcherForTests(): void {
+export function resetPreviousAccountWatcherForTests(reads?: PreviousAccountReads): void {
   watcher?.stop()
-  watcher = undefined
+  watcher = reads && new PreviousAccountWatcher(reads)
 }

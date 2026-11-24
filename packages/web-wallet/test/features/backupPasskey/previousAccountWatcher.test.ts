@@ -19,7 +19,10 @@ import {
   type AlphaAuthProvider,
   type TxHashCallback,
 } from "@obsidion/sdk"
-import type { PreviousAccountState } from "../../../src/features/backupPasskey/previousAccountWatcher"
+import type {
+  PreviousAccountReads,
+  PreviousAccountState,
+} from "../../../src/features/backupPasskey/previousAccountWatcher"
 
 const h = vi.hoisted(() => {
   return {
@@ -49,6 +52,11 @@ const h = vi.hoisted(() => {
 })
 
 const fakeAuth = () => h.auth
+/** The identity check answers as each test sets it; a token's contract is its l2 address. */
+const READS: PreviousAccountReads = {
+  resolveOxideIdentity: h.identity,
+  getOxideToken: async (_wallet, _contracts, l2Token) => ({ l2Token } as never),
+}
 vi.mock("../../../../wallet-features/src/engine/backupPasskey/backupMoveTokens", () => ({
   backupMoveTokens: async () => (h.savingsTuple ? [MAIN_L2, SAVINGS_L2] : [MAIN_L2]),
   moveCap: async (_reads: unknown, token: string) =>
@@ -57,11 +65,6 @@ vi.mock("../../../../wallet-features/src/engine/backupPasskey/backupMoveTokens",
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readSpendShape: h.shape,
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  resolveOxideIdentity: h.identity,
-  getOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({ l2Token }),
 }))
 
 const { getPreviousAccountWatcher, resetPreviousAccountWatcherForTests } = await import(
@@ -197,7 +200,7 @@ const idle = async () => {
 beforeEach(() => {
   h.now = T0
   vi.spyOn(Date, "now").mockImplementation(() => h.now)
-  resetPreviousAccountWatcherForTests()
+  resetPreviousAccountWatcherForTests(READS)
   saved = createSavedPreviousAccount(openDatabase(memoryBackend()))
   offSaved = saved.address.subscribe(() => {})
   h.balance = 0n
