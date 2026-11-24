@@ -10,6 +10,7 @@ import {
   mayStartLaptopCeremony,
   passkeyWritten,
   PhoneUnreachableError,
+  providerNameFor,
   routeForChoice,
 } from "@obsidion/passkey-web"
 import { requestLinkOrigin } from "@obsidion/wallet-features/engine/requests/requestLinkCreation"
@@ -92,6 +93,7 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       backupPasskeyOutcomeFor: (error) => backupPasskeyOutcomeFor(error),
       written: (error) => passkeyWritten(error),
       backupRefusal: (error) => backupRefusal(error),
+      providerName: (aaguid) => providerNameFor(aaguid),
     },
     session: {
       activeNamespace,

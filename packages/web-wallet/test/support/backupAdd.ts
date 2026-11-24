@@ -20,13 +20,13 @@ import {
   type FasterWithdrawal,
   type FasterWithdrawalQuote,
 } from "@obsidion/front-core"
-import { isPasskeyCancelled, passkeyWritten } from "@obsidion/passkey-web"
+import { isPasskeyCancelled, passkeyWritten, providerNameFor } from "@obsidion/passkey-web"
 import type { PersistedRotationVerdict, SpendShape } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { vi } from "vitest"
-import type { FailurePasskey } from "../../src/features/backupPasskey/backupFailure"
 import type { BackupAddDeps } from "../../src/features/backupPasskey/backupPasskeyAdd"
 import type { BackupFlowDeps } from "../../src/features/backupPasskey/backupPasskeyRuntime"
+import type { BackupScreenPasskey } from "../../src/features/backupPasskey/backupScreen"
 import type { EntryConditions } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import { backupRefusal, type BackupCreationDriver } from "../../src/platform/auth/backupCreation"
 import { FakePasskeyCeremony } from "./fakePasskeyCeremony"
@@ -377,9 +377,10 @@ export function makeFlowDeps(
   return { deps, world, store, backend, quoteFaster }
 }
 
-/** The browser's passkey reads a backup failure is classified by, as the page's host composes them. */
-export const BACKUP_PASSKEY: FailurePasskey = {
+/** The browser's passkey reads the backup screen takes, as the page's host composes them. */
+export const BACKUP_PASSKEY: BackupScreenPasskey = {
   isCancelled: isPasskeyCancelled,
   written: passkeyWritten,
   backupRefusal,
+  providerName: providerNameFor,
 }

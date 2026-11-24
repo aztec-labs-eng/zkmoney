@@ -142,6 +142,8 @@ export interface PasskeyPolicy<
   written(error: unknown): boolean
   /** The device's refusal of a backup passkey, in the front's words; undefined for any other error. */
   backupRefusal(error: unknown): BackupPasskeyRefusal | undefined
+  /** The manager a passkey made with this AAGUID is saved in; undefined where naming one would be a guess. */
+  providerName(aaguid: string | undefined): string | undefined
 }
 
 /** The front's session holder, and its storage of the session a sign-out ends. */

@@ -31,13 +31,9 @@ import {
   fasterIsWorthIt,
   type FasterWithdrawal,
   type BackupRotationState,
+  type PasskeyPolicy,
 } from "@obsidion/front-core"
-import {
-  providerNameFor,
-  type BackupAddChoice,
-  type BackupAddOptions,
-  type UserAgentInfo,
-} from "@obsidion/passkey-web"
+import type { BackupAddChoice, BackupAddOptions, UserAgentInfo } from "@obsidion/passkey-web"
 import type { Hex } from "viem"
 import {
   backupFailure,
@@ -89,6 +85,9 @@ export interface EntryInput {
   place?: BackupAddOptions
 }
 
+/** The front's passkey reads the screen takes: a failure's classification, and a manager's name. */
+export type BackupScreenPasskey = FailurePasskey & Pick<PasskeyPolicy, "providerName">
+
 export interface BackupScreenInput {
   keys: KeysRead
   /** `keys` is an earlier read while the sheet's own read is out. */
@@ -121,8 +120,8 @@ export interface BackupScreenInput {
   picked?: BackupAddChoice
   /** The last tapped step's failure; one for an attempt shows only over that attempt. */
   failure?: { step: BackupStep; error: unknown; attemptId?: string }
-  /** The front's passkey reads a step's failure is classified by. */
-  passkey: FailurePasskey
+  /** The front's passkey reads a step's failure is classified by, and a saved backup named. */
+  passkey: BackupScreenPasskey
   /** A tapped step is running. */
   busy: boolean
   /** The recovery the deposit address was last found empty under; see `recoveryKey`. */
@@ -651,7 +650,8 @@ type Context = Pick<Tracked, "busy" | "checking" | "canCancel">
 type RecordInput = Pick<
   BackupScreenInput,
   "keys" | "tokens" | "release" | "funding" | "fit" | "emptyUnder" | "busy"
-> & { now?: number }
+> &
+  Partial<Pick<BackupScreenInput, "passkey">> & { now?: number }
 
 /** What the driver answered for this attempt; an answer for another attempt is not shown. */
 type Answer = {
@@ -837,7 +837,7 @@ function recordScreen(
   const recovery = recoveryState(record)
   if (recovery) return recoveryScreen(record, recovery, input)
   const approver = keyName(rowsOf(input.keys).find((key) => key.signsHere))
-  const savedIn = savedOf(record)
+  const savedIn = savedOf(record, input.passkey)
   const amount = record.fundings.some(
     (f) => sent(f) && (fundingLanding(f) || f.outcome === "swept"),
   )
@@ -957,9 +957,12 @@ function recoveryScreen(
   }
 }
 
-function savedOf({ backup }: BackupRotationRecord): BackupSaved | undefined {
+function savedOf(
+  { backup }: BackupRotationRecord,
+  passkey: Pick<PasskeyPolicy, "providerName"> | undefined,
+): BackupSaved | undefined {
   if (backup.securityKey) return { securityKey: true }
-  const manager = providerNameFor(backup.prfAaguid)
+  const manager = passkey?.providerName(backup.prfAaguid)
   return manager ? { manager } : undefined
 }
 
