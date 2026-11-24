@@ -307,7 +307,7 @@ export function rerootDeps(input: {
       const identity = session.identity.get().value
       if (identity) await saveIdentity(session.page, { ...identity, address })
       // New on this version: nothing older to upgrade.
-      markCreatedHere(session.page.config, address)
+      markCreatedHere(session.page, address)
     },
     switchAccount,
   }

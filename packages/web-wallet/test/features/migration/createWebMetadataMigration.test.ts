@@ -57,9 +57,9 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
 }))
 vi.mock("../../../src/features/registration/rails", () => ({ RAIL_REGISTERED: "registered" }))
 vi.mock("../../../src/features/migration/historicTokenContext", () => ({
-  sourceChain: h.sourceChain,
   historicTokenContext: h.historicTokenContext,
 }))
+vi.mock("../../../src/platform/sourceChain", () => ({ sourceChain: h.sourceChain }))
 vi.mock("../../../src/features/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
 }))

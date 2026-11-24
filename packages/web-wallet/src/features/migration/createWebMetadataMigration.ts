@@ -27,7 +27,8 @@ import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../../session/account"
 import { stillCommitted } from "../../session/stillCommitted"
 import { portalContract } from "@obsidion/front-core"
-import { historicTokenContext, sourceChain } from "./historicTokenContext"
+import { sourceChain } from "../../platform/sourceChain"
+import { historicTokenContext } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSweptDeposits } from "./sourceSipaSources"
@@ -203,7 +204,11 @@ export async function createWebMetadataMigration(params: {
           : savingsValue(amount, await sharePriceAt(pageChain, params.current.portal))
       checkSession()
       await balances.write(
-        oldVersionScope(config, params.historic.portal, params.account.getAddress().toString()),
+        oldVersionScope(
+          params.own.page,
+          params.historic.portal,
+          params.account.getAddress().toString(),
+        ),
         params.historic.l2Token,
         value,
         anchor,

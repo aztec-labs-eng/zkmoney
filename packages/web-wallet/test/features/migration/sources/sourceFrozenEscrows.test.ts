@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { SessionChangedError } from "../../../../src/platform/auth/sessionErrors"
+import { stillCommitted } from "../../../../src/session/stillCommitted"
 
 const h = vi.hoisted(() => ({
   discover: vi.fn(),
@@ -20,13 +21,19 @@ const h = vi.hoisted(() => ({
   locked: 0,
 }))
 
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   createTransferEventSource: () => ({}),
   discoverFrozenEscrows: h.discover,
   PaylinkService: class {},
   TokenService: { create: async () => ({}) },
 }))
-vi.mock("@obsidion/front-core", () => ({
+
+const { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } = await import(
+  "../../../../src/features/migration/sourceFrozenEscrows"
+)
+
+const linkRows = {
   // A database stands for its own rows here, links folded in.
   storedTransfers: (rows: unknown[]) => rows,
   linkedActivity: (transfers: { all(): Promise<unknown[]> }) => transfers.all(),
@@ -39,19 +46,7 @@ vi.mock("@obsidion/front-core", () => ({
     h.onDecode()
     return rows.map((row) => row.link)
   },
-}))
-vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({
-  webStorage: {
-    readOtherDatabases: async <T>(read: (db: unknown[]) => T) => {
-      h.onOtherRead()
-      return [read(h.otherRows)]
-    },
-  },
-}))
-
-const { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } = await import(
-  "../../../../src/features/migration/sourceFrozenEscrows"
-)
+} as never
 
 const SOURCE_TOKEN = "0x" + "01".repeat(32)
 const tuple = { l2Token: SOURCE_TOKEN, rollupVersion: "7" } as OxideEnvTuple
@@ -71,7 +66,21 @@ const row = (name: string, over: Record<string, unknown> = {}) => ({
 const names = (rows: Array<{ link: { name: string } }>) => rows.map((r) => r.link.name)
 /** The session the rows are read for, account "acct-a"; `h.storageId` is the committed account. */
 const own = {
-  page: { config: { l1ChainId: 31337 } },
+  page: {
+    config: { l1ChainId: 31337 },
+    platform: {
+      session: { stillCommitted },
+      errors: { sessionChanged: () => new SessionChangedError() },
+      storage: {
+        account: {
+          readOtherDatabases: async <T>(read: (db: unknown[]) => T) => {
+            h.onOtherRead()
+            return [read(h.otherRows)]
+          },
+        },
+      },
+    },
+  },
   namespace: { id: "acct-a" },
   device: { get: () => ({ storageId: h.storageId }) },
   sessionLock: async <T>(fn: () => Promise<T>) => {
@@ -85,7 +94,7 @@ const own = {
     },
   },
 } as never
-const read = () => sourceLinkRows({ tuple, current, own })
+const read = () => sourceLinkRows({ tuple, current, own, linkRows })
 
 describe("sourceLinkRows", () => {
   beforeEach(() => {
@@ -134,6 +143,7 @@ describe("sourceFrozenEscrows", () => {
       tuple,
       masterSecret: {} as never,
       rows: [row("a"), row("b")] as never,
+      linkRows,
     })
     expect(h.discover.mock.calls[0]![0].hints.map((l: { name: string }) => l.name)).toEqual([
       "a",
@@ -150,6 +160,7 @@ describe("markRefundedSourceLinks", () => {
       tuple,
       current,
       own,
+      linkRows,
     })
 
   beforeEach(() => {

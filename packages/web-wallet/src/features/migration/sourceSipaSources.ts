@@ -4,7 +4,11 @@
  * logs. A new device finds them too.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { OxideEnvTuple, SourceSipaScan as SourceSipaScanParams } from "@obsidion/core/types"
+import type {
+  OxideEnvTuple,
+  SourceGenerationSession,
+  SourceSipaScan as SourceSipaScanParams,
+} from "@obsidion/core/types"
 import {
   deploymentScanRange,
   composeWireNameHash,
@@ -16,6 +20,7 @@ import {
   scanSweptDeposits,
   setupSipaDiscovery,
   WalletError,
+  type Page,
   type RefundableSipaSource,
 } from "@obsidion/front-core"
 import {
@@ -24,13 +29,34 @@ import {
   resolverSelectionPolicy,
   fetchSipaEvents,
   predictAccountAddress,
+  type ObsidionAccount,
+  type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Address, Hex, PublicClient } from "viem"
-import type { PageFacts } from "../../session/pageChain"
-import type { SourceChain } from "./historicTokenContext"
+
+/**
+ * Where a retired deployment is read: through a PXE of this release, or, on a rollup of another
+ * Aztec generation, through that generation's session.
+ */
+export type SourceChain =
+  | { kind: "pxe"; wallet: ObsidionWallet; account: ObsidionAccount }
+  | { kind: "generation"; session: SourceGenerationSession }
+
+/** The derivations a scan finds the account's SIPAs with. */
+export interface SipaDerivation {
+  deriveStealthKey: typeof deriveStealthKey
+  deriveRefundableSipaSources: typeof deriveRefundableSipaSources
+  setupSipaDiscovery: typeof setupSipaDiscovery
+}
+
+const FRONT_CORE_DERIVATION: SipaDerivation = {
+  deriveStealthKey,
+  deriveRefundableSipaSources,
+  setupSipaDiscovery,
+}
 
 export interface SourceSipaScan {
-  page: PageFacts
+  page: Pick<Page, "config" | "chain">
   /** Where the deployment's rollup is read. */
   chain: SourceChain
   tuple: OxideEnvTuple
@@ -38,6 +64,8 @@ export interface SourceSipaScan {
   masterSecret: Parameters<typeof deriveStealthKey>[0]
   /** One L1 head bounds every scan of one pass. */
   scanHead: bigint
+  /** Front-core's own unless the caller passes them. */
+  derivation?: SipaDerivation
 }
 
 /** A scan that also finds the registration addresses of the account's name, `handle`. */
@@ -61,6 +89,7 @@ export async function sourceSipaScanParams(
 ): Promise<SourceSipaScanParams> {
   const { tuple, publicClient } = o
   if (!tuple.accountMetadataRegistry) throw new WalletError("migration.noResolverRegistry")
+  const { deriveStealthKey } = o.derivation ?? FRONT_CORE_DERIVATION
   const stealthPublicKey = deriveStealthKey(o.masterSecret).publicKey
   const senders = (
     await fetchHistoricalSipaResolverOperators(
@@ -138,6 +167,7 @@ export async function sourceSipaSources(o: SourceSipaSearch) {
     }))
   } else {
     const synced = await pxeSipaEvents({ ...o, chain })
+    const { deriveStealthKey, deriveRefundableSipaSources } = o.derivation ?? FRONT_CORE_DERIVATION
     recipient = synced.recipient
     announced = await deriveRefundableSipaSources({
       events: synced.events,
@@ -153,6 +183,7 @@ export async function sourceSipaSources(o: SourceSipaSearch) {
 /** The `SIPA` events on a rollup this release's PXE reads. */
 async function pxeSipaEvents(o: SourceSipaScan & { chain: Extract<SourceChain, { kind: "pxe" }> }) {
   const { chain, tuple, publicClient } = o
+  const { setupSipaDiscovery } = o.derivation ?? FRONT_CORE_DERIVATION
   // Registers the senders the deployment's `SIPA` events are tagged with: the resolver, and the
   // deployment's ClaimFPC for the broadcasts it sponsored.
   await setupSipaDiscovery({

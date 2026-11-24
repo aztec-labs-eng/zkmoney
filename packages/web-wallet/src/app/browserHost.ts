@@ -150,7 +150,7 @@ export function browserL1Exits(
   pace: Pick<Pace, "foreignMs">,
 ): L1Exits {
   return {
-    viaHelperPage: isDesktopL1SubmitActive,
+    viaHelperPage: () => isDesktopL1SubmitActive(),
     walletChannel: (opts) => injectedWalletChannel(config, { ...opts, wagmi, pace }),
     helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace }),
   }

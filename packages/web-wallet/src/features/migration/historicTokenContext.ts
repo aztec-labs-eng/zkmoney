@@ -3,7 +3,13 @@
  * own portal domain, and its token service is pinned to its address.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import {
+  l1PublicClient,
+  portalContract,
+  type NodeGenerations,
+  type PageChainConfig,
+} from "@obsidion/front-core"
 import {
   detectHistoricDeployments,
   TokenService,
@@ -11,17 +17,19 @@ import {
   type ObsidionWallet,
   type RegisteredTeeSigner,
 } from "@obsidion/sdk"
-import type { Address } from "viem"
-import type { WebWalletConfig } from "../../config/env"
-import type { PageChain } from "../../session/pageChain"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { portalContract } from "@obsidion/front-core"
-import { openSourceRollupWallet, type SourceRollupWallet } from "../../platform/sourceRollupWallet"
-import { openSourceGenerationSession, type SourcePage } from "../../platform/sourceGeneration"
-import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
+import type { Address, PublicClient } from "viem"
+
+/** The nodes the profile names for retired portals' rollups, by lower-case portal. */
+type SourceNodes = { sourceRollupNodes?: ReadonlyMap<string, string> }
+
+/** The chain a retired token's co-signer is read from. */
+type TeeSigners = { teeSignerOfToken(token: string): Promise<RegisteredTeeSigner> }
 
 /** The retired deployment whose l2Token is `tokenAddress`, or null when none in the manifest has it. */
-export async function findHistoricTuple(config: WebWalletConfig, tokenAddress: string) {
+export async function findHistoricTuple(
+  config: Pick<PageChainConfig, "oxideProfile" | "network" | "l1Chain" | "l1RpcUrl"> & SourceNodes,
+  tokenAddress: string,
+) {
   const { historic } = await detectHistoricDeployments({
     ...config.oxideProfile,
     network: config.network,
@@ -32,53 +40,29 @@ export async function findHistoricTuple(config: WebWalletConfig, tokenAddress: s
 }
 
 /**
- * Where a retired deployment is read: through a PXE of this release, or, on a rollup of another
- * Aztec generation, through that generation's session.
- */
-export type SourceChain =
-  | ({ kind: "pxe" } & SourceRollupWallet)
-  | { kind: "generation"; session: SourceGenerationSession }
-
-/** The account on a retired tuple's rollup; the active wallet when the tuple is on this rollup. */
-export async function sourceChain(
-  page: SourcePage,
-  active: SourceRollupWallet,
-  current: OxideEnvTuple,
-  historic: OxideEnvTuple,
-  auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">,
-): Promise<SourceChain> {
-  if (historic.rollupVersion === current.rollupVersion) return { kind: "pxe", ...active }
-  const { config } = page
-  const nodeUrl = config.sourceRollupNodes?.get(historic.portal.toLowerCase())
-  if (!nodeUrl)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`No node is configured for the network of portal ${historic.portal}`)
-  if (await page.chain.nodeGenerations.isOther(nodeUrl))
-    return {
-      kind: "generation",
-      session: await openSourceGenerationSession(page, nodeUrl, active.account, auth),
-    }
-  return { kind: "pxe", ...(await openSourceRollupWallet(config, nodeUrl, active, auth)) }
-}
-
-/**
  * Whether the probe reads `historic`. Another generation's live portal is left to that generation's
  * app until it freezes: this build reads such a source only to refund it.
  */
 export async function isReadableSource(
-  { config, chain }: SourcePage,
+  {
+    config,
+    chain,
+  }: {
+    config: SourceNodes
+    chain: { nodeGenerations: Pick<NodeGenerations, "isOther">; l1Client(): PublicClient }
+  },
   current: OxideEnvTuple,
   historic: OxideEnvTuple,
 ): Promise<boolean> {
   if (historic.rollupVersion === current.rollupVersion) return true
   const nodeUrl = config.sourceRollupNodes?.get(historic.portal.toLowerCase())
   if (!nodeUrl || !(await chain.nodeGenerations.isOther(nodeUrl))) return true
-  return portalContract(l1PublicClient(config), historic.portal as Address).isFrozen()
+  return portalContract(chain.l1Client(), historic.portal as Address).isFrozen()
 }
 
 /** Token service + TEE signer for a retired tuple. A dead historic enclave fails loudly here. */
 export async function historicTokenContext(
-  chain: PageChain,
+  chain: TeeSigners,
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   historic: OxideEnvTuple,
@@ -93,6 +77,6 @@ export async function historicTokenContext(
   return { tokenService, teeSigner }
 }
 
-export function historicTeeSigner(chain: PageChain, historic: OxideEnvTuple) {
+export function historicTeeSigner(chain: TeeSigners, historic: OxideEnvTuple) {
   return chain.teeSignerOfToken(historic.l2Token)
 }
