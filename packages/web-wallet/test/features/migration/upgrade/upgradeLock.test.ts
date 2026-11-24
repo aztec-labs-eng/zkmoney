@@ -12,7 +12,7 @@ import {
   retiredSourceCandidate,
   retiredSourceSettled,
   upgradeLock,
-} from "@obsidion/wallet-features/engine/migration/upgradeLock"
+} from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import { useUpgradeLock } from "../../../../src/features/migration/useUpgradeLock"
 import { platformStorage } from "../../../../src/platform/storage/platformStorage"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"

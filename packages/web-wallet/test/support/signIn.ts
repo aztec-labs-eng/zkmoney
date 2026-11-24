@@ -4,8 +4,8 @@ import { createPasskeyTelemetry } from "@obsidion/passkey-web"
 import {
   openSignInFlow,
   type SignInInputs,
-} from "@obsidion/wallet-features/engine/onboarding/signInFlow"
-import type { GateResult } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+} from "@obsidion/wallet-features/flows/onboarding/signInFlow"
+import type { GateResult } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../src/platform/browserPlatform"
 import type { Session } from "@obsidion/front-core"
 import { defaultConfig, seedDeviceKeys } from "./page"

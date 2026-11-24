@@ -8,11 +8,11 @@ import {
   markUpgradeMovesFunds,
   oldVersionScope,
   setOldVersionDestinations,
-} from "@obsidion/wallet-features/engine/migration/oldVersionBalance"
+} from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
 import {
   acquireUpgradeLock,
   releaseUpgradeLock,
-} from "@obsidion/wallet-features/engine/migration/upgradeLock"
+} from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import { useOldVersionHoldings } from "../../../../src/features/migration/useOldVersionHoldings"
 import { platformStorage } from "../../../../src/platform/storage/platformStorage"
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"

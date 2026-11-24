@@ -24,14 +24,14 @@ import {
   catchUpMovedAccount,
   movedAccountCatchUp,
   type CatchUpDeps,
-} from "@obsidion/wallet-features/engine/identity/movedAccountCatchUp"
-import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
-import { isCommittedFailure } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+} from "@obsidion/wallet-features/flows/identity/movedAccountCatchUp"
+import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import { isCommittedFailure } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import {
   markNewAccountHere,
   markRotatedHere,
   retiredSourceSettled,
-} from "@obsidion/wallet-features/engine/migration/upgradeLock"
+} from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
 import { signInDeps } from "../../src/features/identity/signInDeps"
 import { signedInAccount } from "../../src/session/session"

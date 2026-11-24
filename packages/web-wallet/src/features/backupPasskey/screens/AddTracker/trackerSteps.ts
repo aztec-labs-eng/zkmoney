@@ -1,5 +1,5 @@
 import { fmt } from "../../../../lib/fmt"
-import type { BackupProgress } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import type { BackupProgress } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 
 /** "Step N of 4", N the tracker's current row: every sheet of the add counts its step here. */

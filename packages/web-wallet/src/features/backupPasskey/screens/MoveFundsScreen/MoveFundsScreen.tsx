@@ -25,7 +25,7 @@ import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/back
 import type {
   BackupPayFacts,
   BackupScreenProps,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { minutes } from "../AddTracker/AddTracker"
 import { stepCounter } from "../AddTracker/trackerSteps"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"

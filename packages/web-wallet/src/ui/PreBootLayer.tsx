@@ -7,10 +7,7 @@ import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
 import { InvitationChrome } from "../features/onboarding/InvitationChrome"
 import { CreateWalletLanding } from "../features/onboarding/steps/CreateWalletStep/CreateWalletStep"
 import { useLandingRate } from "../features/onboarding/steps/LandingFeatureCards"
-import {
-  decodeLink,
-  type LinkPage,
-} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+import { decodeLink, type LinkPage } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { useOriginWasFresh } from "../platform/storage/freshOrigin"
 import { tabStash } from "../platform/storage/tabStash"
 import { ShellRoot } from "./AppShell/AppShell"

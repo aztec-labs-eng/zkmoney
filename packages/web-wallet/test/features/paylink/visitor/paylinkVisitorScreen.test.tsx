@@ -46,10 +46,10 @@ const committed = { value: false }
 const resumable = { value: false }
 /** This browser already saw the link's ticket refused as spent. */
 const spent = { value: false }
-vi.mock("../../../../../wallet-features/src/engine/paylink/ticketSpent", () => ({
+vi.mock("../../../../../wallet-features/src/flows/paylink/ticketSpent", () => ({
   ticketKnownSpent: () => spent.value,
 }))
-vi.mock("../../../../../wallet-features/src/engine/paylink/ticketContinuation", () => ({
+vi.mock("../../../../../wallet-features/src/flows/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => committed.value,
   ticketSignupResumable: () => resumable.value,
 }))
@@ -77,7 +77,7 @@ vi.mock("../../../../src/ui/NotificationsBell/NotificationsBell", () => ({
   },
 }))
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent, fireOnboardingEvent, reportLanding }))
-vi.mock("../../../../../wallet-features/src/engine/paylink/paylinkExit", () => ({
+vi.mock("../../../../../wallet-features/src/flows/paylink/paylinkExit", () => ({
   cashOutLink: vi.fn(),
 }))
 vi.mock("../../../../src/ui/screens/WithdrawalDetailModal", () => ({

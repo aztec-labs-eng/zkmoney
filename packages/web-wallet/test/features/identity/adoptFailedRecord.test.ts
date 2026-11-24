@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { adoptRecoveredAccount } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+import { adoptRecoveredAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import {
   activeNamespace,

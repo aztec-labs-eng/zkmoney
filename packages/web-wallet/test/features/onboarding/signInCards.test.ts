@@ -6,7 +6,7 @@ import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppSc
 import {
   classifyEntryFailure,
   type SignInKind,
-} from "@obsidion/wallet-features/engine/onboarding/signInSettle"
+} from "@obsidion/wallet-features/flows/onboarding/signInSettle"
 import { browserHost } from "../../../src/app/browserHost"
 import { walletInAppUpFront } from "../../../src/features/identity/inAppUpFront"
 import { browserAuthErrors } from "../../../src/platform/browserPlatform"

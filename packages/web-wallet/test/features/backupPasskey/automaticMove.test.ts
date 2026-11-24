@@ -7,7 +7,7 @@ import {
   promptsLeft,
   selectBackupScreen,
   type BackupScreen,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { BACKUP_PASSKEY, sent, signedRecord, word } from "../../support/backupAdd"
 
 const PREAUTH: MovePreauth = {

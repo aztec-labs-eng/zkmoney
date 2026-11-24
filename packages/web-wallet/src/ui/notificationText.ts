@@ -25,7 +25,7 @@ import {
   paylinkWindowRevert,
 } from "@obsidion/front-core"
 import type { AcrossBridge } from "@obsidion/config-client"
-import { itemNote } from "@obsidion/wallet-features/engine/migration/residualNotes"
+import { itemNote } from "@obsidion/wallet-features/flows/migration/residualNotes"
 import { rowLabels, stepCounter } from "../features/backupPasskey/screens/AddTracker/trackerSteps"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import {
@@ -33,7 +33,7 @@ import {
   type FailureWords,
 } from "@obsidion/wallet-features/operations/operationEntries"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
-import { withdrawalSent } from "@obsidion/wallet-features/engine/withdraw/oldVersionWithdrawals"
+import { withdrawalSent } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { fmt } from "../lib/fmt"
 import { shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
 import { fixedCents } from "@obsidion/wallet-features/money"

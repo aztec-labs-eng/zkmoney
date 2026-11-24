@@ -18,7 +18,7 @@ import {
   confirmConnect,
   previewConnect,
   stashToPayload,
-} from "@obsidion/wallet-features/engine/contacts/connectReceive"
+} from "@obsidion/wallet-features/flows/contacts/connectReceive"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { fakeTabStash } from "../../support/tabStash"
 

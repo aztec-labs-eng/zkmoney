@@ -3,7 +3,7 @@ import type { SipaDeposit } from "@obsidion/front-core"
 import {
   createClaimSweepReporter,
   createSyncFailureReporter,
-} from "@obsidion/wallet-features/engine/deposit/sipaTasks"
+} from "@obsidion/wallet-features/flows/deposit/sipaTasks"
 
 function record(over: Partial<SipaDeposit>): SipaDeposit {
   return {
