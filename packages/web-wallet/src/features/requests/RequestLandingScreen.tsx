@@ -58,7 +58,7 @@ import {
   type RequestLinkProblem,
 } from "@obsidion/wallet-features/engine/requests/requestLink"
 import { fireRequestOpened } from "@obsidion/wallet-features/engine/requestOpened"
-import { resolveShortRequest } from "./shortRequestLink"
+import { resolveShortRequest } from "./shortRequest"
 import { useShortLinkLookup } from "../shortLinks"
 import type { PayStart } from "./payStart"
 import { errorMessage } from "../../errors/catalog"
