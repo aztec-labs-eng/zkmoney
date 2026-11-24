@@ -1045,7 +1045,7 @@ describe("withdrawal self-finalize", () => {
     await seed("activity")
     const { injectedWalletChannel } = await import("../../src/features/sipa/l1ExitChannels")
     const { selfFinalizeWithdrawal } = await import(
-      "@obsidion/wallet-features/engine/withdraw/selfFinalize"
+      "@obsidion/wallet-features/flows/withdraw/selfFinalize"
     )
     const { demoFinalizationBuilder } = await import("../../src/dev/demoFinalization")
     const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")

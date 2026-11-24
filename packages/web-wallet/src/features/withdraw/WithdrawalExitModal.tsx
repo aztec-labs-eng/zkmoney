@@ -28,7 +28,7 @@ import {
   finalizeWalletFor,
   selfFinalize,
   type FinalizationBuilder,
-} from "@obsidion/wallet-features/engine/withdraw/selfFinalize"
+} from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
 import { useSession } from "../../session/session"
 
 const WALLET_LEAD = "This withdrawal has already been deducted from your Aztec balance. "

@@ -3,7 +3,7 @@ import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { Modal } from "../../ui/Modal"
-import { cancelRequestById } from "@obsidion/wallet-features/engine/contacts/requestActions"
+import { cancelRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useSession } from "../../session/session"
 import copy from "./CancelRequestLinkModal.copy"
 

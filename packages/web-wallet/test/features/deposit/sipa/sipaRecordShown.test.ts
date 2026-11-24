@@ -22,7 +22,7 @@ import {
 } from "@obsidion/front-core"
 import { selfSipaNonce } from "@obsidion/sdk"
 import { testPageChain } from "../../../support/pageChain"
-import { createSipaAddresses } from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
+import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
 import { testChain } from "../../../support/query"
 

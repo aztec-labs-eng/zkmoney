@@ -29,7 +29,7 @@ import type { CreatorLinkAction } from "@obsidion/front-core"
 import {
   recoverSponsoredLink,
   type SponsoredPaylinkDeps,
-} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"

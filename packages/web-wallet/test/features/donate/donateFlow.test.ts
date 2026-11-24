@@ -13,7 +13,7 @@ import {
   initialChoice,
   type DonateState,
 } from "../../../src/features/donate/DonateScreen/donateTransition"
-import type { WithdrawStage } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 
 const LINK: DonationLink = { recipient: "0x12f61AB980C463C3eCf53fAD0611eA385d15B866", title: "SEAL" }
 const dai = (amount: string) => parseUnits(amount, 18)

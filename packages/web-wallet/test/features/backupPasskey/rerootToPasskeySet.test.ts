@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   rerootToPasskeySet,
   type RerootDeps,
-} from "@obsidion/wallet-features/engine/backupPasskey/rerootToPasskeySet"
+} from "@obsidion/wallet-features/flows/backupPasskey/rerootToPasskeySet"
 import { RootPasskeyRequiredError } from "@obsidion/front-core"
 import { OWNER, PLAN, TWO_KEY, signedRecord, word } from "../../support/backupAdd"
 

@@ -19,10 +19,10 @@ import {
   selectHeldTotal,
   type CheckStatus,
   type MoveRowView,
-} from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
+} from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
 import { reportHistoryChecked, reportMoveEnded } from "../backupFunnel"
 import { getPreviousAccountWatcher } from "../previousAccount"
-import type { MoveForecast } from "@obsidion/wallet-features/engine/backupPasskey/previousAccountWatcher"
+import type { MoveForecast } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 import copy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import styles from "./AccountHistorySheet.module.css"
 

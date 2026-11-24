@@ -66,7 +66,7 @@ import {
   bridgeInQueries,
   bridgeInSource,
   type OriginTokenFacts,
-} from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import {
   acrossBridgeOut,
   bridgeOutQueries,
@@ -75,16 +75,16 @@ import {
   type BridgeOutFacts,
   type BridgeOutPriced,
   type WebBridgeOut,
-} from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { etherfiDeps } from "@obsidion/front-core"
-import type { AccountlessResolveResult } from "@obsidion/wallet-features/engine/requests/accountlessRequest"
+import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import { acrossBridge, bridgeChainFor } from "../session/walletChains"
-import { resolveTagViaRegistry } from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import { resolveTagViaRegistry } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
 export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
 
-const paylinkSource = () => import("@obsidion/wallet-features/engine/paylink/paylinkSource")
+const paylinkSource = () => import("@obsidion/wallet-features/flows/paylink/paylinkSource")
 
 /** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
 export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>

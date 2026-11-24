@@ -1,6 +1,6 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { DonationLink } from "@obsidion/sdk"
-import type { WithdrawStage } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 
 /** The amounts a donor picks from, in dollars. */
 export const DONATION_PRESETS = [10, 50, 100] as const

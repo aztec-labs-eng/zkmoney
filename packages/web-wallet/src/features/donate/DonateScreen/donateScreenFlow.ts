@@ -6,7 +6,7 @@ import { showReportableError } from "../../../errors/errorModal"
 import {
   submitSponsoredWithdrawal,
   type WithdrawStage,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import {
   chosenDollars,
   dollarsAtomic,

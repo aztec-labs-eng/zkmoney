@@ -14,7 +14,7 @@ import { DepositScreen } from "../features/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
 import { DonateScreen, DonateVisitorScreen } from "../features/donate/DonateScreen/DonateScreen"
-import { claimChosenName } from "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
+import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "../features/registration/askRules"
 import copy from "./devRoutes.copy"
 

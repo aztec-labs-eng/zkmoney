@@ -27,7 +27,7 @@ import {
   routeForChoice,
   signInKeyChoices,
 } from "@obsidion/passkey-web"
-import { requestLinkOrigin } from "@obsidion/wallet-features/engine/requests/requestLinkCreation"
+import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"

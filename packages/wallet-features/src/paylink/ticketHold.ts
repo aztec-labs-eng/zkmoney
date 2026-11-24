@@ -1,6 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { PlatformErrors } from "@obsidion/front-core/headless"
-import type { TicketActivation } from "../engine/paylink/ticketContinuation"
+import type { TicketActivation } from "../flows/paylink/ticketContinuation"
 import { fmt } from "../fmt"
 import copy from "./ticketHold.copy"
 
