@@ -144,7 +144,10 @@ import { createSipaAddresses } from "@obsidion/wallet-features/engine/deposit/si
 import { sipaPipeline } from "@obsidion/wallet-features/engine/deposit/sipaTasks"
 import { historicImports } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
 import { upgradeStatusStore } from "../features/migration/migrationDialog"
-import { upgradeLockReads } from "@obsidion/wallet-features/engine/migration/upgradeLock"
+import {
+  markRotatedHere,
+  upgradeLockReads,
+} from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import {
   bell,
   bellRows,
@@ -571,6 +574,7 @@ export function sessionFront(
           signInDeps,
           applySnapshot: (session, snapshot) => signedInAccount(session).apply(snapshot),
           saveIdentity,
+          markRotated: markRotatedHere,
           reload: reloadIfSessionSwitched,
         },
       ),

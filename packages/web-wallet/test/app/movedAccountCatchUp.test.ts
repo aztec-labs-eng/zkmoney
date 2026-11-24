@@ -29,6 +29,7 @@ import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/cerem
 import { isCommittedFailure } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import {
   markNewAccountHere,
+  markRotatedHere,
   retiredSourceSettled,
 } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
@@ -126,6 +127,7 @@ const deps: CatchUpDeps<WebCatchUpSession> = {
   signInDeps,
   applySnapshot: (session, snapshot) => signedInAccount(session).apply(snapshot),
   saveIdentity: h.saveIdentity,
+  markRotated: markRotatedHere,
   reload: h.reload,
 }
 
