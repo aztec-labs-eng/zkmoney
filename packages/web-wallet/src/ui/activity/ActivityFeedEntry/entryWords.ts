@@ -21,7 +21,7 @@ import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy
 import { upgradeRunAccount } from "@obsidion/wallet-features/engine/migration/upgradeRunAccount"
 import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
 import { withdrawalSent } from "@obsidion/wallet-features/engine/withdraw/oldVersionWithdrawals"
-import { savingsEtaCopy } from "../../../features/savings/savingsMoveTiming"
+import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
 import moveRowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import {
