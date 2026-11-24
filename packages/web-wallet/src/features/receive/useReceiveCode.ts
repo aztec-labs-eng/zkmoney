@@ -17,8 +17,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { useSession } from "../../session/session"
 import { useDepositWatch } from "../sipa/useDepositWatch"
-import { createAndStoreRequestLink } from "@obsidion/wallet-features/engine/requests/requestLinkCreation"
-import { requestLinkOrigin } from "../requests/requestLinkCreation"
+import {
+  createAndStoreRequestLink,
+  requestLinkOrigin,
+} from "@obsidion/wallet-features/engine/requests/requestLinkCreation"
 import {
   CODE_ADDRESS_MAX_AGE_MS,
   clearCode,
@@ -162,7 +164,7 @@ export function useReceiveCode(enabled: boolean) {
             tokenDecimals: info.decimals,
             tokenSymbol: info.symbol,
             networkId: rollupAddress,
-            baseUrl: requestLinkOrigin(session.network),
+            baseUrl: requestLinkOrigin(location.origin, session.network),
             ...args,
           },
           requests,

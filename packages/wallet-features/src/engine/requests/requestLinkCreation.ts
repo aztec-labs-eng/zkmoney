@@ -1,4 +1,5 @@
 import {
+  mintableOrigin,
   mintRequestLink,
   sipaDeploymentTag,
   sipaLinkPreimage,
@@ -7,6 +8,12 @@ import {
   type StoredRequest,
   type SipaOrigin,
 } from "@obsidion/front-core/headless"
+import type { Network } from "@obsidion/sdk"
+
+/** Request links land on `origin`, this deploy's pay page, unless a scanner would refuse it. */
+export function requestLinkOrigin(origin: string, network: Network): string {
+  return mintableOrigin(origin, network)
+}
 
 export interface RequestLinkStore {
   add(row: StoredRequest): Promise<void>
