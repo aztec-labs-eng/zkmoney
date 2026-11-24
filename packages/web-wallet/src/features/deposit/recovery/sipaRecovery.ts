@@ -50,6 +50,8 @@ import {
   readSipaDeployed,
   predictSipaCandidate,
   registrationRecordForSipa,
+  registrationCandidates,
+  seedRegistrationCandidates,
 } from "@obsidion/front-core"
 import {
   predictAccountAddress,
@@ -61,10 +63,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../../session/pageChain"
 import { l1PublicClient, requireTupleField } from "../../../config/oxideTuple"
-import {
-  registrationCandidates,
-  seedRegistrationCandidates,
-} from "../../registration/registrationRederive"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
 import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"

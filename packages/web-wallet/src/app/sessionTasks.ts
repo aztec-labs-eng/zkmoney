@@ -79,6 +79,8 @@ import {
   createSubscriptionChecks,
   sponsoredRail,
   type RailQuery,
+  registrationCandidates,
+  seedRegistrationCandidates,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -145,10 +147,6 @@ import {
   registrationRederive,
   registrationRefunds,
 } from "@obsidion/wallet-features/engine/registration/registrationTasks"
-import {
-  registrationCandidates,
-  seedRegistrationCandidates,
-} from "../features/registration/registrationRederive"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
