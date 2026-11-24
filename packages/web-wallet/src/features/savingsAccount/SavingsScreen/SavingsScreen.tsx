@@ -18,6 +18,7 @@ import {
 import type { SavingsDirection } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useActionGuard } from "../../actionGate"
+import type { HoldingWords } from "../../../config/env"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
@@ -26,14 +27,9 @@ import { useAccountTotals } from "../../portfolio/accountTotals"
 import { SAVINGS_CALCULATOR_PATH } from "../../savings/EarningsCalculatorScreen/EarningsCalculatorScreen"
 import { COIN, holdingFace } from "../../savings/HoldingLineRow/HoldingLineRow"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
-import { SavingsArt } from "../../savings/SavingsArt"
 import {
-  earnedInputsNote,
   moveInLine,
-  savingsTotal,
-  selectEarnedPending,
   selectHoldingRows,
-  selectSavingsRate,
   selectVaultSwappable,
   type HoldingRowView,
   type SavingsLine,
@@ -134,7 +130,7 @@ function SavingsVaultCard({
   hidden,
   onOpen,
 }: {
-  row: HoldingRowView
+  row: HoldingRowView<HoldingWords>
   hidden: boolean
   onOpen: () => void
 }) {
