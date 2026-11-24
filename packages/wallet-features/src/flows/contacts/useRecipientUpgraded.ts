@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react"
-import { useSession } from "../../session/session"
-import { recipientUpgraded } from "@obsidion/wallet-features/flows/contacts/contactPay"
+import { recipientUpgraded, type ContactSession } from "./contactPay"
 
 /** {@link recipientUpgraded} for a page: `undefined` while it reads, and `true` without a tag. */
-export function useRecipientUpgraded(tag: string | undefined): boolean | undefined {
-  const session = useSession()
+export function useRecipientUpgraded(
+  session: Pick<ContactSession, "page">,
+  tag: string | undefined,
+): boolean | undefined {
   const [answer, setAnswer] = useState<{ tag: string; upgraded: boolean }>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {

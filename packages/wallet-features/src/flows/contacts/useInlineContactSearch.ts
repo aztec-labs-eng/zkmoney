@@ -1,24 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { accountContacts, normalizeTag, type ContactRow } from "@obsidion/front-core"
-import { useInlineAddContact, useStore, type InlineAddedContact } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
 import {
-  resolveTagForCommit,
-  resolveTagViaRegistry,
-} from "@obsidion/wallet-features/flows/contacts/registryResolution"
+  accountContacts,
+  normalizeTag,
+  probeNameAvailability,
+  type ContactRow,
+} from "@obsidion/front-core/headless"
+import { useInlineAddContact, useStore, type InlineAddedContact } from "@obsidion/front-core/react"
+import type { ContactSession } from "./contactPay"
+import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 import {
   freshResolutionConfirms,
   inlinePanelState,
   shouldResolveInline,
-} from "@obsidion/wallet-features/contacts/contactsView"
-import { probeNameAvailability } from "../registration/nameAvailability"
-import { addContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
+} from "../../contacts/contactsView"
+import { addContact } from "./unsavedContact"
 
 /**
  * Registry type-ahead behind any contact search field: debounced resolution of a typed @tag with no
  * local match, plus a save that persists only an address a fresh-manifest resolution confirms.
  */
-export function useInlineContactSearch(contacts: ContactRow[], query: string) {
+export function useInlineContactSearch(
+  session: Pick<ContactSession, "identity" | "page" | "contacts">,
+  contacts: ContactRow[],
+  query: string,
+) {
   const [verifying, setVerifying] = useState(false)
   const [verificationError, setVerificationError] = useState("")
   const saving = useRef(false)
@@ -41,7 +46,6 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
   // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => setVerificationError(""), [query])
 
-  const session = useSession()
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
   const resolveTag = useCallback(
     (tag: string) => resolveTagViaRegistry(session.page, tag),
@@ -72,7 +76,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
   useEffect(() => {
     if (!shouldResolveInline(contacts, query, ownTag)) {
       lastResolveRequested.current = null
-      inline.resolveTag("")
+      void inline.resolveTag("")
       return
     }
     if (lastResolveRequested.current === query) return
