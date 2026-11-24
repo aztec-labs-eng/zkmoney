@@ -6,7 +6,7 @@ import { heardTurns } from "../src/app/sendTurns"
 describe("send turns", () => {
   it("tell the payment stage while a send waits for the last send's block", async () => {
     const heard: PaymentEvent[] = []
-    const turns = heardTurns({ hear: (event) => heard.push(event) })
+    const turns = heardTurns({ hear: (event) => heard.push(event) }, Date.now)
     const sent = await turns.turn(async (progress) => {
       progress.lastSendWait(true)
       progress.lastSendWait(false)
@@ -20,7 +20,7 @@ describe("send turns", () => {
   })
 
   it("run one send at a time, in the order they were asked for", async () => {
-    const turns = heardTurns({ hear: () => undefined })
+    const turns = heardTurns({ hear: () => undefined }, Date.now)
     const order: string[] = []
     let release!: () => void
     const first = turns.turn(async () => {

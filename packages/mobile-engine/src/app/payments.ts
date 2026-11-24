@@ -29,14 +29,13 @@ import {
   type PaylinkService,
   type TokenService,
 } from "@obsidion/sdk"
+import { CODE_LIFETIME_MS } from "@obsidion/wallet-features/receive/receiveCode"
 import { parseUnits } from "viem"
 import type { FoundTag, Payment, Sent, TagQuery } from "../protocol"
 import type { Ending, Inclusion } from "./paymentStage"
 
 /** How long a paylink can be claimed, as the web wallet's links. */
 const CLAIM_WINDOW_SECONDS = 30n * 86_400n
-/** How long a request link asks, as the web wallet's. */
-const REQUEST_LASTS_MS = 7 * 86_400_000
 const INCLUDED_POLL_MS = 2_000
 /** As long as the sdk holds a send for the one before it. */
 const INCLUDED_WAIT_MS = 5 * 60_000
@@ -268,7 +267,8 @@ export function openPayments(deps: PaymentsDeps): Payments {
           baseUrl: deps.linkOrigin,
           amountInput: amount,
           noteInput: note ?? "",
-          durationMs: REQUEST_LASTS_MS,
+          // As long as the web wallet's Receive code asks.
+          durationMs: CODE_LIFETIME_MS,
           now: deps.now(),
         })
         return { url }

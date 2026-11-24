@@ -1,20 +1,20 @@
 // The turns the wallet's sends take, one at a time, as the page gives them to the sdk.
-import { serialTurns, type SendTurns } from "@obsidion/sdk"
+import { createProver } from "@obsidion/front-core/headless"
+import type { SendTurns } from "@obsidion/sdk"
 import type { PaymentStage } from "./paymentStage"
 
 /**
- * The sdk's turns in call order, whose wait for the last send's block `stage` hears, so the app can
- * say the payment waits for the last one rather than that it prepares.
+ * The wallet's prover, whose turns run in call order and whose wait for the last send's block
+ * `stage` hears, so the app can say the payment waits for the last one rather than that it prepares.
  */
-export function heardTurns(stage: Pick<PaymentStage, "hear">): SendTurns {
-  const turns = serialTurns()
-  return {
-    turn: (send) =>
-      turns.turn((progress) =>
-        send({
-          stage: progress.stage,
-          lastSendWait: (waiting) => stage.hear({ kind: "lastSend", waiting }),
-        }),
-      ),
-  }
+export function heardTurns(stage: Pick<PaymentStage, "hear">, now: () => number): SendTurns {
+  const prover = createProver({ now })
+  let waiting = false
+  prover.progress.subscribe(() => {
+    const { waitingForLastSend } = prover.progress.get()
+    if (waitingForLastSend === waiting) return
+    waiting = waitingForLastSend
+    stage.hear({ kind: "lastSend", waiting })
+  })
+  return prover
 }
