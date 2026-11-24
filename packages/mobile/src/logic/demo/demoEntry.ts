@@ -18,15 +18,17 @@ export type DemoEntry = { kind: "hold"; ms: number } | { kind: "link" }
 export const DEMO_ENTRY: DemoEntry = { kind: "hold", ms: 2_000 }
 
 /**
- * The way-in sheet opens the demo on a first run and on Welcome back, while the page holds no
- * account and runs no sign-in, so the demo never takes an account's place.
+ * Every sheet the way in shows while nobody is signed in and no sign-in runs opens the demo: a
+ * first run's, Welcome back, No wallet for this passkey and No zk.money passkey on this phone, so a
+ * reviewer who tapped Log in first still finds it. A page that holds an account or runs a sign-in
+ * never offers it, so the demo never takes an account's place. A page that hasn't posted its first
+ * state counts as neither, though no sheet shows before it has.
  */
 export function offersDemo(
   state: EngineState | undefined,
   sheet: WalletSheet | undefined,
 ): boolean {
-  if (!state || state.account || state.signIn) return false
-  return sheet?.kind === "firstRun" || sheet?.kind === "welcomeBack"
+  return !!sheet && !state?.account && !state?.signIn
 }
 
 /** What the app runs while the demo does, in place of the wallet page and the phone's look. */

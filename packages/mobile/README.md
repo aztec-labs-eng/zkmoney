@@ -223,7 +223,7 @@ VITE_LINK_ORIGIN=http://localhost:5173 pnpm build
 
 ## Try the demo
 
-The demo is a sample account in the app's memory, for App Review and for walking the screens without an account ([how it works](../../docs/mobile/README.md#the-demo)). On the way-in sheet, press and hold the title for 2 seconds until the phone taps, then let go: "Money that moves privately" on a first run, or "Welcome back, @tag". Leave the demo from the menu.
+The demo is a sample account in the app's memory, for App Review and for walking the screens without an account ([how it works](../../docs/mobile/README.md#the-demo)). On the way-in sheet, press and hold the title for 2 seconds until the phone taps, then let go: "Money that moves privately" on a first run, "Welcome back, @tag", "No wallet for this passkey", or "No zk.money passkey on this phone". Leave the demo from the menu.
 
 It runs on every build and network, the store build included, with no passkey and no funds. Payments to @unlucky-lou fail on purpose.
 

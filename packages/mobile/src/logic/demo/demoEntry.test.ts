@@ -3,12 +3,14 @@ import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import type { EngineState } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, EngineState, SignInStep } from "@obsidion/mobile-engine/protocol"
 import { copy as rowCopy } from "../../views/ActivityItemRow/ActivityItemRow.copy.ts"
 import { copy as payCopy } from "../../views/PaySheet/PaySheet.copy.ts"
 import { createAppearance, type AppearanceChoice } from "../appearance/appearance.ts"
 import { signInRoute } from "../passkey/passkey.ts"
-import type { WalletSheet } from "../walletFirst/walletFirst.ts"
+import { afterSignIn, IDLE, type SignIn } from "../signIn/signIn.ts"
+import { walletFirst, type WalletSheet } from "../walletFirst/walletFirst.ts"
+import { wayIn } from "../wayIn/wayIn.ts"
 import { STEPS, type DemoClock } from "./demoEngine.ts"
 import { DEMO_ENTRY, offersDemo, startDemo } from "./demoEntry.ts"
 import { isDemoLink } from "./demoState.ts"
@@ -67,20 +69,35 @@ function views(): Map<string, string> {
   return files
 }
 
-test("the first run's sheet and Welcome back open the demo, and no other sheet does", () => {
-  const offered = Object.values(SHEETS).filter((sheet) => offersDemo(SIGNED_OUT, sheet))
-  assert.deepEqual(
-    offered.map(({ kind }) => kind),
-    ["firstRun", "welcomeBack"],
-  )
+test("every way-in sheet opens the demo while no sign-in runs, a failed Log in's included, with no state too", () => {
+  const refused = (failure: EngineFailure) => afterSignIn({ ok: false, failure })
+  const noWallet = refused({
+    code: "passkey.refused",
+    refusal: { name: "NoWalletForPasskeyError", message: "No wallet" },
+  })
+  const ways: [WalletSheet["kind"], SignIn, string | undefined][] = [
+    ["firstRun", IDLE, undefined],
+    ["welcomeBack", IDLE, "theo"],
+    ["noWallet", noWallet, undefined],
+    ["noPasskey", refused({ code: "passkey.none" }), undefined],
+  ]
+  for (const [kind, signIn, remembered] of ways) {
+    const { sheet } = walletFirst(wayIn(SIGNED_OUT, signIn, 0), remembered, false)
+    assert.equal(sheet?.kind, kind)
+    assert.equal(offersDemo(SIGNED_OUT, sheet), true, kind)
+    assert.equal(offersDemo(undefined, sheet), true, kind)
+  }
   assert.equal(offersDemo(SIGNED_OUT, undefined), false)
 })
 
-test("a signed-in account, a sign-in on its way, or a page that hasn't posted never opens the demo", () => {
+test("a signed-in account, or a sign-in at any step, never opens the demo, whatever sheet is up", () => {
   const signedIn = startDemo(LOOK, () => undefined).engine.getState()
   assert.ok(signedIn?.account)
-  const signingIn: EngineState = { ...SIGNED_OUT, signIn: { step: "finding", since: 0 } }
-  for (const state of [signedIn, signingIn, undefined]) {
+  const steps: SignInStep[] = ["waiting", "finding", "clearing", "opening"]
+  const signingIn = steps.map(
+    (step): EngineState => ({ ...SIGNED_OUT, signIn: { step, since: 0 } }),
+  )
+  for (const state of [signedIn, ...signingIn]) {
     for (const sheet of Object.values(SHEETS)) assert.equal(offersDemo(state, sheet), false)
   }
 })
