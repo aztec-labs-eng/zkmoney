@@ -8,9 +8,9 @@ import {
   StoredAddressMismatchError,
 } from "@obsidion/front-core"
 import { DeviceBoundPasskeyError, PhoneRequiredError } from "@obsidion/passkey-web"
-import copy from "../../../src/features/onboarding/EnterAppScreen/EnterAppScreen.copy"
-import { missDiagnosisCard } from "../../../src/features/onboarding/EnterAppScreen/signInSettle"
-import { BY_TAG_FAILURE_CODES } from "../../../src/features/onboarding/findPasskeyByTag"
+import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
+import { missDiagnosisCard } from "@obsidion/wallet-features/engine/onboarding/signInSettle"
+import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/engine/onboarding/findPasskeyByTag"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
