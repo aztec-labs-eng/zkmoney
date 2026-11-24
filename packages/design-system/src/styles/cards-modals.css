@@ -1830,16 +1830,45 @@
   align-items: center;
   margin-left: auto;
 }
+/* The back button, the title and the trailing control share one vertical center, whatever a
+   control's own alignment, as a PillButton's flex-start. */
+.zkm-page-header > *,
+.zkm-page-header__trailing > * {
+  align-self: center;
+}
 .zkm-page-header--back {
+  gap: var(--space-16);
+}
+/* Figma 586:37217 and 2637:51110: a titled subpage's title is 20px at every width. */
+.zkm-page-header--back .zkm-page-header__title {
+  font-size: var(--font-size-20);
+}
+/* On a phone a subpage's trailing control takes its own line under the title. */
+@media (max-width: 640px) {
+  .zkm-page-header--back:has(.zkm-page-header__trailing) {
+    flex-wrap: wrap;
+  }
+  .zkm-page-header--back .zkm-page-header__heading {
+    flex: 1 1 0;
+  }
+  .zkm-page-header--back .zkm-page-header__trailing {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
+/* ---- EntryTiles ---- */
+.zkm-entry-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   gap: var(--space-12);
 }
-.zkm-page-header--back .zkm-page-header__title {
-  font-size: var(--font-size-24);
+.zkm-entry-tiles > .zkm-menu-list > .zkm-menu-list__item {
+  display: flex;
+  flex: 1;
 }
-@media (max-width: 640px) {
-  .zkm-page-header--back .zkm-page-header__title {
-    font-size: var(--font-size-20);
-  }
+.zkm-entry-tiles > .zkm-menu-list > .zkm-menu-list__item > .zkm-menu-row {
+  flex: 1;
 }
 
 /* ---- BackButton ---- */

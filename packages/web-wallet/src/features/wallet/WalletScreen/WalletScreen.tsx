@@ -3,6 +3,7 @@ import {
   ActivityFeedSkeleton,
   CountBadge,
   EmptyState,
+  EntryTiles,
   LiquidGlassPill,
   MenuList,
   MenuListRow,
@@ -213,7 +214,7 @@ function Wallet() {
             </div>
           )}
         </Section>
-        <div className={styles.cards}>
+        <EntryTiles>
           <MenuList ariaLabel={copy.requests.title}>
             <MenuListRow
               icon="arrow-up-down-line"
@@ -236,7 +237,7 @@ function Wallet() {
               testId="wallet-paylinks"
             />
           </MenuList>
-        </div>
+        </EntryTiles>
       </div>
       <ClaimLinkPrompt />
     </>

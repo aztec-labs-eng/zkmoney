@@ -18,6 +18,7 @@ import {
   ActivityFeedSkeleton,
   CountBadge,
   EmptyState,
+  EntryTiles,
   MenuList,
   MenuListRow,
   PageHeader,
@@ -269,7 +270,7 @@ function Activity({ pages }: { pages: TransferPages }) {
           </div>
         </Modal>
       )}
-      <div className={styles.cards}>
+      <EntryTiles>
         <MenuList ariaLabel={copy.requests.title}>
           <MenuListRow
             icon="arrow-up-down-line"
@@ -305,7 +306,7 @@ function Activity({ pages }: { pages: TransferPages }) {
             wrap
           />
         </MenuList>
-      </div>
+      </EntryTiles>
       {hydrated && feed.requestsUnavailable && <RequestsUnavailableNotice />}
       {chips.length > 0 && (
         <ActiveFilters

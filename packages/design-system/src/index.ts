@@ -228,6 +228,7 @@ export {
   type MenuListRowProps,
 } from "./components/MenuList"
 export { Section } from "./components/Section"
+export { EntryTiles } from "./components/EntryTiles"
 export { SectionHeader, type SectionHeaderProps } from "./components/SectionHeader"
 export { AvatarStack, type AvatarStackProps } from "./components/AvatarStack"
 export { CountBadge, type CountBadgeProps } from "./components/CountBadge"
