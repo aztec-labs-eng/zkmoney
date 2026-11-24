@@ -316,6 +316,7 @@ test("a sign-in, a sign-out and a passkey are refused, and the phone's account i
       clientDataJSON: "",
       signature: "",
     }),
+    client.request("signInAction", { action: "confirmTag", tag: "x" }),
     client.request("signOut", null),
     client.request("createPasskey", { name: "x" }),
     client.requestCreating("createPasskey", { name: "x" }),

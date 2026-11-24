@@ -12,7 +12,7 @@ import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClie
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow } from "../../logic/payment/payment"
 import { screenFor } from "../../logic/screen/screen"
-import { afterSignIn, asking, IDLE } from "../../logic/signIn/signIn"
+import { asking, IDLE, rememberedTag, settle } from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
 import {
   back,
@@ -79,6 +79,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const look = useSyncExternalStore(appearance.subscribe, appearance.get)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
+  /** When the sign-in whose @tag the app answered by itself was asked, so it answers once. */
+  const answeredTag = useRef<number>(undefined)
   /** The launch may still ask the remembered account's passkey by itself: until anything signs in or out. */
   const [mayAskEarly, setMayAskEarly] = useState(askEarly)
   const askedEarly = useRef(false)
@@ -104,12 +106,20 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
-  useTick(!!state?.signIn || (!!state?.account && !state.account.balance))
+  useTick(
+    (!!state?.signIn && state.signIn.step !== "needsTag") ||
+      (!!state?.account && !state.account.balance),
+  )
   // No build signs in on mainnet, so the ask, and any sheet that offers a sign-in, waits for the
   // page's first state to name its network.
   const askingSoon =
     mayAskEarly && !!remembered && !state?.account && (!state || route?.kind === "prompt")
-  const page = walletFirst(wayIn(state, signIn, Date.now()), remembered?.tag, askingSoon || !state)
+  const autoTag = rememberedTag(state?.signIn, signIn, remembered)
+  const page = walletFirst(
+    wayIn(state, signIn, Date.now()),
+    remembered?.tag,
+    askingSoon || !state || !!autoTag,
+  )
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -119,7 +129,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const onSignIn = async (credentialId?: string) => {
     if (!route) return
     setMayAskEarly(false)
-    setSignIn(asking(Date.now()))
+    const asked = asking(Date.now(), credentialId)
+    setSignIn(asked)
     setTab("wallet")
     setPerson(undefined)
     setDetail(undefined)
@@ -132,13 +143,23 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         ? await engine.request("signIn", route.answer)
         : await engine.signInWithPasskey(credentialId)
     if (reply?.ok) setSignOut(SIGNED_IN)
-    setSignIn(afterSignIn(reply))
+    setSignIn((current) => settle(current, asked, reply))
   }
 
   useEffect(() => {
     if (!askingSoon || !state || !remembered || askedEarly.current) return
     askedEarly.current = true
     void onSignIn(remembered.credentialId)
+  })
+
+  useEffect(() => {
+    const { since } = signIn
+    if (!autoTag || since === undefined || answeredTag.current === since) return
+    answeredTag.current = since
+    void engine.request("signInAction", { action: "confirmTag", tag: autoTag }).then((reply) => {
+      // The page took no answer, so the person types the tag, as for any passkey.
+      if (!reply.ok) setSignIn((current) => (current.since === since ? asking(since) : current))
+    })
   })
 
   const onSignOut = async () => {
@@ -242,6 +263,12 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         onLogIn={() => void onSignIn(remembered?.credentialId)}
         onAnotherPasskey={() => void onSignIn()}
         onForget={() => engine.forgetRemembered()}
+        onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
+        onCancelTag={() => {
+          // The sheet stays up and turns into the way in's once the page drops the sign-in.
+          setSignIn(IDLE)
+          void engine.request("signInAction", { action: "cancel" })
+        }}
         onDemo={offersDemo(state, page.sheet) ? demo.open : undefined}
       />
     )

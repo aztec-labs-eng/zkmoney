@@ -32,9 +32,10 @@ export type * from "./protocol/scan"
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
  * another. Raise it for a change an app built before it would misread, or for a field an app built
- * after it waits on, as version 2's `payment`.
+ * after it waits on, as version 2's `payment`. Version 3's sign-in waits at `needsTag` for a tag
+ * that an app built before it never sends.
  */
-export type ProtocolVersion = 2
+export type ProtocolVersion = 3
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

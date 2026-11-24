@@ -167,6 +167,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
   const handlers: Handlers = {
     blockNumber: async () => BLOCK,
     signIn: async () => refused(),
+    signInAction: async () => refused(),
     signOut: async () => refused(),
     createPasskey: async () => refused(),
     createPasskeyFromRecord: async () => refused(),

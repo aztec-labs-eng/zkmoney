@@ -20,7 +20,7 @@ const LOOK: AppearanceChoice = { theme: "light", background: "fine" }
 
 /** The page's state with nobody signed in. */
 const SIGNED_OUT: EngineState = {
-  protocol: 2,
+  protocol: 3,
   build: "test",
   network: "staging",
   wallet: "ready",
@@ -33,6 +33,7 @@ const SHEETS: Record<WalletSheet["kind"], WalletSheet> = {
   welcomeBack: { kind: "welcomeBack", tag: "theo", closed: true },
   noWallet: { kind: "noWallet", failure: { code: "wallet.none", detail: "" } },
   noPasskey: { kind: "noPasskey" },
+  needsTag: { kind: "needsTag" },
 }
 
 /** A clock whose waits end only when the test ticks it. */

@@ -29,6 +29,11 @@ export type WalletSheet =
   | { kind: "firstRun"; closed: boolean; failure?: EngineFailure }
   /** The phone has no zk.money passkey to offer. Only Android says so. */
   | { kind: "noPasskey" }
+  /**
+   * The passkey carries no @tag, so the person types the account's. `wrongTag` is the last they
+   * typed, which is not the account's.
+   */
+  | { kind: "needsTag"; wrongTag?: string }
 
 /** Wallet as P3 draws it from the first frame of a launch, before and after the account opens. */
 export interface WalletFirst {
@@ -44,10 +49,11 @@ export interface WalletFirst {
 
 /**
  * Wallet on the way in, from where the way in stands and the @tag the phone remembers. While
- * `askingSoon`, the app is about to ask the remembered account's passkey by itself, or waits for
- * the page to name its network, so no sheet offers a sign-in. The app's sheet shows only once the
- * way in waits on the person: before anyone asked, after the passkey sheet closed, and after a
- * sign-in failed.
+ * `askingSoon`, the app is about to ask the remembered account's passkey by itself, to answer the
+ * page's ask for the @tag with the remembered one, or waits for the page to name its network, so
+ * no sheet shows. The app's sheet shows only once the way in waits on the person: before anyone
+ * asked, after the passkey sheet closed, while the page asks for the @tag, and after a sign-in
+ * failed.
  */
 export function walletFirst(way: WayIn, remembered: string | undefined, askingSoon: boolean): WalletFirst {
   const page = {
@@ -73,6 +79,12 @@ export function walletFirst(way: WayIn, remembered: string | undefined, askingSo
       return { ...page, notice: { kind: way.account } }
     case "waiting":
       return { ...page, notice: trouble ?? { kind: "starting", confirmed: true } }
+    case "needsTag":
+      if (askingSoon) return { ...page, notice: { kind: "opening" } }
+      return {
+        ...page,
+        sheet: { kind: "needsTag", ...(way.wrongTag !== undefined && { wrongTag: way.wrongTag }) },
+      }
   }
   if (way.passkey === "asking") {
     return { ...page, notice: trouble ?? { kind: "passkey", starting: way.boot !== "done" } }

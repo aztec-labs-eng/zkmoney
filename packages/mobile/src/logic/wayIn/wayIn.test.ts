@@ -6,7 +6,7 @@ import { LONG_SYNC_MS, SLOW_FIND_MS, wayIn, type WayIn } from "./wayIn.ts"
 
 const NOW = 1_800_000_000_000
 const page = {
-  protocol: 2,
+  protocol: 3,
   build: "b",
   network: "staging",
   threads: true,
@@ -101,6 +101,12 @@ const cases: [what: string, state: EngineState | undefined, signIn: SignIn, Part
     step(LOADING, "clearing", 1_000),
     ASKED,
     { stage: "account", boot: "done", account: "clearing" },
+  ],
+  [
+    "asking for the @tag the passkey doesn't carry",
+    { ...READY, signIn: { step: "needsTag", since: NOW - 1_000, wrongTag: "ada" } },
+    ASKED,
+    { stage: "account", account: "needsTag", wrongTag: "ada" },
   ],
   [
     "opening the account",

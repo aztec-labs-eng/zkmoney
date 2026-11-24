@@ -10,7 +10,7 @@ import type {
 } from "@obsidion/mobile-engine/protocol"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 2
+export const PROTOCOL: ProtocolVersion = 3
 
 /**
  * The account the phone remembers: the last that signed in, by its @tag and its passkey's id
