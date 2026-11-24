@@ -23,7 +23,7 @@ import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import { openCreationProbe } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
-import { useCeremonyGate } from "../../identity/useCeremonyGate"
+import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
@@ -212,7 +212,12 @@ export function OnboardingScreen({
   const rendered = useSession()
   const { config } = rendered.page
   const { pastUser, device } = rendered
-  const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
+  const {
+    gate,
+    state: gateState,
+    cancel: cancelGate,
+    dismiss: dismissGate,
+  } = useCeremonyGate(rendered)
   // The paylink's hooks below fill in the ticket signup's hold and speed.
   const inputs: SignupInputs<BrowserPasskey> = {
     navigate,

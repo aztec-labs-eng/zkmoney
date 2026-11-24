@@ -12,7 +12,7 @@ import { EndpointsModal } from "../../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { useCeremonyGate } from "../../identity/useCeremonyGate"
+import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
@@ -79,7 +79,7 @@ export function EnterAppScreen() {
     gate,
     state: gateState,
     cancel: cancelGate,
-  } = useCeremonyGate(currentDevicePosture, {
+  } = useCeremonyGate(opened, {
     holdsSignIn: false,
   })
   const flow = useScreenFlow(
