@@ -45,6 +45,11 @@ jobs:
       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name,
       'vercel-deploy'))
     runs-on: ubuntu-latest
+    # Variables only, as in CI — Web Wallet Preview: the mainnet node key the prod-preview wallet
+    # already bakes into its public bundle, for the donation card. No deployment is recorded.
+    environment:
+      name: preview-prod
+      deployment: false
     strategy:
       fail-fast: false
       matrix:
@@ -86,11 +91,11 @@ jobs:
           VITE_XCARD_FIXTURES: "true"
           # A share page at /xcard/post/ for this donation link, to post on X (vite.config.ts).
           XCARD_PREVIEW_CODE: AyDx3Izd0EwYQHl2v2ubXlQ
-          # The one exception to "no secrets": the mainnet node key the wallet already ships in its
-          # public bundle, so a same-repo PR's card can read real links. Fork PRs get none.
+          # The prod-preview wallet's public mainnet node key, so a same-repo PR's card reads real
+          # links (src/xcard/cardSource.ts).
           VITE_XCARD_NODE_API_KEY:
             ${{ github.event.pull_request.head.repo.full_name == github.repository &&
-            secrets.WEB_WALLET_NODE_API_KEY || '' }}
+            vars.WEB_WALLET_PREVIEW_NODE_API_KEY || '' }}
         run: pnpm --filter "${{ matrix.pkg }}" build
 
       - name: Upload bundle
