@@ -129,7 +129,6 @@ import {
 } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { latestChainSeconds } from "./chainTime"
-import { resolveTagViaRegistry } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
@@ -1953,7 +1952,7 @@ async function verifiedSenderTag(
   if (!tag || !from) return undefined
   try {
     const resolution = await withTimeout(
-      resolveTagViaRegistry(page, tag),
+      page.chain.resolveTag(tag, { fresh: false, signIn: false }),
       SENDER_TAG_CHECK_TIMEOUT_MS,
     )
     return resolution.status === "resolved" &&

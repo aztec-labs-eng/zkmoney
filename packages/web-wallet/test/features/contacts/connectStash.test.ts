@@ -9,13 +9,15 @@ import {
 import {
   CONNECT_STASH_KEY,
   captureConnectStash,
-  confirmConnect,
   hasConnectStash,
-  previewConnect,
   stashInboundConnect,
-  stashToPayload,
   takeConnectStash,
   type ConnectStash,
+} from "@obsidion/wallet-features/connectStash"
+import {
+  confirmConnect,
+  previewConnect,
+  stashToPayload,
 } from "@obsidion/wallet-features/engine/contacts/connectReceive"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { fakeTabStash } from "../../support/tabStash"
