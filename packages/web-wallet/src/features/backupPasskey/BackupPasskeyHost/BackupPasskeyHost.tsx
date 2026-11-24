@@ -25,7 +25,7 @@ import { Opened, useScreenFlow } from "../../../ui/useScreenFlow"
 import { useSponsoredAllowance } from "../../allowance/useSponsoredAllowance"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
-import type { StrandedToken } from "../../deposit/recovery/sipaRecovery"
+import type { StrandedToken } from "../../deposit/recovery/strandedToken"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
