@@ -201,7 +201,7 @@ export async function probeAccountResiduals(
     (tuple) => offRollup(tuple) && retiredSourceSettled(config, accountId, tuple.portal),
   )
   const reading = listed.filter((tuple) => !settled.includes(tuple))
-  const readable = await Promise.all(reading.map((t) => isReadableSource(config, current, t)))
+  const readable = await Promise.all(reading.map((t) => isReadableSource(session.page, current, t)))
   const historic = reading.filter((_, i) => readable[i])
   const awaiting = reading.filter((_, i) => !readable[i])
   if (historic.length === 0 && awaiting.length === 0) {
@@ -235,7 +235,7 @@ export async function probeAccountResiduals(
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
   // A retired deployment on another rollup is read through that rollup's node and PXE.
   const chainFor = (tuple: OxideEnvTuple) =>
-    sourceChain(config, { wallet, account }, current, tuple, session.auth)
+    sourceChain(session.page, { wallet, account }, current, tuple, session.auth)
   const found = await probeHistoricResiduals({
     wallet,
     account,

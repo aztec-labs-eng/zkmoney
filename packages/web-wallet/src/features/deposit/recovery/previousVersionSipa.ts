@@ -63,7 +63,7 @@ async function fromSourceGeneration(
     if (!isRetiredRollupSource(tuple, current)) continue
     // A deployment without SIPAs, such as Sky savings, handed out no deposit address.
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
-    const chain = await sourceChain(config, active, current, tuple, auth)
+    const chain = await sourceChain({ config, chain: pageChain }, active, current, tuple, auth)
     if (chain.kind !== "generation") continue
     // A failed registration search still lets the history find a plain deposit address.
     let registrationFailure: unknown

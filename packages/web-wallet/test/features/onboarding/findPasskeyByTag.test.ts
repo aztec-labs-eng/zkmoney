@@ -1290,13 +1290,15 @@ describe("enterWithPasskey under a credential hint", () => {
     const b = await service.createPasskey("@bob")
     await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
     const own = { ...account, getAuthProvider: () => a.authProvider } as never
-    const keys = await collectOnboardingKeys({ auth: service }, own)
+    const session = {
+      auth: service,
+      page: { platform: { errors: { sessionChanged: () => new SessionChangedError() } } },
+    }
+    const keys = await collectOnboardingKeys(session, own)
     expect(keys.authProvider).toBe(a.authProvider)
     expect(keys.secretKey.equals(a.secretKey)).toBe(true)
     await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
-    await expect(collectOnboardingKeys({ auth: service }, own)).rejects.toBeInstanceOf(
-      SessionChangedError,
-    )
+    await expect(collectOnboardingKeys(session, own)).rejects.toBeInstanceOf(SessionChangedError)
   })
 
   it("a laptop sign-in another device answered (a cross-platform attachment) enters", async () => {

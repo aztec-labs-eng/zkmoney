@@ -90,7 +90,10 @@ export async function createWebMetadataMigration(params: {
   const { config, chain: pageChain } = params.own.page
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = l1MulticallClient(config)
-  const keys = await collectOnboardingKeys(params, params.account)
+  const keys = await collectOnboardingKeys(
+    { auth: params.auth, page: params.own.page },
+    params.account,
+  )
   const { own } = params
   const storageId = own.namespace.id
   const balances = own.balanceStore
@@ -106,7 +109,7 @@ export async function createWebMetadataMigration(params: {
   const hasSource = params.historic.portal.toLowerCase() !== params.current.portal.toLowerCase()
   const chain = hasSource
     ? await sourceChain(
-        config,
+        { config, chain: pageChain },
         { wallet: params.wallet, account: params.account },
         params.current,
         params.historic,

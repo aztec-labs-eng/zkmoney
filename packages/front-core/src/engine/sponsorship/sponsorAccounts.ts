@@ -1,6 +1,6 @@
 /**
  * Which account's subscription note pays for the session's sponsored batches on one ClaimFPC
- * instance: front-core's fee-payer rule over this browser's record of the account, the session's
+ * instance: the fee-payer rule over this device's record of the account, the session's
  * signer and the PXE. A rotated wallet keeps paying through its previous account where that account
  * subscribed, on a device that opened it with the backup passkey too; a wallet that never rotated
  * pays with its own note and sees no change.
@@ -8,13 +8,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import {
-  createKeyedTurn,
-  discoverFeePayer,
-  feePayerEntry,
-  type FeePayerEntry,
-  type KeyedTurn,
-} from "@obsidion/front-core"
 import {
   normalizePubkeyHex,
   ObsidionAccount,
@@ -25,16 +18,19 @@ import {
   type ObsidionWallet,
   type RecoveryMetadata,
 } from "@obsidion/sdk"
-import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import {
-  holdsSubscription,
-  type SponsorAccounts,
-  type SponsorAccountsResolver,
-} from "./claimSponsorship"
+import { discoverFeePayer, feePayerEntry, type FeePayerEntry } from "../../core/rotation/feePayer"
+import type { PlatformErrors } from "../page/page"
+import { createKeyedTurn, type KeyedTurn } from "../store/turns"
 
-/** What the rule reads and writes on this browser. */
+/** Who pays a sponsored batch, and the account it acts for. */
+export interface SponsorAccounts {
+  payer: ObsidionAccount
+  acting: ObsidionAccount
+}
+
+/** What the rule reads and writes on this device. */
 export interface SponsorSession {
-  /** The record this browser opens `l2Address` with: its root credential's, else a backup's. */
+  /** The record this device opens `l2Address` with: its root credential's, else a backup's. */
   accountRecord(l2Address: string): Promise<RecoveryMetadata | undefined>
   sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined>
   providerFor(passkey: {
@@ -49,6 +45,8 @@ export interface SponsorAccountsDeps {
   wallet: ObsidionWallet
   session: SponsorSession
   registering: KeyedTurn
+  /** The front's error for a session that changed on the way. */
+  errors: Pick<PlatformErrors, "sessionChanged">
   /** Whether `account` holds the rail's note on the instance. */
   holdsSubscription(account: ObsidionAccount): Promise<boolean>
 }
@@ -113,7 +111,7 @@ async function payerAccount(
  * lands after a newer session's.
  */
 export async function singleKeyAccount(
-  deps: Pick<SponsorAccountsDeps, "wallet" | "session" | "registering">,
+  deps: Pick<SponsorAccountsDeps, "wallet" | "session" | "registering" | "errors">,
   record: RecoveryMetadata,
   passkey: string,
   mode: "held" | "sign" = "held",
@@ -131,7 +129,7 @@ export async function singleKeyAccount(
       throw new WalletError("invariant", "this session's passkey cannot sign for it")
     const provider = providerOver(deps.session, record, passkey, signs)
     if ((await deps.session.sessionKeys())?.authProvider !== keys.authProvider) {
-      throw new SessionChangedError()
+      throw deps.errors.sessionChanged()
     }
     return deps.wallet.createObsidionAccount(keys.secretKey, provider)
   })
@@ -188,28 +186,29 @@ function providerOver(
   )
 }
 
+/** What a batch asks the page's sponsors with: its account, its session's auth, its note read. */
+export interface SponsorQuery extends Pick<SponsorAccountsDeps, "wallet" | "holdsSubscription"> {
+  account: ObsidionAccount
+  session: { auth: SponsorSession }
+}
+
 /** The page's sponsor accounts: who pays a batch, and the registrations behind the answer. */
 export interface PageSponsors {
-  accounts: SponsorAccountsResolver
+  accounts(query: SponsorQuery, sponsor: ClaimSponsorContext): Promise<SponsorAccounts>
   /** One registration at a time per address. Not the registration turn: a registration session
    *  resolves its payer from inside that turn. */
   registering: KeyedTurn
 }
 
-/** The page's auth service over the context's own note read. */
-export function pageSponsors(auth: SponsorSession): PageSponsors {
+/** The page's sponsors, over the auth service of the session each batch runs in. */
+export function pageSponsors(errors: Pick<PlatformErrors, "sessionChanged">): PageSponsors {
   const registering = createKeyedTurn()
   return {
     registering,
-    accounts: (deps, sponsor) =>
+    accounts: ({ wallet, account, session, holdsSubscription }, sponsor) =>
       sponsorAccounts(
-        {
-          wallet: deps.wallet,
-          session: auth,
-          registering,
-          holdsSubscription: (account) => holdsSubscription(deps, sponsor, account),
-        },
-        deps.account,
+        { wallet, session: session.auth, registering, errors, holdsSubscription },
+        account,
         sponsor,
       ),
   }
