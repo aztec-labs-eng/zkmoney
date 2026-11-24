@@ -43,6 +43,11 @@ function fakeHost() {
       linkRecovery: (item: RowItem) => void calls.recovered.push(item),
       copyLink: (id: string, url: string) => void calls.copied.push([id, url]),
       copiedLinkId: null,
+      links: {
+        origin: "https://wallet.test",
+        linkHost: false,
+        requestOrigin: () => "https://wallet.test",
+      },
       network: Network.TESTNET,
       open: () => {},
     },
