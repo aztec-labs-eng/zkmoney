@@ -5,12 +5,17 @@ import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { zeroAddress } from "viem"
 import type { PageIdentityConfig } from "@obsidion/front-core"
-import type { PastUserProof } from "@obsidion/wallet-features/flows/registration/pastUserClaim"
 import { iosSettings } from "../barretenberg"
 import { NotPastUserError } from "./pastUserProof"
 import type { PastUserProofReply, PastUserProofRequest } from "./pastUserProof.worker"
 
 type ServiceConfig = Pick<PageIdentityConfig, "accountServiceUrl">
+
+/** A proof and its four public inputs, as the account service takes them. */
+export interface PastUserProof {
+  proof: Hex
+  publicInputs: [Hex, Hex, Hex, Hex]
+}
 
 /** The old wallet signs the fixed message; the proof is made from that signature alone. */
 export function signPastUserMessage(wagmi: Config, account: Hex): Promise<Hex> {
