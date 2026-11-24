@@ -31,19 +31,20 @@ import {
   getOxideToken,
   withdrawalExecutorFee,
   accountRotations,
+  l1PublicClient,
+  oxideAccountPasskey,
+  requireTupleField,
 } from "@obsidion/front-core"
-import {
-  base64UrlToBytes,
-  runBackupPasskeyCreation,
-  type BackupAddChoice,
-} from "@obsidion/passkey-web"
+import { runBackupPasskeyCreation, type BackupAddChoice } from "@obsidion/passkey-web"
 import {
   assertBackupSweepProfitable,
   backupSweepRefused,
+  base64UrlToBytes,
   buildBackupSweep,
   fundingAmount,
   isWithdrawalSpent,
   nextOperationId,
+  predictAccountAddressLocally,
   prepareBackupRotation,
   quoteBackupSweep,
   readBridgeDestination,
@@ -61,13 +62,9 @@ import {
   type PersistedRotation,
   type RotationIntent,
 } from "@obsidion/sdk"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
-import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import {
   DepositReadError,
   EmptyDepositError,
@@ -76,7 +73,6 @@ import {
   readStrandedToken,
   type StrandedToken,
 } from "@obsidion/wallet-features/engine/deposit/strandedToken"
-import { saveIdentity } from "../../session/account"
 import { markCreatedHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
@@ -117,7 +113,6 @@ import {
   republishRotationAddress,
   seedRotationDeposit,
 } from "@obsidion/wallet-features/engine/backupPasskey/rotationPublish"
-import { activeNamespace, signedInAccount } from "../../session/session"
 import { linkFragmentOf } from "../../ui/screens/activityView"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
@@ -190,6 +185,16 @@ export async function buildBackupAddDeps(input: {
   }
 }
 
+/** The web's pieces of the rotation flow. */
+const FRONT: BackupFlowFront = { declined: passkeyDeclined, linkFragmentOf }
+
+/** The rotation flow's dependencies for the session and `owner`, over the web's pieces. */
+export function buildBackupFlowDeps(
+  input: Omit<BackupFlowInput, "front">,
+): Promise<BackupFlowDeps> {
+  return backupFlowDeps({ ...input, front: FRONT })
+}
+
 /** How long the Fund step's fit read may take before it counts as failed. */
 const FIT_ANSWER_WITHIN_MS = 15_000
 
@@ -208,6 +213,33 @@ export interface BackupFlowDeps extends RotationFlowDeps {
    * fee token held there, for the Settings recovery sheet.
    */
   strandedDeposit(record: BackupRotationRecord): Promise<StrandedToken>
+}
+
+/** What the flow takes from its front. */
+export interface BackupFlowFront {
+  /** Whether the user closed the passkey prompt or let it time out. */
+  declined(error: unknown): boolean
+  /** The reconstruction fragment of a stored claim URL; null when the URL carries none. */
+  linkFragmentOf(paylink: string): string | null
+}
+
+/** The front-core reads the flow runs over; a test passes its own. */
+export interface BackupFlowReads {
+  l1PublicClient: typeof l1PublicClient
+  observeSipas: typeof observeSipas
+  getOxideToken: typeof getOxideToken
+}
+
+const READS: BackupFlowReads = { l1PublicClient, observeSipas, getOxideToken }
+
+/** The account and session a rotation flow runs for, and what it takes from its front. */
+export interface BackupFlowInput {
+  session: Session
+  owner: Address
+  /** Hands the page the two-key account once the re-root switched to it. */
+  switchAccount?: (account: ObsidionAccount) => void
+  front: BackupFlowFront
+  reads?: BackupFlowReads
 }
 
 type SessionRootKey = Awaited<ReturnType<typeof sessionRootKey>>
@@ -255,7 +287,7 @@ export function rerootDeps(input: {
   switchAccount: (account: ObsidionAccount) => void
 }): RerootDeps {
   const { session, wallet, secretKey, oneKeyAddress, root, switchAccount } = input
-  const { auth, device } = session
+  const { auth, device, page } = session
   const signer = { credentialId: root.credentialId, pubkey: root.pubkeyHex }
   return {
     derive: async (set) => (await wallet.deriveAccountAddress(secretKey, set)).toString(),
@@ -265,8 +297,8 @@ export function rerootDeps(input: {
     providerFor: (set) => auth.providerFor({ ...root, passkeys: set }),
     account: (authProvider) => wallet.createObsidionAccount(secretKey, authProvider),
     persist: async (account, records, held) => {
-      const accounts = signedInAccount(session)
-      const { prefix } = activeNamespace(device)
+      const accounts = page.platform.session.signedInAccount(session)
+      const { prefix } = page.platform.session.activeNamespace(device)
       await accounts.ready
       const completeAddress = account.getCompleteAddress().toString()
       await session.database.write(async (w) => {
@@ -287,9 +319,9 @@ export function rerootDeps(input: {
     moveIdentity: async (account) => {
       const address = account.getAddress().toString()
       const identity = session.identity.get().value
-      if (identity) await saveIdentity(session.page, { ...identity, address })
+      if (identity) await page.platform.session.saveIdentity(page, { ...identity, address })
       // New on this version: nothing older to upgrade.
-      markCreatedHere(session.page, address)
+      markCreatedHere(page, address)
     },
     switchAccount,
   }
@@ -301,17 +333,12 @@ export function rerootDeps(input: {
  * and broadcast, the funding withdrawal through the wallet's burn path, the re-root of this browser
  * and the move of the one-key account's balance.
  */
-export async function buildBackupFlowDeps(input: {
-  session: Session
-  owner: Address
-  /** Hands the page the two-key account once the re-root switched to it. */
-  switchAccount?: (account: ObsidionAccount) => void
-}): Promise<BackupFlowDeps> {
-  const { session, owner } = input
+export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlowDeps> {
+  const { session, owner, front, reads = READS } = input
   const wallet = await session.wallet.ready()
   const store = accountRotations(session)
   const { config, chain } = session.page
-  const client = l1PublicClient(config)
+  const client = reads.l1PublicClient(config)
   const { auth, device } = session
   const { credentialId } = device.get()
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
@@ -393,7 +420,7 @@ export async function buildBackupFlowDeps(input: {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!commitment) throw new Error("no signed rotation to read the deposit address for")
     const head = await client.getBlockNumber()
-    const { observed } = await observeSipas(client, {
+    const { observed } = await reads.observeSipas(client, {
       portals: [tuple.portal],
       tokens: [tuple.token],
       subjects: [{ address: sipa, commitment, fromBlock: BigInt(fromBlock), inflows: false }],
@@ -448,10 +475,11 @@ export async function buildBackupFlowDeps(input: {
       account,
       network: wallet.networkId,
       token: l2Token,
-      nowSec: Math.floor(Date.now() / 1000),
+      nowSec: Math.floor(session.page.now() / 1000),
     })
   }
-  const fragmentOf = (link: PaylinkRecord) => (link.paylink ? linkFragmentOf(link.paylink) : null)
+  const fragmentOf = (link: PaylinkRecord) =>
+    link.paylink ? front.linkFragmentOf(link.paylink) : null
   /** Paylink calls as the one-key account: only the link's creator can take it back. */
   const linkDeps = async (): Promise<SponsoredPaylinkDeps> => {
     const account = await oneKeyAccount((await signedChange()).source)
@@ -478,7 +506,7 @@ export async function buildBackupFlowDeps(input: {
 
   return {
     store,
-    now: Date.now,
+    now: session.page.now,
     mintAttemptId: () => crypto.randomUUID(),
     activeSince: session.page.activeSince.get(),
     session: WALLET_LIFE,
@@ -620,7 +648,7 @@ export async function buildBackupFlowDeps(input: {
         readMoveBalances(
           chain,
           spendShapes(wallet, keys.account.getAddress(), (token) =>
-            getOxideToken(wallet, contractService, token),
+            reads.getOxideToken(wallet, contractService, token),
           ),
         ),
         client.getBlockNumber(),
@@ -660,9 +688,9 @@ export async function buildBackupFlowDeps(input: {
     fundable: () =>
       withTimeout(
         Promise.all([
-          getOxideToken(wallet, contractService, l2Token).then((oxide) =>
-            readSpendShape(wallet, oxide, keys.account.getAddress()),
-          ),
+          reads
+            .getOxideToken(wallet, contractService, l2Token)
+            .then((oxide) => readSpendShape(wallet, oxide, keys.account.getAddress())),
           moveCap(chain, l2Token),
         ]).then(([shape, cap]) => {
           const deposits = unreadDeposits(shape)
@@ -696,7 +724,7 @@ export async function buildBackupFlowDeps(input: {
       return readStrandedToken(session, sipaAddress, tuple.token, wallet.networkId).catch(
         (err: unknown) => {
           if (err instanceof EmptyDepositError) throw err
-          throw new DepositReadError(errorMessage(err))
+          throw new DepositReadError(session.page.platform.errors.message(err))
         },
       )
     },
@@ -746,7 +774,7 @@ export async function buildBackupFlowDeps(input: {
               tokenSymbol: unit.symbol,
               tokenDecimals: token.decimals,
               phase: "submitting",
-              startTime: Date.now(),
+              startTime: session.page.now(),
               deployment,
             },
             burn: () =>
@@ -788,7 +816,7 @@ export async function buildBackupFlowDeps(input: {
         const { source } = await signedChange()
         return readSpendShape(
           wallet,
-          await getOxideToken(wallet, contractService, token),
+          await reads.getOxideToken(wallet, contractService, token),
           (await oneKeyAccount(source)).getAddress(),
         )
       },
@@ -848,7 +876,7 @@ export async function buildBackupFlowDeps(input: {
           sending = undefined
         }
       },
-      declined: passkeyDeclined,
+      declined: front.declined,
     },
   }
 }
