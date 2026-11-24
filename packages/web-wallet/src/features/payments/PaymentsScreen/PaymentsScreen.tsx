@@ -7,7 +7,8 @@ import {
   PageHeader,
   SectionHeader,
 } from "@obsidion/web-ds"
-import { useActionGuard, type WalletAction } from "../../actionGate"
+import type { WalletAction } from "@obsidion/wallet-features/actionGate"
+import { useActionGuard } from "../../actionGate"
 import { useShellActions } from "../../../ui/AppShell/AppShell"
 import { AppMarks } from "../../../ui/AppMarks/AppMarks"
 import copy from "./PaymentsScreen.copy"
