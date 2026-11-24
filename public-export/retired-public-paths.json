@@ -433,6 +433,7 @@
   "packages/web-wallet/src/features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice.copy.ts",
   "packages/web-wallet/src/features/requests/eip681.ts",
   "packages/web-wallet/src/features/requests/requestLink.ts",
+  "packages/web-wallet/src/features/requests/shareView.ts",
   "packages/web-wallet/src/features/savings/AccountSwitcher/AccountSwitcher.copy.ts",
   "packages/web-wallet/src/features/savings/HoldingLineRow/HoldingLineRow.copy.ts",
   "packages/web-wallet/src/features/savings/MoveFundsSheet/MoveFundsSheet.copy.ts",
