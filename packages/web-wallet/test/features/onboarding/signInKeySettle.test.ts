@@ -65,22 +65,19 @@ const identityReader = {
   readNamePortalRegistry: async () => REGISTRY,
   readFactoryImplementation: async () => getContractAddress({ from: FACTORY, nonce: 1n }),
 }
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => ({
-    reader: identityReader,
-    registry: REGISTRY,
-    rollupVersion: "1",
-    catalog: [
-      {
-        fpcAddress: `0x${"0b".repeat(32)}`,
-        accountFactory: FACTORY,
-        namePortal: `0x${"11".repeat(19)}ee`,
-        rollupVersion: "1",
-      },
-    ],
-  }),
-  generationFactories: () => [FACTORY],
-}))
+const oxideGenerations = async () => ({
+  reader: identityReader,
+  registry: REGISTRY,
+  rollupVersion: "1",
+  catalog: [
+    {
+      fpcAddress: `0x${"0b".repeat(32)}`,
+      accountFactory: FACTORY,
+      namePortal: `0x${"11".repeat(19)}ee`,
+      rollupVersion: "1",
+    },
+  ],
+})
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/front-core")>()
   // The real selection, spied so a test can see the stop signal the wait handed it.
@@ -136,7 +133,7 @@ const deriveAccountAddress = vi.fn(async (candidate: Fr, passkeys: readonly stri
 const wallet = { deriveAccountAddress, createObsidionAccount } as never
 const tuple = { accountFactory: FACTORY, registry: REGISTRY, ensDomain: "zkmoney.eth" }
 const chain = fakeReads({ oxideTuple: async () => tuple })
-const page = { config: { rpId: "localhost" }, chain } as never
+const page = { config: { rpId: "localhost" }, chain, oxideGenerations } as never
 
 const anchoring: CandidateProbe = async (_msk, address) =>
   address === ADDR ? "anchored" : "absent"

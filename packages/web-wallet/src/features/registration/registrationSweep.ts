@@ -46,6 +46,7 @@ import {
   type L1ExitChannel,
   type L1ExitStage,
   sipaFundingTokens,
+  type OnboardingKeys,
   assertSweepCapacity,
   readSipaDeployed,
   revertedSweepError,
@@ -59,7 +60,6 @@ import { requireTupleField } from "../../config/oxideTuple"
 import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { requireNameClaim } from "./nameClaim"
-import type { OnboardingKeys } from "../../session/account"
 
 /** A blocked verdict throws Predicate's own reason, stopping the sweep before signing. */
 export async function assertScreened(

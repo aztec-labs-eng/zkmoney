@@ -14,13 +14,14 @@ import {
   type PendingRegistrationRecord,
   type RegistrationStore,
   type SignupStash,
+  type OnboardingKeys,
 } from "@obsidion/front-core"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
-import type { OnboardingKeys } from "../../session/account"
 import type { PageFacts } from "../../session/pageChain"
+import { askRules } from "./askRules"
 import { accountServiceFor } from "./registrationDeps"
-import { rememberReissuedClaim } from "./registrationTerms"
+import { rememberReissuedClaim } from "@obsidion/wallet-features/engine/registration/receivedClaims"
 
 /** Shown while a self-clearing refusal is waited out: nothing has failed yet. */
 export const CLAIM_WAIT_NOTICE = "Waiting for this name's reservation to clear…"
@@ -107,6 +108,6 @@ export async function requireNameClaim(
     ...(fresh.terms ? { terms: { ...fresh.terms } } : {}),
   }
   await store.put(claim)
-  rememberReissuedClaim(own.registrations, record, fresh)
+  rememberReissuedClaim(askRules, own.registrations, record, fresh)
   return claim
 }

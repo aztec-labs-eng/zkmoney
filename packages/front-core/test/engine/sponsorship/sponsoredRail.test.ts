@@ -3,14 +3,13 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createPace } from "@obsidion/core/cadence"
-import { fixed, memoryStore, queries } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
-import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
-import {
-  sponsoredRail,
-  sponsoredRailPending,
-} from "../../../src/features/registration/sponsoredRailReadiness"
+import { queries } from "../../../src/engine/runtime/query"
+import { fixed } from "../../../src/engine/runtime/service"
+import type { ClaimSponsorDeps } from "../../../src/engine/sponsorship/claimSponsorship"
+import type { RegistrationPending } from "../../../src/engine/sponsorship/registrationRail"
+import { sponsoredRail, sponsoredRailPending } from "../../../src/engine/sponsorship/sponsoredRail"
+import { memoryStore } from "../../../src/engine/store/store"
 
 const MESSAGE: RegistrationPending = { pending: "message" }
 const IMPORT: RegistrationPending = { pending: "import", messageHash: Fr.ONE }

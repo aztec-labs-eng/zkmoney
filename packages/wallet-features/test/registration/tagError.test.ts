@@ -1,7 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
-import { tagError } from "../../../src/features/registration/tagError"
+import { normalizeTag } from "@obsidion/front-core/headless"
+import { tagError as explain } from "../../src/registration/tagError"
+
+/** The reason for `typed`, over `normalizeTag`'s answer as the field's callers pass it. */
+const tagError = (typed: string) => explain(typed, normalizeTag(typed))
 
 describe("tagError", () => {
   it("refuses nothing in a usable tag, with or without its @ and domain", () => {

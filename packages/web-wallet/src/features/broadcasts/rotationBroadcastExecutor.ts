@@ -28,6 +28,12 @@ import {
   type Session,
   readSipaDeployed,
   getSipaSweepRoutes,
+  RAIL_REGISTERED,
+  registeredBroadcaster,
+  noteSubscribed,
+  type SponsorParts,
+  unlockedSessionKeys,
+  getOxideToken,
 } from "@obsidion/front-core"
 import {
   buildClaimSponsorPayload,
@@ -40,23 +46,14 @@ import {
 } from "@obsidion/sdk"
 import { encodeAddPasskeyIntentData, encodeAddPasskeyProofs } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
-import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import {
-  claimSponsorContext,
-  noteSubscribed,
-  type SponsorParts,
-} from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
-import { unlockedSessionKeys } from "../registration/registrationResume"
-import { registeredBroadcaster } from "../registration/webRegistrationBroadcast"
 
 /** The session whose ledger owes a rotation's broadcast, and whose broadcasts task sends it. */
 export type RotationSession = Pick<Session, "sipaDeposits" | "tasks" | "wake">
 
 /** The session's stores its executors send over: a visitor has no rotations. */
 export type ExecutorSession = SponsorParts &
-  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService">
+  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService" | "auth">
 
 /**
  * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
@@ -133,8 +130,8 @@ export function rotationExecutor(
       const tuple = await chain.feeTokenBridgeTuple.read()
       const sipa = rotation.sipa
       const [sponsor, token, broadcaster, deployed, routes] = await Promise.all([
-        claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
-        getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
+        sponsorDeps.session.page.sponsors.context(sponsorDeps, RAIL_REGISTERED),
+        getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
         registeredBroadcaster(chain, wallet, tuple),
         readSipaDeployed(l1PublicClient(config), sipa),
         getSipaSweepRoutes(

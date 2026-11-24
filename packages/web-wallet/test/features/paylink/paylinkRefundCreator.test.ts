@@ -26,10 +26,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     secret: { toString: () => SECRET },
   }),
 }))
-vi.mock("../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
-  noteSubscribed: vi.fn(),
-}))
 
 const { recoverSponsoredLink } = await import("../../../src/features/paylink/sponsoredPaylink")
 const { activeNamespace, closeSession, switchSession } = await import(
@@ -56,6 +52,7 @@ const link: PaylinkTransaction = {
 const deps = (account: string) =>
   ({
     session: openTestSession({
+      sponsors: { context: async () => ({ fpcAddress: {}, policy: {} } as never) },
       wallet: {
         networkId: "0xnet",
         node: {

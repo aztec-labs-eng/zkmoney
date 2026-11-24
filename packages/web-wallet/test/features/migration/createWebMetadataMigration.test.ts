@@ -52,10 +52,6 @@ vi.mock("../../../src/platform/auth/sessionErrors", () => ({ SessionChangedError
 vi.mock("../../../src/session/account", () => ({
   collectOnboardingKeys: async () => ({ secretKey: "msk", pubkeyHex: "0xpub" }),
 }))
-vi.mock("../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: vi.fn(),
-}))
-vi.mock("../../../src/features/registration/rails", () => ({ RAIL_REGISTERED: "registered" }))
 vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   historicTokenContext: h.historicTokenContext,
 }))

@@ -14,7 +14,6 @@ const state = vi.hoisted(() => ({
   unlocked: true,
   handle: "alice" as string | undefined,
   owed: false,
-  blocked: false,
   onboarded: true,
   launcher: false,
   phone: true,
@@ -49,7 +48,6 @@ vi.mock("../../src/features/actionGate", async (importOriginal) => {
 })
 vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
-  openRegistration: () => null,
   useRegistrationTagChangeable: () => false,
   useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => state.owed,
@@ -87,10 +85,6 @@ vi.mock("../../src/features/scan/ScannerModal", () => ({
 }))
 vi.mock("../../src/features/scan/scanPayload", () => ({ scanPayload: vi.fn() }))
 vi.mock("@obsidion/wallet-features/engine/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
-vi.mock("../../src/features/registration/webRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/registration/webRegistration")>()),
-  isLogoutBlockedByRegistration: () => state.blocked,
-}))
 vi.mock("../../src/features/contacts/TagSearchBar", () => ({
   TagSearchBar: ({
     autoFocus,
@@ -134,12 +128,16 @@ import shellCopy from "../../src/ui/AppShell/AppShell.copy"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
+import { pendingRecord, seedRegistration } from "../support/registrationFixtures"
+import { ESCALATION_MAX_AGE_MS } from "@obsidion/front-core"
 import { REQUESTS_PATH } from "../../src/features/requests/nonContactView"
 import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
 
+const ADDRESS = "0x123"
+
 /** The session's identity, and the passkey record that entered it while `state.onboarded`. */
 async function seedIdentityState() {
-  const identity = { handle: state.handle, address: "0x123" }
+  const identity = { handle: state.handle, address: ADDRESS }
   if (state.onboarded) return seedOnboarded(identity, "localhost")
   await setIdentity(identity)
   await seedDeviceKeys({ passkeyMap: null })
@@ -190,7 +188,6 @@ beforeEach(async () => {
   state.unlocked = true
   state.handle = "alice"
   state.owed = false
-  state.blocked = false
   state.onboarded = true
   state.launcher = false
   state.listeners.clear()
@@ -240,6 +237,14 @@ describe("logout gate", () => {
     click("Open menu")
     click("Log out")
   }
+  /** A claim for the signed-in account under another tag, opened now: it holds logout. */
+  const claimInFlight = () => act(() => seedRegistration(pendingRecord({ l2Address: ADDRESS })))
+  /** The claim confirms, which the shell re-renders on. */
+  const claimSettles = () =>
+    act(() => seedRegistration(pendingRecord({ l2Address: ADDRESS, phase: "confirmed" })))
+  /** The claim outlives its retries and no longer holds logout, which nothing re-renders on. */
+  const claimEscalates = () => vi.setSystemTime(Date.now() + ESCALATION_MAX_AGE_MS + 1)
+  afterEach(() => vi.useRealTimers())
 
   it("confirms and logs out when no claim is in flight", () => {
     render()
@@ -251,9 +256,9 @@ describe("logout gate", () => {
     expect(state.logout).toHaveBeenCalledTimes(1)
   })
 
-  it("refuses while a claim is in flight and never reaches logout", () => {
-    state.blocked = true
+  it("refuses while a claim is in flight and never reaches logout", async () => {
     render()
+    await claimInFlight()
     openLogout()
     expect(menu()).toBeNull()
     expect(dialog("Registration in progress")).not.toBeNull()
@@ -263,24 +268,25 @@ describe("logout gate", () => {
     expect(state.logout).not.toHaveBeenCalled()
   })
 
-  it("reads the claim at the click, not at the last render", () => {
+  it("reads the claim at the click, not at the last render", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
     render()
     click("Open menu")
-    state.blocked = true
+    await claimInFlight()
     click("Log out")
     expect(dialog("Registration in progress")).not.toBeNull()
     click("OK")
     click("Open menu")
-    state.blocked = false
+    claimEscalates()
     click("Log out")
     expect(dialog("Log out")).not.toBeNull()
   })
 
-  it("keeps the open popup when the claim settles underneath it", () => {
-    state.blocked = true
+  it("keeps the open popup when the claim settles underneath it", async () => {
     render()
+    await claimInFlight()
     openLogout()
-    state.blocked = false
+    await claimSettles()
     render()
     expect(dialog("Registration in progress")).not.toBeNull()
     expect(dialog("Log out")).toBeNull()
@@ -289,10 +295,10 @@ describe("logout gate", () => {
     expect(dialog("Log out")).not.toBeNull()
   })
 
-  it("leaves a locked wallet's Log out alone even with a claim in flight", () => {
+  it("leaves a locked wallet's Log out alone even with a claim in flight", async () => {
     state.unlocked = false
-    state.blocked = true
     render()
+    await claimInFlight()
     openLogout()
     expect(dialog("Log out")).not.toBeNull()
     click("Confirm logout")

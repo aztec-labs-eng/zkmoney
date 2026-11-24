@@ -9,6 +9,9 @@ import {
   selectPendingEntry,
   claimTerms,
   reservedUntil,
+  registrationAddressPublished,
+  canManualRegistrationSweep,
+  ticketSignupFunding,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -43,7 +46,6 @@ import { SpeedRow } from "../../withdraw/speedChoice"
 import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import type { SignupStage } from "../oxideOnboarding"
-import { registrationAddressPublished } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { useRegistrationStage } from "../../registration/openRegistration"
@@ -60,14 +62,16 @@ import {
 } from "../onboardingErrorCopy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { formatTokenAmount, swapAssetsLabel } from "../../deposit/DepositTermsRows/DepositTermsRows"
-import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
+import {
+  formatDepositDue,
+  formatDepositSeen,
+} from "@obsidion/wallet-features/registration/depositAmounts"
 import { RegistrationSheet, type RegistrationCheck } from "../RegistrationSheet/RegistrationSheet"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { RegistrationRefundAction } from "../RegistrationRefundAction/RegistrationRefundAction"
 import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
-import { canManualRegistrationSweep, ticketSignupFunding } from "@obsidion/front-core"
 import { InvitationStep, type InviteNotice } from "../steps/InvitationStep/InvitationStep"
 import { ClaimTagModal } from "../steps/ClaimTagModal"
 import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
@@ -79,16 +83,17 @@ import {
   depositChainLabel,
   PAYLINK_TICKET_PAUSED_MESSAGE,
   PAYLINK_TICKET_REFUSED_MESSAGE,
-  askedTotal,
+  useRegistrationTerms,
+} from "../../registration/registrationTerms"
+import {
   quotedRegistrationKind,
   registrationQuote,
   scheduleForRecord,
   signedSchedule,
   signedWithoutSchedule,
   termsUnpriced,
-  useRegistrationTerms,
-} from "../../registration/registrationTerms"
-import { admissionRules, askRules } from "../../registration/askRules"
+} from "@obsidion/wallet-features/registration/registrationAsk"
+import { admissionRules, askedTotal, askRules } from "../../registration/askRules"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
 import { pendingEntry } from "@obsidion/wallet-features/engine/registration/registrationTasks"
 import { useSession } from "../../../session/session"

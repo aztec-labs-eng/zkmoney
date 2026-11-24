@@ -25,6 +25,12 @@ import {
   type SignInput,
   type Session,
   tokenMetadata,
+  type OnboardingKeys,
+  RAIL_REGISTERED,
+  generationFactories,
+  withTimeout,
+  unlockedSessionKeys,
+  getOxideToken,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -58,23 +64,17 @@ import {
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
-import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
-import { withTimeout } from "@obsidion/front-core"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import {
   DepositReadError,
   EmptyDepositError,
 } from "@obsidion/wallet-features/deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
-import { saveIdentity, type OnboardingKeys } from "../../session/account"
+import { saveIdentity } from "../../session/account"
 import { markCreatedHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
-import { claimSponsorContext } from "../registration/claimSponsorship"
-import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
-import { RAIL_REGISTERED } from "../registration/rails"
-import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {
@@ -92,7 +92,13 @@ import {
 } from "../withdraw/withdrawGateway"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { readBackupAddTakesMs } from "./backupAddTime"
-import { backupMoveTokens, moveCap, moveCount, readMoveBalances } from "./backupMoveTokens"
+import {
+  backupMoveTokens,
+  moveCap,
+  moveCount,
+  readMoveBalances,
+  spendShapes,
+} from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
 import { fundingSummary } from "./backupPasskeyCopy"
 import { rerootToPasskeySet, sessionChanged, type RerootDeps } from "./rerootToPasskeySet"
@@ -436,7 +442,7 @@ export async function buildBackupFlowDeps(input: {
     const predicts = (factory: Address) =>
       sameHex(predictAccountAddressLocally(factory, bootstrap), owner)
     if (predicts(env.env.factory)) return env.env.factory
-    const generations = await loadOxideGenerations(wallet, contractService, session.page)
+    const generations = await session.page.oxideGenerations(wallet, contractService)
     const found = generationFactories(generations).find(predicts)
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!found) throw new Error("no account factory predicts the account from this wallet's keys")
@@ -638,7 +644,7 @@ export async function buildBackupFlowDeps(input: {
         }),
         liveFunding(0n),
         readBackupAddTakesMs(session.burnDurations, session.page, wallet.node),
-        readMoveBalances(chain, wallet, contractService, keys.account.getAddress()),
+        readMoveBalances(chain, spendShapes(wallet, contractService, keys.account.getAddress())),
         client.getBlockNumber(),
         linksOf(keys.account.getAddress().toString()).then(({ open }) => open),
       ])
@@ -676,7 +682,7 @@ export async function buildBackupFlowDeps(input: {
     fundable: () =>
       withTimeout(
         Promise.all([
-          getWebOxideToken(wallet, contractService, l2Token).then((oxide) =>
+          getOxideToken(wallet, contractService, l2Token).then((oxide) =>
             readSpendShape(wallet, oxide, keys.account.getAddress()),
           ),
           moveCap(chain, l2Token),
@@ -732,7 +738,7 @@ export async function buildBackupFlowDeps(input: {
       const [token, unit, sponsor, deployment, withdrawalFee] = await Promise.all([
         tokenService.fetchTokenInformation(),
         tokenMetadata({ chain }, bridgeUnderlying(envTuple) as Address),
-        claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
+        sponsorDeps.session.page.sponsors.context(sponsorDeps, RAIL_REGISTERED),
         currentDeployment(envTuple, "plain"),
         withdrawalExecutorFee(chain, envTuple, "plain"),
       ])
@@ -804,7 +810,7 @@ export async function buildBackupFlowDeps(input: {
         const { source } = await signedChange()
         return readSpendShape(
           wallet,
-          await getWebOxideToken(wallet, contractService, token),
+          await getOxideToken(wallet, contractService, token),
           (await oneKeyAccount(source)).getAddress(),
         )
       },
@@ -820,7 +826,10 @@ export async function buildBackupFlowDeps(input: {
           const acting = await oneKeyAccount(source)
           const [tokenService, sponsor] = await Promise.all([
             sponsoredTokenService(session.page, acting, token),
-            claimSponsorContext({ ...sponsorDeps, account: acting }, RAIL_REGISTERED),
+            sponsorDeps.session.page.sponsors.context(
+              { ...sponsorDeps, account: acting },
+              RAIL_REGISTERED,
+            ),
           ])
           await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
             userAccount: acting,

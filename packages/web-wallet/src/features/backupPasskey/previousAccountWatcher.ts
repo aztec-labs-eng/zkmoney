@@ -23,6 +23,10 @@ import {
   type SavedPreviousAccount,
   type Session,
   type TxOutcome,
+  RAIL_REGISTERED,
+  type SponsorParts,
+  unlockedSessionKeys,
+  getOxideToken,
 } from "@obsidion/front-core"
 import {
   normalizePubkeyHex,
@@ -33,12 +37,7 @@ import {
   type RecoveryMetadata,
   type TokenService,
 } from "@obsidion/sdk"
-import { getWebOxideToken } from "../../config/classArtifacts"
 import { usdAtomicFloor } from "../../ui/format"
-import { claimSponsorContext, type SponsorParts } from "../registration/claimSponsorship"
-import { loadOxideGenerations } from "../registration/oxideGenerations"
-import { RAIL_REGISTERED } from "../registration/rails"
-import { unlockedSessionKeys } from "../registration/registrationResume"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { backupMoveTokens, moveCap } from "./backupMoveTokens"
 import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
@@ -46,7 +45,7 @@ import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
   /** The session these parts are of: its keys sign and its record names the account. */
-  session: SponsorParts & Pick<Session, "contractService">
+  session: SponsorParts & Pick<Session, "contractService" | "auth">
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {
@@ -643,7 +642,7 @@ export class PreviousAccountWatcher {
     const plans = await Promise.all(
       tokens.map(async (token) => {
         const [shape, most, dust] = await Promise.all([
-          getWebOxideToken(previous.wallet, contractService, token.l2Token).then((oxide) =>
+          getOxideToken(previous.wallet, contractService, token.l2Token).then((oxide) =>
             readSpendShape(previous.wallet, oxide, account.getAddress()),
           ),
           cap ?? moveCap(previous.session.page.chain, token.l2Token),
@@ -747,7 +746,7 @@ async function moveDeps(
     shape: async () =>
       readSpendShape(
         wallet,
-        await getWebOxideToken(wallet, contractService, token.l2Token),
+        await getOxideToken(wallet, contractService, token.l2Token),
         account.getAddress(),
       ),
     cap: cap ?? (await moveCap(session.page.chain, token.l2Token)),
@@ -755,7 +754,10 @@ async function moveDeps(
     send: async (amount, onTxHash, signal) => {
       const [tokenService, sponsor] = await Promise.all([
         sponsoredTokenService(session.page, account, token.l2Token),
-        claimSponsorContext({ session, wallet, account, contractService }, RAIL_REGISTERED),
+        session.page.sponsors.context(
+          { session, wallet, account, contractService },
+          RAIL_REGISTERED,
+        ),
       ])
       if (signal.aborted) throw new WalletError("aborted", "the move was stopped")
       watch.sending()
@@ -797,7 +799,7 @@ async function namedOnL1(
   l2Address: string,
 ): Promise<boolean> {
   const contractService = await session.contractService.ready()
-  const generations = await loadOxideGenerations(wallet, contractService, session.page)
+  const generations = await session.page.oxideGenerations(wallet, contractService)
   const outcome = await resolveOxideIdentity(
     { ...generations, admissibleRollupVersions: new Set([generations.rollupVersion]) },
     deriveBootstrapKey(secretKey).address,

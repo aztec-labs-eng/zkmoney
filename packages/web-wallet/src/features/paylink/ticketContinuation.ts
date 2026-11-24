@@ -10,15 +10,15 @@ import {
   feeField,
   updateRegistrationTerms,
   quoteExpired,
+  loadedRegistrations,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
+import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../registration/registrationTerms"
 import {
-  PAYLINK_TICKET_REFUSED_MESSAGE,
   registrationOffer,
   signedSchedule,
-} from "../registration/registrationTerms"
+} from "@obsidion/wallet-features/registration/registrationAsk"
 import { readRegistrationStage } from "@obsidion/wallet-features/engine/registration/registrationStage"
-import { loadedRegistrations } from "../registration/webRegistration"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"

@@ -3,13 +3,14 @@
  * session it opens shares it. It reaches the host only through `WalletPlatform`.
  */
 import type { Pace } from "@obsidion/core/cadence"
-import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
+import type { PasskeyTypes, SignInRoute, SourceGenerationModule } from "@obsidion/core/types"
 import type {
   ContractService,
   ContractServiceOptions,
   IContractServiceStorage,
   Network,
   ObsidionAccount,
+  ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
@@ -31,6 +32,10 @@ import type { Namespace, Session, SessionParts } from "../session/session"
 import type { PrimedReads } from "../../oxide/chainFacts"
 import type { RetiredDatabase } from "../../core/migration/historicActivityImport"
 import type { IStorageAdapter } from "../../core/storages/adapter"
+import type { OxideIdentityDeps } from "../../oxide/oxideIdentityGeneration"
+import type { BoundedAuthKeys } from "../../oxide/oxideRegistration"
+import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
+import { MAX_PASSKEY_CANDIDATES } from "../../oxide/passkeyCredentialByTag"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
   l1PublicClient,
@@ -38,6 +43,7 @@ import {
   type PageChainConfig,
   type PageChainCore,
 } from "./pageChain"
+import { loadOxideGenerations } from "./oxideGenerations"
 
 /**
  * The front's passkey policy, which a ceremony gate asks before it holds a sheet, and how a
@@ -102,6 +108,12 @@ export interface SessionHolder {
   ): WalletIdentity | null | undefined
   /** Reloads the page when another tab switched the device to an account other than `l2Address`. */
   reloadIfSessionSwitched(session: Session, l2Address: string): boolean
+}
+
+/** The Aztec generations this build reads beside its own, each from its own bundle. */
+export interface SourceGenerations {
+  /** The bundle built for Aztec `major`, loaded once. */
+  load(major: string): Promise<SourceGenerationModule>
 }
 
 /** Where the front goes when the wallet leaves the page. */
@@ -346,6 +358,7 @@ export interface WalletPlatform {
   session: SessionHolder
   navigation: Navigation
   storage: { tabStash: TabStash; wallet: WalletKeyValue; account: AccountStorage }
+  generations: SourceGenerations
   errors: PlatformErrors
   telemetry: PlatformTelemetry
   links: LinkOrigins
@@ -404,6 +417,13 @@ export interface Page extends PageWallet {
   chain: PageChainCore
   /** Who pays each sponsored batch, over the auth service of the session it runs in. */
   sponsors: PageSponsors
+  /** The identity generations an account resolves over: this rollup's ClaimFPC catalog and the retired rollups the manifest names. */
+  oxideGenerations(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+  ): Promise<OxideIdentityDeps>
+  /** At most `MAX_PASSKEY_CANDIDATES` of `account`'s installed passkey keys, with its total count. */
+  readAuthKeys(account: Address): Promise<BoundedAuthKeys>
 }
 
 /**
@@ -427,6 +447,12 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
     registerSponsorFpc: false,
   })
+  const chain = openPageChain(
+    config,
+    { query, database, client: () => l1PublicClient(config) },
+    config.contractServiceOptions.resolveClassArtifact,
+    primed,
+  )
   return {
     platform,
     database,
@@ -445,12 +471,11 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     manifestGate: manifestGate(contractService),
     registrationTurn: createTurn(),
     config,
-    chain: openPageChain(
-      config,
-      { query, database, client: () => l1PublicClient(config) },
-      config.contractServiceOptions.resolveClassArtifact,
-      primed,
-    ),
+    chain,
     sponsors: pageSponsors(platform.errors),
+    oxideGenerations: (wallet, contractService) =>
+      loadOxideGenerations(wallet, contractService, { chain }),
+    readAuthKeys: (account) =>
+      createOxideL1Reader(chain.l1Client()).readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
   }
 }

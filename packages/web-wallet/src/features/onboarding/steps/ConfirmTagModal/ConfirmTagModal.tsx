@@ -5,7 +5,7 @@ import type { SignInKeyChoice } from "@obsidion/passkey-web"
 import type { RememberedAccount } from "../../../../platform/auth/WebPasskeyIdentityMap"
 import { KeyCards } from "../../../identity/KeyCards"
 import { OnboardingCard } from "../../OnboardingCard"
-import { tagError } from "../../../registration/tagError"
+import { tagError } from "@obsidion/wallet-features/registration/tagError"
 import { fmt, fmtNodes } from "../../../../lib/fmt"
 import copy from "./ConfirmTagModal.copy"
 import styles from "./ConfirmTagModal.module.css"
@@ -413,7 +413,7 @@ export function ConfirmTagModal({
         </label>
         {start && typed && !valid && !start.notice && (
           <p className="ww-invite__error" role="alert">
-            {tagError(typed)}
+            {tagError(typed, normalised)}
           </p>
         )}
         {start?.resolving && <p className="ww-invite__checking">{copy.findingPasskey}</p>}

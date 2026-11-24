@@ -48,10 +48,7 @@ vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
   withdrawalExecutorFee: async () => FEE,
   withdrawalExecutor: async () => ({ fee: FEE }),
 }))
-const { claimSponsorRail } = vi.hoisted(() => ({
-  claimSponsorRail: vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } })),
-}))
-vi.mock("../../../../src/features/registration/claimSponsorship", () => ({ claimSponsorRail }))
+const claimSponsorRail = vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } }))
 
 vi.mock("../../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   findHistoricTuple: vi.fn(async () => null),
@@ -141,6 +138,7 @@ beforeEach(() => {
     txAmountCap: async () => 5166n * 10n ** 18n,
     tokenImmutablesOf: async () => ({ symbol: "DAI", decimals: 18 }),
   })
+  Object.assign(page.sponsors, { rail: claimSponsorRail })
   switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
 afterEach(closeSession)

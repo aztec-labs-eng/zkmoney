@@ -39,6 +39,7 @@ import {
   isNativeEth,
   NATIVE_ETH,
   type SipaFundingToken,
+  type Page,
   type Session,
   healRegistrationDeposits,
   type RegistrationSeedStores,
@@ -48,6 +49,9 @@ import {
   emptiedError,
   readSipaDeployed,
   predictSipaCandidate,
+  registrationRecordForSipa,
+  registrationCandidates,
+  seedRegistrationCandidates,
 } from "@obsidion/front-core"
 import {
   predictAccountAddress,
@@ -59,11 +63,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../../session/pageChain"
 import { l1PublicClient, requireTupleField } from "../../../config/oxideTuple"
-import {
-  registrationCandidates,
-  seedRegistrationCandidates,
-} from "../../registration/registrationRederive"
-import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
 import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
@@ -525,7 +524,7 @@ export async function readStrandedToken(
  */
 async function rederiveRegistrationDeposit(
   own: RegistrationSeedStores,
-  page: PageFacts,
+  page: PageFacts & Pick<Page, "now">,
   networkId: string,
   sipa: Address,
 ) {

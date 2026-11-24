@@ -372,7 +372,6 @@ outside BootGate.tsx  # ZKM-1668
 outside boot.tsx  # ZKM-1668
 outside bootWarmup.ts  # ZKM-1668
 outside browserSupport.ts  # ZKM-1668
-outside config/classArtifacts.ts  # ZKM-1668
 outside config/endpointOverrides.ts  # ZKM-1668
 outside config/env.ts  # ZKM-1668
 outside config/features.ts  # ZKM-1668

@@ -66,8 +66,6 @@ import {
   type SponsoredAllowance,
   type UpgradePricing,
   valueOf,
-  createOxideL1Reader,
-  MAX_PASSKEY_CANDIDATES,
   fundingTransfers,
   chainPricing,
   healRegistrationDeposits,
@@ -78,6 +76,12 @@ import {
   resolverDeployments,
   openSipaDiscovery,
   openSipaKeys,
+  createSubscriptionChecks,
+  sponsoredRail,
+  type RailQuery,
+  registrationCandidates,
+  seedRegistrationCandidates,
+  chainFunding,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -130,16 +134,11 @@ import {
 } from "@obsidion/wallet-features/notifications/notifications"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
-import { chainFunding } from "../features/registration/registrationFunding"
-import { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
-import { admissionRules } from "../features/registration/askRules"
-import { generationAddresses } from "../features/registration/generationAddresses"
-import { loadOxideGenerations } from "../features/registration/oxideGenerations"
-import { unlockedSessionKeys } from "../features/registration/registrationResume"
+import { admissionRules, askRules } from "../features/registration/askRules"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
-import { registrationPricing } from "../features/registration/registrationPricing"
-import { registrationRecovery } from "../features/registration/registrationRecovery"
+import { registrationPricing } from "@obsidion/wallet-features/engine/registration/registrationPricing"
+import { registrationRecovery } from "@obsidion/wallet-features/engine/registration/registrationRecovery"
 import {
   registrationDetection,
   registrationEntry,
@@ -148,12 +147,8 @@ import {
   registrationRederive,
   registrationRefunds,
 } from "@obsidion/wallet-features/engine/registration/registrationTasks"
-import {
-  registrationCandidates,
-  seedRegistrationCandidates,
-} from "../features/registration/registrationRederive"
-import { sponsoredRail, type RailQuery } from "../features/registration/sponsoredRailReadiness"
-import { buildWebDetectionDeps, runDetectionTick } from "../features/registration/webRegistration"
+import { buildWebDetectionDeps } from "../features/registration/webRegistration"
+import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
@@ -538,14 +533,6 @@ export function sessionFront(
           contractService,
         },
         {
-          sessionKeys: unlockedSessionKeys,
-          generations: loadOxideGenerations,
-          readAuthKeys: (page, account) =>
-            createOxideL1Reader(l1PublicClient(page.config)).readAuthKeysCounted(
-              account,
-              MAX_PASSKEY_CANDIDATES,
-            ),
-          generationAddresses,
           savedRotations: (session) => savedRotations(rotationView(session).get()),
           stillCommitted,
           signInDeps,
@@ -733,12 +720,13 @@ export function sessionFront(
     save: (identity) => saveIdentity(deps.page, identity),
     now: session.page.now,
   })
-  const recovery = registrationRecovery(registrationBroadcasts)
+  const recovery = registrationRecovery(askRules, registrationBroadcasts)
   const refunds = registrationRefunds({ ...registrationBroadcasts, recovery })
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(
     page.query,
     chainPricing(() => session.page),
+    askRules,
   )
   const funding = fundingTransfers(
     page.query,

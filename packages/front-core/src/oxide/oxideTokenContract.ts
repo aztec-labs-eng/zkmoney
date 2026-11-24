@@ -8,7 +8,7 @@ import {
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 
 /** The deployment's L2 token, registered in this PXE: it sends a SIPA's `SIPA` event. */
-export async function getWebOxideToken(
+export async function getOxideToken(
   wallet: ObsidionWallet,
   contractService: Pick<ContractService, "getArtifactForContract">,
   l2Token: string,

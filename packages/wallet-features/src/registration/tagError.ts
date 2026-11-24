@@ -1,14 +1,13 @@
-import { normalizeTag } from "@obsidion/front-core"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
 
 /**
  * Why a typed tag was refused, for the inline error under the field. One reason, not the rulebook:
  * the input is checked on every keystroke, so a half-typed tag should not recite every rule it has
- * not broken. `normalizeTag` stays the authority on whether a tag is usable at all; this only
- * explains a no it already returned.
+ * not broken. The caller passes `normalizeTag`'s answer for `typed` as `normalized`: it stays the
+ * authority on whether a tag is usable at all, and this only explains a no it already returned.
  */
-export function tagError(typed: string): string | undefined {
-  if (normalizeTag(typed) !== null) return undefined
+export function tagError(typed: string, normalized: string | null): string | undefined {
+  if (normalized !== null) return undefined
   const bare = typed
     .trim()
     .toLowerCase()

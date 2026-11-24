@@ -78,10 +78,6 @@ vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
   withdrawalExecutorFee: async () => FEE,
   withdrawalExecutor: async () => ({ fee: FEE }),
 }))
-vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
-  noteSubscribed: vi.fn(),
-}))
 vi.mock("../../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   findHistoricTuple: vi.fn(),
   historicSponsorTargets: vi.fn(),
@@ -146,6 +142,7 @@ beforeEach(() => {
     oxideTuple: async () => mockTuple(),
     txAmountCap: async () => TX_AMOUNT_CAP,
   })
+  Object.assign(page.sponsors, { context: async () => ({ fpcAddress: {}, policy: {} }) })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
 afterEach(closeSession)

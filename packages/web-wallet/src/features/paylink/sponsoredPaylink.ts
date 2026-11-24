@@ -38,16 +38,43 @@ import {
   type WalletPlatform,
   committedProverTip,
   quoteExpired,
-} from "@obsidion/front-core"
-import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
-import {
+  RAIL_REGISTERED,
+  RAIL_VOUCHER,
+  cacheFreshClaim,
+  createRegistrationBroadcaster,
+  registrationBroadcastCalls,
+  noteSubscribed,
   trackSubmission,
   trackWithdrawalSubmission,
   type BurnTx,
   TxInFlightError,
   type PaylinkRecovery,
   type SubmissionTracker,
+  parseEscrowAmount,
+  PaylinkWindowClosedError,
+  type TokenInTxService,
+  newWithdrawalLocalId,
+  upsertSavedL1WalletContact,
+  type AddressScreener,
+  type WithdrawalRecord,
+  readPaylinkNote,
+  paylinkWindows,
+  withdrawalAmounts,
+  withdrawalRecipients,
+  currentRegistration,
+  goldenTicketCoverage,
+  allowanceCovers,
+  deriveAllowanceState,
+  type OperationKind,
+  type PendingRegistrationRecord,
+  deadline,
+  TimeoutError,
+  withTimeout,
+  canCancelAt,
+  linkMadeBy,
+  loadedRegistrations,
 } from "@obsidion/front-core"
+import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
   PaylinkService,
   type ContractService,
@@ -79,35 +106,15 @@ import {
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../registration/registrationTerms"
 import {
-  parseEscrowAmount,
-  PaylinkWindowClosedError,
-  type TokenInTxService,
-  newWithdrawalLocalId,
-  upsertSavedL1WalletContact,
-  type AddressScreener,
-  type WithdrawalRecord,
-  readPaylinkNote,
-  paylinkWindows,
-  withdrawalAmounts,
-  withdrawalRecipients,
-  currentRegistration,
-  goldenTicketCoverage,
-  allowanceCovers,
-  deriveAllowanceState,
-  type OperationKind,
-  type PendingRegistrationRecord,
-} from "@obsidion/front-core"
-import {
-  PAYLINK_TICKET_REFUSED_MESSAGE,
   registrationOffer,
   signedSchedule,
-} from "../registration/registrationTerms"
+} from "@obsidion/wallet-features/registration/registrationAsk"
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
-import { deadline, TimeoutError, withTimeout } from "@obsidion/front-core"
 import {
   firePaylinkEvent,
   paylinkAmountBucket,
@@ -121,18 +128,11 @@ import {
   historicTokenContext,
 } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import {
-  claimSponsorContext,
-  claimSponsorRail,
-  noteSubscribed,
-} from "../registration/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
-import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
-import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
+import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   burnPayout,
@@ -156,12 +156,6 @@ import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
 } from "../broadcasts/registrationExecutor"
-import {
-  cacheFreshClaim,
-  createWebRegistrationBroadcaster,
-  registrationBroadcastCalls,
-} from "../registration/webRegistrationBroadcast"
-import { loadedRegistrations } from "../registration/webRegistration"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
@@ -646,7 +640,7 @@ export class VoucherReadError extends WalletError {
 /** The voucher rail's sponsor context, or undefined where this deployment declares no such rail. */
 async function voucherSponsor(deps: ReadyPaylinkDeps): Promise<ClaimSponsorContext | undefined> {
   try {
-    return (await claimSponsorRail(deps, RAIL_VOUCHER)).sponsor
+    return (await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)).sponsor
   } catch (err) {
     if (err instanceof UnknownRailError) return undefined
     throw new VoucherReadError(err)
@@ -691,8 +685,8 @@ export async function voucherAvailable(input: SponsoredPaylinkDeps): Promise<boo
       (async () => {
         const deps = await readyPaylinkDeps(input)
         // The deployment has to offer the rail at all — an older one has no voucher slot.
-        await claimSponsorRail(deps, RAIL_VOUCHER)
-        const { sponsor } = await claimSponsorRail(deps, RAIL_REGISTERED)
+        await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)
+        const { sponsor } = await deps.session.page.sponsors.rail(deps, RAIL_REGISTERED)
         const allowance = await readClaimFpcAllowance(
           deps.wallet,
           sponsor.fpcAddress,
@@ -754,7 +748,7 @@ async function createSponsoredLinkFlow(
   const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo, senderTag, voucher = false } = opts
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
   // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
   // eslint-disable-next-line local/no-swallow -- ZKM-1671
@@ -1144,7 +1138,10 @@ export async function claimRail(
     return { sponsor: voucherRail, voucherRail }
   }
   try {
-    return { sponsor: await claimSponsorContext(deps, RAIL_REGISTERED), voucherRail: undefined }
+    return {
+      sponsor: await deps.session.page.sponsors.context(deps, RAIL_REGISTERED),
+      voucherRail: undefined,
+    }
   } catch (err) {
     const voucherRail = await linkVoucher(deps, params, VOUCHER_CHECK_TIMEOUT_MS)
     if (!voucherRail) throw err
@@ -1316,7 +1313,7 @@ async function registrationPublish(
       let noted: Promise<unknown> | undefined
       const release = holdBroadcast(address)
       try {
-        await createWebRegistrationBroadcaster(sender)(built.payload, {
+        await createRegistrationBroadcaster(sender)(built.payload, {
           onTxHash: async (txHash) => {
             noted = owed(txHash)
             await noted
@@ -1579,7 +1576,7 @@ async function claimLinkToL1Flow(
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED, { tuple })
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   const bridgeLeg =
     bridge &&
@@ -1797,7 +1794,7 @@ async function recoverSponsoredLinkFlow(
   }
   const { deps, tuple } = await refundDepsForRow(liveDeps, row)
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED, { tuple })
   const expired = row?.untilClaimable != null && now > row.untilClaimable
   const refundKind: PaylinkRecovery = expired ? "reclaim" : "cancel"
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {

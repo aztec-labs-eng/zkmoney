@@ -35,6 +35,7 @@ import {
   l1Balances,
   type L1Balances,
   readL1DepositTokenBalance,
+  registrationFunnel,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -55,12 +56,11 @@ import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { pageBackupReminder, type BackupReminder } from "../features/backupPasskey/backupReminder"
-import { registrationCustody } from "../features/registration/openRegistration"
+import { registrationCustody } from "@obsidion/wallet-features/engine/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "../features/contacts/registryResolution"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
-import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"

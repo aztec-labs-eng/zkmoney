@@ -16,18 +16,20 @@ import { WalletError } from "@obsidion/core/errors"
 import type { Hex } from "viem"
 import {
   UnverifiedOxideIdentityError,
-  createOxideL1Reader,
-  deriveBootstrapKey,
   requireVerifiedIdentity,
-  resolveOxideAccountFactory,
   resolveOxideIdentity,
   type IdentityGeneration,
-  type NameClaimRecord,
-  type NameClaims,
   type VerifiedOxideIdentity,
-  type Session,
-  type SponsorAccounts,
-} from "@obsidion/front-core"
+} from "../../oxide/oxideIdentityGeneration"
+import { createOxideL1Reader, resolveOxideAccountFactory } from "../../oxide/oxideRegistrationDeps"
+import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
+import { requireTupleField, type RegistrationPage } from "../registration/registrationFacts"
+import type { NameClaimRecord, NameClaims } from "../account/nameClaims"
+import type { OnboardingKeys } from "../registration/onboardingKeys"
+import type { Session } from "../session/session"
+import type { SponsorAccounts, SponsorSession } from "./sponsorAccounts"
+import type { SubscriptionChecks } from "./subscriptionChecks"
+import type { Page } from "../page/page"
 import {
   type ContractService,
   claimFpcCatalogAddresses,
@@ -41,6 +43,7 @@ import {
   type ClaimFpcRailPolicy,
   type ClaimSponsorContext,
   type ClaimSubscribeContext,
+  type FpcRefuelTarget,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -48,38 +51,35 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
-import {
-  collectOnboardingKeys,
-  sessionOwnsAccount,
-  type OnboardingKeys,
-} from "../../session/account"
-import { buildClaimSubscribeWitness } from "./registrationDeps"
+import { buildClaimSubscribeWitness } from "../registration/registrationAdapters"
 import {
   registrationGateWitness,
   RegistrationPendingError,
   type RegistrationPending,
 } from "./registrationRail"
-import { loadOxideGenerations } from "./oxideGenerations"
-import { generationAddresses } from "./generationAddresses"
-import { cacheNameClaimFromLog } from "./webRegistration"
+import { loadOxideGenerations } from "../page/oxideGenerations"
+import { generationAddresses } from "../page/generationAddresses"
+import { cacheNameClaimFromLog } from "../registration/nameClaimLog"
+import { collectOnboardingKeys, sessionOwnsAccount } from "../registration/onboardingKeys"
 
 /**
  * What a sponsored batch uses of its session: the page's sponsors name the payer, and the batch owes
  * its FPC a refuel check.
  */
-export type SponsorParts = Pick<
-  Session,
-  "auth" | "nameClaims" | "identity" | "page" | "subscriptionChecks" | "oweFpcRefuel"
->
+export interface SponsorParts extends Pick<Session, "nameClaims" | "identity"> {
+  auth: SponsorSession
+  page: Session["page"] & SponsorPage
+  subscriptionChecks: SubscriptionChecks
+  oweFpcRefuel: (fpc: FpcRefuelTarget) => void
+}
+
+/** What a sponsored batch reads of its page: the rail's chain reads and the page's sponsors. */
+export interface SponsorPage extends RegistrationPage, Pick<Page, "sponsors"> {}
 
 export interface SponsorLegDeps {
   session: ClaimSponsorDeps["session"]
   wallet: ObsidionWallet
   account: ObsidionAccount
-  config: WebWalletConfig
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
   /** The rail whose subscription this leg is about — its gate decides the witness minted here. */
@@ -187,7 +187,6 @@ export async function claimSponsorContext(
   opts: ClaimSponsorRailOptions = {},
 ): Promise<ClaimSponsorContext> {
   const { sponsor, rail } = await claimSponsorRail(deps, railName, opts)
-  const { config } = deps.session.page
   if (opts.tuple && rail.gate !== "registration") {
     throw new WalletError(
       "config.invalid",
@@ -201,12 +200,11 @@ export async function claimSponsorContext(
       sponsor,
       rail,
       railName,
-      config,
       tuple: opts.tuple,
       accounts,
     })
   }
-  const leg = legFor(deps, config, sponsor, rail)
+  const leg = legFor(deps, sponsor, rail)
   const holder = await subscribedPayer(leg, accounts)
   if (holder) return withPayer(sponsor, holder, accounts.acting)
   return { ...sponsor, subscribe: await subscribeLeg(leg(accounts.acting)) }
@@ -214,17 +212,11 @@ export async function claimSponsorContext(
 
 /** The leg deps of one account on one registered instance. */
 const legFor =
-  (
-    deps: ClaimSponsorDeps,
-    config: WebWalletConfig,
-    sponsor: ClaimSponsorContext,
-    rail: ClaimFpcRailPolicy,
-  ) =>
+  (deps: ClaimSponsorDeps, sponsor: ClaimSponsorContext, rail: ClaimFpcRailPolicy) =>
   (account: ObsidionAccount): SponsorLegDeps => ({
     session: deps.session,
     wallet: deps.wallet,
     account,
-    config,
     fpcAddress: sponsor.fpcAddress,
     fpcArtifact: sponsor.fpcArtifact,
     rail,
@@ -255,7 +247,7 @@ type SubscriptionReadDeps = Pick<
   "wallet" | "account" | "fpcAddress" | "fpcArtifact"
 > & { rail: Pick<ClaimFpcRailPolicy, "railId">; session: SubscriptionSession }
 
-type SubscriptionSession = Pick<Session, "subscriptionChecks">
+type SubscriptionSession = Pick<SponsorParts, "subscriptionChecks">
 
 /** Whether `account` holds the rail's note on the registered instance `sponsor` names. */
 export async function holdsSubscription(
@@ -318,12 +310,12 @@ async function recoverNameClaim(
   nameClaims: Pick<NameClaims, "put">,
   secretKey: Parameters<typeof deriveBootstrapKey>[0],
   { address, tag }: { address: string; tag: string },
-  { config, chain }: PageFacts,
+  { chain }: Pick<RegistrationPage, "chain">,
 ): Promise<NameClaimRecord | null> {
   const tuple = await chain.oxideTuple.read()
   const accountFactory = resolveOxideAccountFactory({ tuple })
   const registry = requireTupleField(tuple, "registry") as Hex
-  const publicClient = l1PublicClient(config)
+  const publicClient = chain.l1Client()
 
   const oxideAccount = await createOxideL1Reader(publicClient).predictAccountAddress(
     accountFactory,
@@ -444,7 +436,6 @@ interface RegistrationSponsorContext {
   sponsor: ClaimSponsorContext
   rail: ClaimFpcRailPolicy
   railName: string
-  config: WebWalletConfig
   tuple?: OxideEnvTuple
   accounts: SponsorAccounts
 }
@@ -472,10 +463,7 @@ async function registrationSponsor(
   // note and the policy, not the registration gate. Minting on any instance needs the key, the
   // identity and a generation.
   if (railCovers(ctx.rail, token)) {
-    const holder = await subscribedPayer(
-      legFor(deps, ctx.config, ctx.sponsor, ctx.rail),
-      ctx.accounts,
-    )
+    const holder = await subscribedPayer(legFor(deps, ctx.sponsor, ctx.rail), ctx.accounts)
     if (holder) return withPayer(ctx.sponsor, holder, acting)
   }
   if (!ctx.tuple && !(await sessionOwnsAccount(deps.session, acting))) {
@@ -507,10 +495,7 @@ async function registrationSponsor(
     if (!railCovers(sponsor.rail, token)) continue
     // The payer travels with the instance: another generation's instance has its own.
     const accounts = current ? ctx.accounts : await accountsFor(deps, sponsor.sponsor)
-    const holder = await subscribedPayer(
-      legFor(deps, ctx.config, sponsor.sponsor, sponsor.rail),
-      accounts,
-    )
+    const holder = await subscribedPayer(legFor(deps, sponsor.sponsor, sponsor.rail), accounts)
     if (holder) return withPayer(sponsor.sponsor, holder, acting)
     const found = await registrationGateWitness(
       {
@@ -546,10 +531,7 @@ async function heldOnRetired(
     const sponsor = await sponsorAt(deps, ctx.railName, AztecAddress.fromStringUnsafe(address))
     if (!railCovers(sponsor.rail, token)) continue
     const accounts = await accountsFor(deps, sponsor.sponsor)
-    const holder = await subscribedPayer(
-      legFor(deps, ctx.config, sponsor.sponsor, sponsor.rail),
-      accounts,
-    )
+    const holder = await subscribedPayer(legFor(deps, sponsor.sponsor, sponsor.rail), accounts)
     if (holder) return withPayer(sponsor.sponsor, holder, ctx.accounts.acting)
   }
   return undefined

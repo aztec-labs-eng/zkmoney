@@ -50,6 +50,8 @@ import {
   type openMoves,
   type vaultSwapQuotes,
   type Session,
+  RAIL_REGISTERED,
+  type ClaimSponsorDeps,
 } from "@obsidion/front-core"
 import {
   buildBurnReleaseArgs,
@@ -68,8 +70,6 @@ import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
 import type { SavingsLine } from "./savingsLine"
 import {
   assertWithinWithdrawalLimit,
@@ -307,7 +307,7 @@ function browserAccount(
         throw new WalletError("move.overNetworkLimit", `${amount} over ${cap}`)
       if ((await sourceToken.getBalance()) < amount) throw new WalletError("move.overspent")
       const kit = { ...parts, tokenService: main }
-      const sponsor = await claimSponsorContext(kit, RAIL_REGISTERED)
+      const sponsor = await kit.session.page.sponsors.context(kit, RAIL_REGISTERED)
       const tokenInfo = await sourceToken.fetchTokenInformation()
       const options = withdrawalOptions(page.config, source.tuple)
       const { escrow, multiStep } = request.withdrawal

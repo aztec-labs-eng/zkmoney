@@ -27,10 +27,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     return { request: async () => ({ calls: [] }) }
   },
 }))
-vi.mock("../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: async () => ({ fpcAddress: "0xfpc", railId: 1, policy: {} }),
-  noteSubscribed: () => {},
-}))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: () => {} }))
 vi.mock("../../../src/features/requests/requestLinkCreation", () => ({
   requestLinkOrigin: () => "https://wallet.zk.money",
@@ -78,7 +74,12 @@ describe("useShortRequestLink", () => {
     h.announced.length = 0
     h.sendTx.mockReset()
     h.enabled = true
-    openTestSession({ wallet, account, contractService: {} })
+    openTestSession({
+      wallet,
+      account,
+      contractService: {},
+      sponsors: { context: async () => ({ fpcAddress: "0xfpc", railId: 1, policy: {} } as never) },
+    })
   })
   afterEach(async () => {
     await act(async () => roots.splice(0).forEach((root) => root.unmount()))

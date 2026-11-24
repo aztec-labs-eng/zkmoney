@@ -56,10 +56,6 @@ const unnamedGenerations = {
     },
   ],
 }
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => h.generations ?? unnamedGenerations,
-  generationFactories: () => [FACTORY],
-}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   createOxideL1Reader: () => ({
@@ -103,7 +99,11 @@ const oxideTuple = async () => ({
   registry: `0x${"22".repeat(20)}`,
   ensDomain: "zkmoney.eth",
 })
-const page = { config: { rpId: "localhost" }, chain: fakeReads({ oxideTuple }) } as never
+const page = {
+  config: { rpId: "localhost" },
+  chain: fakeReads({ oxideTuple }),
+  oxideGenerations: async () => h.generations ?? unnamedGenerations,
+} as never
 
 /** A gate that starts one attempt, picks `route`, and lets the approve-again tap through. */
 function gateFor(route?: "this-device" | "phone" | "security-key") {

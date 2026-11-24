@@ -16,20 +16,21 @@ import {
   type OxideResumeDeps,
   type RegistrationBroadcastPayload,
   type Service,
+  type Session,
   type Task,
+  createRegistrationBroadcaster,
+  type SponsorParts,
+  registrationBroadcastSeen,
+  unlockedSessionKeys,
+  knownRegistrations,
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
-import type { SponsorParts } from "../registration/claimSponsorship"
 import { buildRetrySignDeps } from "../registration/registrationDeps"
-import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
-import { rememberReissuedClaim } from "../registration/registrationTerms"
-import {
-  buildWebDetectionDeps,
-  knownRegistrations,
-  type DetectionStores,
-} from "../registration/webRegistration"
-import { createWebRegistrationBroadcaster } from "../registration/webRegistrationBroadcast"
+import { rememberReissuedClaim } from "@obsidion/wallet-features/engine/registration/receivedClaims"
+import { askRules } from "../registration/askRules"
+import { buildWebDetectionDeps } from "../registration/webRegistration"
+import type { DetectionStores } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 
 /** When the sweep stops accepting the payload: its claim's deadline, or its signed terms' if sooner. */
 export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number {
@@ -42,10 +43,12 @@ export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number
 export type RegistrationPayloads = Map<string, RegistrationBroadcastPayload>
 
 /** What a session's registration broadcasts read: the payloads it signed, and its stores. */
-export interface RegistrationBroadcastStores extends DetectionStores, SponsorParts {
-  registrationPayloads: RegistrationPayloads
-  accountRecord: Pick<AccountRecord, "get"> | null
-}
+export type RegistrationBroadcastStores = DetectionStores &
+  SponsorParts &
+  Pick<Session, "auth" | "device"> & {
+    registrationPayloads: RegistrationPayloads
+    accountRecord: Pick<AccountRecord, "get"> | null
+  }
 
 /**
  * Owe a registration's broadcast. `payload` is the session's own, so the first attempt reuses it;
@@ -91,7 +94,7 @@ async function rebuild(
       // A re-issued claim carries a new hold, and the stored terms follow it.
       signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
         const claim = await accountService.signDomain(...args)
-        rememberReissuedClaim(session.registrations, record, claim)
+        rememberReissuedClaim(askRules, session.registrations, record, claim)
         return claim
       },
     },
@@ -163,12 +166,11 @@ export function registrationExecutor(
         record,
         session,
       )
-      const broadcast = createWebRegistrationBroadcaster({
+      const broadcast = createRegistrationBroadcaster({
         wallet,
         account,
 
         contractService: await contractService.ready(),
-        config,
         handle: record.tag,
         session,
       })

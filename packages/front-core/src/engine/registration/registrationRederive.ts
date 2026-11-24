@@ -6,17 +6,24 @@
  */
 import type { Address, Hex } from "viem"
 import { REGISTRATION_SIGNED_FEES } from "@obsidion/core/constants"
-import {
-  composeWireNameHash,
-  deriveBootstrapKey,
-  deriveRegistrationAddress,
-  legacyRegistrationSalt,
-  type SipaDeposits,
-} from "@obsidion/front-core"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { PageFacts } from "../../session/pageChain"
-import { l1MulticallClient } from "../../config/oxideTuple"
-import { registrationAddressDeps } from "./registrationDeps"
+import { composeWireNameHash } from "../../core/services/wireDomain"
+import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
+import { deriveRegistrationAddress } from "../../oxide/oxideRegistration"
+import { legacyRegistrationSalt } from "../../oxide/oxideRegistrationDeps"
+import type { Page } from "../page/page"
+import { l1MulticallClient, type OxideEnv, type PageChainConfig } from "../page/pageChain"
+import type { QueryEntry } from "../runtime/query"
+import type { SipaDeposits } from "../deposits/sipaDeposits"
+import { registrationAddressDeps } from "./registrationAdapters"
+import type { RegistrationPage } from "./registrationFacts"
+
+/** What a wallet's registration addresses derive under: the page's registration facts, its L1 and
+ *  the resolver its oxide env names. */
+export type CandidatePage = Pick<Page, "now"> & {
+  config: RegistrationPage["config"] & Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">
+  chain: Omit<RegistrationPage["chain"], "oxideEnv"> & { oxideEnv: QueryEntry<OxideEnv> }
+}
 
 /** What every registration address of one wallet and name derives from. */
 export interface RegistrationCandidates {
@@ -29,7 +36,7 @@ export interface RegistrationCandidates {
 }
 
 export async function registrationCandidates(
-  page: PageFacts,
+  page: CandidatePage,
   networkId: string,
   secret: Fr,
   handle: string,

@@ -3,17 +3,18 @@ import {
   type PendingRegistrationRecord,
   type RegistrationRoute,
   type Session,
+  type OnboardingKeys,
 } from "@obsidion/front-core"
 import { base64UrlToBytes, renamePasskey } from "@obsidion/passkey-web"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { rememberUsertag, userHandleFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { collectOnboardingKeys, saveIdentity, type OnboardingKeys } from "../../session/account"
+import { collectOnboardingKeys, saveIdentity } from "../../session/account"
 import {
   openRegistration,
   registrationTagConfirmed,
-  type RegistrationReads,
-} from "./openRegistration"
+  type OpenRegistrationReads,
+} from "@obsidion/wallet-features/engine/registration/openRegistration"
 import { hasCustody } from "@obsidion/wallet-features/registration/admission"
 
 /** Claims `tag` over `replaced`, at a new address. */
@@ -33,7 +34,8 @@ export type ChosenNameClaim = (
 
 /** Replaces the registration still owed its deposit with a claim on `tag`, at a new address. */
 export async function chooseOwnName(
-  session: RegistrationReads & Pick<Session, "database" | "device" | "identity" | "auth" | "page">,
+  session: OpenRegistrationReads &
+    Pick<Session, "database" | "device" | "identity" | "auth" | "page">,
   tag: string,
   account: ObsidionAccount,
   claim: ClaimOver,

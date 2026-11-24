@@ -5,18 +5,15 @@ import {
   type ContractService,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import {
-  createOxideL1Reader,
-  retiredIdentityGenerations,
-  type OxideIdentityDeps,
-} from "@obsidion/front-core"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
+import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
+import { retiredIdentityGenerations } from "../../oxide/retiredIdentityGenerations"
+import { requireTupleField, type RegistrationPage } from "../registration/registrationFacts"
+import type { OxideIdentityDeps } from "../../oxide/oxideIdentityGeneration"
 
 export async function loadOxideGenerations(
   wallet: ObsidionWallet,
   contractService: ContractService,
-  { config, chain }: PageFacts,
+  { chain }: Pick<RegistrationPage, "chain">,
 ): Promise<OxideIdentityDeps> {
   const [tuple, identity, bindings, retired] = await Promise.all([
     chain.oxideTuple.read(),
@@ -27,7 +24,7 @@ export async function loadOxideGenerations(
   const rollupVersion = String(identity.rollupVersion)
   const retiredSources = retired ?? []
   return {
-    reader: createOxideL1Reader(l1PublicClient(config)),
+    reader: createOxideL1Reader(chain.l1Client()),
     registry: requireTupleField(tuple, "registry") as Address,
     rollupVersion,
     admissibleRollupVersions: new Set([

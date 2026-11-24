@@ -68,10 +68,6 @@ vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   l1PublicClient: () => ({ readContract, getCode }),
 }))
 const claimSponsorContext = vi.fn(async () => ({ fpcAddress: {}, policy: {} }))
-vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: (...args: unknown[]) => claimSponsorContext(...(args as [])),
-  noteSubscribed: vi.fn(),
-}))
 const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
 const fakeAuth = () => ({ getSecretKey: mockSecretKey })
@@ -122,7 +118,11 @@ const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) => {
       exitToL1PrivateSponsored: exitMock(),
     },
   }
-  const session = openTestSession({ ...kit, token: kit.tokenService })
+  const session = openTestSession({
+    ...kit,
+    token: kit.tokenService,
+    sponsors: { context: claimSponsorContext as never },
+  })
   return {
     ...kit,
     screener: { screen: vi.fn(screen) },

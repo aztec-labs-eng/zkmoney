@@ -22,6 +22,13 @@ import {
   feeField,
   loadRegistrationTerms,
   type ChosenTag,
+  type OnboardingKeys,
+  cacheConfirmedNameClaim,
+  closeRegistration,
+  loadedRegistrations,
+  drawTag,
+  routeGrantIsCurrent,
+  tagField,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
@@ -50,12 +57,7 @@ import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { firstInTab } from "../../../lib/trafficSource"
 import { statusForAttempt } from "../../../platform/auth/passkeyAttemptScope"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
-import {
-  collectOnboardingKeys,
-  enteredIdentity,
-  saveIdentity,
-  type OnboardingKeys,
-} from "../../../session/account"
+import { collectOnboardingKeys, enteredIdentity, saveIdentity } from "../../../session/account"
 import { handOffAccount, signedInAccount } from "../../../session/session"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import {
@@ -111,19 +113,14 @@ import {
   hasCustody,
   hasDepositAdmission,
 } from "@obsidion/wallet-features/registration/admission"
-import { admissionRules } from "../../registration/askRules"
-import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
+import { admissionRules, askRules } from "../../registration/askRules"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
-import { rememberReissuedClaim, wireTermsFundTicket } from "../../registration/registrationTerms"
-import {
-  abandonPendingRegistration,
-  buildWebDetectionDeps,
-  cacheConfirmedNameClaim,
-  closeRegistration,
-  loadedRegistrations,
-  runDetectionTick,
-} from "../../registration/webRegistration"
+import { rememberReissuedClaim } from "@obsidion/wallet-features/engine/registration/receivedClaims"
+import { wireTermsFundTicket } from "@obsidion/wallet-features/registration/registrationAsk"
+import { abandonPendingRegistration } from "@obsidion/wallet-features/engine/registration/abandonRegistration"
+import { buildWebDetectionDeps } from "../../registration/webRegistration"
+import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 import {
   claimTag,
   getClaimStatus,
@@ -1168,7 +1165,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
           accountService: {
             signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
               const claim = await accountService.signDomain(...args)
-              if (rememberReissuedClaim(session.registrations, rec, claim).ticketRefused)
+              if (rememberReissuedClaim(askRules, session.registrations, rec, claim).ticketRefused)
                 renewalRefused = true
               return claim
             },

@@ -11,6 +11,9 @@ import {
   memoryStore,
   openDatabase,
   pageSponsors,
+  loadOxideGenerations,
+  createOxideL1Reader,
+  MAX_PASSKEY_CANDIDATES,
   highFees,
   pageTokenServices,
   passThroughScreener,
@@ -36,6 +39,7 @@ import { pageTicketOffer } from "@obsidion/front-core"
 import { createPageReads, depositTokenReads, slotGrids } from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
+import { sourceGenerations } from "../../src/platform/browserPlatform"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -176,6 +180,10 @@ export function testPage(
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors({ sessionChanged: () => page.platform.errors.sessionChanged() }),
+    oxideGenerations: (wallet, contractService) =>
+      loadOxideGenerations(wallet, contractService, { chain }),
+    readAuthKeys: (account) =>
+      createOxideL1Reader(chain.l1Client()).readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
     landingRate: query<[], { rate: undefined }>("landingRate", {
       load: async () => ({ rate: undefined }),
     })(),
@@ -190,6 +198,7 @@ export function testPage(
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,
       l1: browserL1Exits(config, testWagmi, pace),
+      generations: sourceGenerations,
       databaseBackend: opfsBackend,
       contractStorage: {} as never,
       visible,
