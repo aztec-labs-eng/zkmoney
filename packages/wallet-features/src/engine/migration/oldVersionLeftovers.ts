@@ -4,17 +4,15 @@
  */
 import {
   isOtherRollupLink,
+  isStrandedMove,
   paylinkStatusIsUnspent,
+  savingsMoveDestination,
+  savingsMoveFigure,
   type FeedItem,
   type HoldingPrice,
   type MoveRecord,
-} from "@obsidion/front-core"
-import {
-  isStrandedMove,
-  savingsMoveDestination,
-  savingsMoveFigure,
   type SavingsAccount,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 export interface OldVersionLeftovers {
   /** What stranded Savings moves left there, in 18-decimal USD. */

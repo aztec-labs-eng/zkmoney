@@ -6,11 +6,11 @@ import {
   type PageChainCore,
   type QueryState,
   type ReadonlyStore,
+  type SavingsAccount,
   type UpgradePricing,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
-import type { SavingsAccount } from "@obsidion/front-core"
-import type { metadataRecordStates } from "@obsidion/wallet-features/engine/migration/metadataRecord"
+import type { metadataRecordStates } from "./metadataRecord"
 
 /** The account a run pays into: `webMetadataMigrationKey` saves its destination portal as its second segment. */
 export const upgradeRunAccount = (
@@ -66,7 +66,7 @@ export function upgradePricing({
   })
 }
 
-declare module "@obsidion/front-core" {
+declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     upgradePricing: ReadonlyStore<UpgradePricing>
     metadataRecordState: ReturnType<typeof metadataRecordStates> | null

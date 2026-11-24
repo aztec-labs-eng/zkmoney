@@ -133,14 +133,14 @@ import {
   upgradePhaseText,
   upgradeStopReason,
   upgradeStopText,
-} from "../upgradeCopy"
+} from "@obsidion/wallet-features/migration/upgradeCopy"
 import "../migration.css"
 import { sourceChainOpener } from "../../../platform/sourceChain"
 import {
   createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
   webMetadataMigrationKey,
-} from "../createWebMetadataMigration"
+} from "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"
 import {
   migrationDialogReason,
   setUpgradeStatus,
@@ -148,7 +148,10 @@ import {
   type MigrationDialogReason,
 } from "../migrationDialog"
 import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
-import { oldVersionWithdrawals, setWithdrawableSources } from "../oldVersionWithdraw"
+import {
+  oldVersionWithdrawals,
+  setWithdrawableSources,
+} from "@obsidion/wallet-features/engine/migration/oldVersionWithdraw"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,

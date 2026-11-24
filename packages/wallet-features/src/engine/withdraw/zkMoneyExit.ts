@@ -9,11 +9,11 @@ import {
   runMetadataMigration,
   type OldVersionWithdrawal,
   type RefundedMoves,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { FrozenMetadataMigrationSource, planFrozenSelfRefunds } from "@obsidion/sdk"
 import type { Pace } from "@obsidion/core/cadence"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
-import type { FrozenExitRead } from "@obsidion/wallet-features/engine/withdraw/frozenExitRun"
+import type { FrozenExitRead } from "./frozenExitRun"
 import {
   getOldVersionWithdrawalStore,
   pendingRefundIds,

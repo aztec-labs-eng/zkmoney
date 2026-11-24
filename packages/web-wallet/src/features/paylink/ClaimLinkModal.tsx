@@ -19,7 +19,10 @@ import { useCurrentOperation, useUserFlowActive } from "../operations/useOperati
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { WORKING_WARNING } from "../contacts/PayWorking"
-import { actionUpgradeTitle, claimUpgradeLead } from "../migration/upgradeCopy"
+import {
+  actionUpgradeTitle,
+  claimUpgradeLead,
+} from "@obsidion/wallet-features/migration/upgradeCopy"
 import copy from "./ClaimLinkModal.copy"
 
 export type ClaimStage = CreateStage | EmailClaimStage

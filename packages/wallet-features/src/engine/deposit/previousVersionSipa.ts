@@ -14,21 +14,21 @@ import {
   type RegistrationSeedStores,
   type SipaDepositFields,
   type Session,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { epochDay, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
-import { readSourceHistory } from "@obsidion/wallet-features/engine/migration/sourceHistoryReplay"
-import {
-  sourceResolverKeys,
-  type OpenSourceChain,
-} from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
-import copy from "@obsidion/wallet-features/deposit/recovery/sipaRecovery.copy"
+import { readSourceHistory } from "../migration/sourceHistoryReplay"
+import { sourceResolverKeys, type OpenSourceChain } from "../migration/sourceSipaSources"
+import copy from "../../deposit/recovery/sipaRecovery.copy"
 
 /** What the lookup reads of the session: the account, its deposit records and its key. */
 export type PreviousVersionSession = Pick<
   Session,
-  "sipaDeposits" | "wallet" | "account" | "identity" | "page"
-> & { auth: Pick<RegistrationSeedStores["auth"], "getSecretKey"> }
+  "sipaDeposits" | "wallet" | "account" | "identity"
+> & {
+  page: Pick<Page, "config" | "chain" | "platform">
+  auth: Pick<RegistrationSeedStores["auth"], "getSecretKey">
+}
 
 /**
  * Copies `sipa`'s record from the previous generation into this rollup's store, when it has one.

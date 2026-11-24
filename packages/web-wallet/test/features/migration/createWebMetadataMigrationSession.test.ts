@@ -24,7 +24,7 @@ vi.mock("../../../../wallet-features/src/engine/migration/sourceSipaSources", ()
 }))
 
 const { createWebMetadataMigration } = await import(
-  "../../../src/features/migration/createWebMetadataMigration"
+  "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"
 )
 const { seedDeviceKeys, testCore, testPlatform } = await import("../../support/page")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")

@@ -26,7 +26,7 @@ import {
   type WalletAction,
 } from "@obsidion/wallet-features/actionGate"
 import { openMigrationDialog, upgradeStatus, useUpgradeStatus } from "./migration/migrationDialog"
-import { withdrawableSources } from "./migration/oldVersionWithdraw"
+import { withdrawableSources } from "@obsidion/wallet-features/engine/migration/oldVersionWithdraw"
 import { useNameClaimPending, useRegistrationDepositOwed } from "./registration/openRegistration"
 import { useSponsoredRailPending } from "./registration/sponsoredRailReadiness"
 

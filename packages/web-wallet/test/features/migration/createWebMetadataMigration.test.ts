@@ -51,7 +51,7 @@ vi.mock("../../../../wallet-features/src/engine/migration/oldVersionBalance", ()
 }))
 
 const { createWebMetadataMigration, createWebMetadataMigrationQuietly } = await import(
-  "../../../src/features/migration/createWebMetadataMigration"
+  "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"
 )
 const { ManifestUnavailableError } = await import(
   "@obsidion/wallet-features/engine/migration/freezeWatch"

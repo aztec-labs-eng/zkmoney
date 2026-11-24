@@ -14,8 +14,8 @@ import type {
   PageChainConfig,
   RefundedMoves,
   WalletPlatform,
-} from "@obsidion/front-core"
-import { usdAtomicFloor } from "@obsidion/wallet-features/format"
+} from "@obsidion/front-core/headless"
+import { usdAtomicFloor } from "../../format"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,

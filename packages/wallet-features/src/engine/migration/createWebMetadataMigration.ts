@@ -2,15 +2,18 @@ import {
   accountRecordState,
   collectOnboardingKeys,
   createMetadataMigrationSession,
+  portalContract,
   pubkeyToR1KeyArg,
   savingsValue,
+  sharePriceAt,
   UpgradeActivity,
   type ChainReads,
   type KeyedSession,
   type MetadataMigrationSessionOptions,
+  type Page,
+  type ReadonlyStore,
   type SipaDeposits,
-  type Session,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   createLocalMetadataMigrationSource,
   FrozenMetadataMigrationSource,
@@ -23,25 +26,14 @@ import {
 } from "@obsidion/sdk"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
-import { portalContract } from "@obsidion/front-core"
-import { historicTokenContext } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
-import {
-  sourceFrozenEscrows,
-  sourceLinkRows,
-} from "@obsidion/wallet-features/engine/migration/sourceFrozenEscrows"
-import { sourceSavingsDeposits } from "@obsidion/wallet-features/engine/migration/sourceSavingsDeposits"
-import {
-  sourceSweptDeposits,
-  type OpenSourceChain,
-} from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
-import { oldVersionScope } from "@obsidion/wallet-features/engine/migration/oldVersionBalance"
-import {
-  FREEZE_POLL_MS,
-  ManifestUnavailableError,
-  pause,
-} from "@obsidion/wallet-features/engine/migration/freezeWatch"
-import { SourceBusyError } from "@obsidion/wallet-features/migration/migrationErrors"
-import { sharePriceAt } from "@obsidion/front-core"
+import { historicTokenContext, type TeeSigners } from "./historicTokenContext"
+import { sourceFrozenEscrows, sourceLinkRows, type LinkSession } from "./sourceFrozenEscrows"
+import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
+import { sourceSweptDeposits, type OpenSourceChain } from "./sourceSipaSources"
+import { oldVersionScope } from "./oldVersionBalance"
+import type { UpgradeLockPage } from "./upgradeLock"
+import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
+import { SourceBusyError } from "../../migration/migrationErrors"
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
@@ -52,7 +44,7 @@ export const webMetadataMigrationKey = (
 
 /** `accountRecordState` with this session's key and the pinned deployment. */
 export async function webAccountRecordState(
-  session: KeyedSession & Pick<Session, "page">,
+  session: KeyedSession & { page: Pick<Page, "chain" | "platform"> },
   account: ObsidionAccount,
 ) {
   const { chain: pageChain } = session.page
@@ -75,9 +67,14 @@ export type MigrationAuth = KeyedSession["auth"] & {
   signMetadataChallenge: MetadataMigrationSessionOptions["passkey"]["signChallenge"]
 }
 
-/** The session a run is for, on a page whose chain reads Savings' share price. */
-export type MigrationSession = Session & {
-  page: { chain: Pick<ChainReads, "holdings" | "holdingPrice"> }
+/**
+ * The session a run is for: its page, whose chain reads Savings' share price, the passkey its device
+ * signed in with, and the lock its link reads take.
+ */
+export type MigrationSession = LinkSession & {
+  page: Page &
+    UpgradeLockPage & { chain: Pick<ChainReads, "holdings" | "holdingPrice"> & TeeSigners }
+  device: ReadonlyStore<{ credentialId?: string | null }>
 }
 
 /** The front-core session a run drives; a test passes a fake in its place. */

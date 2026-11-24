@@ -1,8 +1,8 @@
 import { Icon } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { usdAtomicFloor } from "../../ui/format"
-import type { OldVersionLeftovers } from "./oldVersionLeftovers"
-import { withdrawableSources } from "./oldVersionWithdraw"
+import type { OldVersionLeftovers } from "@obsidion/wallet-features/engine/migration/oldVersionLeftovers"
+import { withdrawableSources } from "@obsidion/wallet-features/engine/migration/oldVersionWithdraw"
 
 /** Names what an old version still holds that Home's balances leave out, and what can move it. */
 export function OldVersionLeftoversNotice({ left }: { left: OldVersionLeftovers }) {

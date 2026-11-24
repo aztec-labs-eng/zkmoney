@@ -15,7 +15,7 @@ import {
   oldVersionRefundOffer,
   setProducingOldVersionWithdrawal,
   settleOldVersionWithdrawal,
-} from "../../../../src/features/withdraw/oldVersionWithdrawals"
+} from "@obsidion/wallet-features/engine/withdraw/oldVersionWithdrawals"
 import { InMemoryStorageAdapter } from "../../../support/memoryStorage"
 import { moveRecord } from "../../../support/moves"
 

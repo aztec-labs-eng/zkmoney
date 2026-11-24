@@ -3,7 +3,7 @@ import {
   setWithdrawableSources,
   skipUnrefundableSource,
   withdrawableSources,
-} from "../../../../src/features/migration/oldVersionWithdraw"
+} from "../../../src/engine/migration/oldVersionWithdraw"
 const source = (portal: string) => ({ source: { portal }, savings: false, open: vi.fn() } as never)
 
 describe("withdrawable sources", () => {

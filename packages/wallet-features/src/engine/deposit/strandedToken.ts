@@ -12,13 +12,13 @@ import {
   registrationCandidates,
   seedRegistrationCandidates,
   type CandidatePage,
+  type RegistrationFacts,
   type RegistrationSeedStores,
-  type Session,
   type SipaDeposit,
   type SipaFundingToken,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { WalletError } from "@obsidion/core/errors"
-import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
+import { EmptyDepositError } from "../../deposit/depositReadErrors"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 
 /** What opens the account's chain on a retired tuple, for the previous version's lookups. */
@@ -28,7 +28,7 @@ import {
   type FrozenDeposit,
   type FrozenDepositSession,
 } from "./frozenDepositRefund"
-import copy from "@obsidion/wallet-features/deposit/recovery/sipaRecovery.copy"
+import copy from "../../deposit/recovery/sipaRecovery.copy"
 
 /** What the Settings recovery needs for a token stranded at one of this wallet's deposit addresses. */
 export interface StrandedToken {
@@ -44,7 +44,8 @@ export interface StrandedFrozenDeposit {
 }
 
 /** What the read takes of the session: its deposit addresses, registrations and keys. */
-export type StrandedSession = FrozenDepositSession & RegistrationSeedStores & Pick<Session, "page">
+export type StrandedSession = FrozenDepositSession &
+  RegistrationSeedStores & { page: RegistrationFacts & CandidatePage }
 
 /**
  * `previousVersion` also looks on the previous Aztec generation, as this account: it opens the

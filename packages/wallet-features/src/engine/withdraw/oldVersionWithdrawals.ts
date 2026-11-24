@@ -12,7 +12,7 @@ import {
   type PageChainCore,
   type RefundedMoves,
   type WalletPlatform,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { OxidePortalAbi } from "@obsidion/sdk"
 
 type AccountStorage = WalletPlatform["storage"]["account"]

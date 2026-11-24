@@ -6,7 +6,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { ManualExitSheet } from "./ManualExitSheet"
-import { selfRefundOldVersion } from "./oldVersionSelfRefund"
+import { selfRefundOldVersion } from "@obsidion/wallet-features/engine/withdraw/oldVersionSelfRefund"
 import { useSession } from "../../session/session"
 import { refundedMoves } from "@obsidion/front-core"
 

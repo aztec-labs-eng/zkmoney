@@ -73,7 +73,10 @@ import {
   DepositReadError,
   EmptyDepositError,
 } from "@obsidion/wallet-features/deposit/depositReadErrors"
-import { readStrandedToken, type StrandedToken } from "../deposit/recovery/strandedToken"
+import {
+  readStrandedToken,
+  type StrandedToken,
+} from "@obsidion/wallet-features/engine/deposit/strandedToken"
 import { saveIdentity } from "../../session/account"
 import { markCreatedHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
