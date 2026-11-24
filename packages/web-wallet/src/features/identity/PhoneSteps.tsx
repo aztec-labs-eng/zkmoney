@@ -204,7 +204,7 @@ export function PhoneSteps({
   creation = PHONE_CREATION,
   openOn,
   reopened,
-  phoneHandoff = false,
+  phoneHandoff,
   details,
   disabled,
   loading,
@@ -223,10 +223,11 @@ export function PhoneSteps({
   /** Why the sheet re-opens after a creation made nothing. */
   reopened?: SheetReopen
   /**
-   * The sheet may lead with the hand-off to the phone where the options call for it. Only a plain
-   * sign-up sets it: the phone's own sign-up could not carry a payment link's.
+   * The sheet may lead with the hand-off to the phone where the options call for it, its link
+   * carrying `invite`, the code this visit landed with. Only a plain sign-up sets it: the phone's own
+   * sign-up could not carry a payment link's.
    */
-  phoneHandoff?: boolean
+  phoneHandoff?: { invite?: string }
   /** What the signup commits to, above the picker: a payment's split. */
   details?: ReactNode
   /** Nothing can start: what it would commit to is not priced yet, or cannot be afforded. */
@@ -284,11 +285,11 @@ export function PhoneSteps({
 
   const { options, selected, line, warning: sheetWarning } = sheet.current
   const option = options.find((o) => o.id === (picked ?? selected)) ?? options[0]
-  const leadsWithHandoff = phoneHandoff && sheet.current.phoneHandoff === true
+  const handoff = sheet.current.phoneHandoff ? phoneHandoff : undefined
   return (
     <div className={classes} data-testid="phone-steps" data-choice={option.id}>
       {top}
-      {leadsWithHandoff && <PhoneHandoff reach={reach} />}
+      {handoff && <PhoneHandoff reach={reach} invite={handoff.invite} />}
       {/* Both lines speak to a Windows or Linux user outside Chrome, so they sit together. */}
       {creation.chromeTip && (
         <StepsNote testId="phone-steps-chrome-tip">
@@ -336,7 +337,7 @@ export function PhoneSteps({
         testId="phone-steps-continue"
         isDisabled={disabled}
         onClick={() => {
-          if (leadsWithHandoff) {
+          if (handoff) {
             const key = routeForChoice(option.id) === "security-key"
             phoneHandoffTapped(key ? "security_key" : "try_again")
           }
@@ -453,7 +454,7 @@ export function GateStep({
   /** A creation's payment split, shown on its sheet. */
   details?: ReactNode
   /** See `PhoneSteps`. */
-  phoneHandoff?: boolean
+  phoneHandoff?: { invite?: string }
   /** Bare tag the passkey is for. */
   tag?: string
   /** The sheet's warning for the run that follows, handed over in the same click as the pick. */

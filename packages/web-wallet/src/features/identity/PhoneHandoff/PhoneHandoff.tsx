@@ -10,7 +10,6 @@ import { phoneLinkUrl } from "../../../lib/trafficSource"
 import { useCopy } from "../../../ui/hooks"
 import { StyledQr } from "../../../ui/StyledQr"
 import { useDomEffect } from "../../../ui/useDomEffect"
-import { inboundInvite } from "../../invite/inboundInvite"
 import { phoneHandoffTapped } from "../phoneHandoffTelemetry"
 import styles from "./PhoneHandoff.module.css"
 
@@ -23,8 +22,7 @@ const { noPhone, link } = PHONE_HELP_COPY
  * carrying the invite the visit landed with, then moves focus to Copy link, described by the lines
  * above it.
  */
-export function PhoneHandoff({ reach }: { reach: PhoneReach }) {
-  const [invite] = useState(() => inboundInvite())
+export function PhoneHandoff({ reach, invite }: { reach: PhoneReach; invite?: string }) {
   const [url] = useState(() => phoneLinkUrl(invite))
   const [open, setOpen] = useState(false)
   const id = useId()

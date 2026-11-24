@@ -4,7 +4,6 @@ import type { PhoneReach } from "@obsidion/passkey-web"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { PhoneSteps } from "../../../src/features/identity/PhoneSteps"
-import { captureInboundInvite } from "../../../src/features/invite/inboundInvite"
 import { attribution } from "../../../src/lib/trafficSource"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
@@ -32,11 +31,10 @@ afterEach(() => {
   act(() => root.unmount())
   container.remove()
   closeSession()
-  localStorage.removeItem("webwallet.inbound-invite")
   vi.restoreAllMocks()
 })
 
-const sheet = (phoneHandoff: boolean, reach: PhoneReach = "no-hybrid") =>
+const sheet = (phoneHandoff?: { invite?: string }, reach: PhoneReach = "no-hybrid") =>
   act(async () =>
     root.render(
       <PhoneSteps
@@ -51,15 +49,14 @@ const find = (testId: string) => container.querySelector<HTMLElement>(`[data-tes
 
 describe("the phone hand-off card", () => {
   it("leads a sheet a closed prompt re-opened on a Linux laptop, unless the sign-up leaves it out", async () => {
-    await sheet(true)
+    await sheet({})
     expect(find("phone-handoff")).not.toBeNull()
-    await sheet(false)
+    await sheet(undefined)
     expect(find("phone-handoff")).toBeNull()
   })
 
   it("shows a link that carries the visit's invite, and moves focus to Copy link", async () => {
-    captureInboundInvite(`${window.location.origin}/?invite=abcd1234`)
-    await sheet(true)
+    await sheet({ invite: "abcd1234" })
     await act(async () => find("phone-handoff-show")!.click())
     expect(document.activeElement).toBe(find("phone-handoff-copy"))
     const url = find("phone-handoff-url")!.textContent!
@@ -82,12 +79,12 @@ describe("the phone hand-off card", () => {
           )
           .filter((body) => body.event === "onboarding_phone_handoff_exit")
           .map((body) => body.props.control)
-      await sheet(true, reach)
+      await sheet({}, reach)
       await act(async () => find("phone-handoff-show")!.click())
       await act(async () => find("phone-handoff-copy")!.click())
       await act(async () => find("phone-steps-continue")!.click())
       expect(exits()).toEqual(["phone_link", "copy_link", onward])
-      await sheet(false, reach)
+      await sheet(undefined, reach)
       await act(async () => find("phone-steps-continue")!.click())
       expect(exits()).toHaveLength(3)
     },
