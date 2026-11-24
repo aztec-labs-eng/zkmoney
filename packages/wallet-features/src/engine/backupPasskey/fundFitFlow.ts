@@ -1,5 +1,5 @@
 import { bestEffort } from "@obsidion/core/errors"
-import { memoryStore, type BalanceView, type ReadonlyStore } from "@obsidion/front-core"
+import { memoryStore, type BalanceView, type ReadonlyStore } from "@obsidion/front-core/headless"
 
 export interface FundFit {
   /** Whether one transfer funds an amount; none after a failed read, which lets the tip through. */

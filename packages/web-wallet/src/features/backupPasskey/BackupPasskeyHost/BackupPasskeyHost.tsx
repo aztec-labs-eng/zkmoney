@@ -52,7 +52,10 @@ import {
   type BackupFlowDeps,
 } from "../backupPasskeyRuntime"
 import { useBackupRotation } from "../backupRotations"
-import { openFundFitFlow, type FundFit } from "../fundFitFlow"
+import {
+  openFundFitFlow,
+  type FundFit,
+} from "@obsidion/wallet-features/engine/backupPasskey/fundFitFlow"
 import { useFasterWithdrawal } from "../../withdraw/useFasterWithdrawal"
 import {
   entryShows,

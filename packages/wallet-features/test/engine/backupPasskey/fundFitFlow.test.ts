@@ -1,9 +1,20 @@
 // @vitest-environment node
 /** The Fund step's fit read over held `fundable` answers and the session's shown balance. */
-import { memoryStore, type BalanceView, type Store } from "@obsidion/front-core"
+import { memoryStore, type BalanceView, type Store } from "@obsidion/front-core/headless"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { openFundFitFlow } from "../../../src/features/backupPasskey/fundFitFlow"
-import { balancesOf } from "../../support/balances"
+import { openFundFitFlow } from "../../../src/engine/backupPasskey/fundFitFlow"
+
+/** The balances read this session, holding `main` on Main. */
+const balanceOf = (main: bigint): BalanceView => ({
+  main: { atomic: main },
+  readThisSession: true,
+  known: false,
+  syncing: false,
+  progress: null,
+  readAt: undefined,
+  token: null,
+  anchor: undefined,
+})
 
 type Fits = (amount: bigint) => boolean
 
@@ -37,7 +48,7 @@ describe("the Fund step's fit read", () => {
   }
 
   beforeEach(() => {
-    balances = memoryStore(balancesOf({ main: 3n, readThisSession: true }).view.get())
+    balances = memoryStore(balanceOf(3n))
     ended = new AbortController()
     vi.spyOn(console, "warn").mockImplementation(() => {})
   })
