@@ -19,6 +19,7 @@ import {
   openSession,
   type SessionDeps,
   makeRegistrationDepositSeeder,
+  seedRegistrationCandidates,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import type { Hex } from "viem"
@@ -30,7 +31,6 @@ import {
   registrationRederive,
   registrationRefunds,
 } from "@obsidion/wallet-features/engine/registration/registrationTasks"
-import { seedRegistrationCandidates } from "../../../src/features/registration/registrationRederive"
 import { admissionRules } from "../../../src/features/registration/askRules"
 import type { DetectionDeps } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
