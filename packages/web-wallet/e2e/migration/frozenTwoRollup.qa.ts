@@ -794,7 +794,7 @@ async function createPaylink(page: Page, amount: string): Promise<void> {
   await openCreatePaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill(amount)
   await page.getByRole("button", { name: "Next" }).click()
-  await page.getByRole("button", { name: "Confirm" }).click()
+  await page.getByRole("button", { name: "Review" }).click()
   await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
     timeout: 180_000,
   })

@@ -36,7 +36,7 @@ test("visitor with no account withdraws a direct paylink as DAI through the rela
   await page.getByLabel("Amount", { exact: true }).fill("20")
   await page.getByLabel("Add note (optional)").fill("for the tickets")
   await page.getByRole("button", { name: "Next" }).click()
-  await page.getByRole("button", { name: "Confirm", exact: true }).click()
+  await page.getByRole("button", { name: "Review", exact: true }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
   await raceErrorModal(page, "Date created")

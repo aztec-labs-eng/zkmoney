@@ -60,7 +60,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await openCreatePaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
-  await page.getByRole("button", { name: "Confirm" }).click()
+  await page.getByRole("button", { name: "Review" }).click()
   await expect(page.getByText("Recipient", { exact: true })).toBeVisible()
   // The CTA reads "Connecting…" until the background TEE signer connect lands.
   // Assert it flips within a bounded window — a bricked connect should fail
@@ -105,7 +105,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await openCreatePaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
-  await page.getByRole("button", { name: "Confirm" }).click()
+  await page.getByRole("button", { name: "Review" }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
   await raceErrorModal(page, "Date created")
