@@ -11,13 +11,23 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(({ openDatabase, memoryStore, queries, ACROSS_INPUT_DECIMALS }) => ({
+  ...(({
     openDatabase,
     memoryStore,
     queries,
     ACROSS_INPUT_DECIMALS,
+    TICKET_SIGNUP_PREFIX,
+    TICKET_SPENT_KEY,
+  }) => ({
+    openDatabase,
+    memoryStore,
+    queries,
+    ACROSS_INPUT_DECIMALS,
+    TICKET_SIGNUP_PREFIX,
+    TICKET_SPENT_KEY,
   }))(await importOriginal<typeof import("@obsidion/front-core")>()),
   createMetadataMigrationSession: h.session,
+  portalContract: vi.fn(),
   pubkeyToR1KeyArg: (hex: string) => ({ qx: hex, qy: hex }),
   UpgradeActivity: { get: () => ({}) },
   WalletSyncCoordinator: {},
@@ -37,15 +47,10 @@ vi.mock("../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys: async () => ({ secretKey: {}, pubkeyHex: "0x04ab", authProvider: {} }),
 }))
-vi.mock("../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: vi.fn(),
-}))
-vi.mock("../../../src/features/token/oxideToken", () => ({ portalContract: vi.fn() }))
-vi.mock("../../../src/features/migration/historicTokenContext", () => ({
-  sourceChain: vi.fn(),
+vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   historicTokenContext: vi.fn(),
 }))
-vi.mock("../../../src/features/migration/sourceSipaSources", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: vi.fn(),
 }))
 
@@ -56,7 +61,7 @@ const { seedDeviceKeys, testCore } = await import("../../support/page")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
 const { FakeLocks } = await import("../../support/fakeLocks")
-const { SourceBusyError } = await import("../../../src/features/migration/migrationErrors")
+const { SourceBusyError } = await import("@obsidion/wallet-features/migration/migrationErrors")
 
 type Run = {
   lock<T>(fn: () => Promise<T>): Promise<T>

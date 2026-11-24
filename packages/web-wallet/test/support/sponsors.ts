@@ -1,14 +1,16 @@
 import { createPace } from "@obsidion/core/cadence"
-import { memoryStore, queries } from "@obsidion/front-core"
-import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
-import { createSubscriptionChecks } from "../../src/session/session"
+import { memoryStore, pageSponsors, queries, createSubscriptionChecks } from "@obsidion/front-core"
+import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
 
 /**
  * A session's sponsor parts over an auth that records no account, so every batch pays with its
  * own note, and over `chain`. One per suite keeps its subscription answers across cases.
  */
+const errors = { sessionChanged: () => new SessionChangedError() }
+
 export const selfPayingSession = (chain?: unknown) => ({
-  page: { sponsors: pageSponsors({ accountRecord: async () => undefined } as never), chain },
+  auth: { accountRecord: async () => undefined },
+  page: { sponsors: pageSponsors(errors), platform: { errors }, chain },
   subscriptionChecks: createSubscriptionChecks(
     queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
   ),

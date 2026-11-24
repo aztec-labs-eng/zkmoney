@@ -50,9 +50,9 @@ import {
   type SipaRecoveryDeps,
 } from "../../src/oxide/sipaRecovery"
 import { signAccountDigest } from "../../src/oxide/accountSignature"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { createSipaDeposits, type SipaDeposit } from "../../src/engine/sipaDeposits"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { createSipaDeposits, type SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 
 /** A real store holding `record` as the recovery screen finds it. */
 async function savedDeposit(record: Pick<SipaDeposit, "sipaAddress"> & Partial<SipaDeposit>) {

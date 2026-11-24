@@ -6,6 +6,9 @@ import {
   WalletError,
   deriveSwapEscrowRecoverySalt,
   type WithdrawalRecord,
+  accountKitOf,
+  type Chain,
+  withdrawalExecutor,
 } from "@obsidion/front-core"
 import {
   acrossBridgeRoute,
@@ -21,8 +24,9 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { requireTupleField } from "../../config/oxideTuple"
 import { usdBalance } from "../../ui/format"
 import type { PageFacts } from "../../session/pageChain"
-import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
-import { runOperation } from "../operations/operations"
+import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {
   burnContext,
   runSponsoredBurn,
@@ -30,14 +34,8 @@ import {
   type SwapRecoverer,
   type WithdrawDeps,
   type WithdrawStage,
-} from "./withdrawGateway"
-import { withdrawalExecutor } from "./withdrawalFee"
-import {
-  readAcrossExit,
-  requireAcrossEscrowFactory,
-  type BridgeOutPriced,
-} from "./bridgeOutQuote"
-import { accountKitOf, type Chain } from "../../session/session"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+import { readAcrossExit, requireAcrossEscrowFactory, type BridgeOutPriced } from "./bridgeOutQuote"
 
 /** What a bridge-out pays and lands, chosen and priced before the burn. */
 export interface BridgeOutChoice {
@@ -71,7 +69,7 @@ export async function planBridgeLeg(
 ): Promise<BridgeLeg> {
   const l2Broadcaster = requireTupleField(tuple, "l2Broadcaster")
   const [executor, broadcaster, exit] = await Promise.all([
-    withdrawalExecutor(chain, tuple),
+    withdrawalExecutor(chain, tuple, "plain"),
     registerBroadcaster(deps.wallet, deps.contractService, l2Broadcaster),
     readAcrossExit({ config, chain }),
   ])
@@ -160,6 +158,7 @@ export function submitBridgeOut(
   const summary = `${usdBalance(formatUnits(amount, DEFAULT_DECIMALS))} to ${args.chain.name}`
   return runOperation(
     deps.session,
+    flowCancelled(deps.session.page.platform),
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     async (op) => {
       onStage("building")

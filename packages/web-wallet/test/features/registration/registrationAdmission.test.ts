@@ -4,7 +4,8 @@ import {
   admissionFloor,
   depositAdmitted,
   refundedEntry,
-} from "../../../src/features/registration/admission"
+} from "@obsidion/wallet-features/registration/admission"
+import { admissionRules } from "../../../src/features/registration/askRules"
 import { pendingRecord, SIPA } from "../../support/registrationFixtures"
 
 // A drawn tag: the registration is at the earned price.
@@ -36,7 +37,9 @@ describe("a registration's deposit admits", () => {
       true,
     ],
   ])("%s: %s", (_, held, admitted) => {
-    expect(depositAdmitted(record, held(admissionFloor(record)))).toBe(admitted)
+    expect(
+      depositAdmitted(admissionRules, record, held(admissionFloor(admissionRules, record))),
+    ).toBe(admitted)
   })
 
   it.each([
@@ -49,15 +52,15 @@ describe("a registration's deposit admits", () => {
     ],
   ])("on %s, by the record's own expectation", (_, over, admitted) => {
     const priced = { ...record, ...over }
-    const held = deposit({ heldBalance: String(admissionFloor(priced)) })
-    expect(depositAdmitted(priced, held)).toBe(admitted)
+    const held = deposit({ heldBalance: String(admissionFloor(admissionRules, priced)) })
+    expect(depositAdmitted(admissionRules, priced, held)).toBe(admitted)
   })
 
   it("carries a refund's entry onto the record only when the refund met the floor", () => {
-    const floor = admissionFloor(record)
+    const floor = admissionFloor(admissionRules, record)
     const txHash = `0x${"ab".repeat(32)}` as const
-    expect(refundedEntry(record, { amount: floor - 1n, txHash })).toBeUndefined()
-    expect(refundedEntry(record, { amount: floor, txHash })).toEqual({
+    expect(refundedEntry(admissionRules, record, { amount: floor - 1n, txHash })).toBeUndefined()
+    expect(refundedEntry(admissionRules, record, { amount: floor, txHash })).toEqual({
       sipaAddress: SIPA,
       recoveryTxHash: txHash,
       amount: floor.toString(),

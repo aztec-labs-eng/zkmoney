@@ -2,9 +2,9 @@
  * Storage migration: the owed link-claim events older builds kept in one blob. Remove when no
  * supported build older than the one that writes `acct/owedClaims` v1 remains.
  */
-import type { Write } from "../engine/database"
+import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import type { OwedClaim } from "../engine/owedClaims"
+import type { OwedClaim } from "../engine/transfers/owedClaims"
 import { carryRecordBlob } from "./recordBlob"
 
 export const OWED_CLAIMS_KEY = "analytics.paylinkClaims"

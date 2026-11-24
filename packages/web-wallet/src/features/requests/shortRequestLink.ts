@@ -8,8 +8,13 @@ import {
   TxInFlightError,
   NO_SERVICE,
   serviceStatus,
-  useStore,
+  signerKitOf,
+  type Session,
+  RAIL_REGISTERED,
+  noteSubscribed,
+  type ClaimSponsorDeps,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   base64UrlToBytes,
   buildClaimSponsorPayload,
@@ -26,15 +31,10 @@ import {
   shortLinksEnabled,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
-import { runOperation, type OperationHandle } from "../operations/operations"
-import {
-  claimSponsorContext,
-  noteSubscribed,
-  type ClaimSponsorDeps,
-} from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
-import { shortRequestUrl } from "../shortLinks"
-import { signerKitOf, useSession, type Session } from "../../session/session"
+import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import { shortRequestUrl } from "@obsidion/wallet-features/engine/shortLinks"
+import { useSession } from "../../session/session"
 import type { Operations, ReceiveCode } from "@obsidion/front-core"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
@@ -60,10 +60,8 @@ export async function announceCode(
   const { operationId } = op
   const { wallet, account, contractService } = deps
   const user = account.getAddress()
-  const { fpcAddress, fpcArtifact, railId, policy, subscribe } = await claimSponsorContext(
-    deps,
-    RAIL_REGISTERED,
-  )
+  const { fpcAddress, fpcArtifact, railId, policy, subscribe } =
+    await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   const announce = await linkAnnounceInteraction(
     wallet,
     contractService,
@@ -116,6 +114,10 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
   })
 }
 
+/** A request link as an operation's one line, after its verb ("Publishing"). */
+export const requestLinkSummary = (amount: number) =>
+  amount > 0 ? `${requestAmountLabel(amount)} request link` : "Request link for any amount"
+
 /** Publish a code as an operation the bell lists; resolves once the chain includes it. */
 export async function publishCode(
   session: Pick<Session, "operations" | "page">,
@@ -126,14 +128,19 @@ export async function publishCode(
   amount: number,
 ): Promise<void> {
   const operationId = requestLinkOperationId(requestId)
-  const summary = `Request for ${amount > 0 ? requestAmountLabel(amount) : "any amount"}`
+  const summary = requestLinkSummary(amount)
   const { operations } = session
   try {
-    await runOperation(session, { operationId, flow: "request-link", summary }, async (op) => {
-      // No screen waits on it, so the bell reports how it ends.
-      await operations.apply(operationId, { type: "handedOff", at: Date.now() })
-      await announceCode(deps, key, bytes, op)
-    })
+    await runOperation(
+      session,
+      flowCancelled(session.page.platform),
+      { operationId, flow: "request-link", summary },
+      async (op) => {
+        // No screen waits on it, so the bell reports how it ends.
+        await operations.apply(operationId, { type: "handedOff", at: Date.now() })
+        await announceCode(deps, key, bytes, op)
+      },
+    )
   } catch (e) {
     if (!(e instanceof TxInFlightError)) throw e
     await chainOutcome(operations, operationId)
@@ -167,7 +174,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
   const contracts = useStore(session.contractService, serviceStatus) === "ready"
   const [, rerender] = useReducer((n: number) => n + 1, 0)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     listeners.add(rerender)
     return () => void listeners.delete(rerender)
@@ -182,7 +189,9 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
     link = links.get(code.requestId) ?? { key: randomLinkKey(), status: "idle" }
     links.set(code.requestId, link)
   }
-  const url = link ? shortRequestUrl(link.key.seed, session.network) : code?.url
+  const url = link
+    ? shortRequestUrl(session.page.platform.links, link.key.seed, session.network)
+    : code?.url
   const status = link?.status ?? "idle"
   const qrUrl = status === "ready" ? url : code?.url
 
@@ -206,7 +215,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
             .then(() =>
               session.requests.setShortLink(
                 requestId,
-                shortRequestUrl(current.key.seed, session.network),
+                shortRequestUrl(session.page.platform.links, current.key.seed, session.network),
               ),
             )
             .catch((e: unknown) => console.warn("[request] short link not saved:", e))
@@ -227,7 +236,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
 function useShortLinksEnabled(contracts: boolean): boolean {
   const { contractService } = useSession()
   const [enabled, setEnabled] = useState(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     if (!contracts) return
     let stopped = false

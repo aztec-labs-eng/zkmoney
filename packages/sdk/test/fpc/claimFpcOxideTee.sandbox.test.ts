@@ -694,6 +694,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         op: Operation,
         gasFlavor: string,
         broadcasts: ContractFunctionInteraction[] = [],
+        withdrawalContext: PlainWithdrawalContext = plainWithdrawal(),
       ) => {
         const intentHash = await computeAuthWitMessageHash(
           { caller: fpc.fpcAddress, action: buildTokenOpCall(op, []) },
@@ -723,7 +724,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
               await intentsAuthWitHash(user, [intentHash]),
             ),
             teeUnsignedInteractions: broadcasts,
-            plainWithdrawal: plainWithdrawal(),
+            plainWithdrawal: withdrawalContext,
           },
         )
         await wallet.sendTx(
@@ -770,6 +771,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         withdrawal.operation,
         "sponsor[authorize_intents,oxide_token.withdraw,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
         withdrawal.broadcasts,
+        withdrawal.plainWithdrawal,
       )
       expect(afterTransfer - (await balance())).toBe(AMOUNT)
     },
@@ -1028,7 +1030,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
             {
               proverTip: 0n,
               withdrawal: {
-                ...sandbox.withdrawal,
                 tuple: { ...sandbox.withdrawal.tuple!, swapEscrowFactoryV2: swapEscrowFactory },
                 l1: publicClient as never,
                 swap: plan,

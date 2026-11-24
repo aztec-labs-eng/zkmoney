@@ -11,7 +11,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { FrozenMetadataMigrationSource } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import type { FrozenExitRuntime } from "../withdraw/frozenExitRun"
+import type { FrozenExitRuntime } from "@obsidion/wallet-features/engine/withdraw/frozenExitRun"
 import type { createWebMetadataMigration } from "./createWebMetadataMigration"
 
 /** A frozen old version with refundable funds. */
@@ -98,6 +98,7 @@ export async function openOldVersionExit(
     client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
   ])
   if (!(session.source instanceof FrozenMetadataMigrationSource))
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("This version's funds can't be withdrawn yet")
   return {
     runtime: session.source.runtime,

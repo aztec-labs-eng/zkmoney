@@ -11,15 +11,18 @@ import {
   type ContractService,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import type { AccountService, AllowanceRead, Service } from "@obsidion/front-core"
+import type {
+  AccountService,
+  AllowanceRead,
+  Service,
+  SponsoredAllowance,
+} from "@obsidion/front-core"
 import {
-  claimSponsorContext,
-  claimSponsorRail,
+  signerKitOf,
+  RegistrationPendingError,
+  RAIL_REGISTERED,
   type ClaimSponsorDeps,
-} from "../registration/claimSponsorship"
-import { RegistrationPendingError } from "../registration/registrationRail"
-import { RAIL_REGISTERED } from "../registration/rails"
-import { signerKitOf } from "../../session/session"
+} from "@obsidion/front-core"
 
 /** The services an account session's allowance reads over. */
 interface SignerServices {
@@ -40,10 +43,10 @@ export const sponsorDeps = async <S extends ClaimSponsorDeps["session"] & Signer
 export async function readSponsoredAllowance(deps: ClaimSponsorDeps): Promise<AllowanceRead> {
   let sponsor: ClaimSponsorContext
   try {
-    sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
+    sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   } catch (error) {
     if (!(error instanceof RegistrationPendingError)) throw error
-    sponsor = (await claimSponsorRail(deps, RAIL_REGISTERED)).sponsor
+    sponsor = (await deps.session.page.sponsors.rail(deps, RAIL_REGISTERED)).sponsor
   }
   const payer = sponsor.payer ?? deps.account.getAddress()
   const allowance = await readClaimFpcAllowance(
@@ -58,5 +61,11 @@ export async function readSponsoredAllowance(deps: ClaimSponsorDeps): Promise<Al
     railId: sponsor.railId,
     payer: payer.toString(),
     allowance,
+  }
+}
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    sponsoredAllowance: SponsoredAllowance | null
   }
 }

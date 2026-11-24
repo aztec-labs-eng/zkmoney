@@ -5,8 +5,9 @@ import {
   openSignInFlow,
   type SignInInputs,
 } from "../../src/features/onboarding/EnterAppScreen/signInFlow"
-import type { GateResult } from "../../src/features/identity/ceremonyGate"
-import type { Session } from "../../src/session/session"
+import type { GateResult } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../src/platform/browserPlatform"
+import type { Session } from "@obsidion/front-core"
 import { defaultConfig, seedDeviceKeys } from "./page"
 import { openTestSession } from "./session"
 
@@ -87,7 +88,7 @@ export function remember(
   return seedDeviceKeys({ passkeyMap: JSON.stringify({ version: 1, entries }) })
 }
 
-const LAPTOP: GateResult = {
+const LAPTOP: GateResult<BrowserPasskey> = {
   choice: "computer",
   route: "this-device",
   reach: "ok",

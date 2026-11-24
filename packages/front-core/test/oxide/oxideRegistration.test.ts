@@ -8,9 +8,8 @@ import { describe, expect, it } from "vitest"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { type Address, type Hex, getAddress, hexToBytes, keccak256, recoverAddress } from "viem"
+import { type Address, type Hex, getAddress, keccak256, recoverAddress } from "viem"
 import {
-  R1_INSTALL_GAS,
   buildR1InstallUserOp,
   computeUserOpHash,
   decodeRegistrationIntentData,
@@ -24,14 +23,9 @@ import {
 } from "../../src/oxide/oxideRegistrationData"
 import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
 import { AccountServiceError } from "../../src/oxide/accountServiceClient"
-import {
-  registrationInstallsBackup,
-  startOxideRegistrationSession,
-} from "../../src/oxide/oxideRegistration"
-import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
+import { startOxideRegistrationSession } from "../../src/oxide/oxideRegistration"
 import {
   AMR,
-  BACKUP,
   BENEFICIARY,
   CLAIM,
   CREDENTIAL_ID,
@@ -240,53 +234,19 @@ describe("startOxideRegistrationSession", () => {
     expect(await at(SIPA)).toMatchObject({ broadcast: false, replaced })
   })
 
-  it.each([
-    ["one key", {}, EARLIER_R1_GAS],
-    ["a backup", { backup: BACKUP }, R1_INSTALL_GAS],
-  ])("signs the install the controller rebuilds for %s", async (_, over, gas) => {
-    const { deps, l1, at } = sessionDeps(over)
-    l1.readR1InstallGas.mockResolvedValue(gas)
+  it("signs the R1 install over the wallet's hash of the op built with the controller's limits", async () => {
+    const { deps, l1 } = sessionDeps()
     const out = await startOxideRegistrationSession(deps)
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
     expect(l1.readR1InstallGas).toHaveBeenCalledWith(REGISTRY)
-    expect(out.payload.backups).toHaveLength("backup" in over ? 1 : 0)
     const metadata = `0x${Buffer.from(CREDENTIAL_ID, "base64url").toString("hex")}` as Hex
-    const op = buildR1InstallUserOp(OWNER, 0n, R1KEY, metadata, gas, out.payload.backups)
+    const op = buildR1InstallUserOp(OWNER, 0n, R1KEY, metadata, EARLIER_R1_GAS)
     expect(
       await recoverAddress({
         hash: computeUserOpHash(ENV.l1ChainId, ENV.entryPoint as Address, op),
         signature: out.payload.r1Install.signature,
       }),
     ).toBe(deriveBootstrapKey(MSK).address)
-    expect((await at(SIPA))?.backup).toEqual("backup" in over ? BACKUP : undefined)
-  })
-
-  it.each([
-    ["installs backups", R1_INSTALL_GAS, true],
-    ["predates them", EARLIER_R1_GAS, false],
-  ])("offers a backup only where the controller %s", async (_, gas, installs) => {
-    const { l1 } = sessionDeps()
-    l1.readR1InstallGas.mockResolvedValue(gas)
-    expect(await registrationInstallsBackup(l1, REGISTRY)).toBe(installs)
-  })
-
-  it("refuses a backup the controller cannot install rather than registering one key", async () => {
-    const { deps } = sessionDeps({ backup: BACKUP })
-    await expect(startOxideRegistrationSession(deps)).rejects.toThrow(/predates backup keys/)
-  })
-
-  it("installs the backup with the envelope a backup opens the wallet with", async () => {
-    const { deps, l1 } = sessionDeps({ backup: BACKUP })
-    l1.readR1InstallGas.mockResolvedValue(R1_INSTALL_GAS)
-    const out = await startOxideRegistrationSession(deps)
-    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
-    const [installed] = out.payload.backups
-    expect(installed).toMatchObject(BACKUP.pubkey)
-    expect(parseKeyMetadata(installed!.metadata)).toMatchObject({
-      kind: "envelope-prefixed",
-      envelope: hexToBytes(BACKUP.envelope),
-      credentialId: Buffer.from(hexToBytes(BACKUP.credentialId)).toString("base64url"),
-    })
   })
 
   it("derives the SIPA, claims, and returns the broadcast it owes without sending it", async () => {

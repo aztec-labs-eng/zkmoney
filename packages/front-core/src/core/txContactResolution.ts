@@ -1,4 +1,4 @@
-import type { ContactRow } from "../engine/contacts"
+import type { ContactRow } from "../engine/contacts/contacts"
 
 /**
  * Strips the display formatting `@${tag}.zk.money` produces back to a bare tag the contacts

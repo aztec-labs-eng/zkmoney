@@ -6,14 +6,14 @@ import {
   encodeRecord,
   latestRegistration,
   loadRecords,
+  type PendingRegistrationRecord,
   registrationAt,
   registrationId,
-  type PendingRegistrationRecord,
   type RegistrationTerms,
   type SipaDeposit,
+  type TicketSignupStash,
 } from "@obsidion/front-core"
 import { RANDOM } from "./registrationPrices"
-import type { TicketSignupStash } from "../../src/features/paylink/claimStash"
 import { openedSession } from "../../src/session/session"
 import { openTestSession } from "./session"
 import { seedSipaDeposit } from "./sipaDeposits"

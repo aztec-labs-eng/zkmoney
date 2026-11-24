@@ -11,6 +11,7 @@ import {
   memoryStore,
   queries,
   type BackupRotationRecord,
+  fasterOffers,
 } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -79,14 +80,10 @@ import moveCopy from "../../../src/features/backupPasskey/screens/MoveFundsScree
 import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
 import type { BackupActions } from "../../../src/features/backupPasskey/backupScreen"
 import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/features/withdraw/speedChoice"
-import {
-  etaLabel,
-  type WithdrawalSpeed,
-} from "../../../src/features/withdraw/WithdrawalSpeedPicker"
-import speedCopy from "../../../src/features/withdraw/WithdrawalSpeedPicker.copy"
-import { fasterOffers } from "../../../src/features/withdraw/fasterOffers"
+import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
 import { fmt } from "../../../src/lib/fmt"
-import { EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
+import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import { closeSession } from "../../../src/session/session"

@@ -15,7 +15,6 @@ import {
   depositDetailId,
   isSettledSipaPhase,
   upgradeRunValue,
-  useEnsName,
   withdrawalGroupAmount,
   worstWithdrawalPhase,
   type BridgeInRecord,
@@ -25,14 +24,16 @@ import {
   type WithdrawalRecord,
   bridgeInReturned,
 } from "@obsidion/front-core"
+import { useEnsName } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
-import { contactDisplayName } from "../../../features/contacts/contactsView"
+import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow/SavingsMoveRow"
-import { paylinkRowShareUrl } from "../../../features/shortLinks"
+import { paylinkRowShareUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
-import { bridgeInPaid } from "../../../features/deposit/bridgeInView"
+import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import {
   oldVersionRefundOffer,
@@ -190,7 +191,7 @@ function TxRow({ item }: { item: RowItem }) {
                     actionStyle: gradient,
                     onClick: () =>
                       host.shareLink(
-                        paylinkRowShareUrl(row.paylink!, host.network),
+                        paylinkRowShareUrl(host.links, row.paylink!, host.network),
                         fmt(copy.shareText, { amount: figure }),
                       ),
                   }
@@ -198,7 +199,10 @@ function TxRow({ item }: { item: RowItem }) {
                     title: host.copiedLinkId === row.id ? copy.action.copied : copy.action.copyLink,
                     actionStyle: gradient,
                     onClick: () =>
-                      host.copyLink(row.id, paylinkRowShareUrl(row.paylink!, host.network)),
+                      host.copyLink(
+                        row.id,
+                        paylinkRowShareUrl(host.links, row.paylink!, host.network),
+                      ),
                   },
             ]
           : []),

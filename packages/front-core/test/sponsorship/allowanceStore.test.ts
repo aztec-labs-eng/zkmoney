@@ -5,8 +5,8 @@
 import { describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
-import { queries } from "../../src/engine/query"
-import { memoryStore } from "../../src/engine/store"
+import { queries } from "../../src/engine/runtime/query"
+import { memoryStore } from "../../src/engine/store/store"
 import {
   sponsoredAllowance,
   type AllowanceRead,
@@ -175,39 +175,71 @@ describe("sponsoredAllowance", () => {
       expect(usageOf(allowance)).toEqual({ yours: 3, depositAddresses: 3 })
     })
 
-    it.each([
-      ["before", true],
-      ["after", false],
-    ])(
-      "splits a reopened reader's count when it lands %s the split in flight",
-      async (_, countFirst) => {
-        const splits = [
-          deferred<AllowanceUsage | undefined>(),
-          deferred<AllowanceUsage | undefined>(),
-        ]
-        const second = deferred<AllowanceRead>()
-        const fetch = vi
-          .fn()
-          .mockResolvedValueOnce(read({ uses: 5 }))
-          .mockReturnValueOnce(second.promise)
-        let call = 0
-        const allowance = sponsoredAllowance(query(), fetch, () => splits[call++]!.promise)
-        const off = listen(allowance)
-        await flush()
-        off()
-        listen(allowance)
-        if (countFirst) second.resolve(read({ uses: 4 }))
-        await flush()
-        splits[0]!.resolve({ yours: 3, depositAddresses: 2 })
-        await flush()
-        second.resolve(read({ uses: 4 }))
-        await flush()
-        splits[1]!.resolve({ yours: 4, depositAddresses: 2 })
-        await flush()
-        expect(allowance.snapshot.get()).toMatchObject({ state: { available: 4 } })
-        expect(usageOf(allowance)).toEqual({ yours: 4, depositAddresses: 2 })
-      },
-    )
+    /** A reader opens, leaves while its split is out, and the next reader opens on a held count. */
+    function reopened() {
+      const splits = [
+        deferred<AllowanceUsage | undefined>(),
+        deferred<AllowanceUsage | undefined>(),
+      ]
+      const second = deferred<AllowanceRead>()
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(read({ uses: 5 }))
+        .mockReturnValueOnce(second.promise)
+      let call = 0
+      const allowance = sponsoredAllowance(query(), fetch, () => splits[call++]!.promise)
+      return { splits, second, allowance, splitCalls: () => call }
+    }
+
+    it("splits a reopened reader's count when it lands before the split in flight", async () => {
+      const { splits, second, allowance } = reopened()
+      const off = listen(allowance)
+      await flush()
+      off()
+      listen(allowance)
+      second.resolve(read({ uses: 4 }))
+      await flush()
+      splits[0]!.resolve({ yours: 3, depositAddresses: 2 })
+      await flush()
+      splits[1]!.resolve({ yours: 4, depositAddresses: 2 })
+      await flush()
+      expect(allowance.snapshot.get()).toMatchObject({ state: { available: 4 } })
+      expect(usageOf(allowance)).toEqual({ yours: 4, depositAddresses: 2 })
+    })
+
+    it("shows a reopened reader's count without a split when it lands after the split in flight", async () => {
+      const { splits, second, allowance, splitCalls } = reopened()
+      const off = listen(allowance)
+      await flush()
+      off()
+      listen(allowance)
+      await flush()
+      splits[0]!.resolve({ yours: 3, depositAddresses: 2 })
+      await flush()
+      second.resolve(read({ uses: 4 }))
+      await flush()
+      expect(allowance.snapshot.get()).toMatchObject({ state: { available: 4 } })
+      expect(usageOf(allowance)).toBeUndefined()
+      expect(splitCalls()).toBe(1)
+    })
+
+    it("splits once when its last reader leaves while the split is out", async () => {
+      const first = deferred<AllowanceUsage | undefined>()
+      const fetch = vi.fn(async () => read({ uses: 5 }))
+      const split = vi
+        .fn<() => Promise<AllowanceUsage | undefined>>()
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValue(deferred<AllowanceUsage | undefined>().promise)
+      const allowance = sponsoredAllowance(query(), fetch, split)
+      const off = listen(allowance)
+      await flush()
+      off()
+      first.resolve({ yours: 3, depositAddresses: 2 })
+      await flush()
+      expect(usageOf(allowance)).toEqual({ yours: 3, depositAddresses: 2 })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(split).toHaveBeenCalledTimes(1)
+    })
 
     it("splits each fresh count again, the same count included", async () => {
       const split = vi

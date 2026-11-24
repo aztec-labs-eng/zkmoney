@@ -1,7 +1,10 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../session/pageChain"
-import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
-import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
+import {
+  assertPaylinkSwapSource,
+  readPaylinkSource,
+} from "@obsidion/wallet-features/engine/paylink/paylinkSource"
+import { paylinkRowUrl, paylinkShareUrl } from "@obsidion/wallet-features/engine/shortLinks"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
  * The sponsored create/claim/view orchestration lives in the
@@ -19,25 +22,68 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import type { Network, PaylinkL1Proof } from "@obsidion/sdk"
 import {
+  type AddressScreener,
+  allowanceCovers,
   bestEffort,
   broadcastAttemptEnded,
   broadcastJob,
-  refundRuns,
-  withdrawalFailure,
+  type BurnTx,
+  cacheFreshClaim,
+  canCancelAt,
+  type Chain,
+  chainOf,
+  type ChainSession,
+  committedProverTip,
+  createRegistrationBroadcaster,
+  currentRegistration,
+  deadline,
+  deriveAllowanceState,
+  goldenTicketCoverage,
+  latestChainSeconds,
   linkIdFor,
   linkIdOf,
+  linkMadeBy,
+  type LinkOrigins,
+  loadedRegistrations,
   loadRecords,
+  newWithdrawalLocalId,
+  noteSubscribed,
+  type OperationKind,
+  owePaylinkClaim,
+  parseEscrowAmount,
+  paylinkAmountBucket,
   paylinkIdentity,
+  type PaylinkLifecycleEvent,
+  paylinkPh,
   type PaylinkRecord,
-  type Write,
-} from "@obsidion/front-core"
-import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
-import {
+  type PaylinkRecovery,
+  PaylinkWindowClosedError,
+  paylinkWindows,
+  type PendingRegistrationRecord,
+  quoteExpired,
+  RAIL_REGISTERED,
+  RAIL_VOUCHER,
+  readPaylinkNote,
+  recordBurnDuration,
+  refundRuns,
+  registrationBroadcastCalls,
+  reportPaylinkClaims,
+  type Session,
+  type SubmissionTracker,
+  TimeoutError,
+  type TokenInTxService,
   trackSubmission,
   trackWithdrawalSubmission,
   TxInFlightError,
-  type PaylinkRecovery,
-  type SubmissionTracker,
+  upsertSavedL1WalletContact,
+  type WalletPlatform,
+  withdrawalAmounts,
+  withdrawalExecutorFee,
+  withdrawalFailure,
+  withdrawalRecipients,
+  type WithdrawalRecord,
+  withTimeout,
+  type Write,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -71,86 +117,48 @@ import {
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../registration/registrationTerms"
 import {
-  parseEscrowAmount,
-  PaylinkWindowClosedError,
-  type TokenInTxService,
-  newWithdrawalLocalId,
-  upsertSavedL1WalletContact,
-  type AddressScreener,
-  type WithdrawalRecord,
-  readPaylinkNote,
-  paylinkWindows,
-  withdrawalAmounts,
-  withdrawalRecipients,
-  currentRegistration,
-  goldenTicketCoverage,
-  allowanceCovers,
-  deriveAllowanceState,
-  type OperationKind,
-  type PendingRegistrationRecord,
-} from "@obsidion/front-core"
-import {
-  committedProverTip,
-  PAYLINK_TICKET_REFUSED_MESSAGE,
-  quoteExpired,
   registrationOffer,
   signedSchedule,
-} from "../registration/registrationTerms"
-import { recordBurnDuration } from "../withdraw/burnTiming"
-import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
-import { chainOf } from "../../session/session"
-import type { Chain, ChainSession, Session, SessionDeps } from "../../session/session"
+} from "@obsidion/wallet-features/registration/registrationAsk"
+import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
-import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
-import {
-  firePaylinkEvent,
-  paylinkAmountBucket,
-  paylinkPh,
-  type PaylinkEvent,
-} from "../../lib/analytics"
+import { firePaylinkEvent } from "../../lib/analytics"
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
-import type { WebWalletConfig } from "../../config/env"
 import { emailLockedLinksEnabled } from "../../config/features"
-import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
-import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import {
-  claimSponsorContext,
-  claimSponsorRail,
-  noteSubscribed,
-} from "../registration/claimSponsorship"
-import { latestChainSeconds } from "./chainTime"
-import { resolveTagViaRegistry } from "../contacts/registryResolution"
-import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
-import { runLinkBurn } from "./linkBurn"
-import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
+  findHistoricTuple,
+  historicTokenContext,
+} from "@obsidion/wallet-features/engine/migration/historicTokenContext"
+import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
-import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import {
+  burnPayout,
   currentDeployment,
-  planSwapLeg,
+  payoutOptions,
+  planPayoutLeg,
+  splitLeg,
+  stablecoinRecordFields,
   sessionSwapRecoverer,
   runBurn,
   swapRecordFields,
   withdrawalOptions,
   type SwapCommit,
-  type SwapLeg,
+  type PlannedLeg,
   type WithdrawStage,
-} from "../withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
-import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
-import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
+import type { CreateStage, LinkFlavor, PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
-} from "../broadcasts/registrationExecutor"
-import {
-  cacheFreshClaim,
-  createWebRegistrationBroadcaster,
-  registrationBroadcastCalls,
-} from "../registration/webRegistrationBroadcast"
-import { loadedRegistrations } from "../registration/webRegistration"
+} from "@obsidion/wallet-features/engine/broadcasts/registrationExecutor"
+import { registrationRebuildFront } from "../registration/webRegistration"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
@@ -205,6 +213,9 @@ export async function readyPaylinkDeps(deps: SponsoredPaylinkDeps): Promise<Read
   const teeSigner = deps.teeSigner ?? (await session.teeSigner.ready())
   return { ...deps, ...(await chainOf(session)), account, tokenService, teeSigner }
 }
+
+/** What a link's decode reads of the page: its network and profile, and the short-link builders. */
+export type LinkPage = Pick<Session["page"], "config"> & { platform: Pick<WalletPlatform, "links"> }
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
 export interface ViewLinkDeps {
@@ -377,7 +388,7 @@ export type PaylinkSession = Pick<
 > &
   Pick<Session, "wallet" | "contractService" | "account" | "token" | "teeSigner"> &
   RegistrationBroadcastStores &
-  Pick<SessionDeps, "auth" | "database" | "device"> & {
+  Pick<Session, "auth" | "database" | "device"> & {
     holdBroadcast(address: string): () => void
   }
 
@@ -576,7 +587,7 @@ export async function creatorLinkFor(
  * already succeeded by the time this runs, so nothing here may fail it.
  */
 function emitPaylinkStage(
-  stage: PaylinkEvent["stage"],
+  stage: PaylinkLifecycleEvent["stage"],
   flavor: LinkFlavor,
   deps: ReadyPaylinkDeps,
   secret: { toBuffer(): Uint8Array },
@@ -592,6 +603,7 @@ function emitPaylinkStage(
         paylink_ph: ph,
       }),
     )
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     .catch(() => {})
 }
 
@@ -631,7 +643,7 @@ export class VoucherReadError extends WalletError {
 /** The voucher rail's sponsor context, or undefined where this deployment declares no such rail. */
 async function voucherSponsor(deps: ReadyPaylinkDeps): Promise<ClaimSponsorContext | undefined> {
   try {
-    return (await claimSponsorRail(deps, RAIL_VOUCHER)).sponsor
+    return (await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)).sponsor
   } catch (err) {
     if (err instanceof UnknownRailError) return undefined
     throw new VoucherReadError(err)
@@ -676,8 +688,8 @@ export async function voucherAvailable(input: SponsoredPaylinkDeps): Promise<boo
       (async () => {
         const deps = await readyPaylinkDeps(input)
         // The deployment has to offer the rail at all — an older one has no voucher slot.
-        await claimSponsorRail(deps, RAIL_VOUCHER)
-        const { sponsor } = await claimSponsorRail(deps, RAIL_REGISTERED)
+        await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)
+        const { sponsor } = await deps.session.page.sponsors.rail(deps, RAIL_REGISTERED)
         const allowance = await readClaimFpcAllowance(
           deps.wallet,
           sponsor.fpcAddress,
@@ -721,6 +733,7 @@ export function createSponsoredLink(
   const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
   return runOperation(
     deps.session,
+    flowCancelled(deps.session.page.platform),
     { operationId: nextOperationId("paylink-create"), flow: "paylink-create", summary },
     (op) => createSponsoredLinkFlow(op, deps, amountDisplay, onStage, opts),
     (created) => created.txHash,
@@ -738,9 +751,10 @@ async function createSponsoredLinkFlow(
   const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo, senderTag, voucher = false } = opts
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
   // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
+  // eslint-disable-next-line local/no-swallow -- ZKM-1671
   const voucherRail = voucher ? await voucherSponsor(deps).catch(() => undefined) : undefined
   await redeemPendingDeposits(deps.session, deps)
 
@@ -752,6 +766,7 @@ async function createSponsoredLinkFlow(
       DEFAULT_CONTRACTS.oidcKeyRegistry,
     )
     if (!registryAddress) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
         "Identity registry not available — email links can't be created on this network",
       )
@@ -761,6 +776,7 @@ async function createSponsoredLinkFlow(
   const flavor: LinkFlavor = email ? "email" : "direct"
 
   const { network } = input.session.page.config
+  const { links } = input.session.page.platform
   const decimals = tokenDecimalsForNetwork(network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
@@ -780,6 +796,7 @@ async function createSponsoredLinkFlow(
     ? BigInt(GRACE_PERIOD_OVERRIDE)
     : PAYLINK_GRACE_PERIOD_SECONDS
   if (windowSeconds <= graceSeconds) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `paylink grace period (${graceSeconds}s) must be shorter than the claim window (${windowSeconds}s)`,
     )
@@ -813,7 +830,7 @@ async function createSponsoredLinkFlow(
     fromClaimable: Number(windows.fromClaimable),
     untilClaimable: Number(windows.untilClaimable),
     refundableUntil: Number(windows.refundableUntil),
-    paylink: paylinkRowUrl(link.fragment),
+    paylink: paylinkRowUrl(links, link.fragment),
   })
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
   let link: PaymentLink | undefined
@@ -846,7 +863,7 @@ async function createSponsoredLinkFlow(
         // proof runs.
         onPrepared: async (prepared) => {
           link = {
-            ...linkShape(network, encodePaylinkInline(prepared), amount, flavor, email),
+            ...linkShape(links, network, encodePaylinkInline(prepared), amount, flavor, email),
             memo,
           }
           await savePreparedLink(stores, draft, rowFields(prepared, link))
@@ -857,10 +874,14 @@ async function createSponsoredLinkFlow(
     if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     onStage?.("submitting")
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!link) throw new Error("sponsored paylink create never prepared its link")
     // The link now carries the tx-bearing URL: later copies let a claimer read the memo.
-    link = { ...linkShape(network, encodePaylinkInline(params), amount, flavor, email), memo }
-    await fundLink(stores, operationId, paylinkRowUrl(link.fragment))
+    link = {
+      ...linkShape(links, network, encodePaylinkInline(params), amount, flavor, email),
+      memo,
+    }
+    await fundLink(stores, operationId, paylinkRowUrl(links, link.fragment))
   } catch (e) {
     throw await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
   } finally {
@@ -889,6 +910,7 @@ export async function claimSponsoredLink(
   try {
     return await runOperation(
       deps.session,
+      flowCancelled(deps.session.page.platform),
       {
         operationId: nextOperationId("paylink-claim"),
         flow: "paylink-claim",
@@ -941,6 +963,7 @@ async function claimSponsoredLinkFlow(
   const params = decodePaylinkInline(fragment)
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("This link is locked to an email — sign in first to prove ownership")
   }
   // The operation's row is up already; the note read fills it in. The payload names the link, so
@@ -991,11 +1014,11 @@ async function claimSponsoredLinkFlow(
         operationId,
         // The claim's operation and the burn riding it hold the hash, in one write, before the
         // node takes it.
-        onTxHash: async (hash) => {
+        onTxHash: async (hash, tx) => {
           await writing(stores, async (w) => {
             if (!(await stores.operations.apply(operationId, { type: "sent", txHash: hash }, w)))
               throw new WalletError("invariant", "paylink claim: no record for its hash")
-            await burn?.stamp(hash, w)
+            await burn?.stamp(hash, w, tx)
           })
         },
         ...(isEmail ? { zkProof } : {}),
@@ -1113,11 +1136,15 @@ export async function claimRail(
   if (fundRegistration) {
     const voucherRail = await linkVoucher(deps, params, REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS)
     if (!voucherRail)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("this link's voucher is spent, so it cannot pay for the account")
     return { sponsor: voucherRail, voucherRail }
   }
   try {
-    return { sponsor: await claimSponsorContext(deps, RAIL_REGISTERED), voucherRail: undefined }
+    return {
+      sponsor: await deps.session.page.sponsors.context(deps, RAIL_REGISTERED),
+      voucherRail: undefined,
+    }
   } catch (err) {
     const voucherRail = await linkVoucher(deps, params, VOUCHER_CHECK_TIMEOUT_MS)
     if (!voucherRail) throw err
@@ -1187,7 +1214,7 @@ export async function registrationSlice(
   const proverTip = committedProverTip(terms)
   let withdrawalFee: bigint
   try {
-    withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple)
+    withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple, "stablecoin")
   } catch (err) {
     throw unpriced("withdrawal fee", err)
   }
@@ -1200,7 +1227,7 @@ export async function registrationSlice(
   }
   let withdrawal: WithdrawalOptions
   try {
-    withdrawal = withdrawalOptions(deps.session.page.config, tuple)
+    withdrawal = payoutOptions(deps.session.page.chain.l1Client(), tuple)
   } catch (err) {
     throw unpriced("withdrawal state", err)
   }
@@ -1252,7 +1279,12 @@ async function registrationPublish(
   }
   let built: Awaited<ReturnType<typeof registrationBroadcastPayload>>
   try {
-    built = await registrationBroadcastPayload(deps.wallet, config, record, deps.session)
+    built = await registrationBroadcastPayload(
+      deps.wallet,
+      registrationRebuildFront(config, deps.session),
+      record,
+      deps.session,
+    )
   } catch (err) {
     throw new RegistrationFundingError(
       "unpublished",
@@ -1289,7 +1321,7 @@ async function registrationPublish(
       let noted: Promise<unknown> | undefined
       const release = holdBroadcast(address)
       try {
-        await createWebRegistrationBroadcaster(sender)(built.payload, {
+        await createRegistrationBroadcaster(sender)(built.payload, {
           onTxHash: async (txHash) => {
             noted = owed(txHash)
             await noted
@@ -1300,6 +1332,7 @@ async function registrationPublish(
         if (!noted) throw err
         await noted
         await withTimeout(broadcastAttemptEnded(store.view, address), PUBLISH_SETTLE_MS).catch(
+          // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
           () => {},
         )
         if (job()?.state !== "landed") throw err
@@ -1356,7 +1389,7 @@ async function seedRegistrationBurn(
     tokenDecimals: token.decimals,
     phase: "submitting",
     startTime,
-    deployment: await currentDeployment(tuple),
+    deployment: await currentDeployment(tuple, "stablecoin"),
   })
   // The claim's own write sends the operation.
   const submission = trackWithdrawalSubmission(
@@ -1366,8 +1399,8 @@ async function seedRegistrationBurn(
     operationId,
   )
   return {
-    /** Saves the burn's hash on its record; rejects when it did not persist. */
-    stamp: (hash: string, w?: Write) => submission.stampIn(hash, w),
+    /** Saves the burn's hash and its finalization request on its record; rejects when they did not persist. */
+    stamp: (hash: string, w?: Write, tx?: BurnTx) => submission.stampIn(hash, w, tx),
     /**
      * After a failed send: the burn's hash when the batch was broadcast and not seen failing, so
      * the claim went out with it; null once the record is dropped (a cancel) or failed.
@@ -1383,7 +1416,7 @@ async function seedRegistrationBurn(
         const message =
           sponsorshipErrorCopy(err, "registration:burn")?.message ??
           (err instanceof Error ? err.message : "Withdrawal failed")
-        if (isFlowCancelled(err)) {
+        if (flowCancelled(deps.session.page.platform)(err)) {
           await bestEffort("unknown", store.remove(localId))
         } else {
           const failed = { phase: "failed", failure: withdrawalFailure(message) } as const
@@ -1401,6 +1434,7 @@ async function seedRegistrationBurn(
       try {
         const receipt = await deps.wallet.node
           .getTxReceipt(TxHash.fromString(txHash))
+          // eslint-disable-next-line local/no-swallow -- ZKM-1671
           .catch(() => undefined)
         if (receipt?.blockNumber !== undefined) {
           await store.apply(localId, {
@@ -1445,33 +1479,41 @@ export function claimLinkToL1(
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
   /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
-  swap?: SwapLeg,
+  swap?: PlannedLeg,
   /** Paid to the first prover of the burn's checkpoint; a planned leg's must match. */
   proverTip = 0n,
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   const summary = `Paylink to ${recipientAlias?.trim() || "Ethereum"}`
-  return runLinkBurn(deps.session, fragment, summary, (op) =>
-    claimLinkToL1Flow(
-      op,
-      deps,
-      fragment,
-      recipient,
-      screener,
-      onStage,
-      recipientAlias,
-      receiveAsset,
-      quote,
-      zkProof,
-      swap,
-      proverTip,
-      bridge,
-    ),
+  return runLinkBurn(
+    deps.session,
+    flowCancelled(deps.session.page.platform),
+    fragment,
+    summary,
+    (op) =>
+      claimLinkToL1Flow(
+        op,
+        deps,
+        fragment,
+        recipient,
+        screener,
+        onStage,
+        recipientAlias,
+        receiveAsset,
+        quote,
+        zkProof,
+        swap,
+        proverTip,
+        bridge,
+      ),
   )
 }
 
-/** The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). */
+/**
+ * The leg of a link claim, sized off the escrow note's `amount` (the link carries none). A swapped payout's recovery
+ * commits to the session's recovery account.
+ */
 export async function planLinkClaimSwap(
   session: ChainSession & Pick<Session, "auth" | "page">,
   fragment: string,
@@ -1480,11 +1522,12 @@ export async function planLinkClaimSwap(
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
   proverTip = 0n,
-): Promise<SwapLeg | undefined> {
+): Promise<PlannedLeg | undefined> {
   const chain = await chainOf(session)
   const { note, tuple } = await readPaylinkSource(chain, fragment, session.page)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
-  return planSwapLeg(
+  return planPayoutLeg(
     session.page.chain,
     (tuple) => sessionSwapRecoverer(session, tuple),
     receiveAsset,
@@ -1507,7 +1550,7 @@ async function claimLinkToL1Flow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
-  planned?: SwapLeg,
+  planned?: PlannedLeg,
   proverTip = 0n,
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
@@ -1533,19 +1576,15 @@ async function claimLinkToL1Flow(
     "link",
     decimals,
   )
-  const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple)
-  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
-  if (amount <= fee) {
-    throw new Error("This link holds too little to cover the withdrawal fee")
-  }
   // Same commit-point screen as a balance withdrawal: oxide's relayer enforces the policy at
   // batching time, where a blocked recipient means a burned-but-never-finalized withdrawal. A
   // bridge screens on its destination chain.
   const verdict = await screener.screen(recipient, bridge?.chain.chainId)
   if (!verdict.compliant) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED, { tuple })
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   const bridgeLeg =
     bridge &&
@@ -1557,26 +1596,32 @@ async function claimLinkToL1Flow(
       proverTip,
       recoverer: await sessionSwapRecoverer(deps.session, tuple),
     }))
-  const swap = bridgeLeg
-    ? undefined
-    : planned ??
-      (await planLinkClaimSwap(
-        deps.session,
-        fragment,
-        amount,
-        recipient,
-        receiveAsset,
-        quote,
-        proverTip,
-      ))
+  const { swap, stablecoin } = splitLeg(
+    bridgeLeg
+      ? undefined
+      : planned ??
+          (await planLinkClaimSwap(
+            deps.session,
+            fragment,
+            amount,
+            recipient,
+            receiveAsset,
+            quote,
+            proverTip,
+          )),
+  )
   assertPaylinkSwapSource(swap, tuple)
+  const payout = burnPayout({ swap, escrow: bridgeLeg })
+  const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple, payout)
+  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
+  if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
-    : withdrawalOptions(config, tuple, swap)
+    ? { ...withdrawalOptions(chain.l1Client(), tuple), escrow: bridgeLeg.escrow }
+    : payoutOptions(chain.l1Client(), tuple, swap, stablecoin)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
-  await owePaylinkClaim(deps.session.owedClaims, paylinkId, {
+  await owePaylinkClaim(deps.session.page, deps.session.owedClaims, paylinkId, {
     rollupAddress: deps.rollupAddress,
     secret: params.secret,
     flavor,
@@ -1601,8 +1646,10 @@ async function claimLinkToL1Flow(
       tokenDecimals: token.decimals,
       phase: "submitting",
       startTime: Date.now(),
-      deployment: await currentDeployment(tuple),
-      ...(bridgeLeg ? bridgeLeg.record : swapRecordFields(swap, quote)),
+      deployment: await currentDeployment(tuple, payout),
+      ...(bridgeLeg
+        ? bridgeLeg.record
+        : { ...swapRecordFields(swap, quote), ...stablecoinRecordFields(stablecoin) }),
     },
     burn: (seeded, onTxHash) => {
       onStage("proving")
@@ -1626,7 +1673,7 @@ async function claimLinkToL1Flow(
     "unknown",
     deps.session.withdrawals
       .all()
-      .then((burns) => reportPaylinkClaims(burns, deps.session.owedClaims)),
+      .then((burns) => reportPaylinkClaims(deps.session.page, burns, deps.session.owedClaims)),
   )
   if (!result) return record
   void recordBurnDuration(deps.session.burnDurations, Date.now() - startedAt)
@@ -1676,6 +1723,7 @@ export async function recoverSponsoredLink(
   const deps = await readyPaylinkDeps(input)
   return runOperation(
     deps.session,
+    flowCancelled(deps.session.page.platform),
     {
       operationId: nextOperationId("paylink-refund"),
       flow: "paylink-reclaim",
@@ -1744,6 +1792,7 @@ export async function refundDepsForRow(
   const { config, chain } = deps.session.page
   const historic = await findHistoricTuple(config, tokenAddress)
   if (!historic) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`The refund token ${tokenAddress} has no available deployment`)
   }
   const context = await historicTokenContext(chain, deps.wallet, deps.account, historic)
@@ -1770,11 +1819,12 @@ async function recoverSponsoredLinkFlow(
   const now = await latestChainSeconds(liveDeps.wallet.node)
   // The escrow pays only its creator: another account's refund would fail after proving.
   if (row && !linkMadeBy(row, liveDeps.account.getAddress().toString())) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Only the account that made this link can take it back")
   }
   const { deps, tuple } = await refundDepsForRow(liveDeps, row)
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED, { tuple })
   const expired = row?.untilClaimable != null && now > row.untilClaimable
   const refundKind: PaylinkRecovery = expired ? "reclaim" : "cancel"
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
@@ -1829,6 +1879,7 @@ async function recoverSponsoredLinkFlow(
 }
 
 function linkShape(
+  links: LinkOrigins,
   network: Network,
   fragment: string,
   amount: bigint | undefined,
@@ -1837,7 +1888,7 @@ function linkShape(
   txHash?: string,
 ): PaymentLink {
   return {
-    url: paylinkShareUrl(fragment, network),
+    url: paylinkShareUrl(links, fragment, network),
     fragment,
     amount:
       amount === undefined ? undefined : formatUnits(amount, tokenDecimalsForNetwork(network)),
@@ -1857,13 +1908,13 @@ function linkShape(
  * Every inbound link decodes here (`/link`, Home's stash, `viewLink`), so an email link is refused
  * while email-locked links are off, before any signup, Google sign-in or transaction.
  */
-export function decodeLink(config: WebWalletConfig, fragment: string): PaymentLink {
+export function decodeLink(page: LinkPage, fragment: string): PaymentLink {
   const params = decodePaylinkInline(fragment)
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
   if (flavor === "email" && !emailLockedLinksEnabled) throw new EmailPaylinkUnsupportedError()
-  const link = linkShape(config.network, fragment, undefined, flavor)
-  return isRetiredLink(params, config) ? { ...link, status: "retired" } : link
+  const link = linkShape(page.platform.links, page.config.network, fragment, undefined, flavor)
+  return isRetiredLink(params, page.config) ? { ...link, status: "retired" } : link
 }
 
 /**
@@ -1901,7 +1952,9 @@ export function emitLinkOpened(rollupAddress: string, fragment: string): void {
           paylink_ph: ph,
         }),
       )
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       .catch(() => {})
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Malformed fragment: the screen shows its own error card; nothing to report.
   }
@@ -1931,7 +1984,7 @@ async function verifiedSenderTag(
   if (!tag || !from) return undefined
   try {
     const resolution = await withTimeout(
-      resolveTagViaRegistry(page, tag),
+      page.chain.resolveTag(tag, { fresh: false, signIn: false }),
       SENDER_TAG_CHECK_TIMEOUT_MS,
     )
     return resolution.status === "resolved" &&
@@ -1956,7 +2009,7 @@ export function linkClaimed(deps: ViewLinkDeps, fragment: string): Promise<boole
 
 export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<PaymentLink> {
   const params = decodePaylinkInline(fragment)
-  const link = decodeLink(deps.session.page.config, fragment)
+  const link = decodeLink(deps.session.page, fragment)
   if (link.status === "retired") return link
   const svc = statusService(deps)
   const claimed = await svc.isPaylinkClaimed(params)

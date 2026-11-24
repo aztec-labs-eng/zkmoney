@@ -2,7 +2,8 @@
  * The memo a wallet withdrawal carries in its recovery data (oxide's `WithdrawOperation.recoveryMemo`), encrypted to
  * the owner. The recovery data names the L1 address the burn pays, but for a swap, a Sky savings move or a bridge-out
  * that is an escrow, so the memo carries what the escrow address commits to. A vault move's burn pays the
- * `MultiStepExecutor`, so its memo carries only the nonce its claim and recovery secrets derive from. A fresh device
+ * `MultiStepExecutor`, so its memo carries only the nonce its claim and recovery secrets derive from, and a USDC or
+ * USDT payout through the stablecoin withdrawal executor only the nonce its recovery salt derives from. A fresh device
  * then rebuilds the record, and with it the escrow's run and recovery, from chain alone. A direct withdrawal carries
  * an empty memo.
  *
@@ -14,12 +15,12 @@
  *               (1 byte, the escrow's `SkyRoute`), 0x0a Sky recipient commitment (32 bytes), 0x0b bridge
  *               provider (1 byte, 1 = Across), 0x0c destination chain id, 0x0d bridge output token (1 byte,
  *               1 = USDC, 2 = USDT), 0x0e bridge fee, 0x0f bridge min received, 0x10 vault move nonce
- *               (32 bytes). A bridge-out's recipient
+ *               (32 bytes), 0x11 stablecoin payout nonce (32 bytes). A bridge-out's recipient
  *               is 0x02. Amounts and the chain id are uint256 in their fewest big-endian bytes; the gas
  *               entries are written only when nonzero.
  *
  * Decoding is total: any input yields a (possibly empty) memo, never a throw. A memo is reported only when its kind
- * entry (0x01, 0x09, 0x0b or 0x10) is the only one and every entry it needs is present and well-formed. The values
+ * entry (0x01, 0x09, 0x0b, 0x10 or 0x11) is the only one and every entry it needs is present and well-formed. The values
  * are what the wallet asserted at burn time; `withdrawEventSource.ts` checks an escrow's against the escrow the burn
  * paid, and `moveBurns.ts` a vault move's against the route the burn ran, before a reader trusts them.
  */
@@ -55,6 +56,7 @@ const TYPE_BRIDGE_TOKEN = 0x0d
 const TYPE_BRIDGE_FEE = 0x0e
 const TYPE_BRIDGE_MIN_RECEIVED = 0x0f
 const TYPE_VAULT_MOVE_NONCE = 0x10
+const TYPE_STABLECOIN_NONCE = 0x11
 
 /** Every entry's type byte, as the format above lists them. */
 export const WITHDRAWAL_MEMO_TAGS = {
@@ -74,6 +76,7 @@ export const WITHDRAWAL_MEMO_TAGS = {
   bridgeFee: TYPE_BRIDGE_FEE,
   bridgeMinReceived: TYPE_BRIDGE_MIN_RECEIVED,
   vaultMoveNonce: TYPE_VAULT_MOVE_NONCE,
+  stablecoinNonce: TYPE_STABLECOIN_NONCE,
 } as const
 
 const BRIDGE_PROVIDERS = { across: 1 } as const satisfies Record<BridgeOutProviderId, number>
@@ -137,21 +140,30 @@ export interface VaultMoveWithdrawalMemo {
   nonce: Hex
 }
 
+/** A swapped stablecoin payout's: its recovery salt derives from `nonce`. */
+export interface StablecoinWithdrawalMemo {
+  nonce: Hex
+}
+
 /** The escrow a burn pays, as the send names it. */
 export type EscrowMemo =
   | { swap: SwapWithdrawalMemo }
   | { sky: SkyWithdrawalMemo }
   | { bridge: BridgeWithdrawalMemo }
 
-/** What a burn's memo names: one escrow, or one vault move. */
-export type BurnMemo = EscrowMemo | { vaultMove: VaultMoveWithdrawalMemo }
+/** What a burn's memo names: one escrow, one vault move, or one stablecoin payout. */
+export type BurnMemo =
+  | EscrowMemo
+  | { vaultMove: VaultMoveWithdrawalMemo }
+  | { stablecoin: StablecoinWithdrawalMemo }
 
-/** A decoded memo: at most one escrow or vault move. */
+/** A decoded memo: at most one escrow, vault move or stablecoin payout. */
 export interface WithdrawalMemo {
   swap?: SwapWithdrawalMemo
   sky?: SkyWithdrawalMemo
   bridge?: BridgeWithdrawalMemo
   vaultMove?: VaultMoveWithdrawalMemo
+  stablecoin?: StablecoinWithdrawalMemo
 }
 
 export function encodeWithdrawalMemo(memo: BurnMemo): Buffer {
@@ -203,6 +215,9 @@ export function encodeWithdrawalMemo(memo: BurnMemo): Buffer {
   if ("vaultMove" in memo) {
     put(TYPE_VAULT_MOVE_NONCE, hexBytes(memo.vaultMove.nonce, WORD_LEN, "vault move nonce"))
   }
+  if ("stablecoin" in memo) {
+    put(TYPE_STABLECOIN_NONCE, hexBytes(memo.stablecoin.nonce, WORD_LEN, "stablecoin payout nonce"))
+  }
   return Buffer.concat([Buffer.from([VERSION]), ...entries])
 }
 
@@ -212,8 +227,8 @@ const ESCROW_KIND_TYPES = [TYPE_SWAP_ROUTE, TYPE_SKY_ROUTE, TYPE_BRIDGE_PROVIDER
 /**
  * A wrong version, a truncated entry, a duplicate (the first wins) or a malformed value never throws. A swap missing
  * an entry, naming the zero address or a zero recovery commitment, or naming a route no output maps to decodes as no
- * swap. A Sky move and a bridge-out likewise, and two kind entries decode as nothing. A vault move nonce decodes only
- * as 32 bytes with no other kind entry, well formed or not.
+ * swap. A Sky move and a bridge-out likewise, and two kind entries decode as nothing. A vault move nonce or a
+ * stablecoin payout nonce decodes only as 32 bytes with no other kind entry, well formed or not.
  */
 export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
   if (memo[0] !== VERSION) return {}
@@ -248,11 +263,14 @@ export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
   const skyRoute = value(TYPE_SKY_ROUTE, 1)?.[0]
   const provider = value(TYPE_BRIDGE_PROVIDER, 1)?.[0]
   const moveNonce = values.get(TYPE_VAULT_MOVE_NONCE)
-  if (moveNonce) {
-    const alone = ESCROW_KIND_TYPES.every((type) => !values.has(type))
-    return alone && moveNonce.length === WORD_LEN
-      ? { vaultMove: { nonce: `0x${moveNonce.toString("hex")}` } }
-      : {}
+  const payoutNonce = values.get(TYPE_STABLECOIN_NONCE)
+  if (moveNonce || payoutNonce) {
+    const alone =
+      ESCROW_KIND_TYPES.every((type) => !values.has(type)) && !(moveNonce && payoutNonce)
+    const nonce = (moveNonce ?? payoutNonce)!
+    if (!alone || nonce.length !== WORD_LEN) return {}
+    const hex = `0x${nonce.toString("hex")}` as Hex
+    return moveNonce ? { vaultMove: { nonce: hex } } : { stablecoin: { nonce: hex } }
   }
   const kinds = [route, skyRoute, provider].filter((kind) => kind !== undefined)
   if (kinds.length !== 1 || !escrow) return {}

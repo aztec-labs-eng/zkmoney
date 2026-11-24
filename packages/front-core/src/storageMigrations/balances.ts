@@ -3,10 +3,10 @@
  * does not parse opens empty and keeps its bytes: the sync and the migration check write the reads
  * again. Remove when no supported build older than the one that writes `acct/balances` v1 remains.
  */
-import type { Write } from "../engine/database"
+import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import { carryRecordBlob } from "./recordBlob"
-import type { BalanceEntry } from "../engine/balances"
+import type { BalanceEntry } from "../engine/balances/balances"
 
 export const BALANCE_RECORDS_KEY = "@obsidion/balances/records"
 

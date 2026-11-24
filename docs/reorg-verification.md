@@ -14,7 +14,7 @@ Each journey sends a real tx, seeds its row, and waits for the monitor to stamp 
 
 What the light node does not exercise is the node's own detection of an L1 reorg: the archiver noticing that L1 dropped its checkpoint. That is Aztec's, covered upstream (the suites cited below); the wallet only reads receipts.
 
-The session's reorg task (`front-core/src/engine/reorg.ts`) runs a `ReorgMonitor` pass every 30 s while the page is visible: chain state only changes when a block is built, so polling faster buys nothing in production. The harness runs the monitor's passes every 400 ms itself to keep detection tight against the chain it drives.
+The session's reorg task (`front-core/src/engine/runtime/reorg.ts`) runs a `ReorgMonitor` pass every 30 s while the page is visible: chain state only changes when a block is built, so polling faster buys nothing in production. The harness runs the monitor's passes every 400 ms itself to keep detection tight against the chain it drives.
 
 ## Toolchain reality at the pin
 

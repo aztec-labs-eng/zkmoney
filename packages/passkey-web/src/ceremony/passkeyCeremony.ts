@@ -310,6 +310,7 @@ function announce(slot: TabSlot, active: boolean, kept = false): void {
   for (const listener of slot.listeners ?? []) {
     try {
       listener(active, kept)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     } catch {
       // A listener never fails a ceremony.
     }
@@ -494,6 +495,7 @@ async function issueWithRetries<T>(
       // DOMException is not `instanceof Error` in every realm — match on the message.
       if (!PENDING_REQUEST_RE.test(String((err as { message?: unknown })?.message ?? err)))
         throw err
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (attempt >= delaysMs.length) throw new Error(WEDGED_TAB_MESSAGE, { cause: err })
       await sleep(delaysMs[attempt]!)
       signal.throwIfAborted()
@@ -689,7 +691,9 @@ function assertionEvidence(credential: PublicKeyCredential): PasskeyAnswerEviden
 function notify(hook: PasskeyRequestHook | undefined, signal: () => PasskeyRequestSignal): void {
   if (!hook) return
   try {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     void Promise.resolve(hook(signal())).catch(() => {})
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Telemetry never fails a ceremony.
   }
@@ -834,6 +838,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       request.signal,
       kept !== undefined,
     )) as PublicKeyCredential | null
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!credential) throw new Error(NO_CREATED_CREDENTIAL_MESSAGE)
     // The authenticator has saved the passkey: anything thrown from here leaves it behind.
     try {
@@ -863,6 +868,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
         // it says which of those it was.
         const alg = readAlgorithm(response)
         const provider = readAaguid(authData) ?? "unknown provider"
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error(`${NOT_ES256_PREFIX}${String(alg)} by ${provider}${NOT_ES256_SUFFIX}`)
       }
 
@@ -924,6 +930,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       request.signal,
       kept !== undefined,
     )) as PublicKeyCredential | null
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!credential) throw new Error(NO_ASSERTED_CREDENTIAL_MESSAGE)
     notify(this.onRequest, () => ({
       phase: "answered",

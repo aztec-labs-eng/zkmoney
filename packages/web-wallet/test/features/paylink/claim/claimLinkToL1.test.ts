@@ -5,7 +5,7 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { assignReads } from "../../../support/fakeReads"
+import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -27,11 +27,14 @@ const ACCOUNT = `0x${"ac".repeat(20)}` as Address
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 /** The source executor's withdrawal fee. */
 const FEE = parseUnits("0.1", 18)
+const PORTAL = `0x${"70".repeat(20)}`
+const EXECUTORS = fakeExecutors(PORTAL, FEE)
 const SWAP_TUPLE = {
+  ...EXECUTORS.tuple,
   l2Token: `0x${"11".repeat(32)}`,
   swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
   accountFactory: `0x${"af".repeat(20)}`,
-  portal: `0x${"70".repeat(20)}`,
+  portal: PORTAL,
   token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2Broadcaster: `0x${"1b".repeat(32)}`,
@@ -65,7 +68,7 @@ vi.mock("../../../../src/config/env", async (importOriginal) => ({
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped; swap tests
 // override the tuple. A swap asks the account factory for the claimer's account, which recovers
 // the escrow.
-const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}`, l2Token: SWAP_TUPLE.l2Token }
+const PORTAL_ONLY = { portal: PORTAL, l2Token: SWAP_TUPLE.l2Token, ...EXECUTORS.tuple }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
@@ -74,15 +77,7 @@ vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
       functionName === "predictAccountAddress" ? ACCOUNT : undefined,
   }),
 }))
-vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
-  withdrawalExecutorFee: async () => FEE,
-  withdrawalExecutor: async () => ({ fee: FEE }),
-}))
-vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
-  noteSubscribed: vi.fn(),
-}))
-vi.mock("../../../../src/features/migration/historicTokenContext", () => ({
+vi.mock("../../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   findHistoricTuple: vi.fn(),
   historicSponsorTargets: vi.fn(),
   historicTokenContext: vi.fn(),
@@ -94,13 +89,13 @@ const firePaylinkEvent = vi.hoisted(() => vi.fn())
 vi.mock("../../../../src/lib/analytics", () => ({
   analyticsEnabled: () => true,
   firePaylinkEvent,
-  paylinkPh: async () => "ph",
-  paylinkAmountBucket: (amount: bigint | undefined) => (amount === undefined ? "unknown" : "<500"),
 }))
+const recordBurnDuration = vi.hoisted(() => vi.fn(async (_durations: unknown, _ms: number) => {}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   upsertSavedL1WalletContact: vi.fn(),
   readPaylinkNote: async () => ({ amount: escrowAmount }),
+  recordBurnDuration,
 }))
 
 // The burn is the sdk's; here it only reports a mined tx. planSwapOnWithdraw stays real.
@@ -126,16 +121,12 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   }),
 }))
 
-const recordBurnDuration = vi.hoisted(() => vi.fn(async (_durations: unknown, _ms: number) => {}))
-vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/withdraw/burnTiming")>()),
-  recordBurnDuration,
-}))
-
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
   await import("../../../../src/features/paylink/sponsoredPaylink")
 const { TxInFlightError, fixed } = await import("@obsidion/front-core")
-const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../../src/session/session"
+)
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(() => {
@@ -143,7 +134,9 @@ beforeEach(() => {
   assignReads(page.chain, {
     oxideTuple: async () => mockTuple(),
     txAmountCap: async () => TX_AMOUNT_CAP,
+    withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
   })
+  Object.assign(page.sponsors, { context: async () => ({ fpcAddress: {}, policy: {} }) })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
 afterEach(closeSession)
@@ -229,8 +222,27 @@ describe("claimLinkToL1", () => {
     // The sdk builds the release broadcast and the meta; the flow passes where the burn settles.
     expect(opts).toEqual({
       proverTip: 0n,
-      withdrawal: { tuple: PORTAL_ONLY, l1: expect.anything() },
+      withdrawal: { tuple: PORTAL_ONLY, l1: expect.anything(), stablecoin: { route: "DAI" } },
     })
+  })
+
+  it("keeps the finalization request the sdk reports before the node takes the burn", async () => {
+    const request = `0x${"ab".repeat(80)}` as Hex
+    let kept: string | undefined
+    claimToL1.mockImplementationOnce((async (...args: unknown[]) => {
+      const { onTxHash } = args[4] as {
+        onTxHash: (
+          hash: string,
+          tx: { expiresAtMs: number; finalizationRequests: Hex[] },
+        ) => Promise<void>
+      }
+      await onTxHash(L2_TX, { expiresAtMs: Date.now() + 60_000, finalizationRequests: [request] })
+      kept = (await withdrawals().byHash(L2_TX))?.finalizationRequest
+      return { txHash: L2_TX, blockNumber: 42 }
+    }) as never)
+    const record = await claimLinkToL1(deps(), "frag-request", RECIPIENT, screener, vi.fn())
+    expect(kept).toBe(request)
+    expect(record.finalizationRequest).toBe(request)
   })
 
   it("burns the chosen prover tip, records it, and nets it off the amount", async () => {
@@ -273,7 +285,7 @@ describe("claimLinkToL1", () => {
         undefined,
         tip,
       ),
-    ).rejects.toThrow(/too little/)
+    ).rejects.toMatchObject({ code: "paylink.belowWithdrawalFee" })
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
     )
@@ -364,7 +376,7 @@ describe("claimLinkToL1", () => {
       screener,
       vi.fn(),
       "Rainbow",
-      "USDC",
+      "ETH",
       { relayerTip: RELAYER_TIP, amountOut: parseUnits("119", 6), decimals: 6 },
     )
 
@@ -385,7 +397,7 @@ describe("claimLinkToL1", () => {
     })
 
     const stored = await withdrawals().get(record.localId)
-    expect(stored?.swapOutput).toBe("USDC")
+    expect(stored?.swapOutput).toBe("ETH")
     expect(stored?.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(stored?.swapRecoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(stored?.swapRelayerTip).toBe(RELAYER_TIP.toString())
@@ -394,10 +406,43 @@ describe("claimLinkToL1", () => {
     expect(stored?.phase).toBe("l2_mined")
   })
 
+  it("burns a USDC claim through the stablecoin withdrawal executor, recoverable by the session's account", async () => {
+    const tuple = {
+      ...SWAP_TUPLE,
+      token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+      stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
+      stablecoinWithdrawalSubsidy: `0x${"e6".repeat(20)}`,
+    }
+    mockTuple.mockReturnValue(tuple)
+    const record = await claimLinkToL1(
+      deps(),
+      "frag-swap",
+      RECIPIENT,
+      screener,
+      vi.fn(),
+      undefined,
+      "USDC",
+      { relayerTip: RELAYER_TIP, amountOut: parseUnits("119", 6), decimals: 6 },
+    )
+    expect(record.swapEscrow).toBeUndefined()
+    expect(record.stablecoinPayout).toMatchObject({
+      output: "USDC",
+      nonce: expect.stringMatching(/^0x[0-9a-f]{64}$/i),
+    })
+    expect(burnArgs().recipient).toBe(RECIPIENT)
+    expect(burnArgs().opts.withdrawal).toMatchObject({
+      stablecoin: {
+        route: "USDC",
+        recovery: expect.objectContaining({ account: ACCOUNT }),
+        nonce: record.stablecoinPayout!.nonce,
+      },
+    })
+  })
+
   it("burns to a pre-planned leg's escrow without planning again", async () => {
     const escrow = `0x${"ee".repeat(20)}` as Address
     const leg = {
-      output: "USDC",
+      output: "ETH",
       source: PORTAL_ONLY,
       plan: {
         escrow,
@@ -418,7 +463,7 @@ describe("claimLinkToL1", () => {
       screener,
       vi.fn(),
       undefined,
-      "USDC",
+      "ETH",
       SWAP_COMMIT,
       undefined,
       leg,
@@ -433,7 +478,7 @@ describe("claimLinkToL1", () => {
       }),
     })
     expect(record.swapEscrow).toBe(escrow)
-    expect(record.swapOutput).toBe("USDC")
+    expect(record.swapOutput).toBe("ETH")
   })
 
   it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
@@ -470,7 +515,7 @@ describe("claimLinkToL1", () => {
         screener,
         vi.fn(),
         undefined,
-        "USDC",
+        "ETH",
         SWAP_COMMIT,
         undefined,
         undefined,

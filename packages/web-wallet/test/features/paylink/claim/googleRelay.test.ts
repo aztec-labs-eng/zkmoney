@@ -5,7 +5,7 @@ import {
   GoogleSignInCancelled,
   relayGoogleCallback,
   signInWithGoogleIdToken,
-} from "../../../../src/features/paylink/googleRelay"
+} from "../../../../src/platform/googleRelay"
 
 const opened: string[] = []
 const popups: { close: () => void }[] = []

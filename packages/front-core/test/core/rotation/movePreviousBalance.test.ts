@@ -8,13 +8,13 @@ import {
   PREVIOUS_MOVE_POLL_MS,
   type PreviousMoveDeps,
 } from "../../../src/core/rotation/movePreviousBalance"
-import { openDatabase } from "../../../src/engine/database"
+import { openDatabase } from "../../../src/engine/store/database"
 import { WalletError } from "../../../src/engine/errors"
-import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import {
   createSavedPreviousAccount,
   type PreviousAccountMove,
-} from "../../../src/engine/savedPreviousAccount"
+} from "../../../src/engine/account/savedPreviousAccount"
 import { word } from "../../__test-helpers__/backupRotation"
 
 const DAI = 10n ** 18n

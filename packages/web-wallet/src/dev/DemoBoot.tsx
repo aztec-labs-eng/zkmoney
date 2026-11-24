@@ -6,7 +6,8 @@
  */
 import { useState } from "react"
 import type { Pace } from "@obsidion/core/cadence"
-import { useStore, type QueryEntry } from "@obsidion/front-core"
+import type { QueryEntry } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { BootGate } from "../BootGate"
 import { resolveBootConfig, type ResolveBootConfigInput } from "../config/env"
 import type { PageBoot } from "../app/sessionDeps"

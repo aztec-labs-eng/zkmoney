@@ -43,6 +43,7 @@ export async function selectRecoveredMsk(
       const cand = candidates[slot]
       if (cand) return cand
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Test recovery returned no MSK candidate")
   }
 
@@ -60,8 +61,10 @@ export async function selectRecoveredMsk(
         const cand = candidates[slot]
         if (cand) return cand
       }
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("Security-key recovery returned no MSK candidate")
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "Cannot verify the recovered wallet: no stored account address (the recovery " +
         "record has not synced to this device yet). Retry once iCloud sync completes, " +

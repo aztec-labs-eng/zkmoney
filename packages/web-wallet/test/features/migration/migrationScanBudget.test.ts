@@ -18,7 +18,7 @@ import { OxidePortalEventsAbi } from "@oxide/l1-contracts"
 import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { composeWireNameHash, memoryStore, registrationCommitments } from "@obsidion/front-core"
-import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
+import type { HistoricResidualSummary } from "@obsidion/wallet-features/engine/migration/historicResiduals"
 import { answered } from "../../support/query"
 
 const HEAD = 25_000n
@@ -226,9 +226,6 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => (h.active.current as CountingClient).client,
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
-vi.mock("../../../src/features/paylink/chainTime", () => ({
-  latestChainSeconds: async () => 1_700_000_000,
-}))
 
 const { probeAccountResiduals } = await import(
   "../../../src/features/migration/probeAccountResiduals"
@@ -253,7 +250,15 @@ const tuple = (n: number): OxideEnvTuple =>
   } as OxideEnvTuple)
 
 const current = tuple(9)
-const wallet = { node: {}, pxe: {} } as never
+const wallet = {
+  node: {
+    // The node's tip: the probe reads the chain's time from it.
+    getBlockData: async () => ({
+      header: { globalVariables: { timestamp: BigInt(1_700_000_000) } },
+    }),
+  },
+  pxe: {},
+} as never
 const account = {
   getAddress: () => ({ toString: () => "0x" + "0e".repeat(32) }),
   makeDepositSpendMetadataResolver: async () => async () => ({ masterNullifierHidingKey: 1 }),

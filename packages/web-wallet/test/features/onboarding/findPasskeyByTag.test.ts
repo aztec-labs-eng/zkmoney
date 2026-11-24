@@ -9,10 +9,11 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { WebSignIn } from "../../../src/features/identity/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
 import { testPage, pageOver, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { closeSession } from "../../../src/session/session"
+import { closeSession, commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
@@ -21,9 +22,10 @@ import {
   rememberUsertag,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
-import { isGateCancelled } from "../../../src/features/identity/ceremonyGate"
+import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
 import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
+import { backupPasskeyOutcomeFor } from "../../../src/lib/backupPasskeyTelemetry"
 
 const h = vi.hoisted(() => ({
   service: undefined as unknown,
@@ -54,28 +56,22 @@ const identityReader = {
   readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
   readFactoryImplementation: async () => getContractAddress({ from: FACTORY, nonce: 1n }),
 }
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: vi.fn(async () => ({
-    reader: identityReader,
-    registry: `0x${"22".repeat(20)}`,
-    rollupVersion: "1",
-    catalog: [
-      {
-        fpcAddress: `0x${"0b".repeat(32)}`,
-        accountFactory: FACTORY,
-        namePortal: `0x${"11".repeat(19)}ee`,
-        rollupVersion: "1",
-      },
-    ],
-  })),
-  generationFactories: () => [FACTORY],
+const loadOxideGenerations = vi.fn(async () => ({
+  reader: identityReader,
+  registry: `0x${"22".repeat(20)}`,
+  rollupVersion: "1",
+  catalog: [
+    {
+      fpcAddress: `0x${"0b".repeat(32)}`,
+      accountFactory: FACTORY,
+      namePortal: `0x${"11".repeat(19)}ee`,
+      rollupVersion: "1",
+    },
+  ],
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
-}))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveSignInTagForCommit: h.resolveSignInTagForCommit,
 }))
 vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) => {
   const original = await importOriginal<
@@ -95,15 +91,20 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
-const { loadOxideGenerations } = await import("../../../src/features/registration/oxideGenerations")
-const { isCommittedFailure, PasskeyMismatchError } = await import(
-  "../../../src/features/identity/passkeyAccount"
+const { isCommittedFailure } = await import(
+  "@obsidion/wallet-features/engine/identity/passkeyAccount"
 )
+const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
 const { collectOnboardingKeys } = await import("../../../src/session/account")
 const byTag = await import("../../../src/features/onboarding/findPasskeyByTag")
 const { diagnoseUnknown } = byTag
-const lookup = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: { config: {} } as never })
-const miss = (e: object, t: string) => byTag.diagnoseMiss(e as never, t, { config: {} } as never)
+/** A page whose Registry answers with the suite's sign-in resolution. */
+const registryPage = {
+  config: {},
+  chain: { resolveTag: (tag: string) => h.resolveSignInTagForCommit(tag) },
+} as never
+const lookup = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: registryPage })
+const miss = (e: object, t: string) => byTag.diagnoseMiss(e as never, t, registryPage)
 const {
   composeWireNameHash,
   credentialIdHash,
@@ -120,7 +121,12 @@ const ELSEWHERE = `0x${"cc".repeat(32)}`
 const REGISTRY = `0x${"22".repeat(20)}`
 const tuple = { accountFactory: FACTORY, registry: REGISTRY, ensDomain: "zkmoney.eth" }
 const chain = fakeReads({ oxideTuple: async () => tuple })
-const page = { config: { rpId: "localhost" }, chain } as never
+const page = {
+  config: { rpId: "localhost" },
+  chain,
+  oxideGenerations: loadOxideGenerations,
+  platform: { passkey: { backupPasskeyOutcomeFor } },
+} as never
 const account = {
   getAddress: () => ({ toString: () => ADDR }),
   getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
@@ -278,12 +284,14 @@ const nothingAdopted = (wallet: { createObsidionAccount: ReturnType<typeof vi.fn
 
 const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
 /** What a sign-in reads beside its request: the account records and the session it starts in. */
-const signInDeps = {
+const signInDeps: WebSignIn = {
   accounts,
   get session() {
     const { device, page } = openTestSession()
     return { auth: h.service as never, device, page }
   },
+  commit: commitSecret,
+  handOff: handOffAccount,
 }
 
 beforeEach(() => {
@@ -1286,13 +1294,15 @@ describe("enterWithPasskey under a credential hint", () => {
     const b = await service.createPasskey("@bob")
     await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
     const own = { ...account, getAuthProvider: () => a.authProvider } as never
-    const keys = await collectOnboardingKeys({ auth: service }, own)
+    const session = {
+      auth: service,
+      page: { platform: { errors: { sessionChanged: () => new SessionChangedError() } } },
+    }
+    const keys = await collectOnboardingKeys(session, own)
     expect(keys.authProvider).toBe(a.authProvider)
     expect(keys.secretKey.equals(a.secretKey)).toBe(true)
     await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
-    await expect(collectOnboardingKeys({ auth: service }, own)).rejects.toBeInstanceOf(
-      SessionChangedError,
-    )
+    await expect(collectOnboardingKeys(session, own)).rejects.toBeInstanceOf(SessionChangedError)
   })
 
   it("a laptop sign-in another device answered (a cross-platform attachment) enters", async () => {

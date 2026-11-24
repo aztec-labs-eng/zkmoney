@@ -3,7 +3,8 @@
  * the cents while the page shows it, with as many digits as it takes to see it move. Ported from
  * Harry's #2198 (`EARN_ESTIMATE_TICK_MS`, `splitTicking`).
  */
-import { assetUsd, memoryStore, projectValueAtomic, useStore } from "@obsidion/front-core"
+import { assetUsd, memoryStore, projectValueAtomic } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { usdAtomicFloor } from "../../ui/format"
 import { useSession } from "../../session/session"
 import {
@@ -11,7 +12,7 @@ import {
   selectSavingsEarned,
   type SavingsLine,
   type SavingsPosition,
-} from "./savingsLine"
+} from "@obsidion/front-core"
 
 /** Tick while funded with a rate: the micro-cent estimate moves, so must the figure. */
 export const SAVINGS_ESTIMATE_TICK_MS = 120

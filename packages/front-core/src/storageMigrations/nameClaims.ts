@@ -2,10 +2,10 @@
  * Storage migration: the pending name claims older builds kept. Remove when no supported build
  * older than the one that writes `acct/nameClaims` v1 remains.
  */
-import type { Write } from "../engine/database"
+import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import type { NameClaimRecord } from "../engine/nameClaims"
-import { encodeRecord } from "../engine/persistentStore"
+import type { NameClaimRecord } from "../engine/account/nameClaims"
+import { encodeRecord } from "../engine/store/persistentStore"
 
 /** The blob older builds kept in the account's namespace, keyed by lowercase L2 address. */
 export const LEGACY_NAME_CLAIMS_KEY = "obsidion_name_claims"

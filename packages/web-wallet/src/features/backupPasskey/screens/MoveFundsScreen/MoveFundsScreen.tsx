@@ -3,10 +3,10 @@ import {
   backupFundingQuote,
   savingsTotal,
   untippedFunding,
-  useStore,
   type BackupFundingQuote,
   type BalanceView,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { FactBox, SheetShell, type SheetAction } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"

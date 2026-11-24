@@ -11,10 +11,12 @@ import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
-import { closedLinkMessage, LINK_STATUS_LABEL } from "./claimWindow"
-import type { CreateStage, LinkStatus, PaymentLink } from "./types"
-import type { EmailClaimStage } from "./emailClaim"
-import { useBusyLabel, useUserFlowActive } from "../operations/operations"
+import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
+import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
+import type { CreateStage, LinkStatus, PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import type { EmailClaimStage } from "@obsidion/front-core"
+import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { WORKING_WARNING } from "../contacts/PayWorking"
 import { actionUpgradeTitle, claimUpgradeLead } from "../migration/upgradeCopy"
@@ -78,14 +80,14 @@ export function ClaimLinkModal({
   const { config } = useSession().page
   const closed = closedLinkMessage(link.status)
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const timingPending = claimWait === undefined
   return (
     <Modal variant="create" label="Claim your payment" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-claim-modal__head">
           <StatusBadge
-            label={LINK_STATUS_LABEL[link.status]}
+            label={claimWindowCopy.status[link.status]}
             badgeStyle={BADGE_STYLE[link.status]}
           />
           {loading ? (

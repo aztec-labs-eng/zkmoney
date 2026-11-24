@@ -2,13 +2,13 @@
 import { createPace } from "@obsidion/core/cadence"
 import { vi } from "vitest"
 import { type Address, type Hex, zeroAddress } from "viem"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
-import { createRegistrations, registrationAt } from "../../src/engine/registrations"
-import type { PendingRegistrationRecord } from "../../src/engine/registrationRecord"
-import { createSipaDeposits } from "../../src/engine/sipaDeposits"
-import { createTurn } from "../../src/engine/turns"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { encodeRecord, loadRecords } from "../../src/engine/store/persistentStore"
+import { createRegistrations, registrationAt } from "../../src/engine/registration/registrations"
+import type { PendingRegistrationRecord } from "../../src/engine/registration/registrationRecord"
+import { createSipaDeposits } from "../../src/engine/deposits/sipaDeposits"
+import { createTurn } from "../../src/engine/store/turns"
 import {
   encodeRegistrationData,
   encodeUserRecord,
@@ -66,11 +66,6 @@ export const ENV: OxideRegistrationEnv = {
 
 export const R1KEY = { qx: `0x${"a1".repeat(32)}` as Hex, qy: `0x${"a2".repeat(32)}` as Hex }
 export const CREDENTIAL_ID = "Y3JlZC1pZC0wMDE"
-export const BACKUP = {
-  pubkey: { qx: `0x${"b1".repeat(32)}` as Hex, qy: `0x${"b2".repeat(32)}` as Hex },
-  credentialId: `0x${"c3".repeat(20)}` as Hex,
-  envelope: `0x01${"e4".repeat(61)}` as Hex,
-}
 /** A controller deployed before oxide raised the R1 install limits. */
 export const EARLIER_R1_GAS = { verification: 50_000n, callBase: 85_000n, callPerWord: 30_000n }
 

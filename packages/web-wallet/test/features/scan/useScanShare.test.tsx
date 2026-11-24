@@ -3,7 +3,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useScanShare } from "../../../src/features/scan/useScanShare"
-import type { ScanResult } from "../../../src/features/scan/scanPayload"
+import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
 
 let root: Root
 let host: HTMLDivElement

@@ -13,7 +13,7 @@ import {
   type SpeedChoice,
   type SpeedOutcome,
 } from "../withdraw/speedChoice"
-import type { WithdrawalSpeed } from "../withdraw/WithdrawalSpeedPicker"
+import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 
 /** A registration waits this long for its first quote, then goes ahead without a tip. */
 export const REGISTRATION_OFFER_TIMEOUT_MS = 15_000

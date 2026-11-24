@@ -36,16 +36,22 @@ export function resetApprovals(): void {
   const pending = waiter
   waiter = undefined
   asked.set(null)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   pending?.reject(new Error("Cancelled"))
 }
 
 /** The run's `beforeApproval`. An abort of `signal` rejects the wait. */
-export function beforeApproval(approved: number, total: number, signal?: AbortSignal): Promise<void> {
+export function beforeApproval(
+  approved: number,
+  total: number,
+  signal?: AbortSignal,
+): Promise<void> {
   if (signal?.aborted) return Promise.reject(signal.reason)
   if (grants > 0) {
     grants--
     return Promise.resolve()
   }
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   waiter?.reject(new Error("Cancelled"))
   return new Promise((resolve, reject) => {
     const entry = { resolve, reject }

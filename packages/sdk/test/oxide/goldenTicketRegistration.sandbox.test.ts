@@ -59,8 +59,12 @@ import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/account
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
-import { PaylinkService, type PaylinkParams } from "../../src/services/paylink/PaylinkService.js"
+import { PaylinkService } from "../../src/services/paylink/PaylinkService.js"
 import { buildGoldenTicketWitness } from "../../src/services/paylink/goldenTicket.js"
+import {
+  decodePaylinkInline,
+  encodePaylinkInline,
+} from "../../src/services/paylink/link/paylinkInlineCodec.js"
 import { buildRegistrationSweepCall, readDepositFee } from "../../src/services/sipa/sipaClaim.js"
 import {
   OxideSipaIntent,
@@ -392,9 +396,7 @@ describe.skipIf(!dockerAvailable())(
           sponsorOn(openRail),
         )
         await waitForPaylinkDepositMined(node, created)
-        const params = (await PaylinkService.parsePaylinkUrl(
-          await creatorPaylinks.generatePaymentLink(created),
-        )) as PaylinkParams
+        const params = decodePaylinkInline(encodePaylinkInline(created))
 
         // 2. The recipient: a fresh PXE, a fresh bootstrap key, an account nothing on chain knows yet.
         recipientDir = `pxe-gt-e2e-${Date.now()}`

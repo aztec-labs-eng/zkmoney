@@ -1,5 +1,6 @@
 // Guards: the submitted swap, proof and tip stay bound to the plan the user verified.
 import { act } from "react"
+import { getAddress } from "viem"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../../support/session"
@@ -9,9 +10,17 @@ vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCod
 vi.mock("../../../../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],
 }))
-const { EXECUTOR } = vi.hoisted(() => ({ EXECUTOR: `0x${"e8".repeat(20)}` }))
-vi.mock("../../../../src/features/paylink/paylinkSource", () => ({
-  paylinkTuple: async () => ({ plainWithdrawalExecutor: EXECUTOR }),
+// The link's deployment: the claim's routes and the email proof's caller read it.
+const { SOURCE } = vi.hoisted(() => ({
+  SOURCE: {
+    plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+    swapEscrowFactoryV2: `0x${"11".repeat(20)}`,
+    stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
+    token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+  },
+}))
+vi.mock("../../../../../wallet-features/src/engine/paylink/paylinkSource", () => ({
+  paylinkTuple: async () => SOURCE,
 }))
 vi.mock("../../../../src/session/useL1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../../../../src/session/savedL1Wallets", () => ({ useSavedL1Wallets: () => [] }))
@@ -24,23 +33,24 @@ vi.mock("../../../../src/features/contacts/PayWorking", () => ({ PayWorking: () 
 const { simulation, verify, caller } = vi.hoisted(() => ({
   simulation: vi.fn(),
   verify: vi.fn(),
-  // The caller stands in as the payee it binds, so a proof's first argument names its destination.
-  caller: vi.fn(async (_executor: string, payee: string) => payee),
+  // The caller stands in as the payee it binds, and a swapped payout's nonce, so a proof's first
+  // argument names its destination and plan.
+  caller: vi.fn(
+    async (_tuple: unknown, payee: string, _payout: string, terms?: { nonce: string }) =>
+      terms ? `${payee}:${terms.nonce}` : payee,
+  ),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({ email: "a@example.com" }),
 }))
-vi.mock("../../../../src/features/paylink/emailClaim", () => ({
+vi.mock("../../../../../front-core/src/engine/paylinks/emailClaim", () => ({
   obtainEmailL1Proof: (_clientId: unknown, ...a: unknown[]) => verify(...a),
   emailL1Caller: caller,
 }))
 vi.mock("../../../../src/features/withdraw/withdrawQuote", () => ({
   FEE_UNAVAILABLE_COPY: "fee-unavailable",
   SWAP_QUOTE_REFRESH_MS: 30_000,
-  withdrawalFeeDisplay: (state: { fee?: { floorAtomic?: bigint } }) =>
-    state.fee ? String(state.fee.floorAtomic ?? 1n) : undefined,
-  swapFloorAtomic: (state: { fee?: { floorAtomic?: bigint } }) => state.fee?.floorAtomic ?? 1n,
   useSwapSimulation: simulation,
   WithdrawalEstimate: ({ state }: { state: { estimate?: { amountOut: bigint } } }) => (
     <span>Swap estimate {String(state.estimate?.amountOut ?? "")}</span>
@@ -158,8 +168,8 @@ describe("ClaimToL1Modal email swap", () => {
     planSwap.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)) as never)
     await renderSheet("25", "email")
     await fillAddress()
-    await pickAsset("USDC")
-    await pickAsset("DAI", "USDC")
+    await pickAsset("ETH")
+    await pickAsset("DAI", "ETH")
     await act(async () => finish(leg))
     await click("Claim")
     await click("Verify email with Google")
@@ -169,7 +179,7 @@ describe("ClaimToL1Modal email swap", () => {
   })
 
   it("keeps the displayed and submitted quote tied to the verified plan", async () => {
-    await confirmSheet("25", "email", "USDC")
+    await confirmSheet("25", "email", "ETH")
     await click("Verify email with Google")
     const feeText = () =>
       [...container.querySelectorAll("span")].find(
@@ -196,30 +206,55 @@ describe("ClaimToL1Modal email swap", () => {
   })
 
   it("plans the leg before the popup and binds the proof to its escrow", async () => {
-    await confirmSheet("25", "email", "USDC")
+    await confirmSheet("25", "email", "ETH")
     expect(planSwap).toHaveBeenCalledWith(
       recipient,
-      "USDC",
+      "ETH",
       { relayerTip: 5n, amountOut: 123n, decimals: 6 },
       25_000_000_000_000_000_000n,
       0n,
     )
     await click("Verify email with Google")
     expect(verify.mock.calls[0]![0]).toBe(escrow)
-    expect(caller).toHaveBeenCalledWith(EXECUTOR, escrow)
+    expect(caller).toHaveBeenCalledWith(SOURCE, escrow, "plain", undefined)
     await click("Confirm and claim")
     expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({ receiveAsset: "USDC", zkProof: proof, swap: leg }),
+      expect.objectContaining({ receiveAsset: "ETH", zkProof: proof, swap: leg }),
       expect.any(Function),
     )
   })
 
-  it("drops a proof bound to the escrow when the asset changes back to DAI", async () => {
+  it("binds the proof to the payout's planned terms, never an earlier plan's to the same recipient", async () => {
+    const payoutLeg = (route: string, nonce: string) => ({
+      payout: { route, minOut: 1n, nonce, recovery: { account: recipient, salt: "0x01" } },
+      estimatedOut: 123n,
+    })
+    const [usdc, usdt] = [`0x${"01".repeat(32)}`, `0x${"02".repeat(32)}`]
+    planSwap.mockResolvedValueOnce(payoutLeg("USDC", usdc) as never)
     await confirmSheet("25", "email", "USDC")
+    await click("Cancel")
+    // The new plan pays the same recipient; its caller is still hashing when the user verifies.
+    let hashed!: () => void
+    caller.mockImplementationOnce(
+      (_tuple, payee, _payout, terms) =>
+        new Promise((resolve) => (hashed = () => resolve(`${payee}:${terms!.nonce}`))),
+    )
+    planSwap.mockResolvedValueOnce(payoutLeg("USDT", usdt) as never)
+    await pickAsset("USDT", "USDC")
+    await click("Claim")
+    await click("Verify email with Google")
+    expect(verify).not.toHaveBeenCalled()
+    await act(async () => hashed())
+    await click("Verify email with Google")
+    expect(verify.mock.calls[0]![0]).toBe(`${getAddress(recipient)}:${usdt}`)
+  })
+
+  it("drops a proof bound to the escrow when the asset changes back to DAI", async () => {
+    await confirmSheet("25", "email", "ETH")
     await click("Verify email with Google")
     // The asset lives on the form: back out of the review to change it.
     await click("Cancel")
-    await pickAsset("DAI", "USDC")
+    await pickAsset("DAI", "ETH")
     await click("Claim")
     await click("Verify email with Google")
     expect(verify.mock.calls[1]![0]).toBe(recipient)
@@ -256,7 +291,7 @@ describe("ClaimToL1Modal email swap speed", () => {
   })
 
   it("burns the tip its leg was planned with when the offer re-quotes", async () => {
-    await confirmSheet("25", "email", "USDC")
+    await confirmSheet("25", "email", "ETH")
     planSwap.mockResolvedValueOnce(tippedLeg as never)
     await chooseSpeed("Fast")
     faster.offer = { ...faster.offer!, proverTip: TIP * 2n }

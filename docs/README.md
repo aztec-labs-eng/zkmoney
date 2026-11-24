@@ -66,6 +66,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `current` | [`state-migration/metadata-migration.md`](state-migration/metadata-migration.md) | Moving a registered account's record and funds to a new Oxide deployment. |
+| `ops` | [`state-migration/v5-snapshot-runbook.md`](state-migration/v5-snapshot-runbook.md) | Moving the wallet's v5 reads to Oxide's snapshot service before the v5 archive node stops: the URL switch, the recovery check and the teardown gate. |
 
 ## Operations and verification
 

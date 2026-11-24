@@ -30,7 +30,7 @@ export function GradientQrCard({
       />
       <button type="button" className="zkm-btn-reset ww-qr-card__label" onClick={onCopy}>
         <span>{label}</span>
-        {copied ? <Icon name="check" size={16} /> : (copyIcon ?? <Icon name="copy" size={16} />)}
+        {copied ? <Icon name="check" size={16} /> : copyIcon ?? <Icon name="copy" size={16} />}
       </button>
     </div>
   )
