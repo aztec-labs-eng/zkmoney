@@ -91,7 +91,7 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
     return h.flowDeps
   },
 }))
-vi.mock("../../../src/features/backupPasskey/backupPasskeyFacts", () => ({
+vi.mock("../../../src/features/backupPasskey/useBackupEntryFacts", () => ({
   useBackupEntryFacts: () => ({ facts: h.facts, refresh: h.factsRefresh }),
 }))
 

@@ -45,7 +45,7 @@ import {
 } from "../backupFunnel"
 import { startBackupAdd } from "../backupPasskeyAdd"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import { useBackupEntryFacts } from "../backupPasskeyFacts"
+import { useBackupEntryFacts } from "../useBackupEntryFacts"
 import {
   buildBackupAddDeps,
   buildBackupFlowDeps,

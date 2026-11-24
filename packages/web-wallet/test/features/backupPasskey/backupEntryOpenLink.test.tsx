@@ -64,7 +64,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { useBackupEntryFacts } = await import(
-  "../../../src/features/backupPasskey/backupPasskeyFacts"
+  "../../../src/features/backupPasskey/useBackupEntryFacts"
 )
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
