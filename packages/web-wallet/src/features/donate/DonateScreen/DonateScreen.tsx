@@ -8,14 +8,9 @@ import { useNavigate } from "react-router-dom"
 import { exceedsBalance } from "@obsidion/front-core"
 import { useScreener, useStore } from "@obsidion/front-core/react"
 import type { DonationLink } from "@obsidion/sdk"
-import {
-  Icon,
-  PrimaryGradientButton,
-  PurpleBlueGradientBackground,
-  TextField,
-} from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, RadialPurpleBackground, TextField } from "@obsidion/web-ds"
 import { withdrawalMaxAtomic } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { fmt } from "../../../lib/fmt"
+import { fmt, fmtNodes } from "../../../lib/fmt"
 import { BrandLockup } from "../../../ui/BrandLockup"
 import { usdAtomic } from "../../../ui/format"
 import { useLinkSharing } from "../../../ui/hooks"
@@ -88,6 +83,7 @@ export function DonateScreen({
       ? dollarsAtomic(dollars) + feeAtomic
       : undefined
   const short = !over && exceedsBalance(balance, burn)
+  const [accepted, setAccepted] = useState(false)
 
   if (s.donated !== undefined)
     return <Donated link={link} code={code} dollars={s.donated} onDone={() => navigate("/")} />
@@ -101,6 +97,8 @@ export function DonateScreen({
       maxDollars={maxDollars}
       onPreset={flow.preset}
       onOther={flow.other}
+      accepted={accepted}
+      onAccept={setAccepted}
       footer={
         s.failed ? (
           <div className={styles.failed} role="alert">
@@ -128,7 +126,12 @@ export function DonateScreen({
                 ? copy.donate
                 : fmt(copy.donateAmount, { amount: dollarsLabel(dollars) })
             }
-            isDisabled={dollars === undefined || over || !balance.readThisSession}
+            isDisabled={
+              dollars === undefined ||
+              over ||
+              !balance.readThisSession ||
+              (!!link.terms && !accepted)
+            }
             isLoading={!balance.readThisSession}
             onClick={() => {
               if (s.failed) flow.retry()
@@ -169,6 +172,7 @@ export function DonateVisitorScreen({
   const { maxDollars } = useDonationTerms()
   const [choice, setChoice] = useState<DonateChoice>(() => initialChoice(amount))
   const [choosing, setChoosing] = useState(opened)
+  const [accepted, setAccepted] = useState(false)
   const dollars = chosenDollars(choice)
   const over = dollars !== undefined && maxDollars !== undefined && dollars > maxDollars
   return (
@@ -178,6 +182,8 @@ export function DonateVisitorScreen({
       maxDollars={maxDollars}
       onPreset={(value) => setChoice({ kind: "preset", dollars: value })}
       onOther={(text) => setChoice({ kind: "other", text })}
+      accepted={accepted}
+      onAccept={setAccepted}
       action={
         <PrimaryGradientButton
           title={
@@ -185,7 +191,7 @@ export function DonateVisitorScreen({
               ? copy.donate
               : fmt(copy.donateAmount, { amount: dollarsLabel(dollars) })
           }
-          isDisabled={dollars === undefined || over}
+          isDisabled={dollars === undefined || over || (!!link.terms && !accepted)}
           onClick={() => setChoosing(true)}
         />
       }
@@ -217,6 +223,8 @@ function DonatePage({
   maxDollars,
   onPreset,
   onOther,
+  accepted,
+  onAccept,
   footer,
   action,
   children,
@@ -228,12 +236,15 @@ function DonatePage({
   maxDollars: number | undefined
   onPreset: (dollars: number) => void
   onOther: (text: string) => void
+  /** Whether the donor ticked the link's terms; Donate waits on it when the link has terms. */
+  accepted: boolean
+  onAccept: (accepted: boolean) => void
   footer?: ReactNode
   action: ReactNode
   children?: ReactNode
 }) {
   return (
-    <PurpleBlueGradientBackground className={styles.page}>
+    <RadialPurpleBackground className={styles.page}>
       <div className={styles.column} data-testid="donate-page">
         <header className={styles.top}>
           <BrandLockup />
@@ -247,15 +258,15 @@ function DonatePage({
           onOther={onOther}
         />
         {footer}
+        <TermsAccept link={link} accepted={accepted} onChange={onAccept} />
         {action}
         <p className={styles.sees}>
           <Icon name="lock" size={12} />
           {fmt(copy.sees, { title: link.title })}
         </p>
-        <TermsLink link={link} />
       </div>
       {children}
-    </PurpleBlueGradientBackground>
+    </RadialPurpleBackground>
   )
 }
 
@@ -368,6 +379,33 @@ function Chip({
   )
 }
 
+/** The box a donor ticks to agree to the link's terms before Donate; none when it has no terms. */
+function TermsAccept({
+  link,
+  accepted,
+  onChange,
+}: {
+  link: DonationLink
+  accepted: boolean
+  onChange: (accepted: boolean) => void
+}) {
+  if (!link.terms) return null
+  return (
+    <label className={`ww-deposit-warning__again ${styles.accept}`} data-testid="donate-terms">
+      <input type="checkbox" checked={accepted} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        {fmtNodes(copy.accept, {
+          terms: (
+            <a href={link.terms} target="_blank" rel="noopener noreferrer">
+              {copy.terms}
+            </a>
+          ),
+        })}
+      </span>
+    </label>
+  )
+}
+
 function TermsLink({ link }: { link: DonationLink }) {
   if (!link.terms) return null
   return (
@@ -466,7 +504,7 @@ function Donating({
   stage: WithdrawStage
 }) {
   return (
-    <PurpleBlueGradientBackground className={styles.page}>
+    <RadialPurpleBackground className={styles.page}>
       <div className={styles.column} data-testid="donate-sending">
         <header className={styles.top}>
           <BrandLockup />
@@ -492,7 +530,7 @@ function Donating({
           <p>{copy.sending.keepOpen}</p>
         </div>
       </div>
-    </PurpleBlueGradientBackground>
+    </RadialPurpleBackground>
   )
 }
 
@@ -515,7 +553,7 @@ function Donated({
     fmt(copy.donateTo, { title }),
   )
   return (
-    <PurpleBlueGradientBackground className={styles.page}>
+    <RadialPurpleBackground className={styles.page}>
       <div className={styles.column} data-testid="donate-done">
         <header className={styles.top}>
           <BrandLockup />
@@ -546,6 +584,6 @@ function Donated({
           />
         </div>
       </div>
-    </PurpleBlueGradientBackground>
+    </RadialPurpleBackground>
   )
 }

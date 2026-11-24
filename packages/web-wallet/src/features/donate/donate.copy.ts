@@ -14,6 +14,7 @@ export default {
   checking: "Checking your balance",
   sees: "{title} sees the amount, not who sent it.",
   terms: "Donation terms",
+  accept: "I agree to the {terms}",
   short: "You have {balance}. Add money to donate {amount}.",
   addMoney: "Add money",
   finding: "Finding this donation link",
