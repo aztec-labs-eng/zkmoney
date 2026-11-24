@@ -10,8 +10,13 @@ import {
   type MoveStore,
 } from "@obsidion/front-core/headless"
 
-const { FROZEN_EXIT_RUNNING, FROZEN_EXIT_UNCONFIRMED, frozenExitSummary, runFrozenExit } =
-  await import("../../../src/flows/withdraw/frozenExitRun")
+const {
+  FROZEN_EXIT_RUNNING,
+  FROZEN_EXIT_UNCONFIRMED,
+  FROZEN_REFUND_FAILED,
+  frozenExitSummary,
+  runFrozenExit,
+} = await import("../../../src/flows/withdraw/frozenExitRun")
 const { refundedMoves } = await import("@obsidion/front-core/headless")
 
 const USER = `0x${"44".repeat(20)}` as Address
@@ -158,7 +163,7 @@ describe("the frozen-portal exit", () => {
     const { runtime, channel } = frozenPortal({ a: 1n })
     channel.waitForReceipt.mockResolvedValueOnce(false)
     await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toThrow(
-      /didn't go through/,
+      FROZEN_REFUND_FAILED,
     )
     expect(channel.sendTransaction).toHaveBeenCalledTimes(1)
   })
