@@ -1,7 +1,5 @@
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
-import type { useL1Wallet } from "../../../session/useL1Wallet"
-import type { ScreenFlow } from "../../../ui/useScreenFlow"
-import type { L1Wallet } from "@obsidion/front-core"
+import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
+import type { L1Wallet } from "@obsidion/front-core/headless"
 
 export interface ChangeWalletState {
   /** The wallet's account dialog is up. */
@@ -23,13 +21,19 @@ export function changeWalletTransition(
 }
 
 export interface ChangeWalletInputs {
-  l1: Pick<ReturnType<typeof useL1Wallet>, "switchAccount" | "openPicker" | "pickerShown">
+  /** The latest render's wallet commands. */
+  l1: {
+    switchAccount: () => Promise<boolean | void>
+    openPicker: () => Promise<void>
+    pickerShown: () => boolean
+  }
   /** `changed` when the wallet was asked for another account or another wallet. */
   onPicked: (changed?: boolean) => void
 }
 
-export interface ChangeWalletFlow extends ScreenFlow {
+export interface ChangeWalletFlow {
   state: ReadonlyStore<ChangeWalletState>
+  start(signal: AbortSignal): void
   switchAccount(): Promise<void>
   /** Drops the connected wallet and opens the connect picker for another. */
   connectAnother(): void

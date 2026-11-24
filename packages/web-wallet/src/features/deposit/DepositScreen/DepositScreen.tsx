@@ -69,7 +69,7 @@ import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
-import { sentDepositRecord } from "../sentDepositRecord"
+import { sentDepositRecord } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 import { AddressLimitsDetail } from "../AddressLimits"
 import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "@obsidion/wallet-features/limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
@@ -112,13 +112,13 @@ import {
 import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
 import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import { openDepositScreenFlow, type DepositScreenInputs } from "./depositScreenFlow"
-import { depositScreenStart } from "./depositScreenTransition"
+import { depositScreenStart } from "@obsidion/wallet-features/engine/deposit/depositScreenTransition"
 import {
   selectDepositHold,
   selectEntry,
   selectEntrySheet,
   selectSwitch,
-} from "../depositScreenView"
+} from "@obsidion/wallet-features/engine/deposit/depositScreenView"
 import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
 import { useDepositArrivalMinutes } from "../depositArrival"
 import { useSession } from "../../../session/session"
@@ -128,7 +128,7 @@ import { spottedFunds } from "@obsidion/wallet-features/deposit/DepositScreen/sp
 import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import styles from "./DepositScreen.module.css"
-import type { DepositStart } from "../depositStart"
+import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
 import { useDepositTokensRead } from "../../sipa/useDepositTokens"
 import { depositCreditNote } from "@obsidion/wallet-features/sipa/depositCredit"
 import {
@@ -137,7 +137,7 @@ import {
 } from "@obsidion/wallet-features/limits/publicLimitWords"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import { permittedAccount } from "@obsidion/front-core"
-import type { WalletKind } from "../depositStart"
+import type { WalletKind } from "@obsidion/wallet-features/deposit/depositStart"
 
 /** A sent deposit in these phases shows its detail and its Recover action, not its status. */
 const SENT_ENDED: SIPADepositPhase[] = ["recoverable", "recovered"]
@@ -381,7 +381,9 @@ function DepositScreenBody({
   // A target's sweep takes its own fee, so a deposit sent to it is shown at that fee.
   const sentFacts =
     facts && target?.fee !== undefined ? { ...facts, sweepFeeAtomic: target.fee } : facts
-  const sentRecord = sent ? sentDepositRecord(sent, stored, l1ChainId, sentFacts) : undefined
+  const sentRecord = sent
+    ? sentDepositRecord(sent, stored, l1ChainId, sentFacts, session.page.now())
+    : undefined
   // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the sweep
   // still takes the real fee. Copy/Deposit stay disabled until it loads.
   const quoteFailed = fee == null && factsFailed

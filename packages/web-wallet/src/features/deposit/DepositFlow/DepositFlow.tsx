@@ -29,7 +29,11 @@ import copy from "@obsidion/wallet-features/deposit/DepositFlow/DepositFlow.copy
 import styles from "./DepositFlow.module.css"
 import type { DepositTokenOption } from "@obsidion/front-core"
 import type { SavedL1Wallet } from "@obsidion/front-core"
-import type { DepositFlowStep, DepositIntent, WalletKind } from "../depositStart"
+import type {
+  DepositFlowStep,
+  DepositIntent,
+  WalletKind,
+} from "@obsidion/wallet-features/deposit/depositStart"
 
 /**
  * "start" picks for the intro step and moves on; "change" changes the open step in place; "wallet"

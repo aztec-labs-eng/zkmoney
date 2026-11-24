@@ -56,7 +56,7 @@ import {
   addressesPublishing,
 } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
-import type { DepositStage } from "./depositStart"
+import type { DepositStage } from "@obsidion/wallet-features/deposit/depositStart"
 
 /**
  * How many broadcast addresses the pool keeps ready. Each fill burns one sponsored-broadcast slot

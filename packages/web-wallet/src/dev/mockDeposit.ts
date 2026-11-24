@@ -12,7 +12,7 @@ import type {
   SipaDeposit,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
-import type { DepositStart, FundStart } from "../features/deposit/depositStart"
+import type { DepositStart, FundStart } from "@obsidion/wallet-features/deposit/depositStart"
 import { bridgeLanding, tokenAddress } from "../features/deposit/bridgeChains"
 import { acrossBridge } from "../session/walletChains"
 import { DEMO_NETWORK_ID } from "./demoFixtures"
@@ -25,8 +25,8 @@ import {
   settlementDecimals,
   type DepositTokenOption,
 } from "@obsidion/front-core"
-import type { DepositFlowStep } from "../features/deposit/depositStart"
-import type { SentDeposit } from "../features/deposit/sentDepositRecord"
+import type { DepositFlowStep } from "@obsidion/wallet-features/deposit/depositStart"
+import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 
 export const ACCOUNT = DEMO_L1_ACCOUNT
 /** The demo's deposit address: every mocked deposit pays it. */

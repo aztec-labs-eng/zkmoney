@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The wallet picker's flow: it waits on the wallet's account dialog, and a refusal stays put. */
 import { describe, expect, it, vi } from "vitest"
-import { openChangeWalletFlow } from "../../../src/features/deposit/ChangeWalletPicker/changeWalletFlow"
+import { openChangeWalletFlow } from "../../../src/engine/deposit/changeWalletFlow"
 
 function world(switched: boolean) {
   let answer: (ok: boolean) => void = () => {}

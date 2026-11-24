@@ -24,15 +24,15 @@ import {
 import {
   depositScreenStart,
   type DepositScreenState,
-} from "../../../src/features/deposit/DepositScreen/depositScreenTransition"
+} from "@obsidion/wallet-features/engine/deposit/depositScreenTransition"
 import {
   selectDepositHold,
   selectEntry,
   selectEntrySheet,
-} from "../../../src/features/deposit/depositScreenView"
+} from "@obsidion/wallet-features/engine/deposit/depositScreenView"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 import type { SavedL1Wallet } from "@obsidion/front-core"
-import type { SentDeposit } from "../../../src/features/deposit/sentDepositRecord"
+import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 import type { L1WalletView } from "@obsidion/front-core"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex

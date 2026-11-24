@@ -19,10 +19,10 @@ import {
   type DepositScreenEvent,
   type DepositScreenState,
   type DepositSheet,
-} from "./depositScreenTransition"
+} from "@obsidion/wallet-features/engine/deposit/depositScreenTransition"
 import type { DepositTarget, ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import type { SavedL1Wallet } from "@obsidion/front-core"
-import type { WalletKind } from "../depositStart"
+import type { WalletKind } from "@obsidion/wallet-features/deposit/depositStart"
 import type { L1Wallet } from "@obsidion/front-core"
 import { amountBucket } from "@obsidion/wallet-features/amountBucket"
 

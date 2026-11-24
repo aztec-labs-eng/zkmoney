@@ -1,8 +1,8 @@
 /** Where the deposit screen and its sheets open, in place of their first step. */
-import type { FundNote } from "./DepositFromWalletModal/fundFromWalletTransition"
-import type { CarriedAmount } from "./DepositScreen/depositScreenTransition"
-import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
-import type { SavedL1Wallet } from "@obsidion/front-core"
+import type { FundNote } from "../engine/deposit/fundFromWalletTransition"
+import type { CarriedAmount } from "../engine/deposit/depositScreenTransition"
+import type { LimitsTopic } from "../limits/aboutLimitsView"
+import type { SavedL1Wallet } from "@obsidion/front-core/headless"
 import type { SentDeposit } from "./sentDepositRecord"
 
 /** The deposit modal's steps. */

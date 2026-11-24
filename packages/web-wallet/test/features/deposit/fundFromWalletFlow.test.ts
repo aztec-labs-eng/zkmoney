@@ -25,8 +25,11 @@ import {
 import {
   fundStart,
   fundTransition,
-} from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletTransition"
-import { selectFeeChanged, selectShortfall } from "../../../src/features/deposit/fundFromWalletView"
+} from "@obsidion/wallet-features/engine/deposit/fundFromWalletTransition"
+import {
+  selectFeeChanged,
+  selectShortfall,
+} from "@obsidion/wallet-features/deposit/fundFromWalletView"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import type { FundDepositParams } from "../../../src/features/deposit/fundDeposit"
 import { createWalletPrompt } from "@obsidion/front-core"

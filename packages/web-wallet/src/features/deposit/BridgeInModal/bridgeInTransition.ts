@@ -3,7 +3,7 @@ import type { Address } from "viem"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import type { BridgeInQuote, BridgeInQuoteRequest } from "@obsidion/front-core"
 import { bridgeBelowFee } from "../bridgeChains"
-import type { BridgeInStart } from "../depositStart"
+import type { BridgeInStart } from "@obsidion/wallet-features/deposit/depositStart"
 
 export type BridgeInStep = "amount" | "chain" | "token" | "progress" | "status"
 

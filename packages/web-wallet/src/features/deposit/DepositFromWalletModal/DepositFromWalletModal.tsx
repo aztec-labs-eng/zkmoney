@@ -39,7 +39,7 @@ import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useCopy } from "../../../ui/hooks"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
-import type { DepositStage } from "../depositStart"
+import type { DepositStage } from "@obsidion/wallet-features/deposit/depositStart"
 import { useL1TokenBalance } from "../useL1TokenBalance"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
 import { useFundingCapacity } from "../useFundingCapacity"
@@ -49,19 +49,22 @@ import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import type { FundStart } from "../depositStart"
-import type { CarriedAmount } from "../DepositScreen/depositScreenTransition"
+import type { FundStart } from "@obsidion/wallet-features/deposit/depositStart"
+import type { CarriedAmount } from "@obsidion/wallet-features/engine/deposit/depositScreenTransition"
 import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import { openFundFlow, type FundInputs } from "./fundFromWalletFlow"
-import type { FundNote } from "./fundFromWalletTransition"
-import { selectFeeChanged, selectShortfall } from "../fundFromWalletView"
+import type { FundNote } from "@obsidion/wallet-features/engine/deposit/fundFromWalletTransition"
+import {
+  selectFeeChanged,
+  selectShortfall,
+} from "@obsidion/wallet-features/deposit/fundFromWalletView"
 import { useDepositTokens } from "../../sipa/useDepositTokens"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 import {
   usdFigureGrouped,
   type LimitProblem,
 } from "@obsidion/wallet-features/limits/publicLimitWords"
-import type { SentDeposit } from "../sentDepositRecord"
+import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": sheetCopy.stages.minting,

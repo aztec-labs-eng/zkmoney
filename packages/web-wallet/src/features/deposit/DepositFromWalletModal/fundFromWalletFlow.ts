@@ -34,10 +34,10 @@ import {
   fundTransition,
   type FundEvent,
   type FundState,
-} from "./fundFromWalletTransition"
-import type { FundStart } from "../depositStart"
+} from "@obsidion/wallet-features/engine/deposit/fundFromWalletTransition"
+import type { FundStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
-import type { SentDeposit } from "../sentDepositRecord"
+import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 import {
   WalletPromptOpenError,
   type WalletPrompt,
