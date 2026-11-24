@@ -1,5 +1,9 @@
 import { FactBox, SheetShell } from "@obsidion/web-ds"
-import type { BackupActions, BackupDelay, Tracked } from "../../backupScreen"
+import type {
+  BackupActions,
+  BackupDelay,
+  Tracked,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { AddTracker, closeAction, delayedLine } from "../AddTracker/AddTracker"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/DelayedSheet/DelayedSheet.copy"
 

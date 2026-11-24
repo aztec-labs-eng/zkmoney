@@ -2,14 +2,14 @@ import { InfoBox, SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { MoveSteps, type MoveStepRow } from "../../../../ui/MoveSteps/MoveSteps"
 import stepsCopy from "../../../../ui/MoveSteps/MoveSteps.copy"
-import { relandingCopy } from "../../backupPasskeyCopy"
+import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import {
   offersClose,
   promptsLeft,
   promptsLine,
   type BackupMoveRow,
   type BackupScreenProps,
-} from "../../backupScreen"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import {
   AddTracker,

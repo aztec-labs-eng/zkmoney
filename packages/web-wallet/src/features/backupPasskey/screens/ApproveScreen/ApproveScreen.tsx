@@ -17,8 +17,11 @@ import {
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
 import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { reportPaySubmitted } from "../../backupFunnel"
-import { costCopy, holdCopy } from "../../backupPasskeyCopy"
-import type { BackupPayFacts, BackupScreenProps } from "../../backupScreen"
+import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import type {
+  BackupPayFacts,
+  BackupScreenProps,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { mainBalance } from "../../useBackupNudge"
 import { AddTracker, approverOf, minutes, retryAction } from "../AddTracker/AddTracker"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"

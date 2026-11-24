@@ -130,7 +130,7 @@ import {
   word,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
-import { holdCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import { holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import introCopy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import { fmt } from "../../../src/lib/fmt"

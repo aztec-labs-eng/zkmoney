@@ -19,7 +19,10 @@ import {
   type HomeNudge,
 } from "./backupReminder"
 import { useBackupRotation } from "./backupRotations"
-import { selectAddStep, type AddStep } from "./backupScreen"
+import {
+  selectAddStep,
+  type AddStep,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { useRotationDrive } from "./rotationDrive"
 
 const NOT_PUT_OFF = memoryStore<bigint | null | "unread">(null).readonly

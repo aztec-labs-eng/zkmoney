@@ -4,7 +4,10 @@ import { fmt } from "../../../../lib/fmt"
 import { usdFromCents } from "../../../../ui/format"
 import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { reportIntroAnswered } from "../../backupFunnel"
-import type { BackupScreenProps, IntroCost } from "../../backupScreen"
+import type {
+  BackupScreenProps,
+  IntroCost,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 
 /** The fee and its breakdown. */

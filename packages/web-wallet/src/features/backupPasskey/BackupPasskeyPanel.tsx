@@ -5,8 +5,11 @@ import { useL1Links, whenLabel } from "../../ui/detailRows"
 import { shortAddr, toCents, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
-import { failureLine, type BackupFailure } from "./backupFailure"
-import { formatDai } from "./fundingFigures"
+import {
+  failureLine,
+  type BackupFailure,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
+import { formatDai } from "@obsidion/wallet-features/engine/backupPasskey/fundingFigures"
 import {
   approveCopy,
   attentionLine,
@@ -20,8 +23,13 @@ import {
   stepDetail,
   stepIndex,
   type NamedLine,
-} from "./backupPasskeyCopy"
-import type { BackupActions, BackupPayFacts, BackupScreen, RotationScreen } from "./backupScreen"
+} from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import type {
+  BackupActions,
+  BackupPayFacts,
+  BackupScreen,
+  RotationScreen,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { IntroScreen } from "./screens/IntroScreen/IntroScreen"
 import { KeysScreen } from "./screens/KeysScreen/KeysScreen"
 import { PlaceScreen } from "./screens/PlaceScreen/PlaceScreen"

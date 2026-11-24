@@ -13,7 +13,7 @@ import { backupPasskeySettingsEnabled } from "../config/features"
 import type { AccountKeys, Row } from "../features/backupPasskey/accountKeys"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import type { SheetFrom } from "../features/backupPasskey/backupFunnel"
-import { panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
+import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import { useBackupRotation } from "../features/backupPasskey/backupRotations"
 import {
@@ -21,7 +21,7 @@ import {
   selectSheetClose,
   type BackupKey,
   type KeysRead,
-} from "../features/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { useRotationDrive } from "../features/backupPasskey/rotationDrive"
 import { LeaveSheet } from "../features/backupPasskey/screens/LeaveSheet/LeaveSheet"
 import { hostSheetShows } from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/keysSheet"

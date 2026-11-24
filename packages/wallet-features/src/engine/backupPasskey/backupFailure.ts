@@ -6,15 +6,15 @@ import {
   type BackupPasskeyRefusal,
   type BackupRotationRecord,
   type PasskeyPolicy,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   AccountRecordMismatchError,
   BackupCredentialIdLengthError,
   BackupSetConflictError,
   RotationRouteNotLiveError,
 } from "@obsidion/sdk"
-import { DepositReadError } from "@obsidion/wallet-features/deposit/depositReadErrors"
-import { panelCopy } from "./backupPasskeyCopy"
+import { DepositReadError } from "../../deposit/depositReadErrors"
+import { panelCopy } from "../../backupPasskey/backupPasskeyCopy"
 
 /** The store already holds an attempt for the account. The console shows the code, never the message. */
 export class BackupStepError extends Error {

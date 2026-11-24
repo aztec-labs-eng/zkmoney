@@ -2,7 +2,7 @@
 import { loadRecords, memoryBackend, openMasterKey } from "@obsidion/front-core"
 import { bytesToBase64Url } from "@obsidion/passkey-web"
 import { describe, expect, it } from "vitest"
-import { LeftoverPasskeyError } from "../../../src/features/backupPasskey/backupFailure"
+import { LeftoverPasskeyError } from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
 import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
 import { MASTER_KEY, OWNER, makeBackupAddDeps } from "../../support/backupAdd"
 

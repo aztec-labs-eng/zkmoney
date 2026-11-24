@@ -8,7 +8,10 @@ vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
 
 import { fmt } from "../../../src/lib/fmt"
 import { entryBlocks } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import type { BackupActions, BackupKey } from "../../../src/features/backupPasskey/backupScreen"
+import type {
+  BackupActions,
+  BackupKey,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { BlockedScreen } from "../../../src/features/backupPasskey/screens/BlockedScreen/BlockedScreen"
 import blockedCopy from "@obsidion/wallet-features/backupPasskey/screens/BlockedScreen/BlockedScreen.copy"
 import { LowBalanceScreen } from "../../../src/features/backupPasskey/screens/LowBalanceScreen/LowBalanceScreen"

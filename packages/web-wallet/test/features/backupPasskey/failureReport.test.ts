@@ -8,7 +8,7 @@ vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 import {
   backupFailure,
   LeftoverPasskeyError,
-} from "../../../src/features/backupPasskey/backupFailure"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
 import {
   failureId,
   sendFailureReport,

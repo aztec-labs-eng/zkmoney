@@ -3,7 +3,10 @@ import { backupPasskeySettingsEnabled } from "../../../../config/features"
 import { fmt } from "../../../../lib/fmt"
 import { BackupStandIn } from "../../BackupPasskeyPanel"
 import { reportBlockAction } from "../../backupFunnel"
-import { keyName, type BackupScreenProps } from "../../backupScreen"
+import {
+  keyName,
+  type BackupScreenProps,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/FirstPasskeyScreen/FirstPasskeyScreen.copy"
 
 /**

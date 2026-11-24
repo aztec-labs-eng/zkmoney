@@ -1,7 +1,7 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { memoryStore } from "@obsidion/front-core"
 import type { BackupRecord } from "../../platform/auth/WebPasskeyIdentityMap"
-import type { AddStep } from "./backupScreen"
+import type { AddStep } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 
 /**
  * Whether a record's passkey lives on one device: its backup-eligible flag is false. A record

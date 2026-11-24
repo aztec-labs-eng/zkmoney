@@ -34,7 +34,11 @@ import {
 import { backupAddSheetOptions } from "../backupAddOptions"
 import { fundingBlock } from "@obsidion/wallet-features/engine/backupPasskey/backupAddTime"
 import { useBackupAddRelease, useFundingRow } from "../useBackupAddTime"
-import { backupFailure, warnFailure, type BackupStep } from "../backupFailure"
+import {
+  backupFailure,
+  warnFailure,
+  type BackupStep,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
 import {
   reportCancelled,
   reportDelayed,
@@ -70,7 +74,7 @@ import {
   type CancelFrom,
   type EntryInput,
   type KeysRead,
-} from "../backupScreen"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { getRotationDriver, useRotationDrive } from "../rotationDrive"
 import { AddingScreen } from "../screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../screens/ApproveScreen/ApproveScreen"

@@ -23,7 +23,10 @@ import { fireEvent, type AnalyticsEvent, type AnalyticsProps } from "../../lib/a
 import { firstInTab } from "../../lib/trafficSource"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import type { AccountHistory } from "./accountHistory"
-import { charged, type BackupFailure } from "./backupFailure"
+import {
+  charged,
+  type BackupFailure,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
 import type {
   EntryAction,
   EntryCondition,
@@ -35,7 +38,7 @@ import {
   type BackupDelay,
   type BackupScreenId,
   type CancelFrom,
-} from "./backupScreen"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import type { PreviousMoveOutcome } from "./previousAccountWatcher"
 import type { SheetKind, SheetMove } from "./screens/FailedScreen/failedSheet"
 

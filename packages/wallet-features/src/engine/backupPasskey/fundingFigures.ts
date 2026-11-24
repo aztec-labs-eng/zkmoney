@@ -1,6 +1,6 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { formatUnits } from "viem"
-import { tokenFigure, usdBalance } from "../../ui/format"
+import { tokenFigure, usdBalance } from "../../format"
 
 export const formatDai = (atomic: bigint) =>
   tokenFigure(formatUnits(atomic, DEFAULT_DECIMALS), "DAI")

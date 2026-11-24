@@ -12,7 +12,10 @@ import {
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import type { BackupAddTracker, BackupCreation } from "../../platform/auth/backupCreation"
-import { BackupStepError, LeftoverPasskeyError } from "./backupFailure"
+import {
+  BackupStepError,
+  LeftoverPasskeyError,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
 
 /** What creating the backup passkey and saving the attempt needs. The rotation itself runs on the flow's deps. */
 export interface BackupAddDeps {

@@ -32,8 +32,7 @@ import {
   type FasterWithdrawal,
   type BackupRotationState,
   type PasskeyPolicy,
-} from "@obsidion/front-core"
-import type { BackupAddChoice, BackupAddOptions, UserAgentInfo } from "@obsidion/passkey-web"
+} from "@obsidion/front-core/headless"
 import type { Hex } from "viem"
 import {
   backupFailure,
@@ -49,9 +48,28 @@ import {
   type EntryAction,
   type EntryBlock,
   type OpenEntryBlock,
-} from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import type { EntryFacts } from "@obsidion/wallet-features/engine/backupPasskey/backupPasskeyFacts"
-import type { FundFit } from "@obsidion/wallet-features/engine/backupPasskey/fundFitFlow"
+} from "../../backupPasskey/backupPasskeyEntry"
+import type { EntryFacts } from "./backupPasskeyFacts"
+import type { FundFit } from "./fundFitFlow"
+
+/**
+ * What the front's backup picker names, by declaration merging: its places, its options and its read
+ * of the device. The web declares them from its passkey policy, so the engine names no browser.
+ */
+export interface BackupPasskeyTerms {}
+type PickerOptions = { options: readonly { id: BackupAddChoice }[]; selected: BackupAddChoice }
+/** A place the picker offers for the backup passkey. */
+export type BackupAddChoice = BackupPasskeyTerms extends { choice: infer C extends string }
+  ? C
+  : string
+/** The picker's places, and the one it opens on. */
+export type BackupAddOptions = BackupPasskeyTerms extends { options: infer O extends PickerOptions }
+  ? O
+  : PickerOptions
+/** The front's read of the device the add runs on. */
+export type BackupDevice = BackupPasskeyTerms extends { device: infer D extends object }
+  ? D
+  : object
 
 /** A passkey on the account, as the key list read it. */
 export interface BackupKey {
@@ -80,7 +98,7 @@ export interface EntryInput {
   /** The sign-up registration is still reaching the rollup; undefined until read. */
   registering?: boolean
   /** The browser's user agent, once read. */
-  device?: UserAgentInfo
+  device?: BackupDevice
   /** The picker's options on a laptop, once the phone probe settled. */
   place?: BackupAddOptions
 }
@@ -264,7 +282,7 @@ export type BackupScreen =
       keys: readonly BackupKey[]
       add: BackupAddState
       place?: BackupAddOptions
-      device?: UserAgentInfo
+      device?: BackupDevice
       busy: boolean
       cancelled: boolean
     }
@@ -279,7 +297,7 @@ export type BackupScreen =
       /** In seconds, once the release is read. */
       eta?: number
       picker: boolean
-      device?: UserAgentInfo
+      device?: BackupDevice
       busy: boolean
     }
   /** A3: where the backup lives; `opened` is the option it opened on. */
@@ -287,7 +305,7 @@ export type BackupScreen =
       id: "place"
       place: BackupAddOptions
       opened: BackupAddChoice
-      device?: UserAgentInfo
+      device?: BackupDevice
       busy: boolean
     }
   /** B1: what holds the add. */

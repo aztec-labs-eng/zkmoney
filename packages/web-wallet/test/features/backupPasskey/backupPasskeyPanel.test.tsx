@@ -74,11 +74,11 @@ import {
   holdCopy,
   panelCopy,
   recoveryCopy,
-} from "../../../src/features/backupPasskey/backupPasskeyCopy"
+} from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import approveCopy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
-import type { BackupActions } from "../../../src/features/backupPasskey/backupScreen"
+import type { BackupActions } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/features/withdraw/speedChoice"
 import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"

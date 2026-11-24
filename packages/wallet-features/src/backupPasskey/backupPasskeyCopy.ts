@@ -1,5 +1,5 @@
-import type { BackupRotationAttention } from "@obsidion/front-core"
-import type { BackupProgress } from "./backupScreen"
+import type { BackupRotationAttention } from "@obsidion/front-core/headless"
+import type { BackupProgress } from "../engine/backupPasskey/backupScreen"
 
 /** The five steps the panel lists, in order. */
 export const rotationSteps = [

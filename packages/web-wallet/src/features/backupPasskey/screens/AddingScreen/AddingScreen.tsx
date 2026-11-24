@@ -1,6 +1,6 @@
 import { SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
-import type { BackupScreenProps } from "../../backupScreen"
+import type { BackupScreenProps } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import {
   AddTracker,
   closeAction,

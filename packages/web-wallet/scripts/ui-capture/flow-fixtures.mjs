@@ -33,7 +33,7 @@ export function flowFixturePlugin(walletDir) {
       ["../../wallet-features/src/engine/identity/passkeyAccount.ts", "passkey-account.ts"],
       ["../../front-core/src/engine/registration/nameAvailability.ts", "name-availability.ts"],
       ["features/invite/useInvite.ts", "invite.ts"],
-      ["features/backupPasskey/backupScreen.ts", "backup-screen.ts"],
+      ["../../wallet-features/src/engine/backupPasskey/backupScreen.ts", "backup-screen.ts"],
       ["features/backupPasskey/accountKeys.ts", "account-keys.ts"],
       ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
       ["config/features.ts", "features.ts"],

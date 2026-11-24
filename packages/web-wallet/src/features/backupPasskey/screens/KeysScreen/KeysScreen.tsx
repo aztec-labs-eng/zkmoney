@@ -1,7 +1,10 @@
 import { InfoBox, KeyStatusRow, SheetCard, SheetShell } from "@obsidion/web-ds"
 import { reportAddTapped } from "../../backupFunnel"
-import { panelCopy } from "../../backupPasskeyCopy"
-import type { BackupKey, BackupScreenProps } from "../../backupScreen"
+import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import type {
+  BackupKey,
+  BackupScreenProps,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import styles from "./KeysScreen.module.css"
 import { backupPasskeySettingsEnabled } from "../../../../config/features"

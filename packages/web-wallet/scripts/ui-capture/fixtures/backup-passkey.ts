@@ -25,7 +25,7 @@ import type {
   BackupScreenId,
   BackupScreenInput,
   EntryInput,
-} from "../../../src/features/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 
 /*
  * `?backupFixture=<name>` opens the Passkeys sheet on one screen of the backup passkey flow. Each

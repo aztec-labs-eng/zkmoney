@@ -11,7 +11,7 @@ import type {
   EntryBlock,
   OpenEntryBlock,
 } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import type { BackupScreenProps } from "../../backupScreen"
+import type { BackupScreenProps } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/BlockedScreen/BlockedScreen.copy"
 
 /** The first passkey and the network have sheets of their own. */
