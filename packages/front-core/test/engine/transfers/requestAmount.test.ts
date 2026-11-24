@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { decimalInput } from "../../../src/ui/format"
-import { parseRequestAmount } from "../../../src/features/receive/receiveView"
+import { parseRequestAmount } from "../../../src/engine/transfers/requestAmount"
+import { normalizeAmountInput as decimalInput } from "../../../src/utils/amountInput"
 
 describe("parseRequestAmount", () => {
   it("accepts positive amounts, with or without a $ prefix", () => {
