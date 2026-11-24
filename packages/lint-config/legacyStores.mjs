@@ -35,6 +35,7 @@ const TAB = {
   keys: [
     "obsidion.pending-claim",
     "obsidion.pending-claim.ticket",
+    "obsidion.pending-claim.signup-declined",
     "obsidion.pending-connect",
     "obsidion.name-grant*",
     "obsidion.drawn-offer",

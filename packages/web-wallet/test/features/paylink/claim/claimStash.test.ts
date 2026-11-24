@@ -5,9 +5,11 @@ import {
   TICKET_STASH_KEY,
   clearClaimStash,
   clearTicketSignup,
+  declineLinkSignup,
   peekClaimStash,
   peekTicketSignup,
   receivesToAccount,
+  signupLink,
   stashClaimLink,
   stashTicketSignup,
 } from "../../../../src/features/paylink/claimStash"
@@ -42,6 +44,26 @@ describe("claim stash — the ticket-funded signup marker", () => {
     clearTicketSignup(stash)
     expect(peekClaimStash(stash)).toBe("frag-a")
     expect(peekTicketSignup(stash)).toBeNull()
+  })
+
+  it("declining the link's signup keeps the link for Home but no signup goes back to it, until it is chosen again", () => {
+    stashTicketSignup(stash, ticket)
+    expect(signupLink(stash)).toBe("frag-a")
+    declineLinkSignup(stash, "frag-a")
+    expect(peekClaimStash(stash)).toBe("frag-a")
+    expect(peekTicketSignup(stash)).toBeNull()
+    expect(signupLink(stash)).toBeNull()
+    stashTicketSignup(stash, ticket)
+    expect(signupLink(stash)).toBe("frag-a")
+    declineLinkSignup(stash, "frag-a")
+    stashClaimLink(stash, "frag-a")
+    expect(signupLink(stash)).toBe("frag-a")
+  })
+
+  it("a decline holds only for the link it was made for", () => {
+    stashClaimLink(stash, "frag-b")
+    declineLinkSignup(stash, "frag-a")
+    expect(signupLink(stash)).toBe("frag-b")
   })
 })
 

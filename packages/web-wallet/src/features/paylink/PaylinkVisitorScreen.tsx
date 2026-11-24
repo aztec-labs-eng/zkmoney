@@ -29,6 +29,7 @@ import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import {
   clearTicketSignup,
+  declineLinkSignup,
   peekTicketSignup,
   receivesToAccount,
   stashClaimLink,
@@ -54,6 +55,7 @@ import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import { CLOSED_LINK_COPY } from "./claimWindow"
 import { senderLine } from "./senderLine"
 import type { PaymentLink } from "./types"
+import { enteredIdentity } from "../../session/account"
 import { useSession } from "../../session/session"
 import { useOpened } from "../../ui/useScreenFlow"
 
@@ -140,21 +142,6 @@ export function PaylinkVisitorScreen({
   }, [link.fragment])
   useOpened(() => reportLanding("paylink"))
 
-  // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
-  // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration
-  // the marker is that signup's continuation and outlives this page.
-  // The signup hands off to the account's session while this page stays mounted: the leave reads
-  // the session the page holds then.
-  const held = useRef(session)
-  held.current = session
-  // eslint-disable-next-line local/effect-hook -- ZKM-1942
-  useEffect(() => {
-    if (!ticketSignup) return
-    return () => {
-      if (!ticketSignupCommitted(held.current, link.fragment)) clearTicketSignup(tabStash)
-    }
-  }, [ticketSignup, link.fragment])
-
   // A shared browser holds other visitors' cash-outs and other notifications: this page's bell
   // shows only this link's.
   const localId = withdrawal?.localId
@@ -193,6 +180,33 @@ export function PaylinkVisitorScreen({
   // The ticket signup keeps this page as the backdrop of its modal steps whatever the reads say
   // once it has started: the wizard is never swapped under the visitor.
   const choosing = !tracking && (ticketSignup || (!signup && !voucherless))
+  // The page's ordinary signup: no ticket chosen, or no voucher left to pay for one.
+  const ordinarySignup = !tracking && !choosing
+
+  // Leaving either signup (Close, back, another route) before it commits declines the link's signup
+  // for the tab: the ticket intent goes, no other signup reopens the link, and the link stays
+  // stashed for an ordinary claim. The ticket signup commits once the ticket bought a registration,
+  // and its marker is then that signup's continuation and outlives this page; the ordinary signup
+  // commits once the tab holds an account. A ticket signup resumed over the ordinary one takes over
+  // its leave.
+  // The signup hands off to the account's session while this page stays mounted: the leave reads
+  // the session the page holds then.
+  const held = useRef(session)
+  held.current = session
+  const ticketHeld = useRef(ticketSignup)
+  ticketHeld.current = ticketSignup
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
+  useEffect(() => {
+    if (!ticketSignup && !ordinarySignup) return
+    return () => {
+      const { identity, device, page } = held.current
+      const committed = ticketSignup
+        ? ticketSignupCommitted(held.current, link.fragment)
+        : ticketHeld.current ||
+          enteredIdentity(identity.get(), device.get().passkeyMap, page.config.rpId) !== null
+      if (!committed) declineLinkSignup(tabStash, link.fragment)
+    }
+  }, [ticketSignup, ordinarySignup, link.fragment])
   // Either signup mode is picked only once the voucher read has answered: the link pays for the
   // account, ticket or name price, only through it.
   const voucherUnread = !known
@@ -416,7 +430,7 @@ export function PaylinkVisitorScreen({
           <PaylinkOnboardingScreen
             embedded
             ticketSignup
-            // Back to the choice; the effect above drops the uncommitted ticket intent.
+            // Back to the choice; the effect above declines the uncommitted signup.
             onExit={() => {
               setTicketSignup(false)
               setSignup(false)

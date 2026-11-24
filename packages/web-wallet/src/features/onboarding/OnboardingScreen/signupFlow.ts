@@ -567,7 +567,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     const contractService = valueOf(session.contractService)
     return fromPaylink || !wallet || !contractService
       ? Promise.resolve(null)
-      : openStashedLink({ session, wallet, contractService })
+      : openStashedLink({ session, wallet, contractService }, io.viewLink)
   }
   /** The link's own signup, which pays for the name when the link can. */
   const toLinkSignup = (fragment: string) =>

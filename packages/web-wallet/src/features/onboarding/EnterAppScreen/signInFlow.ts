@@ -41,7 +41,7 @@ import {
   PASSKEY_NOT_ON_DEVICE,
 } from "../../identity/PasskeyRefusal"
 import { resolveSignInTag } from "../../contacts/registryResolution"
-import { peekClaimStash } from "../../paylink/claimStash"
+import { peekClaimStash, signupLink } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { linkIdentity } from "../../paylink/linkIdentity"
 import { isTicketSignupCreating, loadTicketSignupAttempt } from "../../paylink/ticketSignupAccount"
@@ -950,12 +950,12 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       )
     },
     // The user's cancel ends the attempt wherever it is — on the screen, past its prompt, or in the
-    // writes that follow. A visitor who came from a link goes back to it; otherwise back where the
-    // sign-in was opened from.
+    // writes that follow. A visitor who came from a link goes back to it, unless they backed out of
+    // its signup; otherwise back where the sign-in was opened from.
     cancel() {
       end("userCancelled")
       dropResolve()
-      const stashed = peekClaimStash(tabStash)
+      const stashed = signupLink(tabStash)
       const { next } = route()
       if (stashed) latest().navigate(`/link#${stashed}`, { replace: true })
       else if (next) latest().navigate(next, { replace: true })
