@@ -16,7 +16,7 @@ import type { ChainIdentity } from "@obsidion/core/types"
 import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
 import { fmt } from "../../../src/lib/fmt"
 import copy from "../../../src/features/requests/RequestLandingScreen.copy"
-import { requesterMismatch } from "../../../src/features/requests/accountlessRequestErrors"
+import { requesterMismatch } from "@obsidion/wallet-features/requests/accountlessRequestErrors"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}`

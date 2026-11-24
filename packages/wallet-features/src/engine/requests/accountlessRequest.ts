@@ -25,7 +25,7 @@ import {
   type RequestInlinePacket,
   type SipaLinkPreimage,
   predictSipaCandidate,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   readDepositFee,
   readDepositSIPAImplementation,
@@ -34,17 +34,14 @@ import {
   SELF_BROADCAST_RESWEEPABLE,
   SipaNameUndepositableError,
 } from "@obsidion/sdk"
-import { requireTupleField, withTimeout } from "@obsidion/front-core"
+import { requireTupleField, withTimeout } from "@obsidion/front-core/headless"
 import {
   RequestDecimalsMismatchError,
   RequesterNotUpgradedError,
   requesterMismatch,
-} from "./accountlessRequestErrors"
-import type { RequesterMismatch } from "./accountlessRequestErrors"
-import {
-  buildErc20TransferUri,
-  buildErc20TransferUriWithoutAmount,
-} from "@obsidion/wallet-features/eip681"
+} from "../../requests/accountlessRequestErrors"
+import type { RequesterMismatch } from "../../requests/accountlessRequestErrors"
+import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../../eip681"
 
 export interface AccountlessResolveResult {
   sipaAddress: string

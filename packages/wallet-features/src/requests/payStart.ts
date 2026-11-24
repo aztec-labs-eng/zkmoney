@@ -1,6 +1,6 @@
 /** Where the pay page opens: its sheet for `request`, in place of the request a link names. */
-import type { RequestInlinePacket } from "@obsidion/front-core"
-import type { BridgeInStart } from "@obsidion/wallet-features/deposit/depositStart"
+import type { RequestInlinePacket } from "@obsidion/front-core/headless"
+import type { BridgeInStart } from "../deposit/depositStart"
 
 export interface PayStart {
   request: RequestInlinePacket

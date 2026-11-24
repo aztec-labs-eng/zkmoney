@@ -8,7 +8,7 @@ import {
   RAIL_REGISTERED,
   noteSubscribed,
   type ClaimSponsorDeps,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   base64UrlToBytes,
   buildClaimSponsorPayload,
@@ -22,14 +22,10 @@ import {
   type LinkLocatorClasses,
   MAX_LINK_PAYLOAD_BYTES,
 } from "@obsidion/sdk"
-import { requestAmountLabel } from "../../ui/format"
-import {
-  runOperation,
-  type OperationHandle,
-  type RunSession,
-} from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import type { Operations, Page, ReceiveCode } from "@obsidion/front-core"
+import { requestAmountLabel } from "../../format"
+import { runOperation, type OperationHandle, type RunSession } from "../../operations/operations"
+import { flowCancelled } from "../../operations/flowCancelled"
+import type { Operations, Page, ReceiveCode } from "@obsidion/front-core/headless"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
 export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">

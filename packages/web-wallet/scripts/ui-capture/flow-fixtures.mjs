@@ -21,7 +21,7 @@ export function flowFixturePlugin(walletDir) {
       ["features/withdraw/withdrawQuote.tsx", "swap-simulation.ts"],
       ["features/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
       ["features/withdraw/useEtherfiAddressVerdict.ts", "etherfi-check.ts"],
-      ["features/requests/accountlessRequest.ts", "request-landing.ts"],
+      ["../../wallet-features/src/engine/requests/accountlessRequest.ts", "request-landing.ts"],
       ["lib/feedback.ts", "feedback.ts"],
       ["features/registration/webRegistration.ts", "registration.ts"],
       [

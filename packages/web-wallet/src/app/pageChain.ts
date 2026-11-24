@@ -70,7 +70,7 @@ import {
   type WebBridgeOut,
 } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
 import { etherfiDeps } from "@obsidion/front-core"
-import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
+import type { AccountlessResolveResult } from "@obsidion/wallet-features/engine/requests/accountlessRequest"
 import { acrossBridge, bridgeChainFor } from "../session/walletChains"
 import { resolveTagViaRegistry } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 

@@ -47,10 +47,16 @@ import { useSession } from "../../session/session"
 import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
-import { resolveAccountlessRequest } from "./accountlessRequest"
-import type { AccountlessResolveResult, TagWarning } from "./accountlessRequest"
-import { RequestDecimalsMismatchError, RequesterNotUpgradedError } from "./accountlessRequestErrors"
-import type { RequesterMismatch } from "./accountlessRequestErrors"
+import { resolveAccountlessRequest } from "@obsidion/wallet-features/engine/requests/accountlessRequest"
+import type {
+  AccountlessResolveResult,
+  TagWarning,
+} from "@obsidion/wallet-features/engine/requests/accountlessRequest"
+import {
+  RequestDecimalsMismatchError,
+  RequesterNotUpgradedError,
+} from "@obsidion/wallet-features/requests/accountlessRequestErrors"
+import type { RequesterMismatch } from "@obsidion/wallet-features/requests/accountlessRequestErrors"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
 import {
   requestAmountDisplay,
@@ -58,9 +64,9 @@ import {
   type RequestLinkProblem,
 } from "@obsidion/wallet-features/engine/requests/requestLink"
 import { fireRequestOpened } from "@obsidion/wallet-features/engine/requestOpened"
-import { resolveShortRequest } from "./shortRequest"
+import { resolveShortRequest } from "@obsidion/wallet-features/engine/requests/shortRequest"
 import { useShortLinkLookup } from "../shortLinks"
-import type { PayStart } from "./payStart"
+import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { errorMessage } from "../../errors/catalog"
 import { fmt } from "../../lib/fmt"
 import copy from "./RequestLandingScreen.copy"

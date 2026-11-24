@@ -4,7 +4,11 @@ import { useStore } from "@obsidion/front-core/react"
 import { type LinkKey, randomLinkKey, shortLinksEnabled } from "@obsidion/sdk"
 import { shortRequestUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { useSession } from "../../session/session"
-import { codePayload, publishCode, type ShareableRequest } from "./shortRequest"
+import {
+  codePayload,
+  publishCode,
+  type ShareableRequest,
+} from "@obsidion/wallet-features/engine/requests/shortRequest"
 
 /** `idle` until handed out; `failed` already holds the fresh key the next hand-out publishes. */
 export type ShortLinkStatus = "idle" | "publishing" | "ready" | "failed"
