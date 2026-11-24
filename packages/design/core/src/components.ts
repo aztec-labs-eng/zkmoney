@@ -57,6 +57,10 @@ export const components = {
   FactBox: { web: "FactBox" },
   Field: { web: "TextField", native: "Field" },
   GlassRowCard: { web: "GlassRowCard" },
+  GlyphShimmer: {
+    native: "GlyphShimmer",
+    note: "the web wallet's shimmer clipped to the glyphs, .ww-home__balance-value--syncing",
+  },
   GradientHeroCard: { web: "GradientHeroCard" },
   GradientSpinner: { web: "GradientSpinner", native: "GradientSpinner" },
   GradientText: { web: "GradientText" },
