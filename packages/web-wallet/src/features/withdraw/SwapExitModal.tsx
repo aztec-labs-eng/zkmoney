@@ -14,6 +14,8 @@ import { useState } from "react"
 import exitCopy from "./SwapExitModal.copy"
 import { isAddress, type Address, type Hex } from "viem"
 import {
+  escrowLeg,
+  isBridgeRefund,
   truncateMiddle,
   WalletError,
   type MoveRecord,
@@ -123,7 +125,8 @@ export function SwapExitModal({
   const moveTo = moved?.direction === "in" ? "Savings" : "Main Account"
   const moveValue = moved && (moved.direction === "in" ? moved.amount : moved.quote?.expectedOut)
   const moveEscrow = moved?.rail === "skyEscrow" ? moved.escrow.address : undefined
-  const held = swap ? escrowHeldSymbol(swap) : "DAI"
+  const escrow = swap && { bridgeRefund: isBridgeRefund(swap), recoverable: !!escrowLeg(swap) }
+  const held = swap && escrow ? escrowHeldSymbol(swap, escrow) : "DAI"
 
   const [destination, setDestination] = useState<string>(swap?.recipient ?? "")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
@@ -276,7 +279,7 @@ export function SwapExitModal({
                 ? move.run
                   ? fmt(exitCopy.moveRun, { to: moveTo })
                   : exitCopy.moveRecover
-                : swap && (canExecute ? EXECUTE_COPY : unswappableCopy(swap))}
+                : swap && escrow && (canExecute ? EXECUTE_COPY : unswappableCopy(swap, escrow))}
             </p>
 
             {!bridgeMode && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
