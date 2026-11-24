@@ -77,6 +77,8 @@ import {
   openSipaDiscovery,
   openSipaKeys,
   createSubscriptionChecks,
+  sponsoredRail,
+  type RailQuery,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -147,7 +149,6 @@ import {
   registrationCandidates,
   seedRegistrationCandidates,
 } from "../features/registration/registrationRederive"
-import { sponsoredRail, type RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"

@@ -11,6 +11,7 @@ import {
   type fundingTransfers,
   type SignupStash,
   type createSubscriptionChecks,
+  type RailQuery,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
@@ -18,7 +19,6 @@ import { askRules } from "./askRules"
 import { reportShortAsk } from "@obsidion/wallet-features/registration/registrationAsk"
 import type { PastUser } from "./pastUser"
 import type { registrationRecovery } from "./registrationRecovery"
-import type { RailQuery } from "./sponsoredRailReadiness"
 
 const BACKOFF = { baseMs: 2_000, maxMs: 30_000 }
 
