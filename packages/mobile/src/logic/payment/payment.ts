@@ -4,10 +4,11 @@ import type {
   PaymentRunningStep,
 } from "@obsidion/mobile-engine/protocol"
 import type { ActivityRowProps } from "@obsidion/mobile-ds"
+import { formatClaimCountdown } from "@obsidion/wallet-features/paylink/claimWindow"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { exactDollars } from "../amount/amount.ts"
 import { shownAmount, type Balance } from "../pay/pay.ts"
-import { elapsed, rowTime } from "../time/time.ts"
+import { rowTime } from "../time/time.ts"
 import { copy } from "./payment.copy.ts"
 
 /** How long Wallet says a send went before the notice goes. */
@@ -21,7 +22,9 @@ export type SheetBeat = PaymentRunningStep | "landing"
 
 /** How long a slow Preparing has run, `0:23`, from `since` to `now`; nothing while it is not slow. */
 export function slowFor(beat: SheetBeat, since: number, now: number): string | undefined {
-  return beat === "preparing" && now - since >= SLOW_PREPARING_MS ? elapsed(now - since) : undefined
+  return beat === "preparing" && now - since >= SLOW_PREPARING_MS
+    ? formatClaimCountdown((now - since) / 1000)
+    : undefined
 }
 
 /** `$25.00`: a payment's decimal text, as an activity row shows a figure. */

@@ -28,15 +28,6 @@ export function clock(ms: number): string {
   return `${two(date.getHours())}:${two(date.getMinutes())}`
 }
 
-/** `1:12`: how long a wait has run, in minutes and seconds, with hours in front past the first. */
-export function elapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000))
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  const rest = two(seconds % 60)
-  return hours ? `${hours}:${two(minutes)}:${rest}` : `${minutes}:${rest}`
-}
-
 /** `Today, 09:05`: a row's date and its 24-hour time. */
 export function rowTime(ms: number, now: number): string {
   return `${dayLabel(ms, now)}, ${clock(ms)}`

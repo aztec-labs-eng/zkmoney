@@ -1,6 +1,6 @@
 import { Notice, type NoticeProps } from "@obsidion/mobile-ds"
+import { formatClaimCountdown } from "@obsidion/wallet-features/paylink/claimWindow"
 import { failureWords } from "../../logic/failure/failure"
-import { elapsed } from "../../logic/time/time"
 import type { WalletNotice } from "../../logic/walletFirst/walletFirst"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { copy } from "./WayInNotice.copy"
@@ -42,7 +42,7 @@ function propsOf(notice: WalletNotice): NoticeProps {
             tone: "warn",
             busy: true,
             title: copy.finding,
-            aside: elapsed(notice.elapsedMs),
+            aside: formatClaimCountdown(notice.elapsedMs / 1000),
             body: copy.slow,
           }
         : { icon: "search-field", busy: true, title: copy.finding, body: copy.confirmed }
@@ -55,7 +55,10 @@ function propsOf(notice: WalletNotice): NoticeProps {
         icon: "hourglass",
         busy: true,
         title: copy.syncing,
-        ...(notice.elapsedMs !== undefined && { aside: elapsed(notice.elapsedMs), body: copy.longSync }),
+        ...(notice.elapsedMs !== undefined && {
+          aside: formatClaimCountdown(notice.elapsedMs / 1000),
+          body: copy.longSync,
+        }),
       }
   }
 }
