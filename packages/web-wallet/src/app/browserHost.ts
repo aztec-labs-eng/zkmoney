@@ -22,7 +22,14 @@ import { PHONE_CREATION, signUpSheetOptions } from "../features/identity/signUpS
 import { requestLinkOrigin } from "../features/requests/requestLinkCreation"
 import { desktopBridgeChannel, injectedWalletChannel } from "../features/sipa/l1ExitChannels"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
-import { isDesktopL1SubmitActive } from "../platform/desktopBridge"
+import {
+  DesktopBridgeUpdateRequiredError,
+  DesktopRecheckTimeoutError,
+  DesktopSendOpenError,
+  DesktopSendUnresolvedError,
+  isDesktopL1SubmitActive,
+  submitViaDesktopBridge,
+} from "../platform/desktopBridge"
 import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
@@ -153,5 +160,11 @@ export function browserL1Exits(
     viaHelperPage: () => isDesktopL1SubmitActive(),
     walletChannel: (opts) => injectedWalletChannel(config, { ...opts, wagmi, pace }),
     helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace }),
+    helperPageTransfer: submitViaDesktopBridge,
+    isTransferUnresolved: (error) => error instanceof DesktopSendUnresolvedError,
+    isTransferRefused: (error) =>
+      error instanceof DesktopRecheckTimeoutError ||
+      error instanceof DesktopBridgeUpdateRequiredError ||
+      error instanceof DesktopSendOpenError,
   }
 }

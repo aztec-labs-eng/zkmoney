@@ -9,6 +9,7 @@
  * MetaMask lives), and the app polls until the helper reports the tx hash.
  */
 import type { Hex } from "viem"
+import type { HelperPageTransfer } from "@obsidion/front-core"
 
 /** Where the launcher serves its settings page, which a desktop build renders from its own code. */
 export const DESKTOP_SETTINGS_PATH = "/desktop-settings"
@@ -110,41 +111,13 @@ export function isDesktopL1SubmitActive(): boolean {
   return getDesktopL1Bridge() !== null && typeof window.ethereum === "undefined"
 }
 
-export interface DesktopL1SubmitParams {
-  /** `from` makes the helper page refuse any other account. */
-  tx: { from?: Hex; to: Hex; data: Hex; value?: Hex; chainId: number }
-  /** Human-readable summary rendered on the helper page (labels and values). */
-  display: { title: string; lines: [string, string][] }
-  /** Called with the helper page's URL once it has been opened — shown to the
-   *  user both as orientation and as the manual fallback if no page appeared. */
-  onHelperOpened?: (submitUrl: string) => void
-  timeoutMs?: number
-  /**
-   * Runs each time the helper asks to send, right before it opens the user's wallet. Resolving
-   * approves that send; rejecting, or not settling within 15 s (`DesktopRecheckTimeoutError`),
-   * refuses it. The helper sends only after an approval, so until one is given every rejection of
-   * `submitViaDesktopBridge` means nothing was sent. After one, every rejection is
-   * `DesktopSendUnresolvedError`, including a later refusal, which rejects at once; the launcher
-   * still records a hash the earlier prompt reports. Requires the launcher's `recheck` capability.
-   */
-  recheck?: () => Promise<void>
-  /**
-   * Runs once `recheck` passed in time, inside the same budget, so a caller can durably record that
-   * a send may follow; the approval is posted only after it resolves. It gets the submission id, the
-   * same for every approval of this transfer. Rejecting refuses that send. It can still finish after
-   * the budget or the clock refused the send; if this call then rejects with anything but
-   * `DesktopSendUnresolvedError`, nothing was approved and the caller may drop what it recorded.
-   */
-  beforeApprove?: (submission: string) => Promise<void>
-}
-
 /**
  * Hand the prepared transaction to the launcher (which opens the helper page)
  * and wait for the reported tx hash. A timeout here does NOT strand funds: an
  * approval that lands after we stop polling is still an ordinary transfer to
  * the deposit address, which SIPA discovery credits on a later sync.
  */
-export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Promise<Hex> {
+export async function submitViaDesktopBridge(params: HelperPageTransfer): Promise<Hex> {
   const bridge = getDesktopL1Bridge()
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!bridge) throw new Error("Desktop L1 bridge is not available")

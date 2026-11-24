@@ -336,6 +336,28 @@ export interface HelperPageChannelParams {
   onStage?: (stage: L1ExitStage) => void
 }
 
+/** A prepared transaction a helper page sends, as given, from the user's own wallet. */
+export interface HelperPageTransfer {
+  /** `from` makes the helper page refuse any other account. */
+  tx: { from?: Hex; to: Hex; data: Hex; value?: Hex; chainId: number }
+  /** The helper page's summary. */
+  display: { title: string; lines: [string, string][] }
+  /** Called with the helper page's URL once it opened: orientation, and the manual fallback. */
+  onHelperOpened?: (submitUrl: string) => void
+  timeoutMs?: number
+  /**
+   * Runs each time the helper page asks to send, right before it opens the wallet. Resolving in
+   * time approves that send; rejecting, or not settling in time, refuses it. Until one send is
+   * approved every rejection means nothing was sent; after one, every rejection is unresolved.
+   */
+  recheck?: () => Promise<void>
+  /**
+   * Runs once `recheck` passed in time, with the transfer's submission id, so a caller can durably
+   * record that a send may follow; the approval waits for it, and a rejection refuses that send.
+   */
+  beforeApprove?: (submission: string) => Promise<void>
+}
+
 /** How the front puts an L1 transaction the user signs on chain. */
 export interface L1Exits {
   /** Whether a helper page submits it, from a wallet the front cannot reach itself. */
@@ -348,6 +370,12 @@ export interface L1Exits {
   }): Promise<L1ExitChannel>
   /** The helper page's channel: any account submits, and only `destination` is paid. */
   helperPageChannel(params: HelperPageChannelParams): L1ExitChannel
+  /** Hands `transfer` to the helper page; resolves with the hash its wallet reports. */
+  helperPageTransfer(transfer: HelperPageTransfer): Promise<Hex>
+  /** An approved helper page send reported no hash: its wallet may still send it. */
+  isTransferUnresolved(error: unknown): boolean
+  /** The helper page refused the transfer before anything was sent, in words a sheet shows. */
+  isTransferRefused(error: unknown): boolean
 }
 
 /** What a front gives the engine: each field is a capability of its host. */
