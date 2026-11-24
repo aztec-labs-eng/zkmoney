@@ -46,6 +46,7 @@ function fakeHost() {
       links: {
         origin: "https://wallet.test",
         linkHost: false,
+        emailLocked: false,
         requestOrigin: () => "https://wallet.test",
       },
       network: Network.TESTNET,
