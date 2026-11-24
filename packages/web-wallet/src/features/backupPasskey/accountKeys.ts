@@ -21,7 +21,7 @@ import {
   authenticatorFor,
   type AuthenticatorRecord,
 } from "../../platform/auth/WebPasskeyIdentityMap"
-import type { AccountHistory } from "./accountHistory"
+import type { AccountHistory } from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
 import type { backupAddReleases } from "@obsidion/wallet-features/engine/backupPasskey/backupAddTime"
 
 export type KeyLabel = "Sign-up" | "Backup" | "Unknown key"

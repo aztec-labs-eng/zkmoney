@@ -7,7 +7,7 @@ import {
   openDatabase,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
-import type { AccountHistory } from "../../../src/features/backupPasskey/accountHistory"
+import type { AccountHistory } from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
 import type { OpenEntryBlock } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import type { BackupAddState } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import type { PreviousMoveOutcome } from "@obsidion/wallet-features/engine/backupPasskey/previousAccountWatcher"

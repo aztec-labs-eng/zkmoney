@@ -4,17 +4,17 @@
  * event, where its check stands, and what a find offers.
  */
 import { describe, expect, it } from "vitest"
-import type { BackupRotationPhase, BackupRotationRecord } from "@obsidion/front-core"
+import type { BackupRotationPhase, BackupRotationRecord } from "@obsidion/front-core/headless"
 import {
   selectAccountHistory,
   selectHeldTotal,
   selectHistoryRow,
   selectMoveUnfinished,
-} from "../../../src/features/backupPasskey/accountHistory"
+} from "../../../src/engine/backupPasskey/accountHistory"
 import type {
   PreviousAccountState,
   PreviousHolding,
-} from "@obsidion/wallet-features/engine/backupPasskey/previousAccountWatcher"
+} from "../../../src/engine/backupPasskey/previousAccountWatcher"
 
 const CENT = 10n ** 16n
 const PREVIOUS = `0x${"0a".repeat(32)}`

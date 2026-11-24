@@ -104,7 +104,10 @@ import type {
   FrontWork,
   SharedWork,
 } from "@obsidion/wallet-features/engine/sessionTasks"
-import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
+import {
+  selectAccountHistory,
+  type AccountHistory,
+} from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
 import { backupAddReleases } from "@obsidion/wallet-features/engine/backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
 import { webAccountRecordState } from "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"

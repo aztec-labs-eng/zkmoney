@@ -1,10 +1,14 @@
-import { isDust, type BackupRotationRecord, type SavedRotations } from "@obsidion/front-core"
+import {
+  isDust,
+  type BackupRotationRecord,
+  type SavedRotations,
+} from "@obsidion/front-core/headless"
 import type {
   MoveForecast,
   MoveRun,
   PreviousAccountState,
   PreviousHolding,
-} from "@obsidion/wallet-features/engine/backupPasskey/previousAccountWatcher"
+} from "./previousAccountWatcher"
 
 const MAX_REFUSALS = 3
 
