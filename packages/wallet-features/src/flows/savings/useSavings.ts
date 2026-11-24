@@ -7,7 +7,7 @@ import {
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import { useAfter, useSession, useStore } from "@obsidion/front-core/react"
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import {
   selectHoldingPrices,
   selectSavingsListed,
@@ -29,10 +29,9 @@ export function useSavings(): SavingsLine & { available: boolean } {
   return { available: shown && line.lines.length > 0, ...line }
 }
 
-const NO_HOLDINGS = memoryStore<QueryState<never>>({
-  status: "pending",
-  refreshing: false,
-}).readonly
+/** A holdings read that stays pending, for a visitor, built per mount. */
+const noHoldings = () =>
+  memoryStore<QueryState<never>>({ status: "pending", refreshing: false }).readonly
 
 /**
  * The holding a deposit swept on each L1 token lands in, once the deployment is read; pending for
@@ -40,7 +39,8 @@ const NO_HOLDINGS = memoryStore<QueryState<never>>({
  */
 export function useSavingsTokens(): ReadonlyMap<string, string> | undefined {
   const { moveCommands, page } = useSession()
-  const holdings = useStore(moveCommands ? page.chain.holdings : NO_HOLDINGS)
+  const [none] = useState(noHoldings)
+  const holdings = useStore(moveCommands ? page.chain.holdings : none)
   const listed = page.config.holdings
   return useMemo(() => selectSavingsTokens(holdings, listed), [holdings, listed])
 }
@@ -56,8 +56,9 @@ export function useSavingsAvailable(): boolean {
 /** Each holding's price by id; a visitor has none. */
 export function useHoldingPrices(): ReadonlyMap<string, HoldingPrice> {
   const { moveCommands, page } = useSession()
-  const holdings = useStore(moveCommands ? page.chain.holdings : NO_HOLDINGS)
-  const prices = useStore(moveCommands ? page.chain.savingsPrices : NO_HOLDINGS)
+  const [none] = useState(noHoldings)
+  const holdings = useStore(moveCommands ? page.chain.holdings : none)
+  const prices = useStore(moveCommands ? page.chain.savingsPrices : none)
   return useMemo(() => selectHoldingPrices(holdings, prices), [holdings, prices])
 }
 

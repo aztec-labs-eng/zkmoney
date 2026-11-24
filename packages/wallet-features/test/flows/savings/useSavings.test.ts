@@ -9,15 +9,12 @@ import {
 } from "@obsidion/front-core/headless"
 import { SessionSource } from "@obsidion/front-core/react"
 import { act, createElement } from "react"
-import { createRoot, type Root } from "react-dom/client"
-import { afterEach, describe, expect, it } from "vitest"
+import { createRoot } from "react-dom/client"
+import { describe, expect, it, onTestFinished } from "vitest"
 import { useSavings } from "../../../src/flows/savings/useSavings"
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const FIGURES = { position: null } as unknown as SavingsLineFigures
-
-let root: Root | undefined
-afterEach(() => act(() => root?.unmount()))
 
 /** `useSavings` in a session holding `lines`, read through the session holder a front mounts. */
 async function render(lines: readonly SavingsLineFigures[]) {
@@ -29,10 +26,11 @@ async function render(lines: readonly SavingsLineFigures[]) {
     seen.savings = useSavings()
     return null
   }
-  root = createRoot(document.createElement("div"))
+  const root = createRoot(document.createElement("div"))
+  onTestFinished(() => act(() => root.unmount()))
   const holder = memoryStore<Session | null>(session).readonly
   await act(async () =>
-    root!.render(createElement(SessionSource, { value: holder }, createElement(Probe))),
+    root.render(createElement(SessionSource, { value: holder }, createElement(Probe))),
   )
   return { milestones, seen }
 }
