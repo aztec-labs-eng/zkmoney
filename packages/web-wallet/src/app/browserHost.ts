@@ -15,7 +15,11 @@ import { requestLinkOrigin } from "@obsidion/wallet-features/engine/requests/req
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"
-import { zkMoneyLinkHostEnabled } from "../config/features"
+import {
+  e2ePaylinkGraceSeconds,
+  emailLockedLinksEnabled,
+  zkMoneyLinkHostEnabled,
+} from "../config/features"
 import { errorCopy, errorMessage } from "../errors/catalog"
 import { showErrorModal, showReportableError } from "../errors/errorModal"
 import { noteBackupSignIn, type BackupSignInFacts } from "../features/identity/backupSignIn"
@@ -46,7 +50,7 @@ import {
   reportLanding,
 } from "../lib/analytics"
 import { backupPasskeyOutcomeFor } from "../lib/backupPasskeyTelemetry"
-import { passkeyTelemetry } from "../lib/passkeyTelemetry"
+import { holdSigningFlow, passkeyTelemetry } from "../lib/passkeyTelemetry"
 import { firstInTab } from "../lib/trafficSource"
 import { enteredIdentity, saveIdentity } from "../session/account"
 import {
@@ -134,6 +138,7 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       failureCode: (error) => failureCode(error),
       firstInTab: (name) => firstInTab(name),
       lapTimer: () => lapTimer(),
+      signingFlow: (flow) => holdSigningFlow(flow),
     },
     links: {
       // Read when a link is built: a suite that stubs `location` does so after the page opens.
@@ -141,6 +146,8 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
         return location.origin
       },
       linkHost: zkMoneyLinkHostEnabled,
+      emailLocked: emailLockedLinksEnabled,
+      ...(e2ePaylinkGraceSeconds ? { claimGraceSeconds: BigInt(e2ePaylinkGraceSeconds) } : {}),
       requestOrigin: (network) => requestLinkOrigin(location.origin, network),
     },
   }

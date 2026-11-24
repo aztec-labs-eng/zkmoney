@@ -290,6 +290,8 @@ export interface PlatformTelemetry {
   firstInTab(name: string): boolean
   /** A stopwatch: each call returns the milliseconds since the last, or since it started. */
   lapTimer(): () => number
+  /** Names the flow the passkey signatures report under until the returned release runs. */
+  signingFlow(flow: string): () => void
 }
 
 /** A golden ticket's proof, which a signup from a payment link spends the link's ticket with. */
@@ -421,6 +423,10 @@ export interface LinkOrigins {
   origin: string
   /** Whether the zk.money apex routes short links. */
   linkHost: boolean
+  /** Whether this build opens and makes email-locked links. */
+  emailLocked: boolean
+  /** E2e builds only: the seconds a new link's claim waits after its funding, in place of the default. */
+  claimGraceSeconds?: bigint
   /** The origin a request link opens on, while the apex doesn't route short links. */
   requestOrigin(network: Network): string
 }

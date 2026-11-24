@@ -119,6 +119,7 @@ import {
   oweRegistrationBroadcast,
   registrationExecutor,
   type RegistrationPayloads,
+  type RegistrationRebuildFront,
 } from "@obsidion/wallet-features/engine/broadcasts/registrationExecutor"
 import { rotationExecutor } from "@obsidion/wallet-features/engine/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "@obsidion/wallet-features/engine/broadcasts/slotExecutor"
@@ -435,19 +436,20 @@ export function sessionFront(
     contacts: Contacts,
     balanceStore: BalanceStore,
   ) => {
+    const owner = {
+      ...session,
+      auth: page.auth,
+      database: deps.database,
+      device: page.device,
+      namespace,
+      claims: page.claims,
+      signup: page.signup,
+      registrationPayloads,
+      holdBroadcast,
+    }
     const claim = ticketClaim(
       { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
-      {
-        ...session,
-        auth: page.auth,
-        database: deps.database,
-        device: page.device,
-        namespace,
-        claims: page.claims,
-        signup: page.signup,
-        registrationPayloads,
-        holdBroadcast,
-      },
+      { ...owner, registrationFront: registrationRebuildFront(session.page.config, owner) },
       {
         ...TICKET_CLAIM_IO,
         open: async (own, address) =>
@@ -722,6 +724,7 @@ export function sessionFront(
     subscriptionChecks: session.subscriptionChecks,
     oweFpcRefuel: session.oweFpcRefuel,
   }
+  const registrationFront = registrationRebuildFront(session.page.config, registrationBroadcasts)
   const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
     buildWebDetectionDeps(session.page.config, registrationBroadcasts),
   )
@@ -778,7 +781,7 @@ export function sessionFront(
       slot: slotExecutor(wallet, { ...session, sipaKeys, sipaDiscovery }),
       registration: registrationExecutor(
         wallet,
-        registrationRebuildFront(session.page.config, registrationBroadcasts),
+        registrationFront,
         registrationBroadcasts,
         contractService,
       ),
@@ -906,6 +909,7 @@ export function sessionFront(
       onboardingMock: page.onboardingMock,
       demoDepositAddress: page.demoDepositAddress,
       holdBroadcast,
+      registrationFront,
       /**
        * Owing is a ledger write; the ledger proves it once the wallet is up. A ticket's claim on
        * this tab publishes the address itself, so it only keeps the fresh payload for that claim.
@@ -1027,6 +1031,7 @@ declare module "@obsidion/front-core" {
     registrationPayloads: RegistrationPayloads
     oweRegistrationBroadcast: NonNullable<OxideResumeDeps["oweBroadcast"]>
     holdBroadcast: (address: string) => () => void
+    registrationFront: RegistrationRebuildFront
     fasterOffer: FasterOffer
   }
   interface SessionTasks {

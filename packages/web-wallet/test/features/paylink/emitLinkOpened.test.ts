@@ -11,12 +11,9 @@ const PH = await paylinkPh({
 })
 
 const firePaylinkEvent = vi.fn()
+const telemetry = { paylinkEvent: firePaylinkEvent }
 const decodePaylinkInline = vi.fn()
 
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  firePaylinkEvent: (...args: unknown[]) => firePaylinkEvent(...args),
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: (...args: unknown[]) => decodePaylinkInline(...args),
@@ -34,7 +31,7 @@ describe("emitLinkOpened", () => {
   })
 
   it("emits one link_opened carrying only stage/flavor/hash — never the fragment or secret", async () => {
-    emitLinkOpened(ROLLUP_ADDRESS, FRAGMENT)
+    emitLinkOpened(telemetry, ROLLUP_ADDRESS, FRAGMENT)
     await vi.waitFor(() => expect(firePaylinkEvent).toHaveBeenCalledTimes(1))
     // The amount lives on chain, so the funnel top carries no bucket.
     expect(firePaylinkEvent).toHaveBeenCalledWith({

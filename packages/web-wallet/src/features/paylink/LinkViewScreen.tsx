@@ -140,8 +140,8 @@ function FullLinkView({ fragment }: { fragment: string }) {
   useEffect(() => {
     if (handoff || !decoded || !rollupAddress || openedFragment.current === fragment) return
     openedFragment.current = fragment
-    emitLinkOpened(rollupAddress, fragment)
-  }, [handoff, decoded, fragment, rollupAddress])
+    emitLinkOpened(session.page.platform.telemetry, rollupAddress, fragment)
+  }, [handoff, decoded, fragment, rollupAddress, session])
 
   // Status needs only wallet + contracts, no passkey: the visitor page says when the link is
   // already claimed.

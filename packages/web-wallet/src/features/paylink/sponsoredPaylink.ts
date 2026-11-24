@@ -1,5 +1,4 @@
 import { WalletError } from "@obsidion/core/errors"
-import type { PageFacts } from "../../session/pageChain"
 import {
   assertPaylinkSwapSource,
   readPaylinkSource,
@@ -76,6 +75,7 @@ import {
   trackWithdrawalSubmission,
   TxInFlightError,
   upsertSavedL1WalletContact,
+  type PlatformTelemetry,
   type WalletPlatform,
   withdrawalAmounts,
   withdrawalExecutorFee,
@@ -84,6 +84,7 @@ import {
   type WithdrawalRecord,
   withTimeout,
   type Write,
+  type PageChainCore,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -116,7 +117,6 @@ import {
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../registration/registrationTerms"
 import {
   registrationOffer,
   signedSchedule,
@@ -124,9 +124,6 @@ import {
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
-import { firePaylinkEvent } from "../../lib/analytics"
-import { holdSigningFlow } from "../../lib/passkeyTelemetry"
-import { emailLockedLinksEnabled } from "../../config/features"
 import {
   findHistoricTuple,
   historicTokenContext,
@@ -156,13 +153,11 @@ import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponso
 import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
+  type RegistrationRebuildFront,
 } from "@obsidion/wallet-features/engine/broadcasts/registrationExecutor"
-import { registrationRebuildFront } from "../registration/webRegistration"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
-/** E2e-only: opens a `from_claimable` grace window (seconds after chain now). Unset = {@link PAYLINK_GRACE_PERIOD_SECONDS}. */
-const GRACE_PERIOD_OVERRIDE = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as string | undefined
 /** Cap on `viewLink`'s escrow-note read; see the call site. */
 const NOTE_READ_TIMEOUT_MS = 20_000
 const SENDER_TAG_CHECK_TIMEOUT_MS = 5_000
@@ -389,6 +384,8 @@ export type PaylinkSession = Pick<
   RegistrationBroadcastStores &
   Pick<Session, "auth" | "database" | "device"> & {
     holdBroadcast(address: string): () => void
+    /** What a ticket's claim rebuilds its registration's broadcast with: the build's asks and detection deps. */
+    registrationFront: RegistrationRebuildFront
   }
 
 type PaylinkRowFields = Pick<
@@ -595,7 +592,7 @@ function emitPaylinkStage(
 ): void {
   void paylinkPh({ rollupAddress: deps.rollupAddress, secret })
     .then((ph) =>
-      firePaylinkEvent({
+      deps.session.page.platform.telemetry.paylinkEvent({
         stage,
         flavor,
         amount_bucket: paylinkAmountBucket(amount, decimals),
@@ -705,7 +702,7 @@ export async function voucherAvailable(input: SponsoredPaylinkDeps): Promise<boo
   }
 }
 
-/** An email-locked link, or an email lock at creation, while `emailLockedLinksEnabled` is off. */
+/** An email-locked link, or an email lock at creation, while the build's `emailLocked` is off. */
 export class EmailPaylinkUnsupportedError extends Error {
   constructor() {
     super("Email-locked payment links aren't supported in this wallet.")
@@ -725,7 +722,7 @@ export function createSponsoredLink(
   onStage?: (stage: CreateStage) => void,
   opts: CreateLinkOptions = {},
 ): Promise<CreatedLink> {
-  if (opts.email && !emailLockedLinksEnabled) {
+  if (opts.email && !deps.session.page.platform.links.emailLocked) {
     return Promise.reject(new EmailPaylinkUnsupportedError())
   }
   const decimals = tokenDecimalsForNetwork(deps.session.page.config.network)
@@ -791,9 +788,9 @@ async function createSponsoredLinkFlow(
   // The escrow address derives from the `(day, n, flavor)` nonce, not the deposit params, so a
   // block-quantised claim window is collision-free.
   const windowSeconds = BigInt(expiryDays) * SECONDS_IN_A_DAY
-  const graceSeconds = GRACE_PERIOD_OVERRIDE
-    ? BigInt(GRACE_PERIOD_OVERRIDE)
-    : PAYLINK_GRACE_PERIOD_SECONDS
+  // E2e builds open a `from_claimable` grace window of their own (seconds after chain now).
+  const graceSeconds =
+    deps.session.page.platform.links.claimGraceSeconds ?? PAYLINK_GRACE_PERIOD_SECONDS
   if (windowSeconds <= graceSeconds) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
@@ -905,7 +902,9 @@ export async function claimSponsoredLink(
   // A claim that pays for a registration is the last step of a signup, signed with the passkey
   // just made, so its signature is reported as signup rather than as an ordinary approval. Three
   // screens can start it, which is why the flow is named here and not on any one of them.
-  const release = opts?.fundRegistration ? holdSigningFlow("onboarding") : undefined
+  const release = opts?.fundRegistration
+    ? deps.session.page.platform.telemetry.signingFlow("onboarding")
+    : undefined
   try {
     return await runOperation(
       deps.session,
@@ -1186,7 +1185,10 @@ export async function registrationSlice(
     )
   }
   if (offer.blocked) {
-    throw new RegistrationFundingError("blocked", PAYLINK_TICKET_REFUSED_MESSAGE)
+    throw new RegistrationFundingError(
+      "blocked",
+      deps.session.page.platform.errors.message(new WalletError("registration.ticketRefused")),
+    )
   }
   if (quoteExpired(terms, nowMs)) {
     throw new RegistrationFundingError(
@@ -1280,7 +1282,7 @@ async function registrationPublish(
   try {
     built = await registrationBroadcastPayload(
       deps.wallet,
-      registrationRebuildFront(config, deps.session),
+      deps.session.registrationFront,
       record,
       deps.session,
     )
@@ -1888,7 +1890,8 @@ export function decodeLink(page: LinkPage, fragment: string): PaymentLink {
   const params = decodePaylinkInline(fragment)
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-  if (flavor === "email" && !emailLockedLinksEnabled) throw new EmailPaylinkUnsupportedError()
+  if (flavor === "email" && !page.platform.links.emailLocked)
+    throw new EmailPaylinkUnsupportedError()
   const link = linkShape(page.platform.links, page.config.network, fragment, undefined, flavor)
   return isRetiredLink(params, page.config) ? { ...link, status: "retired" } : link
 }
@@ -1912,16 +1915,20 @@ function isRetiredLink(
  * Funnel top for the claim side, fired once per shown link — the /link page, or Home's claim
  * prompt for a handed-off signed-in visitor. The fragment gives the join key and the flavor, so
  * this needs no PXE and no account — only the active network's rollup address. The amount lives
- * on chain, so this stage carries no bucket. Consent-gated inside firePaylinkEvent; never throws.
+ * on chain, so this stage carries no bucket. Consent-gated inside the telemetry; never throws.
  */
-export function emitLinkOpened(rollupAddress: string, fragment: string): void {
+export function emitLinkOpened(
+  telemetry: Pick<PlatformTelemetry, "paylinkEvent">,
+  rollupAddress: string,
+  fragment: string,
+): void {
   try {
     const params = decodePaylinkInline(fragment)
     const flavor: LinkFlavor =
       params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
     void paylinkPh({ rollupAddress, secret: params.secret })
       .then((ph) =>
-        firePaylinkEvent({
+        telemetry.paylinkEvent({
           stage: "link_opened",
           flavor,
           amount_bucket: "unknown",
@@ -1953,7 +1960,7 @@ function statusService(deps: ViewLinkDeps): PaylinkService {
  * fails drops it.
  */
 async function verifiedSenderTag(
-  page: PageFacts,
+  page: { chain: Pick<PageChainCore, "resolveTag"> },
   tag?: string,
   from?: string,
 ): Promise<string | undefined> {

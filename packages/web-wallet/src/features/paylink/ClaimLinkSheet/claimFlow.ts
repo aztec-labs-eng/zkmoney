@@ -395,7 +395,9 @@ export function openClaimFlow(
       void bestEffort(
         "unknown",
 
-        session.wallet.ready(signal).then((wallet) => io.opened(wallet.networkId, fragment)),
+        session.wallet
+          .ready(signal)
+          .then((wallet) => io.opened(platform.telemetry, wallet.networkId, fragment)),
       )
       // A link can close on a chain tick with no store moving: each tick reacts.
       void bestEffort(

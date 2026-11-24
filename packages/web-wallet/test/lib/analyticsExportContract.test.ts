@@ -268,7 +268,7 @@ describe("paylink bodies through the ingest route", () => {
       secret: { toBuffer: () => new Uint8Array(32).fill(7) },
     })
     bodies.length = 0
-    emitLinkOpened("0x" + "ab".repeat(20), "fragment")
+    emitLinkOpened({ paylinkEvent: analytics.firePaylinkEvent }, "0x" + "ab".repeat(20), "fragment")
     await vi.waitFor(() => expect(bodies).toHaveLength(1))
     expect(JSON.parse(bodies[0]!)).toMatchObject({ stage: "link_opened", amount_bucket: "unknown" })
     const res = await post(bodies[0]!)
