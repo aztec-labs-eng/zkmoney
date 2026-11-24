@@ -4,8 +4,8 @@
  * instance is picked yet, so the current instance answers (it reports no subscription).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { RegistrationPendingError } from "@obsidion/front-core"
-import { readSponsoredAllowance } from "../../../src/features/allowance/readAllowance"
+import { RegistrationPendingError } from "../../../src/engine/sponsorship/registrationRail"
+import { readSponsoredAllowance } from "../../../src/engine/sponsorship/readAllowance"
 
 const readClaimFpcAllowance = vi.fn(async () => ({
   subscribed: false,

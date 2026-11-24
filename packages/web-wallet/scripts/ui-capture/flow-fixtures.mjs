@@ -17,7 +17,7 @@ export function flowFixturePlugin(walletDir) {
       ["session/useL1Wallet.ts", "l1-wallet.ts"],
       ["../../front-core/src/engine/deposits/l1DepositTokenBalance.ts", "deposit-balance.ts"],
       ["app/depositProcessing.ts", "deposit-processing.ts"],
-      ["features/allowance/readAllowance.ts", "allowance.ts"],
+      ["../../front-core/src/engine/sponsorship/readAllowance.ts", "allowance.ts"],
       ["features/withdraw/withdrawQuote.tsx", "swap-simulation.ts"],
       ["features/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
       ["features/withdraw/useEtherfiAddressVerdict.ts", "etherfi-check.ts"],
