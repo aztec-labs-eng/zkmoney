@@ -3,14 +3,16 @@ import {
   depositCapacityStore,
   evaluateCapacityEligibility,
   UNREAD,
+  type Page,
+  type PortalCapacityKey,
   type PortalCapacityState,
-} from "@obsidion/front-core"
+  type QueryEntry,
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
-import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
-import { capacityFacts } from "@obsidion/wallet-features/limits/aboutLimitsFacts"
-import type { CapacitySource } from "@obsidion/wallet-features/limits/capacitySources"
-import type { CapacityFacts } from "@obsidion/wallet-features/limits/aboutLimitsView"
+import { fundingCapacityView } from "../../limits/fundingCapacity"
+import { capacityFacts } from "../../limits/aboutLimitsFacts"
+import type { CapacitySource } from "../../limits/capacitySources"
+import type { CapacityFacts } from "../../limits/aboutLimitsView"
 
 const noSubscribe = () => () => {}
 const noState = () => undefined
@@ -20,10 +22,16 @@ const noState = () => undefined
  * the deployment's key; a recorded deposit never falls back to it.
  */
 export function useAboutLimitsCapacity(
+  session: {
+    page: Pick<Page, "now"> &
+      Parameters<typeof depositCapacityStore>[0] & {
+        chain: { capacityKey(rowToken?: string): QueryEntry<PortalCapacityKey> }
+      }
+  },
   source: CapacitySource,
   symbol: string,
 ): { facts: CapacityFacts; retry?: () => void } {
-  const { page } = useSession()
+  const { page } = session
   const keyRead = source.kind === "active" ? page.chain.capacityKey(source.token) : undefined
   const keyState = useStore(keyRead ?? UNREAD)
   const activeKey = keyState.status === "ready" ? keyState.value : undefined
@@ -46,7 +54,7 @@ export function useAboutLimitsCapacity(
       ? evaluateCapacityEligibility({
           state,
           required: { status: "unknown" },
-          now: Date.now(),
+          now: page.now(),
           staleAfterMs: store.policy.staleAfterMs,
         })
       : undefined
