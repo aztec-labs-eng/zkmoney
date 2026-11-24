@@ -120,6 +120,7 @@ export function withdrawalHeroAmount(
 
 export function WithdrawalDetailModal({
   record,
+  now,
   intent = record.intent,
   amount,
   fee,
@@ -135,6 +136,8 @@ export function WithdrawalDetailModal({
   /** Full text of the notification that opened this detail. */
   notice?: string
   record: WithdrawalRecord
+  /** The page clock's time, ms epoch, which the record's wait is measured against. */
+  now: number
   /** What the burn paid for, as the feed row reads it: a rebuilt record names none. */
   intent?: WithdrawalRecord["intent"]
   /** Headline figure, as the feed row shows it. */
@@ -163,7 +166,7 @@ export function WithdrawalDetailModal({
     ? recoveryCopy.activity.line[recovery.state]
     : backup
     ? backupNote({ record, fee, added, running, exit: !!exit })
-    : waitingNote(record, withdrawalWait(record))
+    : waitingNote(record, withdrawalWait(record, now))
   const backupLabel = backup ? backupFeeStatus({ record, added, running, recovery }) : undefined
   const held = fee && backupHold(fee, record.tokenDecimals)
   const deposited = recovery?.deposited

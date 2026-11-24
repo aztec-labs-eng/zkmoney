@@ -32,11 +32,14 @@ export const FUNDS_UNSENT_NOTE =
 
 export function FreshWithdrawalDetailModal({
   group,
+  now,
   notice,
   onViewLeg,
   onClose,
 }: {
   group: WithdrawalGroup
+  /** The page clock's time, ms epoch, which the group's wait is measured against. */
+  now: number
   /** Full text of the notification that opened this detail. */
   notice?: string
   /** Opens the leg's own detail sheet in place of this one. */
@@ -50,7 +53,7 @@ export function FreshWithdrawalDetailModal({
   // The wait the group is in is the leg that sets its status.
   const worst = worstWithdrawalPhase(group)
   const waiting = legs.find((record) => record.phase === worst) ?? legs[0]!
-  const note = waitingNote(waiting, withdrawalWait(waiting))
+  const note = waitingNote(waiting, withdrawalWait(waiting, now))
   // Only the gas reached the address: the funds never left the balance.
   const unsent = isFundsLegUnsent(group)
   const status = unsent

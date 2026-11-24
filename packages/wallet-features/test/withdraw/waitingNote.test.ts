@@ -54,9 +54,10 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
 const delayed = (patch: Partial<WithdrawalRecord>): WithdrawalRecord =>
   record({ startTime: Date.now() - 5 * HOUR, phaseEnteredAt: Date.now() - 4 * HOUR, ...patch })
 
-const note = (withdrawal: WithdrawalRecord) => waitingNote(withdrawal, withdrawalWait(withdrawal))
+const note = (withdrawal: WithdrawalRecord) =>
+  waitingNote(withdrawal, withdrawalWait(withdrawal, Date.now()))
 const release = (withdrawal: WithdrawalRecord, eta?: WithdrawalReleaseEta) =>
-  releaseNote(withdrawal, withdrawalWait(withdrawal), eta)
+  releaseNote(withdrawal, withdrawalWait(withdrawal, Date.now()), eta)
 
 describe("waitingNote", () => {
   it("names the proof before the burn has a hash, and the unmined Aztec transaction after", () => {

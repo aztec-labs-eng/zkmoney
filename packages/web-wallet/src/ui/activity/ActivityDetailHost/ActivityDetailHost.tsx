@@ -526,6 +526,7 @@ export function ActivityDetailHost({
           return (
             <FreshWithdrawalDetailModal
               group={group}
+              now={now}
               notice={detailNoticeFor(notice, { phase: worstWithdrawalPhase(group) })}
               onViewLeg={(record) => open({ kind: "withdrawal", id: record.localId })}
               onClose={close}
@@ -545,6 +546,7 @@ export function ActivityDetailHost({
         return (
           <WithdrawalDetailModal
             record={record}
+            now={now}
             intent={intent}
             amount={withdrawalHeroAmount(record, fee)}
             fee={fee}

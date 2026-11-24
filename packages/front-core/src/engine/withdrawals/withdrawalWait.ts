@@ -31,8 +31,8 @@ export interface WithdrawalWait {
   recoverable: boolean
 }
 
-/** `now` stands in for each read's own clock when it is left out. */
-export function withdrawalWait(record: WithdrawalRecord, now?: number): WithdrawalWait {
+/** `now` is the page clock's time, ms epoch, which each read's deadline is measured against. */
+export function withdrawalWait(record: WithdrawalRecord, now: number): WithdrawalWait {
   return {
     selfFinalize: canSelfFinalizeWithdrawal(record, now),
     recoverStablecoin: canRecoverStablecoinPayout(record, now),

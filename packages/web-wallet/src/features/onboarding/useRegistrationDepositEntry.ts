@@ -43,10 +43,10 @@ export interface RegistrationDepositEntry {
 export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const session = useSession()
   const { config } = session.page
-  useStore(session.registrations.view)
-  useStore(session.sipaDeposits.view)
-  useStore(session.identity)
-  const record = registrationForFeed(session)
+  const { records: registrations } = useStore(session.registrations.view)
+  const sipaDeposits = useStore(session.sipaDeposits.view)
+  const identity = useStore(session.identity).value
+  const record = registrationForFeed({ registrations, sipaDeposits, identity })
   const stage = useRegistrationStage(record)
   const depositAdmitted = useDepositAdmission(record)
   const shown = useDepositShown(record)
@@ -73,7 +73,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     unsignedFallback,
     chainAmounts,
   })
-  const row = registrationDepositRow(session, record, stage, {
+  const row = registrationDepositRow(sipaDeposits, record, stage, {
     live,
     funding,
     shown,

@@ -3,7 +3,8 @@ import {
   fundsIn,
   type RegistrationStage,
 } from "../../core/services/registration/registrationStage"
-import type { Session } from "../session/session"
+import type { SipaDeposit } from "../deposits/sipaDeposits"
+import type { RecordSet } from "../store/persistentStore"
 import type { PendingRegistrationRecord } from "./registrationRecord"
 import { refundedAwaitingPayment } from "./registrationForFeed"
 import type { RegistrationFunding } from "./registrationFunding"
@@ -40,7 +41,7 @@ export interface RegistrationDepositRow extends RegistrationDepositCredit {
 }
 
 export function registrationDepositRow(
-  own: Pick<Session, "registrations" | "sipaDeposits" | "identity">,
+  sipaDeposits: RecordSet<SipaDeposit>,
   record: PendingRegistrationRecord,
   stage: RegistrationStage,
   { live, funding, shown, depositAdmitted, floor, feeOwed }: RegistrationDepositReads,
@@ -50,7 +51,7 @@ export function registrationDepositRow(
     funding === undefined ? undefined : funding?.normalized ?? 0n,
     shown,
   )
-  const returned = refundedAwaitingPayment(own, record)
+  const returned = refundedAwaitingPayment(sipaDeposits, record)
   const seen =
     returned || depositAdmitted || stage === "registered" || fundsIn(stage) || (gross ?? 0n) > 0n
   return {
