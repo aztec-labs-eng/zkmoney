@@ -36,6 +36,17 @@ const passkey: PasskeyPolicy = {
   backupRefusal: () => undefined,
   providerName: () => undefined,
   isPhysicalOnly: () => false,
+  onLaptop: () => false,
+  onWindows: () => false,
+  extension: () => "none",
+  macCopyMayBeWrong: () => false,
+  inAppRefusal: () => undefined,
+  blockedPrompt: () => false,
+  noPrfManager: () => undefined,
+  appleRefusedHere: () => false,
+  keyChoices: () => undefined,
+  ambiguousPasskey: () => new Error("ambiguous"),
+  noWalletForPasskey: () => new Error("no wallet"),
 }
 
 const screen = (onLaptop: boolean, reach = "reachable"): GateScreen => ({

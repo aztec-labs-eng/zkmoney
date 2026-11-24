@@ -17,6 +17,7 @@ import {
   type MismatchVerdict,
   type Observation,
   type RecoverResult,
+  type SignInAuth,
   type UnsettledRecovery,
   type WebAuthnData,
   type Write,
@@ -88,7 +89,6 @@ import { writeDeviceKeys, type Device } from "../storage/deviceKeys"
 import { holdsAccountRecords } from "../storage/WebStorageAdapter"
 import {
   type AlphaAuthProvider,
-  type AlphaAuthService,
   type CommitSecretInput,
   type FeePayerEntry,
   type PrfSlot,
@@ -283,7 +283,7 @@ export type WebAlphaAuthServiceOptions = {
  * `undefined` means "locked".
  * Sign-out removes the cache with the pointers.
  */
-export class WebAlphaAuthService implements AlphaAuthService {
+export class WebAlphaAuthService implements SignInAuth {
   private readonly ceremony: PasskeyCeremony
   private readonly signing: SigningReport | undefined
   private readonly identityMap: WebPasskeyIdentityMap

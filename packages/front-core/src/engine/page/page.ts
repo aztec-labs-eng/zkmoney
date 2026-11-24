@@ -10,6 +10,7 @@ import type {
   SourceGenerationModule,
 } from "@obsidion/core/types"
 import type {
+  AlphaAuthProvider,
   AlphaAuthService,
   ContractService,
   ContractServiceOptions,
@@ -149,6 +150,31 @@ export interface PasskeyPolicy<
   providerName(aaguid: string | undefined): string | undefined
   /** A non-empty list naming only physical transports: the shape a hardware key's creation reports. */
   isPhysicalOnly(transports: readonly string[] | undefined): boolean
+  /** This device signs in as a laptop: its own manager answers first, a phone through a code. */
+  onLaptop(): boolean
+  /** This device runs Windows. */
+  onWindows(): boolean
+  /** The passkey manager extension this browser shows, by its id; "none" when it shows none. */
+  extension(): string
+  /**
+   * A laptop sign-in that opened no wallet may be this computer's own synced copy answering with
+   * the wrong key, unless the answer is known to be another device's.
+   */
+  macCopyMayBeWrong(answer: Pick<Observation, "attachment" | "recordAaguid"> | undefined): boolean
+  /** The refusal of a ceremony an in-app browser cannot run; undefined for any other error. */
+  inAppRefusal(error: unknown): PasskeyRefusalState | undefined
+  /** The browser refused before its prompt could open, which a very quick cancel reads the same as. */
+  blockedPrompt(error: unknown): boolean
+  /** The laptop manager a creation refused for want of key material named; undefined otherwise. */
+  noPrfManager(error: unknown): string | undefined
+  /** The laptop refusal is Apple Passwords refusing on this computer, not a row withdrawn. */
+  appleRefusedHere(error: unknown): boolean
+  /** The keys a sign-in asks the user to choose between before any prompt; none for one key. */
+  keyChoices(keys: readonly SignInKey[]): SignInKeyChoice[] | undefined
+  /** The refusal when more than one candidate key was anchored: nothing was written. */
+  ambiguousPasskey(): Error
+  /** The refusal when no anchor named either candidate key: nothing was written. */
+  noWalletForPasskey(): Error
 }
 
 /** The front's session holder, and its storage of the session a sign-out ends. */
@@ -311,6 +337,11 @@ export interface PlatformTelemetry {
   lapTimer(): () => number
   /** Names the flow the passkey signatures report under until the returned release runs. */
   signingFlow(flow: string): () => void
+  /**
+   * A backup passkey's sign-in ended as `outcome`. The first end its facts record is the one
+   * reported.
+   */
+  backupSignIn(outcome: BackupSignInOutcome, facts: BackupSignInFacts): void
 }
 
 /** A golden ticket's proof, which a signup from a payment link spends the link's ticket with. */
@@ -360,6 +391,28 @@ export type RememberedAccount = {
   /** The row's passkey opens the wallet through its envelope, so the screen can label it. */
   backup: boolean
 }
+
+/** A key of an account's set as a sign-in's choice reads it. */
+export type SignInKey = {
+  credentialId: string
+  /** Opens the wallet through its envelope; the sign-up key derives it. */
+  backup: boolean
+  /** The provider this device recorded for the key, when it holds a record. */
+  aaguid?: string
+  /** When this device last opened the wallet with the key. */
+  usedAt?: number
+}
+
+/** One option of a sign-in's key choice; `provider` only where the device knows it. */
+export type SignInKeyChoice = {
+  credentialId: string
+  label: string
+  provider?: string
+  lastUsed?: true
+}
+
+/** A passkey refusal as a card shows it: the error's name and the words for it. */
+export type PasskeyRefusalState = { name: string; message: string }
 
 /**
  * A key of a wallet's set, with the device's record that opens the wallet with it, when it holds
@@ -420,6 +473,9 @@ export type Observation = {
   /** The provider this device's record names for the credential, when it holds one. */
   recordAaguid?: string
 }
+
+/** How a backup passkey's sign-in ended. */
+export type BackupSignInOutcome = "succeeded" | "failed" | "cancelled" | "refused"
 
 /** Where a backup passkey answered a sign-in: entering the wallet, or unlocking a signed-in page. */
 export type BackupSignInRoute = "enter" | "unlock"
@@ -494,6 +550,44 @@ export type BeginRecoveryResult = RecoverResult | UnsettledRecovery
 
 export const isUnsettled = (result: BeginRecoveryResult): result is UnsettledRecovery =>
   "settle" in result
+
+/**
+ * What a passkey sign-in asks of the front's auth service beyond `AlphaAuthService`: the device's
+ * record, the cached key, the recovery ceremony and its settle, the adoption of an account's key,
+ * the verdict on a mismatch, a provider for a settled key, and the records the session was loaded
+ * for.
+ */
+export interface SignInAuth extends AlphaAuthService {
+  readonly device: ReadonlyStore<{ passkeyMap: string | null }>
+  recoverFromCache(options?: { restore?: boolean }): Promise<RecoverResult | undefined>
+  beginRecovery(
+    request?:
+      | string
+      | {
+          credentialId?: string
+          discover?: boolean
+          chosen?: boolean
+          signal?: AbortSignal
+          own?: unknown
+          phone?: boolean
+          unlock?: boolean
+        },
+  ): Promise<BeginRecoveryResult>
+  adoptAccountPasskey(
+    hint: AccountPasskeys & { signal?: AbortSignal; own?: unknown; phone?: boolean },
+  ): Promise<RecoverResult>
+  mismatchVerdict(recovered: RecoverResult): MismatchVerdict
+  providerFor(passkey: {
+    credentialId: string
+    pubkeyHex: string
+    passkeys: readonly string[]
+    signal?: () => AbortSignal | undefined
+  }): AlphaAuthProvider
+  recordsStale(): boolean
+  markRecordsStale(): void
+  sessionAddress(): Promise<string | undefined>
+  sessionHeld(generation: number): boolean
+}
 
 /** What the front's auth service puts on the errors a sign-in ends in. */
 export interface AuthErrors {
