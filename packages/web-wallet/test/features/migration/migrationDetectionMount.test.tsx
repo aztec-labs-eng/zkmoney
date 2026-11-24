@@ -141,6 +141,9 @@ vi.mock("../../../src/session/session", async () => {
       now: () => Date.now(),
       config: h.config,
       liveProfilePortal: h.live,
+      platform: {
+        passkey: { isCancelled: (await import("@obsidion/passkey-web")).isPasskeyCancelled },
+      },
       pace: (await import("@obsidion/core/cadence")).createPace(),
       // Savings held at the portals sUSDS sources move into; one sUSDS is worth 1.2 DAI.
       chain: {

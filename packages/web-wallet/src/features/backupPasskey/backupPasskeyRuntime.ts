@@ -73,7 +73,7 @@ import { generationFactories, loadOxideGenerations } from "../registration/oxide
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {
   creatorLinkFor,
   linkRefundable,
@@ -735,7 +735,7 @@ export async function buildBackupFlowDeps(input: {
       ])
       const { result } = await runOperation(
         session,
-        isFlowCancelled,
+        flowCancelled(session.page.platform),
         {
           operationId: nextOperationId("withdraw"),
           flow: "withdraw",

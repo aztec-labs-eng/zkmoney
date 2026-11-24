@@ -87,7 +87,7 @@ import {
   useLeavingLosesTransaction,
   useUserFlowActive,
 } from "../../operations/useOperations"
-import { isFlowCancelled } from "../../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { upgradeVerdict } from "@obsidion/wallet-features/actionGate"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
@@ -1738,7 +1738,7 @@ export function MigrationDetectionMount() {
         }
         const sent = await runListedOperation(
           session,
-          isFlowCancelled,
+          flowCancelled(session.page.platform),
           {
             operationId: `migration_${crypto.randomUUID()}`,
             flow: "migration",
@@ -1814,7 +1814,7 @@ export function MigrationDetectionMount() {
       if (
         !left.current &&
         !run.signal.aborted &&
-        !isFlowCancelled(error) &&
+        !flowCancelled(session.page.platform)(error) &&
         !(error instanceof UpgradeStopped)
       ) {
         reportMigrationError(obsidionAccount.getAddress().toString(), error, runSource)

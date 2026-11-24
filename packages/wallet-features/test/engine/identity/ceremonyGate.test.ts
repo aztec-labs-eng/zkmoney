@@ -24,6 +24,7 @@ const passkey: PasskeyPolicy = {
     ],
     selected: preferred ?? "computer",
   }),
+  isCancelled: () => false,
 }
 
 const screen = (onLaptop: boolean, reach = "reachable"): GateScreen => ({

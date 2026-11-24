@@ -14,7 +14,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { usdBalance } from "../../ui/format"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import {
@@ -68,39 +68,44 @@ export async function submitFreshAddressWithdrawal(
   const funds = usdBalance(formatUnits(input.amountAtomic, DEFAULT_DECIMALS))
   const summary = `${funds} to ${recipientAlias?.trim() || "Ethereum"}`
   const operation = { operationId: nextOperationId("withdraw"), flow: "withdraw" as const, summary }
-  const { record } = await runOperation(deps.session, isFlowCancelled, operation, async (op) => {
-    onStage("building")
-    assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
-    // The subsidy pays no release whose gas share goes to an address with code.
-    if (daiForGas > 0n) {
-      const code = await l1PublicClient(deps.session.page.config).getCode({ address: recipient })
-      if (code && code !== "0x") throw new WalletError("withdraw.gasShareToContract", recipient)
-    }
-    const ctx = await burnContext(kit, recipient)
-    const { proverTip = 0n } = quote
-    const recoverer = await sessionSwapRecoverer(deps.session, ctx.tuple)
-    const leg = await planPayoutLeg(
-      deps.session.page.chain,
-      async () => recoverer,
-      fundsAsset,
-      recipient,
-      amount,
-      quote,
-      ctx.tuple,
-      proverTip,
-      daiForGas,
-    )
-    const { swap, stablecoin } = splitLeg(leg)
-    const burn = {
-      recipient,
-      recipientAlias,
-      amount,
-      swap,
-      stablecoin,
-      swapCommit: swap && quote,
-      proverTip,
-    }
-    return runSponsoredBurn(op, kit, ctx, burn, onStage)
-  })
+  const { record } = await runOperation(
+    deps.session,
+    flowCancelled(deps.session.page.platform),
+    operation,
+    async (op) => {
+      onStage("building")
+      assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
+      // The subsidy pays no release whose gas share goes to an address with code.
+      if (daiForGas > 0n) {
+        const code = await l1PublicClient(deps.session.page.config).getCode({ address: recipient })
+        if (code && code !== "0x") throw new WalletError("withdraw.gasShareToContract", recipient)
+      }
+      const ctx = await burnContext(kit, recipient)
+      const { proverTip = 0n } = quote
+      const recoverer = await sessionSwapRecoverer(deps.session, ctx.tuple)
+      const leg = await planPayoutLeg(
+        deps.session.page.chain,
+        async () => recoverer,
+        fundsAsset,
+        recipient,
+        amount,
+        quote,
+        ctx.tuple,
+        proverTip,
+        daiForGas,
+      )
+      const { swap, stablecoin } = splitLeg(leg)
+      const burn = {
+        recipient,
+        recipientAlias,
+        amount,
+        swap,
+        stablecoin,
+        swapCommit: swap && quote,
+        proverTip,
+      }
+      return runSponsoredBurn(op, kit, ctx, burn, onStage)
+    },
+  )
   return record
 }

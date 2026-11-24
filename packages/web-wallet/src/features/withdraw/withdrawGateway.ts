@@ -70,7 +70,7 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { portalDomainOfToken } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
@@ -292,7 +292,7 @@ export function submitSponsoredWithdrawal(
   const summary = `${amount} to ${recipientAlias?.trim() || "Ethereum"}`
   return runOperation(
     deps.session,
-    isFlowCancelled,
+    flowCancelled(deps.session.page.platform),
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     (op) =>
       submitSponsoredWithdrawalFlow(
@@ -404,7 +404,7 @@ export async function runBurn<R extends BurnResult>(
       return { record: pending }
     }
     // A cancel thrown from a stage callback lands before the burn: drop the seed, not fail it.
-    if (isFlowCancelled(err)) {
+    if (flowCancelled(session.page.platform)(err)) {
       await bestEffort("unknown", store.remove(localId))
     } else {
       const message =

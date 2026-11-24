@@ -8,7 +8,7 @@ import {
   runListedOperation,
   type OperationInput,
 } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import type { MigrationSendGate } from "@obsidion/sdk"
 import type { Session } from "@obsidion/front-core"
 import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
@@ -23,7 +23,7 @@ export const backgroundSend =
   (step) =>
     runBackgroundOperation(
       session,
-      isFlowCancelled,
+      flowCancelled(session.page.platform),
       { operationId: `migration_${crypto.randomUUID()}`, flow: "migration", summary: "Upgrade" },
       (op) => step(op.operationId, op.sent),
     )
@@ -46,7 +46,7 @@ export function runGatedMigrationQueue<T extends MigrationQueueJob>(
     onEnd?(sent: boolean): void
   },
 ): Promise<boolean> {
-  return runListedOperation(session, isFlowCancelled, operation, async () => {
+  return runListedOperation(session, flowCancelled(session.page.platform), operation, async () => {
     const sent = await runMigrationQueue(jobs, {
       ...options,
       prepare: (flow) => session.page.prover.runUserFlow(flow),

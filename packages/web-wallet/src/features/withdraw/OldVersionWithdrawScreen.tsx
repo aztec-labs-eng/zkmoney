@@ -34,7 +34,7 @@ import {
 } from "../migration/oldVersionWithdraw"
 import { openMigrationDialog } from "../migration/migrationDialog"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {
   frozenExitSummary,
   runFrozenExit,
@@ -240,7 +240,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     try {
       const result = await runOperation(
         session,
-        isFlowCancelled,
+        flowCancelled(session.page.platform),
         {
           operationId: crypto.randomUUID(),
           flow: "withdraw",
@@ -255,7 +255,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       else noteOldVersionWithdrawn()
     } catch (e) {
       noteOldVersionWithdrawn()
-      if (!isFlowCancelled(e))
+      if (!flowCancelled(session.page.platform)(e))
         showReportableError(e, "withdraw:zk-money", { title: "Withdrawal stopped" })
       setScan((n) => n + 1)
     } finally {
@@ -273,7 +273,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     try {
       await runOperation(
         session,
-        isFlowCancelled,
+        flowCancelled(session.page.platform),
         {
           operationId: crypto.randomUUID(),
           flow: "withdraw",
@@ -324,7 +324,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       else noteOldVersionWithdrawn()
     } catch (e) {
       if (moved) noteOldVersionWithdrawn()
-      if (!isFlowCancelled(e) && !isWalletRejection(e))
+      if (!flowCancelled(session.page.platform)(e) && !isWalletRejection(e))
         showReportableError(e, "withdraw:old-version", { title: "Withdrawal stopped" })
       setScan((n) => n + 1)
     } finally {
