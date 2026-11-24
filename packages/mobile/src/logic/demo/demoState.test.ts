@@ -1,0 +1,100 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { rowView } from "../activity/activity.ts"
+import { chatOf, recentOf } from "../contacts/contacts.ts"
+import { PROTOCOL } from "../engineClient/engineClient.ts"
+import { copy } from "./demo.copy.ts"
+import { ACCOUNT, atomicOf, demoState, PEOPLE } from "./demoState.ts"
+
+const NOW = Date.UTC(2026, 10, 23, 12)
+const state = demoState(NOW)
+const account = state.account!
+const items = account.activity!.items
+const contacts = account.contacts!
+
+test("the demo account is open and read at once, on the app's protocol, with no sign-in", () => {
+  assert.equal(state.protocol, PROTOCOL)
+  assert.equal(state.wallet, "ready")
+  assert.equal(state.network, copy.network)
+  assert.equal(state.signIn, undefined)
+  assert.equal(state.busy, undefined)
+  assert.deepEqual({ address: account.address, tag: account.tag }, ACCOUNT)
+  assert.equal(account.tag, copy.tag)
+  assert.equal(account.openedAt, NOW)
+  assert.equal(account.balance?.complete, true)
+  assert.equal(account.activity?.complete, true)
+  assert.equal(contacts.complete, true)
+  assert.equal(account.payment, undefined)
+})
+
+test("its activity draws every state a row has, newest first, and lists no deposit", () => {
+  const labels = new Set(items.map((item) => rowView(item).status?.label))
+  for (const label of [
+    "Sent",
+    "Received",
+    "Sending",
+    "Receiving",
+    "Failed",
+    "Unclaimed",
+    "Claimed",
+    "Expired",
+    "Reclaimed",
+  ]) {
+    assert.ok(labels.has(label), label)
+  }
+  assert.ok(items.some((item) => rowView(item).counterparty === "Unknown sender"))
+  assert.ok(items.some((item) => item.kind === "paylink" && !item.created))
+  assert.ok(!items.some((item) => item.kind === "deposit"))
+  assert.deepEqual(
+    items.map((item) => item.ts),
+    items.map((item) => item.ts).toSorted((a, b) => b - a),
+  )
+  assert.equal(new Set(items.map((item) => item.id)).size, items.length)
+})
+
+test("no sample item carries a transaction, so no detail sheet opens an explorer", () => {
+  assert.ok(items.every((item) => !("tx" in item)))
+})
+
+test("each of the five contacts has a chat, and recent lists them by their last transfer", () => {
+  assert.equal(contacts.all.length, 5)
+  for (const contact of contacts.all) {
+    assert.ok(chatOf(items, contact, NOW).length > 0, contact.tag)
+  }
+  assert.deepEqual(contacts.recent, [
+    "dmitri-vale",
+    "cleo-park",
+    "ada-lumen",
+    "bo-marsh",
+    "francesca-montgomery",
+  ])
+  assert.deepEqual(
+    recentOf(contacts, 5).map((c) => c.tag),
+    contacts.recent,
+  )
+})
+
+test("the book holds a renamed contact, a long name and one the wallet filed by itself", () => {
+  assert.ok(contacts.all.some((c) => c.name !== c.tag))
+  assert.ok(contacts.all.some((c) => c.name.length > 24))
+  assert.ok(contacts.all.some((c) => c.autoAdded))
+})
+
+test("every sample name is a made-up one, and each names its own made-up address", () => {
+  const tags = [ACCOUNT.tag, ...PEOPLE.map((p) => p.tag)]
+  const addresses = [ACCOUNT.address, ...PEOPLE.map((p) => p.address)]
+  assert.equal(new Set(tags).size, tags.length)
+  assert.equal(new Set(addresses).size, addresses.length)
+  for (const address of addresses) assert.match(address, /^0xde70[0-9a-f]{60}$/)
+  for (const contact of contacts.all) {
+    assert.equal(contact.address, PEOPLE.find((p) => p.tag === contact.tag)?.address)
+  }
+})
+
+test("an amount in decimal text is whole base units at 18 decimals", () => {
+  assert.equal(atomicOf("12.50"), 12_500_000_000_000_000_000n)
+  assert.equal(atomicOf("3"), 3_000_000_000_000_000_000n)
+  for (const bad of ["", "1,50", "-2", "1e3", "0.0000000000000000001"]) {
+    assert.equal(atomicOf(bad), undefined, bad)
+  }
+})

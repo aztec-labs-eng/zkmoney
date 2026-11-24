@@ -81,8 +81,12 @@ export interface OpenedAccount extends Payments {
 export interface FoundAccount {
   /** The PXE holds another account's data, which this account must not join. */
   stale: boolean
-  /** Registers the account in the PXE. */
-  open(): Promise<OpenedAccount>
+  /** The account's tag, when the passkey carries it. */
+  tag?: string
+  /** The bare form of `typed` when it is the account's tag, undefined when it is not. */
+  name(typed: string): string | undefined
+  /** Registers the account in the PXE, named `tag`. */
+  open(tag: string): Promise<OpenedAccount>
 }
 
 /** What the engine needs of the wallet once it has booted. */
@@ -134,7 +138,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 2
+const PROTOCOL: ProtocolVersion = 3
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -316,6 +320,14 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   /** A page opens one account: a second would share its PXE, and sign-out reloads the page. */
   let entered = false
+  /** The sign-in at `needsTag`: how its account names a typed tag, and the way on from there. */
+  let naming:
+    | {
+        name: FoundAccount["name"]
+        named(tag: string): void
+        cancelled(e: WalletError): void
+      }
+    | undefined
   /** Fails at once with no account, where `account.ready()` would wait for a sign-in. */
   const signedIn = (): OpenedAccount => {
     const held = opened.get()
@@ -392,6 +404,15 @@ export function createEngine(deps: EngineDeps): Engine {
         const booted = await wallet.ready()
         step("finding")
         let found = await booted.find(assertion)
+        const { name } = found
+        // Only the tag's hash is on chain, so a passkey that carries none of it waits for the
+        // person, before anything deletes another account's data.
+        const tag =
+          found.tag ??
+          (await new Promise<string>((named, cancelled) => {
+            naming = { name, named, cancelled }
+            step("needsTag")
+          }))
         if (found.stale) {
           step("clearing")
           try {
@@ -405,7 +426,7 @@ export function createEngine(deps: EngineDeps): Engine {
             throw new WalletError("invariant", "the emptied PXE still holds another account")
         }
         step("opening")
-        const held = await found.open()
+        const held = await found.open(tag)
         openedAt.set(deps.runtime.now())
         opened.set(held)
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
@@ -413,8 +434,27 @@ export function createEngine(deps: EngineDeps): Engine {
         entered = false
         throw e
       } finally {
+        naming = undefined
         signingIn.set(undefined)
       }
+    },
+    async signInAction(params) {
+      const waiting = naming
+      if (!waiting) throw new WalletError("invariant", "no sign-in waits for a tag")
+      if (params.action === "cancel") {
+        naming = undefined
+        waiting.cancelled(new WalletError("aborted", "the sign-in was cancelled at its tag"))
+        return null
+      }
+      const tag = waiting.name(params.tag)
+      if (!tag) {
+        const at = signingIn.get()
+        if (at) signingIn.set({ ...at, wrongTag: params.tag })
+        return null
+      }
+      naming = undefined
+      waiting.named(tag)
+      return null
     },
     async signOut() {
       runtime.stop()

@@ -7,11 +7,12 @@ import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalSt
 import { BackHandler } from "react-native"
 import type { Appearance } from "../../logic/appearance/appearance"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
+import { offersDemo } from "../../logic/demo/demoEntry"
 import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow } from "../../logic/payment/payment"
 import { screenFor } from "../../logic/screen/screen"
-import { afterSignIn, asking, IDLE } from "../../logic/signIn/signIn"
+import { asking, IDLE, rememberedTag, settle } from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
 import {
   back,
@@ -27,6 +28,7 @@ import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
 import { BootScreen } from "../BootScreen/BootScreen"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
+import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
@@ -47,6 +49,13 @@ interface Props {
   app: { version: string; build: string }
   /** A development build's recorded answer of a test passkey, for a build iOS cannot ask for. */
   testPasskey?: PasskeyAssertion
+  /** Opens the demo from the way in, and leaves it from the menu while `engine` is the demo's. */
+  demo: { open(): void; leave(): void }
+  /**
+   * The launch may ask the remembered account's passkey by itself. Not back from the demo: the way in
+   * then waits for a tap.
+   */
+  askEarly: boolean
 }
 
 /** Redraws each second while `on`, for a wait that shows how long it has run. */
@@ -64,14 +73,16 @@ function useTick(on: boolean) {
  * and the way in fills it: a launch that remembers an account asks for its passkey at once, while
  * the wallet boots, and the app's own sheet shows only when the way in waits on the person.
  */
-export function Root({ engine, appearance, app, testPasskey }: Props) {
+export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
   const look = useSyncExternalStore(appearance.subscribe, appearance.get)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
+  /** When the sign-in whose @tag the app answered by itself was asked, so it answers once. */
+  const answeredTag = useRef<number>(undefined)
   /** The launch may still ask the remembered account's passkey by itself: until anything signs in or out. */
-  const [mayAskEarly, setMayAskEarly] = useState(true)
+  const [mayAskEarly, setMayAskEarly] = useState(askEarly)
   const askedEarly = useRef(false)
   const [signOut, setSignOut] = useState(SIGNED_IN)
   const [tab, setTab] = useState<Tab>("wallet")
@@ -95,12 +106,20 @@ export function Root({ engine, appearance, app, testPasskey }: Props) {
   if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
-  useTick(!!state?.signIn || (!!state?.account && !state.account.balance))
+  useTick(
+    (!!state?.signIn && state.signIn.step !== "needsTag") ||
+      (!!state?.account && !state.account.balance),
+  )
   // No build signs in on mainnet, so the ask, and any sheet that offers a sign-in, waits for the
   // page's first state to name its network.
   const askingSoon =
     mayAskEarly && !!remembered && !state?.account && (!state || route?.kind === "prompt")
-  const page = walletFirst(wayIn(state, signIn, Date.now()), remembered?.tag, askingSoon || !state)
+  const autoTag = rememberedTag(state?.signIn, signIn, remembered)
+  const page = walletFirst(
+    wayIn(state, signIn, Date.now()),
+    remembered?.tag,
+    askingSoon || !state || !!autoTag,
+  )
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -110,7 +129,8 @@ export function Root({ engine, appearance, app, testPasskey }: Props) {
   const onSignIn = async (credentialId?: string) => {
     if (!route) return
     setMayAskEarly(false)
-    setSignIn(asking(Date.now()))
+    const asked = asking(Date.now(), credentialId)
+    setSignIn(asked)
     setTab("wallet")
     setPerson(undefined)
     setDetail(undefined)
@@ -123,13 +143,23 @@ export function Root({ engine, appearance, app, testPasskey }: Props) {
         ? await engine.request("signIn", route.answer)
         : await engine.signInWithPasskey(credentialId)
     if (reply?.ok) setSignOut(SIGNED_IN)
-    setSignIn(afterSignIn(reply))
+    setSignIn((current) => settle(current, asked, reply))
   }
 
   useEffect(() => {
     if (!askingSoon || !state || !remembered || askedEarly.current) return
     askedEarly.current = true
     void onSignIn(remembered.credentialId)
+  })
+
+  useEffect(() => {
+    const { since } = signIn
+    if (!autoTag || since === undefined || answeredTag.current === since) return
+    answeredTag.current = since
+    void engine.request("signInAction", { action: "confirmTag", tag: autoTag }).then((reply) => {
+      // The page took no answer, so the person types the tag, as for any passkey.
+      if (!reply.ok) setSignIn((current) => (current.since === since ? asking(since) : current))
+    })
   })
 
   const onSignOut = async () => {
@@ -233,6 +263,13 @@ export function Root({ engine, appearance, app, testPasskey }: Props) {
         onLogIn={() => void onSignIn(remembered?.credentialId)}
         onAnotherPasskey={() => void onSignIn()}
         onForget={() => engine.forgetRemembered()}
+        onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
+        onCancelTag={() => {
+          // The sheet stays up and turns into the way in's once the page drops the sign-in.
+          setSignIn(IDLE)
+          void engine.request("signInAction", { action: "cancel" })
+        }}
+        onDemo={offersDemo(state, page.sheet) ? demo.open : undefined}
       />
     )
   )
@@ -263,6 +300,7 @@ export function Root({ engine, appearance, app, testPasskey }: Props) {
           engine.forgetRemembered()
           setMenu(false)
         }}
+        onLeaveDemo={engine.demo ? demo.leave : undefined}
         menu={menu}
         onMenu={setMenu}
         sheet={sheet}
@@ -293,12 +331,15 @@ export function Root({ engine, appearance, app, testPasskey }: Props) {
                     page.notice ? (
                       <WayInNotice notice={page.notice} />
                     ) : (
-                      <PaymentNotice
-                        payment={account?.payment}
-                        activity={account?.activity}
-                        paused={paused}
-                        onRetry={pay}
-                      />
+                      <>
+                        {engine.demo && <DemoNotice />}
+                        <PaymentNotice
+                          payment={account?.payment}
+                          activity={account?.activity}
+                          paused={paused}
+                          onRetry={pay}
+                        />
+                      </>
                     )
                   }
                   receive={page.receive}

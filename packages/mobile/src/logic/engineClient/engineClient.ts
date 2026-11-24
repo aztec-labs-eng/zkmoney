@@ -10,7 +10,7 @@ import type {
 } from "@obsidion/mobile-engine/protocol"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 2
+export const PROTOCOL: ProtocolVersion = 3
 
 /**
  * The account the phone remembers: the last that signed in, by its @tag and its passkey's id
@@ -86,6 +86,8 @@ export interface EngineClient {
    * the page and its wallet. Never rejects. Undefined when the user dismissed the passkey sheet.
    */
   signInWithPasskey(credentialId?: string): Promise<EngineReply<"signIn"> | undefined>
+  /** The demo's sample wallet, served from memory in place of the wallet page. */
+  demo?: true
 }
 
 /** The native module's codes for a sign-in that failed, as the client words them. */

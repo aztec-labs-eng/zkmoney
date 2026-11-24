@@ -10,6 +10,7 @@ import {
 } from "@obsidion/mobile-ds"
 import type { ReactNode } from "react"
 import type { AppearanceChoice, ThemeChoice } from "../../logic/appearance/appearance"
+import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import { copy } from "./SettingsScreen.copy"
 
 /** The web wallet's links, as its Settings names them. */
@@ -20,7 +21,7 @@ const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"]
 
 /**
  * Settings: the account's @tag, then the look, Hide balance, and what the app and the network are,
- * with the web's links.
+ * with the web's links, the Terms and the Privacy Policy.
  */
 export function SettingsScreen({
   tag,
@@ -92,6 +93,12 @@ export function SettingsScreen({
             { kind: "value", label: copy.version, value: copy.versionValue(app, pageBuild) },
             { kind: "link", label: copy.faqs, onPress: () => void Linking.openURL(FAQ_URL) },
             { kind: "link", label: copy.followOnX, onPress: () => void Linking.openURL(X_URL) },
+            { kind: "link", label: copy.terms, onPress: () => void Linking.openURL(TERMS_URL) },
+            {
+              kind: "link",
+              label: copy.privacyPolicy,
+              onPress: () => void Linking.openURL(PRIVACY_URL),
+            },
           ]}
         />
       </Section>

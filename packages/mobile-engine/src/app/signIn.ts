@@ -44,7 +44,10 @@ export interface SignedIn {
   pubkeyHex: string
   /** Every key the account lists. */
   passkeys: readonly string[]
+  /** The account's tag, when the passkey carries it. */
   tag?: string
+  /** The bare form of `typed` when it is the account's tag, which the chain holds only the hash of. */
+  name(typed: string): string | undefined
 }
 
 /** The master key each PRF slot derives, behind the wallet's own gates on the answer. */
@@ -112,8 +115,10 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
   const verified = requireVerifiedIdentity(await resolveOxideIdentity(identity, owner, address))
   if (!verified) throw new NoWalletForPasskeyError()
 
-  // The passkey carries the name it was created with; only its hash is on chain.
-  const name = decodeUserHandle(assertion.userHandle)
-  const tag = matchWireNameHash(name, chain.ensDomain, verified.nameHash)
-  return { msk, address, pubkeyHex, passkeys, ...(tag && { tag }) }
+  const name = (typed: string | undefined) =>
+    matchWireNameHash(typed, chain.ensDomain, verified.nameHash) ?? undefined
+  // The passkey carries the name it was created with. One the web made before 2026-09-27 carries
+  // 32 random bytes, and one made under a name the account did not register carries another.
+  const tag = name(decodeUserHandle(assertion.userHandle))
+  return { msk, address, pubkeyHex, passkeys, ...(tag && { tag }), name }
 }

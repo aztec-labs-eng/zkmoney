@@ -36,6 +36,22 @@ export const copy = {
   unavailable: "This build can't ask for a passkey yet.",
   /** A development build that signs in with a test passkey's recorded answer. */
   testPasskey: "Development build: signs in with the test passkey.",
+  /**
+   * The passkey carries no @tag, as one made before zk.money wrote names into passkeys, so the
+   * person types it once and the phone remembers it.
+   */
+  needsTag: {
+    title: "Enter your @tag",
+    line: "This passkey doesn't carry your @tag. Enter it once and this phone remembers it.",
+    label: "Your @tag",
+    placeholder: "yourtag",
+    confirm: "Continue",
+    checking: "Checking…",
+    cancel: "Cancel",
+    wrong: "That isn't this account's @tag.",
+  },
+  /** The demo's link, when the way in offers one in place of the hold on the title. */
+  demo: "Try the demo",
   /** After a sign-out whose delete failed. */
   dataStayed: "You're logged out, but the app couldn't remove the account's data from this phone.",
 }

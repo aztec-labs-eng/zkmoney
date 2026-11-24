@@ -66,10 +66,11 @@ export function RequestScreen({ engine, account, onBack }: Props) {
   const isCopied = !!current && copied === current
   const onShare = async () => {
     if (!current) return
-    const message =
-      checkAmount(amount) === "ok"
-        ? fill(copy.shareText.amount, { amount: shownAmount(amount) })
-        : copy.shareText.any
+    const message = engine.demo
+      ? copy.demo.shareText
+      : checkAmount(amount) === "ok"
+      ? fill(copy.shareText.amount, { amount: shownAmount(amount) })
+      : copy.shareText.any
     try {
       await Share.share({ message, url: current })
     } catch {
@@ -115,7 +116,7 @@ export function RequestScreen({ engine, account, onBack }: Props) {
             busy={!current}
             label={copy.code}
             title={copy.scan}
-            lead={copy.payFrom}
+            lead={engine.demo ? copy.demo.payFrom : copy.payFrom}
           />
           {failure && <FailureMessage failure={failure} />}
           <View style={styles.foot}>
