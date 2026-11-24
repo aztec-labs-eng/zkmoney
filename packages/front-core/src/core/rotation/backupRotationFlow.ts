@@ -1195,10 +1195,9 @@ async function sendNextChunk(
       // eslint-disable-next-line local/no-swallow -- ZKM-1671
     ).catch(() => undefined)
     if (rejected) {
-      await save(
-        deps,
-        record,
-        (c) =>
+      await bestEffort(
+        "unknown",
+        save(deps, record, (c) =>
           c.move?.runs.at(-1)?.chunks[at]?.txHash === sent
             ? runsWith(c, at, {
                 ...replanned,
@@ -1207,8 +1206,8 @@ async function sendNextChunk(
                 submittedAt: undefined,
               })
             : null,
-        // eslint-disable-next-line local/no-swallow -- ZKM-1671
-      ).catch(() => undefined)
+        ),
+      )
     }
     if (isSpendEnvelopeRefusal(err)) {
       return { record: await save(deps, record, (c) => attention(c, "move")) }
@@ -1373,18 +1372,19 @@ async function sendNextRefund(
       // eslint-disable-next-line local/no-swallow -- ZKM-1671
       .catch(() => undefined)
     if (rejected) {
-      await save(deps, current, (c) =>
-        c.refunds?.links[at]?.txHash === sent
-          ? refundsWith(c, at, {
-              ...next,
-              txHash: undefined,
-              expiresAtMs: undefined,
-              submittedAt: undefined,
-            })
-          : null,
+      await bestEffort(
+        "unknown",
+        save(deps, current, (c) =>
+          c.refunds?.links[at]?.txHash === sent
+            ? refundsWith(c, at, {
+                ...next,
+                txHash: undefined,
+                expiresAtMs: undefined,
+                submittedAt: undefined,
+              })
+            : null,
+        ),
       )
-        // eslint-disable-next-line local/no-swallow -- ZKM-1671
-        .catch(() => undefined)
     }
     if (isSpendEnvelopeRefusal(err)) {
       return { record: await save(deps, current, (c) => attention(c, "move")) }
