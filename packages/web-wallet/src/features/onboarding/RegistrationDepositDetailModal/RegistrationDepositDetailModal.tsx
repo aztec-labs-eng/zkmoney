@@ -49,7 +49,6 @@ import { signInDeps } from "../../identity/signInDeps"
 import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { failureCode, fireEvent } from "../../../lib/analytics"
-import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
 import { registrationDepositState } from "./registrationDepositState"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
@@ -468,7 +467,10 @@ export function ManualSweepAction({
       op.current?.abort()
       op.current = new AbortController()
       const signal = op.current.signal
-      const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
+      const signIn = session.page.platform.passkey.passkeyTelemetry.begin({
+        ceremony: "unlock",
+        flow: "deposit",
+      })
       attempt.current = signIn
       const obsidionWallet = await session.wallet.ready(signal)
       const keys = await signIn.run((scope) =>

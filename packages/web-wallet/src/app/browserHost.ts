@@ -42,6 +42,8 @@ import {
   lapTimer,
   reportLanding,
 } from "../lib/analytics"
+import { backupPasskeyOutcomeFor } from "../lib/backupPasskeyTelemetry"
+import { passkeyTelemetry } from "../lib/passkeyTelemetry"
 import { firstInTab } from "../lib/trafficSource"
 import { enteredIdentity, saveIdentity } from "../session/account"
 import {
@@ -76,6 +78,8 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1"> {
       routeForChoice,
       sheetOptions: signUpSheetOptions,
       isCancelled: (error) => isPasskeyCancelled(error),
+      passkeyTelemetry: { begin: (context) => passkeyTelemetry.begin(context) },
+      backupPasskeyOutcomeFor: (error) => backupPasskeyOutcomeFor(error),
     },
     session: {
       activeNamespace,

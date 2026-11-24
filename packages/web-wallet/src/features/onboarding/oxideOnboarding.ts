@@ -51,6 +51,7 @@ import {
   generationAddresses,
   generationFactories,
   type Page,
+  type WalletPlatform,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
@@ -110,7 +111,6 @@ import {
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { backupPasskeyOutcomeFor } from "../../lib/backupPasskeyTelemetry"
 import { type BackupSignInFacts, noteBackupSignIn } from "../identity/backupSignIn"
 import { enterTiers } from "./recoveryProbes"
 import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
@@ -776,7 +776,9 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
 }
 
 /** What a passkey sign-in reads of the page. */
-type EnterPage = PageFacts & Pick<RegistrationPage, "platform"> & Pick<Page, "oxideGenerations">
+type EnterPage = PageFacts &
+  Pick<RegistrationPage, "platform"> &
+  Pick<Page, "oxideGenerations"> & { platform: Pick<WalletPlatform, "passkey"> }
 
 /**
  * Returning user, passkey-first: assert the passkey, settle its signing key (the key the L1 account
@@ -833,7 +835,9 @@ export async function enterWithPasskey(
     return result
   } catch (err) {
     if (backup.facts) {
-      const outcome = isGateCancelled(err) ? "cancelled" : backupPasskeyOutcomeFor(err)
+      const outcome = isGateCancelled(err)
+        ? "cancelled"
+        : page.platform.passkey.backupPasskeyOutcomeFor(err)
       noteBackupSignIn(outcome, backup.facts)
     }
     throw err

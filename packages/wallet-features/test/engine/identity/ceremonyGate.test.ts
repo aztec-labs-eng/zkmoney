@@ -25,6 +25,12 @@ const passkey: PasskeyPolicy = {
     selected: preferred ?? "computer",
   }),
   isCancelled: () => false,
+  passkeyTelemetry: {
+    begin: () => {
+      throw new Error("the gate begins no passkey attempt")
+    },
+  },
+  backupPasskeyOutcomeFor: () => "failed",
 }
 
 const screen = (onLaptop: boolean, reach = "reachable"): GateScreen => ({

@@ -14,6 +14,7 @@ import type {
 import type {
   AccountKey,
   LaptopCreation,
+  PasskeyTelemetry,
   PhoneReach,
   SheetReopen,
   SignUpChoice,
@@ -57,7 +58,7 @@ export type BrowserPasskey = {
 /** The browser's platform, and the page's theme, which only the web wallet's views read. */
 export interface BrowserPlatform extends WalletPlatform {
   theme: PageTheme
-  passkey: PasskeyPolicy<BrowserPasskey>
+  passkey: PasskeyPolicy<BrowserPasskey, Pick<PasskeyTelemetry, "begin">>
   identityMap: IdentityMap<AccountKey>
 }
 

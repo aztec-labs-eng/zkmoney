@@ -45,12 +45,55 @@ import {
 } from "./pageChain"
 import { loadOxideGenerations } from "./oxideGenerations"
 
+/** What a passkey attempt reports itself as: its ceremony, and the flow that asked for it. */
+export interface PasskeyAttemptContext {
+  ceremony: string
+  flow?: string
+}
+
+/** How the front's passkey telemetry reads a result that is a refusal or a failure. */
+export interface PasskeyAttemptReading {
+  outcome: string
+  reason?: string
+}
+
+/** One user's passkey attempt, as the front's telemetry reports it. */
+export interface PasskeyAttempt<P extends PasskeyTypes = PasskeyTypes> {
+  /**
+   * Runs `fn` as this attempt, which ends when it settles. `own` scopes the passkey requests `fn`
+   * makes to this attempt; `classify` reads a resolved value as a refusal or a failure.
+   */
+  run<T>(
+    fn: (own: unknown) => Promise<T>,
+    classify?: (result: T) => PasskeyAttemptReading | undefined,
+  ): Promise<T>
+  /** What a laptop's phone-route check answered: every later event of the attempt carries it. */
+  notePhoneReach(reach: P["reach"]): void
+  /** The user cancelled in the app. */
+  userCancelled(): void
+  /** A newer attempt replaced this one. */
+  superseded(): void
+  /** The screen that owned this attempt went away. */
+  unmounted(): void
+}
+
+/** The front's passkey telemetry: each attempt it begins reports how its ceremony ended. */
+export interface PasskeyTracker<P extends PasskeyTypes = PasskeyTypes> {
+  begin(context: PasskeyAttemptContext): PasskeyAttempt<P>
+}
+
+/** How a backup passkey's sign-in that threw reads: cancelled, refused by the device, or failed. */
+export type BackupPasskeyFailure = "cancelled" | "refused" | "failed"
+
 /**
  * The front's passkey policy, which a ceremony gate asks before it holds a sheet, and how a
  * ceremony's failure reads. `P` names the policy's own terms, which the engine passes through
- * without reading them.
+ * without reading them. `T` names the front's own tracker the same way.
  */
-export interface PasskeyPolicy<P extends PasskeyTypes = PasskeyTypes> {
+export interface PasskeyPolicy<
+  P extends PasskeyTypes = PasskeyTypes,
+  T extends PasskeyTracker<P> = PasskeyTracker<P>,
+> {
   /** What a sign-in, a phone, or a failed probe says: no phone reach known, and no laptop creation. */
   unprobed: { reach: P["reach"]; creation: P["creation"] }
   /** Whether a laptop may start a creation, with what the browser said about reaching a phone. */
@@ -71,6 +114,10 @@ export interface PasskeyPolicy<P extends PasskeyTypes = PasskeyTypes> {
   }
   /** The user closed the passkey prompt, or it timed out, before it answered: nothing was signed. */
   isCancelled(error: unknown): boolean
+  /** The front's passkey telemetry, which each passkey attempt begins with. */
+  passkeyTelemetry: T
+  /** How a backup passkey's sign-in that threw reads to the front's telemetry. */
+  backupPasskeyOutcomeFor(error: unknown): BackupPasskeyFailure
 }
 
 /** The front's session holder, and its storage of the session a sign-out ends. */
