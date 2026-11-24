@@ -1,6 +1,5 @@
 /** The external-wallet pay sheet's flow: its sheets, and a pay click that waits on a wallet. */
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
-import type { ScreenFlow } from "../../ui/useScreenFlow"
 import type { PayStart } from "./payStart"
 import { payStart, payTransition, type PayEvent, type PayState } from "./payTransition"
 import type { L1Wallet } from "@obsidion/front-core"
@@ -16,8 +15,9 @@ export interface PayInputs {
   pickerShown: () => boolean
 }
 
-export interface PayFlow extends ScreenFlow {
+export interface PayFlow {
   state: ReadonlyStore<PayState>
+  start(signal: AbortSignal): void
   dispatch(event: PayEvent): void
   /** Opens `sheet`'s send, connecting a wallet first when there is none. */
   pay(sheet: "fund" | "bridge"): Promise<void>
