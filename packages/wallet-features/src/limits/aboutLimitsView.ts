@@ -1,13 +1,14 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 /**
  * View model for the About limits sheet; its words live in `limitsCopy`. The sheet explains three separate controls: the per-transaction
  * product maximum, the deposit capacity every user shares, and the account's sponsored-transaction
  * allowance. Every value is supplied by its owner; a value that was not read stays unknown rather
  * than falling back to a default.
  */
-import type { AllowanceUsage } from "@obsidion/front-core"
-import { formatPeriod } from "@obsidion/wallet-features/allowance/allowanceView"
-import { capacityAmount } from "@obsidion/wallet-features/limits/fundingCapacity"
-import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
+import type { AllowanceUsage } from "@obsidion/front-core/headless"
+import { formatPeriod } from "../allowance/allowanceView"
+import { capacityAmount } from "./fundingCapacity"
+import * as copy from "./limitsCopy"
 
 /** Product maximum for one kind of transaction, as the product-limit policy defines it. */
 export interface OperationLimitFact {

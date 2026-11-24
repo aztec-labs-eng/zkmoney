@@ -4,7 +4,7 @@ import type { SentDeposit } from "./DepositFromWalletModal/DepositFromWalletModa
 import type { FundNote } from "./DepositFromWalletModal/fundFromWalletTransition"
 import type { CarriedAmount } from "./DepositScreen/depositScreenTransition"
 import type { DepositStage } from "./sipaAddresses"
-import type { LimitsTopic } from "../limits/aboutLimitsView"
+import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 
 /** Where the send-from-wallet sheet opens. */
