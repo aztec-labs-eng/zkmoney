@@ -3,11 +3,9 @@
  * requests. Decline signals the requester over
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { requestAmountBucket, valueOf, type Session } from "@obsidion/front-core"
-import { resolveAssetConstants } from "@obsidion/front-core/assets"
-import { isDemoMode } from "../../dev/demoFlag"
-import { fireEvent } from "../../lib/analytics"
-import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
+import { tokenDecimalsForNetwork } from "@obsidion/sdk"
 import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import {
   announceOutgoingRequest,
@@ -31,12 +29,12 @@ export async function declineRequestById(session: RequestSession, id: string): P
   const row = await requests.get(id)
   const declined = await declineIncomingRequest(id, {
     store: requests,
-    broadcaster: getRequestBroadcaster(),
+    broadcaster: session.page.platform.messaging.broadcaster(),
     resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
     networkId,
   })
   if (declined) {
-    fireEvent("request_declined", {
+    session.page.platform.telemetry.event("request_declined", {
       source: "contact",
       amount_bucket: requestAmountBucket(row?.amount ?? 0),
     })
@@ -60,23 +58,21 @@ export async function remindRequestById(
   tokenAddress?: string,
 ): Promise<boolean> {
   const store = session.requests
-  // Demo mounts no XMTP; the reminder is acknowledged without a delivery.
-  if (import.meta.env.DEV && isDemoMode()) {
-    await store.markReminded(id, Date.now())
-    return true
-  }
   const target = await store.get(id)
-  const broadcaster = getRequestBroadcaster()
+  const broadcaster = session.page.platform.messaging.broadcaster()
   const networkId = valueOf(session.wallet)?.networkId
   if (!target || !broadcaster || !requesterTag || !tokenAddress || !networkId) return false
-  const walletAsset = resolveAssetConstants(session.network).DAI
   const delivered = await announceOutgoingRequest(target, {
     broadcaster,
     resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
     requesterTag,
     networkId,
-    token: { address: tokenAddress, symbol: walletAsset.symbol, decimals: walletAsset.decimals },
+    token: {
+      address: tokenAddress,
+      symbol: WALLET_TOKEN_SYMBOL,
+      decimals: tokenDecimalsForNetwork(session.network),
+    },
   })
-  if (delivered) await store.markReminded(id, Date.now())
+  if (delivered) await store.markReminded(id, session.page.now())
   return delivered
 }
