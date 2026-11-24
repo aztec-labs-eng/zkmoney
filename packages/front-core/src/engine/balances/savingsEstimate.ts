@@ -2,14 +2,14 @@
  * The Savings figure between reads: the last read value carried to now at the rate, ticking while
  * the page shows it. Ported from Harry's #2198 (`EARN_ESTIMATE_TICK_MS`).
  */
+import { assetUsd } from "../../core/services/holdings/holdingFigures"
+import { projectValueAtomic } from "../../core/services/savings/savingsMath"
 import {
-  assetUsd,
-  projectValueAtomic,
   savingsTotal,
   selectSavingsEarned,
   type SavingsLine,
   type SavingsPosition,
-} from "@obsidion/front-core"
+} from "./savingsLine"
 
 /** Tick while funded with a rate: the micro-cent estimate moves, so must the figure. */
 export const SAVINGS_ESTIMATE_TICK_MS = 120

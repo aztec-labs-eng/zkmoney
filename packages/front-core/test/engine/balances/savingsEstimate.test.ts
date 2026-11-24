@@ -1,9 +1,15 @@
 // @vitest-environment node
 /** The Savings figure's carry at the rate. */
 import { describe, expect, it } from "vitest"
-import { RATE_SCALE, type HoldingLedger, type HoldingLine } from "@obsidion/front-core"
-import { selectSavingsEstimate } from "../../../src/features/savings/savingsEstimate"
-import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
+import { RATE_SCALE } from "../../../src/core/services/holdings/holdingFigures"
+import type { HoldingLedger } from "../../../src/engine/balances/holdingLedger"
+import type { HoldingLine } from "../../../src/engine/balances/holdings"
+import { selectSavingsEstimate } from "../../../src/engine/balances/savingsEstimate"
+import type {
+  SavingsLine,
+  SavingsLineFigures,
+  SavingsPosition,
+} from "../../../src/engine/balances/savingsLine"
 
 const WAD = 10n ** 18n
 const NO_READS: ReadonlyMap<string, number> = new Map()

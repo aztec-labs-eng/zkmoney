@@ -1,8 +1,8 @@
 // @vitest-environment node
 /** The Savings figure's cents and the digits that tick beneath them. */
 import { describe, expect, it } from "vitest"
-import { splitTicking, tickingDigits } from "../../../src/features/savings/tickingFigure"
-import { usdAtomicFloor } from "../../../src/ui/format"
+import { usdAtomicFloor } from "../../src/format"
+import { splitTicking, tickingDigits } from "../../src/savings/tickingFigure"
 
 const WAD = 10n ** 18n
 

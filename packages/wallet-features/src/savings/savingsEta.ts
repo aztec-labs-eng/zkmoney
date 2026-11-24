@@ -1,6 +1,6 @@
 /** The words of a Savings move's time note. */
-import type { SavingsMoveEta } from "@obsidion/front-core"
-import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import type { SavingsMoveEta } from "@obsidion/front-core/headless"
+import { etaLabel } from "../withdraw/withdrawalSpeed"
 
 /** "about 25 min", to follow other words. */
 export const etaPhrase = (seconds: number): string => etaLabel(seconds).replace(/^About/, "about")

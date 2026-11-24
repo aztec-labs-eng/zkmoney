@@ -2,7 +2,7 @@
  * The digits that tick under the Savings figure's cents: as many as it takes to see it move.
  * Ported from Harry's #2198 (`splitTicking`).
  */
-import { usdAtomicFloor } from "../../ui/format"
+import { usdAtomicFloor } from "../format"
 
 export const ESTIMATE_TITLE = "Estimated at today's rate, refreshes with the network"
 

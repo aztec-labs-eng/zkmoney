@@ -106,8 +106,11 @@ import {
   networkReadiness,
   type NetworkReady,
 } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
-import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
-import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
+import {
+  SAVINGS_ESTIMATE_TICK_MS,
+  savingsMoveTimings,
+  type SavingsMoveTimings,
+} from "@obsidion/front-core"
 import { wagmiConfig } from "../session/wagmi"
 import { openL1Wallet } from "../session/l1Wallet"
 import type { PageChain } from "../session/pageChain"
