@@ -18,8 +18,11 @@ import { OnboardingLayout } from "../../ui/OnboardingLayout"
 import { BootSplash } from "../../ui/PxeBoot"
 import { tabStash } from "../../platform/storage/tabStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
-import { EmailPaylinkUnsupportedError, emitLinkOpened } from "./sponsoredPaylink"
-import { seededLink, watchLink } from "./linkStatus"
+import {
+  EmailPaylinkUnsupportedError,
+  emitLinkOpened,
+} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+import { seededLink, watchLink } from "@obsidion/wallet-features/engine/paylink/linkStatus"
 import { usePolledChainSeconds } from "./chainTime"
 import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
@@ -140,8 +143,8 @@ function FullLinkView({ fragment }: { fragment: string }) {
   useEffect(() => {
     if (handoff || !decoded || !rollupAddress || openedFragment.current === fragment) return
     openedFragment.current = fragment
-    emitLinkOpened(rollupAddress, fragment)
-  }, [handoff, decoded, fragment, rollupAddress])
+    emitLinkOpened(session.page.platform.telemetry, rollupAddress, fragment)
+  }, [handoff, decoded, fragment, rollupAddress, session])
 
   // Status needs only wallet + contracts, no passkey: the visitor page says when the link is
   // already claimed.

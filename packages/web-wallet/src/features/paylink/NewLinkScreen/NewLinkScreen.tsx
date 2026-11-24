@@ -22,7 +22,7 @@ import {
   createSponsoredLink,
   hasPendingDeposits,
   voucherAvailable,
-} from "../sponsoredPaylink"
+} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "../usePaylinkDeps"
 import { useGoldenTicketOffer } from "../goldenTicketOffer"
 import {

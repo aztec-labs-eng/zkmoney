@@ -1,4 +1,4 @@
-import type { UnreadableRotationRow } from "@obsidion/front-core"
+import type { BackupSignInRoute, UnreadableRotationRow } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
   BackupPasskeyRefusedError,
@@ -36,7 +36,6 @@ export interface BackupAddContext {
 }
 
 /** How a backup sign-in came: signing in, or unlocking a signed-in page. */
-export type BackupSignInRoute = "enter" | "unlock"
 
 /**
  * The ceremony one backup add runs on. It has no passkey tracker, so an add never writes a

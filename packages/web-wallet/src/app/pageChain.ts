@@ -1,3 +1,4 @@
+import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
 import { WalletError } from "@obsidion/core/errors"
 import {
   createPublicClient,
@@ -64,9 +65,10 @@ import {
   bridgeOutQueries,
   type BridgeOutAsk,
   type BridgeOutChain,
+  type BridgeOutFacts,
   type BridgeOutPriced,
   type WebBridgeOut,
-} from "../features/withdraw/bridgeOutQuote"
+} from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
 import { etherfiDeps } from "../features/withdraw/etherfiClients"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge, bridgeChainFor } from "../session/walletChains"
@@ -195,6 +197,12 @@ export function createPageChain(
     ...chainReads,
     capacityKey: (rowToken) => capacityKeys(rowToken),
     bridgeOut,
+    acrossEscrowFactory: async (tuple) => {
+      const across = acrossBridge(config)
+      if (!across?.oxide.exit) return undefined
+      const { deployment } = await core.oxideDeployment.read()
+      return acrossEscrowFactory(acrossExit(across, deployment), tuple)
+    },
     withdrawalRails: keyedService(
       "withdrawalRails",
       { retry: "manual" },
@@ -233,7 +241,7 @@ export function createPageChain(
 
 /** What a demo page reads in place of each remote value. */
 export interface PageLoaders {
-  bridgeOutQuote: (facts: PageFacts, ask: BridgeOutAsk) => Promise<BridgeOutPriced>
+  bridgeOutQuote: (facts: BridgeOutFacts, ask: BridgeOutAsk) => Promise<BridgeOutPriced>
   bridgeOutRoutes: (token: string) => Promise<BridgeOutChain[]>
   bridgeInQuote: (request: BridgeInQuoteRequest) => Promise<BridgeInQuote>
   originBalance: (chainId: number, token: Address, account: Address) => Promise<bigint>

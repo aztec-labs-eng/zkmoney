@@ -8,7 +8,7 @@ vi.stubEnv("VITE_EMAIL_LOCKED_LINKS", undefined)
 const config = await (await import("../../support/seedBootConfig")).sandboxConfig()
 
 const { createSponsoredLink, decodeLink, EmailPaylinkUnsupportedError } = await import(
-  "../../../src/features/paylink/sponsoredPaylink"
+  "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 )
 const { demoClaimFragments } = await import("../../../src/dev/demoFixtures")
 const { browserHost } = await import("../../../src/app/browserHost")

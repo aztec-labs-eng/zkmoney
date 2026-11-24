@@ -8,7 +8,7 @@ import { registrationOffer } from "@obsidion/wallet-features/registration/regist
 import { rememberReissuedClaim } from "@obsidion/wallet-features/engine/registration/receivedClaims"
 import { askRules } from "../../../src/features/registration/askRules"
 import { releaseLinkDeposit } from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
-import { checkpointRegistrationTerms } from "../../../src/features/onboarding/oxideOnboarding"
+import { checkpointRegistrationTerms } from "@obsidion/wallet-features/engine/onboarding/tagClaim"
 import {
   SIPA,
   dai,
@@ -195,7 +195,7 @@ describe("a signed schedule above the standard ask", () => {
 
   it("reports itself as a first claim's terms go durable", async () => {
     const checkpoint = () =>
-      checkpointRegistrationTerms(short, { earnedExpected: false, ticket: null })
+      checkpointRegistrationTerms(askRules, short, { earnedExpected: false, ticket: null })
     expect(await reported(checkpoint)).toEqual(floorReport)
   })
 })

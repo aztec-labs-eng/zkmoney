@@ -1,7 +1,7 @@
 import { GradientText, Icon } from "@obsidion/web-ds"
 import badge from "../../assets/migration/upgrade-badge.webp"
 import { openMigrationDialog, useUpgradeStatus } from "./migrationDialog"
-import { keepOpenCopy, upgradeBannerCopy } from "./upgradeCopy"
+import { keepOpenCopy, upgradeBannerCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import "./migration.css"
 
