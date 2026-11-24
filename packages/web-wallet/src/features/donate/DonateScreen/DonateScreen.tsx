@@ -8,7 +8,7 @@ import { useNavigate } from "react-router-dom"
 import { exceedsBalance } from "@obsidion/front-core"
 import { useScreener, useStore } from "@obsidion/front-core/react"
 import type { DonationLink } from "@obsidion/sdk"
-import { Icon, PrimaryGradientButton, RadialPurpleBackground, TextField } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { withdrawalMaxAtomic } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { BrandLockup } from "../../../ui/BrandLockup"
@@ -244,7 +244,7 @@ function DonatePage({
   children?: ReactNode
 }) {
   return (
-    <RadialPurpleBackground className={styles.page}>
+    <div className={styles.page}>
       <div className={styles.column} data-testid="donate-page">
         <header className={styles.top}>
           <BrandLockup />
@@ -266,7 +266,7 @@ function DonatePage({
         </p>
       </div>
       {children}
-    </RadialPurpleBackground>
+    </div>
   )
 }
 
@@ -504,7 +504,7 @@ function Donating({
   stage: WithdrawStage
 }) {
   return (
-    <RadialPurpleBackground className={styles.page}>
+    <div className={styles.page}>
       <div className={styles.column} data-testid="donate-sending">
         <header className={styles.top}>
           <BrandLockup />
@@ -530,7 +530,7 @@ function Donating({
           <p>{copy.sending.keepOpen}</p>
         </div>
       </div>
-    </RadialPurpleBackground>
+    </div>
   )
 }
 
@@ -553,7 +553,7 @@ function Donated({
     fmt(copy.donateTo, { title }),
   )
   return (
-    <RadialPurpleBackground className={styles.page}>
+    <div className={styles.page}>
       <div className={styles.column} data-testid="donate-done">
         <header className={styles.top}>
           <BrandLockup />
@@ -584,6 +584,6 @@ function Donated({
           />
         </div>
       </div>
-    </RadialPurpleBackground>
+    </div>
   )
 }
