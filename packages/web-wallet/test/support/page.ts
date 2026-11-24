@@ -10,6 +10,7 @@ import {
   ensAddresses,
   memoryStore,
   openDatabase,
+  highFees,
   pageTokenServices,
   passThroughScreener,
   queries,
@@ -54,7 +55,7 @@ import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
 import { chainClock } from "../../src/features/paylink/chainClock"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
-import { highFees } from "../../src/features/fees/highFees"
+import { l1PublicClient } from "../../src/config/oxideTuple"
 import { l1Balances } from "../../src/features/deposit/l1Balances"
 import { pageBackupReminder } from "../../src/features/backupPasskey/backupReminder"
 
@@ -195,7 +196,11 @@ export function testPage(
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, pageAuth),
     networkReady: networkReadiness(query, wallet.wallet),
-    highFees: highFees(query, config, wallet.wallet),
+    highFees: highFees(
+      query,
+      { network: config.network, publicClient: () => l1PublicClient(config) },
+      wallet.wallet,
+    ),
     // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
     screening: screenings(query, passThroughScreener),

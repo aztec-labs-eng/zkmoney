@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import {
+  UNREAD,
   admitDeposit,
   depositTokenValuation,
   type BridgeInQuote,
@@ -45,7 +46,6 @@ import type { CarriedAmount } from "../DepositScreen/depositScreenTransition"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { fmt } from "../../../lib/fmt"
 import copy from "../sendFromWallet.copy"
-import { UNREAD } from "../../fees/highFees"
 import bridgeCopy from "./BridgeInModal.copy"
 import brandCopy from "../../../ui/brand/brand.copy"
 import type { BridgeInStart } from "../depositStart"

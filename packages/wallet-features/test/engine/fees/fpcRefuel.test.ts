@@ -12,7 +12,7 @@ import {
   type Runtime,
 } from "@obsidion/front-core"
 import type { FpcRefuelTarget } from "@obsidion/sdk"
-import { fpcRefuels, REFUEL_COOLDOWN_MS } from "../../../src/features/fees/fpcRefuel"
+import { fpcRefuels, REFUEL_COOLDOWN_MS } from "../../../src/engine/fees/fpcRefuel"
 
 const settle = () => vi.advanceTimersByTimeAsync(0)
 
@@ -48,7 +48,12 @@ async function refuels(failing = new Set<string>()) {
       if (failing.delete(address)) throw new Error("rpc down")
     },
   }
-  const task = fpcRefuels({ owed, refuel: fixed("fpcRefuel", refuel), prover })
+  const task = fpcRefuels({
+    owed,
+    refuel: fixed("fpcRefuel", refuel),
+    prover,
+    now: () => Date.now(),
+  })
   const started = startRuntime([task], {
     db: openDatabase(memoryBackend()),
     milestones: { after: async () => true, reached: () => false },

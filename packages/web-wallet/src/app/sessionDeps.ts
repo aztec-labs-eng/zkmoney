@@ -2,13 +2,16 @@
 import {
   createOxideTeeSignerSource,
   ensAddresses,
+  highFees,
   openPage as openEnginePage,
+  pageFpcRefuel,
   pageTokenServices,
   passThroughScreener,
   PredicateScreeningService,
   screenings,
   syncCatchUp,
   type BridgeInProvider,
+  type HighFees,
   createClock,
   memoryStore,
   type ReadonlyStore,
@@ -29,13 +32,13 @@ import type { Pace } from "@obsidion/core/cadence"
 import { createNode, TokenService, type FpcRefuelService, type ObsidionWallet } from "@obsidion/sdk"
 import { sessionTasks } from "@obsidion/wallet-features/engine/sessionTasks"
 import type { Config } from "wagmi"
-import type { Address } from "viem"
+import { createPublicClient, type Address } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
-import type { WebBootConfig, WebWalletConfig } from "../config/env"
+import { l1ChainFor, l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
-import { fleetUrl } from "../config/oxideTuple"
+import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { pageBackupReminder, type BackupReminder } from "../features/backupPasskey/backupReminder"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
@@ -83,13 +86,11 @@ import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import { chainClock, type ChainClock } from "../features/paylink/chainClock"
 import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
-import { highFees, type HighFees } from "../features/fees/highFees"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
 import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
-import { pageFpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
 import { openL1Wallet, type L1Wallet } from "../session/l1Wallet"
 import type { PageChain } from "../session/pageChain"
@@ -283,7 +284,11 @@ export function openPage(
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, auth),
     networkReady: networkReadiness(query, wallet),
-    highFees: highFees(query, config, wallet),
+    highFees: highFees(
+      query,
+      { network: config.network, publicClient: () => l1PublicClient(config) },
+      wallet,
+    ),
     l1Balance: l1Balances(query, (account, token) =>
       readL1DepositTokenBalance(account, token, { config, chain }),
     ),
@@ -303,7 +308,11 @@ export function openPage(
     speedupEstimator: pageSpeedupEstimator(wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, engine.visible),
-    fpcRefuel: pageFpcRefuel(wallet, config),
+    fpcRefuel: pageFpcRefuel(wallet, {
+      publicClient: () =>
+        createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
+      threshold: config.fpcRefuelThreshold,
+    }),
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...createPageReads({ config, chain }, query, {
       bridgeOut: chain.bridgeOut,
@@ -338,7 +347,7 @@ export const pageSessionDeps =
       },
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
-      features: sessionTasks(sessionFront),
+      features: sessionTasks(page, sessionFront),
       page,
       rollup: page.rollup,
       ...(namespace.id

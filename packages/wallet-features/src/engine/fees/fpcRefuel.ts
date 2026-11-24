@@ -3,37 +3,49 @@
  * the session's refuel task runs the checks as background proofs, so none starts while a user flow
  * runs and a user flow waits out one in flight.
  */
-import { createPublicClient } from "viem"
 import {
-  service,
+  memoryStore,
   task,
   type Prover,
   type Service,
   type Store,
   type Task,
-} from "@obsidion/front-core"
-import { FpcRefuelService, type FpcRefuelTarget, type ObsidionWallet } from "@obsidion/sdk"
-import { l1ChainFor, l1Transport, type WebWalletConfig } from "../../config/env"
+} from "@obsidion/front-core/headless"
+import type { FpcRefuelService, FpcRefuelTarget } from "@obsidion/sdk"
 
 /** The least time between two bursts of checks: the flows owing one meanwhile share the next. */
 export const REFUEL_COOLDOWN_MS = 60_000
 
-/** The page's refuel check over its wallet. */
-export const pageFpcRefuel = (
-  wallet: Service<ObsidionWallet>,
-  config: WebWalletConfig,
-): Service<FpcRefuelService> =>
-  service(
-    "fpcRefuel",
-    { from: [wallet], retry: "manual" },
-    async ([w]) =>
-      new FpcRefuelService(
-        w,
-        w.node,
-        createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
-        { threshold: config.fpcRefuelThreshold },
-      ),
-  )
+/** A session's refuel task, and the owe its sponsored flows call. */
+export interface FeeWork {
+  refuels: Task
+  /** Owes the FPC that sponsored a flow a refuel check; the refuel task runs it. */
+  oweFpcRefuel(fpc: FpcRefuelTarget): void
+}
+
+/** What the refuel task reads of the front's page: its refuel check, its prover and its clock. */
+export interface FeesPage {
+  fpcRefuel: Service<Pick<FpcRefuelService, "refuel">>
+  prover: Pick<Prover, "runBackground">
+  now: () => number
+}
+
+/** Builds a session's refuel task over the page's refuel check, prover and clock. */
+export function feeWork(page: FeesPage): FeeWork {
+  /** The FPCs this session's sponsored flows owe a refuel check, by address. */
+  const owed = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
+  return {
+    refuels: fpcRefuels({
+      owed,
+      refuel: page.fpcRefuel,
+      prover: page.prover,
+      now: page.now,
+    }),
+    oweFpcRefuel(fpc) {
+      owed.set(new Map(owed.get()).set(fpc.address.toString(), fpc))
+    },
+  }
+}
 
 /** Ends after `ms`, or at once when `signal` aborts. A timer: no chain change ends it. */
 const quiet = (ms: number, signal: AbortSignal) =>
@@ -53,6 +65,7 @@ export function fpcRefuels(deps: {
   owed: Store<ReadonlyMap<string, FpcRefuelTarget>>
   refuel: Service<Pick<FpcRefuelService, "refuel">>
   prover: Pick<Prover, "runBackground">
+  now: () => number
 }): Task {
   const { owed } = deps
   /** The FPCs the open burst checked; undefined between bursts. */
@@ -62,7 +75,7 @@ export function fpcRefuels(deps: {
     [...owed.get().values()].find((fpc) => !checked.has(fpc.address.toString()))
   const close = () => {
     burst = undefined
-    quietUntil = Date.now() + REFUEL_COOLDOWN_MS
+    quietUntil = deps.now() + REFUEL_COOLDOWN_MS
   }
   return task("fpcRefuel", {
     needs: { refuel: deps.refuel },
@@ -72,7 +85,7 @@ export function fpcRefuels(deps: {
       while (!signal.aborted) {
         if (!burst) {
           if (owed.get().size === 0) return
-          await quiet(quietUntil - Date.now(), signal)
+          await quiet(quietUntil - deps.now(), signal)
           if (signal.aborted) return
           burst = new Set()
         }
@@ -103,7 +116,7 @@ export function fpcRefuels(deps: {
   })
 }
 
-declare module "@obsidion/front-core" {
+declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     oweFpcRefuel: (fpc: FpcRefuelTarget) => void
   }
