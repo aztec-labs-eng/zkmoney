@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import { encode } from "uqr"
-import { decodeQrImage } from "../../../src/features/scan/decodeQrImage"
+import { decodeQrImage } from "../../../src/platform/scan/decodeQrImage"
 import { walletQrCorpus } from "../../../../wallet-features/test/fixtures/scanPayloads"
 
 const corpus = await walletQrCorpus()
