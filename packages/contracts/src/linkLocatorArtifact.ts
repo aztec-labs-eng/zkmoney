@@ -5,9 +5,9 @@
 import { loadContractArtifact, type ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 
-const PINNED = new URL("../pinned/link_locator/link_locator-LinkLocator.json.gz", import.meta.url)
-
 async function pinnedBytes(): Promise<Uint8Array> {
+  // Resolved on first use: a test environment whose module URL is not absolute never loads it.
+  const PINNED = new URL("../pinned/link_locator/link_locator-LinkLocator.json.gz", import.meta.url)
   if (PINNED.protocol !== "file:") return new Uint8Array(await (await fetch(PINNED)).arrayBuffer())
   // Named through a variable so a browser bundle leaves the Node-only module out.
   const fs = "node:fs/promises"
