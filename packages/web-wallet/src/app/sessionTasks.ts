@@ -132,10 +132,10 @@ import {
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding } from "../features/registration/registrationFunding"
-import { admissionRules } from "../features/registration/askRules"
+import { admissionRules, askRules } from "../features/registration/askRules"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
-import { registrationPricing } from "../features/registration/registrationPricing"
+import { registrationPricing } from "@obsidion/wallet-features/engine/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
 import {
   registrationDetection,
@@ -728,6 +728,7 @@ export function sessionFront(
   const pricing = registrationPricing(
     page.query,
     chainPricing(() => session.page),
+    askRules,
   )
   const funding = fundingTransfers(
     page.query,

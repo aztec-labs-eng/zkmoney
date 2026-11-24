@@ -55,11 +55,11 @@ import {
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { receivedClaimTerms } from "@obsidion/wallet-features/engine/registration/receivedClaims"
 import {
-  receivedClaimTerms,
   wireTermsFundLink,
   wireTermsFundTicket,
-} from "../registration/registrationTerms"
+} from "@obsidion/wallet-features/registration/registrationAsk"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
@@ -477,7 +477,7 @@ export function checkpointRegistrationTerms(
 ): RegistrationTerms {
   const ticket = opts.ticket && wireTermsFundTicket(claim.terms) ? opts.ticket : null
   return {
-    ...receivedClaimTerms(claim),
+    ...receivedClaimTerms(askRules, claim),
     ...(opts.earnedExpected ? { earnedExpected: true } : {}),
     ...(ticket
       ? {

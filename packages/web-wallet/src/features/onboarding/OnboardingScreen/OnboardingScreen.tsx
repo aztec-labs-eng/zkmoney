@@ -83,16 +83,17 @@ import {
   depositChainLabel,
   PAYLINK_TICKET_PAUSED_MESSAGE,
   PAYLINK_TICKET_REFUSED_MESSAGE,
-  askedTotal,
+  useRegistrationTerms,
+} from "../../registration/registrationTerms"
+import {
   quotedRegistrationKind,
   registrationQuote,
   scheduleForRecord,
   signedSchedule,
   signedWithoutSchedule,
   termsUnpriced,
-  useRegistrationTerms,
-} from "../../registration/registrationTerms"
-import { admissionRules, askRules } from "../../registration/askRules"
+} from "@obsidion/wallet-features/registration/registrationAsk"
+import { admissionRules, askedTotal, askRules } from "../../registration/askRules"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
 import { pendingEntry } from "@obsidion/wallet-features/engine/registration/registrationTasks"
 import { useSession } from "../../../session/session"

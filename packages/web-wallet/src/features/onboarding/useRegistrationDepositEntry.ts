@@ -26,8 +26,8 @@ import {
   registrationQuote,
   scheduleForRecord,
   signedWithoutSchedule,
-  useRegistrationTerms,
-} from "../registration/registrationTerms"
+} from "@obsidion/wallet-features/registration/registrationAsk"
+import { useRegistrationTerms } from "../registration/registrationTerms"
 import { askRules } from "../registration/askRules"
 import { useRegistrationPricing } from "../registration/registrationPricing"
 import { formatTokenAmount } from "../deposit/DepositTermsRows/DepositTermsRows"

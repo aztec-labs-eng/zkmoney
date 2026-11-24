@@ -51,8 +51,8 @@ import { useOpenRegistration } from "../../registration/openRegistration"
 import {
   signedWithoutSchedule,
   termsUnpriced,
-  useRegistrationTerms,
-} from "../../registration/registrationTerms"
+} from "@obsidion/wallet-features/registration/registrationAsk"
+import { useRegistrationTerms } from "../../registration/registrationTerms"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
 import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
