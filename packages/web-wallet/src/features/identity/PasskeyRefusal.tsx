@@ -1,11 +1,9 @@
 import type { ReactNode } from "react"
-import type { SignInRoute } from "@obsidion/core/types"
 import {
   APPLE_FLOOR_COPY,
   CHROME_REFUSAL_COPY,
   type DevicePosture,
   EXTENSION_ADVICE_COPY,
-  type ExtensionAdvice,
   IN_APP_BROWSER_ROWS,
   isNoCredentialError,
   isPasskeyCancelled,
@@ -15,7 +13,6 @@ import {
   MISMATCH_COPY,
   macUpdateAdviceFor,
   PHONE_STEPS_COPY,
-  type PhoneReach,
   type RefusalRow,
   type RefusalState,
   refusalFor as sharedRefusalFor,
@@ -36,6 +33,7 @@ import {
   INCONCLUSIVE,
   BACKUP_ENVELOPE,
   SET_UNREAD,
+  type RouteRefusal,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { showReportableError } from "../../errors/errorModal"
@@ -46,31 +44,7 @@ import { OpenInBrowser } from "./OpenInBrowser/OpenInBrowser"
 
 export type { RefusalState }
 
-/** A refusal whose verdict picks the copy for a record mismatch. */
-export type RouteRefusal = RefusalState & {
-  /** A record mismatch's verdict, so the card picks the copy and whether "try again" is offered. */
-  verdict?: MismatchVerdict
-  /** The browser's own error, sent when the user reports the refusal. */
-  cause?: unknown
-  /** The error said a passkey was written before it, so the card links the cleanup entry. */
-  leftover?: boolean
-  /**
-   * The refusal is for want of key material on Windows, where this computer answered, so the card
-   * adds the way to 1Password's browser extension, in the wording named.
-   */
-  extensionAdvice?: ExtensionAdvice
-  /** Apple Passwords was refused on this computer, so the card links the docs entry that says why. */
-  appleRefusedHere?: boolean
-  /** The passkey was saved on this computer where only Chrome can keep one, so the card names Chrome. */
-  chromeAdvice?: boolean
-  /** The creation route that was refused and the reach the gate probed, so the card can offer the phone. */
-  route?: SignInRoute
-  reach?: PhoneReach
-  /** A sign-in miss that may be this Mac's own copy returning the wrong key: the phone leads. */
-  macPhone?: boolean
-  /** A sign-in miss the Apple bug may explain, so the card suggests a macOS update. */
-  macUpdate?: boolean
-}
+export type { RouteRefusal }
 
 /** The update line, worded by the macOS version Client Hints report; a late answer still counts. */
 function MacUpdateLine() {

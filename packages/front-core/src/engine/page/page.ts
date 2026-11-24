@@ -4,6 +4,7 @@
  */
 import type { Pace } from "@obsidion/core/cadence"
 import type {
+  PasskeyReach,
   PasskeyTypes,
   SignInRoute,
   SourceAccountKeys,
@@ -51,6 +52,8 @@ import type { OxideIdentityDeps } from "../../oxide/oxideIdentityGeneration"
 import type { BoundedAuthKeys } from "../../oxide/oxideRegistration"
 import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
 import { MAX_PASSKEY_CANDIDATES } from "../../oxide/passkeyCredentialByTag"
+import { readInstalledPasskeyKey, type InstalledKeyOutcome } from "../../oxide/installedPasskeyKey"
+import type { FieldLike } from "../../oxide/oxideAccountKeys"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
   l1PublicClient,
@@ -175,6 +178,8 @@ export interface PasskeyPolicy<
   ambiguousPasskey(): Error
   /** The refusal when no anchor named either candidate key: nothing was written. */
   noWalletForPasskey(): Error
+  /** The device holds no passkey the request named, so it offered none: nothing was signed. */
+  noCredential(error: unknown): boolean
 }
 
 /** The front's session holder, and its storage of the session a sign-out ends. */
@@ -413,6 +418,35 @@ export type SignInKeyChoice = {
 
 /** A passkey refusal as a card shows it: the error's name and the words for it. */
 export type PasskeyRefusalState = { name: string; message: string }
+
+/** The 1Password advice a refusal adds on Windows: use its browser extension, or install it. */
+export type ExtensionAdvice = "use" | "install"
+
+/** A refusal whose verdict picks the copy for a record mismatch. */
+export type RouteRefusal = PasskeyRefusalState & {
+  /** A record mismatch's verdict, so the card picks the copy and whether "try again" is offered. */
+  verdict?: MismatchVerdict
+  /** The browser's own error, sent when the user reports the refusal. */
+  cause?: unknown
+  /** The error said a passkey was written before it, so the card links the cleanup entry. */
+  leftover?: boolean
+  /**
+   * The refusal is for want of key material on Windows, where this computer answered, so the card
+   * adds the way to 1Password's browser extension, in the wording named.
+   */
+  extensionAdvice?: ExtensionAdvice
+  /** Apple Passwords was refused on this computer, so the card links the docs entry that says why. */
+  appleRefusedHere?: boolean
+  /** The passkey was saved on this computer where only Chrome can keep one, so the card names Chrome. */
+  chromeAdvice?: boolean
+  /** The creation route that was refused and the reach the gate probed, so the card can offer the phone. */
+  route?: SignInRoute
+  reach?: PasskeyReach
+  /** A sign-in miss that may be this Mac's own copy returning the wrong key: the phone leads. */
+  macPhone?: boolean
+  /** A sign-in miss the Apple bug may explain, so the card suggests a macOS update. */
+  macUpdate?: boolean
+}
 
 /**
  * A key of a wallet's set, with the device's record that opens the wallet with it, when it holds
@@ -740,7 +774,7 @@ export interface WalletPlatform {
     domain: KnownDerivedKeyDomain,
   ): ProofSealer
   links: LinkOrigins
-  identityMap: IdentityMap
+  identityMap: IdentityMap<SignInKey>
   authErrors: AuthErrors
   l1Wallet: PlatformL1Wallet
   l1: L1Exits
@@ -802,6 +836,12 @@ export interface Page extends PageWallet {
   ): Promise<OxideIdentityDeps>
   /** At most `MAX_PASSKEY_CANDIDATES` of `account`'s installed passkey keys, with its total count. */
   readAuthKeys(account: Address): Promise<BoundedAuthKeys>
+  /** Which of a signature's possible keys the passkey's L1 account installed, read over the page's L1 client. */
+  readInstalledPasskeyKey(
+    masterKeys: readonly FieldLike[],
+    pubkeyCandidates: readonly string[],
+    deps: Omit<Parameters<typeof readInstalledPasskeyKey>[2], "reader">,
+  ): Promise<InstalledKeyOutcome>
 }
 
 /**
@@ -855,5 +895,10 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
       loadOxideGenerations(wallet, contractService, { chain }),
     readAuthKeys: (account) =>
       createOxideL1Reader(chain.l1Client()).readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
+    readInstalledPasskeyKey: (masterKeys, pubkeyCandidates, deps) =>
+      readInstalledPasskeyKey(masterKeys, pubkeyCandidates, {
+        ...deps,
+        reader: createOxideL1Reader(chain.l1Client()),
+      }),
   }
 }

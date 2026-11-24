@@ -1,36 +1,39 @@
-import type { SignInRoute } from "@obsidion/core/types"
-import {
-  LaptopPasskeyRefusedError,
-  NoPrfError,
-  inAppBrowserRefusal,
-  isBlockedPromptError,
-  isPasskeyCancelled,
-  isPasskeyPolicyError,
-  passkeyExtensionFor,
-  passkeyWritten,
-  type ExtensionAdvice,
-  type LaptopCreation,
-  type PhoneReach,
-  type SheetReopen,
-  type SignUpChoice,
-} from "@obsidion/passkey-web"
-import type { RouteRefusal } from "../../identity/PasskeyRefusal"
-import { errorMessage } from "../../../errors/catalog"
-import { passkeyErrorMessage } from "../onboardingErrorCopy"
+import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
+import type { ExtensionAdvice, RouteRefusal, WalletPlatform } from "@obsidion/front-core/headless"
+import { onboardingErrors } from "./onboardingErrorCopy"
+
+/**
+ * The gate's terms a creation's refusal reads: the creation the sheet offered, by whether it ran on
+ * this computer, its OS, the managers it admitted, and the Chrome tip it showed.
+ */
+export type CreateTypes = PasskeyTypes & {
+  creation: {
+    local: boolean
+    os?: string
+    managers?: readonly string[]
+    chromeTip?: string | false
+  }
+}
 
 /** A creation as the gate opened it, and the ticket attempt it began. */
-export type CreateAttempt = {
-  choice?: SignUpChoice
+export type CreateAttempt<P extends CreateTypes = CreateTypes> = {
+  choice?: P["choice"]
   /** The route the gate derived from `choice`. */
   route?: SignInRoute
-  reach: PhoneReach
+  reach: P["reach"]
   /** The gate's decision for this laptop, so a refusal's advice follows what the sheet offered. */
-  creation?: LaptopCreation
+  creation?: P["creation"]
   ticketAttemptId?: string
 }
 
 /** A creation's refusal, with what it attempted so the card's actions can go back to the sheet. */
-export type CreateRefusal = RouteRefusal & { choice?: SignUpChoice; ticketAttemptId?: string }
+export type CreateRefusal<P extends CreateTypes = CreateTypes> = RouteRefusal & {
+  choice?: P["choice"]
+  ticketAttemptId?: string
+}
+
+/** What a creation's failure reads of the front: its passkey policy and its words for an error. */
+type CreatePlatform = Pick<WalletPlatform, "passkey" | "errors" | "now">
 
 /** A sign-up saved on this computer, in a browser whose sheet said Chrome could keep it here. */
 const chromeAdviceFor = (err: { name: string }, attempted: CreateAttempt | undefined): boolean =>
@@ -42,24 +45,33 @@ const chromeAdviceFor = (err: { name: string }, attempted: CreateAttempt | undef
  * whether the script answering the page's creation is 1Password's.
  */
 function extensionAdviceFor(
+  platform: CreatePlatform,
   err: unknown,
   attempted: CreateAttempt | undefined,
 ): ExtensionAdvice | undefined {
   if (attempted?.route !== "this-device" || !attempted.creation?.local) return undefined
   const { os, managers } = attempted.creation
-  if (os !== "windows" || !managers.includes("1password")) return undefined
-  if (!(err instanceof NoPrfError) || err.manager !== "1password") return undefined
-  return passkeyExtensionFor() === "1password" ? "use" : "install"
+  if (os !== "windows" || !managers?.includes("1password")) return undefined
+  if (platform.passkey.noPrfManager(err) !== "1password") return undefined
+  return platform.passkey.extension() === "1password" ? "use" : "install"
 }
 
 /** The pop-up a refusal points at answers only the 1Password option, so its retry opens there. */
-export const retryChoiceFor = (refusal: CreateRefusal): SignUpChoice | undefined =>
+export const retryChoiceFor = <P extends CreateTypes>(
+  refusal: CreateRefusal<P>,
+): P["choice"] | "1password" | undefined =>
   refusal.extensionAdvice === "use" && refusal.choice === "computer" ? "1password" : refusal.choice
 
 /** How a failed passkey step ends: its card, the sheet again, an error line, or nothing at all. */
-export type CreateFailure =
-  | { kind: "refusal"; refusal: CreateRefusal; toCreate: boolean }
-  | { kind: "reopen"; openOn: SignUpChoice; reopened: SheetReopen; restart?: string }
+export type CreateFailure<P extends CreateTypes = CreateTypes> =
+  | { kind: "refusal"; refusal: CreateRefusal<P>; toCreate: boolean }
+  | {
+      kind: "reopen"
+      openOn: P["choice"]
+      /** Why the sheet opens again: nothing finished, or the browser blocked its prompt once or again. */
+      reopened: "unfinished" | "blocked" | "blocked-again"
+      restart?: string
+    }
   | { kind: "error"; error: unknown }
   | { kind: "silent" }
 
@@ -68,24 +80,26 @@ export type CreateFailure =
  * says it could start again in another browser. `fastRefusals` counts the refusals in a row before
  * any prompt opened: the second says to try another browser.
  */
-export function classifyCreateFailure(
+export function classifyCreateFailure<P extends CreateTypes>(
+  platform: CreatePlatform,
   err: unknown,
   {
     attempted,
     portable,
     fastRefusals,
   }: {
-    attempted?: CreateAttempt
+    attempted?: CreateAttempt<P>
     portable: boolean
     fastRefusals: number
   },
-): { failure: CreateFailure; fastRefusals: number } {
-  const unusable = portable ? inAppBrowserRefusal(err) : undefined
-  const leftover = passkeyWritten(err)
-  const cancelled = !unusable && isPasskeyCancelled(err) && !leftover
-  const blocked = cancelled && isBlockedPromptError(err)
+): { failure: CreateFailure<P>; fastRefusals: number } {
+  const { passkey } = platform
+  const unusable = portable ? passkey.inAppRefusal(err) : undefined
+  const leftover = passkey.written(err)
+  const cancelled = !unusable && passkey.isCancelled(err) && !leftover
+  const blocked = cancelled && passkey.blockedPrompt(err)
   const refusals = blocked ? fastRefusals + 1 : 0
-  const ended = (failure: CreateFailure) => ({ failure, fastRefusals: refusals })
+  const ended = (failure: CreateFailure<P>) => ({ failure, fastRefusals: refusals })
   if (unusable)
     return ended({
       kind: "refusal",
@@ -104,15 +118,15 @@ export function classifyCreateFailure(
       restart: attempted.ticketAttemptId,
     })
   }
-  if (isPasskeyPolicyError(err)) {
-    const appleRefusedHere = err instanceof LaptopPasskeyRefusedError && err.appleRefusedHere
-    const refusal: CreateRefusal = {
+  if (passkey.isRefusal(err)) {
+    const appleRefusedHere = passkey.appleRefusedHere(err)
+    const refusal: CreateRefusal<P> = {
       name: err.name,
-      message: errorMessage(err),
+      message: platform.errors.message(err),
       leftover,
       ...(appleRefusedHere ? { appleRefusedHere } : {}),
       ...(chromeAdviceFor(err, attempted) ? { chromeAdvice: true } : {}),
-      extensionAdvice: extensionAdviceFor(err, attempted),
+      extensionAdvice: extensionAdviceFor(platform, err, attempted),
       ...attempted,
     }
     return ended({ kind: "refusal", refusal, toCreate: false })
@@ -120,9 +134,9 @@ export function classifyCreateFailure(
   if (leftover) {
     // A passkey was saved before this failed, so the card that links the cleanup shows it.
     const { name } = err as { name?: unknown }
-    const refusal: CreateRefusal = {
+    const refusal: CreateRefusal<P> = {
       name: typeof name === "string" ? name : "Error",
-      message: passkeyErrorMessage(err),
+      message: onboardingErrors(platform).passkeyErrorMessage(err),
       cause: err,
       leftover,
       ...attempted,

@@ -47,6 +47,7 @@ const passkey: PasskeyPolicy = {
   keyChoices: () => undefined,
   ambiguousPasskey: () => new Error("ambiguous"),
   noWalletForPasskey: () => new Error("no wallet"),
+  noCredential: () => false,
 }
 
 const screen = (onLaptop: boolean, reach = "reachable"): GateScreen => ({

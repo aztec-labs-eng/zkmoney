@@ -42,7 +42,7 @@ import {
 } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
-import { claimChosenName } from "../../features/onboarding/oxideOnboarding"
+import { claimChosenName } from "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
 import { askRules } from "../../features/registration/askRules"
 import { selectHistoryRow } from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
 import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // One `passkey_ceremony` per sign-in, read from what the sign-in returned or threw.
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { StoredAddressMismatchError } from "@obsidion/front-core"
 import {
   createPasskeyTelemetry,
@@ -8,11 +8,11 @@ import {
   type PasskeyRequestScope,
   type PasskeyTelemetry,
 } from "@obsidion/passkey-web"
-import {
-  openSignInFlow,
-  SIGN_IN_IO,
-} from "../../../src/features/onboarding/EnterAppScreen/signInFlow"
+import { openSignInFlow, signInIo } from "@obsidion/wallet-features/engine/onboarding/signInFlow"
+import { browserHost } from "../../../src/app/browserHost"
+import { signInDeps } from "../../../src/features/identity/signInDeps"
 import { passkeyTelemetry } from "../../../src/lib/passkeyTelemetry"
+import { browserIdentityMap } from "../../../src/platform/browserPlatform"
 import { seedDeviceKeys } from "../../support/page"
 import { passkeyTelemetryHarness, type HeldRequest } from "../../support/passkeyTelemetryHarness"
 import {
@@ -56,7 +56,13 @@ async function arrive(search = "", prepare: (opened: Opened) => void = () => {})
   const io = { ...opened.io, telemetry: () => telemetry }
   const params = new URLSearchParams(search)
   const flow = openSignInFlow(
-    { session: opened.session, origin: "http://localhost:3000", rules: askRules, io: io as never },
+    {
+      session: opened.session,
+      signIn: signInDeps(opened.session),
+      origin: "http://localhost:3000",
+      rules: askRules,
+      io: io as never,
+    },
     () => ({ navigate: opened.navigate, params, gate: opened.gate }),
   )
   flow.start(opened.ended.signal)
@@ -85,7 +91,11 @@ const held = (opened: Opened) => {
 
 describe("the sign-in's own IO", () => {
   it("reports to the page's passkey telemetry", () => {
-    expect(SIGN_IN_IO.telemetry()).toBe(passkeyTelemetry)
+    const begin = vi.spyOn(passkeyTelemetry, "begin")
+    const io = signInIo({ ...browserHost(), identityMap: browserIdentityMap })
+    io.telemetry().begin({ ceremony: "sign_in", flow: "enter" })
+    expect(begin).toHaveBeenCalledWith({ ceremony: "sign_in", flow: "enter" })
+    begin.mockRestore()
   })
 })
 

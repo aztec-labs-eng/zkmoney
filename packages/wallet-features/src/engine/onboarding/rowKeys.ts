@@ -1,7 +1,11 @@
-import { installedCredentials } from "@obsidion/front-core"
-import { type AccountKey, type SignInKeyChoice, signInKeyChoices } from "@obsidion/passkey-web"
-import type { AccountPasskeys } from "../../platform/auth/WebAlphaAuthService"
-import { type RememberedAccount, authenticatorFor } from "../../platform/auth/WebPasskeyIdentityMap"
+import {
+  installedCredentials,
+  type AccountPasskeys,
+  type RememberedAccount,
+  type SignInKey,
+  type SignInKeyChoice,
+  type WalletPlatform,
+} from "@obsidion/front-core/headless"
 import type { SignInHints } from "./oxideOnboarding"
 
 /** What a tap pins the sign-in to: the tag's account and keys as L1 lists them, or a remembered credential. */
@@ -33,14 +37,15 @@ export const recordTarget = (
  * holds an opening record for is pinned by that record instead.
  */
 export function keyOptions(
+  platform: Pick<WalletPlatform, "passkey" | "identityMap">,
   map: string | null,
   found: AccountFound,
-  recorded?: readonly AccountKey[],
+  recorded?: readonly SignInKey[],
 ): KeyOption[] | undefined {
   const installed = installedCredentials(found.hints.keys)
-  const choices = signInKeyChoices(
+  const choices = platform.passkey.keyChoices(
     installed.map(({ credentialId, backup, key }) => {
-      const known = authenticatorFor(map, key.pubkeyHex)
+      const known = platform.identityMap.authenticatorFor(map, key.pubkeyHex)
       return { credentialId, backup, aaguid: known?.prfAaguid, usedAt: known?.usedAt }
     }),
   )

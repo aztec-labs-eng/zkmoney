@@ -14,6 +14,7 @@ import {
   loadOxideGenerations,
   createOxideL1Reader,
   MAX_PASSKEY_CANDIDATES,
+  readInstalledPasskeyKey,
   highFees,
   pageTokenServices,
   passThroughScreener,
@@ -144,6 +145,8 @@ function lazy<T extends object>(build: () => T): T {
 /** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
 export const testPlatform = () => ({
   ...browserHost(),
+  identityMap: browserIdentityMap,
+  authErrors: browserAuthErrors,
   now: () => Date.now(),
   l1Wallet: browserL1Wallet(testWagmi),
   l1: browserL1Exits(defaultConfig, testWagmi, createPace()),
@@ -199,6 +202,11 @@ export function testPage(
       loadOxideGenerations(wallet, contractService, { chain }),
     readAuthKeys: (account) =>
       createOxideL1Reader(chain.l1Client()).readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
+    readInstalledPasskeyKey: (masterKeys, pubkeyCandidates, deps) =>
+      readInstalledPasskeyKey(masterKeys, pubkeyCandidates, {
+        ...deps,
+        reader: createOxideL1Reader(chain.l1Client()),
+      }),
     landingRate: query<[], { rate: undefined }>("landingRate", {
       load: async () => ({ rate: undefined }),
     })(),

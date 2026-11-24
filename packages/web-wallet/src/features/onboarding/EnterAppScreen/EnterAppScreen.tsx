@@ -7,6 +7,7 @@ import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useSession } from "../../../session/session"
+import { signInDeps } from "../../identity/signInDeps"
 import { EndpointsModal } from "../../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
@@ -33,9 +34,9 @@ import { ConfirmTagModal } from "../steps/ConfirmTagModal/ConfirmTagModal"
 import { CreateWalletStep } from "../steps/CreateWalletStep/CreateWalletStep"
 import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import styles from "./EnterAppScreen.module.css"
-import { openSignInFlow } from "./signInFlow"
+import { openSignInFlow } from "@obsidion/wallet-features/engine/onboarding/signInFlow"
 import { askRules } from "../../registration/askRules"
-import type { ConfirmError } from "./signInTransition"
+import type { ConfirmError } from "@obsidion/wallet-features/engine/onboarding/signInTransition"
 
 /** The refusal for a passkey that opens no wallet: `NoWalletForPasskeyError`'s name. */
 const NO_WALLET = "NoWalletForPasskeyError"
@@ -84,7 +85,16 @@ export function EnterAppScreen() {
   const flow = useScreenFlow(
     { navigate, params, nextRoute, gate: { gate, cancel: cancelGate } },
     (latest) =>
-      openSignInFlow({ session: opened, origin: location.origin, rules: askRules }, latest),
+      openSignInFlow(
+        {
+          session: opened,
+          signIn: signInDeps(opened),
+          origin: location.origin,
+          rules: askRules,
+          dev: import.meta.env.DEV,
+        },
+        latest,
+      ),
   )
   const s = useStore(flow.state)
   const { refusal, confirming, reserved, shown: start, busy } = s

@@ -120,7 +120,7 @@ import { wireTermsFundTicket } from "@obsidion/wallet-features/registration/regi
 import { abandonPendingRegistration } from "@obsidion/wallet-features/engine/registration/abandonRegistration"
 import { buildWebDetectionDeps } from "../../registration/webRegistration"
 import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
-import { claimTag } from "../oxideOnboarding"
+import { claimTag } from "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
 import {
   getClaimStatus,
   isRegistrationStage,
@@ -129,14 +129,17 @@ import {
   type LinkDeposit,
 } from "@obsidion/wallet-features/engine/onboarding/tagClaim"
 import { prewarmGoldenTicket } from "@obsidion/wallet-features/engine/onboarding/goldenTicket"
-import { classifyCreateFailure, type CreateAttempt } from "./createFailure"
+import {
+  classifyCreateFailure,
+  type CreateAttempt,
+} from "@obsidion/wallet-features/engine/onboarding/createFailure"
 import copy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
 import {
   signupTransition,
   type InviteNote,
   type SignupEvent,
   type SignupState,
-} from "./signupTransition"
+} from "@obsidion/wallet-features/engine/onboarding/signupTransition"
 
 /** Failures passkey_ceremony reports, which onboarding_failed leaves to it. */
 const PASSKEY_STEP_CODE = /^(passkey_|signin_|popup_blocked$)/
@@ -323,7 +326,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
   // "Create Account", tapped while the wallet started: busy from the first frame.
   const startedBeforeBoot = freshStart && session.page.preBoot.taps.get().create
 
-  const state = memoryStore<SignupState>({
+  const state = memoryStore<SignupState<BrowserPasskey>>({
     step:
       mock?.step ??
       (openRecord ? "pending" : fromPaylink ? (ticketAttempt ? "terms" : "tag") : "invite"),
@@ -353,7 +356,8 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     ticketAttempt,
     recovered: false,
   })
-  const dispatch = (event: SignupEvent) => state.set(signupTransition(state.get(), event))
+  const dispatch = (event: SignupEvent<BrowserPasskey>) =>
+    state.set(signupTransition(state.get(), event))
   const s = () => state.get()
 
   /** The tag step's field, or the invitation's, which shows without a draw or a fresh start. */
@@ -377,7 +381,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
   let op = new AbortController()
   const restart = (c: AbortController) => (c.abort(), new AbortController())
   let fastRefusals = 0
-  let attempted: CreateAttempt | undefined
+  let attempted: CreateAttempt<BrowserPasskey> | undefined
   let lastAttempt: PasskeyAttemptContext | undefined
   /** The option the ticket signup's own sheet picked: the gate then holds no sheet of its own. */
   let unheld: { choice: SignUpChoice; supported: readonly string[] } | undefined
@@ -749,7 +753,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       const creating = lastAttempt === CREATE_PASSKEY
       // Only a fresh create can start again in another browser: a reuse, or any attempt in a
       // browser that holds an account, needs an account that browser doesn't have.
-      const classified = classifyCreateFailure(err, {
+      const classified = classifyCreateFailure(session.page.platform, err, {
         attempted: creating ? attempted : undefined,
         portable: creating && !session.identity.get().value,
         fastRefusals,
@@ -898,7 +902,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
         }
         // A route means a laptop creation, the only gate that checks for a phone.
         if (route) attempt.notePhoneReach(reach)
-        const tried: CreateAttempt = { choice, route, reach, creation }
+        const tried: CreateAttempt<BrowserPasskey> = { choice, route, reach, creation }
         attempted = tried
         if (ticketId && restarting) {
           await restartTicketSignupAccount(session, config.rpId, ticketId, restarting)

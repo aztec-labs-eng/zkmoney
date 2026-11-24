@@ -1,8 +1,8 @@
 import type { Hex } from "viem"
-import type { RememberedAccount } from "../../../platform/auth/WebPasskeyIdentityMap"
-import type { EnterResult } from "../oxideOnboarding"
-import type { Found, KeyOption } from "../rowKeys"
-import type { ByTagNotice } from "@obsidion/wallet-features/onboarding/steps/ConfirmTagModal/byTagNotice"
+import type { RememberedAccount } from "@obsidion/front-core/headless"
+import type { EnterResult } from "./oxideOnboarding"
+import type { Found, KeyOption } from "./rowKeys"
+import type { ByTagNotice } from "../../onboarding/steps/ConfirmTagModal/byTagNotice"
 import type { Refusal } from "./signInSettle"
 
 export type Unclaimed = Extract<EnterResult, { reason: "unclaimed" }>

@@ -18,6 +18,7 @@ import {
   mayStartLaptopCeremony,
   NoPrfError,
   NoWalletForPasskeyError,
+  isNoCredentialError,
   passkeyExtensionFor,
   passkeyWritten,
   PhoneUnreachableError,
@@ -119,6 +120,7 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       keyChoices: (keys) => signInKeyChoices(keys),
       ambiguousPasskey: () => new AmbiguousPasskeyError(),
       noWalletForPasskey: () => new NoWalletForPasskeyError(),
+      noCredential: (error) => isNoCredentialError(error),
     },
     session: {
       activeNamespace,
