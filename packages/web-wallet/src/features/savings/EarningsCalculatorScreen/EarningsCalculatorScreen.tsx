@@ -12,7 +12,12 @@ import { SAVINGS_PATH } from "../../../ui/navPaths"
 import { useMediaQuery, usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { EarningsCalculator } from "../EarningsCalculator"
 import { MoveFundsSheet } from "../MoveFundsSheet/MoveFundsSheet"
-import { moveInLine, savingsTotal, selectOfferedRate, selectSavingsRate } from "../savingsLine"
+import {
+  moveInLine,
+  savingsTotal,
+  selectOfferedRate,
+  selectSavingsRate,
+} from "@obsidion/front-core"
 import { useSavings } from "../useSavings"
 import copy from "./EarningsCalculatorScreen.copy"
 import styles from "./EarningsCalculatorScreen.module.css"

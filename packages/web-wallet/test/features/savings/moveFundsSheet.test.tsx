@@ -17,7 +17,7 @@ import {
 import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
 import { defaultConfig, pageRoot } from "../../support/page"
-import copy from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet.copy"
+import copy from "@obsidion/wallet-features/savings/MoveFundsSheet/MoveFundsSheet.copy"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
