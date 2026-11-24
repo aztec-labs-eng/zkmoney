@@ -6,10 +6,12 @@ export interface CountBadgeProps {
   size?: "sm" | "md"
   /** "neutral" is the quiet glass capsule beside a group label, as "Received 2". Default "brand". */
   tone?: "brand" | "neutral"
+  /** What the pill reads, as "3 new". Default the bare count. */
+  text?: string
 }
 
 /** A flat indigo pill holding a count, as the number of requests waiting (Figma 2841:7527). */
-export function CountBadge({ count, label, size = "md", tone = "brand" }: CountBadgeProps) {
+export function CountBadge({ count, label, size = "md", tone = "brand", text }: CountBadgeProps) {
   return (
     <span
       className={`zkm-count-badge${
@@ -17,7 +19,7 @@ export function CountBadge({ count, label, size = "md", tone = "brand" }: CountB
       }${size === "sm" ? " zkm-count-badge--sm" : ""}`}
       aria-label={label}
     >
-      {count}
+      {text ?? count}
     </span>
   )
 }

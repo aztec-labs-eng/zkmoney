@@ -19,3 +19,6 @@ export const Small: Story = { args: { count: 3, label: "3 filters", size: "sm" }
 export const Neutral: Story = {
   args: { count: 2, label: "2 received", size: "sm", tone: "neutral" },
 }
+
+/** A count that reads as words, as the notification panel's "3 new". */
+export const WithText: Story = { args: { count: 3, text: "3 new" } }

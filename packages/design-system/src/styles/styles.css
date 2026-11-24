@@ -515,17 +515,18 @@
 }
 /* While its popup or menu is open, a control keeps the fill on every device, so the state and
    aria-expanded match: the bell over its notifications, the account button over its menu. */
-.zkm-hover[aria-expanded="true"] {
+.zkm-hover.zkm-hover[aria-expanded="true"] {
   background-image: linear-gradient(var(--surface-hover), var(--surface-hover)),
     var(--zkm-hover-base, none);
 }
 @media (hover: hover) {
-  .zkm-hover:hover:where(:not(:disabled, [aria-disabled="true"])) {
+  .zkm-hover.zkm-hover:hover:where(:not(:disabled, [aria-disabled="true"])) {
     background-image: linear-gradient(var(--surface-hover), var(--surface-hover)),
       var(--zkm-hover-base, none);
   }
   /* Where the pointer target is a button inside a card, the card takes the fill: a feed row's
      whole card, a quick action's tile rather than tile and caption together. */
+  .zkm-feed-row:has(> button.zkm-feed-row__main:hover),
   .zkm-feed-row:has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover),
   .zkm-quick-action:not(:disabled, .zkm-quick-action--disabled):hover .zkm-quick-action__tile {
     background-image: linear-gradient(var(--surface-hover), var(--surface-hover));

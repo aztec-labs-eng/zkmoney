@@ -178,7 +178,7 @@ export function ActivityListRow({
             <button
               key={a.title}
               type="button"
-              className={`zkm-btn-reset zkm-pressable zkm-activity-action ${
+              className={`zkm-btn-reset zkm-pressable zkm-hover zkm-activity-action ${
                 a.actionStyle === "gradient"
                   ? "zkm-gradient-button"
                   : "zkm-activity-action--neutral"

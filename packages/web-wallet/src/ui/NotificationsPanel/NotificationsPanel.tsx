@@ -1,4 +1,4 @@
-import { EmptyState, Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
+import { CountBadge, EmptyState, Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
 import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import {
@@ -353,9 +353,7 @@ export function NotificationsPanel({
         <span className={styles.notificationsTitle}>{copy.panel.title}</span>
         <span className={styles.notificationsHeadActions}>
           {unreadCount > 0 && (
-            <span className={styles.notificationsNew}>
-              {fmt(copy.panel.new, { count: unreadCount })}
-            </span>
+            <CountBadge count={unreadCount} text={fmt(copy.panel.new, { count: unreadCount })} />
           )}
           {entries.some((e) => !e.pending) && (
             <button

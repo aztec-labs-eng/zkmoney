@@ -48,7 +48,7 @@ function ActionButton({ action, size }: { action: TransactionRowAction; size?: "
     <button
       type="button"
       className={[
-        "zkm-btn-reset zkm-pressable zkm-activity-action",
+        "zkm-btn-reset zkm-pressable zkm-hover zkm-activity-action",
         action.actionStyle === "gradient" ? "zkm-gradient-button" : "zkm-activity-action--neutral",
         size && `zkm-activity-action--${size}`,
       ]

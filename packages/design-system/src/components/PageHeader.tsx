@@ -49,7 +49,7 @@ export function PageHeader({ title, currency, hideBalance, trailing, back }: Pag
       {hideBalance && (
         <button
           type="button"
-          className="zkm-btn-reset zkm-page-header__toggle"
+          className="zkm-btn-reset zkm-hover zkm-page-header__toggle"
           aria-label={hideBalance.label}
           aria-pressed={hideBalance.hidden}
           onClick={hideBalance.onToggle}
