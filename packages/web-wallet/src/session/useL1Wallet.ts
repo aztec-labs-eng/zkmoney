@@ -5,7 +5,8 @@ import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit"
 import { useStore } from "@obsidion/front-core/react"
 import { useScreenFlow } from "../ui/useScreenFlow"
 import { useSession } from "./session"
-import { wrongChain, type ConnectedWallet } from "./l1Wallet"
+import { wrongChain } from "./l1Wallet"
+import type { ConnectedWallet } from "@obsidion/front-core"
 
 interface L1WalletState {
   /** The account deposits send from: the app's selection, not the wallet's. */

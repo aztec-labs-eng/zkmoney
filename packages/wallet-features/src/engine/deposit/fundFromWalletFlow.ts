@@ -12,37 +12,25 @@ import {
   type SavedWallets,
   InsufficientL1BalanceError,
   type L1TokenBalance,
-} from "@obsidion/front-core"
-import { showReportableError } from "../../../errors/errorModal"
-import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
-import {
-  DesktopBridgeUpdateRequiredError,
-  DesktopRecheckTimeoutError,
-  DesktopSendOpenError,
-  DesktopSendUnresolvedError,
-} from "../../../platform/desktopBridge"
-import { isWalletRejection, type L1Wallet } from "../../../session/l1Wallet"
-import {
   WalletPromptOpenError,
+  type L1Wallet,
+  type PlatformErrors,
+  type WalletPlatform,
   type WalletPrompt,
   type WalletPromptToken,
-} from "../../../session/walletPrompt"
-import type { ScreenFlow } from "../../../ui/useScreenFlow"
-import { browserSubmission, holdEnds, type FundDepositParams } from "../fundDeposit"
-import {
-  isFundingRefusal,
-  runFundingPreflight,
-  UNKNOWN_CAPACITY,
-} from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
-import type { SentDeposit } from "./DepositFromWalletModal"
+} from "@obsidion/front-core/headless"
+import { browserSubmission, holdEnds, type FundDepositParams } from "./fundDeposit"
+import { isFundingRefusal, runFundingPreflight, UNKNOWN_CAPACITY } from "./fundingPreflight"
 import {
   fundStart,
   fundTransition,
   type FundEvent,
   type FundState,
 } from "./fundFromWalletTransition"
-import type { FundStart } from "../depositStart"
-import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
+import type { FundStart } from "../../deposit/depositStart"
+import type { DepositAddress, DepositTarget } from "../../sipa/depositTarget"
+import type { SentDeposit } from "../../deposit/sentDepositRecord"
+import { amountBucket } from "../../amountBucket"
 
 /** How long a wallet that said it switched chains has to report the new chain. */
 export const SWITCH_WAIT_MS = 60_000
@@ -87,6 +75,8 @@ export interface FundInputs {
 
 export interface FundDeps {
   l1Wallet: Pick<L1Wallet, "view" | "switchNetwork">
+  /** Where the sheet reports, and how the wallet's and the helper page's failures read. */
+  platform: Pick<WalletPlatform, "telemetry" | "errors" | "l1" | "l1Wallet">
   walletPrompt: WalletPrompt
   pace: Pace
   now: () => number
@@ -97,11 +87,12 @@ export interface FundDeps {
   start?: FundStart
   /** The fee the sheet opened with. */
   fee?: string
-  report?: typeof showReportableError
+  report?: PlatformErrors["report"]
 }
 
-export interface FundFlow extends ScreenFlow {
+export interface FundFlow {
   state: ReadonlyStore<FundState>
+  start(signal: AbortSignal): void
   review(fee: string | undefined): void
   back(): void
   /** The amount changed: the last send's note goes. */
@@ -113,8 +104,9 @@ export interface FundFlow extends ScreenFlow {
 }
 
 export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow {
-  const { l1Wallet, walletPrompt: prompt, pace, now, chainId } = deps
-  const report = deps.report ?? showReportableError
+  const { l1Wallet, platform, walletPrompt: prompt, pace, now, chainId } = deps
+  const { telemetry } = platform
+  const report = deps.report ?? platform.errors.report
   const state = memoryStore<FundState>(fundStart(deps.start, deps.fee))
   const dispatch = (event: FundEvent) => state.set(fundTransition(state.get(), event))
   let ended = new AbortController().signal
@@ -143,7 +135,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
       return dispatch({ type: "failed", at: "ready", note: { error: new WalletPromptOpenError() } })
     }
     dispatch({ type: "depositing", from: inputs.account })
-    const elapsed = lapTimer()
+    const elapsed = telemetry.lapTimer()
     // Once the transfer is broadcast the caller owns the UI; this sheet is gone.
     let submitted = false
     let approving: string | undefined
@@ -201,7 +193,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
         },
       })
       latest().onConfirmed?.()
-      fireEvent("deposit_funded", {
+      telemetry.event("deposit_funded", {
         duration_ms: elapsed(),
         funding: "wallet",
         amount_bucket: amountBucket(transfer.amountAtomic, token.decimals),
@@ -210,10 +202,11 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
     } catch (e) {
       if (e instanceof WalletPromptOpenError)
         return dispatch({ type: "failed", at: "ready", note: { error: e } })
-      if (approving && !submitted && holdEnds(approving, e)) latest().onNotApproved(approving)
-      if (!submitted && (prompt.cancelled(request) || isWalletRejection(e)))
+      if (approving && !submitted && holdEnds(approving, e, platform))
+        latest().onNotApproved(approving)
+      if (!submitted && (prompt.cancelled(request) || platform.l1Wallet.isRejection(e)))
         return dispatch({ type: "failed", at: "ready" })
-      fireEvent("action_failed", { action: "deposit:send", code: failureCode(e) })
+      telemetry.event("action_failed", { action: "deposit:send", code: telemetry.failureCode(e) })
       if (submitted) {
         latest().onSendFailed()
         return report(e, "deposit:confirm")
@@ -232,13 +225,9 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
       // Stopped before any transfer: the form shows the new capacity.
       if (isFundingRefusal(e))
         return dispatch({ type: "failed", at: "form", note: { code: e.code } })
-      if (
-        e instanceof DesktopRecheckTimeoutError ||
-        e instanceof DesktopBridgeUpdateRequiredError ||
-        e instanceof DesktopSendOpenError
-      )
+      if (platform.l1.isTransferRefused(e))
         return dispatch({ type: "failed", at: "form", note: { error: e } })
-      if (e instanceof DesktopSendUnresolvedError) return latest().onSendUnresolved()
+      if (platform.l1.isTransferUnresolved(e)) return latest().onSendUnresolved()
       dispatch({ type: "failed", at: "ready" })
       report(e, "deposit:send")
     } finally {

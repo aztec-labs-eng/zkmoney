@@ -498,6 +498,9 @@ describe("sweepChannel", () => {
           ...channel,
           target: params.destination,
         })),
+        helperPageTransfer: vi.fn(),
+        isTransferUnresolved: () => false,
+        isTransferRefused: (_error: unknown): _error is Error => false,
       },
     }
   }

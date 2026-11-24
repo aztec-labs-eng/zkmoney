@@ -31,11 +31,10 @@ import {
   isFundingRefusal,
   runFundingPreflight,
 } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
-import { WalletPromptOpenError } from "../../../../session/walletPrompt"
-import type { WalletPromptToken } from "../../../../session/walletPrompt"
 import type { PayTarget } from "./DepositAddress"
 import copy from "./DepositAddress.copy"
-import { L1_RECEIPT_POLL_MS } from "../../../sipa/l1ExitChannels"
+import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
+import { L1_RECEIPT_POLL_MS } from "@obsidion/front-core"
 
 /** The row's own run, the check's refusal, and whether the confirmation is open. */
 interface PayState {

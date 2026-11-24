@@ -17,13 +17,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import {
-  amountBucket,
-  failureCode,
-  fireEvent,
-  lapTimer,
-  requestAmountBucket,
-} from "../../../lib/analytics"
+import { failureCode, fireEvent, lapTimer, requestAmountBucket } from "../../../lib/analytics"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import { fireRequestOpened } from "../../requests/requestOpened"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
@@ -44,6 +38,7 @@ import { accountContacts } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
+import { amountBucket } from "@obsidion/wallet-features/amountBucket"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop

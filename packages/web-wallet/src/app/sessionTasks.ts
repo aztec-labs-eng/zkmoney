@@ -58,6 +58,7 @@ import {
   type Prover,
   type ReadonlyStore,
   type Requests,
+  type Task,
   type SipaBroadcastsDeps,
   type SessionDeps,
   type SignInDeps,
@@ -120,10 +121,17 @@ import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecut
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { movedAccountCatchUp } from "@obsidion/wallet-features/engine/identity/movedAccountCatchUp"
-import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
-import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
-import { createSipaAddresses } from "../features/deposit/sipaAddresses"
-import { sipaPipeline } from "../features/deposit/sipaTasks"
+import {
+  fundDeposit,
+  type FundDepositParams,
+} from "@obsidion/wallet-features/engine/deposit/fundDeposit"
+import {
+  bridgeFills,
+  listedBridgeSymbol,
+} from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+import { bridgeFillDetectors } from "../session/bridgeFillDetectors"
+import { createSipaAddresses } from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
+import { sipaPipeline } from "@obsidion/wallet-features/engine/deposit/sipaTasks"
 import { historicImports } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
 import { upgradeStatusStore } from "../features/migration/migrationDialog"
 import { upgradeLockReads } from "@obsidion/wallet-features/engine/migration/upgradeLock"
@@ -161,7 +169,6 @@ import {
   withdrawalRescan,
   type RescanDeps,
 } from "../features/withdraw/withdrawGateway"
-import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "@obsidion/wallet-features/engine/contacts/inboxPorts"
 import { saveIdentity } from "../session/account"
 import { signedInAccount } from "../session/session"
@@ -784,7 +791,7 @@ export function sessionFront(
       db,
       deposits: sipaDeposits,
       bridgeIns: session.bridgeIns,
-      fills: bridgeFills(config, session.page.query),
+      fills: bridgeFills(session.page, bridgeFillDetectors(config)),
       provider: (bridge) => ({ across: acrossDeposits }[bridge]),
       origin,
       listsChain: (chainId) => !!acrossBridge(config)?.chains.some((c) => c.chainId === chainId),
@@ -929,7 +936,7 @@ export function sessionFront(
           displayFacts: (token) => loadDepositDisplayFacts(session.page, token),
           balance: (account, token) => readL1DepositTokenBalance(account, token, session.page),
           l1Clients: (chainId, from) => getL1Clients(page.wagmi, chainId, from),
-          desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
+          desktop: page.platform.l1,
         })
       },
       /** The faster withdrawal's tip. */
@@ -1002,5 +1009,12 @@ declare module "@obsidion/front-core" {
   interface SessionParts {
     requests: Requests
     demoDepositAddress: ((tag: string) => ShownAddress) | undefined
+  }
+  interface SessionTasks {
+    bridgeInTracker: Task
+    bridgeInRebuild: Task
+    sipaCheck: Task | null
+    sipaScan: Task | null
+    sipaClaim: Task | null
   }
 }

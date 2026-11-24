@@ -1,11 +1,10 @@
-// @vitest-environment node
 /** How the page's one wallet request refuses a second while the wallet holds the first. */
 import { beforeEach, describe, expect, it } from "vitest"
 import {
   createWalletPrompt,
   WalletPromptOpenError,
   type WalletPrompt,
-} from "../../src/session/walletPrompt"
+} from "../../../src/engine/page/walletPrompt"
 
 describe("the page's wallet request", () => {
   let prompt: WalletPrompt

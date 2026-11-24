@@ -4,14 +4,12 @@ import {
   type ReadonlyStore,
   type SipaDeposit,
   type UnresolvedSend,
-  type Session,
-} from "@obsidion/front-core"
-import { amountBucket, fireEvent, fireOnboardingEvent } from "../../../lib/analytics"
-import type { L1Wallet } from "../../../session/l1Wallet"
-import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
-import type { ScreenFlow } from "../../../ui/useScreenFlow"
-import type { WalletKind } from "../DepositFlow/DepositFlow"
-import { openDepositHandOutFlow, type HandOutInputs } from "../depositHandOutFlow"
+  type Page,
+  type SavedL1Wallet,
+  type L1Wallet,
+  type WalletPlatform,
+} from "@obsidion/front-core/headless"
+import { openDepositHandOutFlow, type HandOutInputs } from "./depositHandOutFlow"
 import {
   depositScreenTransition,
   walletWaitOutcome,
@@ -23,7 +21,9 @@ import {
   type DepositScreenState,
   type DepositSheet,
 } from "./depositScreenTransition"
-import type { DepositTarget, ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
+import type { DepositTarget, ShownAddress } from "../../sipa/depositTarget"
+import type { WalletKind } from "../../deposit/depositStart"
+import { amountBucket } from "../../amountBucket"
 
 /** How long the sheet says "Address copied!" before it waits for the funds, to the next second. */
 export const COPIED_MS = 2_000
@@ -53,7 +53,9 @@ export interface DepositScreenInputs extends Omit<HandOutInputs, "sheetOpen"> {
 
 export interface DepositScreenDeps {
   l1Wallet: Pick<L1Wallet, "view">
-  clock: Pick<Session["page"], "now" | "seconds">
+  /** Where the screen reports, and the hand-out's clock. */
+  platform: Pick<WalletPlatform, "telemetry" | "errors" | "now">
+  clock: Pick<Page, "now" | "seconds">
   initial: DepositScreenState
   /** The rail's records, and when its last pass read L1. */
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>
@@ -63,8 +65,9 @@ export interface DepositScreenDeps {
   friendlyError: (e: unknown) => string
 }
 
-export interface DepositScreenFlow extends ScreenFlow {
+export interface DepositScreenFlow {
   state: ReadonlyStore<DepositScreenState>
+  start(signal: AbortSignal): void
   /** The screen's address. */
   handOut: Omit<ReturnType<typeof openDepositHandOutFlow>, "start">
   /** The shown address, watched for a send from elsewhere while no sheet tracks its funds. */
@@ -103,7 +106,7 @@ export interface DepositScreenFlow extends ScreenFlow {
  * coming closes, and the first funds the watched address holds are kept.
  */
 export function openDepositScreenFlow(
-  { l1Wallet, clock, initial, records, passedAt, owed, friendlyError }: DepositScreenDeps,
+  { l1Wallet, platform, clock, initial, records, passedAt, owed, friendlyError }: DepositScreenDeps,
   latest: () => DepositScreenInputs,
 ): DepositScreenFlow {
   const state = memoryStore<DepositScreenState>(initial)
@@ -111,6 +114,7 @@ export function openDepositScreenFlow(
     () => ({ ...latest(), sheetOpen: state.get().sheet?.kind === "address" }),
     records,
     friendlyError,
+    platform,
   )
   const dispatch = (event: DepositScreenEvent) =>
     state.set(depositScreenTransition(state.get(), event))
@@ -154,7 +158,7 @@ export function openDepositScreenFlow(
     if (!address) return void (!running && !capped && !holding && shut("address"))
     if (latest().target || reported.has(address.address)) return
     reported.add(address.address)
-    fireEvent("deposit_address_shown", { address_source: address.source })
+    platform.telemetry.event("deposit_address_shown", { address_source: address.source })
   }
 
   const watched = () => {
@@ -184,7 +188,7 @@ export function openDepositScreenFlow(
     const floor = target?.floor === undefined ? undefined : (target.floor * coin + unit - 1n) / unit
     if (amount === 0n || (target && (floor === undefined || amount < floor))) return
     dispatch({ type: "funded", amount })
-    fireEvent("deposit_funded", {
+    platform.telemetry.event("deposit_funded", {
       funding: "external",
       amount_bucket: amountBucket(amount, decimals.coin),
       ...(target && { registration: true }),
@@ -204,7 +208,7 @@ export function openDepositScreenFlow(
   /** The registration's funds landed: Home carries its progress, not a plain deposit screen. */
   const follow = () => {
     if (owed.get()) {
-      if (!owing) fireOnboardingEvent("registration_deposit_opened")
+      if (!owing) platform.telemetry.onboardingEvent("registration_deposit_opened")
       owing = true
     } else if (owing) {
       owing = false

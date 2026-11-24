@@ -7,16 +7,13 @@ import {
   type ReadonlyStore,
   type SipaDeposit,
   RegistrationPendingError,
-} from "@obsidion/front-core"
-import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import {
-  AddressesPublishingError,
-  addressesPublishing,
-} from "@obsidion/wallet-features/deposit/addressesPublishing"
+  type WalletPlatform,
+} from "@obsidion/front-core/headless"
+import { AddressesPublishingError, addressesPublishing } from "../../deposit/addressesPublishing"
 import { unpublishedSlots } from "./sipaAddresses"
-import type { DepositStage, SipaAddresses } from "./sipaAddresses"
-import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
+import type { SipaAddresses } from "./sipaAddresses"
+import type { ShownAddress } from "../../sipa/depositTarget"
+import type { DepositStage } from "../../deposit/depositStart"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
 export const PUBLISHING_LIMIT = 2
@@ -46,6 +43,7 @@ export function openDepositHandOutFlow(
   latest: () => HandOutInputs,
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>,
   friendlyError: (e: unknown) => string,
+  { telemetry, errors, now }: Pick<WalletPlatform, "telemetry" | "errors" | "now">,
 ) {
   const state = memoryStore<HandOut>({ capped: false, failed: false })
   const set = (patch: Partial<HandOut>) => state.set({ ...state.get(), ...patch })
@@ -55,7 +53,7 @@ export function openDepositHandOutFlow(
     const all = records.get().records
     const held =
       addressesPublishing(broadcastJobs(all)) >= PUBLISHING_LIMIT ||
-      unpublishedSlots(all, latest().account ?? "", Date.now()) >= SELF_SLOTS.lookahead
+      unpublishedSlots(all, latest().account ?? "", now()) >= SELF_SLOTS.lookahead
     if (!state.get().capped || held) return
     batch(() => {
       set({ capped: false })
@@ -66,33 +64,33 @@ export function openDepositHandOutFlow(
   const run = async (derive: () => ReturnType<SipaAddresses["depositAddress"]>, limit: number) => {
     // The open's pool read fails quietly and stays out of the derive funnel; the coin row reports.
     const quiet = limit === 0
-    const elapsed = lapTimer()
+    const elapsed = telemetry.lapTimer()
     const signal = screen
-    if (!quiet) fireEvent("address_resolve_started", { fresh: false })
+    if (!quiet) telemetry.event("address_resolve_started", { fresh: false })
     try {
       const next = await derive()
       if (!quiet)
-        fireEvent("address_resolve_succeeded", {
+        telemetry.event("address_resolve_succeeded", {
           duration_ms: elapsed(),
           cached: next.source !== "derived",
           fresh: false,
         })
       const { address, name, publish, source } = next
       set({ address: { address, name, source, publishing: !!publish } })
-      const publishLap = lapTimer()
+      const publishLap = telemetry.lapTimer()
       // The ledger keeps it owed whatever this reports; the status row shows where it stands.
       void publish?.().then(
         () => {
-          if (!quiet) fireEvent("address_published", { duration_ms: publishLap() })
+          if (!quiet) telemetry.event("address_published", { duration_ms: publishLap() })
           const held = state.get().address
           if (held?.address === address) set({ address: { ...held, publishing: false } })
         },
         (e) =>
           e instanceof RegistrationPendingError
-            ? fireEvent("address_publish_deferred", { reason: e.state.pending })
-            : fireEvent("address_publish_failed", {
+            ? telemetry.event("address_publish_deferred", { reason: e.state.pending })
+            : telemetry.event("address_publish_failed", {
                 duration_ms: publishLap(),
-                code: failureCode(e),
+                code: telemetry.failureCode(e),
               }),
       )
       return true
@@ -103,8 +101,11 @@ export function openDepositHandOutFlow(
         // The limit may have freed since the refusal: check once this run has settled.
         queueMicrotask(release)
       } else if (!quiet) {
-        fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
-        showReportableError(e, "deposit:resolve", { message: friendlyError(e) })
+        telemetry.event("address_resolve_failed", {
+          duration_ms: elapsed(),
+          code: telemetry.failureCode(e),
+        })
+        errors.report(e, "deposit:resolve", { message: friendlyError(e) })
         set({ failed: true })
       }
       return false
@@ -121,9 +122,9 @@ export function openDepositHandOutFlow(
       return running.limit >= limit ? running.run : running.run.then((ok) => ok || handOut(limit))
     const { handle, addresses } = latest()
     if (!handle || !addresses || screen?.aborted) return Promise.resolve(false)
-    const stageLap = lapTimer()
+    const stageLap = telemetry.lapTimer()
     const onStage = (stage: DepositStage) =>
-      fireEvent("deposit_resolve_stage", { stage, prev_stage_ms: stageLap() })
+      telemetry.event("deposit_resolve_stage", { stage, prev_stage_ms: stageLap() })
     const signal = screen
     const next = run(
       () => addresses.depositAddress(handle, { onStage, publishingLimit: limit, signal }),

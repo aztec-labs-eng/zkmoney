@@ -7,7 +7,7 @@
  * broadcasts task then proves the broadcast that tells the relayer it exists.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { getAddress, type Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -48,25 +48,13 @@ import {
   RegistrationPendingError,
   railPendingOf,
   type RailQuery,
-} from "@obsidion/front-core"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
-import {
-  AddressesPublishingError,
-  addressesPublishing,
-} from "@obsidion/wallet-features/deposit/addressesPublishing"
-import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
-
-/** Progress stages for a wallet-driven deposit. */
-export type DepositStage =
-  | "resolving"
-  | "broadcasting"
-  | "connecting"
-  | "minting"
-  | "sending"
-  | "awaiting-browser"
-  | "confirming"
-  | "done"
+  l1PublicClient,
+  requireTupleField,
+  type Page,
+} from "@obsidion/front-core/headless"
+import { AddressesPublishingError, addressesPublishing } from "../../deposit/addressesPublishing"
+import type { DepositAddress } from "../../sipa/depositTarget"
+import type { DepositStage } from "../../deposit/depositStart"
 
 /**
  * How many broadcast addresses the pool keeps ready. Each fill burns one sponsored-broadcast slot
@@ -159,13 +147,16 @@ export function slotFloor(salts: ReadonlySet<string>, selfSipaKey: Fr, day: numb
   return used
 }
 
+/** What a derivation reads of the page: its config, its chain and its clock. */
+export type SipaPage = Pick<Page, "config" | "chain" | "now">
+
 /**
  * Everything the address depends on: the salt hashed from this wallet's self-SIPA key, and the
  * Registry's CREATE2 prediction over the resulting recipient hash. Deterministic in `(day, nonce)`,
  * so the broadcast re-derives it rather than threading state through.
  */
 export async function deriveSipa(
-  page: PageFacts,
+  page: SipaPage,
   wallet: ObsidionWallet,
   tuple: OxideEnvTuple,
   keys: SipaKeys,
@@ -221,13 +212,13 @@ export async function deriveSipa(
     tokenAddress: meta.address,
     amount: "0",
     tokenSymbol: meta.symbol,
-    startTime: Date.now(),
+    startTime: page.now(),
   }
   return { address, fields, resolution, user, intent, sipaArgs }
 }
 
 export interface SipaAddressesDeps {
-  page: PageFacts
+  page: SipaPage
   store: SipaDeposits
   wallet: Service<ObsidionWallet>
   keys: Service<SipaKeys>
@@ -292,7 +283,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
   ): Promise<Address> => {
     const run = deriving.then(async () => {
       const records = await loadRecords(store.view)
-      const unpublished = unpublishedSlots(records, keys.recipient.toString(), Date.now())
+      const unpublished = unpublishedSlots(records, keys.recipient.toString(), deps.page.now())
       if (!shown && unpublished >= SELF_SLOTS.lookahead) throw new AddressesPublishingError()
       const day = shown?.day ?? (await chainEpochDay(wallet))
       const nonce = shown?.nonce ?? (await nextNonce(wallet, tuple, keys, day))
@@ -307,7 +298,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
             type: "broadcastOwed",
             address,
             owed: { ...owes, source: { type: "slot" } },
-            at: Date.now(),
+            at: deps.page.now(),
           },
         ],
       ])
@@ -329,14 +320,14 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     maxAgeMs: number,
     filling: boolean,
   ) => {
-    const oldestDay = (Date.now() - maxAgeMs) / DAY_MS
+    const oldestDay = (deps.page.now() - maxAgeMs) / DAY_MS
     const proving = (r: SipaDeposit) => (r.broadcast?.state === "landed" ? 0 : 1)
     const pool = (await loadRecords(store.view))
       .filter((r) => inSipaPool(r, account, tuple, oldestDay) && (filling || !proving(r)))
       .sort((a, b) => proving(a) - proving(b) || a.broadcast!.createdAt - b.broadcast!.createdAt)
     return store.handOut(
       pool.map((r) => r.sipaAddress),
-      Date.now(),
+      deps.page.now(),
     )
   }
 
@@ -351,7 +342,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     maxAgeMs: number = SIPA_POOL_MAX_AGE_MS,
   ) => {
     const tuple = await deps.page.chain.oxideTuple.read()
-    const oldestDay = (Date.now() - maxAgeMs) / DAY_MS
+    const oldestDay = (deps.page.now() - maxAgeMs) / DAY_MS
     const account = keys.recipient.toString()
     const pooled = (await loadRecords(store.view)).filter((r) =>
       inSipaPool(r, account, tuple, oldestDay),
@@ -436,7 +427,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       // relayer it exists — so it is handed back now and its broadcast lands behind it.
       const address = await deriveSlot(wallet, tuple, keys, {
         kind: "deposit",
-        shownAt: Date.now(),
+        shownAt: deps.page.now(),
       })
       return { address, name, publish: publish(address, opts?.onStage), source: "derived" }
     },
@@ -469,7 +460,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
         await chainEpochDay(wallet),
       )
       if (!found) return false
-      await deriveSlot(wallet, tuple, keys, { kind: "deposit", shownAt: Date.now() }, found)
+      await deriveSlot(wallet, tuple, keys, { kind: "deposit", shownAt: deps.page.now() }, found)
       return true
     },
     /**

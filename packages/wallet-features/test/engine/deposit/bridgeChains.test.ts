@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { BaseError, HttpRequestError, LimitExceededRpcError, TimeoutError } from "viem"
-import type { BridgeInQuote, DepositTokenOption } from "@obsidion/front-core"
-import type { AcrossBridge } from "@obsidion/config-client"
+import type { BridgeInQuote, DepositTokenOption } from "@obsidion/front-core/headless"
 import {
   bridgeCharged,
   bridgeCredit,
@@ -18,13 +17,17 @@ import {
   firstDepositNetwork,
   isUnreachable,
   preferredBridgeChain,
-} from "../../../src/features/deposit/bridgeChains"
+} from "../../../src/engine/deposit/bridgeChains"
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 const USDT = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"
-type Chain = AcrossBridge["chains"][number]
-const chain = (chainId: number, name: string, inTokens: Chain["in"]): Chain =>
-  ({ chainId, name, etaMinutes: 2, rpcUrl: "https://rpc", in: inTokens, out: [] } as Chain)
+type Token = { symbol: string; address?: string; native?: true; comingSoon?: true }
+type Chain = { chainId: number; name: string; in: Token[] }
+const chain = (chainId: number, name: string, inTokens: Token[]): Chain => ({
+  chainId,
+  name,
+  in: inTokens,
+})
 
 describe("preferredBridgeChain", () => {
   it("opens on the profile's first chain that is not the L1", () => {
@@ -171,7 +174,7 @@ describe("bridgeRoutes", () => {
         { symbol: "USDC", address: USDC },
       ]),
     ],
-  } as AcrossBridge
+  }
 
   it("lists the chains with a token to bridge now, in profile order, every token with a landing", () => {
     const routes = bridgeRoutes(bridge, [coin("USDC")])

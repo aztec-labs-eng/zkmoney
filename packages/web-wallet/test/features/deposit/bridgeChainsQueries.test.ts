@@ -7,7 +7,7 @@ import {
   type BridgeInProvider,
   type BridgeInQuoteRequest,
 } from "@obsidion/front-core"
-import { bridgeInQueries, bridgeInSource } from "../../../src/features/deposit/bridgeChains"
+import { bridgeInQueries, bridgeInSource } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
 import { testQuery } from "../../support/query"
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address

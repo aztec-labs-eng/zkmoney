@@ -1,6 +1,6 @@
 /** What the send-from-wallet sheet shows, from its flow's state. */
-import type { FundState } from "./DepositFromWalletModal/fundFromWalletTransition"
-import type { L1TokenBalance } from "@obsidion/front-core"
+import type { FundState } from "../engine/deposit/fundFromWalletTransition"
+import type { L1TokenBalance } from "@obsidion/front-core/headless"
 
 /** The review's fee moved since it was entered; a fee first read on the review is no change. */
 export const selectFeeChanged = (s: FundState, fee: string | undefined): boolean =>

@@ -1,18 +1,18 @@
 /** What the deposit screen shows, from its flow's state. */
 import {
   holdArrival,
+  permittedAccount,
   type SipaDeposit,
   type UnresolvedSend,
   type UnresolvedSendState,
-} from "@obsidion/front-core"
-import { permittedAccount } from "../../session/l1Wallet"
+} from "@obsidion/front-core/headless"
 import type {
   AccountWait,
   DepositEntry,
   DepositScreenState,
   DepositSheet,
   WalletView,
-} from "./DepositScreen/depositScreenTransition"
+} from "./depositScreenTransition"
 
 /** The sheet the deposit modal shows over its own steps. */
 export type EntrySheet = DepositSheet | { kind: "switch"; wait: AccountWait }

@@ -1,11 +1,13 @@
 /** The deposit screen's state: which sheet shows, the wallet steps held, and the address's reads. */
 import type { Hex } from "viem"
-import type { UnresolvedSend } from "@obsidion/front-core"
-import { permittedAccount } from "../../../session/l1Wallet"
-import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
-import type { DepositIntent, WalletKind } from "../DepositFlow/DepositFlow"
-import type { SentDeposit } from "../DepositFromWalletModal/DepositFromWalletModal"
-import type { DepositStart } from "../depositStart"
+import {
+  permittedAccount,
+  type SavedL1Wallet,
+  type UnresolvedSend,
+} from "@obsidion/front-core/headless"
+import type { DepositStart } from "../../deposit/depositStart"
+import type { DepositIntent, WalletKind } from "../../deposit/depositStart"
+import type { SentDeposit } from "../../deposit/sentDepositRecord"
 
 /** An amount typed on one sheet, for the next one to start from. */
 export interface CarriedAmount {

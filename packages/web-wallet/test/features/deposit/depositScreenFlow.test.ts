@@ -16,24 +16,25 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core"
 import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
-import type { L1WalletView } from "../../../src/session/l1Wallet"
 import {
   COPIED_MS,
   openDepositScreenFlow,
   type DepositScreenInputs,
-} from "../../../src/features/deposit/DepositScreen/depositScreenFlow"
+} from "@obsidion/wallet-features/engine/deposit/depositScreenFlow"
 import {
   depositScreenStart,
   type DepositScreenState,
-} from "../../../src/features/deposit/DepositScreen/depositScreenTransition"
+} from "@obsidion/wallet-features/engine/deposit/depositScreenTransition"
 import {
   selectDepositHold,
   selectEntry,
   selectEntrySheet,
-} from "../../../src/features/deposit/depositScreenView"
-import type { SavedL1Wallet } from "../../../src/session/savedL1Wallets"
-import type { SentDeposit } from "../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal"
+} from "@obsidion/wallet-features/engine/deposit/depositScreenView"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
+import type { SavedL1Wallet } from "@obsidion/front-core"
+import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
+import type { L1WalletView } from "@obsidion/front-core"
+import { testPlatform } from "../../support/page"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
 const OTHER = `0x${"b2".repeat(20)}` as Hex
@@ -96,6 +97,7 @@ function world(
   const flow = openDepositScreenFlow(
     {
       l1Wallet: { view: wallet.readonly },
+      platform: testPlatform(),
       clock: { now: () => seconds.get() + 500, seconds: seconds.readonly },
       initial: {
         ...depositScreenStart(undefined, { picking: "closed", symbol: "DAI", now: 0 }),

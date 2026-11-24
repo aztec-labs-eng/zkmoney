@@ -65,7 +65,6 @@ import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
 import { landingRate, type LandingRate } from "@obsidion/front-core"
-import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
 import { createPreparedTicket, type PreparedTicket } from "../features/onboarding/goldenTicket"
 import { pageTicketOffer, type PageTicketOffer } from "@obsidion/front-core"
@@ -104,7 +103,7 @@ import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
 import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
 import { wagmiConfig } from "../session/wagmi"
-import { openL1Wallet, type L1Wallet } from "../session/l1Wallet"
+import { openL1Wallet } from "../session/l1Wallet"
 import type { PageChain } from "../session/pageChain"
 import {
   createPageChain,
@@ -116,11 +115,13 @@ import {
 } from "./pageChain"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
-import type { DepositStart } from "../features/deposit/depositStart"
+import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { WithdrawStart } from "../features/withdraw/WithdrawFlow/withdrawStart"
 import type { PayStart } from "../features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
+import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
+import type { L1Wallet } from "@obsidion/front-core"
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
 export interface Page extends EnginePage, PageSessions, PageReads {

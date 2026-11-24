@@ -49,7 +49,10 @@ import {
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { ExecutorSession } from "./rotationBroadcastExecutor"
-import { deriveSipa, sipaPoolDeployment } from "../deposit/sipaAddresses"
+import {
+  deriveSipa,
+  sipaPoolDeployment,
+} from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
 
 /** What a broadcast publishes for one address. */
 export interface SipaPublishInputs {

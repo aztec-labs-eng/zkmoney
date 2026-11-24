@@ -31,7 +31,6 @@ import { createNode, Network } from "@obsidion/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
 import { browserAuthErrors, browserIdentityMap } from "../../src/platform/browserPlatform"
 import type { Page } from "../../src/app/sessionDeps"
-import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
@@ -61,6 +60,7 @@ import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEsti
 import { networkReadiness } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
 import { l1PublicClient } from "../../src/config/oxideTuple"
 import { pageBackupReminder } from "../../src/features/backupPasskey/backupReminder"
+import { createWalletPrompt } from "@obsidion/front-core"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
@@ -134,6 +134,14 @@ function lazy<T extends object>(build: () => T): T {
     get: (_, key) => (built ??= build())[key as keyof T],
   })
 }
+
+/** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
+export const testPlatform = () => ({
+  ...browserHost(),
+  now: () => Date.now(),
+  l1Wallet: browserL1Wallet(testWagmi),
+  l1: browserL1Exits(defaultConfig, testWagmi, createPace()),
+})
 
 /**
  * A visible page over the test's wallet database, with `auth` and `config` in place of its own, its

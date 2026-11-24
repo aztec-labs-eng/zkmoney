@@ -5,14 +5,13 @@
  */
 import { describe, expect, it } from "vitest"
 import type { Address, Hash, Hex } from "viem"
-import type { SipaDeposit } from "@obsidion/front-core"
-import {
-  pendingDepositRecord,
-  sentDepositRecord,
-} from "../../../src/features/deposit/sentDepositRecord"
-import { ROW_DAI, ROW_USDC } from "../../support/depositTokens"
+import type { SipaDeposit } from "@obsidion/front-core/headless"
+import { pendingDepositRecord, sentDepositRecord } from "../../src/deposit/sentDepositRecord"
 
 const L1_CHAIN_ID = 11155111
+const NOW = 1_700_000_100_000
+const ROW_DAI = "0x00000000000000000000000000000000000000da" as Address
+const ROW_USDC = "0x00000000000000000000000000000000000000c6" as Address
 const SIPA = `0x${"11".repeat(20)}` as Address
 const FUNDING_TX = `0x${"e6".repeat(32)}` as Hash
 const SWEEP_TX = `0x${"5e".repeat(32)}` as Hash
@@ -55,8 +54,7 @@ const placeholder = (patch: Partial<SipaDeposit> = {}): SipaDeposit =>
 
 describe("pendingDepositRecord", () => {
   it("stands in with the sent figures, the quoted fee in base units and blank note fields", () => {
-    const before = Date.now()
-    const pending = pendingDepositRecord(SENT, L1_CHAIN_ID, FACTS)
+    const pending = pendingDepositRecord(SENT, L1_CHAIN_ID, FACTS, NOW)
 
     expect(pending).toMatchObject({
       sipaAddress: SIPA,
@@ -75,7 +73,7 @@ describe("pendingDepositRecord", () => {
       recipientHash: "",
       recoveryAddress: "",
     })
-    expect(pending.startTime).toBeGreaterThanOrEqual(before)
+    expect(pending.startTime).toBe(NOW)
   })
 })
 
@@ -83,7 +81,13 @@ describe("sentDepositRecord", () => {
   it("keeps the charged figures over a freshly resolved address", () => {
     // Resolution seeds the record before any transfer exists: a zero amount there is "nothing sent
     // yet", never "this deposit was for nothing".
-    const merged = sentDepositRecord(SENT, placeholder({ phase: "resolved" }), L1_CHAIN_ID, FACTS)!
+    const merged = sentDepositRecord(
+      SENT,
+      placeholder({ phase: "resolved" }),
+      L1_CHAIN_ID,
+      FACTS,
+      NOW,
+    )!
 
     expect(merged.amount).toBe(SENT.amount)
     expect(merged.phase).toBe("funding")
@@ -98,7 +102,7 @@ describe("sentDepositRecord", () => {
     })
 
     const usdc = { ...SENT, tokenSymbol: "USDC", tokenAddress: ROW_USDC, tokenDecimals: 6 }
-    const merged = sentDepositRecord(usdc, pooled, L1_CHAIN_ID, FACTS)!
+    const merged = sentDepositRecord(usdc, pooled, L1_CHAIN_ID, FACTS, NOW)!
 
     expect(merged.tokenSymbol).toBe("USDC")
     expect(merged.tokenDecimals).toBe(6)
@@ -118,7 +122,7 @@ describe("sentDepositRecord", () => {
       sweepTxHash: SWEEP_TX,
     })
 
-    const merged = sentDepositRecord(SENT, swept, L1_CHAIN_ID, FACTS)!
+    const merged = sentDepositRecord(SENT, swept, L1_CHAIN_ID, FACTS, NOW)!
 
     expect(merged).toMatchObject({
       phase: "sweeping",
@@ -140,14 +144,14 @@ describe("sentDepositRecord", () => {
       recoveryTxHash: SWEEP_TX,
     })
 
-    const merged = sentDepositRecord(SENT, recovered, L1_CHAIN_ID, FACTS)!
+    const merged = sentDepositRecord(SENT, recovered, L1_CHAIN_ID, FACTS, NOW)!
 
     expect(merged).toMatchObject({ phase: "recovered", amount: "0", tokenSymbol: "USDT" })
     expect(merged.fundingTxHash).toBe(FUNDING_TX)
   })
 
   it("is the stand-in alone while the store holds nothing for the address", () => {
-    expect(sentDepositRecord(SENT, undefined, L1_CHAIN_ID, FACTS)).toMatchObject({
+    expect(sentDepositRecord(SENT, undefined, L1_CHAIN_ID, FACTS, NOW)).toMatchObject({
       phase: "funding",
       amount: SENT.amount,
     })
@@ -155,6 +159,6 @@ describe("sentDepositRecord", () => {
 
   it("falls back to the store while the quote is unknown", () => {
     const stored = placeholder()
-    expect(sentDepositRecord(SENT, stored, L1_CHAIN_ID, undefined)).toBe(stored)
+    expect(sentDepositRecord(SENT, stored, L1_CHAIN_ID, undefined, NOW)).toBe(stored)
   })
 })

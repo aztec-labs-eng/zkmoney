@@ -5,7 +5,7 @@
  * the sweeps they left pending and marks `depositsReplayed`. A previous account (a backup passkey's
  * rotation) runs through the same scan and claim passes on the watcher's own schedule.
  */
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Address } from "viem"
 import {
   deploymentScanRange,
@@ -37,7 +37,10 @@ import {
   type SipaRow,
   type Task,
   type Service,
-  type Session,
+  type Page,
+  type TokenServices,
+  l1PublicClient,
+  requireTupleField,
   pinnedToken,
   railRows,
   windowKeys,
@@ -47,7 +50,7 @@ import {
   type openSipaDiscovery,
   type openSipaKeys,
   type RegistrationReads,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   migrationDirectCommitment,
   SipaSelfResolver,
@@ -56,11 +59,8 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
-import { fireEvent } from "../../lib/analytics"
-import { registrationScheduleForSipa } from "@obsidion/wallet-features/engine/registration/registrationDetection"
-import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
+import { registrationScheduleForSipa } from "../registration/registrationDetection"
+import { l2TokenService } from "../../token/l2TokenService"
 import type { createSipaAddresses } from "./sipaAddresses"
 import type { fundDeposit, FundDepositParams } from "./fundDeposit"
 
@@ -76,7 +76,7 @@ const IDLE_MS = 60_000
  * in any order, so `endTime` tells history from a live claim. A claim with no `endTime` is history.
  */
 export function createClaimSweepReporter(
-  since: number = Date.now(),
+  since: number,
 ): (records: readonly SipaDeposit[]) => SipaDeposit[] {
   const seen = new Set<string>()
   return (records) =>
@@ -131,11 +131,12 @@ export interface SipaPipelineDeps {
   wakeBroadcasts(): void
   /** The upgrade runs, whose direct deposits each get a record. */
   upgrades: Pick<UpgradeActivity, "directBatches">
-  page: Pick<Session["page"], "config" | "chain" | "tokenServices">
+  /** The page's config, chain and clock, the account's token services, and where passes report. */
+  page: Pick<Page, "config" | "chain" | "now" | "platform"> & { tokenServices: TokenServices }
 }
 
 /** A pass's inputs read once per run. */
-async function railInputs(page: PageFacts, store: SipaDeposits, networkId: string) {
+async function railInputs(page: SipaPipelineDeps["page"], store: SipaDeposits, networkId: string) {
   const { config } = page
   const tuple = await page.chain.oxideTuple.read()
   const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
@@ -161,13 +162,13 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   const window = createResolverWindow(RESOLVER_SLOTS)
   const ownWindow = createResolverWindow(SELF_SLOTS)
   // Addresses are keyed by the chain's UTC day, not the device's.
-  const chainNow = () => chainTime.get() ?? Date.now()
+  const chainNow = () => chainTime.get() ?? deps.page.now()
   /**
    * What the last scan failed, written by `sipaScan` alone: a clean claim run after a clean one
    * replays the deposits.
    */
   const scanFailed = memoryStore<number | undefined>(undefined)
-  const reportSweeps = createClaimSweepReporter()
+  const reportSweeps = createClaimSweepReporter(deps.page.now())
   const reportFailures = createSyncFailureReporter()
   /** The tasks' and `passFor`'s passes, one at a time. */
   const oneAtATime = passQueue()
@@ -287,9 +288,12 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       const scanFailures = scanFailed.get()
       if (scanFailures === 0 && result.failed === 0) deps.milestones.mark("depositsReplayed")
       if (reportFailures((scanFailures ?? 0) + result.failed))
-        fireEvent("action_failed", { action: "deposit:sync", code: "note_sync_failed" })
+        deps.page.platform.telemetry.event("action_failed", {
+          action: "deposit:sync",
+          code: "note_sync_failed",
+        })
       for (const r of reportSweeps(await loadRecords(store.view))) {
-        fireEvent("deposit_swept", {
+        deps.page.platform.telemetry.event("deposit_swept", {
           duration_ms: r.endTime! - r.startTime,
           ...(r.intent === "registration" && { registration: true }),
         })
@@ -307,7 +311,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   /** What every pass leaves for the screens. */
   const observed = (result: SipaScanResult) => {
     if (result.chainTime !== undefined) chainTime.set(result.chainTime)
-    observedAt.set(Date.now())
+    observedAt.set(deps.page.now())
   }
 
   const check: Task = task("sipaCheck", {
@@ -455,19 +459,12 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   }
 }
 
-declare module "@obsidion/front-core" {
+declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     sipaKeys: ReturnType<typeof openSipaKeys> | null
     sipaDiscovery: ReturnType<typeof openSipaDiscovery>
     sipaAddresses: ReturnType<typeof createSipaAddresses> | null
     sipaPipeline: ReturnType<typeof sipaPipeline> | null
     fundDeposit: (params: FundDepositParams) => ReturnType<typeof fundDeposit>
-  }
-  interface SessionTasks {
-    bridgeInTracker: Task
-    bridgeInRebuild: Task
-    sipaCheck: Task | null
-    sipaScan: Task | null
-    sipaClaim: Task | null
   }
 }

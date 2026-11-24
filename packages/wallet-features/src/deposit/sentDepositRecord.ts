@@ -5,8 +5,24 @@
  * placeholder, stamped from the manifest token before anything was sent there, so the merge keeps
  * the charged figures over a placeholder's and takes every other field the store holds.
  */
-import type { SipaDeposit, DepositDisplayFacts } from "@obsidion/front-core"
-import type { SentDeposit } from "./DepositFromWalletModal/DepositFromWalletModal"
+import type { SipaDeposit, DepositDisplayFacts } from "@obsidion/front-core/headless"
+import type { Address, Hex } from "viem"
+
+/**
+ * A transfer the wallet broadcast to a deposit address, with what the caller needs to show the
+ * deposit's progress before discovery fills its record.
+ */
+export interface SentDeposit {
+  address: Address
+  txHash: Hex
+  /** Charged amount, display units of the sent token. */
+  amount: string
+  tokenSymbol: string
+  tokenAddress: Address
+  tokenDecimals: number
+  walletName?: string
+  walletAddress?: Hex
+}
 
 /**
  * Display-only stand-in for the deposit discovery has not recorded yet. It carries the quoted
@@ -16,6 +32,7 @@ export function pendingDepositRecord(
   sent: SentDeposit,
   l1ChainId: number,
   facts: DepositDisplayFacts,
+  now: number,
 ): SipaDeposit {
   return {
     sipaAddress: sent.address,
@@ -26,7 +43,7 @@ export function pendingDepositRecord(
     tokenAddress: sent.tokenAddress,
     tokenDecimals: sent.tokenDecimals,
     l1ChainId,
-    startTime: Date.now(),
+    startTime: now,
     fundingTxHash: sent.txHash,
     walletName: sent.walletName,
     walletAddress: sent.walletAddress,
@@ -63,9 +80,10 @@ export function sentDepositRecord(
   sent: SentDeposit,
   stored: SipaDeposit | undefined,
   l1ChainId: number,
-  facts?: DepositDisplayFacts,
+  facts: DepositDisplayFacts | undefined,
+  now: number,
 ): SipaDeposit | undefined {
   if (!facts) return stored
-  const pending = pendingDepositRecord(sent, l1ChainId, facts)
+  const pending = pendingDepositRecord(sent, l1ChainId, facts, now)
   return stored ? { ...pending, ...knownFields(stored) } : pending
 }
