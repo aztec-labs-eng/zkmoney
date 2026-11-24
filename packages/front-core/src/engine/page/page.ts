@@ -262,9 +262,19 @@ export type OpenSourceChain = (
   historic: OxideEnvTuple,
 ) => Promise<SourceChain>
 
-/** The keys a retired rollup's account opens under: the session's secret key and passkey provider. */
+/**
+ * The keys a retired rollup's account opens under: the session's secret key and passkey provider,
+ * and the account's record with a provider for its root passkey, since an older network's account
+ * derives from the identity's root key, whichever passkey the session holds.
+ */
 export interface SourceChainKeys extends Pick<AlphaAuthService, "getSecretKey"> {
   sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined>
+  accountRecord(l2Address: string): Promise<RecoveryMetadata | undefined>
+  providerFor(passkey: {
+    credentialId: string
+    pubkeyHex: string
+    passkeys: readonly string[]
+  }): AlphaAuthProvider
 }
 
 /** Where the front goes when the wallet leaves the page. */
