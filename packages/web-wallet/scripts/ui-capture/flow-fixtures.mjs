@@ -68,9 +68,7 @@ export function flowFixturePlugin(walletDir) {
     ].map((file) => path.join(walletDir, "src", file)),
   )
   const rotationReaders = new Set(
-    ["ui/PasskeysModal.tsx", "app/sessionTasks.ts"].map((file) =>
-      path.join(walletDir, "src", file),
-    ),
+    ["ui/PasskeysModal.tsx"].map((file) => path.join(walletDir, "src", file)),
   )
   return {
     name: "wallet-ui-flow-fixtures",
@@ -106,6 +104,13 @@ export function flowFixturePlugin(walletDir) {
         owner === path.join(walletDir, "src/app/pageChain.ts")
       ) {
         return path.join(fixtures, "withdraw-quote.ts")
+      }
+      // The bell reads the backup fixture's saved attempt through the account's rotation records.
+      if (
+        source === "@obsidion/front-core" &&
+        owner === path.join(walletDir, "src/app/sessionTasks.ts")
+      ) {
+        return path.join(fixtures, "backup-rotations.ts")
       }
       if (source === "@obsidion/front-core" && capacityReaders.has(owner)) {
         return path.join(fixtures, "capacity.ts")

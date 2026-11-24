@@ -1,13 +1,32 @@
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { ProvingStage } from "@obsidion/core/types"
 import type { Prover, Session } from "@obsidion/front-core"
-import { runOperation, type OperationFlow, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import {
+  runOperation,
+  type OperationFlow,
+  type OperationHandle,
+} from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { activeNamespace } from "../../../src/session/session"
 import type { Page } from "../../../src/app/sessionDeps"
 import { TX_HASH } from "./data"
 
-const STATES = ["success", "post-signing-failure", "retry", "pending", "signing", "signing-failure", "signing-retry", "no-signing", "failure", "loading", "no-voucher", "claimed", "terminal", "warning"] as const
+const STATES = [
+  "success",
+  "post-signing-failure",
+  "retry",
+  "pending",
+  "signing",
+  "signing-failure",
+  "signing-retry",
+  "no-signing",
+  "failure",
+  "loading",
+  "no-voucher",
+  "claimed",
+  "terminal",
+  "warning",
+] as const
 type FixtureState = (typeof STATES)[number]
 const KEY = "ui-capture.flow-state"
 
@@ -80,7 +99,12 @@ interface OperationOptions {
 }
 
 /** A pending fixture deliberately never settles; closing its context releases its timers. */
-export async function operation(name: string, onStage?: (stage: "proving" | "submitting") => void, signing = false, options: OperationOptions = {}) {
+export async function operation(
+  name: string,
+  onStage?: (stage: "proving" | "submitting") => void,
+  signing = false,
+  options: OperationOptions = {},
+) {
   const state = fixtureState()
   const attempt = (attempts.get(name) ?? 0) + 1
   attempts.set(name, attempt)
@@ -100,10 +124,12 @@ export async function operation(name: string, onStage?: (stage: "proving" | "sub
     if (failed) throw new Error("The signing request was declined. Try again.")
   }
   const proving = current
-  if (proving) await proving.prover.turn(async ({ stage }) => stage(ProvingStage.Proving, proving.operationId))
+  if (proving)
+    await proving.prover.turn(async ({ stage }) => stage(ProvingStage.Proving, proving.operationId))
   if (state === "pending") await new Promise<void>(() => {})
   await pause(2400)
-  if (state === "post-signing-failure") throw new Error("The transaction could not be submitted. Try again.")
+  if (state === "post-signing-failure")
+    throw new Error("The transaction could not be submitted. Try again.")
   const txHash = options.txHash ?? TX_HASH
   if (options.onTxHash) await options.onTxHash(txHash)
   else if (current) await current.operations.apply(current.operationId, { type: "sent", txHash })
