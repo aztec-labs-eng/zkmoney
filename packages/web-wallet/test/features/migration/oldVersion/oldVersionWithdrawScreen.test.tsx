@@ -49,7 +49,7 @@ vi.mock("../../../../src/session/useL1Wallet", () => ({
   useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
 }))
-vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", () => ({}))
+vi.mock("../../../../src/features/deposit/recovery/strandedToken", () => ({}))
 vi.mock("@obsidion/wallet-features/engine/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
 vi.mock("../../../../src/features/migration/migrationDialog", () => ({
   openMigrationDialog: vi.fn(),

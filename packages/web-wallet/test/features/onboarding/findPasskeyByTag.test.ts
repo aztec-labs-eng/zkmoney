@@ -25,6 +25,7 @@ import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
 import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
+import { backupPasskeyOutcomeFor } from "../../../src/lib/backupPasskeyTelemetry"
 
 const h = vi.hoisted(() => ({
   service: undefined as unknown,
@@ -124,6 +125,7 @@ const page = {
   config: { rpId: "localhost" },
   chain,
   oxideGenerations: loadOxideGenerations,
+  platform: { passkey: { backupPasskeyOutcomeFor } },
 } as never
 const account = {
   getAddress: () => ({ toString: () => ADDR }),

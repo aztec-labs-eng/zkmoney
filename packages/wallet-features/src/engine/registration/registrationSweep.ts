@@ -1,5 +1,3 @@
-import type { Pace } from "@obsidion/core/cadence"
-import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 /**
  * Manual sweep for a funded registration deposit: the user submits the relayer's own
  * register-deploy-and-sweep for a SIPA no relayer picked up. It registers the name, pays the
@@ -14,10 +12,10 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
  */
 
 import { createPublicClient, formatUnits, type Address, type Hex, type PublicClient } from "viem"
-import type { Config } from "wagmi"
 import { registrationFloor } from "@obsidion/core/constants"
 import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@obsidion/sdk"
 import {
+  accountServiceFor,
   buildRegistrationR1Install,
   buildRegistrationSelfSweepCall,
   createOxideL1Reader,
@@ -40,11 +38,18 @@ import {
   type SipaProcessingState,
   type SipaSweepSubject,
   type SubmittedTx,
+  type DepositTokenFacts,
+  type Page,
   type Session,
+  type SignupStash,
   readRegistrationSchedule,
   seededRegistrationSalt,
   type L1ExitChannel,
+  type L1Exits,
   type L1ExitStage,
+  l1Transport,
+  oxideAccountPasskey,
+  requireTupleField,
   sipaFundingTokens,
   type OnboardingKeys,
   assertSweepCapacity,
@@ -52,13 +57,12 @@ import {
   revertedSweepError,
   submitSweep,
   sweepManifestFrom,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "../../config/oxideTuple"
-import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { fmt } from "../../fmt"
+import type { AskRules } from "../../registration/registrationAsk"
+import copy from "../../registration/registrationSweep.copy"
 import { requireNameClaim } from "./nameClaim"
 
 /** A blocked verdict throws Predicate's own reason, stopping the sweep before signing. */
@@ -76,7 +80,8 @@ export async function assertScreened(
 }
 
 export interface ManualRegistrationSweepOptions {
-  wagmi: Config
+  /** This build's registration asks, which a re-issued claim's ticket is read against. */
+  rules: AskRules
   /** Recovered account keys — the caller runs the passkey assertion so the prompt has UI context. */
   keys: Pick<OnboardingKeys, "secretKey" | "account">
   /** Bridge mode: the address the deposit fee is paid to. */
@@ -87,8 +92,6 @@ export interface ManualRegistrationSweepOptions {
   screen?: AddressScreener["screen"]
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
-  /** The page's: the L1 receipt wait polls at its interval. */
-  pace: Pick<Pace, "foreignMs">
   /** Progress the sweep makes before it reaches a channel stage, such as waiting out a name-claim refusal. */
   onNotice?: (message: string) => void
 }
@@ -114,14 +117,22 @@ export interface RegistrationSweepDeps {
   channel(): Promise<L1ExitChannel>
   registrations: Pick<RegistrationStore, "apply">
   sipaDeposits: Pick<SipaDeposits, "get" | "apply">
+  /** Wall time, ms epoch. */
+  now(): number
 }
 
-/** `runRegistrationSweep` over this browser's deployment, L1 reads and exit channel. */
+/** What a manual sweep reads and writes of the session and of the page it runs on. */
+export type RegistrationSweepSession = Pick<
+  Session,
+  "registrations" | "sipaDeposits" | "nameClaims" | "sipaProcessingObserver"
+> & {
+  signup?: Pick<SignupStash, "grantToken">
+  page: Page & DepositTokenFacts
+}
+
+/** `runRegistrationSweep` over the page's deployment, L1 reads and exit channel. */
 export async function manualRegistrationSweep(
-  session: Pick<
-    Session,
-    "registrations" | "sipaDeposits" | "nameClaims" | "sipaProcessingObserver" | "signup" | "page"
-  >,
+  session: RegistrationSweepSession,
   record: PendingRegistrationRecord,
   opts: ManualRegistrationSweepOptions,
 ): Promise<Hex> {
@@ -134,7 +145,18 @@ export async function manualRegistrationSweep(
       client: publicClient,
       reader: createOxideL1Reader(publicClient),
       derive: createRegistrationSipaDeriver({ publicClient, env, tuple }),
-      claim: (...args) => requireNameClaim(session, ...args),
+      claim: (...args) =>
+        requireNameClaim(
+          {
+            nameClaims: session.nameClaims,
+            registrations: session.registrations,
+            signup: session.signup,
+            page: session.page,
+            rules: opts.rules,
+            accountService: (keys, grantToken) => accountServiceFor(config, keys, grantToken),
+          },
+          ...args,
+        ),
       schedule: () => readRegistrationSchedule(session.page),
       cap: () =>
         chain.feeTokenBridgeTuple
@@ -146,13 +168,15 @@ export async function manualRegistrationSweep(
         Promise.resolve(undefined),
       channel: () =>
         registrationSweepChannel(
-          config,
+          session.page.platform.l1,
+          config.l1ChainId,
           record,
           createPublicClient({ transport: l1Transport(config) }),
           opts,
         ),
       registrations: session.registrations,
       sipaDeposits: session.sipaDeposits,
+      now: session.page.now,
     },
     record,
     opts,
@@ -166,7 +190,7 @@ export async function manualRegistrationSweep(
 export async function runRegistrationSweep(
   deps: RegistrationSweepDeps,
   record: PendingRegistrationRecord,
-  opts: ManualRegistrationSweepOptions,
+  opts: Pick<ManualRegistrationSweepOptions, "keys" | "screen" | "onNotice">,
 ): Promise<Hex> {
   const { env, tuple, client: publicClient } = deps
   const submitted = record.submittedSweep
@@ -175,7 +199,7 @@ export async function runRegistrationSweep(
       "unknown",
       deps.registrations.apply(record.sipaAddress, { type: "sweepSubmitted", tx }),
     )
-  if (submitted && !(await submissionGone(publicClient, submitted, learned, Date.now())))
+  if (submitted && !(await submissionGone(publicClient, submitted, learned, deps.now())))
     return settleSweep(deps, record, await deps.channel(), submitted.txHash)
   // A replaced or dropped sweep is cleared; the balance read below refuses a swept address.
   if (submitted)
@@ -334,7 +358,7 @@ export async function runRegistrationSweep(
   )
 
   const hash = await submitSweep(channel, call.to, call.data)
-  const at = Date.now()
+  const at = deps.now()
   const sent = await bestEffort("unknown", publicClient.getTransaction({ hash }))
   const saved = {
     type: "sweepSubmitted",
@@ -372,38 +396,33 @@ async function settleSweep(
   return hash
 }
 
-/** Same channel split as the plain self-sweep: injected wallet, or the desktop helper page. */
+/** Same channel split as the plain self-sweep: the connected wallet, or the helper page. */
 async function registrationSweepChannel(
-  config: WebWalletConfig,
+  l1: L1Exits,
+  chainId: number,
   record: PendingRegistrationRecord,
   publicClient: PublicClient,
   opts: ManualRegistrationSweepOptions,
 ): Promise<L1ExitChannel> {
-  if (!isDesktopL1SubmitActive()) {
-    return await injectedWalletChannel(config, {
-      pace: opts.pace,
-      wagmi: opts.wagmi,
-      from: opts.from,
-      onStage: opts.onStage,
-    })
+  if (!l1.viaHelperPage()) {
+    return await l1.walletChannel({ from: opts.from, onStage: opts.onStage })
   }
   if (!opts.destination) {
     throw new WalletError("sweep.tipDestinationMissing")
   }
-  return desktopBridgeChannel({
+  return l1.helperPageChannel({
     destination: opts.destination,
-    chainId: config.l1ChainId,
+    chainId,
     publicClient,
     display: {
-      title: "Register your zk.money name",
+      title: copy.helperPage.title,
       lines: [
-        ["Name", `${record.tag}.zk.money`],
-        ["Deposit address", record.sipaAddress],
-        ["Network tip to", opts.destination],
+        [copy.helperPage.name, fmt(copy.helperPage.nameValue, { tag: record.tag })],
+        [copy.helperPage.depositAddress, record.sipaAddress],
+        [copy.helperPage.tipTo, opts.destination],
       ],
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
-    pace: opts.pace,
   })
 }

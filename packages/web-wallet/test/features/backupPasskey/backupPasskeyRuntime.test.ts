@@ -95,8 +95,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   observeSipas: fakes.observe,
   getOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
 }))
-vi.mock("../../../src/features/deposit/recovery/sipaRecovery", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/deposit/recovery/sipaRecovery")>()),
+vi.mock("../../../src/features/deposit/recovery/strandedToken", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/deposit/recovery/strandedToken")>()),
   readStrandedToken: fakes.readStrandedToken,
 }))
 vi.mock("../../../src/features/backupPasskey/rotationPublish", async (importOriginal) => ({
