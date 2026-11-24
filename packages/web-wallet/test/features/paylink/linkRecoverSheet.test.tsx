@@ -3,6 +3,7 @@ import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import { asOperation } from "../../support/handOff"
+import { inSession } from "../../support/session"
 
 const h = vi.hoisted(() => ({
   recoverSponsoredLink: vi.fn(),
@@ -40,15 +41,17 @@ describe("LinkRecoverModal", () => {
     // default parameter takes over.
     act(async () => {
       root.render(
-        <LinkRecoverModal
-          action={action}
-          deps={deps as never}
-          fragment="frag"
-          amount="30 DAI"
-          createdMs={CREATED_MS}
-          untilClaimableSec={Math.floor(CREATED_MS / 1000) + 86_400}
-          onClose={onClose}
-        />,
+        inSession(
+          <LinkRecoverModal
+            action={action}
+            deps={deps as never}
+            fragment="frag"
+            amount="30 DAI"
+            createdMs={CREATED_MS}
+            untilClaimableSec={Math.floor(CREATED_MS / 1000) + 86_400}
+            onClose={onClose}
+          />,
+        ),
       )
     })
 

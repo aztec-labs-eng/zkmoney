@@ -72,7 +72,7 @@ const FACTS = {
 }
 
 const { closeSession } = await import("../../../src/session/session")
-const { openTestSession } = await import("../../support/session")
+const { inSession, openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
     openTestSession({
@@ -119,21 +119,25 @@ describe("DepositScreen limits in the address sheet", () => {
   const render = () =>
     act(async () => {
       root.render(
-        <MemoryRouter>
-          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen claimName={noClaim} />
-          </ScreeningProvider>
-        </MemoryRouter>,
+        inSession(
+          <MemoryRouter>
+            <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
+              <DepositScreen claimName={noClaim} />
+            </ScreeningProvider>
+          </MemoryRouter>,
+        ),
       )
     })
   const renderOverHome = () =>
     act(async () => {
       root.render(
-        <MemoryRouter>
-          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen claimName={noClaim} onClose={() => {}} />
-          </ScreeningProvider>
-        </MemoryRouter>,
+        inSession(
+          <MemoryRouter>
+            <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
+              <DepositScreen claimName={noClaim} onClose={() => {}} />
+            </ScreeningProvider>
+          </MemoryRouter>,
+        ),
       )
     })
 

@@ -23,7 +23,7 @@ import unreadableCopy from "@obsidion/wallet-features/backupPasskey/screens/Unre
 import { HIDDEN_BALANCE } from "../../../src/ui/format"
 import { ENTRY_READY } from "../../support/backupAdd"
 import { seedDeviceKeys } from "../../support/page"
-import { openTestSession } from "../../support/session"
+import { inSession, openTestSession } from "../../support/session"
 
 const DAI = 10n ** 18n
 
@@ -53,7 +53,7 @@ async function show(node: ReactNode) {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  await act(async () => root!.render(node))
+  await act(async () => root!.render(inSession(node)))
 }
 
 async function hide() {

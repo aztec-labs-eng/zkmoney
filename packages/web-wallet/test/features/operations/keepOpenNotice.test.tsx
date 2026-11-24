@@ -32,6 +32,7 @@ import { fmt } from "../../../src/lib/fmt"
 import { tokenFigure, usdBalance } from "../../../src/ui/format"
 import { testCore, testPage } from "../../support/page"
 import { testSession } from "../../support/operations"
+import { inSession } from "../../support/session"
 
 let container: HTMLDivElement
 let root: Root
@@ -44,7 +45,7 @@ beforeEach(async () => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  await act(async () => root.render(<KeepOpenNotice />))
+  await act(async () => root.render(inSession(<KeepOpenNotice />)))
 })
 
 afterEach(async () => {
@@ -167,7 +168,7 @@ describe("KeepOpenNotice", () => {
     }))
     await act(async () => root.unmount())
     root = createRoot(container)
-    await act(async () => root.render(<KeepOpenNotice />))
+    await act(async () => root.render(inSession(<KeepOpenNotice />)))
     await start("op-shrink")
     expect(notice()?.hasAttribute("data-shrunk")).toBe(false)
     await act(async () => notice()!.click())

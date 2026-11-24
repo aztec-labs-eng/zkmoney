@@ -15,7 +15,7 @@ import {
 } from "../../../src/features/paylink/registrationProverTip"
 import { closeSession } from "../../../src/session/session"
 import { testQuery } from "../../support/query"
-import { openTestSession } from "../../support/session"
+import { inSession, openTestSession } from "../../support/session"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -66,7 +66,7 @@ describe("useRegistrationSpeed", () => {
   }
   const render = (props: Partial<Parameters<typeof useRegistrationSpeed>[0]>) =>
     act(async () => {
-      root.render(<Harness {...props} />)
+      root.render(inSession(<Harness {...props} />))
     })
 
   beforeEach(() => {

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
-import { openTestSession } from "../../../support/session"
+import { inSession, openTestSession } from "../../../support/session"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
@@ -77,14 +77,16 @@ let link: PaymentLink
 function render() {
   act(() =>
     root.render(
-      <ClaimToL1Modal
-        link={link}
-        ready
-        onClose={m.close}
-        onHandOff={m.handOff}
-        onConfirm={m.confirm}
-        planSwap={async () => undefined}
-      />,
+      inSession(
+        <ClaimToL1Modal
+          link={link}
+          ready
+          onClose={m.close}
+          onHandOff={m.handOff}
+          onConfirm={m.confirm}
+          planSwap={async () => undefined}
+        />,
+      ),
     ),
   )
 }

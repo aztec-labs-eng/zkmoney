@@ -37,7 +37,7 @@ type Action = Parameters<typeof ActionGate>[0]["action"]
 const record = (over: Partial<BackupRotationRecord>) => signedRecord(over)
 const moving = () => record({ phase: "rerooted", reroot: { switched: true } })
 
-const { openTestSession } = await import("../../support/session")
+const { inSession, openTestSession } = await import("../../support/session")
 const { defaultConfig } = await import("../../support/page")
 const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
 const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
@@ -69,7 +69,7 @@ describe("sponsored spends during a backup passkey's balance move", () => {
 
   const save = (r: BackupRotationRecord) => act(() => rotations.put(r))
   const render = async (node: ReactNode) => {
-    await act(async () => root.render(node))
+    await act(async () => root.render(inSession(node)))
   }
   const mount = (action: Action, path: string = action) =>
     render(

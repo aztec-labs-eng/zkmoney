@@ -17,7 +17,7 @@ import {
 import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
 import { defaultConfig } from "../../support/page"
-import { openTestSession } from "../../support/session"
+import { inSession, openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
 const NO_READS: ReadonlyMap<string, number> = new Map()
@@ -25,7 +25,6 @@ const state = vi.hoisted(() => ({
   quote: vi.fn(),
   move: vi.fn(),
   balance: 50n * 10n ** 18n,
-  timing: undefined as { releaseSeconds: (at: number) => number } | undefined,
   savingsMoveEta: vi.fn(),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -94,9 +93,6 @@ vi.mock("../../../src/features/operations/OperationHandOff", () => ({
       </div>
     )
   },
-}))
-vi.mock("../../../src/features/savings/useSavingsMoveTiming", () => ({
-  useSavingsMoveTiming: () => state.timing,
 }))
 vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
@@ -220,7 +216,6 @@ beforeEach(() => {
   state.balance = 50n * 10n ** 18n
   limits.cap = 10n ** 30n
   limits.dollars = 10n ** 30n
-  state.timing = undefined
   state.savingsMoveEta.mockReset()
   handOff.mockReset()
   reported.mockReset()
@@ -269,7 +264,7 @@ const settle = () =>
 describe("MoveFundsSheet", () => {
   it("stops a move in whose fee on top would overspend, and says so with the total", async () => {
     state.balance = 11n * ONE
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
     type("10")
     await settle()
     expect(host.textContent).toContain("Balance not enough for the amount plus the fee ($12.00)")
@@ -282,7 +277,7 @@ describe("MoveFundsSheet", () => {
       fee += ONE
       return { direction, amount, value: amount, net: amount - fee, fee }
     })
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
     type("10")
     await settle()
     expect(button("Review").disabled).toBe(true)
@@ -290,7 +285,7 @@ describe("MoveFundsSheet", () => {
 
   it("applies Main's withdrawal limit to the amount plus the fee", async () => {
     limits.dollars = 11n * ONE
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
     type("10")
     await settle()
     expect(host.querySelector('[data-testid="limit-notice"]')?.textContent).toContain(
@@ -308,7 +303,7 @@ describe("MoveFundsSheet", () => {
       rate: 55n * 10n ** 15n,
       readAt: 1,
     })
-    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="out" onClose={() => {}} />)))
     expect(host.textContent).toContain("Move to Main Account")
     expect(host.textContent).toContain("Available: $714.28")
     act(() => button("MAX").click())
@@ -336,7 +331,7 @@ describe("MoveFundsSheet", () => {
       readAt: 1,
       assetDecimals: 6,
     })
-    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="out" onClose={() => {}} />)))
     act(() => button("MAX").click())
     await settle()
     expect(input().value).toBe("105.5")
@@ -348,7 +343,7 @@ describe("MoveFundsSheet", () => {
 
   it("moves in the whole DAI balance for MAX, past the cent the field shows", async () => {
     state.balance = 50n * ONE + (129999n * ONE) / 1_000_000n
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
     act(() => button("MAX").click())
     await settle()
     expect(input().value).toBe("50.12")
@@ -361,7 +356,7 @@ describe("MoveFundsSheet", () => {
   })
 
   it("refuses more than the balance", async () => {
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
     type("60")
     await settle()
     expect(button("Review").disabled).toBe(true)
@@ -443,7 +438,7 @@ describe("MoveFundsSheet", () => {
     const to = () => host.querySelector('[data-testid="move-to"]')?.textContent ?? ""
 
     it("drops a destination the new source cannot swap into, so it does not come back", () => {
-      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      act(() => root.render(inSession(<MoveFundsSheet direction="out" onClose={() => {}} />)))
       changeIn("to")
       pick(B)
       expect(to()).toContain(B_RATE)
@@ -456,7 +451,7 @@ describe("MoveFundsSheet", () => {
     })
 
     it("names each side's list apart, and puts focus back on its chip after a pick from the keyboard", () => {
-      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      act(() => root.render(inSession(<MoveFundsSheet direction="out" onClose={() => {}} />)))
       const names = (["to", "from"] as const).map((side) => {
         changeIn(side)
         const name = host.querySelector('[role="listbox"]')!.getAttribute("aria-label")
@@ -474,7 +469,7 @@ describe("MoveFundsSheet", () => {
     })
 
     it("shows the review the figure the sheet showed for what lands", async () => {
-      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      act(() => root.render(inSession(<MoveFundsSheet direction="out" onClose={() => {}} />)))
       changeIn("to")
       pick(B)
       type("100")
@@ -489,7 +484,7 @@ describe("MoveFundsSheet", () => {
 
     it("blocks a switch into a vault with no words for its terms, whatever the source has", async () => {
       open([A, C])
-      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      act(() => root.render(inSession(<MoveFundsSheet direction="out" onClose={() => {}} />)))
       changeIn("to")
       pick(B)
       type("10")
@@ -501,7 +496,7 @@ describe("MoveFundsSheet", () => {
 
     it("lets a switch out of a vault with no words go into one that has them, on its terms", async () => {
       open([B])
-      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      act(() => root.render(inSession(<MoveFundsSheet direction="out" onClose={() => {}} />)))
       changeIn("to")
       pick(B)
       type("10")
@@ -523,7 +518,7 @@ describe("MoveFundsSheet", () => {
     })
 
     it("moves out of that vault first, up to what it holds", async () => {
-      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      act(() => root.render(inSession(<MoveFundsSheet direction="out" onClose={() => {}} />)))
       expect(host.textContent).toContain(usdAtomicFloor(21n * ONE))
       type("10")
       await settle()
@@ -533,7 +528,7 @@ describe("MoveFundsSheet", () => {
     })
 
     it("moves out of the vault picked instead, keeping what was typed", async () => {
-      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      act(() => root.render(inSession(<MoveFundsSheet direction="out" onClose={() => {}} />)))
       type("50")
       act(() => change()!.click())
       act(() => host.querySelector<HTMLButtonElement>(`[data-testid="picker-${LINE.id}"]`)!.click())
@@ -545,7 +540,7 @@ describe("MoveFundsSheet", () => {
     })
 
     it("still moves in to the first line, the one vault that takes it", async () => {
-      act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+      act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
       expect(change()).toBeNull()
       type("10")
       await settle()
@@ -571,7 +566,7 @@ describe("MoveFundsSheet", () => {
 
     it("points a move out past this vault's value to another vault that holds shares", async () => {
       withVault(50n * ONE)
-      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      act(() => root.render(inSession(<MoveFundsSheet direction="out" onClose={() => {}} />)))
       type("120")
       await settle()
       expect(hint()).not.toBeNull()
@@ -583,7 +578,7 @@ describe("MoveFundsSheet", () => {
 
     it("gives no such pointer when no other vault holds shares", async () => {
       withVault(0n)
-      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      act(() => root.render(inSession(<MoveFundsSheet direction="out" onClose={() => {}} />)))
       type("120")
       await settle()
       expect(hint()).toBeNull()
@@ -601,7 +596,9 @@ describe("MoveFundsSheet", () => {
           ),
       })
       act(() =>
-        root.render(<MoveFundsSheet direction="in" holdingId={VAULT.id} onClose={() => {}} />),
+        root.render(
+          inSession(<MoveFundsSheet direction="in" holdingId={VAULT.id} onClose={() => {}} />),
+        ),
       )
       type("10")
       await settle()
@@ -632,7 +629,7 @@ describe("MoveFundsSheet", () => {
       })
 
       it("picks from a list under the card on the same sheet, and quotes the vault picked", async () => {
-        act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+        act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
         type("10")
         await settle()
         expect(host.textContent).toContain(usdAtomicFloor(12n * ONE))
@@ -651,7 +648,7 @@ describe("MoveFundsSheet", () => {
       })
 
       it("closes the list on a press outside it, and on Escape with focus back on Change", () => {
-        act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+        act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
         act(() => change()!.click())
         act(() => {
           input().dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))
@@ -668,7 +665,7 @@ describe("MoveFundsSheet", () => {
       })
 
       it("names the list, and puts focus back on Change after a pick from the keyboard", () => {
-        act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+        act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
         act(() => change()!.click())
         expect(list()!.getAttribute("aria-label")).toBeTruthy()
         const row = host.querySelector<HTMLButtonElement>(`[data-testid="picker-${VAULT.id}"]`)!
@@ -682,7 +679,7 @@ describe("MoveFundsSheet", () => {
 
     it("drops the terms accepted for one vault when the review's vault changes", async () => {
       words({ [LINE.id]: WORDS, [VAULT.id]: { ...WORDS, provider: "Other" } })
-      act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+      act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
       type("10")
       await settle()
       act(() => button("Review").click())
@@ -703,7 +700,7 @@ describe("MoveFundsSheet", () => {
     })
 
     it("blocks a move in, and says why", async () => {
-      act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+      act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
       expect(host.querySelector('[data-testid="move-no-terms"]')).not.toBeNull()
       type("10")
       await settle()
@@ -712,7 +709,7 @@ describe("MoveFundsSheet", () => {
     })
 
     it("leaves a move out open", async () => {
-      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      act(() => root.render(inSession(<MoveFundsSheet direction="out" onClose={() => {}} />)))
       expect(host.querySelector('[data-testid="move-no-terms"]')).toBeNull()
       type("10")
       await settle()
@@ -729,7 +726,7 @@ describe("MoveFundsSheet", () => {
       hydrated: true,
       sharesReadAt: NO_READS,
     })
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
     type("21")
     await settle()
     act(() => button("Review").click())
@@ -780,7 +777,7 @@ describe("sharesFor", () => {
 
 describe("MoveFundsSheet, notes", () => {
   it("shows the fee loading while a quote is in flight, and holds Review until it lands", async () => {
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
     expect(host.textContent).toContain("L1 fee$--")
     expect(host.querySelector(".zkm-spinner-icon")).toBeNull()
     type("10")
@@ -804,7 +801,7 @@ describe("MoveFundsSheet, notes", () => {
       feeBeneficiary: beneficiary,
     }))
     const note = () => host.querySelector(".ww-withdraw__fee-note")
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
     type("10")
     await settle()
     expect(note()?.textContent).toContain("$0.25")
@@ -812,7 +809,7 @@ describe("MoveFundsSheet, notes", () => {
     act(() => button("Review").click())
     expect(note()?.textContent).toContain("$0.25")
     act(() => root.render(null))
-    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="out" onClose={() => {}} />)))
     type("10")
     await settle()
     expect(button("Review").disabled).toBe(false)
@@ -832,7 +829,7 @@ describe("MoveFundsSheet, move in", () => {
       host.querySelectorAll(
         ".ww-fund__fields .ww-withdraw__warning, .ww-fund__fields .ww-sheet__note",
       )
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
     // A $2 fee on $10 at 5.5% takes years to earn back; the sheet no longer says how long.
     for (const figure of ["10", "45"]) {
       type(figure)
@@ -845,7 +842,7 @@ describe("MoveFundsSheet, move in", () => {
 
 describe("MoveFundsSheet, confirm step", () => {
   const review = async () => {
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
     type("10")
     await settle()
     act(() => button("Review").click())
@@ -868,7 +865,7 @@ describe("MoveFundsSheet, confirm step", () => {
 
   it("names the vault and its provider's terms before every line's shares are read", async () => {
     line.set({ ...line.get(), hydrated: false })
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => root.render(inSession(<MoveFundsSheet direction="in" onClose={() => {}} />)))
     expect(host.querySelector(".zkm-holding-select")).not.toBeNull()
     type("10")
     await settle()

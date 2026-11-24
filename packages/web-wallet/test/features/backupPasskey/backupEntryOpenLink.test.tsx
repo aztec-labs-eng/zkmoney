@@ -65,7 +65,7 @@ const { useBackupEntryFacts } = await import(
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )
-const { openTestSession } = await import("../../support/session")
+const { inSession, openTestSession } = await import("../../support/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 /** A link the account made on another device, as the rescan rebuilds it. */
@@ -157,7 +157,7 @@ beforeEach(async () => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  await act(async () => root.render(<Probe />))
+  await act(async () => root.render(inSession(<Probe />)))
 })
 
 afterEach(async () => {

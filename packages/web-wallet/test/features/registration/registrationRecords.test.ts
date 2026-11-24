@@ -25,7 +25,7 @@ import {
   followSavedSession,
   switchSession,
 } from "../../../src/session/session"
-import { openTestSession } from "../../support/session"
+import { inSession, openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { abandonPendingRegistration } from "@obsidion/wallet-features/flows/registration/abandonRegistration"
 import { registrationScheduleForSipa } from "@obsidion/wallet-features/flows/registration/registrationDetection"
@@ -126,7 +126,7 @@ describe("a view over the registrations", () => {
       pending = useTagPresentationPending()
       return null
     }
-    await act(async () => root.render(createElement(Probe)))
+    await act(async () => root.render(inSession(createElement(Probe))))
     expect(pending).toBe(false)
     await act(async () => {
       await open()
@@ -400,7 +400,7 @@ describe("openRegistration and custody", () => {
       owed = useOwedRegistration()
       return null
     }
-    await act(async () => root.render(createElement(Probe)))
+    await act(async () => root.render(inSession(createElement(Probe))))
     // The deposit screen spots it first.
     expect(owed).toMatchObject({ needsCheck: false })
     await act(async () => void (await seed({ route: "random", phase: "funded" })))

@@ -97,6 +97,7 @@ async function openLockedSession() {
 
 async function render(entry: string | { pathname: string; state: unknown } = "/") {
   const { UnlockGate } = await import("../../../src/features/identity/UnlockGate/UnlockGate")
+  const { inSession } = await import("../../support/session")
   await openLockedSession()
   const gate = (
     <UnlockGate>
@@ -105,13 +106,15 @@ async function render(entry: string | { pathname: string; state: unknown } = "/"
   )
   await act(async () => {
     root.render(
-      <MemoryRouter initialEntries={[entry]}>
-        <Routes>
-          <Route path="/" element={gate} />
-          <Route path="/contacts/:tag/send" element={gate} />
-          <Route path="/enter" element={<div>enter route</div>} />
-        </Routes>
-      </MemoryRouter>,
+      inSession(
+        <MemoryRouter initialEntries={[entry]}>
+          <Routes>
+            <Route path="/" element={gate} />
+            <Route path="/contacts/:tag/send" element={gate} />
+            <Route path="/enter" element={<div>enter route</div>} />
+          </Routes>
+        </MemoryRouter>,
+      ),
     )
   })
   await flush()

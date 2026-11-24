@@ -255,12 +255,15 @@ async function render(path: string | Entry = "/enter") {
   const { EnterAppScreen } = await import(
     "../../../src/features/onboarding/EnterAppScreen/EnterAppScreen"
   )
+  const { inSession } = await import("../../support/session")
   await openPage()
   await act(async () => {
     root.render(
-      <MemoryRouter initialEntries={[path as string]}>
-        <EnterAppScreen />
-      </MemoryRouter>,
+      inSession(
+        <MemoryRouter initialEntries={[path as string]}>
+          <EnterAppScreen />
+        </MemoryRouter>,
+      ),
     )
   })
   await flush()

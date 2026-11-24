@@ -44,7 +44,7 @@ function Probe({ query }: { query: string }) {
   )
 }
 
-const { openTestSession } = await import("../../support/session")
+const { inSession, openTestSession } = await import("../../support/session")
 const { testContacts } = await import("../../support/contacts")
 const { closeSession } = await import("../../../src/session/session")
 let add: MockInstance
@@ -63,7 +63,7 @@ describe("shared inline contact verification", () => {
   let root: Root
   let container: HTMLDivElement
   const render = async (query: string) => {
-    await act(async () => root.render(<Probe query={query} />))
+    await act(async () => root.render(inSession(<Probe query={query} />)))
   }
   const resolveQuery = async (query = "alice") => {
     await render(query)

@@ -87,7 +87,7 @@ import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositRead
 import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import { closeSession } from "../../../src/session/session"
-import { openTestSession } from "../../support/session"
+import { inSession, openTestSession } from "../../support/session"
 import { balancesOf } from "../../support/balances"
 import {
   OWNER,
@@ -249,7 +249,7 @@ async function render(made: Made, strict: boolean, pollMs = 0, approver?: string
   root = createRoot(container)
   const host = <Host deps={made.deps} approver={approver} onFinished={onFinished} />
   await act(async () => {
-    root.render(strict ? <StrictMode>{host}</StrictMode> : host)
+    root.render(inSession(strict ? <StrictMode>{host}</StrictMode> : host))
   })
   await flush()
   return made
@@ -507,7 +507,9 @@ describe("BackupPasskeyScreens", () => {
       { id: "loading", rotation: false, cancelled: true },
       { id: "unreadable", read: "keys", cancelled: true },
     ] as const) {
-      await act(async () => root.render(<BackupStandIn screen={screen} actions={idle} />))
+      await act(async () =>
+        root.render(inSession(<BackupStandIn screen={screen} actions={idle} />)),
+      )
       expect(cancelled()).not.toBeNull()
     }
   })
@@ -549,7 +551,7 @@ describe("BackupPasskeyScreens", () => {
     document.body.appendChild(container)
     root = createRoot(container)
     await act(async () => {
-      root.render(<Host deps={made.deps} onFinished={onFinished} />)
+      root.render(inSession(<Host deps={made.deps} onFinished={onFinished} />))
     })
     await flush(3)
     // Checking: the earlier chunk may be back in flight, so no decline is offered yet.
@@ -593,7 +595,7 @@ describe("BackupPasskeyScreens", () => {
     document.body.appendChild(container)
     root = createRoot(container)
     await act(async () => {
-      root.render(<Host deps={made.deps} onFinished={onFinished} />)
+      root.render(inSession(<Host deps={made.deps} onFinished={onFinished} />))
     })
     await flush(5)
     expect(fundButton()).toBeNull()

@@ -6,7 +6,7 @@ import {
   useFreshAddressAvailable,
   useSwapEscrowAvailable,
 } from "../../../../src/features/withdraw/useSwapAvailability"
-import { openTestSession } from "../../../support/session"
+import { inSession, openTestSession } from "../../../support/session"
 
 describe.each([
   ["useFreshAddressAvailable", useFreshAddressAvailable],
@@ -18,7 +18,7 @@ describe.each([
     }).page
     const host = document.createElement("div")
     const Probe = () => createElement("span", null, String(hook()))
-    await act(async () => createRoot(host).render(createElement(Probe)))
+    await act(async () => createRoot(host).render(inSession(createElement(Probe))))
     expect(host.textContent).toBe("true")
     expect(chain.oxideTuple.get()).toEqual({ status: "pending", refreshing: true })
   })

@@ -152,7 +152,7 @@ const { PaylinkVisitorScreen } = await import(
   "../../../../src/features/paylink/PaylinkVisitorScreen"
 )
 const { closeSession } = await import("../../../../src/session/session")
-const { openTestSession } = await import("../../../support/session")
+const { inSession, openTestSession } = await import("../../../support/session")
 
 /** Another link's ticket marker this tab still holds: only a clear drops it, only a stash replaces it. */
 const STALE = JSON.stringify({ fragment: "other", schedule: { fee: "5", minDeposit: "0" } })
@@ -211,7 +211,7 @@ afterEach(() => {
 
 type Props = Parameters<typeof PaylinkVisitorScreen>[0]
 const render = (props: Omit<Props, "onRetryStatus"> & Partial<Props>) =>
-  act(() => root.render(<PaylinkVisitorScreen onRetryStatus={vi.fn()} {...props} />))
+  act(() => root.render(inSession(<PaylinkVisitorScreen onRetryStatus={vi.fn()} {...props} />)))
 
 const button = (label: string) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(label))

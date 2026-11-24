@@ -23,7 +23,7 @@ import { fmt } from "../../../src/lib/fmt"
 import { closeSession } from "../../../src/session/session"
 import stepsCopy from "../../../src/ui/MoveSteps/MoveSteps.copy"
 import { PLAN } from "../../support/backupAdd"
-import { openTestSession } from "../../support/session"
+import { inSession, openTestSession } from "../../support/session"
 
 const DAI = 10n ** 18n
 const at = (step: 2 | 3 | 4, stage: Tracked["progress"]["stage"]): Tracked => ({
@@ -103,13 +103,13 @@ function render(screen: BackupScreen) {
   act(() => {
     switch (screen.id) {
       case "approve":
-        return at.render(<ApproveScreen screen={screen} actions={actions} />)
+        return at.render(inSession(<ApproveScreen screen={screen} actions={actions} />))
       case "adding":
-        return at.render(<AddingScreen screen={screen} actions={actions} />)
+        return at.render(inSession(<AddingScreen screen={screen} actions={actions} />))
       case "finish":
-        return at.render(<FinishScreen screen={screen} actions={actions} />)
+        return at.render(inSession(<FinishScreen screen={screen} actions={actions} />))
       case "done":
-        return at.render(<DoneScreen screen={screen} actions={actions} />)
+        return at.render(inSession(<DoneScreen screen={screen} actions={actions} />))
       default:
         throw new Error(`no tracker screen ${screen.id}`)
     }
@@ -318,7 +318,7 @@ describe("the tracker screens", () => {
     container.classList.add("ww-modal")
     const show = (screen: Extract<BackupScreen, { id: "approve" }>, scrolled: number) => {
       container.scrollTop = scrolled
-      act(() => root!.render(<ApproveScreen screen={screen} actions={actions} />))
+      act(() => root!.render(inSession(<ApproveScreen screen={screen} actions={actions} />)))
     }
     show({ id: "approve", ...at(2, "publish") }, 120)
     expect(container.scrollTop).toBe(0)

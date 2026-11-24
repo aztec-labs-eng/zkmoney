@@ -81,7 +81,7 @@ const { ExternalWalletPayModal } = await import(
 )
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
 const { closeSession, openedSession } = await import("../../../src/session/session")
-const { openTestSession } = await import("../../support/session")
+const { inSession, openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
     void openTestSession({
@@ -173,7 +173,9 @@ const connectWallet = () => buttonNamed("Connect wallet")
 const mount = async (p: RequestInlinePacket, r = result(p)) => {
   await act(async () => {
     root.render(
-      <ExternalWalletPayModal packet={p} result={r} onClose={() => {}} onFeeChanged={() => {}} />,
+      inSession(
+        <ExternalWalletPayModal packet={p} result={r} onClose={() => {}} onFeeChanged={() => {}} />,
+      ),
     )
   })
   await settle()
@@ -295,7 +297,7 @@ describe("ExternalWalletPayModal limits", () => {
       )
       expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
       // Reopened before the transfer settles: no second payment until the payer asks for one.
-      await act(async () => root.render(<></>))
+      await act(async () => root.render(inSession(<></>)))
       await render(packet("100"), undefined, "select")
       expect(document.querySelector("[data-testid='request-unresolved']")).not.toBeNull()
       expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()

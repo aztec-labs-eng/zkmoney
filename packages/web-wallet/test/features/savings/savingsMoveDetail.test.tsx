@@ -48,7 +48,7 @@ vi.mock("../../../../wallet-features/src/flows/migration/oldVersionWithdraw", ()
 import { SavingsMoveDetailModal } from "../../../src/features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
 import { closeSession } from "../../../src/session/session"
 import { moveRecord } from "../../support/moves"
-import { openTestSession } from "../../support/session"
+import { inSession, openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
 const T0 = 1_700_000_000_000
@@ -95,11 +95,13 @@ describe("SavingsMoveDetailModal", () => {
       sources.list = list
       act(() =>
         root.render(
-          <SavingsMoveDetailModal
-            {...shown(move({ phase: "migrated", deposit }), burn("done"))}
-            onWithdraw={() => {}}
-            onClose={() => {}}
-          />,
+          inSession(
+            <SavingsMoveDetailModal
+              {...shown(move({ phase: "migrated", deposit }), burn("done"))}
+              onWithdraw={() => {}}
+              onClose={() => {}}
+            />,
+          ),
         ),
       )
       expect(host.textContent).toContain("Didn't finish")
@@ -115,11 +117,13 @@ describe("SavingsMoveDetailModal", () => {
     const onWithdraw = vi.fn()
     act(() =>
       root.render(
-        <SavingsMoveDetailModal
-          {...shown(move({ phase: "migrated", deposit: deposited }), burn("done"))}
-          onWithdraw={onWithdraw}
-          onClose={() => {}}
-        />,
+        inSession(
+          <SavingsMoveDetailModal
+            {...shown(move({ phase: "migrated", deposit: deposited }), burn("done"))}
+            onWithdraw={onWithdraw}
+            onClose={() => {}}
+          />,
+        ),
       ),
     )
     expect(host.textContent).toContain("Withdraw sends them to an Ethereum address.")
@@ -133,11 +137,13 @@ describe("SavingsMoveDetailModal", () => {
     const onStart = vi.fn()
     act(() =>
       root.render(
-        <SavingsMoveDetailModal
-          {...shown(move(), burn("finalizing_l1"))}
-          exit={{ title: "Finalize manually", onStart }}
-          onClose={() => {}}
-        />,
+        inSession(
+          <SavingsMoveDetailModal
+            {...shown(move(), burn("finalizing_l1"))}
+            exit={{ title: "Finalize manually", onStart }}
+            onClose={() => {}}
+          />,
+        ),
       ),
     )
     const finalize = [...host.querySelectorAll("button")].find(

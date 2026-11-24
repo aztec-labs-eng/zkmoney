@@ -18,7 +18,7 @@ const { claimVerdictNow, useActionGuard } = await import("../../src/features/act
 const { migrationDialogReason, setUpgradeStatus } = await import(
   "../../src/features/migration/migrationDialog"
 )
-const { openTestSession } = await import("../support/session")
+const { inSession, openTestSession } = await import("../support/session")
 const { defaultConfig } = await import("../support/page")
 const { platformStorage } = await import("../../src/platform/storage/platformStorage")
 const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
@@ -45,7 +45,7 @@ describe("starting an action from a press", () => {
       return null
     }
     const root = createRoot(document.createElement("div"))
-    act(() => root.render(createElement(Probe)))
+    act(() => root.render(inSession(createElement(Probe))))
     const run = vi.fn()
     act(() => guard(action, run, options))
     return Object.assign(run, { leave: () => act(() => root.unmount()) })

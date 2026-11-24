@@ -147,7 +147,7 @@ const openSaved = () => openWalletStore(ROLLUP, { persistent: true })
 
 const { activeNamespace, closeSession } = await import("../../../src/session/session")
 const { testCore } = await import("../../support/page")
-const { openTestSession } = await import("../../support/session")
+const { inSession, openTestSession } = await import("../../support/session")
 const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
 beforeEach(
   () =>
@@ -180,12 +180,14 @@ describe("DepositScreen after an unresolved desktop send", () => {
   const render = async () => {
     await act(async () => {
       root.render(
-        <MemoryRouter>
-          <Navigator />
-          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen claimName={noClaim} />
-          </ScreeningProvider>
-        </MemoryRouter>,
+        inSession(
+          <MemoryRouter>
+            <Navigator />
+            <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
+              <DepositScreen claimName={noClaim} />
+            </ScreeningProvider>
+          </MemoryRouter>,
+        ),
       )
     })
     for (let i = 0; i < 3; i++) await act(async () => {})
@@ -493,20 +495,22 @@ describe("DepositScreen after an unresolved desktop send", () => {
   const renderRouted = async () => {
     await act(async () => {
       root.render(
-        <MemoryRouter initialEntries={["/deposit"]}>
-          <Navigator />
-          <Routes>
-            <Route
-              path="/deposit"
-              element={
-                <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-                  <DepositScreen claimName={noClaim} />
-                </ScreeningProvider>
-              }
-            />
-            <Route path="/" element={<i data-testid="home" />} />
-          </Routes>
-        </MemoryRouter>,
+        inSession(
+          <MemoryRouter initialEntries={["/deposit"]}>
+            <Navigator />
+            <Routes>
+              <Route
+                path="/deposit"
+                element={
+                  <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
+                    <DepositScreen claimName={noClaim} />
+                  </ScreeningProvider>
+                }
+              />
+              <Route path="/" element={<i data-testid="home" />} />
+            </Routes>
+          </MemoryRouter>,
+        ),
       )
     })
     for (let i = 0; i < 3; i++) await act(async () => {})

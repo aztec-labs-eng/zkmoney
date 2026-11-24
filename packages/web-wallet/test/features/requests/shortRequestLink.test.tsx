@@ -35,7 +35,7 @@ const { requestLinkOrigin } = await import(
 )
 const { useShortRequestLink } = await import("../../../src/features/requests/shortRequestLink")
 const { closeSession } = await import("../../../src/session/session")
-const { openTestSession } = await import("../../support/session")
+const { inSession, openTestSession } = await import("../../support/session")
 
 let CODE = {
   requestId: "0x0a1b",
@@ -61,7 +61,7 @@ async function mount() {
   }
   const root = createRoot(document.createElement("div"))
   roots.push(root)
-  await act(async () => root.render(<Probe />))
+  await act(async () => root.render(inSession(<Probe />)))
   const hook = () => seen!
   hook.unmount = () => act(async () => root.unmount())
   return hook

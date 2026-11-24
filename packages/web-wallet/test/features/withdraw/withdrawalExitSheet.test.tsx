@@ -12,7 +12,7 @@ import { sepolia } from "viem/chains"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { closeSession } from "../../../src/session/session"
-import { openTestSession } from "../../support/session"
+import { inSession, openTestSession } from "../../support/session"
 import { defaultConfig } from "../../support/page"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
@@ -126,22 +126,24 @@ describe("ManualExitSheet", () => {
   const render = (props: { run: Run; blocked?: boolean; refusal?: () => string | undefined }) =>
     act(async () =>
       root.render(
-        <>
-          <ManualExitSheet
-            label="Exit"
-            title="Exit"
-            doneTitle="Sent"
-            explainer=""
-            facts={null}
-            buttonTitle="Send"
-            preparing="Proving"
-            onError={onError}
-            done="All sent"
-            onClose={vi.fn()}
-            {...props}
-          />
-          <SlotProbe />
-        </>,
+        inSession(
+          <>
+            <ManualExitSheet
+              label="Exit"
+              title="Exit"
+              doneTitle="Sent"
+              explainer=""
+              facts={null}
+              buttonTitle="Send"
+              preparing="Proving"
+              onError={onError}
+              done="All sent"
+              onClose={vi.fn()}
+              {...props}
+            />
+            <SlotProbe />
+          </>,
+        ),
       ),
     )
 
@@ -226,10 +228,12 @@ describe("WithdrawalExitModal", () => {
     root = createRoot(container)
     await act(async () => {
       root.render(
-        <>
-          <WithdrawalExitModal record={record} onClose={vi.fn()} />
-          <SlotProbe />
-        </>,
+        inSession(
+          <>
+            <WithdrawalExitModal record={record} onClose={vi.fn()} />
+            <SlotProbe />
+          </>,
+        ),
       )
     })
   })
@@ -242,20 +246,26 @@ describe("WithdrawalExitModal", () => {
 
   it("asks for a wallet before it can finalize", async () => {
     l1.account = null
-    await act(async () => root.render(<WithdrawalExitModal record={record} onClose={vi.fn()} />))
+    await act(async () =>
+      root.render(inSession(<WithdrawalExitModal record={record} onClose={vi.fn()} />)),
+    )
     expect(container.textContent).toContain("Connect your wallet")
     expect(button("Finalize this withdrawal")!.disabled).toBe(true)
   })
 
   it("offers a network switch on the wrong chain, and finalizes only once it lands", async () => {
     l1.wrongChain = true
-    await act(async () => root.render(<WithdrawalExitModal record={record} onClose={vi.fn()} />))
+    await act(async () =>
+      root.render(inSession(<WithdrawalExitModal record={record} onClose={vi.fn()} />)),
+    )
     expect(walletRow().textContent).toContain("Switch to Sepolia")
     expect(button("Finalize this withdrawal")!.disabled).toBe(true)
     await act(async () => walletRow().click())
     expect(l1.switchNetwork).toHaveBeenCalledOnce()
     l1.wrongChain = false
-    await act(async () => root.render(<WithdrawalExitModal record={record} onClose={vi.fn()} />))
+    await act(async () =>
+      root.render(inSession(<WithdrawalExitModal record={record} onClose={vi.fn()} />)),
+    )
     expect(button("Finalize this withdrawal")!.disabled).toBe(false)
   })
 
@@ -338,7 +348,7 @@ describe("WithdrawalExitModal", () => {
 
     beforeEach(async () => {
       await act(async () => {
-        root.render(<WithdrawalExitModal record={swapRecord} onClose={vi.fn()} />)
+        root.render(inSession(<WithdrawalExitModal record={swapRecord} onClose={vi.fn()} />))
       })
     })
 
@@ -358,11 +368,13 @@ describe("WithdrawalExitModal", () => {
     root = createRoot(container)
     await act(async () => {
       root.render(
-        <WithdrawalExitModal
-          record={record}
-          deployment={async () => ({ tuple, signer } as never)}
-          onClose={vi.fn()}
-        />,
+        inSession(
+          <WithdrawalExitModal
+            record={record}
+            deployment={async () => ({ tuple, signer } as never)}
+            onClose={vi.fn()}
+          />,
+        ),
       )
     })
     await act(async () => button("Finalize this withdrawal")!.click())
@@ -388,7 +400,7 @@ describe("WithdrawalExitModal", () => {
     await act(async () => root.unmount())
     root = createRoot(container)
     await act(async () => {
-      root.render(<WithdrawalExitModal record={link} onClose={vi.fn()} />)
+      root.render(inSession(<WithdrawalExitModal record={link} onClose={vi.fn()} />))
     })
     await act(async () => button("Finalize this withdrawal")!.click())
     expect(h.selfFinalize).toHaveBeenCalledWith(link, { node: {}, signer: {} }, expect.anything())

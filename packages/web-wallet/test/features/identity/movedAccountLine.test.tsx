@@ -11,7 +11,7 @@ import {
 import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
 import { setIdentity } from "../../support/identity"
 import { seedDeviceKeys } from "../../support/page"
-import { openTestSession } from "../../support/session"
+import { inSession, openTestSession } from "../../support/session"
 
 const { storage } = browserHost()
 
@@ -25,7 +25,7 @@ describe("MovedAccountLine", () => {
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
-    await act(async () => root!.render(<MovedAccountLine />))
+    await act(async () => root!.render(inSession(<MovedAccountLine />)))
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
   }
 

@@ -126,7 +126,7 @@ import {
 } from "../../src/session/session"
 import shellCopy from "../../src/ui/AppShell/AppShell.copy"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
-import { openTestSession } from "../support/session"
+import { inSession, openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
 import { pendingRecord, seedRegistration } from "../support/registrationFixtures"
 import { ESCALATION_MAX_AGE_MS } from "@obsidion/front-core"
@@ -169,13 +169,15 @@ const render = () =>
     // The session's account: unlocked, or its own, which stays locked.
     openTestSession({ auth: fakeAuth(), account: state.unlocked ? {} : undefined })
     root.render(
-      <MemoryRouter>
-        <Routes>
-          <Route element={<SidebarLayout />}>
-            <Route path="*" element={<Location />} />
-          </Route>
-        </Routes>
-      </MemoryRouter>,
+      inSession(
+        <MemoryRouter>
+          <Routes>
+            <Route element={<SidebarLayout />}>
+              <Route path="*" element={<Location />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      ),
     )
   })
 beforeEach(async () => {

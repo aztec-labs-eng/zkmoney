@@ -128,7 +128,7 @@ let container: HTMLDivElement
 let root: Root
 
 const { closeSession } = await import("../../../src/session/session")
-const { openTestSession } = await import("../../support/session")
+const { inSession, openTestSession } = await import("../../support/session")
 /** Whether a host asked for the session's token and co-signer. */
 let started: () => boolean
 beforeEach(async () => {
@@ -157,11 +157,13 @@ afterEach(async () => {
 const render = (path: string, element: ReactNode) =>
   act(async () => {
     root.render(
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route path={path.startsWith("/claim") ? "/claim/:handle?" : path} element={element} />
-        </Routes>
-      </MemoryRouter>,
+      inSession(
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path={path.startsWith("/claim") ? "/claim/:handle?" : path} element={element} />
+          </Routes>
+        </MemoryRouter>,
+      ),
     )
   })
 

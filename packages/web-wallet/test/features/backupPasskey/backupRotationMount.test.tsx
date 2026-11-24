@@ -34,7 +34,7 @@ import {
 /** The one-key account the test records' change was built over. */
 const ONE_KEY = word(10)
 const { closeSession } = await import("../../../src/session/session")
-const { openTestSession } = await import("../../support/session")
+const { inSession, openTestSession } = await import("../../support/session")
 beforeEach(() => openTestSession({ wallet: { tag: "wallet" } }).milestones.mark("firstBalance"))
 afterEach(closeSession)
 
@@ -53,7 +53,7 @@ async function untilPhase(phase: string, cap = 40) {
 }
 
 async function render() {
-  await act(async () => root.render(<BackupRotationMount />))
+  await act(async () => root.render(inSession(<BackupRotationMount />)))
   await flush()
 }
 
@@ -122,9 +122,11 @@ describe("BackupRotationMount", () => {
     await boot.made.store.put(signedRecord())
     await act(async () =>
       root.render(
-        <StrictMode>
-          <BackupRotationMount />
-        </StrictMode>,
+        inSession(
+          <StrictMode>
+            <BackupRotationMount />
+          </StrictMode>,
+        ),
       ),
     )
     await untilPhase("published")

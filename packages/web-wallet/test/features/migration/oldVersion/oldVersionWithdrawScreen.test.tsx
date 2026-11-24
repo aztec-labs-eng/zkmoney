@@ -115,7 +115,7 @@ const received = () =>
 const press = (title: string) => act(async () => button(title).click())
 
 async function render() {
-  await act(async () => root.render(<OldVersionWithdrawScreen pace={createPace()} />))
+  await act(async () => root.render(inSession(<OldVersionWithdrawScreen pace={createPace()} />)))
 }
 
 const type = (value: string) =>
@@ -140,7 +140,7 @@ afterEach(() => {
   closeSession()
 })
 
-const { openTestSession } = await import("../../../support/session")
+const { inSession, openTestSession } = await import("../../../support/session")
 const { closeSession } = await import("../../../../src/session/session")
 let session: ReturnType<typeof openTestSession>
 // The account's lines: the listed holdings only.

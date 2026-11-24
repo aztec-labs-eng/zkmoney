@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { openTestSession } from "../../support/session"
+import { inSession, openTestSession } from "../../support/session"
 import {
   nativeCreate,
   nativeGet,
@@ -103,7 +103,7 @@ let container: HTMLDivElement
 let root: Root
 const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 const mount = (posture: DevicePosture, holdsSignIn?: boolean) =>
-  act(async () => root.render(<Harness posture={posture} holdsSignIn={holdsSignIn} />))
+  act(async () => root.render(inSession(<Harness posture={posture} holdsSignIn={holdsSignIn} />)))
 
 beforeEach(() => {
   h.probePhoneReach.mockReset().mockResolvedValue("unknown")

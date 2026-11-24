@@ -1,10 +1,12 @@
 import { fixed, memoryStore, rotationView, type Balances, type Session } from "@obsidion/front-core"
+import { SessionSource } from "@obsidion/front-core/react"
+import { createElement, type ReactElement, type ReactNode } from "react"
 import {
   accountKeys,
   readKeysOnDone,
   type AccountKeyReads,
 } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
-import { activeNamespace, switchSession } from "../../src/session/session"
+import { activeNamespace, openedSession, switchSession } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
 import type { WebWalletConfig } from "../../src/config/env"
@@ -93,6 +95,10 @@ const isService = (value: unknown) => typeof value === "object" && !!value && "r
  * A test page, `over` in place, whose `switchTo` opens real sessions. `testPage` stubs it, so it
  * imports no app graph.
  */
+/** `node` under the session holder the wallet's root mounts, as the page renders it. */
+export const inSession = (node: ReactNode): ReactElement =>
+  createElement(SessionSource, { value: openedSession }, node)
+
 export function sessionPage(auth?: unknown, over: Partial<Page> = {}, primed?: PrimedReads): Page {
   const page: Page = {
     ...testPage(auth, over.config, primed),

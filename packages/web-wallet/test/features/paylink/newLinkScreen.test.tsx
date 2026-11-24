@@ -67,7 +67,7 @@ vi.mock("../../../src/features/paylink/goldenTicketOffer", () => ({
 }))
 
 const { NewLinkScreen } = await import("../../../src/features/paylink/NewLinkScreen/NewLinkScreen")
-const { openTestSession } = await import("../../support/session")
+const { inSession, openTestSession } = await import("../../support/session")
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -109,12 +109,14 @@ describe("NewLinkScreen", () => {
   const mount = () =>
     act(async () => {
       root.render(
-        <MemoryRouter initialEntries={["/create"]}>
-          <Routes>
-            <Route path="/create" element={<NewLinkScreen />} />
-            <Route path="/activity" element={<div>Activity</div>} />
-          </Routes>
-        </MemoryRouter>,
+        inSession(
+          <MemoryRouter initialEntries={["/create"]}>
+            <Routes>
+              <Route path="/create" element={<NewLinkScreen />} />
+              <Route path="/activity" element={<div>Activity</div>} />
+            </Routes>
+          </MemoryRouter>,
+        ),
       )
     })
   /** The ticket offer is read on mount, so a test that sets one opens the screen afresh. */
