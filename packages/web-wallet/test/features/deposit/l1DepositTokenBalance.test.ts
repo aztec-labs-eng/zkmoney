@@ -11,13 +11,13 @@ import {
   type Hex,
 } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { defaultConfig, testPage } from "../../support/page"
 import {
   InsufficientL1BalanceError,
   amountExceedsBalance,
   readL1DepositTokenBalance,
   type L1TokenBalance,
-} from "../../../src/features/deposit/l1DepositTokenBalance"
-import { defaultConfig, testPage } from "../../support/page"
+} from "@obsidion/front-core"
 
 const ACCOUNT = getAddress(`0x${"a1".repeat(20)}`)
 const MANIFEST_TOKEN = getAddress(`0x${"da".repeat(20)}`)

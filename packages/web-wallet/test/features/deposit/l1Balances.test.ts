@@ -2,9 +2,7 @@
 /** The deposit form's L1 balance polls only while subscribed and the page shows. */
 import { describe, expect, it } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
-import { memoryStore, queries } from "@obsidion/front-core"
-import type { L1TokenBalance } from "../../../src/features/deposit/l1DepositTokenBalance"
-import { l1Balances } from "../../../src/features/deposit/l1Balances"
+import { memoryStore, queries, type L1TokenBalance, l1Balances } from "@obsidion/front-core"
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 const holds = (raw: bigint) => ({ raw } as L1TokenBalance)

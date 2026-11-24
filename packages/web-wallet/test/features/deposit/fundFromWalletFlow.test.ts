@@ -15,6 +15,7 @@ import {
   NOMINAL_USD_VALUATION,
   openDatabase,
   type DepositTokenOption,
+  InsufficientL1BalanceError,
 } from "@obsidion/front-core"
 import type { L1WalletView } from "../../../src/session/l1Wallet"
 import { createWalletPrompt } from "../../../src/session/walletPrompt"
@@ -29,7 +30,6 @@ import {
 } from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletTransition"
 import { selectFeeChanged, selectShortfall } from "../../../src/features/deposit/fundFromWalletView"
 import { FundingPreflightError } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
-import { InsufficientL1BalanceError } from "../../../src/features/deposit/l1DepositTokenBalance"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import type { FundDepositParams } from "../../../src/features/deposit/fundDeposit"
 

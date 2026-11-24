@@ -33,6 +33,9 @@ import {
   type ArrivalGrid,
   depositCapacityRegistry,
   depositProcessingObserver,
+  l1Balances,
+  type L1Balances,
+  readL1DepositTokenBalance,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -98,8 +101,6 @@ import {
   networkReadiness,
   type NetworkReady,
 } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
-import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
-import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
 import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"

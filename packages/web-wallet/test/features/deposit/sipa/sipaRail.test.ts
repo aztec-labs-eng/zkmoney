@@ -3,7 +3,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { describe, expect, it } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { fixed } from "@obsidion/front-core"
+import { fixed, openSipaKeys } from "@obsidion/front-core"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -14,7 +14,6 @@ import {
   sipaNullifierHidingKey,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { openSipaKeys } from "../../../../src/features/deposit/sipaRail"
 import { defaultConfig } from "../../../support/page"
 import { answered } from "../../../support/query"
 

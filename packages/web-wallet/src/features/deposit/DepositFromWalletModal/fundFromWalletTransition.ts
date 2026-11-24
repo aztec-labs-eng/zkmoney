@@ -2,8 +2,8 @@
 import type { Hex } from "viem"
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { DepositStage } from "../sipaAddresses"
-import type { L1TokenBalance } from "../l1DepositTokenBalance"
 import type { FundStart } from "../depositStart"
+import type { L1TokenBalance } from "@obsidion/front-core"
 
 /** `switching` waits on the wallet's chain switch; `switched` waits for the wallet to report it. */
 export type FundPhase = "form" | "ready" | "switching" | "switched" | "depositing"

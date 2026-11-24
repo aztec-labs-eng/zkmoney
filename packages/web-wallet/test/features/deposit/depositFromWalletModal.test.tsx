@@ -10,9 +10,9 @@ import {
   type PortalCapacityStore,
   type UsdValuation,
   type DepositTokenOption,
+  type L1TokenBalance,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
-import type { L1TokenBalance } from "../../../src/features/deposit/l1DepositTokenBalance"
 import {
   MAINNET_DAI,
   MAINNET_USDC,
@@ -334,9 +334,7 @@ describe("DepositFromWalletModal", () => {
   })
 
   it("clears a rejected transfer's balance on the next read, even one that reads the same", async () => {
-    const { InsufficientL1BalanceError } = await import(
-      "../../../src/features/deposit/l1DepositTokenBalance"
-    )
+    const { InsufficientL1BalanceError } = await import("@obsidion/front-core")
     deposit.mockRejectedValueOnce(new InsufficientL1BalanceError(holds("2")))
     await render("0.5")
     await type("5")
