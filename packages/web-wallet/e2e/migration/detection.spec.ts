@@ -108,7 +108,7 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     await openCreatePaymentLink(page)
     await page.getByLabel("Amount", { exact: true }).fill("5")
     await page.getByRole("button", { name: "Next" }).click()
-    await page.getByRole("button", { name: "Confirm" }).click()
+    await page.getByRole("button", { name: "Review" }).click()
     await expect(page.getByText("Recipient", { exact: true })).toBeVisible()
     // The CTA reads "Connecting…" until the background TEE signer connect lands; bound that wait.
     await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({

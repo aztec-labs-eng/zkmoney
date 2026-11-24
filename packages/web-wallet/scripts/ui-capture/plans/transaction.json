@@ -1,9 +1,9 @@
 {
   "scenario": "activity",
   "path": "/activity",
-  "ready": { "role": "button", "name": "Open transaction details", "first": true },
+  "ready": { "role": "button", "name": "Open payment details", "first": true },
   "steps": [
-    { "action": "click", "role": "button", "name": "Open transaction details", "first": true },
+    { "action": "click", "role": "button", "name": "Open payment details", "first": true },
     { "action": "waitFor", "selector": ".ww-txd" },
     { "action": "screenshot", "file": "transaction.png", "state": "Transaction detail: top" },
     { "action": "scroll", "selector": ".ww-txd", "top": "end" },

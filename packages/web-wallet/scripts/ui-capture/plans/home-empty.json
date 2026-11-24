@@ -13,7 +13,7 @@
     {
       "action": "reachable",
       "role": "button",
-      "name": "Deposit funds",
+      "name": "Add money",
       "exact": true
     },
     {
