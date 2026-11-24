@@ -26,7 +26,7 @@ import refundCopy from "@obsidion/wallet-features/deposit/recovery/FrozenDeposit
 import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { migrationSummary } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { cashOutSummary } from "@obsidion/wallet-features/engine/paylink/paylinkExit"
-import { requestLinkSummary } from "../../../src/features/requests/shortRequestLink"
+import { requestLinkSummary } from "@obsidion/wallet-features/engine/requests/shortRequest"
 import { moveSummary } from "@obsidion/wallet-features/engine/savings/moveSummary"
 import { fmt } from "../../../src/lib/fmt"
 import { tokenFigure, usdBalance } from "../../../src/ui/format"
