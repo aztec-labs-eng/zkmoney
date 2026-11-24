@@ -8,6 +8,7 @@ import {
   oldVersionReads,
   savedOldSavingsSources,
 } from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
+import { useRecordState } from "./useRecordState"
 import { useUpgradeLock } from "./useUpgradeLock"
 
 const NO_BALANCES = memoryStore<RecordSet<BalanceEntry>>({
@@ -40,6 +41,7 @@ export function useOldVersionHoldings(): ReturnType<typeof oldVersionHoldings> {
   )
   const account = useStore(session.identity, (s) => s.value?.address)
   const lock = useUpgradeLock(account).state
+  const record = useRecordState()
   return useMemo(
     () =>
       oldVersionHoldings(page, {
@@ -48,12 +50,13 @@ export function useOldVersionHoldings(): ReturnType<typeof oldVersionHoldings> {
         failed,
         account,
         lock,
+        record,
         free,
         sources,
         demo: isDemoMode(),
       }),
     // `changed` re-reads the marks.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
-    [page, records, loaded, failed, account, free, changed, lock, sources],
+    [page, records, loaded, failed, account, free, changed, lock, record, sources],
   )
 }

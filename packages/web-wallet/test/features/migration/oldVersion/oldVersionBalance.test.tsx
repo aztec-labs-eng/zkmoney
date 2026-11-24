@@ -136,3 +136,66 @@ it("waits while the balance store has not read its records, or failed to", async
     Object.defineProperty(session(), "balanceStore", { configurable: true, value: real })
   }
 })
+
+it.each([
+  ["current", 0n],
+  ["other", 12n * wad],
+  ["none", 12n * wad],
+  [undefined, 12n * wad],
+] as const)(
+  "with no lock here, a record that reads %s shows Main's old versions as %s",
+  async (record, main) => {
+    // This browser never saw the upgrade: no lock and no version marker.
+    markOldHoldingsRead(page, "0xabc")
+    walletStorage.setItem(`webwallet.oldSavingsSources/${PINNED}`, JSON.stringify([]))
+    const read = record
+      ? { status: "ready" as const, value: record, refreshing: false }
+      : { status: "pending" as const, refreshing: false }
+    Object.defineProperty(session(), "metadataRecordState", {
+      configurable: true,
+      value: () => memoryStore(read).readonly,
+    })
+    await session().balanceStore!.write(
+      oldVersionScope(page, "0xoldmain", "0xabc"),
+      "0xtoken",
+      12n * wad,
+    )
+    let shown!: ReturnType<typeof useOldVersionHoldings>
+    function Holdings() {
+      shown = useOldVersionHoldings()
+      return null
+    }
+    const root = createRoot(document.createElement("div"))
+    try {
+      await act(async () => root.render(<Holdings />))
+      expect(shown.main).toBe(main)
+      expect(shown.pending).toBe(false)
+      // A later check that offers to move them shows them, as for an upgrade released here.
+      act(() => markUpgradeMovesFunds(page, "0xabc", true))
+      expect(shown.main).toBe(12n * wad)
+    } finally {
+      act(() => root.unmount())
+    }
+  },
+)
+
+it("does not wait on an old version this browser never read once the record names the account here", async () => {
+  walletStorage.setItem(`webwallet.oldSavingsSources/${PINNED}`, JSON.stringify([]))
+  Object.defineProperty(session(), "metadataRecordState", {
+    configurable: true,
+    value: () =>
+      memoryStore({ status: "ready" as const, value: "current", refreshing: false }).readonly,
+  })
+  let shown!: ReturnType<typeof useOldVersionHoldings>
+  function Holdings() {
+    shown = useOldVersionHoldings()
+    return null
+  }
+  const root = createRoot(document.createElement("div"))
+  try {
+    await act(async () => root.render(<Holdings />))
+    expect(shown.pending).toBe(false)
+  } finally {
+    act(() => root.unmount())
+  }
+})

@@ -176,10 +176,12 @@ import {
 } from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
 import { useOldVersionHoldings } from "../useOldVersionHoldings"
 import {
+  accountCurrent,
   acquireUpgradeLock,
   checkUpgradeLock,
   releaseUpgradeLock,
 } from "@obsidion/wallet-features/flows/migration/upgradeLock"
+import { useRecordState } from "../useRecordState"
 import { useUpgradeLock } from "../useUpgradeLock"
 import { savingsTotal, sharePriceAt } from "@obsidion/front-core"
 import styles from "./MigrationDetectionMount.module.css"
@@ -1453,9 +1455,10 @@ export function MigrationDetectionMount() {
   }, [session.page, state, obsidionAccount, releaseRetries])
   // A held action goes ahead once the gate would let a press through now.
   const lock = useUpgradeLock(obsidionAccount?.getAddress().toString())
+  const recordState = useRecordState()
   const cleared = !upgradeVerdict({
     upgrade: state,
-    current: lock.state === "released",
+    current: accountCurrent(lock.state, recordState),
     locked: lock.state === "held",
     lockChecked: lock.checked,
   })

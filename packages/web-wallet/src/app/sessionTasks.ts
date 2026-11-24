@@ -461,8 +461,11 @@ export function sessionFront(
       { ...owner, registrationFront: registrationRebuildFront(session.page.config, owner) },
       {
         ...TICKET_CLAIM_IO,
-        open: async (own, address) =>
-          (await claimVerdictNow(own.page, address, own.backupRotations)) === "open",
+        open: async (own, address) => {
+          const record = metadataRecordState?.().get()
+          const named = record?.status === "ready" ? record.value : undefined
+          return (await claimVerdictNow(own.page, address, own.backupRotations, named)) === "open"
+        },
       },
     )
     const { scan, paylinks } = accountScan({

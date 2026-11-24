@@ -12,9 +12,12 @@ import {
 } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { useBalanceMoving, useRerootPending } from "./backupPasskey/backupRotations"
 import {
+  accountCurrent,
   upgradeLockNow,
   type UpgradeLockPage,
 } from "@obsidion/wallet-features/flows/migration/upgradeLock"
+import type { AccountRecordState } from "@obsidion/sdk"
+import { useRecordState } from "./migration/useRecordState"
 import { useUpgradeLock } from "./migration/useUpgradeLock"
 import { balanceMovingNow, type BackupRotations } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -33,6 +36,7 @@ import { useSponsoredRailPending } from "./registration/sponsoredRailReadiness"
 export function useActionState(): ActionState {
   const identity = useStore(useSession().identity).value
   const lock = useUpgradeLock(identity?.address)
+  const record = useRecordState()
   return {
     named: !identity || !!identity.handle,
     claimPending: useNameClaimPending(),
@@ -40,7 +44,7 @@ export function useActionState(): ActionState {
     railPending: useSponsoredRailPending(),
     upgrade: useUpgradeStatus().state,
     rerootPending: useRerootPending(identity?.address),
-    current: lock.state === "released",
+    current: accountCurrent(lock.state, record),
     locked: lock.state === "held",
     lockChecked: lock.checked,
     demo: isDemoMode(),
@@ -49,11 +53,15 @@ export function useActionState(): ActionState {
   }
 }
 
-/** A claim's verdict outside a render: it waits only on the upgrade and a balance move. */
+/**
+ * A claim's verdict outside a render: it waits only on the upgrade and a balance move. `record` is
+ * how the account's L1 metadata record names it, when already read.
+ */
 export async function claimVerdictNow(
   page: UpgradeLockPage,
   account: string,
   rotations: BackupRotations | null,
+  record?: AccountRecordState,
 ): Promise<ActionVerdict> {
   const lock = upgradeLockNow(page, isDemoMode() ? undefined : account)
   return actionVerdict("claim", {
@@ -64,7 +72,7 @@ export async function claimVerdictNow(
     rerootPending: false,
     oldWithdrawable: false,
     upgrade: upgradeStatus().state,
-    current: lock.state === "released",
+    current: accountCurrent(lock.state, record),
     locked: lock.state === "held",
     lockChecked: lock.checked,
     demo: isDemoMode(),
