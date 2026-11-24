@@ -29,6 +29,7 @@ A root is a directory you run `terraform` in. Each has its own state.
 | [`accounts/prod`](accounts/prod/README.md) | `zk.money` zone, DNSSEC, prod CI roles, alert topics to Slack and Grafana OnCall, log forwarding to Sentinel, Mailgun DNS | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` | workstation only |
 | [`zkmoney-app`](zkmoney-app/README.md) | The app tier: VPC, ALB, RDS, ECS services, wallet host, config store, WAFs, alarms | `<tier bucket>` / `iac/envs/<env>/app/terraform.tfstate` | CI, or `tf.sh` |
 | [`apex`](apex/README.md) | The zone apex and `www`: short-link function, distribution, certificate, alias records, site bucket | `<tier bucket>` / `iac/envs/<env>/apex/terraform.tfstate` | workstation |
+| [`l1-apps/base`](l1-apps/base/README.md) | zk.money's L1 apps base for one Oxide environment: the Etherplan backend and the records bucket, idle until its switch-over | `<tier bucket>` / `iac/envs/<tier>/l1-apps/<environment>/base/terraform.tfstate` | workstation |
 | [`static-sites`](static-sites/README.md) | Static site buckets, distributions, and publication facts; auth-web initially | `<tier bucket>` / `iac/envs/<env>/static-sites/terraform.tfstate` | workstation; CI validates |
 
 Tier buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, prod `obsidion-tfstate-prod`. All state is in `eu-west-2`, encrypted, and locked with S3 lockfiles (no DynamoDB).
@@ -129,6 +130,7 @@ iac/
   accounts/          one root per AWS account: zones, DNSSEC, CI roles (workstation only)
     dev/ staging/ prod/
   zkmoney-app/       the app tier root (thin: one module call + per-tier ternaries)
+  l1-apps/base/      the L1 apps base: Etherplan backend and records, one state per Oxide environment
   modules/
     app-tier/        what a tier is; its private submodules live in app-tier/modules/
     lib/             generic single-purpose building blocks
