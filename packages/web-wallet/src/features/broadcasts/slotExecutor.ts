@@ -48,7 +48,7 @@ import {
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { ExecutorSession } from "./rotationBroadcastExecutor"
+import type { ExecutorSession } from "@obsidion/wallet-features/engine/broadcasts/rotationBroadcastExecutor"
 import {
   deriveSipa,
   sipaPoolDeployment,

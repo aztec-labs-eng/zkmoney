@@ -154,7 +154,7 @@ import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponso
 import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
-} from "../broadcasts/registrationExecutor"
+} from "@obsidion/wallet-features/engine/broadcasts/registrationExecutor"
 import { registrationRebuildFront } from "../registration/webRegistration"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */

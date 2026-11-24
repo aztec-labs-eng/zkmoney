@@ -37,7 +37,7 @@ import {
   getOxideToken,
   requireTupleField,
   type KeyedSession,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,

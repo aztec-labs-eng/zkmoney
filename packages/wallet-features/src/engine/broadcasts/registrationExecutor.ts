@@ -22,14 +22,11 @@ import {
   unlockedSessionKeys,
   knownRegistrations,
   buildRetrySignDeps,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import { rememberReissuedClaim } from "@obsidion/wallet-features/engine/registration/receivedClaims"
-import type {
-  DetectionDeps,
-  DetectionStores,
-} from "@obsidion/wallet-features/engine/registration/registrationDetection"
-import type { AskRules } from "@obsidion/wallet-features/registration/registrationAsk"
+import { rememberReissuedClaim } from "../registration/receivedClaims"
+import type { DetectionDeps, DetectionStores } from "../registration/registrationDetection"
+import type { AskRules } from "../../registration/registrationAsk"
 
 /** When the sweep stops accepting the payload: its claim's deadline, or its signed terms' if sooner. */
 export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number {

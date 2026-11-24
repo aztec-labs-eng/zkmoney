@@ -5,7 +5,7 @@ import type { ObsidionWallet } from "@obsidion/sdk"
 import {
   rotationExecutor,
   type ExecutorSession,
-} from "../../../src/features/broadcasts/rotationBroadcastExecutor"
+} from "@obsidion/wallet-features/engine/broadcasts/rotationBroadcastExecutor"
 import { OWNER, SIPA, signedRecord, testRotations } from "../../support/backupAdd"
 
 const job = {
