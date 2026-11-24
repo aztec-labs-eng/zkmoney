@@ -273,6 +273,7 @@
   "packages/web-wallet/src/features/backupPasskey/BackupNudge/BackupNudge.copy.ts",
   "packages/web-wallet/src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost.copy.ts",
   "packages/web-wallet/src/features/backupPasskey/accountHistory.ts",
+  "packages/web-wallet/src/features/backupPasskey/accountKeys.ts",
   "packages/web-wallet/src/features/backupPasskey/backupAddTime.ts",
   "packages/web-wallet/src/features/backupPasskey/backupCost.ts",
   "packages/web-wallet/src/features/backupPasskey/backupEntryGate.ts",
