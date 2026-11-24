@@ -2,7 +2,7 @@
 
 Each wallet domain's view Selectors, screen flows, Tasks and copy, written once for both fronts. The web wallet's views and the React Native app's screens draw what a Selector returns, in words from the domain's copy file. The React Native app runs these Selectors in Hermes, over stores mirrored from its hidden web view, so nothing here may need React, the DOM or a browser global, and nothing outside `src/engine/` may need a runtime value of front-core or the SDK.
 
-Domains move in from `packages/web-wallet/src/features/`. The first is `operations`: the runner every user-started transaction goes through, and the Selectors over its records.
+Domains move in from `packages/web-wallet/src/features/`. `token` holds a token's name and the shared service per token. `operations` holds the runner every user-started transaction goes through, and the Selectors over its records.
 
 `src/engine/` holds the flows and Tasks. They import `@obsidion/front-core/headless` and `@obsidion/sdk` directly, and run where the engine runs: the web wallet, and the React Native app's hidden web view. `src/engine/sessionTasks.ts` builds a Session's Tasks and parts over its core. Each front passes it its own part: the domains it still wires itself, which join the shared Tasks here as each one moves. `src/engine/paylink/` holds the sent links' sweep. What differs per front reaches the engine through front-core's `WalletPlatform`, which each front implements once.
 

@@ -8,7 +8,7 @@ import ethIcon from "../../assets/deposit/ethereum.webp"
 import brandCopy from "../../ui/brand/brand.copy"
 import { CoinIcon } from "../../ui/CoinIcon/CoinIcon"
 import type { TransferAsset } from "../../ui/TransferWidget/TransferWidget"
-import { tokenName } from "../token/tokenName"
+import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 
 export type WithdrawalReceiveAsset = SwapEscrowOutput
 

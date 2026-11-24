@@ -39,7 +39,7 @@ import { loadOxideGenerations } from "../registration/oxideGenerations"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { singleKeyAccount } from "../registration/sponsorAccounts"
-import { l2TokenService } from "../token/l2TokenService"
+import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { backupMoveTokens, moveCap } from "./backupMoveTokens"
 import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
 

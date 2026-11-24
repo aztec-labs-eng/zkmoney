@@ -80,7 +80,7 @@ import {
   recoverSponsoredLink,
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
-import { l2TokenService } from "../token/l2TokenService"
+import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import {
   currentDeployment,
   noteSponsoredMine,

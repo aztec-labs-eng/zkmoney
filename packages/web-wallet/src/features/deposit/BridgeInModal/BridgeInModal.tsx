@@ -42,7 +42,7 @@ import {
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import type { CarriedAmount } from "../DepositScreen/depositScreenTransition"
-import { tokenName } from "../../token/tokenName"
+import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { fmt } from "../../../lib/fmt"
 import copy from "../sendFromWallet.copy"
 import { UNREAD } from "../../fees/highFees"
