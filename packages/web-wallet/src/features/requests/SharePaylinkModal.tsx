@@ -10,7 +10,11 @@ import {
 import { requestAmountLabel, rowTimestamp } from "../../ui/format"
 import { useLinkSharing } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
-import { linkExpiryLabel, requestShareStatus, requestShareText } from "./shareView"
+import {
+  linkExpiryLabel,
+  requestShareStatus,
+  requestShareText,
+} from "@obsidion/wallet-features/requests/shareView"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { requestLinkOrigin } from "./requestLinkCreation"
 import { useSession } from "../../session/session"
