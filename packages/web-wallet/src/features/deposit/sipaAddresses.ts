@@ -46,10 +46,11 @@ import {
   type SipaDiscovery,
   type SipaKeys,
   RegistrationPendingError,
+  railPendingOf,
+  type RailQuery,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
-import { railPendingOf, type RailQuery } from "../registration/sponsoredRailReadiness"
 import {
   AddressesPublishingError,
   addressesPublishing,
