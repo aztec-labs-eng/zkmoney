@@ -111,7 +111,6 @@ import {
 } from "@obsidion/front-core"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import unreadableCopy from "@obsidion/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
-import approveCopy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,

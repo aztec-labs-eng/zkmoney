@@ -54,7 +54,7 @@ describe("failedSheet", () => {
   })
 
   it("returns a backup beside the sign-up passkey to the picker, with no retry", () => {
-    const same = backupFailure(new BackupPasskeyRefusedError("same-manager"), "add")
+    const same = backupFailure(new BackupPasskeyRefusedError("same-manager"), "add", BACKUP_PASSKEY)
     expect(sheet(same, { under: OVER_PLACE })).toEqual({
       kind: "refused",
       primary: "back",
