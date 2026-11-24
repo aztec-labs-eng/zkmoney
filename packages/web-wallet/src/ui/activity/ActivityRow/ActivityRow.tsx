@@ -28,7 +28,7 @@ import { useEnsName } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
-import { REMIND_TITLE } from "@obsidion/wallet-features/contacts/remindCopy"
+import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow/SavingsMoveRow"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
@@ -98,7 +98,7 @@ function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }
             onClick: () => host.open({ kind: "cancelRequest", id: request.id }),
           },
           {
-            title: REMIND_TITLE[remind],
+            title: remindCopy[remind],
             actionStyle: gradient,
             isLoading: remind === "sending",
             isDisabled: remind === "sent",

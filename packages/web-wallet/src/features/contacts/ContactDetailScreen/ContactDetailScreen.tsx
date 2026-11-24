@@ -73,7 +73,7 @@ import {
   declineRequestById,
   resolveXmtpAddress,
 } from "@obsidion/wallet-features/flows/contacts/requestActions"
-import { REMIND_TITLE } from "@obsidion/wallet-features/contacts/remindCopy"
+import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
 import {
   announceOutgoingRequest,
@@ -412,7 +412,7 @@ function ContactDetail() {
           onClick: () => setRequestDetail({ id: m.id, step: "confirm" }),
         },
         {
-          label: REMIND_TITLE[state],
+          label: remindCopy[state],
           loading: state === "sending",
           disabled: state === "sent",
           onClick: () => remind(m.id),
