@@ -1,24 +1,15 @@
 /** The sign-in's pure readings: which card a failure or a miss shows, and the code it reports. */
-import { PasskeyEnvelopeError, StoredAddressMismatchError } from "@obsidion/front-core"
 import {
-  currentDevicePosture,
-  currentMacCopyMayBeWrong,
-  currentUserAgentInfoSync,
+  PasskeyEnvelopeError,
+  StoredAddressMismatchError,
   type ExtensionAdvice,
-  inAppBrowserRefusal,
-  isPasskeyPolicyError,
-  passkeyExtensionFor,
-  type PasskeyClassification,
-} from "@obsidion/passkey-web"
-import { errorMessage } from "../../../errors/catalog"
-import { failureCode } from "../../../lib/analytics"
-import { fmt } from "../../../lib/fmt"
-import type { MismatchVerdict, Observation } from "../../../platform/auth/WebAlphaAuthService"
-import { mismatchVerdictOf, observedOf } from "../../../platform/auth/WebAlphaAuthService"
-import {
+  type MismatchVerdict,
+  type Observation,
+  type PasskeyAttemptReading,
+  type RouteRefusal,
+  type WalletPlatform,
   DIFFERENT_PASSKEY,
   INCONCLUSIVE,
-  isPasskeyNotOffered,
   NO_PASSKEY_RECORDED,
   NOT_REPRODUCED_HERE,
   PASSKEY_KEY_MISMATCH,
@@ -28,18 +19,20 @@ import {
   RESERVED_REGISTRATION,
   SET_UNREAD,
   STORED_ADDRESS_MISMATCH,
-  type RouteRefusal,
-} from "../../identity/PasskeyRefusal"
-import { isCommittedFailure } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
-import { PasskeyMismatchError } from "../../identity/passkeyMismatch"
+} from "@obsidion/front-core/headless"
+import { fmt } from "../../fmt"
+import copy from "../../onboarding/EnterAppScreen/EnterAppScreen.copy"
+import { isCommittedFailure } from "../identity/passkeyAccount"
 import {
   BY_TAG_FAILURE_CODES,
   diagnoseUnknown,
   type MissDiagnosis,
   type UnknownDiagnosis,
-} from "../findPasskeyByTag"
-import { PasskeySetUnreadError, type EnterResult } from "../oxideOnboarding"
-import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
+} from "./findPasskeyByTag"
+import { PasskeySetUnreadError, type EnterResult } from "./oxideOnboarding"
+
+/** What a sign-in's readings take of the front: its passkey policy, words, codes and auth errors. */
+export type SettlePlatform = Pick<WalletPlatform, "passkey" | "errors" | "telemetry" | "authErrors">
 
 /**
  * `committed` marks a refusal raised after an account was committed and its signup may hold a tag,
@@ -82,20 +75,24 @@ export const NO_RETRY = new Set<string>([
  * name what answered, so the line is advice beside the refusal; its wording follows whether the
  * script answering the page's passkey creation is 1Password's.
  */
-function extensionAdviceFor(e: {
-  name: string
-  observed?: Observation
-}): ExtensionAdvice | undefined {
+function extensionAdviceFor(
+  platform: SettlePlatform,
+  e: { name: string; observed?: Observation },
+): ExtensionAdvice | undefined {
   if (e.name !== "NoPrfError" || e.observed?.attachment !== "platform") return undefined
-  if (currentUserAgentInfoSync().osFamily !== "windows") return undefined
-  return passkeyExtensionFor() === "1password" ? "use" : "install"
+  if (!platform.passkey.onWindows()) return undefined
+  return platform.passkey.extension() === "1password" ? "use" : "install"
 }
 
 /** The card for an error the wallet names itself, with `extra` beside it. */
-export const refusalOf = (e: Error, extra?: Partial<Refusal>): Refusal => ({
+export const refusalOf = (
+  platform: SettlePlatform,
+  e: Error,
+  extra?: Partial<Refusal>,
+): Refusal => ({
   name: e.name,
-  message: errorMessage(e),
-  extensionAdvice: extensionAdviceFor(e),
+  message: platform.errors.message(e),
+  extensionAdvice: extensionAdviceFor(platform, e),
   ...extra,
 })
 
@@ -103,15 +100,25 @@ export const refusalOf = (e: Error, extra?: Partial<Refusal>): Refusal => ({
  * A card for a miss that may be this Mac's own copy returning the wrong key suggests a macOS
  * update and, where `lead`, leads with the phone.
  */
-export const macHelpFor = (observed: Observation | undefined, lead = false): Partial<Refusal> =>
-  currentMacCopyMayBeWrong(observed) ? { macUpdate: true, ...(lead ? { macPhone: true } : {}) } : {}
+export const macHelpFor = (
+  platform: SettlePlatform,
+  observed: Observation | undefined,
+  lead = false,
+): Partial<Refusal> =>
+  platform.passkey.macCopyMayBeWrong(observed)
+    ? { macUpdate: true, ...(lead ? { macPhone: true } : {}) }
+    : {}
 
 /** The card for a record this browser holds that the passkey no longer reproduces. */
-const mismatchCard = (verdict: MismatchVerdict | undefined, observed?: Observation): Refusal => ({
+const mismatchCard = (
+  platform: SettlePlatform,
+  verdict: MismatchVerdict | undefined,
+  observed?: Observation,
+): Refusal => ({
   name: STORED_ADDRESS_MISMATCH,
   message: "",
   verdict,
-  ...macHelpFor(observed, verdict === "wrong-key"),
+  ...macHelpFor(platform, observed, verdict === "wrong-key"),
 })
 
 /** The card each tag-diagnosis verdict shows. The chain marks no root, so it never asserts divergence. */
@@ -150,7 +157,7 @@ export const reservedCard = (tag: string): Refusal => ({
  */
 export const enterOutcome =
   (pinnedTo?: string) =>
-  (result: EnterResult): PasskeyClassification | undefined => {
+  (result: EnterResult): PasskeyAttemptReading | undefined => {
     if (result.entered || result.reason !== "unknown") return undefined
     if (pinnedTo === undefined) return { outcome: "refused", reason: "no_wallet_for_passkey" }
     return diagnoseUnknown(result, pinnedTo) === "REGISTRY_UNANCHORED"
@@ -181,30 +188,31 @@ export function walletPath(raw: string | undefined, origin: string): string | un
  * its verdict. A sole key is proven only by a read that found one.
  */
 export function pinnedMiss(
+  platform: SettlePlatform,
   result: Unknown,
   { tag, l2Address, moreKeys }: { tag: string; l2Address: string; moreKeys?: boolean },
 ): { code: string; refusal: Refusal } {
   if (result.storedAddressMismatch && result.verdict)
     return {
       code: BY_TAG_FAILURE_CODES.PASSKEY_KEY_MISMATCH,
-      refusal: mismatchCard(result.verdict, result.observed),
+      refusal: mismatchCard(platform, result.verdict, result.observed),
     }
   const diagnosis = diagnoseUnknown(result, l2Address, {
-    laptop: currentDevicePosture() === "laptop",
+    laptop: platform.passkey.onLaptop(),
     moreKeys: moreKeys !== false,
   })
   const code = BY_TAG_FAILURE_CODES[diagnosis]
   // This computer's copy of the account's one key answered with the wrong value: the same card as a
   // record mismatch, whose way on is another device.
   if (diagnosis === "LOCAL_COPY_WRONG_KEY")
-    return { code, refusal: mismatchCard("wrong-key", result.observed) }
+    return { code, refusal: mismatchCard(platform, "wrong-key", result.observed) }
   const unanchored = diagnosis === "REGISTRY_UNANCHORED"
   return {
     code,
     refusal: {
       name: DIAGNOSIS_ROWS[diagnosis],
       message: fmt(unanchored ? copy.unanchored : copy.keyMismatch, { tag }),
-      ...(unanchored ? {} : macHelpFor(result.observed)),
+      ...(unanchored ? {} : macHelpFor(platform, result.observed)),
     },
   }
 }
@@ -216,13 +224,16 @@ export function pinnedMiss(
  * in-app refusal of its own.
  */
 export function classifyEntryFailure(
+  platform: SettlePlatform,
   e: unknown,
   kind: SignInKind,
   tag: string,
 ): { refusal?: Refusal; code?: string; reported?: boolean } {
+  const { passkey, authErrors } = platform
+  const failureCode = (error: unknown) => platform.telemetry.failureCode(error)
   const pinned = kind === "pinned"
-  const unusable = kind === "probe" ? undefined : inAppBrowserRefusal(e)
-  if (isPasskeyNotOffered(e))
+  const unusable = kind === "probe" ? undefined : passkey.inAppRefusal(e)
+  if (passkey.isCancelled(e) || passkey.noCredential(e))
     return {
       code: pinned ? BY_TAG_FAILURE_CODES.promptClosed : "passkey_prompt_closed",
       refusal: unusable
@@ -233,19 +244,22 @@ export function classifyEntryFailure(
     }
   // A record this browser holds no longer reproduces from this passkey: its verdict picks the copy.
   if (e instanceof StoredAddressMismatchError)
-    return { code: failureCode(e), refusal: mismatchCard(mismatchVerdictOf(e), observedOf(e)) }
-  if (e instanceof PasskeyMismatchError)
+    return {
+      code: failureCode(e),
+      refusal: mismatchCard(platform, authErrors.mismatchVerdict(e), authErrors.observed(e)),
+    }
+  if (e instanceof Error && e.name === "PasskeyMismatchError")
     return {
       code: BY_TAG_FAILURE_CODES.wrongCredential,
-      refusal: { name: e.name, message: errorMessage(e) },
+      refusal: { name: e.name, message: platform.errors.message(e) },
     }
   // A backup record's envelope did not open, or the account holds more keys than the sign-in
   // could read: the wallet's own cards, as the policy's are.
   if (
-    isPasskeyPolicyError(e) ||
+    passkey.isRefusal(e) ||
     (kind !== "probe" && (e instanceof PasskeyEnvelopeError || e instanceof PasskeySetUnreadError))
   )
-    return { code: failureCode(e), refusal: refusalOf(e) }
+    return { code: failureCode(e), refusal: refusalOf(platform, e) }
   // Committed, then a write failed: Retry re-probes the committed key, with no prompt.
   if (isCommittedFailure(e))
     return {

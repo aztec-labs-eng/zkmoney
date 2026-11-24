@@ -198,6 +198,7 @@ import { backupReports } from "./backupReports"
 import { walletOpenedReport } from "./walletOpenedReport"
 import { withdrawReports } from "./withdrawReports"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
+import type { OnboardingMock } from "@obsidion/wallet-features/engine/onboarding/signupFlow"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
@@ -1038,6 +1039,7 @@ declare module "@obsidion/front-core" {
   interface SessionParts {
     requests: Requests
     demoDepositAddress: ((tag: string) => ShownAddress) | undefined
+    onboardingMock: (() => OnboardingMock | null) | undefined
     registrationPayloads: RegistrationPayloads
     oweRegistrationBroadcast: NonNullable<OxideResumeDeps["oweBroadcast"]>
     holdBroadcast: (address: string) => () => void

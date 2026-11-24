@@ -1,6 +1,6 @@
 import { parseUnits } from "viem"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
-import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
+import type { OnboardingMock } from "@obsidion/wallet-features/engine/onboarding/signupFlow"
 
 /**
  * Dev-only `?mock=create|creating|claim|claiming|deposit|deposit-free|deposit-expired|funded&handle=<tag>`

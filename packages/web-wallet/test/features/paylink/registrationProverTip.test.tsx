@@ -9,7 +9,6 @@ import {
 } from "@obsidion/front-core"
 import type { ProverTipQuote } from "@obsidion/sdk"
 import {
-  afterGate,
   REGISTRATION_TIP_BLOCKED_COPY,
   useRegistrationSpeed,
   type RegistrationSpeed,

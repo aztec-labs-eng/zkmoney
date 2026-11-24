@@ -55,11 +55,9 @@ import { LostRegistrationNoticeCard } from "../LostRegistrationNoticeCard/LostRe
 import { ConnectPendingNotice } from "../../contacts/ConnectPendingNotice"
 import { OnboardingSpinnerBody } from "../OnboardingCard"
 import {
-  claimErrorMessage,
-  enterErrorMessage,
-  passkeyErrorMessage,
+  onboardingErrors,
   REGISTRATIONS_PAUSED_NOTICE,
-} from "../onboardingErrorCopy"
+} from "@obsidion/wallet-features/engine/onboarding/onboardingErrorCopy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { formatTokenAmount, swapAssetsLabel } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import {
@@ -100,9 +98,14 @@ import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
 import styles from "./OnboardingScreen.module.css"
-import { retryChoiceFor } from "./createFailure"
-import { openSignupFlow, type SignupInputs } from "./signupFlow"
-import type { InviteNote } from "./signupTransition"
+import { retryChoiceFor } from "@obsidion/wallet-features/engine/onboarding/createFailure"
+import {
+  openSignupFlow,
+  type SignupInputs,
+} from "@obsidion/wallet-features/engine/onboarding/signupFlow"
+import type { BrowserPasskey } from "../../../platform/browserPlatform"
+import { signupFront } from "./signupFront"
+import type { InviteNote } from "@obsidion/wallet-features/engine/onboarding/signupTransition"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useDepositTokens } from "../../sipa/useDepositTokens"
 
@@ -126,7 +129,10 @@ function paylinkSignupLabel(stage: SignupStage | undefined, tag: string): string
 }
 
 /** The invitation's notice, in words. */
-function inviteNoticeOf(note: InviteNote | undefined): InviteNotice | undefined {
+function inviteNoticeOf(
+  note: InviteNote | undefined,
+  claimErrorMessage: (error: unknown) => string,
+): InviteNotice | undefined {
   if (note?.kind === "unverified") {
     const { error } = note
     const message = error instanceof Error ? errorMessage(error) : undefined
@@ -208,7 +214,7 @@ export function OnboardingScreen({
   const { pastUser, device } = rendered
   const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
   // The paylink's hooks below fill in the ticket signup's hold and speed.
-  const inputs: SignupInputs = {
+  const inputs: SignupInputs<BrowserPasskey> = {
     navigate,
     gate: { gate, cancel: cancelGate, dismiss: dismissGate },
     ticketHeld: false,
@@ -223,7 +229,14 @@ export function OnboardingScreen({
     boundGrantOwner: (location as { boundGrantOwner?: string } | null)?.boundGrantOwner,
   }
   const flow = useScreenFlow(inputs, (latest) =>
-    openSignupFlow({ session: rendered, mock: rendered.onboardingMock?.() }, latest),
+    openSignupFlow(
+      {
+        session: rendered,
+        front: signupFront(rendered.page),
+        mock: rendered.onboardingMock?.(),
+      },
+      latest,
+    ),
   )
   const { fromPaylink, freshStart, mock, resuming } = flow
   const s = useStore(flow.state)
@@ -247,7 +260,10 @@ export function OnboardingScreen({
   // An app's built-in browser is told before the first prompt, and no passkey action starts there.
   const inAppMode = walletInAppUpFront(device.get(), config.rpId)
   const inAppHold = inAppMode !== undefined
-  const inviteNotice = inviteNoticeOf(s.inviteNote)
+  const { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } = onboardingErrors(
+    rendered.page.platform,
+  )
+  const inviteNotice = inviteNoticeOf(s.inviteNote, claimErrorMessage)
   const modalError =
     s.modalError &&
     (s.modalError.kind === "claim"

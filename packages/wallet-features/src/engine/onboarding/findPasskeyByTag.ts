@@ -3,19 +3,20 @@
  * account, and the reading of a pinned sign-in that no anchor named. Nothing here decides who
  * enters; `enterWithPasskey`'s anchors do.
  */
-import type { PageFacts } from "../../session/pageChain"
 import {
-  MAX_PASSKEY_CANDIDATES,
   answeringKey,
-  createOxideL1Reader,
   readPasskeyCredentialsByTag,
   type InstalledPasskey,
+  type Page,
+  type PageChainCore,
   type PasskeyCredentialsByTag,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { Address } from "viem"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { resolveSignInTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import { resolveSignInTagForCommit } from "../contacts/registryResolution"
 import type { EnterResult } from "./oxideOnboarding"
+
+/** What a tag read reads of the page: its tag resolution and the account's installed keys. */
+export type TagPage = Pick<Page, "readAuthKeys"> & { chain: Pick<PageChainCore, "resolveTag"> }
 
 export type PasskeyByTagLookup =
   | {
@@ -32,13 +33,11 @@ export type PasskeyByTagLookup =
   | { kind: "inconclusive"; tag: string; account: Address }
   | Exclude<PasskeyCredentialsByTag, { kind: "resolved" }>
 
-const readByTag = (page: PageFacts, tag: string, resolveTag: typeof resolveSignInTagForCommit) => {
-  const l1 = createOxideL1Reader(l1PublicClient(page.config))
-  return readPasskeyCredentialsByTag(tag, {
+const readByTag = (page: TagPage, tag: string, resolveTag: typeof resolveSignInTagForCommit) =>
+  readPasskeyCredentialsByTag(tag, {
     resolveTag: (t) => resolveTag(page, t),
-    readAuthKeys: (account) => l1.readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
+    readAuthKeys: (account) => page.readAuthKeys(account),
   })
-}
 
 /**
  * The tag's keys from L1. `resolveTag` defaults to the commit-time resolver (a fresh manifest);
@@ -47,7 +46,7 @@ const readByTag = (page: PageFacts, tag: string, resolveTag: typeof resolveSignI
  */
 export async function lookupPasskeyByTag(
   tag: string,
-  options: { page: PageFacts; resolveTag?: typeof resolveSignInTagForCommit },
+  options: { page: TagPage; resolveTag?: typeof resolveSignInTagForCommit },
 ): Promise<PasskeyByTagLookup> {
   const read = await readByTag(options.page, tag, options.resolveTag ?? resolveSignInTagForCommit)
   if (read.kind !== "resolved") return read
@@ -102,7 +101,7 @@ export type MissDiagnosis =
 export async function diagnoseMiss(
   evidence: MissEvidence,
   tag: string,
-  page: PageFacts,
+  page: TagPage,
 ): Promise<MissDiagnosis> {
   const read = await readByTag(page, tag, resolveSignInTagForCommit)
   if (read.kind === "unreadable") return read.complete ? "unreadable" : "INCONCLUSIVE"

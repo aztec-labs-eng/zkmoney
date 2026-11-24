@@ -1,75 +1,48 @@
 /** The sign-in screen's flow: its state, its commands, and the arrival that runs once it shows. */
-import type { NavigateFunction } from "react-router-dom"
 import {
   boundNameGrantOwner,
+  collectOnboardingKeys,
   composeWireNameHash,
+  DIFFERENT_PASSKEY,
+  GRANTED_REGISTRATION,
   isTicketSignupCreating,
   latestRegistration,
   loadedRegistrations,
   loadTicketSignupAttempt,
   memoryStore,
+  type Navigate,
   normalizeTag,
-  peekClaimStash,
-  probeNameAvailability,
-  reservedNameHashes,
-  type Session,
-  valueOf,
-  WalletError,
-} from "@obsidion/front-core"
-import { bestEffort } from "@obsidion/core/errors"
-import type { ObsidionAccount } from "@obsidion/sdk"
-import {
-  NoWalletForPasskeyError,
-  signInKeyChoices,
-  type PasskeyAttemptHandle,
-} from "@obsidion/passkey-web"
-import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, fireEvent, fireOnboardingEvent, reportLanding } from "../../../lib/analytics"
-import { fmt } from "../../../lib/fmt"
-import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
-import { firstInTab } from "../../../lib/trafficSource"
-import {
-  listRetiredUsertagCandidates,
-  listUsertagCandidates,
-  usertagFor,
-  walletKeysFor,
-  type RememberedAccount,
-  type WalletKey,
-} from "../../../platform/auth/WebPasskeyIdentityMap"
-import { leavePage } from "../../../platform/storage/walletStorage"
-import { collectOnboardingKeys, saveIdentity } from "../../../session/account"
-import { handOffAccount, servesAnotherAccount } from "../../../session/session"
-import { stillCommitted } from "../../../session/stillCommitted"
-import {
-  type CeremonyGate,
-  isGateCancelled,
-} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
-import type { BrowserPasskey } from "../../../platform/browserPlatform"
-import { signInDeps } from "../../identity/signInDeps"
-import {
-  DIFFERENT_PASSKEY,
-  GRANTED_REGISTRATION,
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
-} from "../../identity/PasskeyRefusal"
-import { resolveSignInTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
-import { tabStash } from "../../../platform/storage/tabStash"
-import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
-import { BY_TAG_FAILURE_CODES, diagnoseMiss, lookupPasskeyByTag } from "../findPasskeyByTag"
-import { claimTag, enterWithPasskey, type EnterResult } from "../oxideOnboarding"
+  type PasskeyAttempt,
+  peekClaimStash,
+  probeNameAvailability,
+  type RememberedAccount,
+  reservedNameHashes,
+  type SignInKey,
+  valueOf,
+  type WalletKey,
+  type WalletPlatform,
+  WalletError,
+} from "@obsidion/front-core/headless"
+import { bestEffort } from "@obsidion/core/errors"
+import type { ObsidionAccount } from "@obsidion/sdk"
+import { fmt } from "../../fmt"
+import copy from "../../onboarding/EnterAppScreen/EnterAppScreen.copy"
+import type { AskRules } from "../../registration/registrationAsk"
+import { resolveSignInTag } from "../contacts/registryResolution"
+import { type AttemptGate, isGateCancelled } from "../identity/ceremonyGate"
+import { linkIdentity } from "../paylink/linkIdentity"
+import { BY_TAG_FAILURE_CODES, diagnoseMiss, lookupPasskeyByTag } from "./findPasskeyByTag"
 import {
-  confirmTag,
-  reservedTagMatch,
-  type EnteredClaim,
-} from "@obsidion/wallet-features/engine/onboarding/tagClaim"
-import {
-  keyOptions,
-  oneRowPerWallet,
-  recordTarget,
-  type AccountFound,
-  type Found,
-} from "../rowKeys"
-import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
+  claimTag,
+  enterWithPasskey,
+  type EnterResult,
+  type PasskeySignIn,
+  type SignInPage,
+  type SignInSession,
+} from "./oxideOnboarding"
+import { keyOptions, oneRowPerWallet, recordTarget, type AccountFound, type Found } from "./rowKeys"
 import {
   classifyEntryFailure,
   enterOutcome,
@@ -89,6 +62,7 @@ import {
   type SignInState,
   type Unclaimed,
 } from "./signInTransition"
+import { confirmTag, reservedTagMatch, type EnteredClaim } from "./tagClaim"
 
 /** How long a pause in typing waits before the tag is read. */
 export const RESOLVE_DEBOUNCE_MS = 400
@@ -115,13 +89,19 @@ type LastAction =
   | SignIn
   | { kind: "bound-grant" | "nameless"; result: Unclaimed; entry: Omit<Entry, "op"> }
 
-/** What the flow calls out to; tests stand in for any of them. */
-export const SIGN_IN_IO = {
-  telemetry: () => passkeyTelemetry,
-  fire: fireEvent,
-  fireOnboarding: fireOnboardingEvent,
-  landing: reportLanding,
-  report: showReportableError,
+/** What the flow calls out to over `platform`; tests stand in for any of them. */
+export const signInIo = (
+  platform: Pick<WalletPlatform, "passkey" | "telemetry" | "errors" | "identityMap" | "navigation">,
+) => ({
+  telemetry: () => platform.passkey.passkeyTelemetry,
+  fire: (name: string, props?: Parameters<WalletPlatform["telemetry"]["event"]>[1]) =>
+    platform.telemetry.event(name, props),
+  fireOnboarding: (
+    name: string,
+    props?: Parameters<WalletPlatform["telemetry"]["onboardingEvent"]>[1],
+  ) => platform.telemetry.onboardingEvent(name, props),
+  landing: (page: string) => platform.telemetry.landing(page),
+  report: (error: unknown, context: string) => platform.errors.report(error, context),
   enterWithPasskey,
   lookup: lookupPasskeyByTag,
   probeName: probeNameAvailability,
@@ -131,35 +111,45 @@ export const SIGN_IN_IO = {
   claimTag: ((...args) => claimTag(...args)) as typeof claimTag,
   collectKeys: collectOnboardingKeys,
   confirmTag,
-  warm: (page: Session["page"]) => page.chain.oxideTuple.read(),
-  retired: listRetiredUsertagCandidates,
-  leave: leavePage,
-}
+  warm: (page: SignInPage) => page.chain.oxideTuple.read(),
+  retired: (rpId: string) => platform.identityMap.retiredCandidates(rpId),
+  leave: (path: string) => platform.navigation.leaveTo(path),
+})
+
+export type SignInIo = ReturnType<typeof signInIo>
 
 export interface SignInDeps {
-  /** The session the screen opened under. */
-  session: Session
+  /** The session the screen opened under: its auth is the front's sign-in auth service. */
+  session: SignInSession
+  /** What a passkey sign-in takes of that session: its commit and hand-off. */
+  signIn: PasskeySignIn
   /** The page's origin: a destination outside it is dropped. */
   origin: string
-  io?: Partial<typeof SIGN_IN_IO>
+  /** The build's registration asks, which a claim the sign-in finishes is quoted under. */
+  rules: AskRules
+  /** A dev build: `/enter?mock=confirm` opens the confirm-tag modal with no passkey prompt. */
+  dev?: boolean
+  io?: Partial<SignInIo>
 }
 
 /** The screen's latest render: what the flow reads when it acts, not when it opened. */
 export interface SignInInputs {
-  navigate: NavigateFunction
+  navigate: Navigate
   params: URLSearchParams
   /** The destination router state carries. */
   nextRoute?: string
-  gate: { gate: CeremonyGate<BrowserPasskey>; cancel(): void }
+  gate: { gate: AttemptGate; cancel(): void }
 }
 
 export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
-  const io = { ...SIGN_IN_IO, ...deps.io }
   const { session } = deps
+  const { platform, config } = session.page
+  const io = { ...signInIo(platform), ...deps.io }
   const { auth, device } = session
-  const { config } = session.page
+  const { identityMap } = platform
   const passkeyMap = () => device.get().passkeyMap
-  const keysOf = (credentialId: string) => walletKeysFor(passkeyMap(), config.rpId, credentialId)
+  const keysOf = (credentialId: string) =>
+    identityMap.walletKeysFor(passkeyMap(), config.rpId, credentialId)
 
   /** What the URL asks of the screen. */
   const route = () => {
@@ -184,7 +174,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       // this browser holds no record of.
       pick: params.get("pick") ?? undefined,
       // Dev-only `/enter?mock=confirm`: opens the confirm-tag modal with no passkey prompt.
-      mock: import.meta.env.DEV && params.get("mock") === "confirm",
+      mock: deps.dev === true && params.get("mock") === "confirm",
     }
   }
 
@@ -201,11 +191,12 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   })
   const dispatch = (event: SignInEvent) => state.set(signInTransition(state.get(), event))
   const s = () => state.get()
+  const failureCode = (error: unknown) => platform.telemetry.failureCode(error)
 
   /** The running action: starting another aborts it, as do the user's cancel and leaving. */
   let op: AbortController | undefined
   /** The running action's passkey attempt, marked with why it ends before the action is aborted. */
-  let attempt: PasskeyAttemptHandle | undefined
+  let attempt: PasskeyAttempt | undefined
   let last: LastAction = { kind: "probe" }
   /**
    * Whether every attempt from now on forces a fresh ceremony past the cache. `?choose=1` sets it
@@ -227,9 +218,9 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   // This rollup's remembered rows, one per wallet; `avoid` hides the failed key's record first.
   const ownRows = () =>
     oneRowPerWallet(
-      listUsertagCandidates(passkeyMap(), config.rpId).filter(
-        (c) => c.credentialId !== route().avoid,
-      ),
+      identityMap
+        .candidates(passkeyMap(), config.rpId)
+        .filter((c) => c.credentialId !== route().avoid),
       (c) => keysOf(c.credentialId)?.length ?? 1,
     )
   /** The accounts this browser remembers; earlier rollups' follow this rollup's, which win a duplicate. */
@@ -265,7 +256,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     }
   }
 
-  const startOp = (next?: PasskeyAttemptHandle) => {
+  const startOp = (next?: PasskeyAttempt) => {
     attempt?.superseded()
     attempt = next
     op?.abort()
@@ -278,7 +269,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     op?.abort()
     latest().gate.cancel()
   }
-  const promptGate: CeremonyGate<BrowserPasskey> = (options) => {
+  const promptGate: AttemptGate = (options) => {
     dispatch({ type: "prompted" })
     return latest().gate.gate(options)
   }
@@ -304,15 +295,17 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
   // A stashed inbound paylink claims on Home (ClaimLinkModal), not back on /link's split layout.
   const intoWallet = () =>
-    latest().navigate(peekClaimStash(tabStash) ? "/" : route().next ?? "/", { replace: true })
+    latest().navigate(peekClaimStash(platform.storage.tabStash) ? "/" : route().next ?? "/", {
+      replace: true,
+    })
 
   // The account changed while this screen was open, the page served another account before it, or
   // a commit on this page (e.g. a signed-out page entering an account this browser holds) left the
   // stores stale.
   const storesStale = () =>
     auth.recordsStale() ||
-    servesAnotherAccount(device) ||
-    (session.namespace.id !== null && !stillCommitted(session))
+    platform.session.servesAnotherAccount(device) ||
+    (session.namespace.id !== null && !platform.session.stillCommitted(session))
 
   /**
    * This screen again, for the account recovery just committed. The selected tag and the
@@ -356,9 +349,9 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     method: LoginMethod = "chooser",
   ) => {
     if (!ours()) return
-    await saveIdentity(
-      handOffAccount(session, account).page,
-      { ...entered, claimedAt: Date.now() },
+    await platform.session.saveIdentity(
+      platform.session.handOff(session, account).page,
+      { ...entered, claimedAt: session.page.now() },
       ours,
     )
     if (!ours()) return
@@ -384,7 +377,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       if (!ours()) return
       const wallet = valueOf(result.session.wallet)
       if (!wallet) throw new WalletError("wallet.notReady")
-      outcome = await io.claimTag(result.session, tag, keys, config, wallet)
+      outcome = await io.claimTag(deps.rules, result.session, tag, keys, config, wallet)
     } catch (e) {
       if (!ours()) return
       failEntry(entry.action, failureCode(e))
@@ -402,8 +395,12 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     )
     if (record) await result.session.confirmTag(record)
     if (!ours()) return
-    const identity = { handle: tag, address, claimedAt: Date.now(), pending: true }
-    await saveIdentity(handOffAccount(result.session, result.account).page, identity, ours)
+    const identity = { handle: tag, address, claimedAt: session.page.now(), pending: true }
+    await platform.session.saveIdentity(
+      platform.session.handOff(result.session, result.account).page,
+      identity,
+      ours,
+    )
     if (!ours()) return
     io.fireOnboarding("login_succeeded", { method })
     intoWallet()
@@ -461,7 +458,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
    * the claim keeps its ticket.
    */
   const stashedSignupLink = (result: Unclaimed): string | undefined => {
-    const fragment = peekClaimStash(tabStash)
+    const fragment = peekClaimStash(platform.storage.tabStash)
     if (!fragment) return undefined
     try {
       const pending = loadTicketSignupAttempt(session, config.rpId, linkIdentity(fragment))
@@ -494,7 +491,9 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   ): Promise<boolean> => {
     const tag =
       entry.tag ||
-      (result.credentialId ? usertagFor(passkeyMap(), config.rpId, result.credentialId) : undefined)
+      (result.credentialId
+        ? identityMap.usertagFor(passkeyMap(), config.rpId, result.credentialId)
+        : undefined)
     if (!tag || !result.credentialId || !result.pubkey) return false
     const evidence = {
       credentialId: result.credentialId,
@@ -506,7 +505,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     const card = missDiagnosisCard(diagnosis, tag)
     if (!card) return false
     failEntry(entry.action, BY_TAG_FAILURE_CODES[diagnosis])
-    const mac = diagnosis === "NOT_REPRODUCED_HERE" ? macHelpFor(result.observed) : {}
+    const mac = diagnosis === "NOT_REPRODUCED_HERE" ? macHelpFor(platform, result.observed) : {}
     refuse({ ...card, ...mac })
     return true
   }
@@ -536,7 +535,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     if (result.reason === "unknown") {
       const { l2Address } = entry
       if (l2Address !== undefined) {
-        const miss = pinnedMiss(result, { ...entry, l2Address })
+        const miss = pinnedMiss(platform, result, { ...entry, l2Address })
         failEntry(entry.action, miss.code)
         return refuse(miss.refusal)
       }
@@ -548,9 +547,9 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
         failEntry(entry.action, "unknown")
         return refuse({ name: "error", message: copy.network })
       }
-      const e = new NoWalletForPasskeyError()
+      const e = platform.passkey.noWalletForPasskey()
       failEntry(entry.action, failureCode(e))
-      return refuse(refusalOf(e, macHelpFor(result.observed, true)))
+      return refuse(refusalOf(platform, e, macHelpFor(platform, result.observed, true)))
     }
     if (result.reason === "confirm") {
       claimed = { claim: result.claim, account: result.account, held: result.held }
@@ -615,7 +614,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
         result = await begun.run(
           (scope) =>
             io.enterWithPasskey(wallet, session.page, tag || undefined, {
-              signIn: signInDeps(session),
+              signIn: deps.signIn,
               contractService,
               ...(grantToken ? { grantToken } : {}),
               gate: promptGate,
@@ -632,7 +631,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
         if (reloadIfSwitched({ tag, action: analytics })) return
         // Ended by the user's cancel or by unmount: whoever ended it navigated, or must not.
         if (current.signal.aborted || isGateCancelled(e)) return
-        const failed = classifyEntryFailure(e, action.kind, tag)
+        const failed = classifyEntryFailure(platform, e, action.kind, tag)
         if (failed.code !== undefined) failEntry(analytics, failed.code)
         if (!failed.refusal) return showScreen(true)
         if (failed.refusal.probeCommitted) last = { kind: "probe" }
@@ -689,7 +688,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
           }
           return dispatch({
             type: "field",
-            found: { ...resolved, keys: keyOptions(passkeyMap(), resolved) },
+            found: { ...resolved, keys: keyOptions(platform, passkeyMap(), resolved) },
           })
         }
         failByTag(found.kind === "inconclusive" ? "INCONCLUSIVE" : found.kind)
@@ -743,13 +742,13 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
    * at once; a key it holds none for is found by reading the row's tag, so its option pins the tag's
    * account. Only the latest read lands.
    */
-  const openRow = (account: RememberedAccount, keys: WalletKey[]) => {
+  const openRow = (account: RememberedAccount, keys: WalletKey<SignInKey>[]) => {
     closeRow()
     const { signal } = rowRead
     const row = { tag: account.usertag, l2Address: account.l2Address }
     const recorded = keys.flatMap((k) => (k.record ? [k.record] : []))
     if (recorded.length === keys.length) {
-      const options = (signInKeyChoices(recorded) ?? []).map((c) => ({
+      const options = (platform.passkey.keyChoices(recorded) ?? []).map((c) => ({
         ...c,
         target: recordTarget(row, c.credentialId),
       }))
@@ -765,7 +764,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
         if (found.kind !== "resolved") return failed()
         const hints = { account: found.account, l2Address: found.l2Address, keys: found.keys }
         const target = { ...row, l2Address: found.l2Address, hints, moreKeys: found.moreKeys }
-        const options = keyOptions(passkeyMap(), target, recorded)
+        const options = keyOptions(platform, passkeyMap(), target, recorded)
         if (!options) return failed()
         dispatch({ type: "row", row: { account, options } })
       }, failed)
@@ -786,7 +785,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     showScreen(true)
     // The picked record's wallet, as the row the screen shows for it.
     const picked = pick
-      ? listUsertagCandidates(passkeyMap(), config.rpId).find((c) => c.credentialId === pick)
+      ? identityMap.candidates(passkeyMap(), config.rpId).find((c) => c.credentialId === pick)
       : undefined
     const address = picked?.l2Address.toLowerCase()
     const row = ownRows().find((c) => c.l2Address.toLowerCase() === address)
@@ -839,7 +838,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
         seeded = false
       })
       io.landing("login")
-      if (firstInTab("login_opened")) io.fireOnboarding("login_opened")
+      if (platform.telemetry.firstInTab("login_opened")) io.fireOnboarding("login_opened")
       if (!route().mock) void bestEffort("unknown", arrive(signal))
     },
     prepare,
@@ -960,7 +959,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     cancel() {
       end("userCancelled")
       dropResolve()
-      const stashed = peekClaimStash(tabStash)
+      const stashed = peekClaimStash(platform.storage.tabStash)
       const { next } = route()
       if (stashed) latest().navigate(`/link#${stashed}`, { replace: true })
       else if (next) latest().navigate(next, { replace: true })

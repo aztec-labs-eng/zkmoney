@@ -43,7 +43,8 @@ import { useWalletPrompt, useWalletPromptStall } from "../../../session/walletPr
 import { WalletPromptNote } from "../../deposit/WalletPromptNote/WalletPromptNote"
 import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
-import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"
+import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { GateStep } from "../../identity/PhoneSteps"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { signInDeps } from "../../identity/signInDeps"
@@ -53,7 +54,7 @@ import { failureCode, fireEvent } from "../../../lib/analytics"
 import { canManualRegistrationSweep, registrationDepositState } from "@obsidion/front-core"
 import { manualRegistrationSweep } from "@obsidion/wallet-features/engine/registration/registrationSweep"
 import { askRules } from "../../registration/askRules"
-import type { RegistrationTerms } from "@obsidion/front-core"
+import type { PasskeyAttempt, RegistrationTerms } from "@obsidion/front-core"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import exitCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
@@ -169,7 +170,7 @@ export function RegistrationDepositDetailModal({
   const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
   // The manual sweep's passkey attempt: closing the modal is the user's cancel of it.
-  const sweepAttempt = useRef<PasskeyAttemptHandle | undefined>(undefined)
+  const sweepAttempt = useRef<PasskeyAttempt<BrowserPasskey> | undefined>(undefined)
   const close = () => {
     sweepAttempt.current?.userCancelled()
     onClose()
@@ -392,7 +393,7 @@ export function ManualSweepAction({
 }: {
   record: PendingRegistrationRecord
   /** This action's passkey attempt, held where the modal's close can mark it. */
-  attempt: MutableRefObject<PasskeyAttemptHandle | undefined>
+  attempt: MutableRefObject<PasskeyAttempt<BrowserPasskey> | undefined>
   /** Whether to say why the sweep is held; false where the surface already states the reason. */
   showReason?: boolean
 }) {

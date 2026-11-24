@@ -37,7 +37,7 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => h.navigate,
 }))
-vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => ({
+vi.mock("../../../../wallet-features/src/engine/onboarding/oxideOnboarding", async () => ({
   enterWithPasskey: h.enterWithPasskey,
   // The class the screen matches by instanceof; the real one drags the Aztec stack in.
   PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
@@ -53,10 +53,15 @@ vi.mock("../../../../wallet-features/src/engine/onboarding/tagClaim", async () =
       hashes.map((hash) => matchWireNameHash(handle, ensDomain, hash)).find(Boolean) ?? null,
   }
 })
-vi.mock("../../../src/features/onboarding/findPasskeyByTag", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/findPasskeyByTag")>()),
-  lookupPasskeyByTag: h.lookup,
-}))
+vi.mock(
+  "../../../../wallet-features/src/engine/onboarding/findPasskeyByTag",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../wallet-features/src/engine/onboarding/findPasskeyByTag")
+    >()),
+    lookupPasskeyByTag: h.lookup,
+  }),
+)
 vi.mock(
   "../../../../front-core/src/engine/registration/recoveryProbes",
   async (importOriginal) => ({

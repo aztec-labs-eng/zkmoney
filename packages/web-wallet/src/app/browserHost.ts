@@ -5,14 +5,27 @@
 import type { Pace } from "@obsidion/core/cadence"
 import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
 import {
+  AmbiguousPasskeyError,
+  currentDevicePosture,
+  passkeysSupported,
+  currentMacCopyMayBeWrong,
+  currentUserAgentInfoSync,
+  inAppBrowserRefusal,
+  isBlockedPromptError,
   isPasskeyCancelled,
   isPasskeyPolicyError,
   isPhysicalOnly,
+  LaptopPasskeyRefusedError,
   mayStartLaptopCeremony,
+  NoPrfError,
+  NoWalletForPasskeyError,
+  isNoCredentialError,
+  passkeyExtensionFor,
   passkeyWritten,
   PhoneUnreachableError,
   providerNameFor,
   routeForChoice,
+  signInKeyChoices,
 } from "@obsidion/passkey-web"
 import { requestLinkOrigin } from "@obsidion/wallet-features/engine/requests/requestLinkCreation"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
@@ -96,6 +109,21 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       backupRefusal: (error) => backupRefusal(error),
       providerName: (aaguid) => providerNameFor(aaguid),
       isPhysicalOnly: (transports) => isPhysicalOnly(transports),
+      onLaptop: () => currentDevicePosture() === "laptop",
+      onWindows: () => currentUserAgentInfoSync().osFamily === "windows",
+      extension: () => passkeyExtensionFor(),
+      macCopyMayBeWrong: (answer) => currentMacCopyMayBeWrong(answer),
+      inAppRefusal: (error) => inAppBrowserRefusal(error),
+      blockedPrompt: (error) => isBlockedPromptError(error),
+      noPrfManager: (error) => (error instanceof NoPrfError ? error.manager : undefined),
+      appleRefusedHere: (error) =>
+        error instanceof LaptopPasskeyRefusedError && error.appleRefusedHere,
+      keyChoices: (keys) => signInKeyChoices(keys),
+      ambiguousPasskey: () => new AmbiguousPasskeyError(),
+      noWalletForPasskey: () => new NoWalletForPasskeyError(),
+      noCredential: (error) => isNoCredentialError(error),
+      onPhone: () => currentDevicePosture() === "phone",
+      supported: () => passkeysSupported(),
     },
     session: {
       activeNamespace,
@@ -147,6 +175,7 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       firstInTab: (name) => firstInTab(name),
       lapTimer: () => lapTimer(),
       signingFlow: (flow) => holdSigningFlow(flow),
+      backupSignIn: (outcome, facts) => noteBackupSignIn(outcome, facts),
     },
     links: {
       // Read when a link is built: a suite that stubs `location` does so after the page opens.

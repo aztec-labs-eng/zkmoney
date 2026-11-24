@@ -60,7 +60,7 @@ import {
 } from "@obsidion/wallet-features/registration/registrationAsk"
 import { useRegistrationTerms } from "../../registration/registrationTerms"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
-import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
+import { REGISTRATIONS_PAUSED_NOTICE } from "@obsidion/wallet-features/engine/onboarding/onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { useSession } from "../../../session/session"

@@ -1,9 +1,13 @@
-import type { ChosenTag, OnboardingKeys, TicketSignupAttempt } from "@obsidion/front-core"
+import type {
+  ChosenTag,
+  OnboardingKeys,
+  PasskeyRefusalState,
+  TicketSignupAttempt,
+} from "@obsidion/front-core/headless"
 import type { NameClaimResponse } from "@obsidion/core/types"
-import type { RefusalState } from "../../identity/PasskeyRefusal"
-import type { TicketActivation } from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
-import type { SignupStage } from "@obsidion/wallet-features/engine/onboarding/tagClaim"
-import type { CreateRefusal } from "./createFailure"
+import type { TicketActivation } from "../paylink/ticketContinuation"
+import type { SignupStage } from "./tagClaim"
+import type { CreateRefusal, CreateTypes } from "./createFailure"
 
 export type Step = "invite" | "tag" | "terms" | "create" | "claim" | "pending"
 
@@ -20,7 +24,7 @@ export type PendingNote =
   | { kind: "mismatch" | "notOffered" | "ticketPaused" | "ticketRefused" }
   | { kind: "ticketHold"; state: TicketActivation["state"]; tag: string }
 
-export interface SignupState {
+export interface SignupState<P extends CreateTypes = CreateTypes> {
   step: Step
   handle: string
   /** How the tag came: drawn, paid for, or a past user's grant. A drawn or granted one is free. */
@@ -35,13 +39,13 @@ export interface SignupState {
   creationWarning?: string
   /** What failed in the sheet, for the view's message: a passkey, a claim or an entry. */
   modalError?: { kind: "passkey" | "claim" | "enter"; error: unknown }
-  modalRefusal?: CreateRefusal
+  modalRefusal?: CreateRefusal<P>
   /** The pending step's commands running, and the stage the latest one reached. */
   busy: number
   busyStage?: "checking" | "passkey" | "claiming"
   retrying: boolean
   note?: PendingNote
-  pendingRefusal?: RefusalState
+  pendingRefusal?: PasskeyRefusalState
   checkedAt?: number
   reading: boolean
   /** An identity save failed: only the user's retry enters. */
@@ -61,7 +65,7 @@ export interface SignupState {
   recovered: boolean
 }
 
-export type SignupEvent =
+export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "to"; step: Step }
   | { type: "checking"; handle: string }
   | { type: "checked"; taken: boolean }
@@ -75,7 +79,7 @@ export type SignupEvent =
   | { type: "keys"; keys?: OnboardingKeys; address?: string; created?: string; recovered: boolean }
   | { type: "claimed"; account: string; claim?: NameClaimResponse }
   | { type: "claimFailed"; error: unknown }
-  | { type: "createFailed"; refusal?: CreateRefusal; error?: unknown; toCreate?: boolean }
+  | { type: "createFailed"; refusal?: CreateRefusal<P>; error?: unknown; toCreate?: boolean }
   | { type: "opEnded" }
   | { type: "cancelled"; toTerms: boolean }
   | { type: "steered"; note?: InviteNote; step: Step }
@@ -87,7 +91,7 @@ export type SignupEvent =
   | { type: "busyStage"; stage?: SignupState["busyStage"] }
   | { type: "retrying"; on: boolean }
   | { type: "note"; note?: PendingNote }
-  | { type: "pendingRefusal"; refusal?: RefusalState }
+  | { type: "pendingRefusal"; refusal?: PasskeyRefusalState }
   | { type: "checkedAt"; at: number }
   | { type: "reading"; on: boolean }
   | { type: "entry"; failed: boolean }
@@ -96,7 +100,10 @@ export type SignupEvent =
 const OP_ENDED = { modalBusy: false, busyPhase: "passkey" } as const
 
 /** The signup screen's one state change. */
-export function signupTransition(s: SignupState, e: SignupEvent): SignupState {
+export function signupTransition<P extends CreateTypes>(
+  s: SignupState<P>,
+  e: SignupEvent<P>,
+): SignupState<P> {
   switch (e.type) {
     case "to":
       return { ...s, step: e.step }

@@ -4,12 +4,16 @@
  */
 import type { Pace } from "@obsidion/core/cadence"
 import type {
+  PasskeyChoice,
+  PasskeyCreation,
+  PasskeyReach,
   PasskeyTypes,
   SignInRoute,
   SourceAccountKeys,
   SourceGenerationModule,
 } from "@obsidion/core/types"
 import type {
+  AlphaAuthProvider,
   AlphaAuthService,
   ContractService,
   ContractServiceOptions,
@@ -17,6 +21,7 @@ import type {
   Network,
   ObsidionAccount,
   ObsidionWallet,
+  RecoverPasskeyResult,
   RecoveryMetadata,
 } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
@@ -39,6 +44,8 @@ import { createTurn, type Turn } from "../store/turns"
 import type { Namespace, Session, SessionParts } from "../session/session"
 import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
 import type { IZkJwtProver } from "../../core/services/zkJwt"
+import type { RecoveredCandidates } from "../../core/services/resolveRecoveredMsk"
+import type { InstalledPasskey } from "../../oxide/passkeyCredentialByTag"
 import type { PrimedReads } from "../../oxide/chainFacts"
 import type { RetiredDatabase } from "../../core/migration/historicActivityImport"
 import type { IStorageAdapter } from "../../core/storages/adapter"
@@ -47,6 +54,8 @@ import type { OxideIdentityDeps } from "../../oxide/oxideIdentityGeneration"
 import type { BoundedAuthKeys } from "../../oxide/oxideRegistration"
 import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
 import { MAX_PASSKEY_CANDIDATES } from "../../oxide/passkeyCredentialByTag"
+import { readInstalledPasskeyKey, type InstalledKeyOutcome } from "../../oxide/installedPasskeyKey"
+import type { FieldLike } from "../../oxide/oxideAccountKeys"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
   l1PublicClient,
@@ -146,6 +155,37 @@ export interface PasskeyPolicy<
   providerName(aaguid: string | undefined): string | undefined
   /** A non-empty list naming only physical transports: the shape a hardware key's creation reports. */
   isPhysicalOnly(transports: readonly string[] | undefined): boolean
+  /** This device signs in as a laptop: its own manager answers first, a phone through a code. */
+  onLaptop(): boolean
+  /** This device runs Windows. */
+  onWindows(): boolean
+  /** The passkey manager extension this browser shows, by its id; "none" when it shows none. */
+  extension(): string
+  /**
+   * A laptop sign-in that opened no wallet may be this computer's own synced copy answering with
+   * the wrong key, unless the answer is known to be another device's.
+   */
+  macCopyMayBeWrong(answer: Pick<Observation, "attachment" | "recordAaguid"> | undefined): boolean
+  /** The refusal of a ceremony an in-app browser cannot run; undefined for any other error. */
+  inAppRefusal(error: unknown): PasskeyRefusalState | undefined
+  /** The browser refused before its prompt could open, which a very quick cancel reads the same as. */
+  blockedPrompt(error: unknown): boolean
+  /** The laptop manager a creation refused for want of key material named; undefined otherwise. */
+  noPrfManager(error: unknown): string | undefined
+  /** The laptop refusal is Apple Passwords refusing on this computer, not a row withdrawn. */
+  appleRefusedHere(error: unknown): boolean
+  /** The keys a sign-in asks the user to choose between before any prompt; none for one key. */
+  keyChoices(keys: readonly SignInKey[]): SignInKeyChoice[] | undefined
+  /** The refusal when more than one candidate key was anchored: nothing was written. */
+  ambiguousPasskey(): Error
+  /** The refusal when no anchor named either candidate key: nothing was written. */
+  noWalletForPasskey(): Error
+  /** The device holds no passkey the request named, so it offered none: nothing was signed. */
+  noCredential(error: unknown): boolean
+  /** This device signs up as a phone: its own passkey manager makes the passkey. */
+  onPhone(): boolean
+  /** This browser can make and use passkeys. */
+  supported(): boolean
 }
 
 /** The front's session holder, and its storage of the session a sign-out ends. */
@@ -308,6 +348,11 @@ export interface PlatformTelemetry {
   lapTimer(): () => number
   /** Names the flow the passkey signatures report under until the returned release runs. */
   signingFlow(flow: string): () => void
+  /**
+   * A backup passkey's sign-in ended as `outcome`. The first end its facts record is the one
+   * reported.
+   */
+  backupSignIn(outcome: BackupSignInOutcome, facts: BackupSignInFacts): void
 }
 
 /** A golden ticket's proof, which a signup from a payment link spends the link's ticket with. */
@@ -356,6 +401,57 @@ export type RememberedAccount = {
   usertag: string
   /** The row's passkey opens the wallet through its envelope, so the screen can label it. */
   backup: boolean
+}
+
+/** A key of an account's set as a sign-in's choice reads it. */
+export type SignInKey = {
+  credentialId: string
+  /** Opens the wallet through its envelope; the sign-up key derives it. */
+  backup: boolean
+  /** The provider this device recorded for the key, when it holds a record. */
+  aaguid?: string
+  /** When this device last opened the wallet with the key. */
+  usedAt?: number
+}
+
+/** One option of a sign-in's key choice; `provider` only where the device knows it. */
+export type SignInKeyChoice = {
+  credentialId: string
+  label: string
+  provider?: string
+  lastUsed?: true
+}
+
+/** A passkey refusal as a card shows it: the error's name and the words for it. */
+export type PasskeyRefusalState = { name: string; message: string }
+
+/** The 1Password advice a refusal adds on Windows: use its browser extension, or install it. */
+export type ExtensionAdvice = "use" | "install"
+
+/** A refusal whose verdict picks the copy for a record mismatch. */
+export type RouteRefusal = PasskeyRefusalState & {
+  /** A record mismatch's verdict, so the card picks the copy and whether "try again" is offered. */
+  verdict?: MismatchVerdict
+  /** The browser's own error, sent when the user reports the refusal. */
+  cause?: unknown
+  /** The error said a passkey was written before it, so the card links the cleanup entry. */
+  leftover?: boolean
+  /**
+   * The refusal is for want of key material on Windows, where this computer answered, so the card
+   * adds the way to 1Password's browser extension, in the wording named.
+   */
+  extensionAdvice?: ExtensionAdvice
+  /** Apple Passwords was refused on this computer, so the card links the docs entry that says why. */
+  appleRefusedHere?: boolean
+  /** The passkey was saved on this computer where only Chrome can keep one, so the card names Chrome. */
+  chromeAdvice?: boolean
+  /** The creation route that was refused and the reach the gate probed, so the card can offer the phone. */
+  route?: SignInRoute
+  reach?: PasskeyReach
+  /** A sign-in miss that may be this Mac's own copy returning the wrong key: the phone leads. */
+  macPhone?: boolean
+  /** A sign-in miss the Apple bug may explain, so the card suggests a macOS update. */
+  macUpdate?: boolean
 }
 
 /**
@@ -416,6 +512,129 @@ export type Observation = {
   attachment?: "platform" | "cross-platform"
   /** The provider this device's record names for the credential, when it holds one. */
   recordAaguid?: string
+}
+
+/** How a backup passkey's sign-in ended. */
+export type BackupSignInOutcome = "succeeded" | "failed" | "cancelled" | "refused"
+
+/** Where a backup passkey answered a sign-in: entering the wallet, or unlocking a signed-in page. */
+export type BackupSignInRoute = "enter" | "unlock"
+
+/**
+ * What the backup sign-in event may learn about the passkey that answered: never the PRF output, the
+ * envelope or the assertion.
+ */
+export interface BackupSignInFacts {
+  /** Whether the answering passkey can be backed up, once an assertion answered. */
+  backupEligible?: boolean
+  /** The provider this browser's record names for the passkey, when it holds one. */
+  aaguid?: string
+  route?: BackupSignInRoute
+  /** Set once the sign-in reported its end. One facts object stands for one sign-in. */
+  ended?: true
+}
+
+/**
+ * A recovery result plus the observation the screens read to diagnose a miss, and, when the key
+ * opened the wallet through its envelope, the account and envelope its record keeps and the facts
+ * the backup sign-in event reports.
+ */
+export type RecoverResult = RecoverPasskeyResult & {
+  observed?: Observation
+  backup?: RecoveryMetadata["backup"]
+  backupFacts?: BackupSignInFacts
+  /**
+   * The record's key set when the chain's list has moved past it (a backup added on another
+   * browser): the record still picks the key, by this set and `expectedAddress`; `passkeys` is the
+   * chain's, the entry derives under it, and the record is rewritten to it.
+   */
+  staleSet?: readonly string[]
+  /** The tag a retired rollup's record names for the credential: a hint, never trusted. */
+  usertag?: string
+}
+
+/**
+ * A tag's account and the keys L1 lists for it, for a sign-in pinned to that account: the
+ * answering credential is matched against the keys, never trusted. `l2Address` is diagnostic only;
+ * the anchors name the address.
+ */
+export type AccountPasskeys = {
+  account: Address
+  l2Address?: string
+  keys: readonly InstalledPasskey[]
+  /** The credential the user chose among `keys`: the prompt names only it. */
+  chosen?: string
+}
+
+/**
+ * A recovery whose public key is still one of two. It carries what the anchors need to name the
+ * master key, and `settle` finishes it: with the candidate the account confirmed, or with none,
+ * which runs the second assertion — one `attempt` can end, sheet and retries included. Only a
+ * settled result carries a signer.
+ */
+export type UnsettledRecovery = RecoveredCandidates & {
+  credentialId: string
+  /** The two keys the sign-in signature recovers to, as 64-byte `x||y` hex. Exactly one is the passkey's. */
+  pubkeyCandidates: readonly string[]
+  /** Which device answered the first assertion; a key-settling second one never overwrites it. */
+  observed?: Observation
+  /** `passkeys` is the account's whole key set when the caller read it beside `pubkey`. */
+  settle: (
+    pubkey?: string,
+    attempt?: AbortSignal,
+    passkeys?: readonly string[],
+  ) => Promise<RecoverResult>
+}
+
+export type BeginRecoveryResult = RecoverResult | UnsettledRecovery
+
+export const isUnsettled = (result: BeginRecoveryResult): result is UnsettledRecovery =>
+  "settle" in result
+
+/**
+ * What a passkey sign-in asks of the front's auth service beyond `AlphaAuthService`: the device's
+ * record, the cached key, the recovery ceremony and its settle, the adoption of an account's key,
+ * the verdict on a mismatch, a provider for a settled key, and the records the session was loaded
+ * for.
+ */
+export interface SignInAuth extends AlphaAuthService {
+  readonly device: ReadonlyStore<{ passkeyMap: string | null }>
+  recoverFromCache(options?: { restore?: boolean }): Promise<RecoverResult | undefined>
+  beginRecovery(
+    request?:
+      | string
+      | {
+          credentialId?: string
+          discover?: boolean
+          chosen?: boolean
+          signal?: AbortSignal
+          own?: unknown
+          phone?: boolean
+          unlock?: boolean
+        },
+  ): Promise<BeginRecoveryResult>
+  adoptAccountPasskey(
+    hint: AccountPasskeys & { signal?: AbortSignal; own?: unknown; phone?: boolean },
+  ): Promise<RecoverResult>
+  mismatchVerdict(recovered: RecoverResult): MismatchVerdict
+  providerFor(passkey: {
+    credentialId: string
+    pubkeyHex: string
+    passkeys: readonly string[]
+    signal?: () => AbortSignal | undefined
+  }): AlphaAuthProvider
+  recordsStale(): boolean
+  markRecordsStale(): void
+  sessionAddress(): Promise<string | undefined>
+  sessionHeld(generation: number): boolean
+}
+
+/** What a passkey signup asks of the front's auth service beyond `AlphaAuthService`. */
+export interface SignupAuth extends AlphaAuthService {
+  /** The snapshot the creation sheet decided from and the option picked, for the creation that follows at once. */
+  useLaptopCreation(creation: PasskeyCreation, choice?: PasskeyChoice): void
+  /** The credential this origin opens `l2Address`'s wallet with, if one was recorded. */
+  rootCredentialId(l2Address?: string): Promise<string | undefined>
 }
 
 /** What the front's auth service puts on the errors a sign-in ends in. */
@@ -569,7 +788,7 @@ export interface WalletPlatform {
     domain: KnownDerivedKeyDomain,
   ): ProofSealer
   links: LinkOrigins
-  identityMap: IdentityMap
+  identityMap: IdentityMap<SignInKey>
   authErrors: AuthErrors
   l1Wallet: PlatformL1Wallet
   l1: L1Exits
@@ -631,6 +850,12 @@ export interface Page extends PageWallet {
   ): Promise<OxideIdentityDeps>
   /** At most `MAX_PASSKEY_CANDIDATES` of `account`'s installed passkey keys, with its total count. */
   readAuthKeys(account: Address): Promise<BoundedAuthKeys>
+  /** Which of a signature's possible keys the passkey's L1 account installed, read over the page's L1 client. */
+  readInstalledPasskeyKey(
+    masterKeys: readonly FieldLike[],
+    pubkeyCandidates: readonly string[],
+    deps: Omit<Parameters<typeof readInstalledPasskeyKey>[2], "reader">,
+  ): Promise<InstalledKeyOutcome>
 }
 
 /**
@@ -684,5 +909,10 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
       loadOxideGenerations(wallet, contractService, { chain }),
     readAuthKeys: (account) =>
       createOxideL1Reader(chain.l1Client()).readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
+    readInstalledPasskeyKey: (masterKeys, pubkeyCandidates, deps) =>
+      readInstalledPasskeyKey(masterKeys, pubkeyCandidates, {
+        ...deps,
+        reader: createOxideL1Reader(chain.l1Client()),
+      }),
   }
 }
