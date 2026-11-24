@@ -21,8 +21,8 @@ import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import {
   firstDepositNetwork,
   tokenAddress,
-} from "@obsidion/wallet-features/engine/deposit/bridgeChains"
-import type { BridgeRoute } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import type { BridgeRoute } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import type { AcrossChain } from "@obsidion/config-client"
 import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { CoinBalance } from "../CoinBalance/CoinBalance"

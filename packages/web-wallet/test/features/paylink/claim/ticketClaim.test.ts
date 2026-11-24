@@ -21,9 +21,9 @@ import {
 import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { claimNote } from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+import { claimNote } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
-import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import {
   claimLinkId,
   claimRefused,
@@ -31,7 +31,7 @@ import {
   type TicketClaimIo,
   ticketClaimGate,
   ticketClaimView,
-} from "@obsidion/wallet-features/engine/paylink/ticketClaim"
+} from "@obsidion/wallet-features/flows/paylink/ticketClaim"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"

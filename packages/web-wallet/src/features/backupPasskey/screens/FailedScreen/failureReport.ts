@@ -6,7 +6,7 @@ import {
   BackupStepError,
   LeftoverPasskeyError,
   type BackupFailure,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 
 /**
  * What names a failure in a bug report: its step and kind, the error's name, and the code of the

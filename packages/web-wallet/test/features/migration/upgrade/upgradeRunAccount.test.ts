@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { upgradeRunAccount } from "@obsidion/wallet-features/engine/migration/upgradeRunAccount"
+import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
 import { sandboxConfig } from "../../../support/seedBootConfig"
 
 describe("upgradeRunAccount", () => {

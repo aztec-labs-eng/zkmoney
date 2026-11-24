@@ -60,7 +60,7 @@ import {
   bridgeInQueries,
   bridgeInSource,
   type OriginTokenFacts,
-} from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import {
   acrossBridgeOut,
   bridgeOutQueries,
@@ -69,9 +69,9 @@ import {
   type BridgeOutFacts,
   type BridgeOutPriced,
   type WebBridgeOut,
-} from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
-import { etherfiDeps } from "../features/withdraw/etherfiClients"
-import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { etherfiDeps } from "@obsidion/front-core"
+import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import type {
   CreatedDoublerGame,
   DoublerClient,
@@ -80,12 +80,12 @@ import type {
   DoublerSendOptions,
 } from "@obsidion/sdk"
 import { acrossBridge, bridgeChainFor } from "../session/walletChains"
-import { resolveTagViaRegistry } from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import { resolveTagViaRegistry } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
 export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
 
-const paylinkSource = () => import("@obsidion/wallet-features/engine/paylink/paylinkSource")
+const paylinkSource = () => import("@obsidion/wallet-features/flows/paylink/paylinkSource")
 
 /** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
 export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>
@@ -360,7 +360,7 @@ export function createPageReads(
           load: loaders.etherfiVerdict,
           stale: 0,
         })
-      : etherfiVerdicts(query, () => etherfiDeps(config)),
+      : etherfiVerdicts(query, () => etherfiDeps(config, () => chain.l1Client())),
     /** The swap simulations a withdrawal prices its route with, keyed by its inputs. */
     swapQuote: swapQuotes(query, {
       active: (signal) => chain.oxideTuple.read(signal),

@@ -77,7 +77,7 @@ vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
       functionName === "predictAccountAddress" ? ACCOUNT : undefined,
   }),
 }))
-vi.mock("../../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
+vi.mock("../../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
   findHistoricTuple: vi.fn(),
   historicSponsorTargets: vi.fn(),
   historicTokenContext: vi.fn(),
@@ -115,7 +115,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
-  await import("@obsidion/wallet-features/engine/paylink/sponsoredPaylink")
+  await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
 const { TxInFlightError, fixed } = await import("@obsidion/front-core")
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"

@@ -7,7 +7,7 @@ import {
   type Session,
   makeRegistrationDepositSeeder,
 } from "@obsidion/front-core"
-import type { ClaimDeps } from "@obsidion/wallet-features/engine/onboarding/tagClaim"
+import type { ClaimDeps } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { admissionFloor, refundedEntry } from "@obsidion/wallet-features/registration/admission"
 import { askRules } from "../../src/features/registration/askRules"
 

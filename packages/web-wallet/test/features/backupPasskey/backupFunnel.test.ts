@@ -7,10 +7,10 @@ import {
   openDatabase,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
-import type { AccountHistory } from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
+import type { AccountHistory } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
 import type { OpenEntryBlock } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import type { BackupAddState } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
-import type { PreviousMoveOutcome } from "@obsidion/wallet-features/engine/backupPasskey/previousAccountWatcher"
+import type { BackupAddState } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import type { PreviousMoveOutcome } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 import { createdRecord, sent as funding } from "../../support/backupAdd"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")

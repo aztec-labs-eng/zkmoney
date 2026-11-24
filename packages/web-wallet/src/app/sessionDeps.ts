@@ -46,7 +46,7 @@ import {
   type FpcRefuelService,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { sessionTasks } from "@obsidion/wallet-features/engine/sessionTasks"
+import { sessionTasks } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { Config } from "wagmi"
 import { createPublicClient, type Address } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
@@ -59,12 +59,12 @@ import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAcc
 import {
   pageBackupReminder,
   type BackupReminder,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupReminderState"
-import { registrationCustody } from "@obsidion/wallet-features/engine/registration/openRegistration"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupReminderState"
+import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "@obsidion/front-core"
-import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
-import type { OnboardingMock } from "@obsidion/wallet-features/engine/onboarding/signupFlow"
+import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
+import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
@@ -73,12 +73,12 @@ import { createPreBoot, type PreBoot } from "../session/preBoot"
 import {
   createPreparedTicket,
   type PreparedTicket,
-} from "@obsidion/wallet-features/engine/onboarding/goldenTicket"
+} from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import { pageTicketOffer, type PageTicketOffer } from "@obsidion/front-core"
 import {
   rollupMigrationStores,
   type RollupMigrationStores,
-} from "../features/migration/rollupMigrationStores"
+} from "@obsidion/wallet-features/flows/migration/rollupMigrationStores"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
@@ -105,9 +105,12 @@ import { chainClock, type ChainClock } from "@obsidion/front-core"
 import {
   networkReadiness,
   type NetworkReady,
-} from "@obsidion/wallet-features/engine/cutover/networkReadiness"
-import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
-import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
+} from "@obsidion/wallet-features/flows/cutover/networkReadiness"
+import {
+  SAVINGS_ESTIMATE_TICK_MS,
+  savingsMoveTimings,
+  type SavingsMoveTimings,
+} from "@obsidion/front-core"
 import { wagmiConfig } from "../session/wagmi"
 import { openL1Wallet } from "../session/l1Wallet"
 import type { PageChain } from "../session/pageChain"
@@ -122,8 +125,8 @@ import {
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
-import type { WithdrawStart } from "@obsidion/wallet-features/engine/withdraw/withdrawStart"
-import type { PayStart } from "../features/requests/payStart"
+import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
+import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
@@ -284,7 +287,7 @@ export function openPage(
     pastUser: createPastUser(tabStash, wagmi, auth, config, platform.errors),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
-    rollup: rollupMigrationStores(),
+    rollup: rollupMigrationStores(platform.storage.account),
     walletPrompt: createWalletPrompt(),
     landingRate: landingRate(query, { config, chain }),
     preBoot: createPreBoot(),

@@ -14,7 +14,7 @@ import type {
   GateResult,
   GateState,
   UnheldPick,
-} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+} from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../../src/platform/browserPlatform"
 import {
   type DevicePosture,
@@ -84,7 +84,7 @@ const fakeAuth = () => ({
   suggestedRoute: h.suggestedRoute,
 })
 
-const { isGateCancelled } = await import("@obsidion/wallet-features/engine/identity/ceremonyGate")
+const { isGateCancelled } = await import("@obsidion/wallet-features/flows/identity/ceremonyGate")
 const { useCeremonyGate } = await import("../../../src/features/identity/useCeremonyGate")
 
 type Handle = {

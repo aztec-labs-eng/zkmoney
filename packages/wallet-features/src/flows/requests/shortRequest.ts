@@ -1,0 +1,154 @@
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { WalletError } from "@obsidion/core/errors"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import {
+  requestLinkOperationId,
+  trackSubmission,
+  TxInFlightError,
+  RAIL_REGISTERED,
+  noteSubscribed,
+  type ClaimSponsorDeps,
+} from "@obsidion/front-core/headless"
+import {
+  base64UrlToBytes,
+  buildClaimSponsorPayload,
+  buildClaimSubscribePayload,
+  bytesToBase64Url,
+  claimFpcSponsoredFee,
+  findLinkPayloads,
+  linkAnnounceInteraction,
+  type LinkKey,
+  LinkKind,
+  type LinkLocatorClasses,
+  MAX_LINK_PAYLOAD_BYTES,
+} from "@obsidion/sdk"
+import { requestAmountLabel } from "../../format"
+import { runOperation, type OperationHandle, type RunSession } from "../../operations/operations"
+import { flowCancelled } from "../../operations/flowCancelled"
+import type { Operations, Page, ReceiveCode } from "@obsidion/front-core/headless"
+
+/** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
+export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">
+
+/** A code's fragment as the bytes its short link announces, or undefined when they don't fit. */
+export function codePayload(code: ShareableRequest): Uint8Array | undefined {
+  const fragment = code.url.slice(code.url.indexOf("#") + 1)
+  const bytes = base64UrlToBytes(fragment)
+  return bytes.length > 0 && bytes.length <= MAX_LINK_PAYLOAD_BYTES ? bytes : undefined
+}
+
+/** The sponsor's deps, with the prover the announce tx reports its progress to. */
+export type AnnounceDeps = ClaimSponsorDeps & { session: { page: Pick<Page, "prover"> } }
+
+/**
+ * Publish a code signed by its short link's key: one sponsored call, no passkey. The FPC
+ * subscription pays, folded into this tx when the account has none yet.
+ */
+export async function announceCode(
+  deps: AnnounceDeps,
+  key: LinkKey,
+  bytes: Uint8Array,
+  op: OperationHandle,
+) {
+  const { operationId } = op
+  const { wallet, account, contractService } = deps
+  const user = account.getAddress()
+  const { fpcAddress, fpcArtifact, railId, policy, subscribe } =
+    await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
+  const announce = await linkAnnounceInteraction(
+    wallet,
+    contractService,
+    LinkKind.Request,
+    key,
+    bytes,
+  )
+  const innerCalls = (await announce.request()).calls
+  // The locator matches the rail's `ByAny` entry: no class witness.
+  const common = { fpcAddress, fpcArtifact, railId, policy, user, innerCalls, classWitnesses: [] }
+  const payload = subscribe
+    ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
+    : await buildClaimSponsorPayload(common)
+  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
+  try {
+    // The user tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
+    await wallet.sendTx(payload, {
+      from: NO_FROM,
+      sendMessagesAs: user,
+      additionalScopes: [user],
+      fee: claimFpcSponsoredFee(policy, innerCalls),
+      operationId,
+      // The operation is this tx's only record: one that did not save the hash sends nothing.
+      onTxHash: op.sent,
+    })
+  } catch (e) {
+    const inFlight = await submission.survived(wallet.node)
+    if (inFlight) throw new TxInFlightError(inFlight, e)
+    throw e
+  } finally {
+    submission.stop()
+  }
+  if (subscribe) noteSubscribed({ session: deps.session, account }, fpcAddress, railId)
+}
+
+/** Resolves once the chain settles a sent operation; rejects once it fails. */
+function chainOutcome(operations: Operations, operationId: string): Promise<void> {
+  const { view } = operations
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      const record = view.get().records.find((r) => r.operationId === operationId)
+      if (record?.state === "settled") resolve()
+      else if (!record || record.state === "failed")
+        reject(new WalletError("tx.failed", record?.error ?? "dropped"))
+      else return
+      off()
+    }
+    const off = view.subscribe(check)
+    check()
+  })
+}
+
+/** A request link as an operation's one line, after its verb ("Publishing"). */
+export const requestLinkSummary = (amount: number) =>
+  amount > 0 ? `${requestAmountLabel(amount)} request link` : "Request link for any amount"
+
+/** Publish a code as an operation the bell lists; resolves once the chain includes it. */
+export async function publishCode(
+  session: RunSession & { page: Pick<Page, "platform"> },
+  deps: AnnounceDeps,
+  requestId: string,
+  key: LinkKey,
+  bytes: Uint8Array,
+  amount: number,
+): Promise<void> {
+  const operationId = requestLinkOperationId(requestId)
+  const summary = requestLinkSummary(amount)
+  const { operations } = session
+  try {
+    await runOperation(
+      session,
+      flowCancelled(session.page.platform),
+      { operationId, flow: "request-link", summary },
+      async (op) => {
+        // No screen waits on it, so the bell reports how it ends.
+        await operations.apply(operationId, { type: "handedOff", at: session.page.now() })
+        await announceCode(deps, key, bytes, op)
+      },
+    )
+  } catch (e) {
+    if (!(e instanceof TxInFlightError)) throw e
+    await chainOutcome(operations, operationId)
+  }
+}
+
+/**
+ * The fragment a short request link stands for, or undefined until its announce tx lands. Only
+ * what the link's key signed counts, so a link holder cannot redirect it.
+ */
+export async function resolveShortRequest(
+  node: Pick<AztecNode, "getPrivateLogsByTags">,
+  contractService: LinkLocatorClasses,
+  seed: Uint8Array,
+): Promise<string | undefined> {
+  const [first] = await findLinkPayloads(node, contractService, LinkKind.Request, seed)
+  return first && bytesToBase64Url(first.bytes)
+}
