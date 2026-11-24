@@ -25,6 +25,31 @@ const passkey: PasskeyPolicy = {
     selected: preferred ?? "computer",
   }),
   isCancelled: () => false,
+  isRefusal: (_error): _error is Error => false,
+  passkeyTelemetry: {
+    begin: () => {
+      throw new Error("the gate begins no passkey attempt")
+    },
+  },
+  backupPasskeyOutcomeFor: () => "failed",
+  written: () => false,
+  backupRefusal: () => undefined,
+  providerName: () => undefined,
+  isPhysicalOnly: () => false,
+  onLaptop: () => false,
+  onWindows: () => false,
+  extension: () => "none",
+  macCopyMayBeWrong: () => false,
+  inAppRefusal: () => undefined,
+  blockedPrompt: () => false,
+  noPrfManager: () => undefined,
+  appleRefusedHere: () => false,
+  keyChoices: () => undefined,
+  ambiguousPasskey: () => new Error("ambiguous"),
+  noWalletForPasskey: () => new Error("no wallet"),
+  noCredential: () => false,
+  onPhone: () => false,
+  supported: () => true,
 }
 
 const screen = (onLaptop: boolean, reach = "reachable"): GateScreen => ({

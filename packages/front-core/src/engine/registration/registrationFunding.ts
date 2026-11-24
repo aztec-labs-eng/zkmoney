@@ -3,12 +3,15 @@
  * logs, read per address while a view subscribes.
  */
 import type { Address } from "viem"
-import type { SipaFundingTransfer } from "@obsidion/sdk"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { readFundingTransfers, type SipaFundingTransfer } from "@obsidion/sdk"
 import { inRowUnits, type SipaFundingToken } from "../../oxide/sipaFunding"
+import { sipaFundingTokens, type DepositTokenFacts } from "../deposits/depositTokens"
 import { selectSipaDeposit, type SipaDeposits } from "../deposits/sipaDeposits"
 import type { QueryFactory, QueryState } from "../runtime/query"
 import { liveStore } from "../store/liveStore"
 import type { ReadonlyStore } from "../store/store"
+import type { RegistrationChain, RegistrationConfig } from "./registrationFacts"
 import type { PendingRegistrationRecord } from "./registrationRecord"
 
 export interface RegistrationFunding {
@@ -57,6 +60,33 @@ const FUNDING_BACKOFF = { baseMs: 24_000, maxMs: 300_000 }
 
 /** One address's funding read, in one token. */
 export type FundingRead = (token: Address, sipa: Address) => Promise<RegistrationFunding | null>
+
+/** What a funding read takes from the page: the accepted tokens, the network and the L1 client. */
+export interface FundingPage extends DepositTokenFacts {
+  config: DepositTokenFacts["config"] & Pick<RegistrationConfig, "network">
+  chain: DepositTokenFacts["chain"] & Pick<RegistrationChain, "l1Client">
+}
+
+/** Reads the address's funding from every accepted token's Transfer logs. */
+export const chainFunding =
+  (page: () => FundingPage): FundingRead =>
+  async (token, sipa) => {
+    const facts = page()
+    const client = facts.chain.l1Client()
+    const tokens = await sipaFundingTokens(
+      facts,
+      {
+        address: token,
+        symbol: WALLET_TOKEN_SYMBOL,
+        decimals: tokenDecimalsForNetwork(facts.config.network),
+      },
+      "registration",
+    )
+    const perToken = await Promise.all(
+      tokens.map((t) => readFundingTransfers(client, t.address, sipa)),
+    )
+    return registrationFunding(tokens, perToken)
+  }
 
 type FundingState = QueryState<RegistrationFunding | null>
 

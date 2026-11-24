@@ -35,6 +35,8 @@ import {
   l1Balances,
   type L1Balances,
   readL1DepositTokenBalance,
+  registrationFunnel,
+  pageSpeedupEstimator,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -53,21 +55,25 @@ import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
 import { l1ChainFor, l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
-import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
-import { pageBackupReminder, type BackupReminder } from "../features/backupPasskey/backupReminder"
-import { registrationCustody } from "../features/registration/openRegistration"
+import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccount"
+import {
+  pageBackupReminder,
+  type BackupReminder,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupReminderState"
+import { registrationCustody } from "@obsidion/wallet-features/engine/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "@obsidion/front-core"
-import { verifyTag } from "../features/contacts/registryResolution"
-import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
-import { registrationFunnel } from "../features/registration/registrationFunnel"
+import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import type { OnboardingMock } from "@obsidion/wallet-features/engine/onboarding/signupFlow"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
-import { landingRate, type LandingRate } from "../features/savings/landingRate"
-import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
+import { landingRate, type LandingRate } from "@obsidion/front-core"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
-import { createPreparedTicket, type PreparedTicket } from "../features/onboarding/goldenTicket"
+import {
+  createPreparedTicket,
+  type PreparedTicket,
+} from "@obsidion/wallet-features/engine/onboarding/goldenTicket"
 import { pageTicketOffer, type PageTicketOffer } from "@obsidion/front-core"
 import {
   rollupMigrationStores,
@@ -93,18 +99,17 @@ import { tabStash } from "../platform/storage/tabStash"
 import type { PageTheme } from "../platform/storage/theme"
 import { bindTestDatabase } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
-import { browserPlatform, type BrowserPlatform } from "../platform/browserPlatform"
+import { browserPlatform, browserProvers, type BrowserPlatform } from "../platform/browserPlatform"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { chainClock, type ChainClock } from "@obsidion/front-core"
 import {
   networkReadiness,
   type NetworkReady,
 } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
-import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
 import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
 import { wagmiConfig } from "../session/wagmi"
-import { openL1Wallet, type L1Wallet } from "../session/l1Wallet"
+import { openL1Wallet } from "../session/l1Wallet"
 import type { PageChain } from "../session/pageChain"
 import {
   createPageChain,
@@ -116,11 +121,13 @@ import {
 } from "./pageChain"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
-import type { DepositStart } from "../features/deposit/depositStart"
-import type { WithdrawStart } from "../features/withdraw/WithdrawFlow/withdrawStart"
+import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
+import type { WithdrawStart } from "@obsidion/wallet-features/engine/withdraw/withdrawStart"
 import type { PayStart } from "../features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
+import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
+import type { L1Wallet } from "@obsidion/front-core"
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
 export interface Page extends EnginePage, PageSessions, PageReads {
@@ -232,8 +239,11 @@ export function openPage(
   } = {},
 ): Page {
   const wagmi = wagmiConfig(config)
+  const noirWasm = pageNoirWasm()
+  const host = browserHost()
   const platform = browserPlatform(config.network, pace, {
-    ...browserHost(),
+    ...host,
+    provers: browserProvers(noirWasm, host.telemetry),
     l1Wallet: browserL1Wallet(wagmi),
     l1: browserL1Exits(config, wagmi, pace),
   })
@@ -247,7 +257,11 @@ export function openPage(
     { ...core, signing: prover.signing },
     () => followSavedSession(core.device, sessions),
   )
-  const chain = createPageChain(config, { query, now }, engine.chain)
+  const chain = createPageChain(
+    config,
+    { query, now },
+    loaders?.resolveTag ? { ...engine.chain, resolveTag: loaders.resolveTag } : engine.chain,
+  )
   // The Main token's co-signer; it shares every token's fleet signers.
   const teeSignerSource = createOxideTeeSignerSource({
     l1RpcUrl: config.l1RpcUrl,
@@ -259,7 +273,6 @@ export function openPage(
   const { wallet } = engine
   // The page's own node client, for reads a view starts before or without the wallet.
   let node: AztecNode | undefined
-  const noirWasm = pageNoirWasm()
   const page: Page = {
     ...engine,
     config,
@@ -276,7 +289,7 @@ export function openPage(
     landingRate: landingRate(query, { config, chain }),
     preBoot: createPreBoot(),
     noirWasm,
-    preparedTicket: createPreparedTicket(noirWasm),
+    preparedTicket: createPreparedTicket(platform.provers.goldenTicket),
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme: platform.theme,
     platform,

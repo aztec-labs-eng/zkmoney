@@ -14,11 +14,7 @@ import {
   type MoveQuote,
   type Session,
 } from "@obsidion/front-core"
-import type {
-  SavingsLine,
-  SavingsLineFigures,
-  SavingsPosition,
-} from "../../../src/features/savings/savingsLine"
+import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
 import { defaultConfig } from "../../support/page"
 import { openTestSession } from "../../support/session"

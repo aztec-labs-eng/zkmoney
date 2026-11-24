@@ -30,13 +30,8 @@ import { BootSplash } from "../../../ui/PxeBoot"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/identity/UnlockGate/UnlockGate.copy"
-import {
-  BACKUP_ENVELOPE,
-  PasskeyRefusal,
-  STORED_ADDRESS_MISMATCH,
-  isPasskeyNotOffered,
-  type RouteRefusal,
-} from "../PasskeyRefusal"
+import { PasskeyRefusal, isPasskeyNotOffered, type RouteRefusal } from "../PasskeyRefusal"
+import { BACKUP_ENVELOPE, STORED_ADDRESS_MISMATCH } from "@obsidion/front-core"
 import { KeyCards } from "../KeyCards"
 import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
 import { useSession } from "../../../session/session"

@@ -1,6 +1,5 @@
 import { createPace } from "@obsidion/core/cadence"
-import { memoryStore, pageSponsors, queries } from "@obsidion/front-core"
-import { createSubscriptionChecks } from "@obsidion/wallet-features/registration/subscriptionChecks"
+import { memoryStore, pageSponsors, queries, createSubscriptionChecks } from "@obsidion/front-core"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
 
 /**

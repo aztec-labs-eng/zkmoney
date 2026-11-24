@@ -16,15 +16,18 @@ import {
   activationSteps,
   activationStepsLeft,
   type ActivationStep,
-} from "../activationSteps"
+} from "@obsidion/wallet-features/onboarding/activationSteps"
 import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
 import { chooseOwnName } from "../../registration/chooseOwnName"
-import { claimChosenName } from "../oxideOnboarding"
+import { claimChosenName } from "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { usePastUserCheck } from "../../registration/pastUser"
 import { useRegistrationAsk } from "../../registration/RegistrationAskLine/RegistrationAskLine"
-import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
-import { askedTotal } from "../../registration/askRules"
+import {
+  formatDepositDue,
+  formatDepositSeen,
+} from "@obsidion/wallet-features/registration/depositAmounts"
+import { askedTotal, askRules } from "../../registration/askRules"
 import { registrationOffer } from "@obsidion/wallet-features/registration/registrationAsk"
 import { useRegistrationTerms } from "../../registration/registrationTerms"
 import {
@@ -36,9 +39,12 @@ import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/Veri
 import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import copy from "./ActivationHome.copy"
+import copy from "@obsidion/wallet-features/onboarding/ActivationHome/ActivationHome.copy"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
+/** The chosen-name claim under this build's asks. */
+const claimName = claimChosenName(askRules)
+
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("earned_tag"), 18))
 const PAID_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("standard"), 18))
 const TITLES: Record<ActivationStep["id"], string> = copy.titles
@@ -310,7 +316,7 @@ export function ActivationDraft(props: {
     >
       {verifying && (
         <VerifyPastUserModal
-          claim={claimChosenName}
+          claim={claimName}
           onChoose={props.onChooseOwn}
           onKeepRandom={props.onKeep}
         />
@@ -420,13 +426,11 @@ export function ActivationHome() {
         />
       }
     >
-      {depositing && (
-        <DepositScreen claimName={claimChosenName} onClose={() => setDepositing(false)} />
-      )}
+      {depositing && <DepositScreen claimName={claimName} onClose={() => setDepositing(false)} />}
       {verifying && (
         <VerifyPastUserModal
           tag={paidPending ? record.tag : undefined}
-          claim={claimChosenName}
+          claim={claimName}
           onChoose={() => setOwn(true)}
         />
       )}
@@ -445,7 +449,7 @@ export function ActivationHome() {
               session.account.ready(),
             ])
             const route = free ? "past_user" : "paid"
-            const over = claimChosenName(session, obsidionWallet, free, route)
+            const over = claimName(session, obsidionWallet, free, route)
             await chooseOwnName(session, name, obsidionAccount, over)
             fireOnboardingEvent("name_route_chosen", { route: free ? "past_user" : "pay" })
             session.signup.setTagDraft("")

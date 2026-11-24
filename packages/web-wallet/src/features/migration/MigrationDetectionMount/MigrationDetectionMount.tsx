@@ -133,13 +133,14 @@ import {
   upgradePhaseText,
   upgradeStopReason,
   upgradeStopText,
-} from "../upgradeCopy"
+} from "@obsidion/wallet-features/migration/upgradeCopy"
 import "../migration.css"
+import { sourceChainOpener } from "../../../platform/sourceChain"
 import {
   createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
   webMetadataMigrationKey,
-} from "../createWebMetadataMigration"
+} from "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"
 import {
   migrationDialogReason,
   setUpgradeStatus,
@@ -147,7 +148,10 @@ import {
   type MigrationDialogReason,
 } from "../migrationDialog"
 import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
-import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
+import {
+  oldVersionWithdrawals,
+  setWithdrawableSources,
+} from "@obsidion/wallet-features/engine/migration/oldVersionWithdraw"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
@@ -168,7 +172,7 @@ import {
   releaseUpgradeLock,
 } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { useUpgradeLock } from "../useUpgradeLock"
-import { savingsTotal, sharePriceAt } from "../../savings/savingsLine"
+import { savingsTotal, sharePriceAt } from "@obsidion/front-core"
 import styles from "./MigrationDetectionMount.module.css"
 import copy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { fmt } from "../../../lib/fmt"
@@ -551,6 +555,7 @@ export function MigrationDetectionMount() {
             deposits: sipaDeposits,
             auth,
             own: session,
+            sourceChain: sourceChainOpener(session.page, auth),
             handle: identity.get().value?.handle,
             contractService,
             toTokenService: await destinationTokenService(
@@ -781,6 +786,7 @@ export function MigrationDetectionMount() {
               deposits: sipaDeposits,
               auth,
               own: session,
+              sourceChain: sourceChainOpener(session.page, auth),
               handle: identity.get().value?.handle,
               contractService,
               toTokenService: await destinationTokenService(
@@ -903,6 +909,7 @@ export function MigrationDetectionMount() {
                   deposits: sipaDeposits,
                   auth,
                   own: session,
+                  sourceChain: sourceChainOpener(session.page, auth),
                   handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: await destinationTokenService(
@@ -925,6 +932,7 @@ export function MigrationDetectionMount() {
                   deposits: sipaDeposits,
                   auth,
                   own: session,
+                  sourceChain: sourceChainOpener(session.page, auth),
                   handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: tokenService,
@@ -954,7 +962,7 @@ export function MigrationDetectionMount() {
   useEffect(() => setWithdrawableSources(withdrawable), [withdrawable])
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => setWithdrawableSources([]), [])
-  const withdrawn = useOldVersionWithdrawals()
+  const withdrawn = useStore(oldVersionWithdrawals)
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (withdrawn) void refresh()
@@ -1053,6 +1061,7 @@ export function MigrationDetectionMount() {
           deposits: sipaDeposits,
           auth,
           own: session,
+          sourceChain: sourceChainOpener(session.page, auth),
           handle: identity.get().value?.handle,
           contractService: ask.contractService,
           toTokenService: ask.tokenService,
@@ -1535,6 +1544,7 @@ export function MigrationDetectionMount() {
         deposits: sipaDeposits,
         auth,
         own: session,
+        sourceChain: sourceChainOpener(session.page, auth),
         handle: identity.get().value?.handle,
         contractService: contractService!,
         toTokenService: await destinationTokenService(
@@ -1728,6 +1738,7 @@ export function MigrationDetectionMount() {
           deposits: sipaDeposits,
           auth,
           own: session,
+          sourceChain: sourceChainOpener(session.page, auth),
           handle: identity.get().value?.handle,
           contractService,
           toTokenService: await destinationTokenService(

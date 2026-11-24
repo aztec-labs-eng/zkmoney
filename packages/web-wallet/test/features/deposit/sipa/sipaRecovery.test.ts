@@ -36,9 +36,7 @@ vi.mock("../../../../src/platform/desktopBridge", () => ({
   ...bridge,
 }))
 
-const { recoverSipaDeposit } = await import(
-  "../../../../src/features/deposit/recovery/sipaRecovery"
-)
+const { recoverSipaDeposit } = await import("@obsidion/wallet-features/engine/deposit/sipaRecovery")
 const { desktopBridgeChannel, injectedWalletChannel } = await import(
   "../../../../src/features/sipa/l1ExitChannels"
 )

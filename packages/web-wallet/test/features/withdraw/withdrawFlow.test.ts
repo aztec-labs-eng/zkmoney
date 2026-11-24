@@ -3,31 +3,36 @@ import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { passThroughScreener, type BalanceView } from "@obsidion/front-core"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import {
+  passThroughScreener,
+  type BalanceView,
+  type SwapQuote,
+  type WithdrawalQuoteState,
+  type SwapKey,
+} from "@obsidion/front-core"
 import {
   openWithdrawFlow,
   withdrawInitial,
   type SentRecord,
   type WithdrawFlowDeps,
   type WithdrawInputs,
-} from "../../../src/features/withdraw/WithdrawFlow/withdrawScreenFlow"
-import type { WithdrawState } from "../../../src/features/withdraw/WithdrawFlow/withdrawTransition"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawScreenFlow"
+import type { WithdrawState } from "@obsidion/wallet-features/engine/withdraw/withdrawTransition"
 import {
   bridgeOutDecimals,
   type BridgeOutAnswer,
   type BridgeOutAsk,
   type BridgeOutChain,
-} from "../../../src/features/withdraw/bridgeOutQuote"
-import type { WithdrawStage } from "../../../src/features/withdraw/withdrawGateway"
-import type { SwapQuote, WithdrawalQuoteState } from "../../../src/features/withdraw/withdrawQuote"
-import type { SwapKey } from "../../../src/features/withdraw/swapQuotes"
+} from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
+import type { WithdrawStage } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import {
   selectWithdrawQuote,
   type WithdrawPlan,
   type WithdrawQuotes,
-} from "../../../src/features/withdraw/withdrawQuoteView"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawQuoteView"
 import { openL1Wallet } from "../../../src/session/l1Wallet"
-import { testWagmi } from "../../support/page"
+import { testPlatform, testWagmi } from "../../support/page"
 import { testQuery } from "../../support/query"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
@@ -50,7 +55,7 @@ const WALLET: BalanceView = {
 const ROUTE: BridgeOutChain = {
   provider: "across",
   l2Token: `0x${"0b".repeat(32)}`,
-  chain: { chainId: BASE, name: "Base", etaMinutes: 3, rpcUrl: "https://base.example", in: [] },
+  chain: { chainId: BASE, name: "Base", etaMinutes: 3 },
   tokens: [{ symbol: "USDC", address: getAddress(`0x${"22".repeat(20)}`) }],
 }
 const DIRECT: WithdrawalQuoteState = {
@@ -160,6 +165,8 @@ function harness(initial: WithdrawState, over: Partial<WithdrawFlowDeps> = {}) {
     initial,
     send: fakeGateway().send,
     auth,
+    passkey: { isCancelled: isPasskeyCancelled },
+    platform: testPlatform(),
     saveRecipient: async (plan) => void saved.push(plan),
     recordBurn: async () => {},
     l1Wallet: openL1Wallet({ wagmi: testWagmi }),

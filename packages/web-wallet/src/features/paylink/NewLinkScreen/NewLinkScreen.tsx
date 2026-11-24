@@ -22,7 +22,7 @@ import {
   createSponsoredLink,
   hasPendingDeposits,
   voucherAvailable,
-} from "../sponsoredPaylink"
+} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "../usePaylinkDeps"
 import { useGoldenTicketOffer } from "../goldenTicketOffer"
 import {
@@ -33,14 +33,8 @@ import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketT
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
-import {
-  amountError,
-  decimalInput,
-  fixedCents,
-  floorToCents,
-  parseAmount,
-  usd,
-} from "../../../ui/format"
+import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../../ui/format"
+import { fixedCents } from "@obsidion/wallet-features/money"
 import { emailLockedLinksEnabled } from "../../../config/features"
 import { useCurrentOperation, useUserFlowActive } from "../../operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"

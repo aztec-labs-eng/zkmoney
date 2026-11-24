@@ -7,7 +7,21 @@ import {
   RatePill,
   Spinner,
 } from "@obsidion/web-ds"
-import { type SavingsDirection, selectHome, selectHomeMain } from "@obsidion/front-core"
+import {
+  earnedInputsNote,
+  moveInLine,
+  peekClaimStash,
+  type SavingsAccount,
+  type SavingsDirection,
+  type SavingsLine,
+  savingsTotal,
+  selectEarnedPending,
+  selectHome,
+  selectHomeMain,
+  selectOfferedRate,
+  selectSavingsRate,
+  selectVaultSwappable,
+} from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
@@ -15,7 +29,8 @@ import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNo
 import { PhoneIcon } from "../../PhoneIcon"
 import { usePhoneLayout } from "../../usePhoneLayout"
 import { LostRegistrationNoticeCard } from "../../../features/onboarding/LostRegistrationNoticeCard/LostRegistrationNoticeCard"
-import { inviteLink, useInvite } from "../../../features/invite/useInvite"
+import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
+import { useInvite } from "../../../features/invite/useInvite"
 import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard"
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
@@ -23,29 +38,15 @@ import { useActionGuard } from "../../../features/actionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
-import { peekClaimStash } from "../../../features/paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { ClaimLinkSheet } from "../../../features/paylink/ClaimLinkSheet/ClaimLinkSheet"
-import {
-  AccountSwitcher,
-  type SavingsAccount,
-} from "../../../features/savings/AccountSwitcher/AccountSwitcher"
+import { AccountSwitcher } from "../../../features/savings/AccountSwitcher/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
 import { useSavings } from "../../../features/savings/useSavings"
-import {
-  earnedInputsNote,
-  moveInLine,
-  savingsTotal,
-  selectEarnedPending,
-  selectOfferedRate,
-  selectSavingsRate,
-  selectVaultSwappable,
-  type SavingsLine,
-} from "../../../features/savings/savingsLine"
 import {
   ESTIMATE_TITLE,
   splitTicking,
@@ -72,7 +73,7 @@ import { RotationApprovalLine } from "../../../features/backupPasskey/RotationAp
 import { MovedAccountLine } from "../../../features/identity/MovedAccountLine/MovedAccountLine"
 import { useOldVersionHoldings } from "../../../features/migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
-import { oldVersionLeftovers } from "../../../features/migration/oldVersionLeftovers"
+import { oldVersionLeftovers } from "@obsidion/wallet-features/engine/migration/oldVersionLeftovers"
 import { useUpgradeLock } from "../../../features/migration/useUpgradeLock"
 import iosApp from "../../../assets/home/ios-app.webp"
 import quickFresh from "../../../assets/home/quick-fresh.webp"
@@ -274,7 +275,7 @@ function Home() {
   const phone = usePhoneLayout()
   const [inviteOpen, setInviteOpen] = useState(true)
   const { code: inviteCode } = useInvite()
-  const inviteText = inviteCode && inviteLink(inviteCode)
+  const inviteText = inviteCode && inviteLink(inviteCode, location.hostname)
   const inviteUrl = inviteText && `https://${inviteText}`
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
   // Share falls back to the clipboard where the Web Share API is absent, and says so.

@@ -8,17 +8,18 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
+  type After,
+  type CheckSpent,
   deploymentScanRange,
   deriveRefundableSipaSources,
   deriveStealthKey,
-  type After,
-  type CheckSpent,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
+  latestChainSeconds,
   linkedActivity,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
-  setupSipaDiscovery,
   type Session,
+  setupSipaDiscovery,
 } from "@obsidion/front-core"
 import {
   detectHistoricDeployments,
@@ -32,7 +33,6 @@ import { l1MulticallClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { PageChain } from "../../session/pageChain"
 import { stillCommitted } from "../../session/stillCommitted"
-import { latestChainSeconds } from "../paylink/chainTime"
 import { sourceChain } from "../../platform/sourceChain"
 import { isReadableSource } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
 import {

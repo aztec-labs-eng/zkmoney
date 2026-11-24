@@ -32,11 +32,12 @@ import {
   type FailureWords,
 } from "@obsidion/wallet-features/operations/operationEntries"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
-import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
+import { withdrawalSent } from "@obsidion/wallet-features/engine/withdraw/oldVersionWithdrawals"
 import { fmt } from "../lib/fmt"
-import { fixedCents, shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
+import { shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
+import { fixedCents } from "@obsidion/wallet-features/money"
 import copy from "./notifications.copy"
-import { withdrawalFailureText } from "../features/withdraw/withdrawalFailure"
+import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
 
 export interface NotificationText {
   title: string

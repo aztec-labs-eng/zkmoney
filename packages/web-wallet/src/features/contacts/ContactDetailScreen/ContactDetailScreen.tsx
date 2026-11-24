@@ -52,7 +52,11 @@ import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/Depos
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import { TxDetailModal } from "../../../ui/screens/TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
-import { chatContactOf, chatMessageOf, type ChatMessage } from "../contactChat"
+import {
+  chatContactOf,
+  chatMessageOf,
+  type ChatMessage,
+} from "@obsidion/wallet-features/contacts/contactChat"
 import {
   addressKindLabel,
   contactDetail,
@@ -62,7 +66,7 @@ import {
   l2ContactHeader,
   l2ContactLabel,
   removeIdentityOf,
-} from "../contactsView"
+} from "@obsidion/wallet-features/contacts/contactsView"
 import { declineRequestById, resolveXmtpAddress } from "../requestActions"
 import { REMIND_TITLE, useRemind } from "../useRemind"
 import {
@@ -70,7 +74,7 @@ import {
   newOutgoingRequest,
 } from "@obsidion/wallet-features/engine/contacts/requestFlow"
 import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
-import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
 import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
 import type { WithdrawLocationState } from "../../../session/routeStates"

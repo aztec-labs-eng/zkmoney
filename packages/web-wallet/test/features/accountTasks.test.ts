@@ -19,7 +19,7 @@ import {
   withdrawalRescan,
   type RescanDeps,
   type RescanToken,
-} from "../../src/features/withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import { burn, feedOf, HOUR, NOW } from "../../../front-core/test/engine/feedFixtures"
 import { flush, later, onceSteps, sessions, table } from "../../../front-core/test/engine/taskTable"
 

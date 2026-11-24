@@ -38,7 +38,8 @@ import { NonContactRequestsScreen } from "./features/requests/NonContactRequests
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
 import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
-import { claimChosenName } from "./features/onboarding/oxideOnboarding"
+import { claimChosenName } from "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
+import { askRules } from "./features/registration/askRules"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
@@ -46,7 +47,7 @@ import { GamesScreen } from "./features/doubler/GamesScreen/GamesScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
-import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
+import { hasConnectStash, stashInboundConnect } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
@@ -312,7 +313,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
   const { contractService, device, page } = useSession()
   const [services] = useState(() => createAppServices(activeTab.node, device, page))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
-  useState(stashInboundConnect)
+  useState(() => stashInboundConnect(window.location, window.history, tabStash))
   const serviceFailure = useStore(contractService, failure)
   const gateFailure = useStore(page.manifestGate, failure)
   // The error boundary renders a failed service, or a mainnet manifest the client refused.
@@ -464,7 +465,9 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     <Route element={<ActionGate action="deposit" />}>
                                       <Route
                                         path="deposit"
-                                        element={<DepositScreen claimName={claimChosenName} />}
+                                        element={
+                                          <DepositScreen claimName={claimChosenName(askRules)} />
+                                        }
                                       />
                                       {DevMock && (
                                         <Route

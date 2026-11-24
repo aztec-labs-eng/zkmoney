@@ -11,7 +11,6 @@ export default {
     games: "Games",
     settings: "Settings",
   },
-  scanLocked: "Unlock your registered wallet to scan a code.",
   identity: {
     tag: "@{handle}.zk.money",
     unnamed: "{address}… no name yet",

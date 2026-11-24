@@ -4,7 +4,19 @@ import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "vi
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { memoryStore, paylinkWindowRevert, type AddressScreener } from "@obsidion/front-core"
+import {
+  type EmailClaimStage,
+  emailL1Caller,
+  type FasterWithdrawal,
+  memoryStore,
+  obtainEmailL1Proof,
+  type SavedL1Wallet,
+  swapFloorAtomic,
+  withdrawalFeeDisplay,
+  type WithdrawalPayout,
+  type WithdrawalQuoteState,
+  paylinkWindowRevert,
+} from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import type { PaylinkL1Proof, SwappedStablecoinPayout } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -21,31 +33,28 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
-import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
-import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
-import type { WithdrawalPayout } from "../withdraw/withdrawalFee"
 import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
-import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import {
+  withdrawalReceiveAsset,
+  type WithdrawalReceiveAsset,
+} from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import {
   isStablecoinLeg,
   type PlannedLeg,
   type SwapCommit,
   type WithdrawStage,
-} from "../withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import {
   FEE_UNAVAILABLE_COPY,
-  swapFloorAtomic,
   useSwapSimulation,
   WithdrawalEstimate,
-  withdrawalFeeDisplay,
-  type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
-import { paylinkTuple } from "./paylinkSource"
+import { paylinkTuple } from "@obsidion/wallet-features/engine/paylink/paylinkSource"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
-import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
@@ -60,35 +69,22 @@ import { useTxAmountCap } from "../token/useTxAmountCap"
 import { ChainIcon } from "../../ui/ChainIcon/ChainIcon"
 import { PickerList } from "../../ui/PickerList/PickerList"
 import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
+import type { ClaimToL1Choice } from "@obsidion/wallet-features/engine/paylink/claimFlow"
 import claimCopy from "./ClaimToL1Modal.copy"
-import withdrawCopy from "../withdraw/WithdrawFlow/WithdrawFlow.copy"
+import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"
-import type { BridgeOutChoice } from "../withdraw/bridgeOut"
-import type { BridgeOutChain } from "../withdraw/bridgeOutQuote"
-import { openClaimRouteFlow } from "./claimRouteFlow"
-import { claimBridgeChoice, claimBridgeCovers, selectClaimBridge } from "./claimBridgeView"
+import type { BridgeOutChoice } from "@obsidion/wallet-features/engine/withdraw/bridgeOut"
+import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
+import { openClaimRouteFlow } from "@obsidion/wallet-features/engine/paylink/claimRouteFlow"
+import {
+  claimBridgeChoice,
+  claimBridgeCovers,
+  selectClaimBridge,
+} from "@obsidion/wallet-features/engine/paylink/claimBridgeView"
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
 const UNREAD = memoryStore<undefined>(undefined).readonly
-
-/** What the caller needs to run `claimLinkToL1` once the user confirms. */
-export interface ClaimToL1Choice {
-  recipient: Address
-  screener: AddressScreener
-  walletName?: string
-  /** DAI, USDC and USDT pay through the stablecoin withdrawal executor; ETH through an escrow. */
-  receiveAsset: WithdrawalReceiveAsset
-  /** Confirm-time swap quote, persisted for the detail sheet; absent on the direct route. */
-  quote?: SwapCommit
-  zkProof?: PaylinkL1Proof
-  /** Email swap route: the leg the proof was bound to, planned before verification. */
-  swap?: PlannedLeg
-  /** Another chain: the burn pays an Across escrow for the recipient there. */
-  bridge?: BridgeOutChoice
-  /** Paid to the first prover of the burn's checkpoint, out of the burn. */
-  proverTip: bigint
-}
 
 /**
  * Claim a paylink straight to an external Ethereum wallet: the address form (connected wallet,
@@ -679,7 +675,7 @@ export function ClaimToL1Modal({
           <span>Token</span>
           <b>
             <img
-              src={bridge ? withdrawalReceiveAsset(bridge.token).icon : receiveOption.icon}
+              src={receiveAssetIcon(bridge ? bridge.token : receiveOption.id)}
               alt=""
               width={16}
               height={16}

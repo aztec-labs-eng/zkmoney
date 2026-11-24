@@ -3,10 +3,9 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { fmt } from "../../../../lib/fmt"
 import { usdFigure } from "../../../../ui/format"
 import type { SpeedChoice, SpeedOutcome } from "../../speedChoice"
-import { etaLabel } from "../../WithdrawalSpeedPicker"
-import speedCopy from "../../WithdrawalSpeedPicker.copy"
-import type { WithdrawalSpeed } from "../../WithdrawalSpeedPicker"
-import copy from "./SpeedCards.copy"
+import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/SpeedCards/SpeedCards.copy"
 import styles from "./SpeedCards.module.css"
 
 interface Card {

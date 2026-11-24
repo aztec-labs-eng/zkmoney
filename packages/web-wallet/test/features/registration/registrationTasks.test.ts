@@ -19,6 +19,7 @@ import {
   openSession,
   type SessionDeps,
   makeRegistrationDepositSeeder,
+  seedRegistrationCandidates,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import type { Hex } from "viem"
@@ -30,9 +31,8 @@ import {
   registrationRederive,
   registrationRefunds,
 } from "@obsidion/wallet-features/engine/registration/registrationTasks"
-import { seedRegistrationCandidates } from "../../../src/features/registration/registrationRederive"
 import { admissionRules } from "../../../src/features/registration/askRules"
-import type { WebDetectionDeps } from "../../../src/features/registration/webRegistration"
+import type { DetectionDeps } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"
 import { pendingRecord, registrationTerms } from "../../support/registrationFixtures"
@@ -89,7 +89,7 @@ describe("registrationDetection", () => {
     const h = harness()
     const registrations = view(records)
     // Each call asks for the reads.
-    const start = vi.fn(() => fixed("registrationReads", {} as WebDetectionDeps))
+    const start = vi.fn(() => fixed("registrationReads", {} as DetectionDeps))
     const tick = vi.fn(async () => ({ outcome: "pending" as const, nextMs: 0 }))
     h.tasks.push(
       registrationDetection({ view: registrations.readonly }, start, () => Date.now(), tick),

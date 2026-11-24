@@ -47,6 +47,11 @@ export {
 export type { PlainWithdrawalContext } from "./oxide/withdrawal/plainWithdrawal.js"
 export { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
 export { Fr } from "@aztec-labs/aztec.js/fields"
+export {
+  encodeAddPasskeyIntentData,
+  encodeAddPasskeyProofs,
+  OxidePortalAbi,
+} from "@oxide/l1-contracts"
 export * from "./email/index.js"
 export * from "./feePaymentMethod/index.js"
 export * from "./obsidion/index.js"

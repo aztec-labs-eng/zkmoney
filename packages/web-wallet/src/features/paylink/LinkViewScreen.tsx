@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { serviceStatus, chainOf } from "@obsidion/front-core"
+import { chainOf, serviceStatus, stashClaimLink } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
   DEFAULT_CONTRACTS,
@@ -16,11 +16,13 @@ import { showReportableError } from "../../errors/errorModal"
 import { enteredIdentity } from "../../session/account"
 import { OnboardingLayout } from "../../ui/OnboardingLayout"
 import { BootSplash } from "../../ui/PxeBoot"
-import { stashClaimLink } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
-import { EmailPaylinkUnsupportedError, emitLinkOpened } from "./sponsoredPaylink"
-import { seededLink, watchLink } from "./linkStatus"
+import {
+  EmailPaylinkUnsupportedError,
+  emitLinkOpened,
+} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+import { seededLink, watchLink } from "@obsidion/wallet-features/engine/paylink/linkStatus"
 import { usePolledChainSeconds } from "./chainTime"
 import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
@@ -139,8 +141,8 @@ function FullLinkView({ fragment }: { fragment: string }) {
   useEffect(() => {
     if (handoff || !decoded || !rollupAddress || openedFragment.current === fragment) return
     openedFragment.current = fragment
-    emitLinkOpened(rollupAddress, fragment)
-  }, [handoff, decoded, fragment, rollupAddress])
+    emitLinkOpened(session.page.platform.telemetry, rollupAddress, fragment)
+  }, [handoff, decoded, fragment, rollupAddress, session])
 
   // Status needs only wallet + contracts, no passkey: the visitor page says when the link is
   // already claimed.

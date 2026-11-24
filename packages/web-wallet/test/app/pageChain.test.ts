@@ -9,7 +9,11 @@ import {
   type QueryEntry,
 } from "@obsidion/front-core"
 import { depositTokenReads, slotGrids } from "../../src/app/pageChain"
-import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtures"
+import {
+  DEMO_ACROSS_EXIT,
+  DEMO_OXIDE_DEPLOYMENT,
+  DEMO_OXIDE_TUPLE,
+} from "../../src/dev/demoFixtures"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { PageChain } from "../../src/session/pageChain"
 import { testPageChain } from "../support/pageChain"
@@ -98,6 +102,27 @@ describe("createPageChain", () => {
     node.release()
     const [a, b] = await Promise.allSettled([first, second])
     expect(outcome(b)).toBe(outcome(a))
+  })
+
+  it("pays a pinned bridge's escrow factory from the Across exit, and a left deployment's from its own entry", async () => {
+    const across = {
+      apiUrl: "https://across.example",
+      chains: [],
+      oxide: { exit: DEMO_ACROSS_EXIT.id },
+    }
+    const primed = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT }
+    const reads = testPageChain({ ...config, features: { across } }, testChain(), primed)
+    const left = {
+      ...DEMO_OXIDE_TUPLE,
+      bridgeId: "brg-dai-retired",
+      acrossBridgeEscrowFactory: address("fe"),
+    }
+    expect(await reads.acrossEscrowFactory(DEMO_OXIDE_TUPLE)).toBe(
+      DEMO_ACROSS_EXIT.contracts.acrossBridgeEscrowFactory,
+    )
+    expect(await reads.acrossEscrowFactory(left)).toBe(left.acrossBridgeEscrowFactory)
+    const noExit = testPageChain({ ...config, features: {} }, testChain(), primed)
+    expect(await noExit.acrossEscrowFactory(DEMO_OXIDE_TUPLE)).toBeUndefined()
   })
 
   it("keeps one fleet signer per fleet and portal, and connects a failed one on its next call", async () => {
@@ -216,6 +241,8 @@ describe("createPageChain", () => {
         | "originChain"
         | keyof typeof services
         | "teeSignerOfToken"
+        | "acrossEscrowFactory"
+        | "resolveTag"
       >,
       QueryEntry<unknown>
     >

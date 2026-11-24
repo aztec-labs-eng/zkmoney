@@ -1,10 +1,14 @@
 import { InfoBox, KeyStatusRow, SheetCard, SheetShell } from "@obsidion/web-ds"
 import { reportAddTapped } from "../../backupFunnel"
-import { panelCopy } from "../../backupPasskeyCopy"
-import type { BackupKey, BackupScreenProps } from "../../backupScreen"
-import copy from "./KeysScreen.copy"
+import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import type {
+  BackupKey,
+  BackupScreenProps,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import styles from "./KeysScreen.module.css"
-import { keysSheetShows } from "./keysSheet"
+import { backupPasskeySettingsEnabled } from "../../../../config/features"
+import { keysSheetShows } from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/keysSheet"
 
 /**
  * The user's name for the key and its manager. Signing this session doesn't place a key on this
@@ -18,7 +22,7 @@ const keyDetail = (key: BackupKey): string =>
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
   const { keys, add, busy } = screen
   // The modal lists these keys itself.
-  if (!keysSheetShows(keys.length))
+  if (!keysSheetShows(keys.length, backupPasskeySettingsEnabled))
     return screen.cancelled ? (
       <p className="ww-sheet__note" data-testid="backup-cancelled">
         {`${panelCopy.cancelled} ${panelCopy.leftoverPasskey}`}

@@ -6,7 +6,7 @@ import {
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { getOldVersionWithdrawalStore } from "../withdraw/oldVersionWithdrawals"
+import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/engine/withdraw/oldVersionWithdrawals"
 
 /** The rollup migration's page-wide stores (ZKM-1625), which every session of a page reads. */
 export interface RollupMigrationStores {
@@ -24,6 +24,6 @@ export function rollupMigrationStores(): RollupMigrationStores {
   return {
     upgrades: UpgradeActivity.get(webStorage),
     oldVersionWithdrawals: () =>
-      (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore())),
+      (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore(webStorage))),
   }
 }

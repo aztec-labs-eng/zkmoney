@@ -5,11 +5,14 @@ import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../../ui/format"
 import { lockedUntil } from "../../../migration/residualNotes"
-import { formatDepositDue } from "../../../registration/depositAmounts"
+import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { reportBlockAction } from "../../backupFunnel"
-import type { EntryBlock, OpenEntryBlock } from "../../backupPasskeyEntry"
-import type { BackupScreenProps } from "../../backupScreen"
-import copy from "./BlockedScreen.copy"
+import type {
+  EntryBlock,
+  OpenEntryBlock,
+} from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
+import type { BackupScreenProps } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/BlockedScreen/BlockedScreen.copy"
 
 /** The first passkey and the network have sheets of their own. */
 type Item =

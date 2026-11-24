@@ -70,7 +70,7 @@ import {
   DEMO_PASSKEY_PUBKEY_HEX,
   DEMO_SIGNING_KEY_HEX,
 } from "./demoFixtures"
-import { longDemoContacts } from "./contactDemo"
+import { demoContactResolution, longDemoContacts } from "./contactDemo"
 import { installFakeEthereum } from "./fakeEthereum"
 import { fakeL1Wallet } from "./fakeL1Wallet"
 import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
@@ -266,7 +266,11 @@ export async function seedDemo(
     pace,
     ...(mock && { screens }),
     bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(Date.now),
-    loaders: { bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask), ...mock?.loaders },
+    loaders: {
+      bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask),
+      resolveTag: (tag, { fresh }) => demoContactResolution(tag, fresh),
+      ...mock?.loaders,
+    },
     l1Wallet: (deps) =>
       fakeL1Wallet(deps, {
         chainId: config.l1ChainId,

@@ -22,6 +22,8 @@ import {
   settlementDecimals,
   settlementSymbol,
   settlementToken,
+  type RecoveryReason,
+  registrationRecordForSipa,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -40,8 +42,6 @@ import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { PasskeyRefusal } from "../../identity/PasskeyRefusal"
 import { GateStep } from "../../identity/PhoneSteps"
-import type { RecoveryReason } from "@obsidion/front-core"
-import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
@@ -56,7 +56,14 @@ import { useSession } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
 import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { fmt } from "../../../lib/fmt"
-import { depositExits, openDepositExitFlow, refusedNote, type ExitAction } from "./depositExitFlow"
+import {
+  depositExits,
+  openDepositExitFlow,
+  refusedNote,
+  type ExitAction,
+} from "@obsidion/wallet-features/engine/deposit/depositExitFlow"
+import { signInDeps } from "../../identity/signInDeps"
+import { askRules } from "../../registration/askRules"
 import { useDepositTokens } from "../../sipa/useDepositTokens"
 
 const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
@@ -139,7 +146,6 @@ export function DepositExitModal({
   const flow = useScreenFlow(
     {
       ready,
-      wagmi: l1.wagmi,
       destination: bridgeMode ? (destination as Address) : undefined,
       from: l1.account ?? undefined,
       stranded: stranded?.token,
@@ -153,7 +159,14 @@ export function DepositExitModal({
     },
     (latest) =>
       openDepositExitFlow(
-        { session, record, action: offered ? "sweep" : "recover", exits: depositExits },
+        {
+          session,
+          record,
+          action: offered ? "sweep" : "recover",
+          exits: depositExits,
+          rules: askRules,
+          signInDeps,
+        },
         latest,
       ),
   )
@@ -382,7 +395,7 @@ export function DepositExitModal({
           )}
           {refused && (
             <p role="alert" className="ww-sheet__note" data-testid="deposit-sweep-refused">
-              {refusedNote(refused)}
+              {refusedNote(refused, session.page.platform.errors)}
             </p>
           )}
           {canSweep && !refusal && (

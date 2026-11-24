@@ -8,15 +8,17 @@ import type { Hex, PublicClient } from "viem"
 import type { Config } from "wagmi"
 import type { Pace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
-import type { HelperPageChannelParams, L1ExitChannel, L1ExitStage } from "@obsidion/front-core"
+import {
+  L1_RECEIPT_POLL_MS,
+  type HelperPageChannelParams,
+  type L1ExitChannel,
+  type L1ExitStage,
+} from "@obsidion/front-core"
 import { l1ChainFor, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { submitViaDesktopBridge } from "../../platform/desktopBridge"
 import { getL1Clients } from "../../session/l1Wallet"
 import copy from "./l1ExitChannels.copy"
-
-/** A live L1 receipt wait's interval. viem keeps its own timer, which no pace wake reaches. */
-export const L1_RECEIPT_POLL_MS = 4_000
 
 /**
  * The injected wallet pays the gas and is itself the destination. Receipts are polled over the

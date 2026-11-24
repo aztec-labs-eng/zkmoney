@@ -3,7 +3,7 @@ import type { Address } from "viem"
 import { useSession } from "../../../session/session"
 import { CoinBalance } from "../../deposit/CoinBalance/CoinBalance"
 import { readValue } from "@obsidion/wallet-features/deposit/coinBalance"
-import type { BridgeOutChain } from "../bridgeOutQuote"
+import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
 import { withdrawCoinRead } from "../withdrawCoinBalance"
 
 /** The recipient's balance of what a withdraw picker row lands. */

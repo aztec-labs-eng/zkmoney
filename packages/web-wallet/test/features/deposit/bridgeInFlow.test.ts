@@ -18,18 +18,19 @@ import {
   type BridgeInQuoteRequest,
   type BridgeIns,
 } from "@obsidion/front-core"
-import type { L1WalletView } from "../../../src/session/l1Wallet"
 import {
   openBridgeInFlow,
   type BridgeInSend,
-} from "../../../src/features/deposit/BridgeInModal/bridgeInFlow"
+} from "@obsidion/wallet-features/engine/deposit/bridgeInFlow"
 import {
   bridgeInStart,
   bridgeQuoteKey,
-} from "../../../src/features/deposit/BridgeInModal/bridgeInTransition"
-import { bridgeInFees, selectQuote } from "../../../src/features/deposit/bridgeInQuoteView"
-import { bridgeSize } from "../../../src/features/deposit/bridgeChains"
+} from "@obsidion/wallet-features/engine/deposit/bridgeInTransition"
+import { bridgeInFees, selectQuote } from "@obsidion/wallet-features/engine/deposit/bridgeInQuoteView"
+import { bridgeSize } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
 import { testQuery } from "../../support/query"
+import { testPlatform } from "../../support/page"
+import type { L1WalletView } from "@obsidion/front-core"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const FRESH = `0x${"f0".repeat(20)}` as Address
@@ -127,6 +128,7 @@ function world({ markSent }: { markSent?: BridgeIns["markSent"] } = {}) {
   const flow = openBridgeInFlow(
     {
       l1Wallet: { view: view.readonly, clients },
+      platform: testPlatform(),
       quote,
       depositFee: async () => "0.4",
       reader: () => ({

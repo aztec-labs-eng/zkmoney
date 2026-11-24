@@ -27,7 +27,7 @@ import {
   openRegistrationPayFlow,
   PAY_IO,
   type PayInputs,
-} from "../../../../src/features/onboarding/steps/DepositAddress/registrationPayFlow"
+} from "@obsidion/wallet-features/engine/onboarding/registrationPayFlow"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../../src/errors/errorModal"
 import { closeSession } from "../../../../src/session/session"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
@@ -178,10 +178,8 @@ beforeEach(async () => {
     chainId: foundry.id,
     total: 11n,
     ask: 11n,
-    token: DAI.address,
     funding: { store: fundingStore(), admission: ADMISSION, canFund: true },
     account: PAYER,
-    wagmi: {} as never,
     cleared: true,
     feeToken: DAI,
     tokens: [DAI],
