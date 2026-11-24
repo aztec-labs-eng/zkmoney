@@ -32,7 +32,9 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
 }))
 
 const { recoverSponsoredLink } = await import("../../../src/features/paylink/sponsoredPaylink")
-const { activeNamespace, closeSession, switchSession } = await import("../../../src/session/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../src/session/session"
+)
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 const link: PaylinkTransaction = {

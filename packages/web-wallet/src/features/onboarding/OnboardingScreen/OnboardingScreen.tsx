@@ -65,7 +65,6 @@ import { useRegistrationRefunded } from "../../registration/registrationRecovery
 import { RegistrationRefundAction } from "../RegistrationRefundAction/RegistrationRefundAction"
 import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
-import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import { heldDepositLine } from "../../deposit/processingCopy"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
 import { InvitationStep, type InviteNotice } from "../steps/InvitationStep/InvitationStep"
@@ -99,6 +98,7 @@ import { retryChoiceFor } from "./createFailure"
 import { openSignupFlow, type SignupInputs } from "./signupFlow"
 import type { InviteNote } from "./signupTransition"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
+import { useDepositTokens } from "../../sipa/useDepositTokens"
 
 // Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit

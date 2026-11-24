@@ -1,7 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
-import type { PageFacts } from "../../session/pageChain"
 import { formatUnits, getAddress, type Address } from "viem"
-import { depositPayoutTokenFor, MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
+import { depositPayoutTokenFor } from "@oxide/l1-contracts"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
   bridgeByToken,
@@ -11,21 +10,33 @@ import {
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
-import { depositRows, depositTokenRoutes, type SipaFundingToken } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
 import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
-import type { WebWalletConfig } from "../../config/env"
-import { useSession } from "../../session/session"
-import { isDemoMode } from "../../dev/demoFlag"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { ICONS } from "../../ui/CoinIcon/coinIcons"
-import testIcon from "../../assets/deposit/ethereum.webp"
+import type { ChainFacts } from "../../oxide/chainFacts"
+import { depositRows, depositTokenRoutes } from "../../oxide/depositTokenRoutes"
+import type { SipaFundingToken } from "../../oxide/sipaFunding"
+import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
+
+/** What the deposit-token reads take of the resolved config. */
+export interface DepositTokensConfig
+  extends Pick<PageChainConfig, "l1ChainId" | "l1Chain" | "l1RpcUrl"> {
+  /** The chain whose SIPA swap rule applies, where it is not `l1ChainId`: a demo shows mainnet's. */
+  swapChainId?: number
+  /** The profile's assets: each names a row by its portal, with its symbol and place in the list. */
+  assets: readonly { portal: string; symbol: string }[]
+  /** The rows Main offers, by portal. */
+  portals: { main: readonly string[] } | undefined
+}
+
+/** What the deposit-token reads take of the page: its config and its manifest and token reads. */
+export interface DepositTokenFacts {
+  config: DepositTokensConfig
+  chain: Pick<ChainFacts, "oxideDeployment" | "deploymentTable" | "tokenMetadata">
+}
 
 export interface DepositTokenOption {
   address: Address
   symbol: string
   decimals: number
-  icon: string
   /** The row's token: what the sweep deposits and the row's portal holds. */
   settlesIn: Address
   /** The SIPA swaps this token into `settlesIn` before it deposits (mainnet USDC and USDT). */
@@ -50,13 +61,12 @@ export function settlementOf(tokens: DepositTokens, token: DepositTokenOption): 
 }
 
 /** A token's ERC-20 symbol and decimals, off the page's read. */
-export const tokenMetadata = ({ chain }: Pick<PageFacts, "chain">, token: Address) =>
+export const tokenMetadata = ({ chain }: Pick<DepositTokenFacts, "chain">, token: Address) =>
   chain.tokenMetadata(token).read()
 
-/** The chain whose SIPA swap rule applies. A dev demo shows the mainnet shape on any chain. */
-function swapChainId(config: WebWalletConfig): bigint {
-  return import.meta.env.DEV && isDemoMode() ? MAINNET_CHAIN_ID : BigInt(config.l1ChainId)
-}
+/** The chain whose SIPA swap rule applies. */
+const swapChainId = (config: Pick<DepositTokensConfig, "l1ChainId" | "swapChainId">): bigint =>
+  BigInt(config.swapChainId ?? config.l1ChainId)
 
 /**
  * Every token a SIPA of the pinned table accepts for `intent`, read off the table's rows, and the ones Main offers. The
@@ -66,7 +76,7 @@ function swapChainId(config: WebWalletConfig): bigint {
  * until the profile names its portal.
  */
 export async function loadDepositTokens(
-  { config, chain }: PageFacts,
+  { config, chain }: DepositTokenFacts,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositTokens> {
   const [{ pinned }, table] = await Promise.all([
@@ -91,12 +101,10 @@ export async function loadDepositTokens(
       const named = route.swapped
         ? undefined
         : config.assets.find((asset) => sameAddress(asset.portal, route.row.bridge.portal))
-      const symbol = named?.symbol ?? read.symbol
       return {
         address: route.token,
-        symbol,
+        symbol: named?.symbol ?? read.symbol,
         decimals: read.decimals,
-        icon: ICONS[symbol] ?? testIcon,
         settlesIn: route.row.bridge.underlying as Address,
         swapped: route.swapped,
       }
@@ -119,45 +127,6 @@ export async function loadDepositTokens(
   return { options, offered, settlement }
 }
 
-/** A component's read of the accepted tokens. */
-export interface DepositTokensRead {
-  /** Undefined until read. */
-  tokens?: DepositTokens
-  /** The last read failed and none has landed since. A failed read is retried while shown. */
-  failed: boolean
-  /** Reads again now. */
-  retry: () => void
-}
-
-/** {@link loadDepositTokens} for a component, with its loading and failure states. */
-export function useDepositTokensRead(intent: SipaIntentName = "deposit"): DepositTokensRead {
-  const read = useSession().page.depositTokens(intent)
-  const state = useStore(read)
-  return {
-    tokens: state.status === "ready" ? state.value : undefined,
-    failed: state.status === "failed",
-    retry: read.refresh,
-  }
-}
-
-/** {@link loadDepositTokens} for a component; undefined until read. A failed read is retried while shown. */
-export function useDepositTokens(intent: SipaIntentName = "deposit"): DepositTokens | undefined {
-  return useDepositTokensRead(intent).tokens
-}
-
-/**
- * What a deposit of `token` credits. A row's own token credits its L2 asset one to one, less the row fee; a token the
- * SIPA swaps credits `settlement`, its row's token, at the market rate.
- */
-export function depositCreditNote(
-  token: DepositTokenOption,
-  settlement: DepositTokenOption,
-): string {
-  return token.swapped
-    ? `${token.symbol} is swapped to ${settlement.symbol} at the market rate, so the ${settlement.symbol} credited can differ.`
-    : `Each ${token.symbol} you send is credited as 1 ${token.symbol}, less the fee.`
-}
-
 /** The tokens of `tokens`, `head` first. */
 export function fundingTokensFrom(
   tokens: Pick<DepositTokens, "options">,
@@ -176,7 +145,7 @@ export function fundingTokensFrom(
  * caller knows them; otherwise the table's listing does.
  */
 export async function sipaFundingTokens(
-  page: PageFacts,
+  page: DepositTokenFacts,
   head: Address | SipaFundingToken,
   intent: SipaIntentName = "deposit",
 ): Promise<[SipaFundingToken, ...SipaFundingToken[]]> {
@@ -192,7 +161,7 @@ export async function sipaFundingTokens(
  * Without the table it is `head` alone, so a recovery still moves the token it names.
  */
 export async function recoveryProbeTokens(
-  page: PageFacts,
+  page: DepositTokenFacts,
   head: Address,
 ): Promise<[SipaFundingToken, ...SipaFundingToken[]]> {
   const reads = await Promise.allSettled(
@@ -228,7 +197,7 @@ export interface DepositDisplayFacts {
  * fee is stamped on the record a deposit creates, so the detail sheet can reproduce it.
  */
 export async function loadDepositDisplayFacts(
-  { config, chain }: PageFacts,
+  { config, chain }: DepositTokenFacts,
   token?: Pick<DepositTokenOption, "settlesIn">,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositDisplayFacts> {
@@ -275,7 +244,7 @@ export function settlementSymbol(
  * rule: the pinned bridge's underlying for a record that predates token tracking. Reads nothing.
  */
 export function recordedRowToken(
-  config: WebWalletConfig,
+  config: Pick<DepositTokensConfig, "l1ChainId" | "swapChainId">,
   { deployment, pinned }: PinnedOxideDeployment,
   intent: SipaIntentName,
   token: string | undefined,

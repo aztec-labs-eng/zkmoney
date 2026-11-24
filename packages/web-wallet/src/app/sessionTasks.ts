@@ -71,6 +71,8 @@ import {
   fundingTransfers,
   chainPricing,
   healRegistrationDeposits,
+  loadDepositDisplayFacts,
+  tokenMetadata,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -152,7 +154,6 @@ import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
 import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
-import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { refundedMoves } from "../features/deposit/recovery/refundedMoves"
 import {
@@ -173,6 +174,7 @@ import { activityReads, contactActivity, feedBase, feedSources } from "../ui/act
 import { backupReports } from "./backupReports"
 import { walletOpenedReport } from "./walletOpenedReport"
 import { withdrawReports } from "./withdrawReports"
+import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
@@ -1006,5 +1008,6 @@ export function sessionFront(
 declare module "@obsidion/front-core" {
   interface SessionParts {
     requests: Requests
+    demoDepositAddress: ((tag: string) => ShownAddress) | undefined
   }
 }

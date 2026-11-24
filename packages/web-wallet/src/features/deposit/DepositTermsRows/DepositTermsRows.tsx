@@ -2,12 +2,12 @@ import type { ReactNode } from "react"
 import { formatUnits } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
-import type { DepositTokens } from "../../sipa/loadDepositFacts"
 import { usdBalance } from "../../../ui/format"
 import { LimitLine } from "../../limits/publicLimit"
 import { formatDepositDue } from "../../registration/depositAmounts"
 import { fmt } from "../../../lib/fmt"
 import copy from "./DepositTermsRows.copy"
+import type { DepositTokens } from "@obsidion/front-core"
 
 /** Amount in the token's display units, trimmed. */
 export function formatTokenAmount(amount: bigint, decimals: number, symbol: string): string {

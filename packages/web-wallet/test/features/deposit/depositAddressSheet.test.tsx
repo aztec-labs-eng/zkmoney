@@ -46,7 +46,7 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 }))
 vi.mock("../../../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => false }))
 // The mainnet coin list: DAI settles, USDC and USDT are swapped into it.
-vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { MAINNET_DAI, mainnetTokens, mockLoadDepositFacts } = await import(
     "../../support/depositTokens"
   )

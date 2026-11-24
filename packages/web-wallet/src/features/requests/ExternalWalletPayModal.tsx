@@ -22,6 +22,8 @@ import {
   type RequestInlinePacket,
   type RequiredCredit,
   valueOf,
+  settlementToken,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -44,12 +46,6 @@ import {
   type DepositFlowSheet,
   type DepositOrigin,
 } from "../deposit/DepositFlow/DepositFlow"
-import {
-  settlementToken,
-  useDepositTokens,
-  type DepositTokenOption,
-} from "../sipa/loadDepositFacts"
-import testIcon from "../../assets/deposit/ethereum.webp"
 import {
   OneTimeAddressPoints,
   oneTimeAddressPoints,
@@ -80,6 +76,7 @@ import { payFixedAmounts } from "./payTransition"
 import payCopy from "./ExternalWalletPayModal.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"
+import { useDepositTokens } from "../sipa/useDepositTokens"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
@@ -145,7 +142,6 @@ export function ExternalWalletPayModal({
     address: result.token,
     symbol: displayTokenSymbol(packet.tokenSymbol ?? WALLET_TOKEN_SYMBOL),
     decimals: result.decimals,
-    icon: testIcon,
     settlesIn: result.token,
     swapped: false,
   }

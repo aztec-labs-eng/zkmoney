@@ -2,32 +2,64 @@
  * The host the page's platform carries for the wallet's flows, built over this app's session
  * holder, screens and copy, which `platform/` cannot import.
  */
+import type { Pace } from "@obsidion/core/cadence"
+import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
 import {
   mayStartLaptopCeremony,
   PhoneUnreachableError,
   routeForChoice,
 } from "@obsidion/passkey-web"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
+import type { Config } from "wagmi"
+import type { WebWalletConfig } from "../config/env"
 import { zkMoneyLinkHostEnabled } from "../config/features"
-import { showReportableError } from "../errors/errorModal"
+import { errorCopy, errorMessage } from "../errors/catalog"
+import { showErrorModal, showReportableError } from "../errors/errorModal"
 import { noteBackupSignIn, type BackupSignInFacts } from "../features/identity/backupSignIn"
 import { PasskeyMismatchError } from "../features/identity/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../features/identity/signUpSheetOptions"
 import { requestLinkOrigin } from "../features/requests/requestLinkCreation"
+import { desktopBridgeChannel, injectedWalletChannel } from "../features/sipa/l1ExitChannels"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
+import { isDesktopL1SubmitActive } from "../platform/desktopBridge"
 import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import { leavePage } from "../platform/storage/walletStorage"
-import { activeNamespace, stopSession } from "../session/session"
+import {
+  failureCode,
+  fireEvent,
+  fireOnboardingEvent,
+  lapTimer,
+  reportLanding,
+} from "../lib/analytics"
+import { firstInTab } from "../lib/trafficSource"
+import { enteredIdentity, saveIdentity } from "../session/account"
+import {
+  getL1Clients,
+  isWalletDisconnect,
+  isWalletRejection,
+  isWrongNetwork,
+} from "../session/l1Wallet"
+import {
+  activeNamespace,
+  handOffAccount,
+  servesAnotherAccount,
+  signedInAccount,
+  stopSession,
+} from "../session/session"
+import { reloadIfSessionSwitched } from "../session/sessionReload"
+import { stillCommitted } from "../session/stillCommitted"
+import { WalletPromptOpenError } from "../session/walletPrompt"
 
 /**
- * The browser's passkey policy, the session holder and the tab's storage, the logout's exit and
- * report, the errors the screens tell apart, the backup sign-in's report, and the origins a shared
- * link opens on.
+ * The browser's passkey policy, the session holder and the tab's storage, the page's exits, the
+ * failures it shows and the errors the screens tell apart, its analytics and the backup sign-in's
+ * report, and the origins a shared link opens on. Each member reads its module's export when it is
+ * called, so a suite that mocks or spies on that module after the page opens is the one it calls.
  */
-export function browserHost(): BrowserHost {
+export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1"> {
   return {
     passkey: {
       unprobed: { reach: "unknown", creation: PHONE_CREATION },
@@ -42,8 +74,16 @@ export function browserHost(): BrowserHost {
       stageSignedOutKeys: (w, keepPointers) =>
         stageDeviceKeys(w, keepPointers ? { msk: null } : NO_SESSION),
       stopSession,
+      handOff: (session, account) => handOffAccount(session, account),
+      signedInAccount: (session) => signedInAccount(session),
+      stillCommitted: (session) => stillCommitted(session),
+      servesAnotherAccount: (...args: Parameters<typeof servesAnotherAccount>) =>
+        servesAnotherAccount(...args),
+      saveIdentity: (page, identity, stillOwns) => saveIdentity(page, identity, stillOwns),
+      enteredIdentity: (identity, passkeyMap, rpId) => enteredIdentity(identity, passkeyMap, rpId),
+      reloadIfSessionSwitched: (session, l2Address) => reloadIfSessionSwitched(session, l2Address),
     },
-    navigation: { leavePage: () => leavePage("/claim") },
+    navigation: { leavePage: () => leavePage("/claim"), leaveTo: (path) => leavePage(path) },
     storage: { tabStash },
     errors: {
       logoutFailed: (error, retry) =>
@@ -53,6 +93,10 @@ export function browserHost(): BrowserHost {
         }),
       sessionChanged: () => new SessionChangedError(),
       passkeyMismatch: () => new PasskeyMismatchError(),
+      report: (error, context, options) => showReportableError(error, context, options),
+      notice: (notice) => showErrorModal(notice),
+      message: (error) => errorMessage(error),
+      words: (error) => errorCopy(error),
     },
     telemetry: {
       keyCommitted: ({
@@ -64,6 +108,13 @@ export function browserHost(): BrowserHost {
       }) => {
         if (backupFacts) noteBackupSignIn("succeeded", backupFacts)
       },
+      event: (...args: Parameters<typeof fireEvent>) => fireEvent(...args),
+      onboardingEvent: (...args: Parameters<typeof fireOnboardingEvent>) =>
+        fireOnboardingEvent(...args),
+      landing: (...args: Parameters<typeof reportLanding>) => reportLanding(...args),
+      failureCode: (error) => failureCode(error),
+      firstInTab: (name) => firstInTab(name),
+      lapTimer: () => lapTimer(),
     },
     links: {
       // Read when a link is built: a suite that stubs `location` does so after the page opens.
@@ -73,5 +124,32 @@ export function browserHost(): BrowserHost {
       linkHost: zkMoneyLinkHostEnabled,
       requestOrigin: requestLinkOrigin,
     },
+  }
+}
+
+/** The L1 wallet calls over the page's wagmi config, and how their failures read. */
+export function browserL1Wallet(wagmi: Config): PlatformL1Wallet {
+  return {
+    clients: (chainId, from) => getL1Clients(wagmi, chainId, from),
+    isDisconnect: isWalletDisconnect,
+    isRejection: isWalletRejection,
+    isWrongNetwork,
+    isPromptOpen: (error) => error instanceof WalletPromptOpenError,
+  }
+}
+
+/**
+ * The page's L1 exits: the wallet connected over `wagmi` signs, except in the desktop launcher,
+ * whose Chrome profile has no wallet extension, where a helper page in the user's browser does.
+ */
+export function browserL1Exits(
+  config: WebWalletConfig,
+  wagmi: Config,
+  pace: Pick<Pace, "foreignMs">,
+): L1Exits {
+  return {
+    viaHelperPage: isDesktopL1SubmitActive,
+    walletChannel: (opts) => injectedWalletChannel(config, { ...opts, wagmi, pace }),
+    helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace }),
   }
 }

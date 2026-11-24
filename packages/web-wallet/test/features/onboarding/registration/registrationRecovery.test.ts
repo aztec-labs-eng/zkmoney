@@ -42,8 +42,11 @@ vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActi
 vi.mock("../../../../src/session/l1Wallet", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/session/l1Wallet")>()),
 }))
-vi.mock("../../../../src/features/sipa/sipaSweep", () => ({ readSipaDeployed: h.readDeployed }))
-vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../../front-core/src/engine/deposits/sipaSweep", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  readSipaDeployed: h.readDeployed,
+}))
+vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../../support/depositTokens")
   return mockLoadDepositFacts(importOriginal, () => singleToken(h.tuple.token as Address))
 })

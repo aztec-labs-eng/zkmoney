@@ -1,8 +1,8 @@
 import { erc20Abi, formatUnits, parseUnits, type Address } from "viem"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
-import { tokenMetadata } from "../sipa/loadDepositFacts"
 import { isNativeToken } from "./bridgeChains"
+import { tokenMetadata } from "@obsidion/front-core"
 
 export type L1TokenBalance = {
   /** Raw ERC-20 units. */

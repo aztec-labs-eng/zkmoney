@@ -26,7 +26,9 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
 }))
 
-const { redeemLinkedGoldenTicket } = await import("../../../../src/features/onboarding/oxideOnboarding")
+const { redeemLinkedGoldenTicket } = await import(
+  "../../../../src/features/onboarding/oxideOnboarding"
+)
 
 const keys = {
   account: { getAddress: () => ({ toString: () => "0x1" }) },
@@ -60,7 +62,8 @@ describe("redeemLinkedGoldenTicket", () => {
 
   it("throws when the ticket cannot be redeemed, naming the reason", async () => {
     ticket()
-    const redeem = () => redeemLinkedGoldenTicket(device, keys, config, wallet, peekTicketSignup(tabStash))
+    const redeem = () =>
+      redeemLinkedGoldenTicket(device, keys, config, wallet, peekTicketSignup(tabStash))
     h.redeem.mockResolvedValueOnce({ status: "below_threshold", amount: DAI })
     await expect(redeem()).rejects.toMatchObject({ code: "registration.ticketBelowThreshold" })
     h.redeem.mockResolvedValueOnce({ status: "cannot_cover", amount: DAI })
@@ -83,9 +86,9 @@ describe("redeemLinkedGoldenTicket", () => {
         return { status: "created", amount: 20n * DAI }
       },
     )
-    await expect(redeemLinkedGoldenTicket(device, keys, config, wallet, peekTicketSignup(tabStash))).resolves.toBe(
-      "redeemed",
-    )
+    await expect(
+      redeemLinkedGoldenTicket(device, keys, config, wallet, peekTicketSignup(tabStash)),
+    ).resolves.toBe("redeemed")
     expect(peekTicketSignup(tabStash)?.amount).toBe((20n * DAI).toString())
     expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
   })

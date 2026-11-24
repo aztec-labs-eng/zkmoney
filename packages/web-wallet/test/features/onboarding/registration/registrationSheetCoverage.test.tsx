@@ -43,7 +43,7 @@ vi.mock(
 
 // The mainnet table: DAI settles, USDC and USDT are swapped into it. `usdcFee`: a table whose fee token is USDC.
 const table = vi.hoisted(() => ({ usdcFee: false }))
-vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mainnetTokens, mockLoadDepositFacts, usdcFeeTokens } = await import(
     "../../../support/depositTokens"
   )

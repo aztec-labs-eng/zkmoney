@@ -6,13 +6,7 @@ import { parseUnits } from "viem"
 import type { RequestInlinePacket } from "@obsidion/front-core"
 import { shortL1Addr } from "../../../src/ui/format"
 import type { LinkDeployment } from "../../../src/features/requests/accountlessRequest"
-import {
-  MAINNET_DAI,
-  MAINNET_USDC,
-  mainnetTokens,
-  mockLoadDepositFacts,
-  singleToken,
-} from "../../support/depositTokens"
+import { MAINNET_DAI, MAINNET_USDC } from "../../support/depositTokens"
 import * as copy from "../../../src/features/limits/limitsCopy"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
 
@@ -39,11 +33,14 @@ vi.mock("../../../src/features/token/useTxAmountCap", () => ({
 // The allowance hook is NOT mocked: the request page has no AccountProvider, so the sheet must not
 // reach useSponsoredAllowance here.
 // The sandbox's one-row table.
-vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
-  mockLoadDepositFacts(importOriginal, () =>
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
+  const { mainnetTokens, mockLoadDepositFacts, singleToken } = await import(
+    "../../support/depositTokens"
+  )
+  return mockLoadDepositFacts(importOriginal, () =>
     capacity.mainnet ? mainnetTokens() : singleToken(L1_TOKEN, "TEST"),
-  ),
-)
+  )
+})
 vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -86,7 +83,7 @@ const { ExternalWalletPayModal } = await import(
 )
 const { depositCapacityStore } = await import("../../../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
-const { closeSession } = await import("../../../src/session/session")
+const { closeSession, openedSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(() => void openTestSession({ primed: { tuple: { token: L1_TOKEN } as never } }))
 afterEach(closeSession)
@@ -199,6 +196,8 @@ const panel = () => document.querySelector("[data-testid='funding-capacity-panel
 describe("ExternalWalletPayModal for a swapped token", () => {
   it("reads the bucket of the row the request's token swaps into", async () => {
     capacity.mainnet = true
+    // The page has read the accepted tokens before the request opens.
+    await openedSession.get()!.page.depositTokens("deposit").read()
     const p = {
       ...packet("0", false),
       tokenSymbol: "USDC",

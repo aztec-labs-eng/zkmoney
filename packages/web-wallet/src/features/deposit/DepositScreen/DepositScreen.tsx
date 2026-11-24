@@ -14,6 +14,11 @@ import {
   type SIPADepositPhase,
   type SipaDeposit,
   serviceStatus,
+  loadDepositDisplayFacts,
+  settlementOf,
+  type DepositDisplayFacts,
+  type DepositTokenOption,
+  type DepositTokens,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { SipaIntentName } from "@obsidion/core/oxide"
@@ -62,15 +67,6 @@ import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
-import {
-  depositCreditNote,
-  loadDepositDisplayFacts,
-  settlementOf,
-  useDepositTokensRead,
-  type DepositDisplayFacts,
-  type DepositTokenOption,
-  type DepositTokens,
-} from "../../sipa/loadDepositFacts"
 import { sentDepositRecord } from "../sentDepositRecord"
 import { AddressLimitsDetail } from "../AddressLimits"
 import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "../../limits/limitsCopy"
@@ -135,6 +131,8 @@ import depositCopy from "./DepositScreen.copy"
 import sendCopy from "../sendFromWallet.copy"
 import styles from "./DepositScreen.module.css"
 import type { DepositStart } from "../depositStart"
+import { useDepositTokensRead } from "../../sipa/useDepositTokens"
+import { depositCreditNote } from "@obsidion/wallet-features/sipa/depositCredit"
 
 /** A sent deposit in these phases shows its detail and its Recover action, not its status. */
 const SENT_ENDED: SIPADepositPhase[] = ["recoverable", "recovered"]

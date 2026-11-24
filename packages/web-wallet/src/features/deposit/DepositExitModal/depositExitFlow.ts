@@ -11,6 +11,8 @@ import {
   type SipaDeposit,
   type SipaFundingToken,
   type Session,
+  type L1ExitStage,
+  SweepRefusedError,
 } from "@obsidion/front-core"
 import {
   isPasskeyCancelled,
@@ -33,10 +35,9 @@ import { reusePasskeyAccount } from "@obsidion/wallet-features/engine/identity/p
 import { signInDeps } from "../../identity/signInDeps"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
-import type { L1ExitStage } from "../../sipa/l1ExitChannels"
-import { selfSweep, SweepRefusedError } from "../../sipa/sipaSweep"
 import { recoverDeposit } from "../recovery/sipaRecovery"
 import copy from "./DepositExitModal.copy"
+import { selfSweep } from "@obsidion/wallet-features/engine/sipa/selfSweep"
 
 /** Which exit the user is running. */
 export type ExitAction = "sweep" | "recover"
@@ -148,7 +149,9 @@ export function openDepositExitFlow(
   // One passkey assertion recovers the keys the registration sweep re-derives and signs with.
   // The registration is read again here: the detection tick can settle it (swept, failed_taken)
   // while the sheet is open, and a stale record would sign a doomed sweep.
-  const registrationSweep = async (opts: Parameters<typeof exits.sweep>[1]) => {
+  const registrationSweep = async (
+    opts: Omit<Parameters<typeof exits.registrationSweep>[2], "keys" | "onNotice">,
+  ) => {
     if (serviceStatus(session.wallet.get()) !== "ready") throw new WalletError("wallet.notReady")
     const wallet = await session.wallet.ready()
     const reg = registrationRecordForSipa(session.registrations, record.sipaAddress)

@@ -22,6 +22,8 @@ import {
   type EndpointOverrides,
 } from "./endpointOverrides"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
+import { isDemoMode } from "../dev/demoFlag"
+import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
 import {
   CLAIM_FPC_FUNDING,
   l1ChainIdForNetwork,
@@ -98,6 +100,8 @@ export type WebWalletConfig = {
   l1ChainId: number
   /** Viem chain for `l1ChainId` (TEE signer source, injected-wallet clients). */
   l1Chain: Chain
+  /** The chain whose SIPA swap rule applies, where it is not `l1ChainId`: a dev demo shows mainnet's. */
+  swapChainId?: number
   rpId: string
   rpName: string
   l1RpcUrl: string
@@ -336,6 +340,7 @@ export function loadConfig(
     sourceRollupApiKey: env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined,
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
+    swapChainId: import.meta.env.DEV && isDemoMode() ? Number(MAINNET_CHAIN_ID) : undefined,
     rpId: selectWebPasskeyRpId(env),
     rpName: env.VITE_PASSKEY_RP_NAME ?? PASSKEY_RP_NAME,
     l1RpcUrl: env.VITE_L1_RPC_URL ?? "http://localhost:8545",

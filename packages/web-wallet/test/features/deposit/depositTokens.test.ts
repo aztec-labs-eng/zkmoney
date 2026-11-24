@@ -13,7 +13,7 @@ import type { PageFacts } from "../../../src/session/pageChain"
 
 const { testPageChain } = await import("../../support/pageChain")
 const { loadDepositDisplayFacts, loadDepositTokens, recoveryProbeTokens, sipaFundingTokens } =
-  await import("../../../src/features/sipa/loadDepositFacts")
+  await import("@obsidion/front-core")
 
 const RPC_URL = "http://l1.test/"
 const TABLE = `0x${"fb".repeat(20)}` as Address

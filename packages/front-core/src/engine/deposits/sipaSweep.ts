@@ -1,30 +1,20 @@
 /**
- * The self-sweep exit in the browser: the user submits the relayer's own deploy-and-sweep
- * transaction for a deposit no relayer picked up, pushing the funds FORWARD into the portal and on
- * into their private balance. Any EOA may submit it; the deposit fee returns to whoever is named as
+ * The self-sweep exit's parts: the user submits the relayer's own deploy-and-sweep transaction for
+ * a deposit no relayer picked up, pushing the funds FORWARD into the portal and on into their
+ * private balance. Any EOA may submit it; the deposit fee returns to whoever is named as
  * `relayer`, which here is the user's own L1 address.
  *
  * A received deposit is the deposit intent: the deploy-and-sweep binds the SIPA clone to
  * `(depositImplementation, intentHash = keccak256(abi.encode(recipientCommitment)))` and reveals
  * `abi.encode(recipientCommitment)` at sweep with no proofs. The intent builders + calldata come
- * from the SIPA-intents lib (via the local mirror until it vendors); this file supplies the browser
- * collaborators — the manifest addresses the create2 derivation binds to, the deposit
- * implementation read, the pre-submit funding read, and the submission channel it shares with the
- * recovery exit.
+ * from the SIPA-intents lib (via the local mirror until it vendors); this file supplies the manifest
+ * addresses the create2 derivation binds to, the pre-submit funding guard and the sweep's errors.
+ * The flow that picks the channel and reads the chain is wallet-features' `selfSweep`.
  *
  * Nothing is settled here. A confirmed sweep only moves the funds into the portal; the L2 claim is
  * the sync loop's job on its next pass, which reads the very `Sweep` event this transaction emits.
  */
-import type { Pace } from "@obsidion/core/cadence"
-import {
-  createPublicClient,
-  formatUnits,
-  isAddress,
-  type Address,
-  type Hex,
-  type PublicClient,
-} from "viem"
-import type { Config } from "wagmi"
+import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { depositPayoutTokenFor } from "@oxide/l1-contracts"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -33,47 +23,27 @@ import {
   buildDepositIntent,
   buildSipaSweepCall,
   classifyPortalCapError,
-  readDepositSIPAImplementation,
-  readSipaFundingStatus,
-  readSipaPortalTerms,
   SELF_BROADCAST_RESWEEPABLE,
   type PortalCapErrorKind,
   type SipaSweepDeployArgs,
   type SipaFundingStatus,
 } from "@obsidion/sdk"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
 import {
-  computeSIPAAddress,
   computeAccountSIPAAddress,
-  depositAmounts,
-  sipaIntentName,
-  sipaRecordIntent,
-  sipaRecordRoute,
+  computeSIPAAddress,
+} from "../../core/services/deposits/sipa/sipaAddress"
+import {
   sipaSweepAllowed,
-  type SipaDeposit,
-  type SipaDeposits,
   type SipaProcessingState,
   type SipaSweepBlocker,
-  type SipaSweepSubject,
-  type Session,
-} from "@obsidion/front-core"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
-import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "../../config/oxideTuple"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import {
-  loadDepositTokens,
-  settlementOf,
-  tokenMetadata,
-  type DepositTokens,
-} from "./loadDepositFacts"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type L1ExitChannel,
-  type L1ExitStage,
-} from "./l1ExitChannels"
+} from "../../core/services/deposits/sipaProcessing"
+import type { SipaSweepSubject } from "../../oxide/sipaProcessingObserver"
+import type { L1ExitChannel } from "../page/page"
+import { requireTupleField } from "../registration/registrationFacts"
+import { settlementOf, type DepositTokens } from "./depositTokens"
+import type { SipaDeposit, SipaDeposits } from "./sipaDeposits"
 
 /**
  * A sweep stopped for a reason the user can act on: capacity, the per-deposit ceiling or a frozen portal. The sheet
@@ -311,62 +281,6 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
   }
 }
 
-export interface SelfSweepOptions {
-  session: Pick<Session, "sipaDeposits" | "sipaProcessingObserver" | "page">
-  wagmi: Config
-  /** Required in bridge mode: the address the deposit fee is paid to. */
-  destination?: Address
-  /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
-  from?: Hex
-  onHelperOpened?: (submitUrl: string) => void
-  onStage?: (stage: L1ExitStage) => void
-  /** The page's: the L1 receipt wait polls at its interval. */
-  pace: Pick<Pace, "foreignMs">
-}
-
-/**
- * Where the sweep is signed. An injected wallet both pays the gas and takes the tip; the desktop
- * launcher's Chrome profile has no wallet extension, so the prepared transaction goes to a helper
- * page in the user's default browser and the tip goes to the address they typed.
- */
-export async function sweepChannel(params: {
-  config: WebWalletConfig
-  record: Pick<SipaDeposit, "sipaAddress" | "tokenSymbol" | "amount" | "netAmount" | "fee">
-  /** App-owned client: the helper page's wallet is not ours to poll. */
-  publicClient: PublicClient
-  opts: Omit<SelfSweepOptions, "session">
-}): Promise<L1ExitChannel> {
-  const { config, record, opts } = params
-  if (!isDesktopL1SubmitActive()) {
-    return await injectedWalletChannel(config, {
-      pace: opts.pace,
-      wagmi: opts.wagmi,
-      from: opts.from,
-      onStage: opts.onStage,
-    })
-  }
-  const destination = opts.destination
-  if (!destination || !isAddress(destination)) {
-    throw new WalletError("sweep.tipDestinationMissing")
-  }
-  return desktopBridgeChannel({
-    destination,
-    chainId: config.l1ChainId,
-    publicClient: params.publicClient,
-    display: {
-      title: "Finish your zk.money deposit",
-      lines: [
-        ["Amount", `${depositAmounts(record).grossDisplay} ${record.tokenSymbol}`],
-        ["Deposit address", record.sipaAddress],
-        ["Network tip to", destination],
-      ],
-    },
-    onHelperOpened: opts.onHelperOpened,
-    onStage: opts.onStage,
-    pace: opts.pace,
-  })
-}
-
 /** The row a sweep of one token reads, and the factor that scales its balance into the row token's units. */
 export interface SweepRow {
   rowToken: Address
@@ -403,73 +317,12 @@ export async function recordedSweepRow(
   return { rowToken, decimals, balanceScale: 10n ** BigInt(Math.max(rowDecimals - decimals, 0)) }
 }
 
-/** Self-sweep `record` over whichever channel this build has. Resolves to the L1 sweep tx hash. */
-export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Promise<Hex> {
-  const { config, chain } = opts.session.page
-  const publicClient = createPublicClient({ transport: l1Transport(config) })
-  const tuple = await chain.oxideTuple.read()
-  // A record that predates token tracking holds the pinned bridge's row token.
-  const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }
-  const recorded = sipaRecordRoute(record)
-  const route = recorded ?? {
-    forwardingTable: manifest.forwardingTable,
-    intent: sipaRecordIntent(record.intent),
-  }
-  // The swept token's own row prices the sweep and caps it, in the table the address was made under.
-  const token = record.tokenAddress ?? manifest.token
-  const row = recorded
-    ? await recordedSweepRow(config.l1ChainId, token, (t) =>
-        tokenMetadata(opts.session.page, t).then((m) => m.decimals),
-      )
-    : sweepRowOf(await loadDepositTokens(opts.session.page, sipaIntentName(route.intent)), token)
-  if (!row) {
-    throw record.tokenSymbol
-      ? new SweepRefusedError("sweep.noRoute", { symbol: record.tokenSymbol })
-      : new SweepRefusedError("sweep.noRouteUnnamed")
-  }
-  const [implementation, terms] = await Promise.all([
-    record.origin
-      ? Promise.resolve(record.origin.implementation)
-      : readDepositSIPAImplementation(publicClient, manifest.sipaFactory),
-    readSipaPortalTerms(publicClient, { ...route, token: row.rowToken }),
-  ])
-  const cap = terms.txAmountCap
-  const channel = await sweepChannel({ config, record, publicClient, opts })
-
-  // The row names the swept token's decimals where the record does not.
-  const swept = { ...record, tokenDecimals: record.tokenDecimals ?? row.decimals }
-  return await selfSweepDeposit(swept, {
-    channel,
-    manifest,
-    implementation,
-    txAmountCap: cap,
-    readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
-    // A swapped token's balance is measured against its row token's fee.
-    readFunding: (sipa, token) =>
-      readSipaFundingStatus(publicClient, {
-        sipa,
-        token,
-        fee: terms.depositFee,
-        txAmountCap: cap,
-        balanceScale: row.balanceScale,
-      }),
-    predict: (args) =>
-      Promise.resolve(
-        sipaAddressFromArgs(record.origin?.sipaFactory ?? manifest.sipaFactory, args),
-      ),
-    store: opts.session.sipaDeposits,
-    checkCapacity: (live) =>
-      opts.session.sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
-      Promise.resolve(undefined),
-  })
-}
-
 /**
  * Offline create2 prediction from the viem-shaped deploy args — the deposit intent's SIPA address.
  * Mirrors `SIPAFactory.predictSIPA`, which stays the source of truth; this is the pre-deploy
  * parity check.
  */
-function sipaAddressFromArgs(sipaFactory: Address, args: SipaSweepDeployArgs): Address {
+export function sipaAddressFromArgs(sipaFactory: Address, args: SipaSweepDeployArgs): Address {
   const common = {
     sipaFactory: EthAddress.fromString(sipaFactory),
     implementation: EthAddress.fromString(args.implementation),

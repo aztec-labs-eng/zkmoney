@@ -14,6 +14,7 @@ import {
   memoryStore,
   NOMINAL_USD_VALUATION,
   openDatabase,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import type { L1WalletView } from "../../../src/session/l1Wallet"
 import { createWalletPrompt } from "../../../src/session/walletPrompt"
@@ -31,7 +32,6 @@ import { FundingPreflightError } from "../../../src/features/deposit/fundingPref
 import { InsufficientL1BalanceError } from "../../../src/features/deposit/l1DepositTokenBalance"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import type { FundDepositParams } from "../../../src/features/deposit/fundDeposit"
-import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
 const TOKEN = `0x${"da".repeat(20)}` as Hex

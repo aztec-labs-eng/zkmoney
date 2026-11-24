@@ -9,15 +9,14 @@ import {
   NOMINAL_USD_VALUATION,
   type PortalCapacityStore,
   type UsdValuation,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import type { L1TokenBalance } from "../../../src/features/deposit/l1DepositTokenBalance"
-import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
 import {
   MAINNET_DAI,
   MAINNET_USDC,
   mainnetTokens,
-  mockLoadDepositFacts,
   ROW_USDC,
   tokenOption,
   twoRowTokens,
@@ -107,9 +106,14 @@ const snapshot = (): PortalCapacitySnapshot => ({
   txAmountCapAtomic: TX_AMOUNT_CAP,
 })
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
-  mockLoadDepositFacts(importOriginal, () => (rowCap.twoRows ? twoRowTokens() : mainnetTokens())),
-)
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
+  const { mainnetTokens, mockLoadDepositFacts, twoRowTokens } = await import(
+    "../../support/depositTokens"
+  )
+  return mockLoadDepositFacts(importOriginal, () =>
+    rowCap.twoRows ? twoRowTokens() : mainnetTokens(),
+  )
+})
 const fireEvent = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/lib/analytics", () => ({
   fireEvent,

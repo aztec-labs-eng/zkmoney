@@ -80,7 +80,10 @@ const {
   sipaDeploymentTable: vi.fn(),
 }))
 
-vi.mock("../../../src/features/sipa/sipaSweep", () => ({ readSipaDeployed }))
+vi.mock("../../../../front-core/src/engine/deposits/sipaSweep", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  readSipaDeployed,
+}))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
