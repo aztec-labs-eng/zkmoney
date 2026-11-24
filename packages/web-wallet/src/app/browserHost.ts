@@ -56,6 +56,11 @@ import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
 import { platformStorage } from "../platform/storage/platformStorage"
+import {
+  getRequestBroadcaster,
+  getXmtpUiState,
+  xmtpUnavailableCode,
+} from "../platform/xmtp/xmtpLifecycle"
 import { leavePage } from "../platform/storage/walletStorage"
 import {
   analyticsEnabled,
@@ -176,6 +181,10 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       lapTimer: () => lapTimer(),
       signingFlow: (flow) => holdSigningFlow(flow),
       backupSignIn: (outcome, facts) => noteBackupSignIn(outcome, facts),
+    },
+    messaging: {
+      broadcaster: () => getRequestBroadcaster(),
+      unavailableCode: () => xmtpUnavailableCode(getXmtpUiState()),
     },
     links: {
       // Read when a link is built: a suite that stubs `location` does so after the page opens.
