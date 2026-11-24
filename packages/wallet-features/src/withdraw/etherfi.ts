@@ -1,5 +1,5 @@
-import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
-import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import type { BridgeOutChain } from "../engine/withdraw/bridgeOutQuote"
+import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
 /** Where ether.fi Cash shows the user the address its balance is funded at. */
 export const ETHERFI_SHARE_ADDRESS_URL = "https://www.ether.fi/app/cash/add/crypto/share-address"

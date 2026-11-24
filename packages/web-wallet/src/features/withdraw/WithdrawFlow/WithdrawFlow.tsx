@@ -91,12 +91,16 @@ import { bridgeOutDecimals } from "@obsidion/wallet-features/engine/withdraw/bri
 import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
 import { verdictFromFacts } from "@obsidion/wallet-features/withdraw/addressFacts"
 import { useAddressFacts } from "../useAddressFacts"
-import { ETHERFI_RECEIVE_ASSETS, etherfiRoutes, ETHERFI_SHARE_ADDRESS_URL } from "../etherfi"
+import {
+  ETHERFI_RECEIVE_ASSETS,
+  etherfiRoutes,
+  ETHERFI_SHARE_ADDRESS_URL,
+} from "@obsidion/wallet-features/withdraw/etherfi"
 import { useSavedEtherfiAddress } from "../useEtherfi"
 import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/engine/withdraw/etherfiContact"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { useEtherfiAddressVerdict } from "../useEtherfiAddressVerdict"
-import { networkHasSwapStack } from "../freshAddressAvailability"
+import { networkHasSwapStack } from "@obsidion/front-core"
 import { useFreshAddressAvailable, useSwapEscrowAvailable } from "../useSwapAvailability"
 import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
 import privacyCopy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
@@ -104,7 +108,7 @@ import type { PrivacyRing } from "@obsidion/wallet-features/withdraw/privacyRing
 import { FASTER_BLOCKED_COPY, type SpeedChoice, type SpeedOutcome } from "../speedChoice"
 import { useFasterWithdrawal } from "../useFasterWithdrawal"
 import { useWithdrawals } from "../useWithdrawals"
-import { ratePrivacy } from "../walletPrivacy"
+import { ratePrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"

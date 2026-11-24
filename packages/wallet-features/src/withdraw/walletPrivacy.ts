@@ -1,16 +1,11 @@
-import type { Contact, L1AddressActivity, QueryState, WithdrawalRecord } from "@obsidion/front-core"
-import {
-  localVerdict,
-  withdrawalsTo,
-  type AddressFacts,
-  type DepositFunders,
-} from "@obsidion/wallet-features/withdraw/addressFacts"
-import {
-  privacyLevel,
-  privacyRing,
-  type PrivacyLevel,
-  type PrivacyRing,
-} from "@obsidion/wallet-features/withdraw/privacyRing"
+import type {
+  Contact,
+  L1AddressActivity,
+  QueryState,
+  WithdrawalRecord,
+} from "@obsidion/front-core/headless"
+import { localVerdict, withdrawalsTo, type AddressFacts, type DepositFunders } from "./addressFacts"
+import { privacyLevel, privacyRing, type PrivacyLevel, type PrivacyRing } from "./privacyRing"
 
 /** One wallet's ring, its level, and the public name behind its identity segment. */
 export interface WalletPrivacy {

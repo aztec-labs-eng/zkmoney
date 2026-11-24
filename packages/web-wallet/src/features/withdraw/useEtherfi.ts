@@ -1,9 +1,8 @@
 import { useStore } from "@obsidion/front-core/react"
-import { savedEtherfiAddress } from "@obsidion/front-core"
+import { etherfiAvailable, savedEtherfiAddress, swapManifestRead } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { contactBook } from "../../session/contacts"
 import { useSession } from "../../session/session"
-import { etherfiAvailable, swapManifestRead } from "./freshAddressAvailability"
 import { useOxideTuple } from "./useOxideTuple"
 
 /** `etherfiAvailable` on this page's manifest; `false` while not `enabled`, which reads nothing. */

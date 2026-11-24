@@ -1,9 +1,5 @@
 import { useSession } from "../../session/session"
-import {
-  freshAddressAvailable,
-  swapEscrowAvailable,
-  swapManifestRead,
-} from "./freshAddressAvailability"
+import { freshAddressAvailable, swapEscrowAvailable, swapManifestRead } from "@obsidion/front-core"
 import { useOxideTuple } from "./useOxideTuple"
 
 /** `swapEscrowAvailable` on this page's manifest, read only where the answer waits on it. */

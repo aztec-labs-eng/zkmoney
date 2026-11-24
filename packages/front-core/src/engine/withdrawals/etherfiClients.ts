@@ -2,7 +2,8 @@
 import { createPublicClient, http } from "viem"
 import { mainnet, optimism } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
-import type { EtherfiCheckDeps, EtherfiReader, PageChainConfig } from "@obsidion/front-core"
+import type { PageChainConfig } from "../page/pageChain"
+import type { EtherfiCheckDeps, EtherfiReader } from "./etherfiCheck"
 
 /** What the clients are built from: the page's network, and the two RPCs a build may name. */
 export type EtherfiClientsConfig = Pick<

@@ -1,7 +1,7 @@
 import { Network } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { stablecoinSwapsOffered } from "@obsidion/sdk"
-import type { PageChainConfig } from "@obsidion/front-core"
+import type { PageChainConfig } from "../page/pageChain"
 
 /** What a withdrawal route's availability reads of the page config. */
 export type SwapRouteConfig = Pick<PageChainConfig, "network" | "swapRouteShowcase">

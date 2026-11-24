@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest"
 import { getAddress } from "viem"
 import { savedEtherfiAddress, type Contact, type RecordSet } from "@obsidion/front-core"
-import { etherfiRoutes } from "../../../src/features/withdraw/etherfi"
+import { etherfiRoutes } from "@obsidion/wallet-features/withdraw/etherfi"
 import { saveEtherfiAddress } from "@obsidion/wallet-features/engine/withdraw/etherfiContact"
 import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
 import { testContacts } from "../../support/contacts"

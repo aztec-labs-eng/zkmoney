@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { zeroAddress, type Address } from "viem"
-import { withdrawCoinRead } from "../../../src/features/withdraw/withdrawCoinBalance"
+import { withdrawCoinRead } from "../../../src/engine/withdraw/withdrawCoinBalance"
 
 const L1 = 1
 const BASE = 8453

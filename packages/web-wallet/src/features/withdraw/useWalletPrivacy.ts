@@ -12,7 +12,11 @@ import { useSession } from "../../session/session"
 import { useDepositFunders } from "./useAddressFacts"
 import { useWithdrawals } from "./useWithdrawals"
 import type { SavedL1Wallet } from "@obsidion/front-core"
-import { rateWallets, type WalletPrivacy, type WalletReads } from "./walletPrivacy"
+import {
+  rateWallets,
+  type WalletPrivacy,
+  type WalletReads,
+} from "@obsidion/wallet-features/withdraw/walletPrivacy"
 
 /**
  * Rates each saved wallet from its L1 activity and, but for an ether.fi address, its ENS name. Each
