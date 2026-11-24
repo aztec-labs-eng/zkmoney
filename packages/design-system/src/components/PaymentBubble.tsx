@@ -74,7 +74,7 @@ export function PaymentBubble({
               type="button"
               className={
                 action.primary
-                  ? "zkm-btn-reset zkm-pressable zkm-payment-bubble__action zkm-on-brand"
+                  ? "zkm-btn-reset zkm-pressable zkm-payment-bubble__action zkm-gradient-button"
                   : "zkm-btn-reset zkm-pressable zkm-payment-bubble__action"
               }
               data-primary={action.primary || undefined}

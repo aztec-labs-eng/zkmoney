@@ -207,9 +207,6 @@ button.zkm-privacy-rating:focus-visible {
   line-height: 1.3;
   color: var(--text-primary);
 }
-.zkm-payment-bubble__action[data-primary] {
-  background: var(--gradient-brand);
-}
 .zkm-payment-bubble__action:disabled {
   opacity: 0.6;
 }
@@ -277,13 +274,10 @@ button.zkm-privacy-rating:focus-visible {
 }
 
 /* PillButton: the brand-gradient tone, and its disabled state. */
-/* The gradient spans the border box: from the padding box it repeats into the transparent 1px
-   border, a sliver of its far end at each side. */
-.zkm-shell-pill--brand {
-  --zkm-hover-base: var(--gradient-brand);
-  border-color: transparent;
-  background: var(--gradient-brand) border-box;
-  backdrop-filter: none;
+/* A gradient pill has no edge, so the 1px its neutral sibling spends on one is padding here: View
+   stays the size of Decline beside it. */
+.zkm-shell-pill--md.zkm-gradient-button {
+  padding: calc(var(--space-6) + 1px) calc(var(--space-20) + 1px);
 }
 .zkm-shell-pill:disabled {
   opacity: 0.6;

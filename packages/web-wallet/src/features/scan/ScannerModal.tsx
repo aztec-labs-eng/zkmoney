@@ -241,7 +241,7 @@ export function ScannerModal(props: ScannerModalProps) {
             />
             <button
               type="submit"
-              className="ww-scan__continue"
+              className="zkm-gradient-button ww-scan__continue"
               disabled={!text.trim() || busy || departing}
             >
               Continue

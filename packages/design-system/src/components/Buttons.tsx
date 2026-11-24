@@ -111,7 +111,7 @@ export function PrimaryGradientButton({
       data-testid={testId}
       className={[
         "zkm-btn-reset zkm-pressable zkm-primary-btn",
-        `zkm-primary-btn--${buttonStyle}`,
+        buttonStyle === "gradient" ? "zkm-gradient-button" : `zkm-primary-btn--${buttonStyle}`,
         disabled ? "zkm-primary-btn--disabled" : "",
         className,
       ]

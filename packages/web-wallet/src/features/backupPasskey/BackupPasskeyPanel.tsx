@@ -183,7 +183,7 @@ function CardAction({
     <div className="zkm-activity-row__actions">
       <button
         type="button"
-        className="zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--gradient"
+        className="zkm-btn-reset zkm-pressable zkm-activity-action zkm-gradient-button"
         disabled={busy}
         aria-busy={busy || undefined}
         aria-label={busy ? label : undefined}

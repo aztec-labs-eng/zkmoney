@@ -178,8 +178,10 @@ export function ActivityListRow({
             <button
               key={a.title}
               type="button"
-              className={`zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--${
-                a.actionStyle ?? "neutral"
+              className={`zkm-btn-reset zkm-pressable zkm-activity-action ${
+                a.actionStyle === "gradient"
+                  ? "zkm-gradient-button"
+                  : "zkm-activity-action--neutral"
               }`}
               disabled={a.isLoading || a.isDisabled}
               aria-busy={a.isLoading || undefined}

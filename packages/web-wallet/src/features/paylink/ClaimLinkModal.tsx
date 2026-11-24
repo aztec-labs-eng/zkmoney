@@ -183,7 +183,7 @@ export function ClaimLinkModal({
             )}
             <button
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
+              className="zkm-btn-reset zkm-pressable zkm-gradient-button ww-brand-claim-btn"
               disabled={busy || timingPending || !link.commitment}
               onClick={onClaim}
             >

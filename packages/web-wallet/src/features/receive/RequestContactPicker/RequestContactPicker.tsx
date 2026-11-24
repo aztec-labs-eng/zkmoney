@@ -52,7 +52,7 @@ export function RequestContactPicker({
         onClick={() => !sending && onRequest(target)}
         trailing={
           <span
-            className={`zkm-on-brand ${styles.requestPickAsk}`}
+            className={`zkm-gradient-button ${styles.requestPickAsk}`}
             data-dimmed={dimmed || undefined}
           >
             {sending === target ? copy.sending : copy.request}
