@@ -59,10 +59,9 @@ export function NotificationRow({
           </span>
         )}
         {status === "unread" && (
-          <span
-            className="zkm-notification-row__status zkm-notification-row__dot"
-            aria-label={statusLabel}
-          />
+          <span className="zkm-notification-row__status" aria-label={statusLabel}>
+            <span className="zkm-notification-row__dot" />
+          </span>
         )}
       </span>
     </>

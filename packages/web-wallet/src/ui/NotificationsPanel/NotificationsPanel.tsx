@@ -435,9 +435,9 @@ function OperationRow({ operation, place }: { operation: OperationRecord; place?
       icon={ICON[flow.icon] ?? "bell"}
       title={sent ? copy.panel.confirming : flow.live}
       description={
-        stage && stage !== flow.live
+        stage && stage !== flow.live && operation.summary
           ? fmt(copy.panel.operation, { summary: operation.summary, stage })
-          : operation.summary
+          : operation.summary || stage
       }
       detail={sent ? undefined : <TabLine operationId={operation.operationId} place={place} />}
       time={rowTimestamp(operation.startedAt)}
