@@ -8,6 +8,7 @@ import {
   type SignupStash,
   type createSubscriptionChecks,
   type RailQuery,
+  type RegistrationRecovery,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -16,7 +17,6 @@ import {
 } from "@obsidion/wallet-features/engine/registration/registrationPricing"
 import { useSession } from "../../session/session"
 import type { PastUser } from "./pastUser"
-import type { registrationRecovery } from "./registrationRecovery"
 
 const UNREAD = memoryStore<QueryState<never>>({ status: "pending", refreshing: false }).readonly
 const valueIn = <T>(s: QueryState<T>) => (s.status === "ready" ? s.value : undefined)
@@ -43,7 +43,7 @@ declare module "@obsidion/front-core" {
     signup: SignupStash
     pastUser: PastUser
     confirmTag: (record: Pick<PendingRegistrationRecord, "sipaAddress">) => Promise<void>
-    registrationRecovery: ReturnType<typeof registrationRecovery>
+    registrationRecovery: RegistrationRecovery
     fundingTransfers: ReturnType<typeof fundingTransfers>
     railPending: RailQuery
     subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
