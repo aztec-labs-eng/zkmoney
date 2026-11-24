@@ -1,9 +1,9 @@
-import {
+import type {
   runMetadataMigration,
-  type MetadataMigrationController,
-  type MetadataMigrationSummary,
-  type MetadataMigrationRecord,
-} from "@obsidion/front-core"
+  MetadataMigrationController,
+  MetadataMigrationSummary,
+  MetadataMigrationRecord,
+} from "@obsidion/front-core/headless"
 
 export interface MigrationQueueJob {
   controller: MetadataMigrationController
@@ -43,6 +43,8 @@ export async function runMigrationQueue<T extends MigrationQueueJob>(
   jobs: T[],
   options: {
     signal: AbortSignal
+    /** Runs one source: front-core's `runMetadataMigration`. */
+    runMetadata: typeof runMetadataMigration
     onActive(job: T): () => void
     onRecord?(job: T, record: MetadataMigrationRecord | null): void
     onPrepared(): void
@@ -71,6 +73,7 @@ async function prepareMigrationQueue<T extends MigrationQueueJob>(
   jobs: T[],
   options: {
     signal: AbortSignal
+    runMetadata: typeof runMetadataMigration
     onActive(job: T): () => void
     onRecord?(job: T, record: MetadataMigrationRecord | null): void
     beforeApproval?: (approved: number, total: number) => Promise<void>
@@ -80,7 +83,7 @@ async function prepareMigrationQueue<T extends MigrationQueueJob>(
     for (const job of jobs) {
       const unsubscribe = options.onActive(job)
       try {
-        const record = await runMetadataMigration(job.controller, {
+        const record = await options.runMetadata(job.controller, {
           signal: options.signal,
           prepareOnly: true,
           approvalsOnly,
@@ -108,6 +111,7 @@ async function sendMigrationQueue<T extends MigrationQueueJob>(
   jobs: T[],
   options: {
     signal: AbortSignal
+    runMetadata: typeof runMetadataMigration
     onActive(job: T): () => void
     onRecord?(job: T, record: MetadataMigrationRecord | null): void
     onArriving(job: T): void
@@ -118,7 +122,7 @@ async function sendMigrationQueue<T extends MigrationQueueJob>(
   for (const job of jobs) {
     const unsubscribe = options.onActive(job)
     try {
-      const record = await runMetadataMigration(job.controller, {
+      const record = await options.runMetadata(job.controller, {
         signal: options.signal,
         retry: true,
         prompts: false,

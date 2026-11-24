@@ -14,10 +14,11 @@ import {
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import type { WebWalletConfig } from "../../src/config/env"
 import { setUpgradeStatus } from "../../src/features/migration/migrationDialog"
-import { checkUpgradeLock } from "../../src/features/migration/upgradeLock"
+import { checkUpgradeLock } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { stashClaimLink } from "../../src/features/paylink/claimStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { TICKET_CLAIM_IO } from "../../src/features/paylink/ticketClaim"
+import { platformStorage } from "../../src/platform/storage/platformStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { PAYLINK_FRAGMENT } from "../fixtures/scanPayloads"
 import { testPage } from "../support/page"
@@ -98,7 +99,7 @@ describe("an account session's tasks", () => {
     [
       "the account's upgrade lock is read",
       true,
-      (config: WebWalletConfig) => checkUpgradeLock(config, L2_ADDRESS),
+      (config: WebWalletConfig) => checkUpgradeLock({ config, platform: { storage: platformStorage } }, L2_ADDRESS),
     ],
     [
       "the upgrade check ends",

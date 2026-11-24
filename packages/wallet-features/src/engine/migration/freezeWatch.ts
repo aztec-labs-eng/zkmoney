@@ -1,8 +1,6 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Address } from "viem"
-import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { portalContract } from "@obsidion/front-core"
+import type { Address, PublicClient } from "viem"
+import { portalContract } from "@obsidion/front-core/headless"
 import type { Pace } from "@obsidion/core/cadence"
 
 /** How often a live portal of another generation is checked for its freeze. */
@@ -13,13 +11,13 @@ export const FREEZE_POLL_MS = 30_000
  * stops. A failed read is retried at the next poll. Returns the stop function.
  */
 export function watchForFreeze(
-  config: WebWalletConfig,
+  publicClient: PublicClient,
   tuples: readonly OxideEnvTuple[],
   onFrozen: () => void,
   pace: Pick<Pace, "every">,
   intervalMs = FREEZE_POLL_MS,
   isFrozen = (tuple: OxideEnvTuple) =>
-    portalContract(l1PublicClient(config), tuple.portal as Address).isFrozen(),
+    portalContract(publicClient, tuple.portal as Address).isFrozen(),
 ): () => void {
   let stopped = false
   const poll = async () => {

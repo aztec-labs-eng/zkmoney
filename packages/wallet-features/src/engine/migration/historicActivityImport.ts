@@ -10,16 +10,16 @@ import {
   savingsHoldingRef,
   task,
   type Session,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type {
+  CommittedSession,
   Contacts,
   HistoricActivityImported,
   RetiredDatabase,
   Task,
   Service,
-} from "@obsidion/front-core"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { stillCommitted } from "../../session/stillCommitted"
+  WalletPlatform,
+} from "@obsidion/front-core/headless"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const imports = new Map<string, Promise<HistoricActivityImported | null>>()
@@ -30,8 +30,13 @@ export interface HistoricSource {
   read(): Promise<RetiredDatabase>
 }
 
-type ImportSession = Pick<Session, "device" | "namespace" | "sessionLock"> &
-  Pick<Session, "transfers" | "sipaDeposits" | "withdrawals" | "moves" | "page">
+type ImportSession = CommittedSession &
+  Pick<Session, "transfers" | "sipaDeposits" | "withdrawals" | "moves"> & {
+    sessionLock: <T>(fn: () => Promise<T>) => Promise<T>
+    page: Pick<Session["page"], "config" | "chain" | "now"> & {
+      platform: Pick<WalletPlatform, "session" | "storage">
+    }
+  }
 
 /** This browser's retired databases, or `from` in their place. */
 export function importHistoricActivityOnce(
@@ -48,19 +53,20 @@ export function importHistoricActivityOnce(
         await session.page.chain.holdings.read(),
         session.page.config.holdings,
       )
+      const { platform } = session.page
       return importHistoricActivity({
-        storage: webStorage,
+        storage: platform.storage.account,
         key: from?.key,
         readOtherDatabases: from
           ? async (read) => [read(await from.read())]
-          : (read) => webStorage.readOtherDatabases(read),
+          : (read) => platform.storage.account.readOtherDatabases(read),
         transactions: session.transfers,
         sipaDeposits: session.sipaDeposits,
         withdrawals: session.withdrawals,
         moves: session.moves,
         ...(sky ? { skyHolding: sky } : {}),
         now: session.page.now,
-        ownsStorage: () => stillCommitted(session),
+        ownsStorage: () => platform.session.stillCommitted(session),
         holdSession: session.sessionLock,
       })
     })()
@@ -84,10 +90,10 @@ export function historicImports(
     activity: (storageId: string) => importHistoricActivityOnce(own, storageId),
     contacts: (_storageId: string, contacts: Contacts) =>
       importHistoricContacts({
-        storage: webStorage,
-        readOtherDatabases: (read) => webStorage.readOtherDatabases(read),
+        storage: own.page.platform.storage.account,
+        readOtherDatabases: (read) => own.page.platform.storage.account.readOtherDatabases(read),
         contacts,
-        ownsStorage: () => stillCommitted(own),
+        ownsStorage: () => own.page.platform.session.stillCommitted(own),
         holdSession: own.sessionLock,
       }),
   },

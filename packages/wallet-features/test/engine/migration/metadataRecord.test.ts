@@ -7,13 +7,13 @@ import {
   queries,
   startRuntime,
   type Milestone,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { AccountRecordState, ObsidionAccount } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import {
   metadataRecordStates,
   oldVersionsByRecord,
-} from "../../../src/features/migration/metadataRecord"
+} from "../../../src/engine/migration/metadataRecord"
 
 async function boot(state: AccountRecordState) {
   const pace = createPace()

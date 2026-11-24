@@ -3,7 +3,6 @@
  * starts one. The policy is wallet-features' `actionGate`.
  */
 import { useCallback, useEffect, useRef } from "react"
-import type { WebWalletConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { showErrorModal } from "../errors/errorModal"
 import {
@@ -12,7 +11,11 @@ import {
   savingsWaitsCopy,
 } from "./backupPasskey/backupPasskeyCopy"
 import { useBalanceMoving, useRerootPending } from "./backupPasskey/backupRotations"
-import { upgradeLockNow, useUpgradeLock } from "./migration/upgradeLock"
+import {
+  upgradeLockNow,
+  type UpgradeLockPage,
+} from "@obsidion/wallet-features/engine/migration/upgradeLock"
+import { useUpgradeLock } from "./migration/useUpgradeLock"
 import { balanceMovingNow, type BackupRotations } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../session/session"
@@ -48,11 +51,11 @@ export function useActionState(): ActionState {
 
 /** A claim's verdict outside a render: it waits only on the upgrade and a balance move. */
 export async function claimVerdictNow(
-  config: WebWalletConfig,
+  page: UpgradeLockPage,
   account: string,
   rotations: BackupRotations | null,
 ): Promise<ActionVerdict> {
-  const lock = upgradeLockNow(config, account)
+  const lock = upgradeLockNow(page, isDemoMode() ? undefined : account)
   return actionVerdict("claim", {
     named: true,
     claimPending: false,

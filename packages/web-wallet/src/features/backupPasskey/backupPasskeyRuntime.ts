@@ -67,7 +67,7 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { saveIdentity, type OnboardingKeys } from "../../session/account"
-import { markCreatedHere } from "../migration/upgradeLock"
+import { markCreatedHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { RAIL_REGISTERED } from "../registration/rails"
@@ -307,7 +307,7 @@ export function rerootDeps(input: {
       const identity = session.identity.get().value
       if (identity) await saveIdentity(session.page, { ...identity, address })
       // New on this version: nothing older to upgrade.
-      markCreatedHere(session.page.config, address)
+      markCreatedHere(session.page, address)
     },
     switchAccount,
   }

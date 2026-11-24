@@ -19,6 +19,8 @@ const { migrationDialogReason, setUpgradeStatus } = await import(
 )
 const { openTestSession } = await import("../support/session")
 const { defaultConfig } = await import("../support/page")
+const { platformStorage } = await import("../../src/platform/storage/platformStorage")
+const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
 const { closeSession } = await import("../../src/session/session")
 beforeEach(async () => {
   openTestSession()
@@ -29,8 +31,8 @@ afterEach(closeSession)
 describe("starting an action from a press", () => {
   // The wallet's mount reads the account's upgrade runs once a page; until then every press waits.
   beforeEach(async () => {
-    const { checkUpgradeLock } = await import("../../src/features/migration/upgradeLock")
-    await checkUpgradeLock(defaultConfig, "0xabc")
+    const { checkUpgradeLock } = await import("@obsidion/wallet-features/engine/migration/upgradeLock")
+    await checkUpgradeLock(lockPage, "0xabc")
   })
   function press(action: Action, options?: { hold?: boolean }) {
     let guard!: ReturnType<typeof useActionGuard>

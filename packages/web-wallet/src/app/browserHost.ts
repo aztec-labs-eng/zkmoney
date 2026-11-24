@@ -26,7 +26,7 @@ import { isDesktopL1SubmitActive } from "../platform/desktopBridge"
 import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
-import { tabStash } from "../platform/storage/tabStash"
+import { platformStorage } from "../platform/storage/platformStorage"
 import { leavePage } from "../platform/storage/walletStorage"
 import {
   failureCode,
@@ -86,7 +86,7 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1"> {
       reloadIfSessionSwitched: (session, l2Address) => reloadIfSessionSwitched(session, l2Address),
     },
     navigation: { leavePage: () => leavePage("/claim"), leaveTo: (path) => leavePage(path) },
-    storage: { tabStash },
+    storage: platformStorage,
     errors: {
       logoutFailed: (error, retry) =>
         showReportableError(error, "identity:logout", {
@@ -150,7 +150,7 @@ export function browserL1Exits(
   pace: Pick<Pace, "foreignMs">,
 ): L1Exits {
   return {
-    viaHelperPage: isDesktopL1SubmitActive,
+    viaHelperPage: () => isDesktopL1SubmitActive(),
     walletChannel: (opts) => injectedWalletChannel(config, { ...opts, wagmi, pace }),
     helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace }),
   }

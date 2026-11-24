@@ -70,7 +70,7 @@ import { signInDeps } from "../../identity/signInDeps"
 import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
 import { PHONE_CREATION } from "../../identity/signUpSheetOptions"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
-import { markNewAccountHere } from "../../migration/upgradeLock"
+import { markNewAccountHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import {
   clearClaimStash,
   clearTicketSignup,
@@ -1064,7 +1064,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     }
     dispatch({ type: "entry", failed: false })
     // An account created here is new on this version: nothing older to upgrade.
-    if (s().created === address) markNewAccountHere(config, address)
+    if (s().created === address) markNewAccountHere(deps.session.page, address)
     if (confirmed) signup.clearGrant(tag)
     // A deposit cannot recreate missing passkey metadata: the account is recovered on /enter.
     if (
