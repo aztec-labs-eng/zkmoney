@@ -42,9 +42,9 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: vi.fn(),
 }))
 vi.mock("../../../src/features/migration/historicTokenContext", () => ({
-  sourceChain: vi.fn(),
   historicTokenContext: vi.fn(),
 }))
+vi.mock("../../../src/platform/sourceChain", () => ({ sourceChain: vi.fn() }))
 vi.mock("../../../src/features/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: vi.fn(),
 }))

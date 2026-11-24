@@ -9,12 +9,15 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
   deploymentScanRange,
+  deriveRefundableSipaSources,
+  deriveStealthKey,
   type After,
   type CheckSpent,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   linkedActivity,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
+  setupSipaDiscovery,
   type Session,
 } from "@obsidion/front-core"
 import {
@@ -30,12 +33,13 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { PageChain } from "../../session/pageChain"
 import { stillCommitted } from "../../session/stillCommitted"
 import { latestChainSeconds } from "../paylink/chainTime"
-import { isReadableSource, sourceChain } from "./historicTokenContext"
+import { sourceChain } from "../../platform/sourceChain"
+import { isReadableSource } from "./historicTokenContext"
 import { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { importHistoricActivityOnce } from "./historicActivityImport"
 import { readSourceHistory } from "./sourceHistoryReplay"
-import { sourceSipaSources } from "./sourceSipaSources"
+import { sourceSipaSources, type SipaDerivation } from "./sourceSipaSources"
 import { ManifestUnavailableError } from "./freezeWatch"
 
 /** A frozen source's links its refunds paid out on L1: escrow note reads, after the history import. */
@@ -57,6 +61,13 @@ import {
   probeHistoricResiduals,
   type HistoricResidualSummary,
 } from "./historicResiduals"
+
+/** The derivations the probe's SIPA scans run. */
+const DERIVATION: SipaDerivation = {
+  deriveStealthKey,
+  deriveRefundableSipaSources,
+  setupSipaDiscovery,
+}
 
 function pendingPaylinkService(own: Session, checkSpent?: CheckSpent) {
   const { transfers, paylinks, operations, notifications } = own
@@ -198,7 +209,7 @@ export async function probeAccountResiduals(
   const offRollup = (tuple: OxideEnvTuple) => tuple.rollupVersion !== current.rollupVersion
   // A settled source on another rollup is not read, so its rollup's node, PXE and bundle stay unloaded.
   const settled = listed.filter(
-    (tuple) => offRollup(tuple) && retiredSourceSettled(config, accountId, tuple.portal),
+    (tuple) => offRollup(tuple) && retiredSourceSettled(session.page, accountId, tuple.portal),
   )
   const reading = listed.filter((tuple) => !settled.includes(tuple))
   const readable = await Promise.all(reading.map((t) => isReadableSource(session.page, current, t)))
@@ -305,6 +316,7 @@ export async function probeAccountResiduals(
           masterSecret: msk,
           scanHead,
           handle,
+          derivation: DERIVATION,
         }),
       consumed: async (tuple, deposits) => {
         const chain = await chainFor(tuple)
@@ -348,6 +360,7 @@ export async function probeAccountResiduals(
               masterSecret: msk,
               scanHead,
               handle,
+              derivation: DERIVATION,
               // A settled source still names the portal of a Savings move made through it.
               deployments: [...historic, ...settled].filter(
                 (t) => t.rollupVersion === tuple.rollupVersion,
@@ -435,7 +448,7 @@ export async function probeAccountResiduals(
   for (const r of found) {
     if (!offRollup(r.tuple) || !r.frozen || r.incomplete) continue
     if (r.hasResiduals || r.unverifiedMoves) {
-      recordRetiredSourceRead(config, accountId, r.tuple.portal, { empty: false })
+      recordRetiredSourceRead(session.page, accountId, r.tuple.portal, { empty: false })
       continue
     }
     void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
@@ -443,10 +456,12 @@ export async function probeAccountResiduals(
         if (!done || !stillCommitted(session)) return
         // Read once the source's reads are done, so it is past every refund they saw.
         const tip = await publicClient.getBlock({ blockTag: "latest" })
-        recordRetiredSourceRead(config, accountId, r.tuple.portal, {
+        recordRetiredSourceRead(session.page, accountId, r.tuple.portal, {
           empty: true,
           tip: { number: tip.number, hash: tip.hash },
-          priorFinal: await onFinalChain(retiredSourceCandidate(config, accountId, r.tuple.portal)),
+          priorFinal: await onFinalChain(
+            retiredSourceCandidate(session.page, accountId, r.tuple.portal),
+          ),
         })
       })
       .catch((error) => console.warn(`[migration] settling ${r.tuple.portal} failed:`, error))

@@ -20,7 +20,7 @@ import type { PageFacts } from "../../../session/pageChain"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import type { SourceRollupWallet } from "../../../platform/sourceRollupWallet"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
-import { sourceChain } from "../../migration/historicTokenContext"
+import { sourceChain } from "../../../platform/sourceChain"
 import { readSourceHistory } from "../../migration/sourceHistoryReplay"
 import { sourceResolverKeys } from "../../migration/sourceSipaSources"
 import copy from "./sipaRecovery.copy"
@@ -44,7 +44,7 @@ export async function findPreviousVersionDeposit(session: Session, sipa: Address
 }
 
 async function fromSourceGeneration(
-  { config, chain: pageChain }: PageFacts,
+  { config, chain: pageChain, platform }: PageFacts & Pick<Session["page"], "platform">,
   sipa: Address,
   active: SourceRollupWallet,
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">,
@@ -81,7 +81,7 @@ async function fromSourceGeneration(
     })
     if (registration) return registration
     const db = await readSourceHistory({
-      page: { config, chain: pageChain },
+      page: { config, chain: pageChain, platform },
       session: chain.session,
       tuple,
       publicClient,

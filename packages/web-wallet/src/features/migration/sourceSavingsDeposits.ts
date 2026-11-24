@@ -4,16 +4,16 @@ import {
   refundableSavingsDeposits,
   skyRoute,
   type FieldLike,
+  type Page,
 } from "@obsidion/front-core"
 import { createWithdrawEventSource, readWithdrawalExecutor } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { portalContract } from "@obsidion/front-core"
-import type { SourceChain } from "./historicTokenContext"
-import type { PageFacts } from "../../session/pageChain"
+import type { SourceChain } from "./sourceSipaSources"
 
 /** Recover the deposits of Savings moves between the retired rollup's tokens. */
 export async function sourceSavingsDeposits(o: {
-  page: PageFacts
+  page: Pick<Page, "config" | "chain">
   chain: SourceChain
   tuple: OxideEnvTuple
   sourceTuples: readonly OxideEnvTuple[]
