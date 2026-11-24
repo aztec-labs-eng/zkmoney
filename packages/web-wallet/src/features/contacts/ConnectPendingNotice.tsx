@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Card } from "@obsidion/web-ds"
-import { hasConnectStash } from "./connectReceive"
+import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "../../platform/storage/tabStash"
 
 /**

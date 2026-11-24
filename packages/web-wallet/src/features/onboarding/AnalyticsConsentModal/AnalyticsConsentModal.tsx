@@ -1,11 +1,11 @@
 import { useRef } from "react"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { ANALYTICS_CONSENT_COPY } from "../../../lib/analytics"
 import { saveSetting } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
-import { isTagPresentationPending } from "../../registration/webRegistration"
+import { isTagPresentationPending } from "@obsidion/front-core"
 import copy from "./AnalyticsConsentModal.copy"
 import { useDomEffect } from "../../../ui/useDomEffect"
 

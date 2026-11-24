@@ -2,7 +2,7 @@ import { Modal } from "../../ui/Modal"
 import { useState } from "react"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { CornerButton } from "../../ui/flow/CornerButton/CornerButton"
-import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
+import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
 
 export interface OneTimeAddressPoint {
   id: "loss" | "rotates" | "single-use"

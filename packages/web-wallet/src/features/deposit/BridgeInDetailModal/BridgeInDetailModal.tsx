@@ -1,12 +1,12 @@
 import { useNavigate } from "react-router-dom"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
 import { BridgeInStatus, bridgeInStatusSheet } from "../BridgeInStatus/BridgeInStatus"
 import { acrossBridge } from "../../../session/walletChains"
-import { useDepositTokens } from "../../sipa/loadDepositFacts"
-import copy from "../sendFromWallet.copy"
+import copy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import { useDepositTokens } from "../../sipa/useDepositTokens"
 
 /** A bridge-in opened from Activity or the bell: the bridge sheet's status, over the page. */
 export function BridgeInDetailModal({ id, onClose }: { id: string; onClose: () => void }) {

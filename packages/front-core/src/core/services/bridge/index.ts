@@ -14,6 +14,7 @@ export type {
 export {
   ACROSS_INPUT_DECIMALS,
   swapWithdrawalAmounts,
+  withdrawalOutput,
   withdrawalAmounts,
 } from "./withdrawalAmounts"
 export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmounts"
@@ -54,11 +55,14 @@ export type { WithdrawalStep } from "./withdrawalSteps"
 export {
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
   SWAP_STUCK_THRESHOLD_MS,
+  canBuildRelease,
+  canRecoverStablecoinPayout,
   canRecoverSwap,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
   isEscrowBurn,
   isWithdrawalDelayed,
+  waitingSince,
 } from "./withdrawalPhases"
 
 export { resolveWithdrawalWiring } from "./withdrawalWiring"

@@ -9,8 +9,9 @@ import { encodePaylinkInline } from "@obsidion/sdk"
 import { loadRecords } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { runLinkBurn } from "../../../src/features/paylink/linkBurn"
-import type { OperationHandle } from "../../../src/features/operations/operations"
+import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { testCore, testPage } from "../../support/page"
 
 const fragment = encodePaylinkInline({
@@ -24,6 +25,7 @@ const fragment = encodePaylinkInline({
 })
 const hash = `0x${"ab".repeat(32)}`
 const opened = () => switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+const cancelled = flowCancelled(testPage().platform)
 
 /** A burn that proves until `release`, then sends `hash` and leaves the record to the chain. */
 function burn() {
@@ -46,9 +48,9 @@ it("refuses an L1 claim of a link while its cash-out burns", async () => {
   const session = opened()
   const first = burn()
   const second = burn()
-  const cashOut = runLinkBurn(session, fragment, "Cash-out to Ethereum", first.run)
+  const cashOut = runLinkBurn(session, cancelled, fragment, "Cash-out to Ethereum", first.run)
   await expect(
-    runLinkBurn(session, fragment, "Paylink to Ethereum", second.run),
+    runLinkBurn(session, cancelled, fragment, "Paylink to Ethereum", second.run),
   ).rejects.toMatchObject({ code: "operation.running" })
   first.release()
   await expect(cashOut).resolves.toBe(hash)
@@ -59,14 +61,14 @@ it("refuses an L1 claim of a link while its cash-out burns", async () => {
 it("refuses a burn of a link whose hash was saved, after the stores reopen", async () => {
   const first = burn()
   first.release()
-  await runLinkBurn(opened(), fragment, "Cash-out to Ethereum", first.run)
+  await runLinkBurn(opened(), cancelled, fragment, "Cash-out to Ethereum", first.run)
   closeSession()
   const session = opened()
   const [held] = await loadRecords(session.operations.view)
   const retry = burn()
   retry.release()
   await expect(
-    runLinkBurn(session, fragment, "Paylink to Ethereum", retry.run),
+    runLinkBurn(session, cancelled, fragment, "Paylink to Ethereum", retry.run),
   ).rejects.toMatchObject({
     code: "operation.sent",
   })

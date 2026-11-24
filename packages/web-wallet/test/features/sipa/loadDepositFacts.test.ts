@@ -4,13 +4,6 @@ import { describe, expect, it } from "vitest"
 import type { PinnedOxideDeployment } from "@obsidion/core/oxide"
 import type { WebWalletConfig } from "../../../src/config/env"
 import {
-  depositCreditNote,
-  recordedRowToken,
-  settlementDecimals,
-  settlementSymbol,
-  settlementToken,
-} from "../../../src/features/sipa/loadDepositFacts"
-import {
   MAINNET_DAI,
   MAINNET_USDC,
   ROW_DAI,
@@ -18,6 +11,13 @@ import {
   mainnetTokens,
   twoRowTokens,
 } from "../../support/depositTokens"
+import { depositCreditNote } from "@obsidion/wallet-features/sipa/depositCredit"
+import {
+  recordedRowToken,
+  settlementDecimals,
+  settlementSymbol,
+  settlementToken,
+} from "@obsidion/front-core"
 
 const UNLISTED = `0x${"99".repeat(20)}`
 

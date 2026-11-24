@@ -6,7 +6,12 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { TxInFlightError } from "@obsidion/front-core"
+import {
+  TxInFlightError,
+  type Session,
+  RAIL_REGISTERED,
+  type ClaimSponsorDeps,
+} from "@obsidion/front-core"
 import {
   bundledLinkLocator,
   bytesToBase64Url,
@@ -18,15 +23,14 @@ import {
   MAX_LINK_PAYLOAD_BYTES,
   randomLinkKey,
 } from "@obsidion/sdk"
-import type { OperationHandle } from "../../../src/features/operations/operations"
-import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
+import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import {
   announceCode,
   codePayload,
   publishCode,
+  requestLinkSummary,
 } from "../../../src/features/requests/shortRequestLink"
-import { closeSession, type Session } from "../../../src/session/session"
+import { closeSession } from "../../../src/session/session"
 import { requestAmountLabel } from "../../../src/ui/format"
 import { operationEntry, operationRecord } from "../../support/operations"
 import { openTestSession } from "../../support/session"
@@ -251,6 +255,8 @@ describe("publishCode", () => {
     await publish("0x02", 5)
     expect(publishOf("0x02").summary).toContain(requestAmountLabel(5))
     expect(publishOf("0x01").summary).not.toContain(requestAmountLabel(5))
+    expect(publishOf("0x02").summary).toBe(requestLinkSummary(5))
+    expect(publishOf("0x01").summary).toBe(requestLinkSummary(0))
   })
 
   it("rejects a failed publish, and the bell reports it on the request", async () => {

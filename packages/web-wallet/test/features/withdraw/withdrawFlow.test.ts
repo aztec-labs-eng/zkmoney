@@ -3,7 +3,14 @@ import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { passThroughScreener, type BalanceView } from "@obsidion/front-core"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import {
+  passThroughScreener,
+  type BalanceView,
+  type SwapQuote,
+  type WithdrawalQuoteState,
+  type SwapKey,
+} from "@obsidion/front-core"
 import {
   openWithdrawFlow,
   withdrawInitial,
@@ -18,9 +25,7 @@ import {
   type BridgeOutAsk,
   type BridgeOutChain,
 } from "../../../src/features/withdraw/bridgeOutQuote"
-import type { WithdrawStage } from "../../../src/features/withdraw/withdrawGateway"
-import type { SwapQuote, WithdrawalQuoteState } from "../../../src/features/withdraw/withdrawQuote"
-import type { SwapKey } from "../../../src/features/withdraw/swapQuotes"
+import type { WithdrawStage } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import {
   selectWithdrawQuote,
   type WithdrawPlan,
@@ -160,6 +165,7 @@ function harness(initial: WithdrawState, over: Partial<WithdrawFlowDeps> = {}) {
     initial,
     send: fakeGateway().send,
     auth,
+    passkey: { isCancelled: isPasskeyCancelled },
     saveRecipient: async (plan) => void saved.push(plan),
     recordBurn: async () => {},
     l1Wallet: openL1Wallet({ wagmi: testWagmi }),

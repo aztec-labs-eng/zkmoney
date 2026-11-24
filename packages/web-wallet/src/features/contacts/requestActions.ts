@@ -3,13 +3,16 @@
  * requests. Decline signals the requester over
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
-import { resolveAssetConstants, valueOf } from "@obsidion/front-core"
+import { valueOf, type Session } from "@obsidion/front-core"
+import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { isDemoMode } from "../../dev/demoFlag"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
-import type { Session } from "../../session/session"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
-import { verifyTag } from "./registryResolution"
-import { announceOutgoingRequest, declineIncomingRequest } from "./requestFlow"
+import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import {
+  announceOutgoingRequest,
+  declineIncomingRequest,
+} from "@obsidion/wallet-features/engine/contacts/requestFlow"
 
 export async function resolveXmtpAddress(
   session: Pick<Session, "page">,

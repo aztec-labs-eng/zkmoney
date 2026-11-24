@@ -3,15 +3,22 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   canSelfFinalizeWithdrawal,
-  withdrawalAmounts,
-  withdrawalReleaseEta,
+  clearTicketSignup,
+  memoryStore,
+  peekTicketSignup,
   type QueryState,
+  receivesToAccount,
   type SavingsMoveTiming,
   serviceStatus,
+  stashClaimLink,
+  stashTicketSignup,
+  type SwapExitReason,
+  swapExitReasonFor,
+  withdrawalAmounts,
   type WithdrawalRecord,
-  memoryStore,
-  useStore,
+  withdrawalReleaseEta,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { fireEvent, fireOnboardingEvent, reportLanding } from "../../lib/analytics"
 import { markTicketChannel } from "../../lib/trafficSource"
@@ -20,45 +27,45 @@ import { BalanceSkeleton } from "../../ui/Skeletons"
 import type { EntryOpener, NotificationScope } from "../../ui/NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../../ui/NotificationsBell/NotificationsBell"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
-import { operationIdOf } from "../operations/operationEntries"
+import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
 import { TabLine } from "../operations/TabLine"
 import { releaseNote } from "../withdraw/waitingNote"
 import { SwapExitModal } from "../withdraw/SwapExitModal"
-import { swapExitReasonFor, type SwapExitReason } from "@obsidion/front-core"
 import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
-import {
-  clearTicketSignup,
-  peekTicketSignup,
-  receivesToAccount,
-  stashClaimLink,
-  stashTicketSignup,
-} from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
-import { ticketKnownSpent } from "./ticketSpent"
+import { ticketKnownSpent } from "@obsidion/wallet-features/engine/paylink/ticketSpent"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
-import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
 import {
-  belowTicketThresholdCopy,
+  ticketSignupCommitted,
+  ticketSignupResumable,
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+import {
   linkBaseUnits,
-  linkTicketEligibility,
   ticketThresholdLabel,
-} from "./ticketThreshold"
+} from "@obsidion/wallet-features/engine/paylink/ticketThresholdUnits"
+import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
+import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
+import { fmt } from "../../lib/fmt"
 import { ClaimProgressModal, hasClaimReceipt } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { usePolledChainSeconds } from "./chainTime"
-import { claimWaitSeconds, useClaimCountdown } from "./claimWindow"
+import { useClaimCountdown } from "./claimWindow"
+import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
-import { CLOSED_LINK_COPY } from "./claimWindow"
-import { senderLine } from "./senderLine"
-import type { PaymentLink } from "./types"
+import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
+import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../session/session"
 import { useOpened } from "../../ui/useScreenFlow"
 
 const NO_CLOCK = memoryStore(0).readonly
-const NO_TIMING = memoryStore<QueryState<SavingsMoveTiming>>({ status: "pending" }).readonly
+const NO_TIMING = memoryStore<QueryState<SavingsMoveTiming>>({
+  status: "pending",
+  refreshing: false,
+}).readonly
 
 /** A typed name's own schedule, base units: what a link with no ticket pays for it. */
 const NAME_SCHEDULE = {
@@ -131,7 +138,7 @@ export function PaylinkVisitorScreen({
   // A ticket this browser already saw refused as spent is no ticket.
   const offer = offered && ticketKnownSpent(device, link.fragment) ? null : offered
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     stashClaimLink(tabStash, link.fragment)
   }, [link.fragment])
@@ -144,7 +151,7 @@ export function PaylinkVisitorScreen({
   // the session the page holds then.
   const held = useRef(session)
   held.current = session
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!ticketSignup) return
     return () => {
@@ -209,7 +216,7 @@ export function PaylinkVisitorScreen({
   const amountFailed = eligibility === "unknown" && statusSettled
   const thresholdNote =
     offer && eligibility === "below_threshold"
-      ? belowTicketThresholdCopy(ticketThresholdLabel(offer.threshold, decimals))
+      ? fmt(ticketCopy.below, { minimum: ticketThresholdLabel(offer.threshold, decimals) })
       : undefined
   const accountRetry = offerFailed
     ? retryOffer
@@ -273,7 +280,7 @@ export function PaylinkVisitorScreen({
   const resumable = ticketSignupResumable(session, link.fragment)
   const sentHere = receivesToAccount(routeState)
   const resumed = useRef(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook, react-hooks/exhaustive-deps -- ZKM-1942
   useEffect(() => {
     if (resumed.current || signup || tracking) return
     if (offer === undefined || voucherUnread) return
@@ -290,12 +297,12 @@ export function PaylinkVisitorScreen({
     }
   })
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!tracking && ticketOffered === true) reportTicketStart()
   })
 
-  const closed = link.status === "unclaimed" ? undefined : CLOSED_LINK_COPY[link.status]
+  const closed = link.status === "unclaimed" ? undefined : claimWindowCopy.closed[link.status]
   const summary = (
     <VisitorSummary
       link={link}
@@ -500,7 +507,7 @@ function VisitorSummary({
   /** The voucher read found no way to cash the link out. */
   noVoucher: boolean
 }) {
-  const closed = link.status === "unclaimed" ? undefined : CLOSED_LINK_COPY[link.status]
+  const closed = link.status === "unclaimed" ? undefined : claimWindowCopy.closed[link.status]
   return (
     <>
       <span className="ww-invite-modal-badge">

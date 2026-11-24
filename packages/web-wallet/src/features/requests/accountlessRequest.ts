@@ -24,6 +24,7 @@ import {
   sipaDeploymentTag,
   type RequestInlinePacket,
   type SipaLinkPreimage,
+  predictSipaCandidate,
 } from "@obsidion/front-core"
 import {
   readDepositFee,
@@ -34,15 +35,17 @@ import {
   SipaNameUndepositableError,
 } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
-import { withTimeout } from "../../lib/withTimeout"
-import { predictSipaCandidate } from "../deposit/sipaPredict"
+import { withTimeout } from "@obsidion/front-core"
 import {
   RequestDecimalsMismatchError,
   RequesterNotUpgradedError,
   requesterMismatch,
 } from "./accountlessRequestErrors"
 import type { RequesterMismatch } from "./accountlessRequestErrors"
-import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "./eip681"
+import {
+  buildErc20TransferUri,
+  buildErc20TransferUriWithoutAmount,
+} from "@obsidion/wallet-features/eip681"
 
 export interface AccountlessResolveResult {
   sipaAddress: string
@@ -242,6 +245,7 @@ async function resolveSipaViaCcip(
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       () => reject(new Error("Address resolution timed out — try again")),
       timeoutMs,
     )

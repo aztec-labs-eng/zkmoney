@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { ScanDestination, ScanResult } from "./scanPayload"
+import type { ScanDestination, ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
 import { useDomEffect } from "../../ui/useDomEffect"
 
 type Surface = "scan" | "share"
@@ -38,7 +38,7 @@ export function useScanShare(options: Options) {
     setSession(value)
   }, [])
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (session && !visible) {
       focusAfterClose.current = { opener: session.opener, routeKey: session.routeKey }
@@ -57,7 +57,7 @@ export function useScanShare(options: Options) {
     target?.focus({ preventScroll: true })
   }, [visible])
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(
     () => () => {
       current.current = null
@@ -107,12 +107,9 @@ export function useScanShare(options: Options) {
     publish(null)
   }
   const resolve = async (id: number, payload: string): Promise<ScanResult> => {
-    if (!active(id) || !latest.current.scanAvailable)
-      return { kind: "error", message: "Unlock your registered wallet to scan a code." }
+    if (!active(id) || !latest.current.scanAvailable) return { kind: "error", code: "locked" }
     const result = await latest.current.resolve(payload)
-    return active(id) && latest.current.scanAvailable
-      ? result
-      : { kind: "error", message: "This scanner session has closed." }
+    return active(id) && latest.current.scanAvailable ? result : { kind: "error", code: "closed" }
   }
   const destination = (id: number, value: ScanDestination) => {
     if (!active(id) || !latest.current.scanAvailable) return

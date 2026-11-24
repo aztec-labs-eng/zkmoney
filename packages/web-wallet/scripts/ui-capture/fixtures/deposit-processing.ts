@@ -1,4 +1,4 @@
-import * as actual from "../../../src/features/deposit/sipaProcessingObserver"
+import * as actual from "../../../src/app/depositProcessing"
 import { createPace } from "@obsidion/core/cadence"
 import {
   createSipaProcessingObserver,
@@ -16,8 +16,8 @@ import { DEMO_ORIGIN, captureSipaPortalTerms } from "./processing-origin"
  * so pending-deposit reasons render without a chain. Active in demo mode with a flow fixture; the original module
  * answers otherwise.
  */
-export const sipaProcessingObserver: typeof actual.sipaProcessingObserver = (page, deposits) => {
-  if (!fixtureState()) return actual.sipaProcessingObserver(page, deposits)
+export const depositProcessing: typeof actual.depositProcessing = (page, deposits) => {
+  if (!fixtureState()) return actual.depositProcessing(page, deposits)
   const { l1ChainId } = page.config
   // The seeded demo deposits predate origin and decimals and name another chain. Read, never written, as deposits on
   // the demo portal and chain.

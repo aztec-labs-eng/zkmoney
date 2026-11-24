@@ -2,9 +2,15 @@
 import type { NavigateFunction } from "react-router-dom"
 import {
   composeWireNameHash,
+  isTicketSignupCreating,
   latestRegistration,
+  loadedRegistrations,
+  loadTicketSignupAttempt,
   memoryStore,
   normalizeTag,
+  peekClaimStash,
+  probeNameAvailability,
+  type Session,
   valueOf,
   WalletError,
 } from "@obsidion/front-core"
@@ -30,27 +36,23 @@ import {
 } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { leavePage } from "../../../platform/storage/walletStorage"
 import { collectOnboardingKeys, saveIdentity } from "../../../session/account"
-import {
-  handOffAccount,
-  servesAnotherAccount,
-  signedInAccount,
-  type Session,
-} from "../../../session/session"
+import { handOffAccount, servesAnotherAccount } from "../../../session/session"
 import { stillCommitted } from "../../../session/stillCommitted"
-import { type CeremonyGate, isGateCancelled } from "../../identity/ceremonyGate"
+import {
+  type CeremonyGate,
+  isGateCancelled,
+} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../../platform/browserPlatform"
+import { signInDeps } from "../../identity/signInDeps"
 import {
   DIFFERENT_PASSKEY,
   GRANTED_REGISTRATION,
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
 } from "../../identity/PasskeyRefusal"
-import { resolveSignInTag } from "../../contacts/registryResolution"
-import { peekClaimStash } from "../../paylink/claimStash"
+import { resolveSignInTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { tabStash } from "../../../platform/storage/tabStash"
-import { linkIdentity } from "../../paylink/linkIdentity"
-import { isTicketSignupCreating, loadTicketSignupAttempt } from "../../paylink/ticketSignupAccount"
-import { probeNameAvailability } from "../../registration/nameAvailability"
-import { loadedRegistrations } from "../../registration/webRegistration"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { BY_TAG_FAILURE_CODES, diagnoseMiss, lookupPasskeyByTag } from "../findPasskeyByTag"
 import {
   claimTag,
@@ -149,7 +151,7 @@ export interface SignInInputs {
   params: URLSearchParams
   /** The destination router state carries. */
   nextRoute?: string
-  gate: { gate: CeremonyGate; cancel(): void }
+  gate: { gate: CeremonyGate<BrowserPasskey>; cancel(): void }
 }
 
 export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
@@ -277,7 +279,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     op?.abort()
     latest().gate.cancel()
   }
-  const promptGate: CeremonyGate = (options) => {
+  const promptGate: CeremonyGate<BrowserPasskey> = (options) => {
     dispatch({ type: "prompted" })
     return latest().gate.gate(options)
   }
@@ -614,7 +616,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
         result = await begun.run(
           (scope) =>
             io.enterWithPasskey(wallet, session.page, tag || undefined, {
-              signIn: { session, accounts: () => signedInAccount(session) },
+              signIn: signInDeps(session),
               contractService,
               ...(grantToken ? { grantToken } : {}),
               gate: promptGate,

@@ -14,9 +14,10 @@ import {
   StatusBadge,
   type IconName,
 } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
 import { backupPasskeySettingsEnabled } from "../../config/features"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
@@ -27,7 +28,7 @@ import { useBackupRotation } from "../../features/backupPasskey/backupRotations"
 import { selectAddBadge } from "../../features/backupPasskey/backupScreen"
 import { useProtection } from "../../features/backupPasskey/useProtection"
 import { fmt } from "../../lib/fmt"
-import { allowanceRowValue } from "../../features/allowance/allowanceView"
+import { allowanceRowValue } from "@obsidion/wallet-features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"

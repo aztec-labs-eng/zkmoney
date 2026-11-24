@@ -1,7 +1,6 @@
 /** The external-wallet pay sheet: which sheet opens, a pay click that waits on a wallet, and the amounts. */
 import { describe, expect, it } from "vitest"
 import type { RequestInlinePacket } from "@obsidion/front-core"
-import type { ConnectedWallet, L1Wallet } from "../../../src/session/l1Wallet"
 import { openPayFlow, type PayInputs } from "../../../src/features/requests/payFlow"
 import {
   payFixedAmounts,
@@ -9,6 +8,7 @@ import {
   payTransition,
 } from "../../../src/features/requests/payTransition"
 import type { PayStart } from "../../../src/features/requests/payStart"
+import type { ConnectedWallet, L1Wallet } from "@obsidion/front-core"
 
 const WALLET: ConnectedWallet = { account: `0x${"ee".repeat(20)}`, chainId: 1, walletName: "Rabby" }
 

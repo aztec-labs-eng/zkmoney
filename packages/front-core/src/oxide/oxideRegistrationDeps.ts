@@ -30,7 +30,7 @@ import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@o
 import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
 import type { DeploymentScans } from "./resolverOperatorRecords"
-import type { SipaDeposits } from "../engine/sipaDeposits"
+import type { SipaDeposits } from "../engine/deposits/sipaDeposits"
 import {
   MAX_NONCE,
   deriveRecoveryAddress,

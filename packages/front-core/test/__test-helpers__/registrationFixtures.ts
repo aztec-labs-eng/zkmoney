@@ -1,6 +1,6 @@
 import type { Address, Hex } from "viem"
 
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import type { FundingBurn, PendingRegistrationRecord } from "../../src/core/services/registration"
 
 const ACCOUNT: Address = "0x00000000000000000000000000000000000000aa"

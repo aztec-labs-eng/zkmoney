@@ -12,6 +12,8 @@ import {
   envelopeSlot,
   selectRecoveredMsk,
   type Database,
+  type MismatchVerdict,
+  type Observation,
   type RecoveredCandidates,
   type WebAuthnData,
   type Write,
@@ -142,13 +144,7 @@ export type RecoverPasskeyRequest = {
   unlock?: boolean
 }
 
-/** Which device answered and its class, kept beside a recovery result the plain result drops. */
-export type Observation = {
-  credentialId: string
-  attachment?: PasskeyAttachment
-  /** The provider this browser's record names for the credential, when it holds one. */
-  recordAaguid?: string
-}
+export type { MismatchVerdict, Observation }
 
 /**
  * A recovery result plus the observation the screens read to diagnose a miss, and, when the key
@@ -181,14 +177,6 @@ export type AccountPasskeys = {
   /** The credential the user chose among `keys`: the prompt names only it. */
   chosen?: string
 }
-
-/**
- * What a record-anchored mismatch means for the UI. `wrong-key` is a certain wrong key on this
- * computer — a `this-device` answer whose bound slot was evaluated and still did not derive the
- * recorded address; `not-reproduced` is the weaker "this attempt didn't open it", the copy a re-run
- * or another device may still fix.
- */
-export type MismatchVerdict = "wrong-key" | "not-reproduced"
 
 /** An unlock ceremony in flight, with the signal that decides who may join it. */
 type UnlockFlight = { promise: Promise<void>; signal?: AbortSignal }

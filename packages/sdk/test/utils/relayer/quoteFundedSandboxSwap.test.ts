@@ -30,7 +30,6 @@ const quote = (relayerTip: bigint): SwapSimulation => ({
   ...tip(relayerTip),
   amountOut: 1n,
   decimals: 6,
-  gasOut: 0n,
 })
 
 function fakeSimulator(

@@ -309,12 +309,17 @@ run: async ({ wallet }) =>
 
 A **Query** is a remote value, cached by its arguments, such as a token's immutables per portal or
 an L1 balance per address. Each key is a live **Store**, so a view subscribes to it with `useStore`
-and a **Selector** can derive from it. Subscribing loads it if it is stale, and `read()` gives code
-outside of React a fresh value. It loads again when it is stale and someone reads it, or every
-`poll` ms while someone subscribes.
+and a **Selector** can derive from it. Code outside React reads a fresh value with `read()`.
 
-A failed read again keeps the value and marks it with an `error`, so a view can tell it from a fresh
-one.
+A **Query** can be refreshed in two ways. With `stale`, a value older than `stale` ms is loaded
+again by the next `read()` or subscribe. With `poll`, the **Query** loads it again every `poll` ms
+while someone subscribes. A polled value older than `poll` ms is stale too. With neither, it loads
+once. A value `final` accepts can no longer change: it is never stale again.
+
+An entry is `pending`, `ready` with a value, or `failed`. Each of them carries `refreshing`, which
+says a newer read is on its way, and `error`, which says the last load failed. A failed read again
+keeps the value beside its `error`, so a view can tell it from a fresh one. `refreshing` is for
+views: code outside React never infers loading status from it.
 
 #### Example: a Query
 
@@ -330,7 +335,6 @@ export function l1Balances(
   return query<Key, L1TokenBalance>("l1TokenBalance", {
     load: (account, token) => read(account, token),
     poll: L1_BALANCE_REFRESH_MS,
-    stale: L1_BALANCE_REFRESH_MS,
   })
 }
 ```

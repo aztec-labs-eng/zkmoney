@@ -40,9 +40,8 @@ describe("parseConnectLink", () => {
     }
   })
 
-  it("accepts the bare anchor host and the paylink origin", () => {
+  it("accepts the bare anchor host", () => {
     expect(parseConnectLink(`zk.money/connect#${PACKET}`)).toBe(PACKET)
-    expect(parseConnectLink(`https://paylink.test.zk.money/connect#${PACKET}`)).toBe(PACKET)
   })
 
   it("still yields the packet from a link an older build minted on the tag host", () => {

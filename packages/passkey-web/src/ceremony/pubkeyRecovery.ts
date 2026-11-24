@@ -36,6 +36,7 @@ export async function candidatePubkeys(assertion: PasskeyAssertResult): Promise<
     try {
       const point = signature.addRecoveryBit(recoveryBit).recoverPublicKey(digest)
       candidates.push(bytesToHex(point.toRawBytes(false).slice(1)))
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     } catch {
       // A recovery bit can be invalid for a given r — skip it.
     }
@@ -52,6 +53,7 @@ export async function recoverPubkeyFromAssertions(
   const b = new Set(await candidatePubkeys(second))
   const shared = a.filter((hex) => b.has(hex))
   if (shared.length !== 1) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `Public-key recovery is ambiguous (${shared.length} shared candidates); ` +
         "assertions must come from the same credential over different payloads",

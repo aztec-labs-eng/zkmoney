@@ -1,27 +1,12 @@
 import { SOURCE_GENERATION_PROTOCOL } from "@obsidion/core/types"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-
-const h = vi.hoisted(() => ({
-  versions: new Map<string, string>(),
-  rollups: new Map<string, string>(),
-  getNodeInfo: vi.fn(),
-  openBundle: vi.fn(),
-}))
-
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  createNode: (url: string, apiKey?: string) => ({
-    getNodeInfo: () => h.getNodeInfo(url, apiKey),
-  }),
-}))
-const config = {
-  nodeUrl: "https://v6.rpc.example",
-  nodeApiKey: "key",
-  sourceRollupApiKey: "build-key",
-  sourceRollups: [{ nodeUrl: "https://v6r.rpc.example" }, { nodeUrl: "https://v5r.rpc.example" }],
-} as never
-
-const { WebAuthnAlphaAuthProvider } = await import("@obsidion/sdk")
+import { WebAuthnAlphaAuthProvider } from "@obsidion/sdk"
+import { describe, expect, it, vi } from "vitest"
+import {
+  checkedModule,
+  loadSourceGeneration,
+  sourceAccountKeys,
+  withSourceSigner,
+} from "../../src/platform/sourceGeneration"
 
 const ROOT = "a1".repeat(64)
 const BACKUP = "b2".repeat(64)
@@ -51,87 +36,6 @@ const twoKey = (pubkey: string, isMskRoot: boolean) => ({
   pubkey,
   isMskRoot,
   passkeySet: [ROOT, BACKUP],
-})
-const {
-  checkedModule,
-  isOtherGeneration,
-  loadSourceGeneration,
-  nodeAztecMajor,
-  retiredRollupMajor,
-  sourceAccountKeys,
-  withSourceSigner,
-} = await import("../../src/platform/sourceGeneration")
-
-beforeEach(() => {
-  h.getNodeInfo.mockReset()
-  h.getNodeInfo.mockImplementation(async (url: string) => ({
-    nodeVersion: h.versions.get(url),
-    l1ContractAddresses: { rollupAddress: h.rollups.get(url) ?? "0x00" },
-  }))
-  h.versions.set("https://v6.rpc.example", "6.0.0")
-})
-
-describe("nodeAztecMajor", () => {
-  it("reads the major version, whatever the patch or prefix", async () => {
-    h.versions.set("https://a.example", "v5.0.0")
-    await expect(nodeAztecMajor(config, "https://a.example")).resolves.toBe("5")
-  })
-
-  it("asks a node once, and again after a failed read", async () => {
-    h.getNodeInfo.mockRejectedValueOnce(new Error("down"))
-    await expect(nodeAztecMajor(config, "https://b.example")).rejects.toThrow("down")
-    h.versions.set("https://b.example", "5.2.0")
-    await expect(nodeAztecMajor(config, "https://b.example")).resolves.toBe("5")
-    await nodeAztecMajor(config, "https://b.example")
-    expect(h.getNodeInfo).toHaveBeenCalledTimes(2)
-  })
-})
-
-describe("isOtherGeneration", () => {
-  it("compares the source node's major version with the active node's", async () => {
-    h.versions.set("https://v5.rpc.example", "5.2.0")
-    h.versions.set("https://v6b.rpc.example", "6.1.0")
-    await expect(isOtherGeneration(config, "https://v5.rpc.example")).resolves.toBe(true)
-    await expect(isOtherGeneration(config, "https://v6b.rpc.example")).resolves.toBe(false)
-  })
-})
-
-describe("retiredRollupMajor", () => {
-  it("names the major of a source rollup on another generation, and nothing for the active one", async () => {
-    h.versions.set("https://v5r.rpc.example", "5.2.0")
-    h.rollups.set("https://v5r.rpc.example", "0x5555")
-    h.versions.set("https://v6r.rpc.example", "6.1.0")
-    h.rollups.set("https://v6r.rpc.example", "0x6666")
-    await expect(retiredRollupMajor(config, "0x5555")).resolves.toBe("5")
-    await expect(retiredRollupMajor(config, "0x6666")).resolves.toBeUndefined()
-    await expect(retiredRollupMajor(config, "0x7777")).resolves.toBeUndefined()
-  })
-
-  it("still names the source rollup's major when the active node does not answer", async () => {
-    vi.resetModules()
-    const fresh = await import("../../src/platform/sourceGeneration")
-    h.versions.set("https://v5r.rpc.example", "5.2.0")
-    h.rollups.set("https://v5r.rpc.example", "0x5555")
-    h.getNodeInfo.mockImplementation(async (url: string) => {
-      if (url === "https://v6.rpc.example") throw new Error("down")
-      return {
-        nodeVersion: h.versions.get(url),
-        l1ContractAddresses: { rollupAddress: h.rollups.get(url) ?? "0x00" },
-      }
-    })
-    await expect(fresh.retiredRollupMajor(config, "0x5555")).resolves.toBe("5")
-  })
-})
-
-describe("the probe's API key", () => {
-  it("sends the active node its own key and a source node the build's", async () => {
-    vi.resetModules()
-    const fresh = await import("../../src/platform/sourceGeneration")
-    h.versions.set("https://v5.rpc.example", "5.2.0")
-    await fresh.isOtherGeneration(config, "https://v5.rpc.example")
-    expect(h.getNodeInfo).toHaveBeenCalledWith("https://v6.rpc.example", "key")
-    expect(h.getNodeInfo).toHaveBeenCalledWith("https://v5.rpc.example", "build-key")
-  })
 })
 
 describe("loadSourceGeneration", () => {
@@ -163,35 +67,38 @@ describe("checkedModule", () => {
 
 describe("openSourceGenerationSession", () => {
   const v5 = "https://v5r.rpc.example"
-  // The v5 bundle as the build serves it; its PXE store admits one session per rollup at a time.
-  const bundle = async () =>
-    ({ protocol: SOURCE_GENERATION_PROTOCOL, aztecVersion: "5.2.0", open: h.openBundle } as never)
-  const openHeldStore = () => {
+  const page = {
+    config: { sourceRollups: [{ nodeUrl: v5 }] },
+    chain: { nodeGenerations: { major: async () => "5", isOther: async () => true } },
+  } as never
+  /** The v5 bundle as the build serves it; its PXE store admits one session per rollup at a time. */
+  const heldStoreBundle = () => {
     let held = false
-    h.openBundle.mockImplementation(async () => {
+    const open = vi.fn(async () => {
       if (held) throw Object.assign(new Error("pool is busy"), { name: "SqlitePoolBusyError" })
       held = true
       return { address: "0xv5" }
     })
+    return async () =>
+      ({ protocol: SOURCE_GENERATION_PROTOCOL, aztecVersion: "5.2.0", open } as never)
   }
 
   it("reads the old network through one session when a backup add moves the account", async () => {
     vi.resetModules()
     const fresh = await import("../../src/platform/sourceGeneration")
-    h.versions.set(v5, "5.2.0")
-    openHeldStore()
+    const bundle = heldStoreBundle()
     const oneKey = sessionOn(signerOf(ROOT), "0x0001")
     const rotated = sessionOn(signerOf(ROOT), "0x0002", twoKey(ROOT, true))
 
     const before = await fresh.openSourceGenerationSession(
-      config,
+      page,
       v5,
       oneKey.account,
       oneKey.auth,
       bundle,
     )
     const after = await fresh.openSourceGenerationSession(
-      config,
+      page,
       v5,
       rotated.account,
       rotated.auth,
@@ -204,8 +111,7 @@ describe("openSourceGenerationSession", () => {
   it("reads the root's account under the backup passkey, which cannot sign there", async () => {
     vi.resetModules()
     const fresh = await import("../../src/platform/sourceGeneration")
-    h.versions.set(v5, "5.2.0")
-    openHeldStore()
+    const bundle = heldStoreBundle()
     const root = sessionOn(signerOf(ROOT), "0x0002", twoKey(ROOT, true))
     const backup = sessionOn(signerOf(BACKUP), "0x0002", twoKey(BACKUP, false))
 
@@ -216,14 +122,14 @@ describe("openSourceGenerationSession", () => {
     })
     await expect(keys.passkey.sign(new Uint8Array(32))).rejects.toThrow(/first passkey/)
     const opened = await fresh.openSourceGenerationSession(
-      config,
+      page,
       v5,
       root.account,
       root.auth,
       bundle,
     )
     await expect(
-      fresh.openSourceGenerationSession(config, v5, backup.account, backup.auth, bundle),
+      fresh.openSourceGenerationSession(page, v5, backup.account, backup.auth, bundle),
     ).resolves.toBe(opened)
   })
 })

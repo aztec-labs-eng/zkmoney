@@ -5,9 +5,9 @@
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
 import type { AccountState } from "../types"
-import type { Database, Write } from "../engine/database"
+import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { encodeRecord } from "../engine/persistentStore"
+import { encodeRecord } from "../engine/store/persistentStore"
 
 /** One per address, written by older builds on the wallet's first entry. */
 const ENTERED_PREFIX = "onboarding.walletEntered:"

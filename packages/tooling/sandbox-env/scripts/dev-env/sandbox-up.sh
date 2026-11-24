@@ -317,6 +317,16 @@ if [ -f "$MANIFEST" ]; then
     echo "  pnpm sandbox:up"
     exit 1
   fi
+  # The wallet's direct withdrawals pay the fee token's stablecoin withdrawal executor.
+  subsidy=$(node -e "const d = require('$MANIFEST').deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b }))).at(-1); console.log(d?.stablecoinWithdrawalSubsidy ?? '')")
+  if [ -z "$subsidy" ]; then
+    echo "sandbox.json names a deployment without a stablecoin withdrawal executor and subsidy."
+    echo "Wipe and redeploy:"
+    echo ""
+    echo "  pnpm sandbox:down --wipe"
+    echo "  pnpm sandbox:up"
+    exit 1
+  fi
 fi
 
 # A surviving manifest points at a live deployment. The oxide deploy is not safe to replay over it:

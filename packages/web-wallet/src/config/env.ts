@@ -22,6 +22,8 @@ import {
   type EndpointOverrides,
 } from "./endpointOverrides"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
+import { isDemoMode } from "../dev/demoFlag"
+import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
 import {
   CLAIM_FPC_FUNDING,
   l1ChainIdForNetwork,
@@ -33,7 +35,6 @@ import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/typ
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { loadWalletFeatures } from "./walletFeatures"
 import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
-import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
 export type EndpointSource = "settings" | "default"
@@ -99,6 +100,8 @@ export type WebWalletConfig = {
   l1ChainId: number
   /** Viem chain for `l1ChainId` (TEE signer source, injected-wallet clients). */
   l1Chain: Chain
+  /** The chain whose SIPA swap rule applies, where it is not `l1ChainId`: a dev demo shows mainnet's. */
+  swapChainId?: number
   rpId: string
   rpName: string
   l1RpcUrl: string
@@ -337,6 +340,7 @@ export function loadConfig(
     sourceRollupApiKey: env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined,
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
+    swapChainId: import.meta.env.DEV && isDemoMode() ? Number(MAINNET_CHAIN_ID) : undefined,
     rpId: selectWebPasskeyRpId(env),
     rpName: env.VITE_PASSKEY_RP_NAME ?? PASSKEY_RP_NAME,
     l1RpcUrl: env.VITE_L1_RPC_URL ?? "http://localhost:8545",
@@ -421,11 +425,13 @@ function mergeProfileConfig(
   const node = resolveEndpoint(stored.node, env.VITE_NODE_URL || boot.nodeUrl)
   const l1Rpc = resolveEndpoint(stored.l1Rpc, env.VITE_L1_RPC_URL || boot.version.l1RpcUrl)
   const enclave = resolveEndpoint(stored.enclave, defaultEnclaveUrl(env, base.network))
-  // The retired rollup is read through the old-network node saved in Settings, else the v5 archive
-  // node the build names, over the node its profile document recorded: anchor-block reads need a
-  // node that keeps all historical state. The saved node is the default when it matches the one
-  // node the retired rollups would otherwise share.
-  const archiveNode = env.VITE_V5_ARCHIVE_NODE_URL || undefined
+  // The retired rollup is read through the old-network node saved in Settings, else the
+  // `v5Snapshot` feature's node, else the v5 archive node the build names, over the node its
+  // profile document recorded: anchor-block reads need a node that keeps all historical state. The
+  // saved node is the default when it matches the one node the retired rollups would otherwise
+  // share. The snapshot takes no gateway key.
+  const snapshotNode = features.v5Snapshot?.nodeUrl
+  const archiveNode = snapshotNode ?? (env.VITE_V5_ARCHIVE_NODE_URL || undefined)
   const sharedSourceNode = new Set(
     boot.sourceRollups.map((source) => archiveNode ?? source.nodeUrl),
   )
@@ -448,9 +454,10 @@ function mergeProfileConfig(
     nodeApiKey:
       (node.provenance.source === "settings" ? stored.nodeApiKey : undefined) ??
       (node.provenance.isDefault ? env.VITE_NODE_API_KEY || undefined : undefined),
-    sourceRollupApiKey: sourceNode.provenance.isDefault
-      ? env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined
-      : undefined,
+    sourceRollupApiKey:
+      sourceNode.provenance.isDefault && !snapshotNode
+        ? env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined
+        : undefined,
     l1RpcUrl: l1Rpc.url,
     enclaveUrl: enclave.url,
     endpoints: {
@@ -656,10 +663,4 @@ export async function resolveBootConfig(
   }
 }
 
-/**
- * The L1 transport every browser-side public client shares — one seam for endpoint policy.
- * Same-tick requests coalesce into one JSON-RPC batch, so parallel reads cost one round trip.
- */
-export function l1Transport(config: WebWalletConfig) {
-  return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
-}
+export { l1Transport } from "@obsidion/front-core"

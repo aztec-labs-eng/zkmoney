@@ -436,7 +436,7 @@ Derived values are selectors (`select*`), never state: the activity feed, arrivi
 - **Every wait inside a run uses `within(work, label, { ms, signal })`,** so it ends on its work, its timeout or the abort.
 
 ```ts
-// front-core/src/engine/withdrawalTracker.ts
+// front-core/src/engine/withdrawals/withdrawalTracker.ts
 task("withdrawalTracker", {
   needs: { wallet },                            // runs while the wallet is ready, and gets its value
   every: 20_000,                                // while visible
@@ -529,7 +529,7 @@ const CATALOG = { "tag.taken": { severity: "warn", retry: false, report: false }
 1. **Engine unit tests (node, no jsdom).** Only pure domain logic and state machines: SIPA attribution and phases, withdrawal phases, registration machine, migration driver, operations, fee and capacity math, selectors.
    - Dependencies are injected as in-memory fakes of the public interfaces.
    - Every fake has a contract test that runs the same cases against the real implementation (the `operationsParity.test.tsx` pattern).
-   - Models to copy: `front-core/test/engine/contacts.test.ts` and `test/migration/migrationFlow.test.ts`.
+   - Models to copy: `front-core/test/engine/contacts/contacts.test.ts` and `test/migration/migrationFlow.test.ts`.
 2. **Sandbox integration tests.** About one suite per domain (deposit/SIPA, withdraw, paylink, registration, migration) at engine level, against the real sandbox. These replace the mocked-sdk suites such as `sipaClaims.test.ts`.
 3. **Playwright, 8–10 journeys:** onboarding-claim, recovery, send, request, deposit, fresh-device deposit, withdraw, paylink (+swap), savings balances, migration. They assert outcomes (balances to the wei, rows by role or test id), not wording. Passkey and tag variants move into unit tests of the policy.
 4. **React component tests** only for interaction contracts (focus, sheets), and few of them.
@@ -775,7 +775,7 @@ What the code still holds that the design above does not. A change that resolves
 | A retired deployment's unshown pool records, and other rollups' legacy `.pool` keys, stay on disk | ZKM-1625. |
 | English `Error`: `observeDeposit` in `backupRotationFlow.ts` | ZKM-1710 (backup rotation). |
 | `walletStorage` readers outside converted domains: auth's cross-rollup reads (`WebPasskeyIdentityMap.readFromOtherDatabases`, `retiredSession`) and the fenced migration files (`oldVersionBalance`, `upgradeLock`) | ZKM-1625. |
-| Test files over 600 lines with own-module `vi.mock`: the auth suites and backup's. `depositExitSheet` mocks auth and identity | ZKM-1712 (auth), ZKM-1710 (backup) and ZKM-1709 (`depositExitSheet`). |
+| Test files over 600 lines with own-module `vi.mock`: the auth suites and backup's | ZKM-1712 (auth) and ZKM-1710 (backup). |
 | The passkey identity map overwrites an unreadable map as empty | ZKM-1704. |
 | The registration rebuild catches a claim-server failure (`rebuildBody` in `oxideRegistration.ts`) and picks its own retry delay | Accepted exception: throwing would surface `broadcastFailed` where the rebuild now defers. |
 | Each identity save also writes the legacy `webwallet.identity` key, so a rollback build reads it | One release after ZKM-1631 ships: `stageIdentity` stops writing it. |

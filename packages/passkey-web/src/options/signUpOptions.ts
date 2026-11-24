@@ -256,23 +256,23 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   // phone only where the sheet has one to offer.
   const line: SignUpSheetLine | undefined =
     reopened === "unfinished"
-    ? {
-        kind: "unfinished",
-        text:
-          routeForChoice(selected) === "this-device" && first(["phone", "phone-or-key"])
-            ? localCopy.unfinished
-            : localCopy.unfinishedElsewhere,
-      }
-    : reopened
-    ? {
-        kind: "blocked",
-        text: reopened === "blocked" ? localCopy.blocked : localCopy.blockedAgain,
-      }
-    : steer && selected !== "computer"
-    ? { kind: "steered", text: localCopy.steered[selected === "key" ? "key" : "phone"] }
-    : onePasswordAlone && listsOnePassword && !offersProton && !mac && !script
-    ? { kind: "install-extension", text: localCopy.installExtension }
-    : undefined
+      ? {
+          kind: "unfinished",
+          text:
+            routeForChoice(selected) === "this-device" && first(["phone", "phone-or-key"])
+              ? localCopy.unfinished
+              : localCopy.unfinishedElsewhere,
+        }
+      : reopened
+      ? {
+          kind: "blocked",
+          text: reopened === "blocked" ? localCopy.blocked : localCopy.blockedAgain,
+        }
+      : steer && selected !== "computer"
+      ? { kind: "steered", text: localCopy.steered[selected === "key" ? "key" : "phone"] }
+      : onePasswordAlone && listsOnePassword && !offersProton && !mac && !script
+      ? { kind: "install-extension", text: localCopy.installExtension }
+      : undefined
   return {
     options,
     selected,

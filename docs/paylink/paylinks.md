@@ -39,7 +39,7 @@ Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`)
 The contracts, the SDK and front-core support the email flavor. The web wallet turns it off by default: `emailLockedLinksEnabled` in `packages/web-wallet/src/config/features.ts` is on only when the build sets `VITE_EMAIL_LOCKED_LINKS=true`. No build configuration in this repository sets it, the e2e build included. While it is off:
 
 - **Create:** the link options offer no "Protect payment" email lock, and `createSponsoredLink` refuses an `email` option with `EmailPaylinkUnsupportedError`. It never creates a direct link in its place.
-- **Inbound links:** `decodeLink` refuses an email link with the same error. Every inbound link decodes there: `/link` (opened directly, redirected from paylink-web, pasted or scanned), Home's claim stash, and `viewLink`. `/link` shows its error card ("Email-locked payment links aren't supported in this wallet"), stashes nothing, and starts no signup, Google sign-in, zkJWT proof or transaction. The flavor comes from the decoded `paylinkType`, never from stored action names such as `Pay To Email`, `Claim With Email`, `emailPaymentAction` or `payToEmailSecret`, which direct links also use.
+- **Inbound links:** `decodeLink` refuses an email link with the same error. Every inbound link decodes there: `/link` (opened directly, pasted or scanned), Home's claim stash, and `viewLink`. `/link` shows its error card ("Email-locked payment links aren't supported in this wallet"), stashes nothing, and starts no signup, Google sign-in, zkJWT proof or transaction. The flavor comes from the decoded `paylinkType`, never from stored action names such as `Pay To Email`, `Claim With Email`, `emailPaymentAction` or `payToEmailSecret`, which direct links also use.
 - **Unchanged:** direct links (create, share, claim, signup, Ethereum exits, cancel and reclaim) and payment-request links.
 
 Email links and email-funded signups left by builds before launch are not supported. The wallet has no migration, recovery or dedicated notice for them. The email flows described elsewhere in this document, including "Web withdrawals to Ethereum" below, run in the web wallet only with the switch on; their code and unit tests stay for later use.
@@ -87,8 +87,7 @@ The creator's optional memo (≤ `PAYLINK_MEMO_MAX_BYTES` UTF-8, truncated clien
 the funding transfer's `Transfer.meta`, not the note. The claimer decrypts the escrow's funding
 `Transfer` event with the link's keys (`readDepositMeta`), shows the memo on the claim screen, and
 forwards the meta into `claim`, so their own receive event carries it and a rebuilt wallet recovers
-it from chain events. The refund forwards the creator's memo the same way. Nothing is in the link,
-so the accountless landing page cannot show it. See
+it from chain events. The refund forwards the creator's memo the same way. See
 [Paylink Contracts §2](paylink-contracts.md#2-the-escrow-note).
 
 **Sender tag.** The creation flow's "Show my @tag" switch, on by default for a wallet with a tag,
@@ -186,8 +185,8 @@ The URL fragment names the escrow; everything else is read from chain. There is 
   oversized, or out-of-range input throws a single opaque error.
 
 ```
-https://paylink.zk.money/claim#<base64url-cbor>
-                               └ decode → derive keys → read escrow ┘
+<wallet>/link#<base64url-cbor>
+              └ decode → derive keys → read escrow ┘
 ```
 
 `parsePaylinkUrl` reads the fragment and calls `decodePaylinkInline` — no network, no decryption.

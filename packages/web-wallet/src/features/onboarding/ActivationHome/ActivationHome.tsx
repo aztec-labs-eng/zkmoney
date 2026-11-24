@@ -2,7 +2,8 @@ import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { formatUnits } from "viem"
-import { depositOwed, useStore, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
+import { depositOwed, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fireOnboardingEvent } from "../../../lib/analytics"
@@ -22,8 +23,12 @@ import { claimChosenName } from "../oxideOnboarding"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { usePastUserCheck } from "../../registration/pastUser"
 import { useRegistrationAsk } from "../../registration/RegistrationAskLine/RegistrationAskLine"
-import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
-import { askedTotal, registrationOffer } from "../../registration/registrationAsk"
+import {
+  formatDepositDue,
+  formatDepositSeen,
+} from "@obsidion/wallet-features/registration/depositAmounts"
+import { askedTotal } from "../../registration/askRules"
+import { registrationOffer } from "@obsidion/wallet-features/registration/registrationAsk"
 import { useRegistrationTerms } from "../../registration/registrationTerms"
 import {
   useOpenRegistration,

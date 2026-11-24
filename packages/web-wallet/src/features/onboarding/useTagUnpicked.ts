@@ -1,4 +1,4 @@
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { enteredIdentity } from "../../session/account"
 import { useSession } from "../../session/session"
 

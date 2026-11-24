@@ -1,11 +1,17 @@
-import { UNREAD, useStore } from "@obsidion/front-core"
+import { UNREAD } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { ETH_USD_FEED_DECIMALS } from "@obsidion/sdk"
 import { formatUnits, type Address } from "viem"
-import { coinFigure } from "../../../ui/coinDecimals"
+import { coinFigure } from "@obsidion/wallet-features/format"
 import { useSession } from "../../../session/session"
-import { usdFigureGrouped } from "../../limits/publicLimit"
-import { coinBalanceFigure, coinUsdRate, readValue, type CoinPricing } from "../coinBalance"
+import {
+  coinBalanceFigure,
+  coinUsdRate,
+  readValue,
+  type CoinPricing,
+} from "@obsidion/wallet-features/deposit/coinBalance"
 import styles from "./CoinBalance.module.css"
+import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 /**
  * `account`'s balance of one coin for its picker row: the amount, with its dollar value under it

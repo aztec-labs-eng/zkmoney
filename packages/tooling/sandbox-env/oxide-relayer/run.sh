@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Runs oxide's upstream relayer against the local SANDBOX only. It submits broadcast
-# L1 operations, which release L2->L1 withdrawals through the portal and the plain
-# withdrawal executor, from source at the vendor/oxide pin (configuration only, no
-# fork). The resolver service sweeps SIPA deposits. Production and
+# L1 operations, which release L2->L1 withdrawals through the portal, or through the
+# stablecoin withdrawal subsidy to the portal, from source at the vendor/oxide pin
+# (configuration only, no fork). The resolver service sweeps SIPA deposits. Production and
 # staging withdrawal finalization is run by OXIDE's own hosted relayer; this
 # script is sandbox tooling and has no production path.
 #
 # Withdrawals ride --allow-unprofitable: the relayer EOA (a local anvil key)
-# absorbs the finalization gas, so the subsidy contracts the relayer reads from
-# the pinned manifest entry need no funding.
+# absorbs the finalization gas, so only the stablecoin withdrawal subsidy, which the
+# sandbox deploy funds, pays the relayer.
 #
 # The relayer is built and run from a SELF-CONTAINED COPY of
 # vendor/oxide/yarn-project under ./runtime (gitignored). Building it

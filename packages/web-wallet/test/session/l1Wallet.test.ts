@@ -3,7 +3,8 @@ import { getAddress, http, type Hex } from "viem"
 import { foundry } from "viem/chains"
 import { createConfig, mock, type Config } from "wagmi"
 import { connect } from "wagmi/actions"
-import { openL1Wallet, type L1Wallet } from "../../src/session/l1Wallet"
+import { openL1Wallet } from "../../src/session/l1Wallet"
+import type { L1Wallet } from "@obsidion/front-core"
 
 const A = getAddress(`0x${"a1".repeat(20)}`)
 const B = getAddress(`0x${"b2".repeat(20)}`)

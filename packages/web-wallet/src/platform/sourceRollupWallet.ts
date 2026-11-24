@@ -8,7 +8,7 @@ import {
 import type { WebWalletConfig } from "../config/env"
 import { barretenbergWasm } from "./barretenberg"
 import { rootSigner, type RootSignerAuth } from "./rootSigner"
-import { createPxeStore } from "./storage/createPxeStore"
+import { createPxeStore } from "@obsidion/front-core/opfs"
 
 export interface SourceRollupWallet {
   wallet: ObsidionWallet

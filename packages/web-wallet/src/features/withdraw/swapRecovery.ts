@@ -10,29 +10,38 @@
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import { isAddress, type Address, type Hex } from "viem"
 import type { Config } from "wagmi"
-import { decodePaylinkInline, L1SwapEscrowReader } from "@obsidion/sdk"
+import {
+  buildBurnReleaseArgs,
+  decodePaylinkInline,
+  L1SwapEscrowReader,
+  type WithdrawArgs,
+} from "@obsidion/sdk"
 import {
   createOxideL1Reader,
+  deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   escrowLeg,
+  canBuildRelease,
+  runStablecoinPayoutRecovery,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
   signAccountDigestWithPasskey,
+  WalletError,
   type WithdrawalRecord,
+  type Session,
+  type L1ExitChannel,
+  type L1ExitStage,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type L1ExitChannel,
-  type L1ExitStage,
-} from "../sipa/l1ExitChannels"
+import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
 import { getL1Clients } from "../../session/l1Wallet"
-import { sessionSwapRecoverer, type SwapRecoverer } from "./withdrawGateway"
-import type { Session } from "../../session/session"
+import {
+  sessionSwapRecoverer,
+  type SwapRecoverer,
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 
 export interface SwapExitOptions {
   wagmi: Config
@@ -127,10 +136,12 @@ export async function recoverSwapWithdrawal(
 ): Promise<Hex> {
   const target = opts.destination ?? record.recipient
   if (!isAddress(target)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Enter the Ethereum address that should receive the recovered funds.")
   }
   const nonce = escrowLeg(record)?.nonce
   if (!nonce) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
     )
@@ -159,6 +170,79 @@ export async function recoverSwapWithdrawal(
     chainId: config.l1ChainId,
     chainNow: async () => (await l1.getBlock()).timestamp,
   })
+}
+
+/**
+ * Send a delayed swapped payout's DAI to `opts.destination` (the recipient by default): the stablecoin
+ * withdrawal executor's `recover` releases the withdrawal itself. The account's passkey signs, or with
+ * `opts.linkFragment` the recipient's connected wallet.
+ */
+export async function recoverStablecoinPayout(
+  record: WithdrawalRecord,
+  opts: SwapExitOptions & { session: Session },
+): Promise<Hex> {
+  const target = opts.destination ?? record.recipient
+  if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
+  const nonce = record.stablecoinPayout?.nonce
+  if (!nonce || !record.l2TxHash || !record.deployment?.executor || !canBuildRelease(record)) {
+    throw new WalletError("withdraw.detailsUnstored", record.localId)
+  }
+  const { config } = opts.session.page
+  const l1 = l1PublicClient(config)
+  const { account, secret, signAccount } = opts.linkFragment
+    ? bearerRecoverer(record, opts.linkFragment, config.l1ChainId, opts)
+    : await walletRecoverer(opts.session, l1)
+  const channel = await swapExitChannel(
+    record,
+    { label: "Recovered to", address: target },
+    "Recover your zk.money withdrawal",
+    opts,
+  )
+  return await runStablecoinPayoutRecovery({
+    record,
+    release: () => payoutRelease(record, target, opts.session),
+    recovery: { account, salt: deriveStablecoinPayoutRecoverySalt(secret, nonce) },
+    signAccount,
+    target,
+    chainId: config.l1ChainId,
+    chainNow: async () => (await l1.getBlock()).timestamp,
+    channel,
+    store: opts.session.withdrawals,
+  })
+}
+
+/**
+ * A payout's release arguments: from the finalization request its record kept, else from the account's recovery data
+ * for its burn. The enclave signer is the one of the deployment the burn named, which may no longer be the active one.
+ */
+async function payoutRelease(
+  record: WithdrawalRecord,
+  tipRecipient: Address,
+  session: Session,
+): Promise<WithdrawArgs> {
+  const {
+    portal: portalAddress,
+    l2Token,
+    executor,
+  } = record.deployment as Required<NonNullable<WithdrawalRecord["deployment"]>>
+  const l1 = l1PublicClient(session.page.config)
+  const [portal, signer] = await Promise.all([
+    session.page.chain.portalDomain(portalAddress).read(),
+    session.page.chain.teeSignerOfToken(l2Token),
+  ])
+  const args = { burnTxHash: record.l2TxHash!, tipRecipient }
+  if (record.finalizationRequest) {
+    const { node } = await session.wallet.ready()
+    return buildBurnReleaseArgs(
+      { node, signer, portal, executor, l1 },
+      { ...args, finalizationRequest: record.finalizationRequest },
+    )
+  }
+  const [wallet, account] = await Promise.all([session.wallet.ready(), session.account!.ready()])
+  return buildBurnReleaseArgs(
+    { node: wallet.node, wallet, signer, portal, executor, l1 },
+    { ...args, owner: account.getAddress() },
+  )
 }
 
 /** What a sheet follows a move's L1 send by: the account it sends from, and the channel's progress. */
@@ -200,6 +284,7 @@ export async function walletRecoverer(
 ): Promise<Recoverer> {
   const { config, chain } = session.page
   const keys = await session.auth.sessionKeys()
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!keys) throw new Error("Unlock your wallet with your passkey and try again.")
   const tuple = await chain.oxideTuple.read()
   const { account, secret } = await sessionSwapRecoverer(session, tuple, keys.secretKey)
@@ -227,6 +312,7 @@ function bearerRecoverer(
   { wagmi, from }: Pick<SwapExitOptions, "wagmi" | "from">,
 ): Recoverer {
   if (isDesktopL1SubmitActive()) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Open this link in a browser with the recipient's wallet to recover the funds.")
   }
   const account = record.recipient as Address
@@ -238,6 +324,7 @@ function bearerRecoverer(
     signAccount: async (signer, digest) => {
       const { walletClient, account: connected } = await getL1Clients(wagmi, l1ChainId, from)
       if (connected.toLowerCase() !== signer.toLowerCase()) {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error(
           `Connect ${signer} — the address this link was claimed to — to sign the recovery.`,
         )

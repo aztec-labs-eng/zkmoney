@@ -10,7 +10,7 @@ import {
   stoppedCopy,
   upgradeDoneCopy,
   upgradingCopy,
-} from "../cutover/cutoverCopy"
+} from "@obsidion/wallet-features/cutover/cutoverCopy"
 import {
   Badge,
   BalanceCard,
@@ -29,7 +29,7 @@ import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
 import { ChooseTransactions } from "../cutover/ChooseTransactions/ChooseTransactions"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import { LeaveSheet, MoveFundsSheet, WorkingSheet } from "../cutover/sheets"
-import type { UpgradeRing } from "../cutover/upgradeProgress"
+import type { UpgradeRing } from "@obsidion/wallet-features/cutover/upgradeProgress"
 
 /** Where a run step stands. */
 export type StepState = "done" | "active" | "todo" | "failed"

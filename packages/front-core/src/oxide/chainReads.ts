@@ -1,0 +1,208 @@
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { bestEffort } from "@obsidion/core/errors"
+import {
+  pinnedHoldings,
+  type DeploymentHoldings,
+  type Holding,
+  type PinnedOxideDeployment,
+  type SavingsPortal,
+  type SipaIntentName,
+} from "@obsidion/core/oxide"
+import { readSipaPortalTerms, type ObsidionWallet, type SipaPortalTerms } from "@obsidion/sdk"
+import type { Address, Chain, PublicClient, Transport } from "viem"
+import { rpcOriginChain } from "../core/services/crossChain/rpcOriginChain"
+import { ensNames, type EnsClient, type EnsNames } from "../core/services/ens"
+import {
+  HOLDING_PRICE_EVERY_MS,
+  holdingPrices,
+  type HoldingPrice,
+} from "../core/services/holdings/holdingFigures"
+import type { OriginChain } from "../engine/deposits/bridgeInTracker"
+import { savingsHolding, savingsHoldings } from "../engine/balances/holdings"
+import type { QueryEntry, QueryFactory } from "../engine/runtime/query"
+import type { ChainFacts } from "./chainFacts"
+import type { DeploymentScans } from "./resolverOperatorRecords"
+import { sipaIntentName, type SipaRecordRoute } from "./sipaRoute"
+
+/**
+ * How long a failed SIPA terms read waits before it reads again, while a deposit's reason is
+ * shown.
+ */
+const TERMS_RETRY_MS = 15_000
+
+/** A holding's price, with the holding. */
+export type SavingsPrice = HoldingPrice & { holding: Holding }
+
+/** A holding's price read: its price, or `failed` when its read failed with no earlier one. */
+export type SavingsPriceRead = SavingsPrice | { holding: Holding; failed: true }
+
+/** An address's activity on the L1; each fact is undefined when its read did not answer. */
+export interface L1AddressActivity {
+  code?: boolean
+  nonce?: number
+  balance?: bigint
+}
+
+/** What the chain reads take from the profile: its Savings portals and listed holdings. */
+export interface ChainReadsConfig {
+  portals?: { savings: readonly SavingsPortal[] } | undefined
+  holdings?: readonly string[] | undefined
+}
+
+/** What the chain reads are built over. */
+export interface ChainReadsDeps {
+  query: QueryFactory
+  client: () => PublicClient
+  now: () => number
+  bridgeChainClient: ChainReads["bridgeChainClient"]
+  ensClient: ChainReads["ensClient"]
+  /** The row token a recorded SIPA's funds settle on, for its terms. */
+  recordedRowToken(
+    deployment: PinnedOxideDeployment,
+    intent: SipaIntentName,
+    token: string | undefined,
+  ): Promise<Address>
+}
+
+/** The page's reads over its deployment: SIPA terms, origin chains, holdings, scans and more. */
+export interface ChainReads {
+  /**
+   * The terms of the row a recorded SIPA's funds settle on: the row of `token`, the token they are
+   * in, or the intent's settlement row while none is recorded.
+   */
+  sipaPortalTerms(route: SipaRecordRoute, token: string | undefined): QueryEntry<SipaPortalTerms>
+  /** The public client of a bridge chain the profile lists, one per chain; another throws. */
+  bridgeChainClient(chainId: number): PublicClient<Transport, Chain>
+  /** Reads on the bridge chains over {@link bridgeChainClient}. */
+  originChain: OriginChain
+  /** The pinned deployment's holdings. */
+  holdings: QueryEntry<DeploymentHoldings>
+  /** A holding's share price and rate, read on L1. */
+  holdingPrice(holding: Pick<Holding, "held">): QueryEntry<HoldingPrice>
+  /**
+   * The price of the first holding Savings prices, for a reader that takes one. Null where the
+   * deployment has none.
+   */
+  savingsPrice: QueryEntry<SavingsPrice | null>
+  /**
+   * The price of each holding Savings can show, the profile's first, each read on its own: a
+   * holding whose read fails keeps its earlier price, or reads `failed`, and the others keep
+   * theirs.
+   */
+  savingsPrices: QueryEntry<readonly SavingsPriceRead[]>
+  /**
+   * The broadcaster artifact of the instance at `address`. `instance`: the broadcaster's on-chain
+   * instance when the caller already read it.
+   */
+  broadcasterArtifact(
+    wallet: ObsidionWallet,
+    address: string | AztecAddress,
+    instance?: { currentContractClassId: { toString(): string } },
+  ): Promise<ContractArtifact>
+  /** The L1's ENS client, or null when that chain has no ENS registry (a local chain). */
+  ensClient(): EnsClient | null
+  /** ENS primary names over {@link ensClient}, one entry per address. */
+  ensName: EnsNames
+  /** Each deployment's resolver-operator records, read past a saved cursor. */
+  scans: DeploymentScans
+  /** Each address's nonce, ETH balance and code on the L1, read again on every read. */
+  l1AddressActivity(address: Address): QueryEntry<L1AddressActivity>
+}
+
+const settled = <T>(result: PromiseSettledResult<T>): T | undefined =>
+  result.status === "fulfilled" ? result.value : undefined
+
+/** Each address's nonce, ETH balance and code on the L1, read again on every read. */
+export function l1AddressActivities(
+  query: QueryFactory,
+  client: () => Pick<PublicClient, "getTransactionCount" | "getBalance" | "getCode">,
+) {
+  return query<[Address], L1AddressActivity>("l1AddressActivity", {
+    load: async (address) => {
+      const l1 = client()
+      const [nonce, balance, code] = await Promise.allSettled([
+        l1.getTransactionCount({ address }),
+        l1.getBalance({ address }),
+        l1.getCode({ address }),
+      ])
+      const codeRead = settled(code)
+      return {
+        code: code.status === "fulfilled" ? !!codeRead && codeRead !== "0x" : undefined,
+        nonce: settled(nonce),
+        balance: settled(balance),
+      }
+    },
+    stale: 0,
+  })
+}
+
+/**
+ * The page's reads over the chain core's deployment, scans and broadcaster artifacts, and
+ * `config`'s Savings. Each read is kept for the page unless its `stale` says otherwise, and its
+ * next read reads a failed one again.
+ */
+export function createChainReads(
+  config: ChainReadsConfig,
+  deps: ChainReadsDeps,
+  core: Pick<ChainFacts, "oxideDeployment"> & Pick<ChainReads, "scans" | "broadcasterArtifact">,
+): ChainReads {
+  const { oxideDeployment: deployment } = core
+  const { query, client, now } = deps
+  const holdings = query<[], DeploymentHoldings>("holdings", {
+    load: async (signal) => pinnedHoldings(await deployment.read(signal), config.portals?.savings),
+  })()
+  const holdingPrice = holdingPrices(query, client, now)
+  const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {
+    load: async (signal) => {
+      const priced = savingsHoldings(await holdings.read(signal), config.holdings)
+      return Promise.all(
+        priced.map(async (holding): Promise<SavingsPriceRead> => {
+          const entry = holdingPrice(holding)
+          const read = await bestEffort("unknown", entry.read(signal))
+          signal.throwIfAborted()
+          const kept = entry.get()
+          const price = read ?? (kept.status === "ready" ? kept.value : undefined)
+          return price ? { ...price, holding } : { holding, failed: true }
+        }),
+      )
+    },
+    poll: HOLDING_PRICE_EVERY_MS,
+  })()
+  const portalTerms = query<[SipaRecordRoute, string | undefined], SipaPortalTerms>(
+    "sipaPortalTerms",
+    {
+      load: async (route, token, signal) => {
+        const pinned = await deployment.read(signal)
+        return readSipaPortalTerms(client(), {
+          ...route,
+          token: await deps.recordedRowToken(pinned, sipaIntentName(route.intent), token),
+        })
+      },
+      retry: { baseMs: TERMS_RETRY_MS, maxMs: TERMS_RETRY_MS },
+    },
+  )
+
+  const reads: ChainReads = {
+    sipaPortalTerms: (route, token) =>
+      portalTerms({ forwardingTable: route.forwardingTable, intent: route.intent }, token),
+    bridgeChainClient: deps.bridgeChainClient,
+    originChain: rpcOriginChain(deps.bridgeChainClient),
+    holdings,
+    holdingPrice,
+    savingsPrices,
+    savingsPrice: query<[], SavingsPrice | null>("savingsPrice", {
+      load: async (signal) => {
+        const holding = savingsHolding(await holdings.read(signal), config.holdings)
+        return holding ? { ...(await holdingPrice(holding).read(signal)), holding } : null
+      },
+      poll: HOLDING_PRICE_EVERY_MS,
+    })(),
+    broadcasterArtifact: core.broadcasterArtifact,
+    ensClient: deps.ensClient,
+    ensName: ensNames(query, () => reads.ensClient()),
+    scans: core.scans,
+    l1AddressActivity: l1AddressActivities(query, client),
+  }
+  return reads
+}

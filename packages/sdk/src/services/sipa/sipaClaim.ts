@@ -20,7 +20,6 @@ import {
   encodeLegacyRegistrationProofs,
   encodeSweep,
   type DomainAuthArg,
-  type BackupR1KeyArg,
   type R1InstallArg,
   type SignedTermsArg,
   type SipaDeployArgs,
@@ -538,8 +537,6 @@ export function buildRegistrationSweepCall(params: {
   signedTerms: SignedTermsArg
   /** The passkey install the sweep bundles through the EntryPoint. */
   r1Install: R1InstallArg
-  /** The backup keys the install adds after the r1 key. */
-  backups?: readonly BackupR1KeyArg[]
   token: Address
   /** Credited the deposit fee — the user's own L1 address for a self-sweep. */
   relayer: Address
@@ -562,7 +559,6 @@ export function buildRegistrationSweepCall(params: {
         domainAuth: params.domainAuth,
         signedTerms: params.signedTerms,
         r1Install: params.r1Install,
-        backups: params.backups,
       }),
     },
     multicall3: params.multicall3,
