@@ -61,7 +61,7 @@ import type { PageFacts } from "../../session/pageChain"
 import { fireEvent } from "../../lib/analytics"
 import { registrationScheduleForSipa } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
-import type { createSipaAddresses } from "./sipaAddresses"
+import type { createSipaAddresses } from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
 import type { fundDeposit, FundDepositParams } from "./fundDeposit"
 
 /** While a screen watches an address, L1 is read this often. */

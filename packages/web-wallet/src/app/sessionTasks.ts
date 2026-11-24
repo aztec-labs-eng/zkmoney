@@ -122,7 +122,7 @@ import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/r
 import { movedAccountCatchUp } from "@obsidion/wallet-features/engine/identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
-import { createSipaAddresses } from "../features/deposit/sipaAddresses"
+import { createSipaAddresses } from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { historicImports } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
 import { upgradeStatusStore } from "../features/migration/migrationDialog"

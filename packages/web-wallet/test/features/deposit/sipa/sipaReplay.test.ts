@@ -13,7 +13,7 @@ import {
   isKnownSipaSet,
   publishInputsFromRecord,
 } from "../../../../src/features/broadcasts/slotExecutor"
-import { slotFloor } from "../../../../src/features/deposit/sipaAddresses"
+import { slotFloor } from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
 
 const KEY = new Fr(0x5e1fn)
 const DAY = 20662

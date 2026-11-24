@@ -160,7 +160,7 @@ export function browserL1Exits(
     viaHelperPage: () => isDesktopL1SubmitActive(),
     walletChannel: (opts) => injectedWalletChannel(config, { ...opts, wagmi, pace }),
     helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace }),
-    helperPageTransfer: submitViaDesktopBridge,
+    helperPageTransfer: (transfer) => submitViaDesktopBridge(transfer),
     isTransferUnresolved: (error) => error instanceof DesktopSendUnresolvedError,
     isTransferRefused: (error) =>
       error instanceof DesktopRecheckTimeoutError ||

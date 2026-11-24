@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
-import { COPIED_MS } from "../../../src/features/deposit/DepositScreen/depositScreenFlow"
+import { COPIED_MS } from "@obsidion/wallet-features/engine/deposit/depositScreenFlow"
 import { fmt } from "../../../src/lib/fmt"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
 import { testScreenings } from "../../support/page"
@@ -85,8 +85,12 @@ const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
-    openTestSession({ capacity: capacityFake, wallet: aztec.obsidionWallet, contractService: {}, sipaAddresses: gateway })
-      .registrations.ready,
+    openTestSession({
+      capacity: capacityFake,
+      wallet: aztec.obsidionWallet,
+      contractService: {},
+      sipaAddresses: gateway,
+    }).registrations.ready,
 )
 afterEach(closeSession)
 

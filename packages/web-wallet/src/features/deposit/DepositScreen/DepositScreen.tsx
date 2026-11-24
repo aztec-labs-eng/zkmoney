@@ -111,7 +111,10 @@ import {
 } from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
 import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
-import { openDepositScreenFlow, type DepositScreenInputs } from "./depositScreenFlow"
+import {
+  openDepositScreenFlow,
+  type DepositScreenInputs,
+} from "@obsidion/wallet-features/engine/deposit/depositScreenFlow"
 import { depositScreenStart } from "@obsidion/wallet-features/engine/deposit/depositScreenTransition"
 import {
   selectDepositHold,
@@ -282,6 +285,7 @@ function DepositScreenBody({
     openDepositScreenFlow(
       {
         l1Wallet: session.page.l1Wallet,
+        platform: session.page.platform,
         clock: session.page,
         records: session.sipaDeposits.view,
         passedAt: session.sipaPipeline?.passedAt ?? NEVER_READ,
