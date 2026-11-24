@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   checkedModule,
   loadSourceGeneration,
+  openSourceGenerationSession,
   sourceAccountKeys,
   withSourceSigner,
 } from "../../src/platform/sourceGeneration"
@@ -66,11 +67,12 @@ describe("checkedModule", () => {
 })
 
 describe("openSourceGenerationSession", () => {
-  const v5 = "https://v5r.rpc.example"
-  const page = {
-    config: { sourceRollups: [{ nodeUrl: v5 }] },
-    chain: { nodeGenerations: { major: async () => "5", isOther: async () => true } },
-  } as never
+  /** A page whose profile names one v5 node; each test takes its own, so no session carries over. */
+  const pageOn = (nodeUrl: string) =>
+    ({
+      config: { sourceRollups: [{ nodeUrl }] },
+      chain: { nodeGenerations: { major: async () => "5", isOther: async () => true } },
+    } as never)
   /** The v5 bundle as the build serves it; its PXE store admits one session per rollup at a time. */
   const heldStoreBundle = () => {
     let held = false
@@ -84,52 +86,34 @@ describe("openSourceGenerationSession", () => {
   }
 
   it("reads the old network through one session when a backup add moves the account", async () => {
-    vi.resetModules()
-    const fresh = await import("../../src/platform/sourceGeneration")
+    const v5 = "https://v5-moved.rpc.example"
+    const page = pageOn(v5)
     const bundle = heldStoreBundle()
     const oneKey = sessionOn(signerOf(ROOT), "0x0001")
     const rotated = sessionOn(signerOf(ROOT), "0x0002", twoKey(ROOT, true))
 
-    const before = await fresh.openSourceGenerationSession(
-      page,
-      v5,
-      oneKey.account,
-      oneKey.auth,
-      bundle,
-    )
-    const after = await fresh.openSourceGenerationSession(
-      page,
-      v5,
-      rotated.account,
-      rotated.auth,
-      bundle,
-    )
+    const before = await openSourceGenerationSession(page, v5, oneKey.account, oneKey.auth, bundle)
+    const after = await openSourceGenerationSession(page, v5, rotated.account, rotated.auth, bundle)
 
     expect(after).toBe(before)
   })
 
   it("reads the root's account under the backup passkey, which cannot sign there", async () => {
-    vi.resetModules()
-    const fresh = await import("../../src/platform/sourceGeneration")
+    const v5 = "https://v5-backup.rpc.example"
+    const page = pageOn(v5)
     const bundle = heldStoreBundle()
     const root = sessionOn(signerOf(ROOT), "0x0002", twoKey(ROOT, true))
     const backup = sessionOn(signerOf(BACKUP), "0x0002", twoKey(BACKUP, false))
 
-    const keys = await fresh.sourceAccountKeys(backup.account, backup.auth)
+    const keys = await sourceAccountKeys(backup.account, backup.auth)
     expect(keys.passkey.publicKey).toEqual({
       x: `0x${ROOT.slice(0, 64)}`,
       y: `0x${ROOT.slice(64)}`,
     })
     await expect(keys.passkey.sign(new Uint8Array(32))).rejects.toThrow(/first passkey/)
-    const opened = await fresh.openSourceGenerationSession(
-      page,
-      v5,
-      root.account,
-      root.auth,
-      bundle,
-    )
+    const opened = await openSourceGenerationSession(page, v5, root.account, root.auth, bundle)
     await expect(
-      fresh.openSourceGenerationSession(page, v5, backup.account, backup.auth, bundle),
+      openSourceGenerationSession(page, v5, backup.account, backup.auth, bundle),
     ).resolves.toBe(opened)
   })
 })
