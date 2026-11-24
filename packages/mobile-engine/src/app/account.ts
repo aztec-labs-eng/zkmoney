@@ -47,6 +47,7 @@ import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
+import type { PaymentStage } from "./paymentStage"
 import { openPayments, paylinkUrl } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
@@ -76,6 +77,8 @@ export interface PageDeps {
   query: QueryFactory
   now: () => number
   sign?: NativeSign
+  /** Hears the account's signer, which moves the payment's stage. */
+  payment: Pick<PaymentStage, "hear">
 }
 
 type PortalClient = ConstructorParameters<typeof OxidePortalContract>[0]
@@ -156,12 +159,16 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
    * The account in the PXE, with its token. A fresh PXE holds neither the senders the account's
    * notes are tagged by nor the token's immutables, and reads a balance of zero without them.
    */
-  const open = async (tuple: OxideEnvTuple, found: SignedIn): Promise<OpenedAccount> => {
+  const open = async (
+    tuple: OxideEnvTuple,
+    found: SignedIn,
+    tag: string,
+  ): Promise<OpenedAccount> => {
     const key = Buffer.from(found.pubkeyHex, "hex")
     const provider = new WebAuthnAlphaAuthProvider(
       key.subarray(0, 32),
       key.subarray(32),
-      passkeySigner(page.sign, key),
+      passkeySigner(page.sign, key, page.payment.hear),
       found.passkeys,
     )
     const account = await wallet.createObsidionAccount(found.msk, provider)
@@ -258,7 +265,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       resolveTag,
       contacts: book,
       msk: found.msk,
-      ...(found.tag && { tag: found.tag }),
+      tag,
       network,
       networkId: wallet.networkId,
       linkOrigin: ctx.linkOrigin,
@@ -275,7 +282,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contracts,
       deposits: store,
       masterSecret: found.msk,
-      ...(found.tag && { tag: found.tag }),
+      tag,
       network,
       nodeUrl: ctx.nodeUrl,
       resolveTag,
@@ -294,7 +301,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       activity,
       contacts,
       address: recipient.toString(),
-      ...(found.tag && { tag: found.tag }),
+      tag,
       async replayDeposits(signal, reread) {
         const rail = { store, tuple, rows: await rows().read(signal), recipient, signal }
         const scanned = await scanSipaDeposits({
@@ -338,7 +345,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const held = await wallet.pxe.getRegisteredAccounts()
       return {
         stale: held.some((other) => !same(other.address.toString(), found.address)),
-        open: () => open(tuple, found),
+        ...(found.tag && { tag: found.tag }),
+        name: found.name,
+        open: (tag) => open(tuple, found, tag),
       }
     },
   }

@@ -31,6 +31,7 @@ import {
 } from "@obsidion/sdk"
 import { parseUnits } from "viem"
 import type { FoundTag, Payment, Sent, TagQuery } from "../protocol"
+import type { Ending, Inclusion } from "./paymentStage"
 
 /** How long a paylink can be claimed, as the web wallet's links. */
 const CLAIM_WINDOW_SECONDS = 30n * 86_400n
@@ -70,16 +71,21 @@ export interface PaymentsDeps {
 }
 
 /**
- * What the node took. `included` settles once its transaction is in a block, the node has
- * dropped it, or the wait gave up. It never rejects.
+ * What the node took. `included` settles once its transaction is in a block, reverted in one, the
+ * node has dropped it, or five minutes passed with none of those, and says which. It never rejects.
  */
-export type Paid<T> = T & { included: Promise<void> }
+export type Paid<T> = T & { included: Promise<Inclusion> }
 
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
   send(payment: Payment & TagQuery): Promise<Paid<Sent>>
   createPaylink(payment: Payment): Promise<Paid<Sent & { url: string }>>
   createRequestLink(request: Payment): Promise<{ url: string }>
+  /**
+   * Reads `txHash`'s receipt on the page's cadence, with no time limit, until it says how the
+   * transaction ended. An expired transaction leaves the node's pool, which reads as dropped.
+   */
+  watch(txHash: string): Promise<Ending>
 }
 
 /** A link's address: the short form when the create announced it, else the whole link. */
@@ -92,15 +98,28 @@ export function openPayments(deps: PaymentsDeps): Payments {
   const { node, account, token } = deps
   const from = account.getAddress()
 
-  const included = async (txHash: string) => {
+  /** Reads how `txHash` ended, or nothing while the node's receipt says it has not. */
+  const receiptOf = (txHash: string) => {
     const hash = TxHash.fromString(txHash)
     const started = deps.now()
-    while (deps.now() - started < INCLUDED_WAIT_MS) {
+    return async (): Promise<Ending | undefined> => {
       const receipt = await bestEffort("unknown", node.getTxReceipt(hash))
-      if (receipt?.isMined()) return
-      if (receipt?.isDropped() && deps.now() - started > DROPPED_AFTER_MS) return
+      if (receipt?.isMined()) return receipt.hasExecutionReverted() ? "reverted" : "mined"
+      if (receipt?.isDropped() && deps.now() - started > DROPPED_AFTER_MS) return "dropped"
+      return undefined
+    }
+  }
+
+  const included = async (txHash: string): Promise<Inclusion> => {
+    const started = deps.now()
+    const ended = receiptOf(txHash)
+    while (deps.now() - started < INCLUDED_WAIT_MS) {
+      const inclusion = await ended()
+      if (inclusion) return inclusion
       await deps.pace.wait(INCLUDED_POLL_MS)
     }
+    // A page suspended through the wait wakes past it with no read since.
+    return (await ended()) ?? "unknown"
   }
 
   /** The SponsorFPC pays for any account, but mainnet's holds no funds to pay with. */
@@ -257,6 +276,15 @@ export function openPayments(deps: PaymentsDeps): Payments {
         if (e instanceof RequestLinkMintError)
           throw new WalletError("invariant", e.message, { cause: e })
         throw e
+      }
+    },
+
+    async watch(txHash) {
+      const ended = receiptOf(txHash)
+      for (;;) {
+        const ending = await ended()
+        if (ending) return ending
+        await deps.pace.wait(INCLUDED_POLL_MS)
       }
     },
   }

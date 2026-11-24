@@ -1,4 +1,5 @@
 import { View } from "react-native"
+import { Shimmer, SkeletonBlock } from "./Shimmer"
 import { radius, size, skeleton, space } from "./tokens"
 import { themedStyles } from "./theme"
 
@@ -8,14 +9,14 @@ export function ActivityRowSkeleton({ rows }: { rows: number }) {
   return (
     <>
       {Array.from({ length: rows }, (_, i) => (
-        <View key={i} style={styles.row}>
-          <View style={[styles.block, styles.mark]} />
+        <Shimmer key={i} style={styles.row}>
+          <SkeletonBlock width={size.rowMark} height={size.rowMark} radius={radius.full} />
           <View style={styles.who}>
-            <View style={[styles.block, skeleton.title]} />
-            <View style={[styles.block, skeleton.time]} />
+            <SkeletonBlock {...skeleton.title} />
+            <SkeletonBlock {...skeleton.time} />
           </View>
-          <View style={[styles.block, skeleton.amount]} />
-        </View>
+          <SkeletonBlock {...skeleton.amount} />
+        </Shimmer>
       ))}
     </>
   )
@@ -26,11 +27,12 @@ const useStyles = themedStyles(({ color }) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: space[16],
-    padding: space[16],
+    paddingVertical: space[12],
+    paddingHorizontal: space[16],
     borderRadius: radius[16],
-    backgroundColor: color.tile,
+    borderWidth: 1,
+    borderColor: color.tile,
+    backgroundColor: color.canvas,
   },
   who: { flex: 1, gap: space[8] },
-  block: { borderRadius: radius[8], backgroundColor: color.control },
-  mark: { width: size.rowMark, height: size.rowMark, borderRadius: radius.full },
 }))

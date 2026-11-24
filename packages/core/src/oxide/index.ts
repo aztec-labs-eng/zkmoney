@@ -709,3 +709,32 @@ export async function loadRetiredRollupSources(
   const { tuple: pinned } = extractPinnedOxideEnvTuple(manifest, opts, pinnedEntryPolicy(opts))
   return retiredRollupSources(manifest, pinned)
 }
+
+async function fetchManifest(manifestUrl: string): Promise<unknown> {
+  const response = await fetch(manifestUrl)
+  // A bare Error until the wallet's errors carry tags -- ZKM-1671
+  if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${manifestUrl})`)
+  return response.json()
+}
+
+/** Every bridge `manifestUrl` lists. A malformed entry is skipped. */
+export async function loadManifestBridges(manifestUrl: string): Promise<OxideEnvTuple[]> {
+  return oxideManifestEntries(await fetchManifest(manifestUrl)).flatMap((entry) => {
+    try {
+      return [parseDeployment(entry).tuple]
+    } catch {
+      return []
+    }
+  })
+}
+
+/** Every deployment the profile's manifest lists. On mainnet one that fails the mainnet gate is left out. */
+export async function loadManifestDeployments(config: {
+  oxideProfile: Pick<OxideEnvProfile, "manifestUrl">
+  network: Network
+}): Promise<OxideDeployment[]> {
+  return oxideManifestDeployments(
+    await fetchManifest(config.oxideProfile.manifestUrl),
+    pinnedEntryPolicy({ network: config.network }),
+  )
+}

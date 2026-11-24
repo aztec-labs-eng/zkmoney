@@ -2,7 +2,7 @@ import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { NO_SERVICE, serviceStatus } from "@obsidion/front-core"
+import { NO_SERVICE, parseRequestAmount, serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
@@ -10,16 +10,15 @@ import { BrandLockup } from "../../ui/BrandLockup"
 import { StyledQr } from "../../ui/StyledQr"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack, useLinkSharing, useWakeLock } from "../../ui/hooks"
-import { requestShareText } from "../requests/shareView"
+import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
 import { useShortRequestLink } from "../requests/shortRequestLink"
 import { useRegistrationDepositOwed } from "../registration/openRegistration"
 import { REQUESTS_PATH } from "../requests/nonContactView"
 import { RecipientNotUpgradedError, requestFromContact } from "../contacts/contactPay"
 import { errorCopy } from "../../errors/catalog"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
 import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
-import { parseRequestAmount } from "./receiveView"
 import { RequestContactPicker } from "./RequestContactPicker/RequestContactPicker"
 import { useCodeForm } from "./useCodeForm"
 import { useReceiveCode } from "./useReceiveCode"
@@ -64,10 +63,12 @@ export function ReceiveScreen() {
   const enterFull = () => {
     handOut()
     setFull(true)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     document.documentElement.requestFullscreen?.().catch(() => {})
   }
   const exitFull = () => {
     setFull(false)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
   }
   // A payment closes full screen onto the paid state; the next code shows only after Show code.

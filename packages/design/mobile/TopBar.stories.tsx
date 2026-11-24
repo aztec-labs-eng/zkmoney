@@ -16,8 +16,7 @@ function Bar({ scrolled }: { scrolled: boolean }) {
         focused={focused}
         onFocusChange={setFocused}
         label="Search"
-        placeholder="tag"
-        suffix=".zk.money"
+        placeholder="Search"
       />
       <RoundButton
         big

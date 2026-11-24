@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
   createContacts,
-  createContactsByL2,
   selectContactDirectory,
   storedContacts,
   type Contact,
@@ -213,48 +212,5 @@ describe("selectContactDirectory", () => {
     expect([directory.hydrated, directory.failed]).toEqual([true, false])
     const failed = selectContactDirectory({ records: [], loaded: false, failed: true })
     expect(failed).toEqual({ contacts: [], hydrated: false, failed: true })
-  })
-})
-
-describe("createContactsByL2", () => {
-  const SENDER = "0x" + "c0".repeat(32)
-
-  it("names a sender only by a tagged L2 contact at its address, in any case", async () => {
-    const entries: Contact[] = [
-      { name: "eve-l1", address: SENDER, addressKind: "ethereum-l1", tag: "eve" },
-      { name: "tagless", address: SENDER },
-      { name: "alice", address: SENDER.toUpperCase(), tag: "alice", addressKind: "aztec-l2" },
-    ]
-    const byL2 = createContactsByL2({
-      all: async () => entries,
-      addOrMergeContact: async (entry) => entry,
-    })
-    expect(await byL2.findByL2Address(SENDER)).toEqual({ tag: "alice" })
-    expect(await byL2.findByL2Address(bob.address)).toBeNull()
-  })
-
-  it("files a verified sender as added by the wallet, but never over a pending handshake", async () => {
-    const { contacts } = open()
-    await contacts.addEntry({
-      name: "dave",
-      tag: "dave",
-      address: L1,
-      addressKind: "pending-handshake",
-      provenance: "qr-scan",
-    })
-    const byL2 = createContactsByL2(contacts)
-    await byL2.registerL2!({ tag: "carol", l2Address: SENDER })
-    await byL2.registerL2!({ tag: "dave", l2Address: bob.address })
-    expect(
-      (await contacts.all()).map(({ tag, addressKind, autoAdded }) => ({
-        tag,
-        addressKind,
-        autoAdded,
-      })),
-    ).toEqual([
-      { tag: "dave", addressKind: "pending-handshake", autoAdded: undefined },
-      { tag: "carol", addressKind: "aztec-l2", autoAdded: true },
-    ])
-    expect(await byL2.findByL2Address(SENDER)).toEqual({ tag: "carol" })
   })
 })

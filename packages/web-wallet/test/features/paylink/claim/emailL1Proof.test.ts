@@ -6,38 +6,29 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const mocks = vi.hoisted(() => ({
   login: vi.fn(),
-  generate: vi.fn(),
+  prepare: vi.fn(),
+  prove: vi.fn(),
   assertEmail: vi.fn(),
   nonce: vi.fn(() => "nonce"),
-}))
-vi.mock("../../../../src/features/paylink/googleRelay", () => ({
-  signInWithGoogleIdToken: mocks.login,
-}))
-vi.mock("../../../../src/features/paylink/zkJwtProver", () => ({ WebZkJwtProver: class {} }))
-vi.mock("../../../../src/platform/storage/MskWebCryptoProvider", () => ({
-  MskWebCryptoProvider: class {},
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/sdk")>()
   return {
+    ...actual,
     assertJwtEmailMatchesCommitment: mocks.assertEmail,
+    prepareJwtFromProvider: mocks.prepare,
     PaylinkService: { computeNonce: mocks.nonce },
     EmailMismatchError: class extends Error {},
-    paylinkL1Caller: actual.paylinkL1Caller,
-    plainUserPayload: actual.plainUserPayload,
-    stablecoinUserPayload: actual.stablecoinUserPayload,
   }
 })
-vi.mock("@obsidion/front-core", () => ({
-  generateZkJwtProof: mocks.generate,
-}))
-const { emailL1Caller, obtainEmailL1Proof } = await import(
-  "../../../../src/features/paylink/emailClaim"
-)
+const { emailL1Caller, obtainEmailL1Proof } = await import("@obsidion/front-core")
 const { paylinkL1Caller, plainUserPayload, stablecoinUserPayload } = await vi.importActual<
   typeof import("@obsidion/sdk")
 >("@obsidion/sdk")
-const page = { config: { googleClientId: "google-client" }, noirWasm: async () => {} } as never
+const page = {
+  config: { googleClientId: "google-client" },
+  platform: { googleSignIn: { idToken: mocks.login }, provers: { zkJwt: { prove: mocks.prove } } },
+} as never
 const recipient = "0x2222222222222222222222222222222222222222"
 const executor = "0x3333333333333333333333333333333333333333"
 const stablecoinExecutor = "0x5555555555555555555555555555555555555555"
@@ -55,12 +46,13 @@ const bundle = () => ({
   proof: ["proof"],
   vkey: ["key"],
   publicInputs: [caller.toString(), "0x02", "0x03", "0x04", "0x05", "0x06", "0x07"],
-  metadata: { email: params.email },
 })
+const input = { jwt: "inputs" }
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.login.mockResolvedValue("jwt")
-  mocks.generate.mockResolvedValue(bundle())
+  mocks.prepare.mockResolvedValue({ input, jwk_id: "key-id", email: params.email })
+  mocks.prove.mockResolvedValue(bundle())
   mocks.assertEmail.mockImplementation(() => {})
 })
 
@@ -93,26 +85,25 @@ describe("email withdrawal verification", () => {
   it("opens Google immediately and binds the nonce and prover to the caller without account access", async () => {
     const controller = new AbortController()
     const result = obtainEmailL1Proof(page, caller, params, vi.fn(), () => true, controller.signal)
-    expect(mocks.login).toHaveBeenCalledWith(
-      "nonce",
-      "google-client",
-      params.email,
-      controller.signal,
-    )
+    expect(mocks.login).toHaveBeenCalledWith({
+      nonce: "nonce",
+      clientId: "google-client",
+      loginHint: params.email,
+      signal: controller.signal,
+    })
     await expect(result).resolves.toMatchObject({ public_inputs: bundle().publicInputs })
     expect(mocks.nonce).toHaveBeenCalledWith(expect.any(BigInt), caller.toBigInt())
-    expect(mocks.generate).toHaveBeenCalledWith(
-      expect.anything(),
+    expect(mocks.prepare).toHaveBeenCalledWith(
       "jwt",
-      "google",
       expect.any(BigInt),
-      caller.toString(),
-      expect.any(Function),
+      expect.anything(),
+      "google",
     )
+    expect(mocks.prove).toHaveBeenCalledWith(input, caller.toString())
   })
 
   it("discards a late proof and rejects a mismatched returned destination", async () => {
-    mocks.generate.mockImplementationOnce(async () => {
+    mocks.prove.mockImplementationOnce(async () => {
       active = false
       return bundle()
     })
@@ -120,7 +111,7 @@ describe("email withdrawal verification", () => {
     await expect(obtainEmailL1Proof(page, caller, params, vi.fn(), () => active)).rejects.toThrow(
       "Cancelled",
     )
-    mocks.generate.mockResolvedValueOnce({
+    mocks.prove.mockResolvedValueOnce({
       ...bundle(),
       publicInputs: ["0x01", ...bundle().publicInputs.slice(1)],
     })

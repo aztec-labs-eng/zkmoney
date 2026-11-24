@@ -8,6 +8,7 @@ packages:
   - packages/oxide-build
   - packages/sdk
   - packages/front-core
+  - packages/wallet-features
   # The Aztec v5 source generation: its build checks out and builds the pinned v5 wallet commit.
   - packages/generation-v5
   - packages/mobile-prover

@@ -1,0 +1,264 @@
+import type {
+  ActivityItem,
+  BusyWork,
+  EngineAccount,
+  EngineContact,
+  EngineFailure,
+  EngineMethod,
+  EnginePayment,
+  EngineReply,
+  EngineRequests,
+  EngineState,
+  PaymentRunningStep,
+} from "@obsidion/mobile-engine/protocol"
+import type { EngineClient } from "../engineClient/engineClient.ts"
+import { copy } from "./demo.copy.ts"
+import { demoTag, readDemoScan } from "./demoScan.ts"
+import {
+  atomicOf,
+  DECIMALS,
+  demoLink,
+  demoState,
+  FAILING_TAG,
+  PEOPLE,
+  recentTags,
+} from "./demoState.ts"
+
+/**
+ * The steps a demo payment runs, each on a timer. Its passkey step is a simulated approval: no
+ * passkey is asked, and nothing signs.
+ */
+export const STEPS: readonly (readonly [PaymentRunningStep, number])[] = [
+  ["preparing", 1_200],
+  ["passkey", 2_000],
+  ["proving", 2_500],
+  ["sending", 1_000],
+]
+
+/** How long after the node would have a demo payment it lands in a block. */
+export const SETTLE_MS = 5_000
+
+/** How long a demo paylink can be claimed, were it real. */
+const CLAIMABLE_MS = 7 * 86_400_000
+
+/** The newest block, which nothing in the demo reads. */
+const BLOCK = 1_024
+
+/** What the demo refuses: a sign-in, a sign-out and a passkey, which would reach a real account. */
+export const REFUSED: EngineFailure = {
+  code: "demo.refused",
+  detail: "the demo holds no account and asks for no passkey",
+}
+
+/** The demo's time: its payment steps wait on it, and a test drives it. */
+export interface DemoClock {
+  now(): number
+  wait(ms: number): Promise<void>
+}
+
+const realClock: DemoClock = {
+  now: () => Date.now(),
+  wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}
+
+class Refusal extends Error {
+  failure: EngineFailure
+  constructor(failure: EngineFailure) {
+    super(failure.code)
+    this.failure = failure
+  }
+}
+
+function refuse(code: string, detail: string): never {
+  throw new Refusal({ code, detail })
+}
+
+function refused(): never {
+  throw new Refusal(REFUSED)
+}
+
+type Handlers = {
+  [M in EngineMethod]: (params: EngineRequests[M]["params"]) => Promise<EngineRequests[M]["result"]>
+}
+
+/** A contact as the user saved them, no longer one the wallet filed. */
+const saved = ({ tag, name, address }: EngineContact): EngineContact => ({ tag, name, address })
+
+/**
+ * The wallet as the screens read it, for the demo: a sample account served from memory. It takes
+ * no native module, so it can't reach the signer or the phone's storage, and it makes no network
+ * call. A payment runs its steps on timers and moves the balance and the activity once it lands.
+ */
+export function createDemoEngineClient(clock: DemoClock = realClock): EngineClient {
+  let state: EngineState = demoState(clock.now())
+  /** A payment runs until it lands or fails: the page takes one at a time. */
+  let paying = false
+  /** Payments and links made so far, which number the next. */
+  let made = 0
+  const listeners = new Set<() => void>()
+  const set = (next: EngineState) => {
+    state = next
+    for (const listener of listeners) listener()
+  }
+  const account = () => state.account as Required<EngineAccount>
+  const setAccount = (change: (current: Required<EngineAccount>) => EngineAccount) =>
+    set({ ...state, account: change(account()) })
+  const setContacts = (change: (all: readonly EngineContact[]) => EngineContact[]) =>
+    setAccount((current) => {
+      const all = change(current.contacts.all)
+      return {
+        ...current,
+        contacts: { ...current.contacts, all, recent: recentTags(current.activity.items, all) },
+      }
+    })
+  const file = (tag: string, address: string) =>
+    setContacts((all) =>
+      all.some((c) => c.tag === tag)
+        ? all.map((c) => (c.tag === tag ? saved(c) : c))
+        : [...all, { tag, name: copy.names[tag] ?? tag, address }],
+    )
+  const step = (payment: EnginePayment) => setAccount((current) => ({ ...current, payment }))
+
+  /** Runs a payment's steps until the node would have it, and lands it a while after. */
+  const pay = async (
+    kind: BusyWork,
+    { amount, note }: { amount: string; note?: string },
+    tag: string | undefined,
+    listed: (at: number, figure: ActivityItem["amount"], id: number) => ActivityItem,
+  ) => {
+    if (paying) refuse("operation.running", "a demo payment is on its way")
+    const atomic = atomicOf(amount)
+    if (!atomic) refuse("invariant", `"${amount}" is not an amount above zero`)
+    if (atomic > BigInt(account().balance.atomic))
+      refuse("tx.failed", "the demo account holds less than that")
+    paying = true
+    const about = { kind, amount, ...(tag && { tag }) }
+    for (const [running, ms] of STEPS) {
+      step({ ...about, step: running, since: clock.now() })
+      await clock.wait(ms)
+    }
+    if (tag === FAILING_TAG) {
+      paying = false
+      const failure = { code: "tx.failed", detail: `the demo fails every payment to @${tag}` }
+      step({ ...about, step: "failed", since: clock.now(), during: "sending", failure })
+      throw new Refusal(failure)
+    }
+    const id = ++made
+    const txHash = `0x${"de70".repeat(15)}${id.toString(16).padStart(4, "0")}`
+    step({ ...about, step: "sent", since: clock.now(), txHash })
+    void clock.wait(SETTLE_MS).then(() => {
+      paying = false
+      // The activity lists it now, and its items carry no transaction for Wallet to match the
+      // payment to, so the payment goes as its row arrives.
+      setAccount(({ payment: _landed, ...current }) => {
+        const item = listed(clock.now(), { atomic: String(atomic), decimals: DECIMALS }, id)
+        const items = [{ ...item, ...(note && { note }) }, ...current.activity.items]
+        return {
+          ...current,
+          balance: { ...current.balance, atomic: String(BigInt(current.balance.atomic) - atomic) },
+          activity: { ...current.activity, items },
+          contacts: { ...current.contacts, recent: recentTags(items, current.contacts.all) },
+        }
+      })
+    })
+    return { txHash, id }
+  }
+
+  const handlers: Handlers = {
+    blockNumber: async () => BLOCK,
+    signIn: async () => refused(),
+    signInAction: async () => refused(),
+    signOut: async () => refused(),
+    createPasskey: async () => refused(),
+    createPasskeyFromRecord: async () => refused(),
+    async findTag({ tag: typed }) {
+      const tag = demoTag(typed) ?? refuse("name.invalid", `"${typed}" is not a name`)
+      if (tag === account().tag) return { tag, payable: true, address: account().address }
+      const found = PEOPLE.find((p) => p.tag === tag)
+      return found ? { tag, payable: true, address: found.address } : { tag, payable: false }
+    },
+    async send(payment) {
+      const payee = PEOPLE.find((p) => p.tag === demoTag(payment.tag))
+      if (!payee) refuse("contact.unregistered", `nobody in the demo is @${payment.tag}`)
+      const { txHash } = await pay("send", payment, payee.tag, (ts, figure, id) => ({
+        id: `demo-sent-${id}`,
+        ts,
+        direction: "out",
+        pending: false,
+        amount: figure,
+        kind: "transfer",
+        state: "success",
+        counterparty: { tag: payee.tag, address: payee.address },
+      }))
+      file(payee.tag, payee.address)
+      return { txHash }
+    },
+    async createPaylink(payment) {
+      const { txHash, id } = await pay("createPaylink", payment, undefined, (ts, figure, id) => ({
+        id: `demo-link-${id}`,
+        ts,
+        direction: "out",
+        pending: false,
+        amount: figure,
+        kind: "paylink",
+        state: "success",
+        created: true,
+        title: "Sent via paylink",
+        label: "Unclaimed",
+        url: demoLink("paylink", id),
+        claimableUntil: Math.floor((ts + CLAIMABLE_MS) / 1000),
+      }))
+      return { txHash, url: demoLink("paylink", id) }
+    },
+    createRequestLink: async () => ({ url: demoLink("request", ++made) }),
+    async addContact({ tag, address }) {
+      const found = PEOPLE.find((p) => p.tag === tag)
+      if (!found) refuse("contact.unregistered", `nobody in the demo is @${tag}`)
+      if (found.address !== address) return "changed"
+      file(tag, address)
+      return "added"
+    },
+    async renameContact({ tag, name }) {
+      setContacts((all) => all.map((c) => (c.tag === tag ? { ...c, name: name.trim() || tag } : c)))
+      return null
+    },
+    async removeContact({ tag }) {
+      setContacts((all) => all.filter((c) => c.tag !== tag))
+      return null
+    },
+    readScan: async ({ text }) => readDemoScan(text, account(), account().contacts.all),
+    async savePrefs(changes) {
+      set({ ...state, prefs: { hideBalances: false, ...state.prefs, ...changes } })
+      return null
+    },
+  }
+
+  async function answer<M extends EngineMethod>(
+    method: M,
+    params: EngineRequests[M]["params"],
+  ): Promise<EngineReply<M>> {
+    try {
+      return { ok: true, value: await handlers[method](params) }
+    } catch (e) {
+      const failure = e instanceof Refusal ? e.failure : { code: "invariant", detail: String(e) }
+      return { ok: false, failure }
+    }
+  }
+
+  return {
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+    getRemembered: () => undefined,
+    forgetRemembered: () => undefined,
+    start: () => Promise.resolve(),
+    request: answer,
+    requestSigned: (method, params) => answer(method, params),
+    requestCreating: async () => ({ ok: false, failure: REFUSED }),
+    passkeyDomain: undefined,
+    signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
+    demo: true,
+  }
+}

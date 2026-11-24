@@ -10,7 +10,7 @@ export function useNotUpgradedTags(tags: readonly string[]): ReadonlySet<string>
   const session = useSession()
   const [stale, setStale] = useState<ReadonlySet<string>>(new Set())
   const key = [...new Set(tags.map((t) => t.toLowerCase()))].sort().join("\n")
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (!key) return
     let live = true
@@ -20,10 +20,12 @@ export function useNotUpgradedTags(tags: readonly string[]): ReadonlySet<string>
         const resolution = await session.page.chain
           .tagResolution(tag)
           .read()
+          // eslint-disable-next-line local/no-swallow -- ZKM-1671
           .catch(() => undefined)
         if (resolution?.status === "resolved") {
           await accountContacts(session)
             .updateL2Address(tag, resolution.l2Address)
+            // eslint-disable-next-line local/no-swallow -- ZKM-1671
             .catch(() => undefined)
         }
         return resolution?.status === "staleRollup" ? tag : undefined

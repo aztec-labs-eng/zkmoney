@@ -1,5 +1,11 @@
-import { upgradeApprovals, type MigrationQueueJob } from "../runMigrationQueue"
-import { backgroundSend, runGatedMigrationQueue } from "../gatedMigration"
+import {
+  upgradeApprovals,
+  type MigrationQueueJob,
+} from "@obsidion/wallet-features/engine/migration/runMigrationQueue"
+import {
+  backgroundSend,
+  runGatedMigrationQueue,
+} from "@obsidion/wallet-features/engine/migration/gatedMigration"
 import { reloadPage, walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import { Modal } from "../../../ui/Modal"
@@ -34,6 +40,7 @@ import {
   paylinkRefundEligibility,
   type ResidualItem,
   WalletSyncCoordinator,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore, useResource } from "@obsidion/front-core/react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -65,7 +72,7 @@ import {
 } from "../migrationFunnel"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
 import { saveSetting } from "../../../platform/storage/deviceKeys"
-import type { HistoricResidualSummary } from "../historicResiduals"
+import type { HistoricResidualSummary } from "@obsidion/wallet-features/engine/migration/historicResiduals"
 import {
   migrationFeatureListed,
   probeAccountResiduals,
@@ -77,17 +84,18 @@ import {
   ManifestUnavailableError,
   watchForFeature,
   watchForFreeze,
-} from "../freezeWatch"
+} from "@obsidion/wallet-features/engine/migration/freezeWatch"
 import { itemNote, lockedUntil, money } from "../residualNotes"
-import { useSession, type Session } from "../../../session/session"
+import { useSession } from "../../../session/session"
+import { runListedOperation } from "@obsidion/wallet-features/operations/operations"
 import {
-  isFlowCancelled,
-  runListedOperation,
-  useBusyLabel,
+  useCurrentOperation,
   useLeavingLosesTransaction,
   useUserFlowActive,
-} from "../../operations/operations"
-import { upgradeVerdict } from "../../actionGate"
+} from "../../operations/useOperations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import { upgradeVerdict } from "@obsidion/wallet-features/actionGate"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "../UpgradeIntro"
@@ -103,10 +111,14 @@ import {
 } from "../upgradeFlow"
 import { BugReportModal } from "../../../ui/FeedbackModals"
 import { ErrorSheet } from "../../cutover/sheets"
-import { upgradeDoneCopy, upgradingCopy } from "../../cutover/cutoverCopy"
+import { upgradeDoneCopy, upgradingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import { useNetworkReady } from "../../cutover/networkReady"
 import { notifyIfArmed } from "../../cutover/notify"
-import { queueProgress, upgradeProgress, upgradeSteps } from "../../cutover/upgradeProgress"
+import {
+  queueProgress,
+  upgradeProgress,
+  upgradeSteps,
+} from "@obsidion/wallet-features/cutover/upgradeProgress"
 import { WINDOW_ENDS } from "../../../upgradeFreeze"
 import { useBackGuard } from "../backGuard"
 import {
@@ -121,21 +133,25 @@ import {
   upgradePhaseText,
   upgradeStopReason,
   upgradeStopText,
-} from "../upgradeCopy"
+} from "@obsidion/wallet-features/migration/upgradeCopy"
 import "../migration.css"
+import { sourceChainOpener } from "../../../platform/sourceChain"
 import {
   createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
   webMetadataMigrationKey,
-} from "../createWebMetadataMigration"
+} from "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"
 import {
   migrationDialogReason,
   setUpgradeStatus,
   useMigrationDialogRequest,
   type MigrationDialogReason,
-  type UpgradeState,
 } from "../migrationDialog"
-import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
+import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
+import {
+  oldVersionWithdrawals,
+  setWithdrawableSources,
+} from "@obsidion/wallet-features/engine/migration/oldVersionWithdraw"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
@@ -148,17 +164,17 @@ import {
   releaseOldHoldingsWait,
   setOldVersionDestinations,
   upgradeMovedFunds,
-  useOldVersionHoldings,
-} from "../oldVersionBalance"
+} from "@obsidion/wallet-features/engine/migration/oldVersionBalance"
+import { useOldVersionHoldings } from "../useOldVersionHoldings"
 import {
   acquireUpgradeLock,
   checkUpgradeLock,
   releaseUpgradeLock,
-  useUpgradeLock,
-} from "../upgradeLock"
-import { savingsTotal, sharePriceAt } from "../../savings/savingsLine"
+} from "@obsidion/wallet-features/engine/migration/upgradeLock"
+import { useUpgradeLock } from "../useUpgradeLock"
+import { savingsTotal, sharePriceAt } from "@obsidion/front-core"
 import styles from "./MigrationDetectionMount.module.css"
-import copy from "./MigrationDetectionMount.copy"
+import copy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { fmt } from "../../../lib/fmt"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
@@ -246,7 +262,7 @@ export function MigrationDetectionMount() {
   // Its Reload would end a running proof, so the prompt waits for the transaction to settle.
   const losesTransaction = useLeavingLosesTransaction()
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const [resumeSource, setResumeSource] = useState<OxideEnvTuple | null>(null)
   const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
   // The approvals of every run of the upgrade, counted as one; unset, the shown run's own count.
@@ -310,7 +326,7 @@ export function MigrationDetectionMount() {
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const check = () =>
-      checkUpgradeLock(config, account).catch((error) => {
+      checkUpgradeLock(session.page, account).catch((error) => {
         console.warn("[migration] upgrade lock check failed:", error)
         // eslint-disable-next-line local/timer-in-view -- ZKM-1625
         if (live) timer = setTimeout(check, LOCK_RETRY_MS)
@@ -320,7 +336,7 @@ export function MigrationDetectionMount() {
       live = false
       clearTimeout(timer)
     }
-  }, [config, obsidionAccount])
+  }, [session.page, obsidionAccount])
   // Boot decides once, before the wallet shows, whether 1 Choose stands in for Home while the check
   // runs: from this browser's last answer, else whether the account's L1 record still waits for the
   // upgrade, read within `RECORD_CHECK_WAIT_MS`.
@@ -335,7 +351,7 @@ export function MigrationDetectionMount() {
     const decide = (choose: boolean) => {
       if (live) setBootChoice((now) => (now?.account === account ? now : { account, choose }))
     }
-    const answered = upgradeMovedFunds(config, account)
+    const answered = upgradeMovedFunds(session.page, account)
     if (answered !== undefined) decide(answered)
     // eslint-disable-next-line local/timer-in-view -- ZKM-1625
     const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
@@ -359,7 +375,7 @@ export function MigrationDetectionMount() {
       ? undefined
       : bootChoice?.account === account
       ? bootChoice.choose
-      : upgradeMovedFunds(config, account)
+      : upgradeMovedFunds(session.page, account)
   const mainBalance = useStore(balances.view)
   const oldHoldings = useOldVersionHoldings()
   // Old versions not read yet hold the boot sync open.
@@ -414,7 +430,7 @@ export function MigrationDetectionMount() {
         console.warn("[migration] re-probe failed:", error)
         if (error instanceof ManifestUnavailableError && scan === scans.current) {
           clearTimeout(probeRetry.current)
-          // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+          // eslint-disable-next-line local/timer-in-view -- ZKM-1625
           probeRetry.current = setTimeout(() => void refresh({ ifIdle: true }), FREEZE_POLL_MS)
         }
         return
@@ -430,7 +446,11 @@ export function MigrationDetectionMount() {
         return
       }
       setCurrent(found.current)
-      setOldVersionDestinations(config, found.current.portal, found.destinations ?? NO_DESTINATIONS)
+      setOldVersionDestinations(
+        session.page,
+        found.current.portal,
+        found.destinations ?? NO_DESTINATIONS,
+      )
       setDestinations(found.destinations ?? NO_DESTINATIONS)
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
@@ -438,7 +458,7 @@ export function MigrationDetectionMount() {
       // A source that froze since the last probe is historic now.
       setHistoric(found.historic ?? [])
     },
-    [session, config, obsidionWallet, obsidionAccount, identity],
+    [session, obsidionWallet, obsidionAccount, identity],
   )
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => clearTimeout(probeRetry.current), [refresh])
@@ -466,7 +486,11 @@ export function MigrationDetectionMount() {
       setProbed(true)
       if (!found) return
       setCurrent(found.current)
-      setOldVersionDestinations(config, found.current.portal, found.destinations ?? NO_DESTINATIONS)
+      setOldVersionDestinations(
+        session.page,
+        found.current.portal,
+        found.destinations ?? NO_DESTINATIONS,
+      )
       setDestinations(found.destinations ?? NO_DESTINATIONS)
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
@@ -531,6 +555,7 @@ export function MigrationDetectionMount() {
             deposits: sipaDeposits,
             auth,
             own: session,
+            sourceChain: sourceChainOpener(session.page, auth),
             handle: identity.get().value?.handle,
             contractService,
             toTokenService: await destinationTokenService(
@@ -742,7 +767,7 @@ export function MigrationDetectionMount() {
           }
           await balanceStore
             .write(
-              oldVersionScope(config, tuple.portal, obsidionAccount.getAddress().toString()),
+              oldVersionScope(session.page, tuple.portal, obsidionAccount.getAddress().toString()),
               tuple.l2Token,
               0n,
             )
@@ -761,6 +786,7 @@ export function MigrationDetectionMount() {
               deposits: sipaDeposits,
               auth,
               own: session,
+              sourceChain: sourceChainOpener(session.page, auth),
               handle: identity.get().value?.handle,
               contractService,
               toTokenService: await destinationTokenService(
@@ -791,7 +817,7 @@ export function MigrationDetectionMount() {
       if (cancelled) return
       setChecked({ residuals, quotes: next, prices, failed })
       setHoldingsUnread(unread)
-      if (!unread) markOldHoldingsRead(config, obsidionAccount.getAddress().toString())
+      if (!unread) markOldHoldingsRead(session.page, obsidionAccount.getAddress().toString())
     })()
     return () => {
       cancelled = true
@@ -849,7 +875,12 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!awaitingPortals) return
     const awaiting = residuals.filter((r) => r.awaitingFreeze).map((r) => r.tuple)
-    return watchForFreeze(config, awaiting, () => void refresh(), session.page.pace)
+    return watchForFreeze(
+      session.page.chain.l1Client(),
+      awaiting,
+      () => void refresh(),
+      session.page.pace,
+    )
     // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
   }, [awaitingPortals, refresh, session.page.pace])
@@ -878,6 +909,7 @@ export function MigrationDetectionMount() {
                   deposits: sipaDeposits,
                   auth,
                   own: session,
+                  sourceChain: sourceChainOpener(session.page, auth),
                   handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: await destinationTokenService(
@@ -900,6 +932,7 @@ export function MigrationDetectionMount() {
                   deposits: sipaDeposits,
                   auth,
                   own: session,
+                  sourceChain: sourceChainOpener(session.page, auth),
                   handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: tokenService,
@@ -929,7 +962,7 @@ export function MigrationDetectionMount() {
   useEffect(() => setWithdrawableSources(withdrawable), [withdrawable])
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => setWithdrawableSources([]), [])
-  const withdrawn = useOldVersionWithdrawals()
+  const withdrawn = useStore(oldVersionWithdrawals)
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (withdrawn) void refresh()
@@ -1028,6 +1061,7 @@ export function MigrationDetectionMount() {
           deposits: sipaDeposits,
           auth,
           own: session,
+          sourceChain: sourceChainOpener(session.page, auth),
           handle: identity.get().value?.handle,
           contractService: ask.contractService,
           toTokenService: ask.tokenService,
@@ -1087,16 +1121,16 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!obsidionAccount) return
     if (probed && scanned && !metadataFlow)
-      markOldHoldingsRead(config, obsidionAccount.getAddress().toString())
+      markOldHoldingsRead(session.page, obsidionAccount.getAddress().toString())
     releaseOldHoldingsWait(probed && !scanned)
-  }, [config, obsidionAccount, probed, scanned, metadataFlow])
+  }, [session.page, obsidionAccount, probed, scanned, metadataFlow])
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => releaseOldHoldingsWait(false), [])
   // No check has read every old version yet, and the last one left one unread.
   const holdingsMissing =
     holdingsUnread &&
     !!obsidionAccount &&
-    !oldHoldingsRead(config, obsidionAccount.getAddress().toString())
+    !oldHoldingsRead(session.page, obsidionAccount.getAddress().toString())
   const source =
     resumeSource ??
     (registrationNeeded ? current : registrationNeeded === false ? fundsOnly[0]?.tuple : undefined)
@@ -1352,11 +1386,11 @@ export function MigrationDetectionMount() {
     if (!obsidionAccount || !metadataFlow) return
     if (state === "offered" || state === "finishing" || state === "none")
       markUpgradeMovesFunds(
-        config,
+        session.page,
         obsidionAccount.getAddress().toString(),
         state === "offered" && funded,
       )
-  }, [config, obsidionAccount, metadataFlow, state, funded])
+  }, [session.page, obsidionAccount, metadataFlow, state, funded])
   // A run the user started here ends: a stop asks for the user, an upgraded account shows 5 Done, and
   // a declined prompt 2 Sign again. A run still arriving stays the user's until one of these.
   const runStopped =
@@ -1401,13 +1435,13 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (state !== "none" || !obsidionAccount) return
     let timer: ReturnType<typeof setTimeout> | undefined
-    releaseUpgradeLock(config, obsidionAccount.getAddress().toString()).catch((error) => {
+    releaseUpgradeLock(session.page, obsidionAccount.getAddress().toString()).catch((error) => {
       console.warn("[migration] upgrade lock release failed:", error)
       // eslint-disable-next-line local/timer-in-view -- ZKM-1625
       timer = setTimeout(() => setReleaseRetries((n) => n + 1), LOCK_RETRY_MS)
     })
     return () => clearTimeout(timer)
-  }, [config, state, obsidionAccount, releaseRetries])
+  }, [session.page, state, obsidionAccount, releaseRetries])
   // A held action goes ahead once the gate would let a press through now.
   const lock = useUpgradeLock(obsidionAccount?.getAddress().toString())
   const cleared = !upgradeVerdict({
@@ -1510,6 +1544,7 @@ export function MigrationDetectionMount() {
         deposits: sipaDeposits,
         auth,
         own: session,
+        sourceChain: sourceChainOpener(session.page, auth),
         handle: identity.get().value?.handle,
         contractService: contractService!,
         toTokenService: await destinationTokenService(
@@ -1611,7 +1646,7 @@ export function MigrationDetectionMount() {
     left.current = false
     try {
       const address = obsidionAccount.getAddress().toString()
-      await acquireUpgradeLock(config, address, heldMain, heldSavings)
+      await acquireUpgradeLock(session.page, address, heldMain, heldSavings)
       const lead = registers ? undefined : await registrationLead(run.signal)
       if (lead) setUpdatesAccount(true)
       if (upgradeSources.length > 1 || registers || lead) {
@@ -1650,6 +1685,7 @@ export function MigrationDetectionMount() {
             jobs,
             {
               signal: run.signal,
+              runMetadata: runMetadataMigration,
               onPrepared: () => {
                 approved = true
                 setPrepared(true)
@@ -1702,6 +1738,7 @@ export function MigrationDetectionMount() {
           deposits: sipaDeposits,
           auth,
           own: session,
+          sourceChain: sourceChainOpener(session.page, auth),
           handle: identity.get().value?.handle,
           contractService,
           toTokenService: await destinationTokenService(
@@ -1732,6 +1769,7 @@ export function MigrationDetectionMount() {
         }
         const sent = await runListedOperation(
           session,
+          flowCancelled(session.page.platform),
           {
             operationId: `migration_${crypto.randomUUID()}`,
             flow: "migration",
@@ -1807,7 +1845,7 @@ export function MigrationDetectionMount() {
       if (
         !left.current &&
         !run.signal.aborted &&
-        !isFlowCancelled(error) &&
+        !flowCancelled(session.page.platform)(error) &&
         !(error instanceof UpgradeStopped)
       ) {
         reportMigrationError(obsidionAccount.getAddress().toString(), error, runSource)

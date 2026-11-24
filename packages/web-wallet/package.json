@@ -59,6 +59,7 @@
     "@obsidion/generation-v5": "workspace:*",
     "@obsidion/passkey-web": "workspace:*",
     "@obsidion/sdk": "workspace:*",
+    "@obsidion/wallet-features": "workspace:*",
     "@obsidion/web-ds": "workspace:*",
     "@rainbow-me/rainbowkit": "^2.2.11",
     "@sentry/browser": "11.11.0",

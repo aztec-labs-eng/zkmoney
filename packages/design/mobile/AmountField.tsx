@@ -14,8 +14,10 @@ export interface AmountFieldProps {
   label: string
   placeholder?: string
   autoFocus?: boolean
-  /** Under the amount: what there is to spend, such as "Balance: $12.00". */
+  /** Under the amount: what there is to spend, such as "Available: $12.00". */
   note?: string
+  /** What VoiceOver says for the note, when its text does not read aloud, such as a hidden balance. */
+  noteLabel?: string
   /** A chip beside the note, such as Max. */
   action?: { label: string; onPress(): void }
   error?: string
@@ -29,6 +31,7 @@ export function AmountField({
   placeholder = `${SIGN}0.00`,
   autoFocus,
   note,
+  noteLabel,
   action,
   error,
 }: AmountFieldProps) {
@@ -46,7 +49,6 @@ export function AmountField({
           keyboardType="decimal-pad"
           autoFocus={autoFocus}
           autoCorrect={false}
-          returnKeyType="done"
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           placeholderTextColor={color.textSecondary}
@@ -56,7 +58,7 @@ export function AmountField({
         {(note || action) && (
           <View style={styles.under}>
             {note && (
-              <Text variant="caption" tone="secondary">
+              <Text variant="caption" tone="secondary" accessibilityLabel={noteLabel}>
                 {note}
               </Text>
             )}

@@ -23,6 +23,10 @@ dependencies {
   implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
   // When the app leaves and returns to the foreground. The version the app already resolves.
   implementation "androidx.lifecycle:lifecycle-process:2.6.2"
+  // The launch screen, held until the app's first content, on Android 12's splash screen and before it.
+  implementation "androidx.core:core-splashscreen:1.2.0"
+  // React Native's marker for a root view's first content, which ends the launch screen's hold.
+  implementation "com.facebook.react:react-android"
   // The JVM unit tests. Android's own org.json is a stub off a phone.
   testImplementation "junit:junit:4.13.2"
   testImplementation "org.json:json:20260814"

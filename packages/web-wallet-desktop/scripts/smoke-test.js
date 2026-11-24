@@ -1254,16 +1254,17 @@ async function main() {
     assert.ok(!localArgs.some((value) => value.startsWith("--host-resolver-rules=")))
     assert.ok(localArgs.includes(`--app=https://localhost:${port}/`))
 
-    // a fixed localPort is honored (localhost mode: the port is part of the origin)
+    // a fixed localPort is honored (localhost mode: the port is part of the origin): on a taken
+    // port the listen fails and moves to no other. `server` holds `port`, so no other process can
+    // decide the outcome.
     const fixedServer = createLocalHttpsServer({
       hostname: "localhost",
       webRoot,
       certPem: tls.certPem,
       keyPem: tls.keyPem,
     })
-    const fixedPort = await listenOnLoopback(fixedServer, port + 1)
-    assert.equal(fixedPort, port + 1)
-    await new Promise((resolve) => fixedServer.close(resolve))
+    await assert.rejects(listenOnLoopback(fixedServer, port), { code: "EADDRINUSE", port })
+    assert.equal(fixedServer.listening, false)
     const localTls = loadOrCreateCertificate({
       hostname: "localhost",
       certificateDays: 2,
@@ -1284,5 +1285,6 @@ async function main() {
 
 main().catch((error) => {
   console.error(error)
-  process.exitCode = 1
+  // A failure leaves its servers listening, which would keep the process alive.
+  process.exit(1)
 })

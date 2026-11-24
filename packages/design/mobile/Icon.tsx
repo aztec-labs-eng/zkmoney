@@ -1,6 +1,6 @@
 import type { ComponentType } from "react"
 import Svg, { Circle, G, Path, Rect, type CommonPathProps } from "react-native-svg"
-import { icons, redesignIcons, type IconGlyph, type IconShape } from "../core/src/icons"
+import { icons, phoneIcons, redesignIcons, type IconGlyph, type IconShape } from "../core/src/icons"
 
 /**
  * The glyphs the app draws, by the names its screens use: the redesign's, where its artboards draw one, then the web
@@ -24,6 +24,11 @@ const glyphs = {
   "copy": redesignIcons.copy,
   "link": redesignIcons.link,
   "history-clock": redesignIcons["clock-counter-clockwise"],
+  "wallet": redesignIcons.wallet,
+  "shield-check": redesignIcons["shield-check"],
+  "eye": phoneIcons.eye,
+  "settings": phoneIcons.settings,
+  "eye-off": icons["eye-off"],
   "person": redesignIcons.user,
   "check": redesignIcons["check-bold"],
   "clock": icons.clock,
@@ -38,6 +43,12 @@ const glyphs = {
   "trash": icons.trash,
   "user-follow": icons["user-follow"],
   "user-unfollow": icons["user-unfollow"],
+  "alert": icons["alert-triangle"],
+  "info": icons["info-circle"],
+  "key": icons.key,
+  "fingerprint": icons.fingerprint,
+  "hourglass": icons.hourglass,
+  "scan": icons.scan,
 } satisfies Record<string, IconGlyph>
 
 export type IconName = keyof typeof glyphs

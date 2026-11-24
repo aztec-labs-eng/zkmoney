@@ -1,7 +1,7 @@
 /** The bridge-out quote and routes Queries, and the floor an answer names. */
 import { describe, expect, it, vi } from "vitest"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/front-core"
+import { WalletError, SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "@obsidion/front-core"
 import {
   ACROSS_INPUT_TO_DAI,
   acrossBridgeOut,
@@ -9,16 +9,8 @@ import {
   bridgeOutQueries,
   type BridgeOutAsk,
   type BridgeOutPriced,
-} from "../../../src/features/withdraw/bridgeOutQuote"
-import {
-  SWAP_QUOTE_MAX_AGE_MS,
-  SWAP_QUOTE_REFRESH_MS,
-} from "../../../src/features/withdraw/swapQuotes"
-import {
-  DEMO_ACROSS_EXIT,
-  DEMO_OXIDE_DEPLOYMENT,
-  DEMO_OXIDE_TUPLE,
-} from "../../../src/dev/demoFixtures"
+} from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
+import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { defaultConfig } from "../../support/page"
 import { testQuery } from "../../support/query"
 
@@ -112,11 +104,7 @@ describe("bridgeOutRoutes", () => {
 })
 
 describe("acrossBridgeOut", () => {
-  const ACROSS = {
-    apiUrl: "https://across.example",
-    chains: [],
-    oxide: { exit: DEMO_ACROSS_EXIT.id },
-  }
+  const ACROSS = { apiUrl: "https://across.example", chains: [] }
   /** A retired deployment a link still holds: its own bridge, executor and escrow factory. */
   const RETIRED = {
     ...DEMO_OXIDE_TUPLE,
@@ -133,14 +121,11 @@ describe("acrossBridgeOut", () => {
     const executorAt = vi.fn((address: string) => ({
       read: async () => ({ address, fee: RETIRED_FEE, portal: RETIRED.portal }),
     }))
+    // The page names the escrow factory of the link's own deployment, which prices the burn.
+    const escrowFactory = vi.fn(async (tuple: typeof RETIRED) => tuple.acrossBridgeEscrowFactory)
     const facts = {
       config: { ...defaultConfig, features: { across: ACROSS } },
-      // The pinned deployment only enables the exit: the link's own deployment prices the burn.
-      chain: {
-        withdrawalExecutorAt: executorAt,
-        oxideTuple: undefined,
-        oxideDeployment: { read: async () => DEMO_OXIDE_DEPLOYMENT },
-      },
+      chain: { withdrawalExecutorAt: executorAt, acrossEscrowFactory: escrowFactory },
     }
     const price = vi.fn(async () => ({ acrossFee: 1n, minReceived: 2n, tip: { relayerTip: 3n } }))
     const tupleOf = vi.fn(async () => RETIRED)
@@ -153,6 +138,7 @@ describe("acrossBridgeOut", () => {
     const quote = await across.quote({ ...ASK, l2Token: RETIRED.l2Token })
 
     expect(tupleOf).toHaveBeenCalledWith(RETIRED.l2Token)
+    expect(escrowFactory).toHaveBeenCalledWith(RETIRED)
     expect(quote).toMatchObject({ withdrawalFee: RETIRED_FEE, proverTip: ASK.proverTip })
     expect(price).toHaveBeenCalledWith(
       expect.anything(),

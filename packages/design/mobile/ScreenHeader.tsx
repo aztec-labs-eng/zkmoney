@@ -3,19 +3,24 @@ import { RoundButton } from "./RoundButton"
 import { Text } from "./Text"
 import { space } from "./tokens"
 
-/** A page's head: a back button and the page's title beside it. */
+/**
+ * A page's head: a back button and the page's title beside it. `closes` puts a close button in the
+ * back button's place, for a page that opens over the others, such as the scanner.
+ */
 export function ScreenHeader({
   title,
   backLabel,
   onBack,
+  closes,
 }: {
   title: string
   backLabel: string
   onBack(): void
+  closes?: boolean
 }) {
   return (
     <View style={styles.head}>
-      <RoundButton icon="chevron-left" label={backLabel} onPress={onBack} />
+      <RoundButton icon={closes ? "close" : "chevron-left"} label={backLabel} onPress={onBack} />
       <Text variant="page" accessibilityRole="header" style={styles.title}>
         {title}
       </Text>

@@ -10,6 +10,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Base64
 import org.json.JSONObject
 
 /** An error the app's JavaScript receives, named as the iOS module names it. */
@@ -69,7 +70,15 @@ class WalletEngineModule : Module() {
         if (method in recorded && !debuggable(context)) {
           throw EngineException("WalletEngineRefused", "Only a passkey sheet's answer reaches $method.")
         }
-        started().request(method, params)
+        val host = started()
+        if (method != "signIn") return@withContext host.request(method, params)
+        // A development build's recorded answer, which may come while the page loads, as a
+        // passkey's may.
+        host.untilLoaded()
+        val reply = host.request(method, params)
+        val credential = runCatching { JSONObject(params).opt("credentialId") as? String }.getOrNull()
+        if (credential != null) remember(reply, credential)
+        reply
       }
     }
 
@@ -109,18 +118,56 @@ class WalletEngineModule : Module() {
       PasskeyRequest.bundled(context)?.rpId
     }
 
+    /** The account the phone remembers, `{ tag, credentialId }` in JSON, or null. Read at once, so
+     * the app can greet it on its first frame. */
+    Function("rememberedAccount") {
+      RememberedAccount.read(context)?.json()
+    }
+
+    Function("forgetRememberedAccount") {
+      RememberedAccount.write(context, null)
+    }
+
+    /** The look the app's Settings picked, as the app wrote it in JSON, or null. Read at once, so the
+     * app draws it on its first frame. */
+    Function("appearance") {
+      AppearanceChoice.read(context)
+    }
+
+    /** Keeps the look the app's Settings picked, so the next launch opens in its theme, and from
+     * Android 12 the system's splash screen too. */
+    Function("setAppearance") { json: String ->
+      if (!AppearanceChoice.write(context, json)) {
+        throw EngineException("WalletEngineRefused", "The appearance to keep is not a JSON object.")
+      }
+      AppearanceChoice.apply(context, json)
+    }
+
+    /** The app's version and build number, from its package. */
+    Function("appVersion") {
+      val info = context.packageManager.getPackageInfo(context.packageName, 0)
+      mapOf("version" to (info.versionName ?: ""), "build" to info.longVersionCode.toString())
+    }
+
     /** Asks Android for a passkey and hands its answer to the page's `signIn`. Null when the user
-     * dismissed the sheet. */
-    AsyncFunction("signInWithPasskey") Coroutine { ->
+     * dismissed the sheet. With `credentialId`, base64url, Android offers that passkey alone. The
+     * page may still be loading: the answer waits for it. */
+    AsyncFunction("signInWithPasskey") Coroutine { credentialId: String? ->
       withContext(Dispatchers.Main) {
         val host = started()
         val request = PasskeyRequest.bundled(context) ?: throw EngineException(
           "WalletEnginePasskeyUnavailable", "This build cannot ask Android for a passkey.")
-        val asked = PasskeyPrompt(activity()).ask(request) ?: return@withContext null
+        val allowed = credentialId?.let {
+          runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull()
+            ?: throw EngineException("WalletEngineRefused", "$it is not a passkey's id in base64url.")
+        }
+        val asked = PasskeyPrompt(activity()).ask(request, allowed) ?: return@withContext null
+        host.untilLoaded()
         val reply = host.request("signIn", asked.first)
         // The passkey of the account the page holds signs its payments. A sign-in the page
         // refused leaves the account it held, and its passkey, as they were.
         if (accepted(reply)) host.signer.credential = asked.second
+        remember(reply, asked.second.base64url())
         reply
       }
     }
@@ -130,6 +177,12 @@ class WalletEngineModule : Module() {
       val activity = appContext.currentActivity ?: return@OnActivityEntersForeground
       host?.attach(activity)
     }
+  }
+
+  /** Remembers the account a sign-in by `credential` opened, as its reply says. */
+  private fun remember(reply: String, credential: String) {
+    val remembered = RememberedAccount.read(context)
+    RememberedAccount.write(context, RememberedAccount.after(reply, credential, remembered))
   }
 
   private fun makeHost(): EngineHost {

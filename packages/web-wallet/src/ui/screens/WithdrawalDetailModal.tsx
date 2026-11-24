@@ -27,16 +27,18 @@ import {
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import { ChainIcon } from "../ChainIcon/ChainIcon"
-import { costCopy, recoveryCopy } from "../../features/backupPasskey/backupPasskeyCopy"
+import { costCopy, recoveryCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { migrationAmounts } from "@obsidion/front-core"
 import { TabLine } from "../../features/operations/TabLine"
 import { waitingNote } from "../../features/withdraw/waitingNote"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
   withdrawalReceiveAsset,
-} from "../../features/withdraw/withdrawAssets"
+} from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { receiveAssetIcon } from "../../features/withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import { l2TxUrl, originAddressUrl } from "../../lib/explorer"
 import rowCopy from "../activity/ActivityRow.copy"
 import { l1Links, whenLabel } from "../detailRows"
@@ -173,7 +175,8 @@ export function WithdrawalDetailModal({
   const tokenOption = swapOption ?? WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)
   // The Token row: the burned coin, then what the recipient receives where that differs.
   const receivedSymbol = tokenOption?.symbol ?? burnedSymbol
-  const burnedIcon = WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)?.icon
+  const burned = WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)
+  const burnedIcon = burned && receiveAssetIcon(burned.id)
   const burnedHop = {
     label: burnedSymbol,
     icon: burnedIcon && <img src={burnedIcon} alt="" width={16} height={16} />,
@@ -251,7 +254,7 @@ export function WithdrawalDetailModal({
                     {
                       label: receivedSymbol,
                       icon: tokenOption && (
-                        <img src={tokenOption.icon} alt="" width={16} height={16} />
+                        <img src={receiveAssetIcon(tokenOption.id)} alt="" width={16} height={16} />
                       ),
                     },
                   ]

@@ -369,6 +369,43 @@ export const tokenGroups = [
         note: "a secondary button, a chip, an initial's disc, a sheet's rim and a rule",
         platforms: ["native"],
       },
+      "surface-page-film": {
+        value: "#1d1d20",
+        light: "#fcfcfc",
+        lead: "Film and Fine: grain over the page, which the app's Settings offer beside the flat page above. Each page value is its grain's average, which a sheet draws flat.",
+        note: "Film's page: a grain on a 1-point grid",
+        platforms: ["native"],
+      },
+      "surface-tile-film": { value: "#28282c", light: "{surface-tile}", platforms: ["native"] },
+      "surface-control-film": {
+        value: "#3b3b40",
+        light: "{surface-control}",
+        platforms: ["native"],
+      },
+      "surface-page-fine": {
+        value: "#1a1a1d",
+        light: "#fbfbfb",
+        note: "Fine's page: a grain of one device pixel",
+        platforms: ["native"],
+      },
+      "surface-tile-fine": { value: "#27272b", light: "{surface-tile}", platforms: ["native"] },
+      "surface-control-fine": {
+        value: "#3a3a3f",
+        light: "{surface-control}",
+        platforms: ["native"],
+      },
+      "surface-launch": {
+        value: "#1c1c1e",
+        light: "#fcfcfc",
+        note: "the launch screen: the average of the flat, Film and Fine pages, so each takes over from it with the least change",
+        platforms: ["native"],
+      },
+      "skeleton-light": {
+        value: "rgba(255, 255, 255, 0.1)",
+        light: "rgba(255, 255, 255, 0.8)",
+        note: "the light a loading block's shimmer sweeps across it; the web's cards-modals.css draws it as a literal",
+        platforms: ["native"],
+      },
       "text-strong": {
         value: "#fdfdfd",
         light: "#1d1e21",

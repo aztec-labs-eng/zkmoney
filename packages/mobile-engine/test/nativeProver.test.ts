@@ -4,7 +4,7 @@ import {
   type PrivateExecutionStep,
 } from "@aztec-labs/stdlib/kernel"
 import { ChonkProof } from "@aztec-labs/stdlib/proofs"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { NativeChonkProver, nativeProve, type NativeProof } from "../src/platform/nativeProver"
 
 const base64 = (bytes: number[]) => Buffer.from(bytes).toString("base64")
@@ -24,12 +24,16 @@ describe("the app's prover", () => {
     ["a plain browser", {}, "6"],
     ["an app whose prover is of another Aztec version", app({}), "7"],
   ])("is absent in %s", (_, scope, major) => {
-    expect(nativeProve(scope, major)).toBeUndefined()
+    expect(nativeProve(scope, major, () => {})).toBeUndefined()
   })
 
   it("sends the steps as base64 and reads the proof's two forms back", async () => {
     const sent: string[] = []
-    const prove = nativeProve(app({ proof: base64([1, 2]), compressed: base64([3]) }, sent), "6")!
+    const prove = nativeProve(
+      app({ proof: base64([1, 2]), compressed: base64([3]) }, sent),
+      "6",
+      () => {},
+    )!
     // A view into a larger buffer, as a serializer's output can be.
     const made = await prove(Uint8Array.of(0, 9, 8, 7).subarray(1))
     expect(sent).toEqual([base64([9, 8, 7])])
@@ -42,9 +46,20 @@ describe("the app's prover", () => {
     ["no compressed form", { proof: base64([1]) }],
     ["a proof that is not text", { proof: 1, compressed: base64([1]) }],
   ])("refuses a reply with %s", async (_, reply) => {
-    await expect(nativeProve(app(reply), "6")!(Uint8Array.of(1))).rejects.toMatchObject({
+    const proved = vi.fn()
+    await expect(nativeProve(app(reply), "6", proved)!(Uint8Array.of(1))).rejects.toMatchObject({
       code: "tx.failed",
     })
+    expect(proved).not.toHaveBeenCalled()
+  })
+
+  it("says when the app replied with a proof, which ends a payment's proving", async () => {
+    const proved = vi.fn()
+    const prove = nativeProve(app({ proof: base64([1]), compressed: base64([2]) }), "6", proved)!
+    const made = prove(Uint8Array.of(1))
+    expect(proved).not.toHaveBeenCalled()
+    await made
+    expect(proved).toHaveBeenCalledTimes(1)
   })
 })
 

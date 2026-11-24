@@ -8,7 +8,13 @@ import { themedStyles, usePalette } from "./theme"
 export interface FieldProps
   extends Pick<
     TextInputProps,
-    "value" | "onChangeText" | "onSubmitEditing" | "placeholder" | "keyboardType" | "autoFocus"
+    | "value"
+    | "onChangeText"
+    | "onSubmitEditing"
+    | "placeholder"
+    | "keyboardType"
+    | "autoFocus"
+    | "autoCapitalize"
   > {
   label: string
   /** Beside the label, at the other end: "Available: $12.00". */
@@ -22,6 +28,18 @@ export interface FieldProps
   error?: string
   autoCorrect?: boolean
 }
+
+/**
+ * Keyboards with no return key. Over one, iOS puts a bar with a Done button when the field sets a
+ * return key type.
+ */
+const NUMBER_PADS = new Set<TextInputProps["keyboardType"]>([
+  "number-pad",
+  "decimal-pad",
+  "numeric",
+  "phone-pad",
+  "ascii-capable-number-pad",
+])
 
 /** A text field: its label over a tile, which a rim marks while it has focus. */
 export function Field({
@@ -69,7 +87,7 @@ export function Field({
           {...input}
           accessibilityLabel={label}
           autoCorrect={autoCorrect}
-          returnKeyType="done"
+          returnKeyType={NUMBER_PADS.has(input.keyboardType) ? undefined : "done"}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           placeholderTextColor={color.textSecondary}

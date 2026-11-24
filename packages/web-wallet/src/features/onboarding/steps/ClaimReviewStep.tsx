@@ -1,13 +1,13 @@
 import { useRef, type ReactNode } from "react"
 import { GradientSpinner, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
+import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { OperationHandOff, type OperationHandOffHandle } from "../../operations/OperationHandOff"
 import { OnboardingCard } from "../OnboardingCard"
 import { ticketAmountFigure } from "./GoldenTicketHead"
 import { PaylinkSignupRows } from "./PaylinkSignupRows/PaylinkSignupRows"
 import { SignupStepper } from "./SignupStepper"
-import { senderLine } from "../../paylink/senderLine"
-import copy from "./ClaimReviewStep.copy"
+import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
+import copy from "@obsidion/wallet-features/onboarding/steps/ClaimReviewStep.copy"
 
 /**
  * Step three of a paylink-funded signup (Figma 11118:54014): the payment, its memo and the exact
@@ -25,7 +25,7 @@ export function ClaimReviewStep({
   memo,
   senderTag,
   busy,
-  status = "Unclaimed",
+  status = copy.unclaimed,
   onHandOff,
   error,
   notices,
@@ -75,17 +75,14 @@ export function ClaimReviewStep({
           <span className="ww-paylink-summary__label">{senderLine(senderTag)}</span>
           <span className="ww-paylink-summary__amount" data-testid="claim-review-amount">
             {shown === undefined
-              ? "a payment"
+              ? copy.aPayment
               : `${ticketAmountFigure(shown, tokenDecimals)} ${tokenSymbol}`}
           </span>
           {memo && <span className="ww-paylink-summary__note">{memo}</span>}
         </div>
         <p className="ww-reg-sheet__summary">
           <Icon name="coins" size={20} color="var(--ink)" />
-          <span>
-            The fees come out of the payment to register your tag; the remainder stays in your
-            wallet. Registration can take up to 40 minutes.
-          </span>
+          <span>{copy.fees}</span>
         </p>
         <PaylinkSignupRows
           quote={quote}
@@ -95,7 +92,7 @@ export function ClaimReviewStep({
         />
         {!settled && quote?.covers === false && (
           <p className="ww-invite-modal-error" role="alert">
-            This payment cannot cover the account deposit.
+            {copy.cannotCover}
           </p>
         )}
       </div>
@@ -122,7 +119,7 @@ export function ClaimReviewStep({
         <PrimaryGradientButton title={copy.close} buttonStyle="secondary" onClick={close} />
         {!settled && !busy && (
           <PrimaryGradientButton
-            title="Claim"
+            title={copy.claim}
             isDisabled={quote === undefined || quote.covers === false || !claimable}
             onClick={onClaim}
           />

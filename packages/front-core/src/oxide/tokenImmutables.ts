@@ -20,8 +20,8 @@ export async function portalTokenImmutables(
     teeRegistry.toString().toLowerCase() !== published.teeRegistry.toLowerCase() ||
     maxNoteAmount !== BigInt(published.maxNoteAmount)
   ) {
-    const detail = `Published L2 token immutables disagree with portal ${portal.address}`
-    throw new Error(detail) // debt-check-ignore: moved from web-wallet, which keeps its failure
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
+    throw new Error(`Published L2 token immutables disagree with portal ${portal.address}`)
   }
   return {
     ...published,

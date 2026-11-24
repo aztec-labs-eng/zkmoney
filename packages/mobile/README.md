@@ -213,13 +213,19 @@ The native module's JVM unit tests, such as the signing policy's, need no phone.
 
 ## Send and request
 
-Send and Receive on the home page open the Send and Requests pages ([what they do](../../docs/mobile/README.md#what-the-app-does), [what the page does](../../docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone ([why](../../docs/mobile/README.md#signing-a-payment)). A sandbox build can look a name up and make a request link.
+Send and Receive on the Wallet page open the Send and Receive pages ([what they do](../../docs/mobile/README.md#what-the-app-does), [what the page does](../../docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone ([why](../../docs/mobile/README.md#signing-a-payment)). A sandbox build can look a name up and make a request link.
 
 A link opens in the network's web wallet. For a sandbox build, name a local one when building the page:
 
 ```sh
 VITE_LINK_ORIGIN=http://localhost:5173 pnpm build
 ```
+
+## Try the demo
+
+The demo is a sample account in the app's memory, for App Review and for walking the screens without an account ([how it works](../../docs/mobile/README.md#the-demo)). On the way-in sheet, press and hold the title for 2 seconds until the phone taps, then let go: "Money that moves privately" on a first run, "Welcome back, @tag", "No wallet for this passkey", or "No zk.money passkey on this phone". Leave the demo from the menu.
+
+It runs on every build and network, the store build included, with no passkey and no funds. Payments to @unlucky-lou fail on purpose.
 
 ## Sign in on a sandbox build
 
@@ -244,5 +250,6 @@ The answer holds the keys to its account. Record it from a sandbox account you c
 - An upload to App Store Connect needs a build number it has not seen, which `expo prebuild` takes from the clock. Run `pnpm exec expo prebuild --platform ios --clean` before each archive ([the store build's settings](../../docs/mobile/README.md#the-store-builds-settings)).
 - Add a dependency with `pnpm exec expo install <package>`, which picks the version the Expo SDK supports.
 - Expo changes its APIs with each SDK. Read the docs for the SDK in `package.json` (`https://docs.expo.dev/versions/v<major>.0.0/`) before using one.
+- The app icon, the launch screens' tile and the Play listing's graphics are rendered from `assets/brand-tile.svg`. After changing it, run `pnpm brand:render` and commit the images it writes ([the store build's settings](../../docs/mobile/README.md#the-store-builds-settings)).
 - `pnpm typecheck` and `pnpm test` run without Xcode. CI runs neither yet.
 - `pnpm test:swift` runs the XCTests in `modules/wallet-engine/ios/Tests`, which cover the native module's Foundation-only logic. It uses `swift test` where Swift is installed, as on a Mac with Xcode, and Docker's `swift:6.0-noble` image elsewhere. A test file's sources are listed in `scripts/test-swift.mjs`.

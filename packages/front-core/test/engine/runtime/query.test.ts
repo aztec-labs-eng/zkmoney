@@ -59,13 +59,11 @@ describe("query", () => {
     off()
   })
 
-  const highOrOld = (v: number, age: number) => v > 1 || age > 5_000
-  it("returns a fresh cached value during a load, and a stale one joins the load", async () => {
+  it("returns a fresh cached value during a load, and one older than its poll joins the load", async () => {
     // Signalled: the poll loads only on a wake.
     const { query, pace } = page({ signalled: true })
     const { calls, load } = loads<number>()
-    let rule = false
-    const entry = query("q", { load, stale: () => rule, poll: 5_000 })()
+    const entry = query("q", { load, poll: 5_000 })()
     const off = subscribe(entry)
     calls[0].done.resolve(1)
     await flush()
@@ -73,7 +71,7 @@ describe("query", () => {
     await flush()
     expect(calls).toHaveLength(2)
     await expect(entry.read()).resolves.toBe(1)
-    rule = true
+    await vi.advanceTimersByTimeAsync(5_000)
     const joined = entry.read()
     calls[1].done.resolve(2)
     await expect(joined).resolves.toBe(2)
@@ -82,14 +80,14 @@ describe("query", () => {
   })
 
   it.each([
-    ["a number of ms", 1_000, 999, 1],
-    ["a number of ms, reached", 1_000, 1_000, 2],
-    ["a rule over value and age, kept", highOrOld, 5_000, 1],
-    ["a rule over value and age, dropped", highOrOld, 5_001, 2],
-  ])("reads again once stale: %s", async (_, stale, waitMs, expected) => {
+    ["stale, before", { stale: 1_000 }, 999, 1],
+    ["stale, reached", { stale: 1_000 }, 1_000, 2],
+    ["a poll, before", { poll: 1_000 }, 999, 1],
+    ["a poll, reached", { poll: 1_000 }, 1_000, 2],
+  ] as const)("reads again once stale: %s", async (_, freshness, waitMs, expected) => {
     const { query } = page()
     const { load, count } = counted()
-    const entry = query("q", { load, stale })()
+    const entry = query("q", { load, ...freshness })()
     await entry.read()
     await vi.advanceTimersByTimeAsync(waitMs)
     await entry.read()
@@ -144,7 +142,29 @@ describe("query", () => {
       },
     })()
     await expect(entry.read()).rejects.toThrow("down")
-    expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error) })
+    // The next read or subscribe loads it again, so with no subscriber it shows as refreshing.
+    expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error), refreshing: true })
+  })
+
+  it("shows a failed entry as refreshing from the first get, and while a subscribe reads it again", async () => {
+    const { query } = page()
+    const { calls, load } = loads<number>()
+    const entry = query("q", { load })()
+    expect(entry.get()).toEqual({ status: "pending", refreshing: true })
+    const first = entry.read().catch((e: unknown) => e)
+    calls[0].done.reject(new Error("down"))
+    await first
+    const shown = entry.get()
+    expect(shown).toEqual({ status: "failed", error: expect.any(Error), refreshing: true })
+    expect(entry.get()).toBe(shown)
+    const off = subscribe(entry)
+    expect(calls).toHaveLength(2)
+    expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error), refreshing: true })
+    const again = new Error("down again")
+    calls[1].done.reject(again)
+    await flush()
+    expect(entry.get()).toEqual({ status: "failed", error: again, refreshing: false })
+    off()
   })
 
   it("shows a stale value as refreshing from the first get, before a subscribe reads it again", async () => {
@@ -164,22 +184,29 @@ describe("query", () => {
     off()
   })
 
-  it("retries a failed load on a backoff while subscribed, showing when, and stops once unsubscribed", async () => {
+  it("retries a failed load on a backoff while subscribed, refreshing while it is out, and stops once unsubscribed", async () => {
     const { query } = page()
-    const load = vi.fn(async (): Promise<number> => {
-      throw new Error("down")
-    })
+    const { calls, load } = loads<number>()
+    const down = new Error("down")
     const entry = query("q", { load, retry: { baseMs: 1_000, maxMs: 1_500 } })()
     const off = subscribe(entry)
+    calls[0].done.reject(down)
     await flush()
-    expect(entry.get()).toMatchObject({ status: "failed", retryAt: Date.now() + 1_000 })
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect(entry.get()).toMatchObject({ status: "failed", retryAt: Date.now() + 1_500 })
-    expect(load).toHaveBeenCalledTimes(2)
+    expect(entry.get()).toEqual({ status: "failed", error: down, refreshing: false })
+    await vi.advanceTimersByTimeAsync(999)
+    expect(calls).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(calls).toHaveLength(2)
+    expect(entry.get()).toEqual({ status: "failed", error: down, refreshing: true })
+    calls[1].done.reject(down)
+    await vi.advanceTimersByTimeAsync(1_499)
+    expect(calls).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(calls).toHaveLength(3)
     off()
-    expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error) })
+    calls[2].done.reject(down)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(load).toHaveBeenCalledTimes(2)
+    expect(calls).toHaveLength(3)
   })
 
   it.each([
@@ -271,7 +298,7 @@ describe("query", () => {
     const off = subscribe(entry)
     await flush()
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error) })
+    expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error), refreshing: false })
     off()
     fail = false
     subscribe(entry)
@@ -337,10 +364,18 @@ describe("query", () => {
     off()
   })
 
-  it("latches on a final value: no more polls, and never stale again", async () => {
+  it("takes one number: stale or poll, not both", () => {
+    const { query } = page()
+    // @ts-expect-error A Query names stale or poll.
+    query("q", { load: async () => 1, poll: 1_000, stale: 1_000 })
+    query("q", { load: async () => 1, poll: 1_000 })
+    query("q", { load: async () => 1, stale: 1_000 })
+  })
+
+  it("stops on a final value: no more polls, and never stale again", async () => {
     const { query } = page()
     const { load, count } = counted()
-    const entry = query("q", { load, poll: 1_000, stale: 0, final: (n) => n >= 2 })()
+    const entry = query("q", { load, poll: 1_000, final: (n) => n >= 2 })()
     const off = subscribe(entry)
     await vi.advanceTimersByTimeAsync(5_000)
     expect(count()).toBe(2)
@@ -349,6 +384,21 @@ describe("query", () => {
     subscribe(entry)
     await flush()
     expect(count()).toBe(2)
+  })
+
+  it("judges a refreshed final entry by its new value", async () => {
+    const { query } = page()
+    const { load, count } = counted()
+    const entry = query("q", { load, poll: 1_000, final: (n) => n === 1 })()
+    const off = subscribe(entry)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(count()).toBe(1)
+    entry.refresh()
+    await flush()
+    expect(count()).toBe(2)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(count()).toBe(3)
+    off()
   })
 
   it("ends a subscribe that starts during a load with that load's value, and polls for it", async () => {

@@ -10,8 +10,15 @@ export const copy = {
   scan: "Scan to pay",
   payFrom: "Anyone can pay you from zk.money or any Ethereum wallet.",
   code: "Your pay code",
-  share: "Share link",
+  share: "Share",
+  copy: "Copy link",
+  copied: "Copied!",
   shareText: { amount: "Requesting {amount} on zk.money", any: "Requesting a payment on zk.money" },
+  /** The demo's request link, which opens nothing. */
+  demo: {
+    payFrom: "This is a demo link. It opens nothing, and nobody can pay it.",
+    shareText: "A zk.money demo request. It opens nothing.",
+  },
   /** A request link names the account's tag, which this passkey does not carry. */
   noTag: "Requests need a @tag, and this passkey carries none.",
 }

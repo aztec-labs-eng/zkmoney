@@ -44,10 +44,20 @@ const config: ExpoConfig = {
         },
       ],
     },
+    icon: {
+      light: "./assets/icon.png",
+      dark: "./assets/icon-dark.png",
+      tinted: "./assets/icon-tinted.png",
+    },
   },
   android: {
     package: bundleIdentifier,
     allowBackup: false,
+    adaptiveIcon: {
+      foregroundImage: "./assets/adaptive-icon-foreground.png",
+      backgroundImage: "./assets/adaptive-icon-background.png",
+      monochromeImage: "./assets/adaptive-icon-monochrome.png",
+    },
   },
   plugins: [
     [
@@ -63,6 +73,15 @@ const config: ExpoConfig = {
           "../design/core/fonts/Sen-SemiBold.ttf",
           "../design/core/fonts/Sen-Bold.ttf",
         ],
+      },
+    ],
+    [
+      "expo-camera",
+      {
+        cameraPermission:
+          "zk.money uses the camera to scan QR codes, such as a pay code. It doesn't keep any picture.",
+        microphonePermission: false,
+        recordAudioAndroid: false,
       },
     ],
     "./plugins/withLaunchScreen",

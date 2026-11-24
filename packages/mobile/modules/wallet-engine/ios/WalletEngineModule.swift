@@ -31,7 +31,17 @@ public final class WalletEngineModule: Module {
           description: "Only a passkey sheet's answer reaches \(method).")
       }
       #endif
-      return try await Self.started().request(method: method, params: params)
+      let host = try Self.started()
+      guard method == "signIn" else {
+        return try await host.request(method: method, params: params)
+      }
+      // A development build's recorded answer, which may come while the page loads, as a
+      // passkey's may.
+      try await host.untilLoaded()
+      let reply = try await host.request(method: method, params: params)
+      let answer = try? JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any]
+      if let credential = answer?["credentialId"] as? String { Self.remember(reply, credential) }
+      return reply
     }
 
     /// A payment the user has just confirmed: the page may ask the signed-in passkey for one
@@ -72,9 +82,44 @@ public final class WalletEngineModule: Module {
       PasskeyRequest.bundled?.rpId
     }
 
+    /// The account the phone remembers, `{ tag, credentialId }` in JSON, or nil. Read at once, so
+    /// the app can greet it on its first frame.
+    Function("rememberedAccount") { () -> String? in
+      RememberedAccount.read()?.json
+    }
+
+    Function("forgetRememberedAccount") {
+      RememberedAccount.write(nil)
+    }
+
+    /// The look the app's Settings picked, as the app wrote it in JSON, or nil. Read at once, so the
+    /// app draws it on its first frame.
+    Function("appearance") { () -> String? in
+      AppearanceChoice.read()
+    }
+
+    /// Keeps the look the app's Settings picked, so the next launch opens in its theme.
+    Function("setAppearance") { (json: String) throws in
+      guard AppearanceChoice.write(json) else {
+        throw Exception(
+          name: "WalletEngineRefused", description: "The appearance to keep is not a JSON object.")
+      }
+    }
+
+    /// The app's version and build number, from its bundle.
+    Function("appVersion") { () -> [String: String] in
+      let info = Bundle.main.infoDictionary ?? [:]
+      return [
+        "version": info["CFBundleShortVersionString"] as? String ?? "",
+        "build": info["CFBundleVersion"] as? String ?? "",
+      ]
+    }
+
     /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user
-    /// dismissed the sheet.
-    AsyncFunction("signInWithPasskey") { @MainActor () async throws -> String? in
+    /// dismissed the sheet. With `credentialId`, base64url, iOS offers that passkey alone. The
+    /// page may still be loading: the answer waits for it.
+    AsyncFunction("signInWithPasskey") {
+      @MainActor (credentialId: String?) async throws -> String? in
       let host = try Self.started()
       guard let request = PasskeyRequest.bundled else {
         throw Exception(
@@ -86,11 +131,21 @@ public final class WalletEngineModule: Module {
           name: "WalletEngineNoWindow",
           description: "The app has no window to show the passkey sheet in.")
       }
-      guard let asked = try await PasskeyPrompt(window: window).ask(request) else { return nil }
+      let allowed = try credentialId.map { id in
+        guard let credential = Data(base64url: id) else {
+          throw Exception(
+            name: "WalletEngineRefused", description: "\(id) is not a passkey's id in base64url.")
+        }
+        return credential
+      }
+      let prompt = PasskeyPrompt(window: window)
+      guard let asked = try await prompt.ask(request, allowing: allowed) else { return nil }
+      try await host.untilLoaded()
       let reply = try await host.request(method: "signIn", params: asked.answer)
       // The passkey of the account the page holds signs its payments. A sign-in the page
       // refused leaves the account it held, and its passkey, as they were.
       if Self.accepted(reply) { host.signer.credential = asked.credential }
+      Self.remember(reply, asked.credential.base64url)
       return reply
     }
   }
@@ -99,6 +154,13 @@ public final class WalletEngineModule: Module {
   private static let creating: Set<String> = ["createPasskey"]
   /// The page's requests that take a recorded passkey answer, which a release build refuses.
   private static let recorded: Set<String> = ["signIn", "createPasskeyFromRecord"]
+
+  /// Remembers the account a sign-in by `credential` opened, as its reply says.
+  private static func remember(_ reply: String, _ credential: String) {
+    RememberedAccount.write(
+      RememberedAccount.after(
+        reply: reply, credentialId: credential, remembered: RememberedAccount.read()))
+  }
 
   /// Whether the page's reply, an `EngineReply`, says the request went through.
   private static func accepted(_ reply: String) -> Bool {

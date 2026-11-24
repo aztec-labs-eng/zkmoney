@@ -63,8 +63,15 @@ const badge = (label: string | undefined): Badge | undefined => {
   return tone && label ? { label, tone } : undefined
 }
 
-const stateLabel = (state: Of<"transfer">["state"]) =>
-  state === "pending" ? copy.status.pending : state === "failed" ? copy.status.failed : undefined
+/** A transfer's word on its row: where its funds stand, from the account's side. */
+function transferStatus({ state, direction }: Of<"transfer">): Badge {
+  const out = direction === "out"
+  if (state === "failed") return { label: copy.status.failed, tone: "failed" }
+  if (state === "pending") {
+    return { label: out ? copy.status.sending : copy.status.receiving, tone: "pending" }
+  }
+  return { label: out ? copy.title.sent : copy.title.received, tone: "paid" }
+}
 
 /** `0x1234...cdef`: the web's `truncateMiddle`. */
 export const truncateMiddle = (text: string, max: number) => {
@@ -131,7 +138,7 @@ export function rowView(item: ActivityItem): RowView {
         return {
           counterparty,
           amount: signed(item),
-          status: badge(stateLabel(item.state)),
+          status: transferStatus(item),
           avatar: item.state === "pending" ? { icon: "clock-outline" } : { name: counterparty },
         }
       }

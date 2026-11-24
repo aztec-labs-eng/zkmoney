@@ -15,6 +15,9 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   var onState: (String?) -> Void = { _ in }
   /// The last state the page posted, for an app that starts listening after it.
   private(set) var state: String?
+  /// The page has put its entry on `window` since it last loaded: it posts its first state right
+  /// after.
+  private var loaded = false
   /// Signs the payments the page sends.
   let signer = PaymentSigner()
   /// Creates the passkey a sign-up asks for.
@@ -81,6 +84,21 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     if web.window !== window { window.insertSubview(web, at: 0) }
   }
 
+  /// Returns once the page can take a request, or throws after `limit`. A sign-in may be asked
+  /// while the page still loads, and the passkey's answer waits here for it.
+  func untilLoaded(within limit: Duration = .seconds(120)) async throws {
+    let deadline = ContinuousClock.now + limit
+    while !loaded {
+      guard ContinuousClock.now < deadline else {
+        throw Exception(
+          name: "WalletEnginePageNotLoaded",
+          description: "The wallet page did not load in time to take the passkey's answer.",
+          code: "WalletEnginePageNotLoaded")
+      }
+      try await Task.sleep(for: .milliseconds(250))
+    }
+  }
+
   /// The page's reply to `method`, as JSON. Throws while the page has no entry on `window`.
   func request(method: String, params: String) async throws -> String {
     let body = """
@@ -140,6 +158,7 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     let body = message.body as? [String: Any]
     switch (body?["kind"] as? String, body?["body"] as? String) {
     case ("state", let json?):
+      loaded = true
       state = json
       onState(json)
       lifecycle.pagePosted()
@@ -206,12 +225,14 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   /// A page that loads holds no account: after a sign-out, or after iOS ended the last one's
   /// process.
   func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    loaded = false
     signer.credential = nil
     lifecycle.pageReplaced()
   }
 
   /// iOS kills a web view's process under memory pressure; the page boots again on its saved data.
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    loaded = false
     lifecycle.pageReplaced()
     state = nil
     onState(nil)

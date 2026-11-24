@@ -4,7 +4,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 
-vi.mock("../../../src/features/operations/operations", () => ({
+vi.mock("../../../src/features/operations/useOperations", () => ({
   useLeavingLosesTransaction: () => false,
 }))
 vi.stubGlobal(

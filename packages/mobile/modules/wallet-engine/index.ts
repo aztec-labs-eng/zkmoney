@@ -25,11 +25,32 @@ declare class WalletEngineModule extends NativeModule<Events> {
   /** The bundled page's passkey domain, null when it names none. */
   passkeyDomain(): string | null
   /**
-   * Asks iOS for a passkey and hands its answer to the page's `signIn`. Resolves with the page's
-   * reply, or null when the user dismissed the sheet. Rejects when iOS could not ask, or the
-   * page could not take the answer.
+   * The account the phone remembers, `{ tag, credentialId }` as JSON, or null. The last sign-in
+   * that opened an account with a tag wrote it, and a sign-out keeps it.
    */
-  signInWithPasskey(): Promise<string | null>
+  rememberedAccount(): string | null
+  /** Forgets the account the phone remembers. */
+  forgetRememberedAccount(): void
+  /**
+   * The look the app's Settings picked, `{ theme, background }` as the JSON the app wrote, or null.
+   * Read at once, so the app draws it on its first frame.
+   */
+  appearance(): string | null
+  /**
+   * Keeps the look the app's Settings picked, so the next launch opens in its theme before the app
+   * draws, Android 12's splash screen included. Throws for anything but a JSON object.
+   */
+  setAppearance(json: string): void
+  /** The app's version and build number: its bundle's on iOS, its package's on Android. */
+  appVersion(): { version: string; build: string }
+  /**
+   * Asks iOS for a passkey and hands its answer to the page's `signIn`, once the page has loaded.
+   * With `credentialId`, the remembered account's, iOS offers that passkey alone. Resolves with
+   * the page's reply, or null when the user dismissed the sheet. Rejects when iOS could not ask,
+   * Android had no passkey to offer (`WalletEngineNoPasskey`), the page did not load in time
+   * (`WalletEnginePageNotLoaded`), or the page could not take the answer.
+   */
+  signInWithPasskey(credentialId: string | null): Promise<string | null>
 }
 
 export default requireNativeModule<WalletEngineModule>("WalletEngine")

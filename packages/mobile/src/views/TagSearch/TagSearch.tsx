@@ -31,27 +31,22 @@ interface Props {
   /** Opens Contacts from a row under what the search found. Contacts' own field has none. */
   onAll?(): void
   onFocusChange?(focused: boolean): void
-  /** Contacts' own field: no button beside it, and no domain after the text. */
+  /** Contacts' own field: no button beside it. */
   alone?: boolean
+  /** The field takes no typing, while no account is open to search for. */
+  disabled?: boolean
 }
 
-/** The web's @tag search: the contacts it matches, then whoever the registry finds for the tag. */
-export function TagSearch({
-  engine,
-  contacts,
-  ownTag,
-  onOpen,
-  onAll,
-  onFocusChange,
-  alone,
-}: Props) {
-  const [query, setQuery] = useState("")
-  const [focused, setFocused] = useState(false)
+/** Whoever the registry names for a typed tag the book lacks, asked once the user stops typing. */
+export function useTagLookup(
+  engine: EngineClient,
+  contacts: readonly EngineContact[],
+  query: string,
+  ownTag: string | undefined,
+): Lookup {
   const [looked, setLooked] = useState(CHECKING)
   const typed = query.trim()
   const asks = asksRegistry(contacts, query, ownTag)
-
-  useEffect(() => onFocusChange?.(focused), [focused, onFocusChange])
 
   useEffect(() => {
     if (!asks) return
@@ -68,6 +63,27 @@ export function TagSearch({
     }
   }, [engine, typed, asks])
 
+  return lookupOf(contacts, query, ownTag, looked)
+}
+
+/** The web's @tag search: the contacts it matches, then whoever the registry finds for the tag. */
+export function TagSearch({
+  engine,
+  contacts,
+  ownTag,
+  onOpen,
+  onAll,
+  onFocusChange,
+  alone,
+  disabled,
+}: Props) {
+  const [query, setQuery] = useState("")
+  const [focused, setFocused] = useState(false)
+  const lookup = useTagLookup(engine, contacts, query, ownTag)
+
+  useEffect(() => onFocusChange?.(focused), [focused, onFocusChange])
+  useEffect(() => () => onFocusChange?.(false), [onFocusChange])
+
   const leave = () => {
     setQuery("")
     Keyboard.dismiss()
@@ -77,7 +93,6 @@ export function TagSearch({
     onOpen(person)
   }
   const matches = filterContacts(contacts, query)
-  const lookup = lookupOf(contacts, query, ownTag, looked)
   const shown = focused && (matches.length > 0 || lookup.kind !== "none")
 
   return (
@@ -88,8 +103,8 @@ export function TagSearch({
       onFocusChange={setFocused}
       label={copy.label}
       placeholder={alone ? copy.placeholderAlone : copy.placeholder}
-      suffix={alone ? undefined : copy.domain}
       alone={alone}
+      disabled={disabled}
       results={
         shown && (
           <>
@@ -120,7 +135,7 @@ export function TagSearch({
   )
 }
 
-function LookupRow({ lookup, onOpen }: { lookup: Lookup; onOpen(person: Person): void }) {
+export function LookupRow({ lookup, onOpen }: { lookup: Lookup; onOpen(person: Person): void }) {
   switch (lookup.kind) {
     case "none":
       return null

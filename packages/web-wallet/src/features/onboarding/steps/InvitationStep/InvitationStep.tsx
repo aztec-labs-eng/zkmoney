@@ -1,8 +1,8 @@
 import type { ReactNode } from "react"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
-import copy from "./InvitationStep.copy"
+import copy from "@obsidion/wallet-features/onboarding/steps/InvitationStep/InvitationStep.copy"
 import styles from "./InvitationStep.module.css"
-import { tagSubmit, type TagField } from "../../../registration/nameAvailability"
+import { tagSubmit, type TagField } from "@obsidion/front-core"
 import {
   TagAvailabilityNotes,
   type InviteNotice,

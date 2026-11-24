@@ -1,14 +1,29 @@
 import { useMemo } from "react"
 import type { Address } from "viem"
-import { derived, memoryStore, type QueryState, type ReadonlyStore } from "@obsidion/front-core"
+import {
+  derived,
+  memoryStore,
+  type L1AddressActivity,
+  type QueryState,
+  type ReadonlyStore,
+} from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { isEtherfiContact, type SavedL1Wallet } from "../../session/savedL1Wallets"
-import { localVerdict, useDepositFunders, withdrawalsTo } from "./addressFacts"
-import type { AddressFacts, L1AddressActivity } from "./addressFacts"
-import { privacyLevel, privacyRing } from "./privacyRing"
-import type { PrivacyLevel, PrivacyRing } from "./privacyRing"
+import { isEtherfiContact } from "../../session/savedL1Wallets"
+import {
+  localVerdict,
+  withdrawalsTo,
+  type AddressFacts,
+} from "@obsidion/wallet-features/withdraw/addressFacts"
+import { useDepositFunders } from "./useAddressFacts"
+import {
+  privacyLevel,
+  privacyRing,
+  type PrivacyLevel,
+  type PrivacyRing,
+} from "@obsidion/wallet-features/withdraw/privacyRing"
 import { useWithdrawals } from "./useWithdrawals"
+import type { SavedL1Wallet } from "@obsidion/front-core"
 
 /** One wallet's ring, its level, and the public name behind its identity segment. */
 export interface WalletPrivacy {
@@ -50,7 +65,10 @@ export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPr
       .map((key) => {
         const [address, etherfi] = key.split(":") as [Address, string]
         return derived(
-          [page.l1AddressActivity(address), etherfi === "true" ? ETHERFI_NAME : page.chain.ensName(address)],
+          [
+            page.l1AddressActivity(address),
+            etherfi === "true" ? ETHERFI_NAME : page.chain.ensName(address),
+          ],
           (activity, name) => ({ activity, name }),
         )
       })

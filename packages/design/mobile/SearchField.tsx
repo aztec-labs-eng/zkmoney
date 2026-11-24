@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
-import { TextInput, View } from "react-native"
+import { Pressable, TextInput, View } from "react-native"
 import { Icon } from "./Icon"
+import { pressable } from "./pressable"
 import { Text } from "./Text"
 import { radius, size, space, type } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
@@ -13,12 +14,14 @@ export interface SearchFieldProps {
   /** What VoiceOver calls the field. */
   label: string
   placeholder: string
-  /** After the text: the domain a tag sits under, such as `.zk.money`. */
-  suffix?: string
+  /** A capsule after the text that empties the field, shown while it holds text. */
+  clear?: { label: string; onPress(): void }
   /** A panel under the field, reaching under the top bar's button before it. */
   results?: ReactNode
   /** A page's own field, a capsule, rather than the top bar's: its panel spans the field alone. */
   alone?: boolean
+  /** It takes no typing, as while the account it would search for has not opened. */
+  disabled?: boolean
 }
 
 /** The search: the top bar's tile, or a page's capsule, with what it found in a panel under it. */
@@ -29,21 +32,32 @@ export function SearchField({
   onFocusChange,
   label,
   placeholder,
-  suffix,
+  clear,
   results,
   alone,
+  disabled,
 }: SearchFieldProps) {
   const styles = useStyles()
   const { color } = usePalette()
+  const clearing = clear && value !== ""
   return (
-    <View style={[styles.search, alone && styles.alone, focused && styles.focused]}>
-      <Icon name="search-field" size={18} color={color.textSecondary} />
+    <View
+      style={[
+        styles.search,
+        alone && styles.alone,
+        clearing && styles.clearing,
+        focused && styles.focused,
+      ]}
+    >
+      <Icon name="search-field" size={alone ? 20 : 18} color={color.textSecondary} />
       <TextInput
         value={value}
         onChangeText={onChangeText}
         onFocus={() => onFocusChange(true)}
         onBlur={() => onFocusChange(false)}
         accessibilityLabel={label}
+        accessibilityState={{ disabled }}
+        editable={!disabled}
         placeholder={placeholder}
         placeholderTextColor={color.textSecondary}
         maxFontSizeMultiplier={1.3}
@@ -54,10 +68,17 @@ export function SearchField({
         returnKeyType="search"
         style={styles.input}
       />
-      {suffix && (
-        <Text variant="bodyMed" tone="secondary" maxFontSizeMultiplier={1.3}>
-          {suffix}
-        </Text>
+      {clearing && (
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={space[8]}
+          onPress={clear.onPress}
+          style={({ pressed }) => [styles.clear, pressed && pressable.pressed]}
+        >
+          <Text variant="captionMed" maxFontSizeMultiplier={1.3}>
+            {clear.label}
+          </Text>
+        </Pressable>
       )}
       {results && (
         <View style={[styles.results, alone ? styles.resultsAlone : styles.resultsBar]}>
@@ -81,8 +102,20 @@ const useStyles = themedStyles(({ color, shadow }) => ({
     borderColor: color.tile,
     backgroundColor: color.tile,
   },
-  alone: { minHeight: size.field, paddingHorizontal: space[20], borderRadius: radius.full },
+  alone: {
+    minHeight: size.field,
+    gap: space[12],
+    paddingHorizontal: space[20],
+    borderRadius: radius.full,
+  },
+  clearing: { paddingRight: space[12] },
   focused: { borderColor: color.fieldFocus },
+  clear: {
+    paddingVertical: space[6],
+    paddingHorizontal: space[12],
+    borderRadius: radius.full,
+    backgroundColor: color.control,
+  },
   input: {
     flex: 1,
     alignSelf: "stretch",

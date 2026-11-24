@@ -7,6 +7,7 @@ import {
 } from "@obsidion/passkey-web"
 import type { SignChallengeOptions, WebAuthnSignResult } from "@obsidion/sdk"
 import type { NativeSign } from "../platform/host"
+import type { PaymentStage } from "./paymentStage"
 
 /** The challenge a passkey's client data names, or nothing when it is not client data. */
 function signedOver(clientDataJSON: Uint8Array): unknown {
@@ -21,15 +22,18 @@ function signedOver(clientDataJSON: Uint8Array): unknown {
 /**
  * The account's signer: the app asks the passkey that signed in to sign a transaction's hash
  * (docs/mobile/README.md, "Signing a payment"). A signature by any other key is refused here,
- * before anything is proven or sent.
+ * before anything is proven or sent. `hear` learns when the hash goes to the app and when its
+ * signature checks out, the payment's passkey step.
  */
 export function passkeySigner(
   sign: NativeSign | undefined,
   /** The signed-in passkey's key, 64 bytes x‖y. */
   pubkey: Uint8Array,
+  hear: PaymentStage["hear"],
 ): (challenge: Buffer, opts?: SignChallengeOptions) => Promise<WebAuthnSignResult> {
   return async (challenge) => {
     if (!sign) throw new WalletError("tx.failed", "no app to ask the passkey to sign")
+    hear({ kind: "asked" })
     const answer = await sign(challenge).catch((cause: unknown) => {
       // The app's own words for why it did not ask, such as a build with no passkey.
       const why = cause instanceof Error ? cause.message : String(cause)
@@ -47,6 +51,7 @@ export function passkeySigner(
     // Not through `Buffer`: the page's has no base64url, which Node's has.
     if (signedOver(signed.clientDataJSON) !== bytesToBase64Url(challenge))
       throw new WalletError("passkey.unasked", "the passkey signed another hash")
+    hear({ kind: "signed" })
     return signed
   }
 }

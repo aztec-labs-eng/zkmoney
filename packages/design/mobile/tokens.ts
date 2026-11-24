@@ -7,6 +7,7 @@ import {
   type TextStyle,
   type TextStyleName,
   type Theme,
+  type TokenName,
 } from "../core/src/tokens"
 
 /**
@@ -18,35 +19,60 @@ import {
 /** The dark theme's values. Spacing, radii, fonts and type are the same in both themes. */
 const dark = themeValues("dark")
 
-/** The colors, gradients, tones, badges, stops and shadows of one theme. */
-function palette(theme: Theme) {
+/**
+ * The page's background, as the app's Settings pick it: the redesign's flat page, or Film's or Fine's
+ * grain over it. Each has its own page, tile and control colors.
+ */
+export const backgrounds = ["flat", "film", "fine"] as const
+export type Background = (typeof backgrounds)[number]
+
+/** The page, tile and control colors under `background`: the redesign's own on the flat page. */
+function surfaces(design: Readonly<Record<TokenName, string>>, background: Background) {
+  if (background === "flat") {
+    return {
+      page: design["surface-page"],
+      tile: design["surface-tile"],
+      control: design["surface-control"],
+    }
+  }
+  return {
+    page: design[`surface-page-${background}`],
+    tile: design[`surface-tile-${background}`],
+    control: design[`surface-control-${background}`],
+  }
+}
+
+/** The colors, gradients, tones, badges, stops and shadows of one theme, under one background. */
+function palette(theme: Theme, background: Background) {
   const design = themeValues(theme)
+  const { page, tile, control } = surfaces(design, background)
   return {
     color: {
-      canvas: design["surface-page"],
-      /** A sheet's fill. */
-      sheet: design["surface-page"],
+      /** The page's color: under Film or Fine, its grain's average, which `Backdrop` draws over. */
+      canvas: page,
+      /** A sheet's fill: flat, at the page's color. */
+      sheet: page,
       /** A sheet's rim along its top. */
-      sheetRim: design["surface-control"],
+      sheetRim: control,
       /** The menu's fill, and its rim. */
-      menu: design["surface-tile"],
-      menuRim: design["surface-control"],
-      /** A card's, a row's, a field's, a round button's and the tab bar's fill. */
-      tile: design["surface-tile"],
+      menu: tile,
+      menuRim: control,
+      /** A card's, a row's, a field's and a round button's fill, and the tab bar's on Android and iOS 18. */
+      tile,
       /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
-      control: design["surface-control"],
+      control,
       /** A focused field's rim. */
       fieldFocus: design["border-active"],
-      /** The flat color under the action gradient, for what cannot draw a gradient. */
+      /** The flat color under the action gradient, for what cannot draw a gradient, such as the tab bar. */
       action: design["border-active"],
       /** A small label capsule's fill, such as the currency beside an amount. */
-      chip: design["surface-control"],
+      chip: control,
       /** The dashed rim of a hint row. */
       hintRim: design["border-hint"],
-      divider: design["surface-control"],
+      divider: control,
       overlay: design["surface-scrim"],
-      /** The top bar's fill once a page scrolls under it. */
-      topBarFill: design["surface-page"],
+      /** The top bar's fill once a page scrolls under it, which the page's grain, if any, covers. */
+      topBarFill: page,
       /** The tile behind the brand lockup's art, dark in both themes as the light artboards draw it. */
       brandTile: dark["surface-canvas"],
       /** The text on the brand tile, light in both themes. */
@@ -67,25 +93,17 @@ function palette(theme: Theme) {
       qrDark: design["surface-qr"],
       /** A QR code's light modules, and glyphs and text on the action gradient, in both themes. */
       white: design["surface-white"],
+      /** The light a Shimmer sweeps across its blocks. */
+      shimmer: design["skeleton-light"],
     },
     gradient: {
-      /** The main action, the tab that is on, and an option's mark. */
+      /** The main action and an option's mark. */
       brand: design["gradient-action"],
     },
-    /** An activity row's disc by where its funds stand: the disc, its glyph, and the badge on its corner. */
+    /** The badge on an activity row's disc while its funds are on their way or failed: its fill and its glyph. */
     tone: {
-      credit: { fill: design["tone-credit-fill"], glyph: design["tone-credit-glyph"] },
-      debit: { fill: design["surface-control"], glyph: design["text-strong"] },
-      pending: {
-        fill: design["tone-pending-fill"],
-        glyph: design["tone-pending-glyph"],
-        badge: design["tone-pending-badge"],
-      },
-      failed: {
-        fill: design["tone-failed-fill"],
-        glyph: design["tone-failed-glyph"],
-        badge: design["tone-failed-badge"],
-      },
+      pending: { fill: design["tone-pending-fill"], glyph: design["tone-pending-glyph"] },
+      failed: { fill: design["tone-failed-fill"], glyph: design["tone-failed-glyph"] },
     },
     /** A status badge's text color, by tone. */
     badge: Object.fromEntries(
@@ -94,7 +112,7 @@ function palette(theme: Theme) {
     /** Gradients drawn in SVG, as their stops from start to end. */
     stops: { spinner: [design["spinner-start"], design["spinner-end"]] },
     shadow: {
-      /** The lift of the tab bar and the menu off the page. */
+      /** The lift of what floats over the page, such as the menu. */
       float: design["shadow-float"],
     },
   } as const
@@ -102,13 +120,19 @@ function palette(theme: Theme) {
 
 export type Palette = ReturnType<typeof palette>
 
+const inTheme = (theme: Theme): Readonly<Record<Background, Palette>> => ({
+  flat: palette(theme, "flat"),
+  film: palette(theme, "film"),
+  fine: palette(theme, "fine"),
+})
+
 /**
- * Each theme's palette. A component takes the one the phone's appearance picks, through
+ * Each theme's palette under each background. A component takes the one on screen, through
  * `usePalette` or `themedStyles`.
  */
-export const palettes: Readonly<Record<Theme, Palette>> = {
-  dark: palette("dark"),
-  light: palette("light"),
+export const palettes: Readonly<Record<Theme, Readonly<Record<Background, Palette>>>> = {
+  dark: inTheme("dark"),
+  light: inTheme("light"),
 }
 
 export const space = {
@@ -135,7 +159,13 @@ export const radius = {
   full: px(dark["radius-full"]),
 } as const
 
-export const opacity = { pressed: 0.7, off: 0.4, idle: 0.8 } as const
+export const opacity = {
+  pressed: 0.7,
+  off: 0.4,
+  idle: 0.8,
+  /** A figure under a GlyphShimmer, where its light is not: the web's `--glyph-shimmer-base`. */
+  shimmerBase: 0.55,
+} as const
 
 export const size = {
   /** A button's height. */
@@ -149,28 +179,32 @@ export const size = {
   sheetButton: 36,
   /** A list row's least height. */
   row: 52,
-  /** The tab bar's height, the floating capsule's own. */
-  tabBar: 64,
-  /** A tab's button, and the tab that is on. */
-  tab: 48,
   /** An empty list's least height. */
   emptyList: 72,
   /** The widest a centered lead line runs. */
   readable: 306,
   /** A button that fits its label, such as a sheet's "Got it". */
   compactButton: 168,
-  qr: 132,
+  qr: 160,
   /** A paylink's code on the sheet that shares it. */
   paylinkQr: 160,
   /** A person's disc in a list row, and the spinner that holds its place. */
   avatar: 40,
   /** The disc leading an activity row, and the badge on its corner. */
-  rowMark: 48,
+  rowMark: 40,
   rowBadge: 22,
   /** The mark leading an option, such as Send a paylink. */
   optionMark: 40,
   /** The check on a finished payment's sheet. */
   resultMark: 64,
+  /** The spinner, or the passkey's disc, on a payment's sheet while it waits. */
+  waitMark: 44,
+  /** The disc or spinner leading a compact notice, such as a payment's on Wallet. */
+  noticeMark: 32,
+  /** The light along a running notice's foot. */
+  noticeSweep: 3,
+  /** The icon leading a note line. */
+  noteIcon: 16,
   /** The spinner on the signing-in card. */
   cardSpinner: 40,
   /** The icon in the menu button. */
@@ -185,10 +219,18 @@ export const size = {
   rowGlyph: 20,
   /** The clock on a status badge. */
   badgeIcon: 12,
+  /** The icon before a status badge's word, such as Private payment's shield. */
+  badgeLeadIcon: 14,
+  /** The eye beside the wallet's balance, which hides it. */
+  balanceEye: 16,
+  /** The disc on the card of the person Send found. */
+  foundAvatar: 48,
   /** The explorer icon after a transaction hash. */
   hashIcon: 14,
   /** The counterparty's avatar over a transaction detail sheet's title. */
   sheetAvatar: 52,
+  /** The account's avatar at the head of Settings. */
+  profileAvatar: 64,
   /** The plain icon in the avatar's place on a detail sheet, such as a deposit's. */
   sheetGlyph: 28,
   /** A chat's avatars, beside a bubble and in its head. */
@@ -205,6 +247,8 @@ export const size = {
   rowButton: 32,
   /** A page dot under the balance. */
   dot: 6,
+  /** The arms of the corners a scanned code lines up in. */
+  viewfinderCorner: 32,
 } as const
 
 /**
@@ -224,18 +268,42 @@ export const layout = {
 
 /** Illustrations, at the size they show. */
 export const art = {
-  envelope: { width: 120, height: 102 },
   /** Contacts' empty state. */
   contacts: { width: 88, height: 86 },
   /** A contact page with no transfers yet. */
   chat: { width: 118, height: 121 },
 } as const
 
-/** A loading activity row's blocks, at the size of what they stand in for. */
+/** A loading row's or balance's blocks, at the size of what they stand in for. */
 export const skeleton = {
   title: { width: 130, height: 14 },
   time: { width: 90, height: 11 },
   amount: { width: 72, height: 14 },
+  /** Wallet's balance figure. */
+  balance: { width: 190, height: 44 },
+  /** A Shimmer's light, as a share of the Shimmer's width. */
+  light: 0.5,
+  /** A GlyphShimmer's light, as a share of the figure's width. */
+  glyphLight: 0.55,
+} as const
+
+/** How long a motion runs, in ms. */
+export const motion = {
+  /** A skeleton giving way to what it stood in for. */
+  crossFade: 300,
+  /** A Shimmer's light crossing it, and then resting off its far side before it crosses again. */
+  shimmerSweep: 1500,
+  shimmerRest: 500,
+  /** A running notice's light crossing its foot. */
+  noticeSweep: 1600,
+  /** A GlyphShimmer's light crossing a figure, at an even pace and with no rest, as the web's. */
+  glyphShimmer: 1400,
+} as const
+
+/** How a motion eases, as a cubic Bézier curve's control points. */
+export const easing = {
+  /** A Shimmer's light crossing: CSS's `ease-in-out`, as the web's crosses. */
+  shimmer: [0.42, 0, 0.58, 1],
 } as const
 
 /** Sen, as four static instances of the web wallet's variable font. */

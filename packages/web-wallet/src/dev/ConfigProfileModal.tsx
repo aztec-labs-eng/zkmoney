@@ -11,7 +11,7 @@ import {
   resolveWalletProfileDocument,
   type FeaturesDocument,
 } from "@obsidion/config-client"
-import { useLeavingLosesTransaction } from "../features/operations/operations"
+import { useLeavingLosesTransaction } from "../features/operations/useOperations"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { Modal, PageModal, PageModalPanel } from "../ui/Modal"
 import { clearConfigDraft, configDraft, saveConfigDraft, type ConfigDocument } from "./configDraft"
@@ -275,6 +275,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     let url: URL
     try {
       url = new URL(sourceUrl.trim(), location.href)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!sourceUrl.trim() || !["http:", "https:"].includes(url.protocol)) throw new Error()
     } catch {
       setUrlError(words.enterUrl)

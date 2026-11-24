@@ -4,13 +4,16 @@ import { deriveBootstrapKey, type OxideIdentityDeps } from "@obsidion/front-core
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { browserHost } from "../../../src/app/browserHost"
 import {
   clearMovedAccountMark,
   markMovedAccount,
   movedAccount,
   movedAccountMark,
   type MovedAccountCheck,
-} from "../../../src/features/identity/movedAccount"
+} from "@obsidion/wallet-features/engine/identity/movedAccount"
+
+const { storage } = browserHost()
 
 const msk = Fr.random()
 const BOOTSTRAP = deriveBootstrapKey(msk).address
@@ -181,10 +184,10 @@ describe("the moved-account mark", () => {
   })
 
   it("holds the address until cleared", () => {
-    markMovedAccount(NEW)
-    expect(movedAccountMark()).toBe(NEW)
-    clearMovedAccountMark()
-    expect(movedAccountMark()).toBeUndefined()
+    markMovedAccount(storage, NEW)
+    expect(movedAccountMark(storage)).toBe(NEW)
+    clearMovedAccountMark(storage)
+    expect(movedAccountMark(storage)).toBeUndefined()
   })
 
   it("swallows a storage that throws", () => {
@@ -192,8 +195,8 @@ describe("the moved-account mark", () => {
       throw new Error("blocked")
     }
     vi.stubGlobal("sessionStorage", { getItem: blocked, setItem: blocked, removeItem: blocked })
-    expect(() => markMovedAccount(NEW)).not.toThrow()
-    expect(movedAccountMark()).toBeUndefined()
-    expect(() => clearMovedAccountMark()).not.toThrow()
+    expect(() => markMovedAccount(storage, NEW)).not.toThrow()
+    expect(movedAccountMark(storage)).toBeUndefined()
+    expect(() => clearMovedAccountMark(storage)).not.toThrow()
   })
 })

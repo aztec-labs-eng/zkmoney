@@ -1,10 +1,11 @@
-import { toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import {
   createCatchUp,
   createMilestones,
   derived,
   liveStore,
   memoryStore,
+  normalizeTag,
   service,
   serviceStatus,
   startRuntime,
@@ -31,16 +32,21 @@ import type {
   BusyWork,
   EngineFailure,
   EngineMethod,
+  EnginePrefs,
   EngineRequests,
+  EngineSignIn,
   EngineState,
   PasskeyAssertion,
   ProtocolVersion,
+  SignInStep,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
+import type { PaymentStage } from "./paymentStage"
 import type { Paid, Payments } from "./payments"
+import { unreachable } from "./reach"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -75,8 +81,12 @@ export interface OpenedAccount extends Payments {
 export interface FoundAccount {
   /** The PXE holds another account's data, which this account must not join. */
   stale: boolean
-  /** Registers the account in the PXE. */
-  open(): Promise<OpenedAccount>
+  /** The account's tag, when the passkey carries it. */
+  tag?: string
+  /** The bare form of `typed` when it is the account's tag, undefined when it is not. */
+  name(typed: string): string | undefined
+  /** Registers the account in the PXE, named `tag`. */
+  open(tag: string): Promise<OpenedAccount>
 }
 
 /** What the engine needs of the wallet once it has booted. */
@@ -109,6 +119,10 @@ export interface EngineDeps {
   ceremony: PasskeyCeremony | undefined
   /** A new passkey for `name` over `ceremony`, under the build's domain (`passkeyCreation.ts`). */
   createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
+  /** The phone's settings, kept apart from the data a sign-out deletes. */
+  prefs: { read(): EnginePrefs; write(prefs: EnginePrefs): void }
+  /** Where the account's payment stands. The account's signer and the app's prover move it too. */
+  payment: PaymentStage
 }
 
 /** The page's wallet, as the app sees it. */
@@ -124,7 +138,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 1
+const PROTOCOL: ProtocolVersion = 3
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -155,6 +169,7 @@ const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
   ...(passkeyWritten(e) && { passkeyWritten: true as const }),
+  ...(unreachable(e) && { unreachable: true as const }),
 })
 
 // A balance poll republishes an equal value, which the app need not hear again.
@@ -167,6 +182,11 @@ export function createEngine(deps: EngineDeps): Engine {
     () => deps.boot(),
   )
   const opened = memoryStore<OpenedAccount | undefined>(undefined)
+  /** When the account in `opened` opened. */
+  const openedAt = memoryStore<number | undefined>(undefined)
+  /** The sign-in that runs, from its request until its account opens. */
+  const signingIn = memoryStore<EngineSignIn | undefined>(undefined)
+  const prefs = memoryStore(deps.prefs.read())
   const account = service(
     "account",
     { from: [wallet], when: derived([opened], (held) => held !== undefined), retry: "manual" },
@@ -177,7 +197,6 @@ export function createEngine(deps: EngineDeps): Engine {
   const balance = deps.query<[], AccountBalance>("balance", {
     load: async (signal) => (await account.ready(signal)).balance(),
     poll: BALANCE_MS,
-    stale: BALANCE_MS,
     retry: BALANCE_RETRY,
   })
   const deposits = task("deposits", {
@@ -242,24 +261,38 @@ export function createEngine(deps: EngineDeps): Engine {
   const contacts = listOf((held) => held.contacts.list)
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts, deps.lifecycle.busy],
-    (booted, held, read, complete, list, people, busy): EngineState => ({
+    [
+      wallet,
+      opened,
+      openedAt,
+      signingIn,
+      balance(),
+      replayed,
+      activity,
+      contacts,
+      deps.lifecycle.busy,
+      prefs,
+      deps.payment.payment,
+    ],
+    (booted, held, at, entering, read, complete, list, people, busy, set, paid): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
       threads: deps.threads,
       prover: deps.prover,
       wallet: serviceStatus(booted),
-      ...(booted.status === "failed" && { failure: toFailure(booted.error) }),
+      ...(booted.status === "failed" && { failure: failureOf(booted.error) }),
       ...(booted.status === "ready" && {
         store: booted.value.store,
         rollupAddress: booted.value.rollupAddress,
         identity: booted.value.identity,
       }),
+      ...(entering && { signIn: entering }),
       ...(held && {
         account: {
           address: held.address,
           ...(held.tag && { tag: held.tag }),
+          ...(at !== undefined && { openedAt: at }),
           ...(read.status === "ready" && {
             balance: {
               atomic: read.value.atomic.toString(),
@@ -271,9 +304,11 @@ export function createEngine(deps: EngineDeps): Engine {
           }),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
+          ...(paid && { payment: paid }),
         },
       }),
       ...(busy && { busy }),
+      prefs: set,
     }),
     sameState,
   )
@@ -284,6 +319,14 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   /** A page opens one account: a second would share its PXE, and sign-out reloads the page. */
   let entered = false
+  /** The sign-in at `needsTag`: how its account names a typed tag, and the way on from there. */
+  let naming:
+    | {
+        name: FoundAccount["name"]
+        named(tag: string): void
+        cancelled(e: WalletError): void
+      }
+    | undefined
   /** Fails at once with no account, where `account.ready()` would wait for a sign-in. */
   const signedIn = (): OpenedAccount => {
     const held = opened.get()
@@ -300,34 +343,48 @@ export function createEngine(deps: EngineDeps): Engine {
     return null
   }
   /**
-   * From a payment's request until its transaction is in a block. The sdk holds a send until
-   * the one before it is, and the app allows a signature for two minutes from the tap
-   * (docs/mobile/README.md, "Signing a payment"), so a payment that waited would outlast it.
+   * From a payment's request until its transaction is in a block, reverted in one or dropped, also
+   * past the five minutes after which the page tells the app no block has it yet. The sdk holds a
+   * send until the one before it is in a block, and the app allows a signature for two minutes
+   * from its request (docs/mobile/README.md, "Signing a payment"), so the next payment waits here.
    */
   let paying = false
   /**
    * The app holds background time while the payment proves and the node takes it: once the node
-   * has it, the chain needs nothing more of the page.
+   * has it, the chain needs nothing more of the page. The payment's stage follows it to its block.
    */
-  const pay = async <T>(
+  const pay = async <T extends { txHash: string }>(
     reason: BusyWork,
+    { amount, tag }: { amount: string; tag?: string },
     run: (held: OpenedAccount) => Promise<Paid<T>>,
   ): Promise<T> => {
     const held = signedIn()
     if (paying) throw new WalletError("operation.running")
+    const payee = typeof tag === "string" ? normalizeTag(tag) : null
     paying = true
+    deps.payment.hear({ kind: "begin", work: reason, amount, ...(payee && { tag: payee }) })
     try {
       const { included, ...made } = await deps.lifecycle.backgroundWork(reason, () => run(held))
-      void included.finally(() => {
-        paying = false
-        // The figure and the activity move only now.
+      deps.payment.hear({ kind: "sent", txHash: made.txHash })
+      void included.then(async (first) => {
+        // Past five minutes, Wallet says no block has it yet, and the page watches it until it ends.
+        if (first === "unknown")
+          deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion: first })
+        const inclusion = first === "unknown" ? await held.watch(made.txHash) : first
+        // The figure and the activity move only now. The app hears the block with the figure
+        // after it, or without it once that read fails or runs past a poll.
         balance().refresh()
         void runtime.wake(transfers)
         void runtime.wake(links)
+        await bestEffort("balance.unread", within(balance().read(), "balance", { ms: BALANCE_MS }))
+        paying = false
+        deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion })
       })
       return made as unknown as T
     } catch (e) {
       paying = false
+      const failure = failureOf(e)
+      deps.payment.hear({ kind: failure.code === "aborted" ? "aborted" : "failed", failure })
       throw e
     }
   }
@@ -336,9 +393,27 @@ export function createEngine(deps: EngineDeps): Engine {
     async signIn(assertion) {
       if (entered) throw new WalletError("invariant", "an account has signed in on this page")
       entered = true
+      /** The app draws each step, timed from when it began. */
+      const step = (next: SignInStep) => {
+        if (signingIn.get()?.step !== next) signingIn.set({ step: next, since: deps.runtime.now() })
+      }
       try {
-        let found = await (await wallet.ready()).find(assertion)
+        // The app may ask for the passkey while the wallet boots, and its answer waits here.
+        step(valueOf(wallet) ? "finding" : "waiting")
+        const booted = await wallet.ready()
+        step("finding")
+        let found = await booted.find(assertion)
+        const { name } = found
+        // Only the tag's hash is on chain, so a passkey that carries none of it waits for the
+        // person, before anything deletes another account's data.
+        const tag =
+          found.tag ??
+          (await new Promise<string>((named, cancelled) => {
+            naming = { name, named, cancelled }
+            step("needsTag")
+          }))
         if (found.stale) {
+          step("clearing")
           try {
             await wipe()
           } finally {
@@ -349,13 +424,36 @@ export function createEngine(deps: EngineDeps): Engine {
           if (found.stale)
             throw new WalletError("invariant", "the emptied PXE still holds another account")
         }
-        const held = await found.open()
+        step("opening")
+        const held = await found.open(tag)
+        openedAt.set(deps.runtime.now())
         opened.set(held)
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
       } catch (e) {
         entered = false
         throw e
+      } finally {
+        naming = undefined
+        signingIn.set(undefined)
       }
+    },
+    async signInAction(params) {
+      const waiting = naming
+      if (!waiting) throw new WalletError("invariant", "no sign-in waits for a tag")
+      if (params.action === "cancel") {
+        naming = undefined
+        waiting.cancelled(new WalletError("aborted", "the sign-in was cancelled at its tag"))
+        return null
+      }
+      const tag = waiting.name(params.tag)
+      if (!tag) {
+        const at = signingIn.get()
+        if (at) signingIn.set({ ...at, wrongTag: params.tag })
+        return null
+      }
+      naming = undefined
+      waiting.named(tag)
+      return null
     },
     async signOut() {
       runtime.stop()
@@ -377,9 +475,18 @@ export function createEngine(deps: EngineDeps): Engine {
     addContact: async (contact) => signedIn().contacts.addContact(contact),
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
-    send: (payment) => pay("send", (held) => held.send(payment)),
-    createPaylink: (payment) => pay("createPaylink", (held) => held.createPaylink(payment)),
+    send: (payment) => pay("send", payment, (held) => held.send(payment)),
+    createPaylink: (payment) =>
+      pay("createPaylink", payment, (held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    async savePrefs(changes) {
+      const next = { ...prefs.get(), ...changes }
+      prefs.set(next)
+      bestEffortSync(() => deps.prefs.write(next), undefined)
+      return null
+    },
+    // A stand-in until the shared scan reader lands: the page reads no code yet (MOB-78).
+    readScan: async () => ({ kind: "error", reason: "unsupported" }),
   }
   return {
     state,

@@ -2,16 +2,17 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import type { WithdrawalSpeedupEstimate } from "@obsidion/front-core"
+import {
+  type WithdrawalSpeedupEstimate,
+  fasterOffers,
+  type FasterWithdrawalQuote,
+} from "@obsidion/front-core"
 import type { ProverTipQuote } from "@obsidion/sdk"
 import {
-  afterGate,
   REGISTRATION_TIP_BLOCKED_COPY,
   useRegistrationSpeed,
   type RegistrationSpeed,
 } from "../../../src/features/paylink/registrationProverTip"
-import { fasterOffers } from "../../../src/features/withdraw/fasterOffers"
-import type { FasterWithdrawalQuote } from "../../../src/features/withdraw/useFasterWithdrawal"
 import { closeSession } from "../../../src/session/session"
 import { testQuery } from "../../support/query"
 import { openTestSession } from "../../support/session"

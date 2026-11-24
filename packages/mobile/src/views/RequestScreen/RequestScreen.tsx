@@ -1,7 +1,8 @@
 import type { EngineAccount, EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
+import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState } from "react"
 import { Share, StyleSheet, View } from "react-native"
-import { Button, Field, Pill, QrCard, ScreenHeader, Text } from "@obsidion/mobile-ds"
+import { Button, Field, QrCard, ScreenHeader, space, Text } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import {
@@ -32,6 +33,8 @@ export function RequestScreen({ engine, account, onBack }: Props) {
   /** The link made last, and the params it was made for. */
   const [link, setLink] = useState<{ url: string; params: string }>()
   const [failure, setFailure] = useState<EngineFailure>()
+  /** The link Copy link copied last. */
+  const [copied, setCopied] = useState<string>()
   const request = payRequest("request", { amount, note, target: "tag", tag: "" }, IDLE)
   const params = request && JSON.stringify(request.params)
   const named = !!account.tag
@@ -60,17 +63,24 @@ export function RequestScreen({ engine, account, onBack }: Props) {
   }, [engine, named, params])
 
   const current = link && link.params === params ? link.url : undefined
+  const isCopied = !!current && copied === current
   const onShare = async () => {
     if (!current) return
-    const message =
-      checkAmount(amount) === "ok"
-        ? fill(copy.shareText.amount, { amount: shownAmount(amount) })
-        : copy.shareText.any
+    const message = engine.demo
+      ? copy.demo.shareText
+      : checkAmount(amount) === "ok"
+      ? fill(copy.shareText.amount, { amount: shownAmount(amount) })
+      : copy.shareText.any
     try {
       await Share.share({ message, url: current })
     } catch {
       // The sheet could not open; the code is still on screen to scan.
     }
+  }
+  const onCopy = async () => {
+    if (!current) return
+    await Clipboard.setStringAsync(current)
+    setCopied(current)
   }
 
   return (
@@ -88,7 +98,11 @@ export function RequestScreen({ engine, account, onBack }: Props) {
             placeholder="0.00"
             keyboardType="decimal-pad"
             error={problem && copy.amountProblem[problem]}
-            trailing={<Pill label={copy.currency} />}
+            trailing={
+              <Text variant="bodyMed" tone="secondary">
+                {copy.currency}
+              </Text>
+            }
           />
           <Field
             label={copy.note}
@@ -102,16 +116,27 @@ export function RequestScreen({ engine, account, onBack }: Props) {
             busy={!current}
             label={copy.code}
             title={copy.scan}
-            lead={copy.payFrom}
+            lead={engine.demo ? copy.demo.payFrom : copy.payFrom}
           />
           {failure && <FailureMessage failure={failure} />}
           <View style={styles.foot}>
-            <Button
-              icon="share-forward"
-              title={copy.share}
-              isDisabled={!current}
-              onPress={() => void onShare()}
-            />
+            <View style={styles.half}>
+              <Button
+                buttonStyle="secondary"
+                icon="share-forward"
+                title={copy.share}
+                isDisabled={!current}
+                onPress={() => void onShare()}
+              />
+            </View>
+            <View style={styles.half}>
+              <Button
+                icon={isCopied ? "check" : "copy"}
+                title={isCopied ? copy.copied : copy.copy}
+                isDisabled={!current}
+                onPress={() => void onCopy()}
+              />
+            </View>
           </View>
         </>
       )}
@@ -120,6 +145,7 @@ export function RequestScreen({ engine, account, onBack }: Props) {
 }
 
 const styles = StyleSheet.create({
-  // The share button sits at the foot of the page, as the redesign's does.
-  foot: { flexGrow: 1, justifyContent: "flex-end" },
+  // The buttons sit at the foot of the page, as the redesign's do.
+  foot: { flexGrow: 1, flexDirection: "row", alignItems: "flex-end", gap: space[16] },
+  half: { flex: 1 },
 })

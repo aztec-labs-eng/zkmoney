@@ -2,12 +2,12 @@
 /** A creation sheet's own probes, over the real auth service with its laptop read standing in. */
 import { afterEach, describe, expect, it } from "vitest"
 import type { LaptopCreation } from "@obsidion/passkey-web"
-import {
-  openCreationProbe,
-  PHONE_CREATION,
-  sameList,
-} from "../../../src/features/identity/ceremonyGate"
+import { browserHost } from "../../../src/app/browserHost"
+import { openCreationProbe, sameList } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import { PHONE_CREATION } from "../../../src/features/identity/signUpSheetOptions"
 import { testAuth } from "../../support/page"
+
+const { passkey } = browserHost()
 
 const ROW: LaptopCreation = {
   local: true,
@@ -29,7 +29,7 @@ let ended: AbortController | undefined
 afterEach(() => ended?.abort())
 
 function sheet(laptopCreation: () => Promise<LaptopCreation>) {
-  const probe = openCreationProbe(testAuth({ laptopCreation }))
+  const probe = openCreationProbe(passkey, testAuth({ laptopCreation }))
   ended = new AbortController()
   probe.start(ended.signal)
   return probe

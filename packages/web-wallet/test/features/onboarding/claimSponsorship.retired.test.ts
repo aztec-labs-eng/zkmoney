@@ -27,8 +27,7 @@ vi.mock("@obsidion/sdk", sdkMock) // debt-check-ignore: claimSponsorship takes n
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { KIND_BY_ANY } from "@obsidion/sdk"
-import { claimSponsorContext } from "../../../src/features/registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
+import { claimSponsorContext, RAIL_REGISTERED } from "@obsidion/front-core"
 import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 import { fakeReads } from "../../support/fakeReads"
 import { selfPayingSession } from "../../support/sponsors"
@@ -85,9 +84,13 @@ function setup({ notes, retired = [], owned = false }: Case) {
     address: address(CURRENT),
     meta: { retired: retired.map(({ address }) => ({ address, policyManifest: {} })) },
   }))
+  const selfPaying = selfPayingSession(fakeReads({ oxideTuple: async () => TUPLE }))
   const session = {
-    ...selfPayingSession(fakeReads({ oxideTuple: async () => TUPLE })),
-    auth: { sessionKeys: async () => ({ secretKey: new Fr(1n), authProvider: sessionProvider }) },
+    ...selfPaying,
+    auth: {
+      ...selfPaying.auth,
+      sessionKeys: async () => ({ secretKey: new Fr(1n), authProvider: sessionProvider }),
+    },
   }
   const account = {
     getAddress: () => address(ACTING),

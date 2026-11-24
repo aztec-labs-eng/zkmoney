@@ -46,7 +46,7 @@ describe("passkey signer", () => {
 
   it("gives the account's own signature over the hash", async () => {
     const own = passkey()
-    const signed = await passkeySigner(own.sign, own.pubkey)(HASH)
+    const signed = await passkeySigner(own.sign, own.pubkey, () => {})(HASH)
     const { challenge } = JSON.parse(Buffer.from(signed.clientDataJSON).toString()) as {
       challenge: string
     }
@@ -57,7 +57,7 @@ describe("passkey signer", () => {
   it("refuses the account's signature over another hash", async () => {
     const own = passkey()
     const other: NativeSign = () => own.sign(Buffer.alloc(32, 8))
-    await expect(passkeySigner(other, own.pubkey)(HASH)).rejects.toMatchObject({
+    await expect(passkeySigner(other, own.pubkey, () => {})(HASH)).rejects.toMatchObject({
       code: "passkey.unasked",
     })
   })
@@ -72,6 +72,23 @@ describe("passkey signer", () => {
       code: "tx.failed",
     },
   ])("refuses $name as $code", async ({ sign: asked, code }) => {
-    await expect(passkeySigner(asked, passkey().pubkey)(HASH)).rejects.toMatchObject({ code })
+    await expect(passkeySigner(asked, passkey().pubkey, () => {})(HASH)).rejects.toMatchObject({
+      code,
+    })
+  })
+
+  it("tells the payment when it asks the app, and when the signature checks out", async () => {
+    const own = passkey()
+    const heard: string[] = []
+    const asking: NativeSign = (hash) => (heard.push("app"), own.sign(hash))
+    await passkeySigner(asking, own.pubkey, ({ kind }) => heard.push(kind))(HASH)
+    expect(heard).toEqual(["asked", "app", "signed"])
+  })
+
+  it("tells the payment nothing more when another passkey signs", async () => {
+    const heard: string[] = []
+    const signer = passkeySigner(passkey().sign, passkey().pubkey, ({ kind }) => heard.push(kind))
+    await expect(signer(HASH)).rejects.toMatchObject({ code: "passkey.unasked" })
+    expect(heard).toEqual(["asked"])
   })
 })

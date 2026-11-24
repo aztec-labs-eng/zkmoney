@@ -28,6 +28,7 @@ import {
   type BuiltMove,
   type MoveDirection,
   type MoveQuote,
+  type Session,
 } from "@obsidion/front-core"
 import { DEMO_COMPLETE_ADDRESS, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import {
@@ -36,8 +37,7 @@ import {
   installL1RpcStub,
   type RpcHandler,
 } from "../../../src/dev/fakeL1Rpc"
-import { moveRails } from "../../../src/features/savings/movesSession"
-import type { Session } from "../../../src/session/session"
+import { moveRails } from "@obsidion/wallet-features/engine/savings/movesSession"
 import { fixtureState } from "./control"
 import { field, ROLLUP, TX_HASH } from "./data"
 
@@ -506,6 +506,17 @@ const switchedShares = (line: FixtureLine): bigint =>
 /** The recovery address the `switched` fixture's recovered swap paid. */
 const RECOVERY_TO = "0x7ec0000000000000000000000000000000007ec0"
 
+/** Answers `fixture`'s vault reads on the demo's L1, and the fake wallet's for the rest. */
+export function answerSavingsReads(l1RpcUrl: string, fixture: SavingsFixture): void {
+  installL1RpcStub(
+    l1RpcUrl,
+    savingsRpc(
+      (method, params) => window.ethereum!.request({ method, params }),
+      spec(fixture).vault,
+    ),
+  )
+}
+
 /**
  * Each line's shares under the demo account, the move that bought them, and a move in to Sky still
  * on its way, or under `delayed` the dropped move, or under `switched` its swaps.
@@ -514,13 +525,7 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
   const { balanceStore, milestones, moves, page, withdrawals } = session
   if (!balanceStore)
     throw new WalletError("wallet.notReady", "the savings fixture seeds an account")
-  installL1RpcStub(
-    page.config.l1RpcUrl,
-    savingsRpc(
-      (method, params) => window.ethereum!.request({ method, params }),
-      spec(fixture).vault,
-    ),
-  )
+  answerSavingsReads(page.config.l1RpcUrl, fixture)
   const now = Date.now()
   const scope = balanceScope(page.config.network, DEMO_COMPLETE_ADDRESS)
   const { held, unread } = spec(fixture)

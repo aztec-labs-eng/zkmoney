@@ -1,21 +1,11 @@
 /**
- * Paylink lifecycle analytics: on-device amount bucketing, the domain-separated tagging-key join
- * hash, the consent-gated /paylink-events emitter, and the consent disclosure copy.
- *
- * The tagging key crosses the wire inside the link fragment as its 64-byte point encoding; the
- * sdk's paylinkInlineCodec test proves that framing round-trips. Here the claimant side is modeled
- * as `Point.fromBuffer(toBuffer())` — the exact reconstruction call the codec's decode path makes.
+ * Paylink lifecycle analytics: the consent-gated /paylink-events emitter.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Buffer } from "buffer"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { amountBucket, paylinkPh } from "../../src/lib/analytics"
-
-const atomic = (human: string, decimals: number): bigint => {
-  const [int, frac = ""] = human.split(".")
-  return BigInt(int + frac.padEnd(decimals, "0"))
-}
+import { paylinkPh } from "@obsidion/front-core"
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -23,72 +13,8 @@ afterEach(() => {
   vi.resetModules()
 })
 
-describe("amountBucket", () => {
-  it("buckets on ladder boundaries in atomic units (6 decimals)", () => {
-    expect(amountBucket(atomic("0", 6), 6)).toBe("<5")
-    expect(amountBucket(atomic("4.99", 6), 6)).toBe("<5")
-    expect(amountBucket(atomic("5", 6), 6)).toBe("<10")
-    expect(amountBucket(atomic("9.999999", 6), 6)).toBe("<10")
-    expect(amountBucket(atomic("49.999999", 6), 6)).toBe("<50")
-    expect(amountBucket(atomic("99.999999", 6), 6)).toBe("<100")
-    expect(amountBucket(atomic("499.99", 6), 6)).toBe("<500")
-    expect(amountBucket(atomic("999.99", 6), 6)).toBe("<1k")
-    expect(amountBucket(atomic("1000", 6), 6)).toBe(">=1k")
-  })
-
-  it("stays exact with 18 decimals beyond Number.MAX_SAFE_INTEGER", () => {
-    // 999.999999999999999999 — float math would round this to 1000.
-    expect(amountBucket(10n ** 21n - 1n, 18)).toBe("<1k")
-    expect(amountBucket(10n ** 21n, 18)).toBe(">=1k")
-    expect(amountBucket(atomic("4.999999999999999999", 18), 18)).toBe("<5")
-  })
-})
-
 const ROLLUP = "0x" + "ab".repeat(20)
-const OTHER_ROLLUP = "0x" + "cd".repeat(20)
-
-// paylinkPh treats the secret as opaque 32 bytes, so fixed canonical field bytes suffice.
 const KEY = new Fr(0x11)
-const OTHER_KEY = new Fr(0x22)
-
-describe("paylinkPh", () => {
-  // Distinct secrets are what separates one link from another, flavors included: flavor is an
-  // input to the deterministic derivation, so a direct and an email link never share a secret
-  // (pinned by the sdk's paylinkKeys test).
-  it("differs across secrets", async () => {
-    const a = await paylinkPh({ rollupAddress: ROLLUP, secret: KEY })
-    const b = await paylinkPh({ rollupAddress: ROLLUP, secret: OTHER_KEY })
-    expect(a).not.toBe(b)
-  })
-
-  it("separates networks for one secret", async () => {
-    const a = await paylinkPh({ rollupAddress: ROLLUP, secret: KEY })
-    const b = await paylinkPh({ rollupAddress: OTHER_ROLLUP, secret: KEY })
-    expect(a).not.toBe(b)
-    // Address parsing canonicalizes case, so a checksummed and a lowercase spelling still join.
-    const mixed = await paylinkPh({ rollupAddress: "0x" + "AB".repeat(20), secret: KEY })
-    expect(mixed).toBe(a)
-  })
-
-  it("is domain-separated from a bare SHA-256 of the same payload bytes", async () => {
-    const bytes = new Uint8Array(20 + 32)
-    for (let i = 0; i < 20; i++) bytes[i] = parseInt(ROLLUP.slice(2 + 2 * i, 4 + 2 * i), 16)
-    bytes.set(KEY.toBuffer(), 20)
-    const bare = await crypto.subtle.digest("SHA-256", bytes)
-    const bareHex = [...new Uint8Array(bare)].map((b) => b.toString(16).padStart(2, "0")).join("")
-    const domained = await paylinkPh({ rollupAddress: ROLLUP, secret: KEY })
-    expect(domained).not.toBe(bareHex)
-  })
-
-  it("fails closed on malformed inputs", async () => {
-    const good = { rollupAddress: ROLLUP, secret: KEY }
-    await expect(paylinkPh({ ...good, rollupAddress: "not-an-address" })).rejects.toThrow()
-    await expect(paylinkPh({ ...good, rollupAddress: "0x" + "ab".repeat(19) })).rejects.toThrow()
-    await expect(
-      paylinkPh({ ...good, secret: { toBuffer: () => new Uint8Array(64) } }),
-    ).rejects.toThrow()
-  })
-})
 
 const PAYLOAD = {
   stage: "created",
@@ -156,7 +82,7 @@ describe("firePaylinkEvent", () => {
     const a = await import("../../src/lib/analytics")
     a.bindAnalyticsConsent(() => true)
 
-    const ph = await a.paylinkPh({ rollupAddress: ROLLUP, secret: KEY })
+    const ph = await paylinkPh({ rollupAddress: ROLLUP, secret: KEY })
     a.firePaylinkEvent({ stage: "created", flavor: "direct", amount_bucket: "<10", paylink_ph: ph })
 
     const [, init] = fetchSpy.mock.calls[0]

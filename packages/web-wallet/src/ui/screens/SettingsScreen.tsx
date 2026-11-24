@@ -16,6 +16,7 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
 import { backupPasskeySettingsEnabled } from "../../config/features"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
@@ -26,7 +27,7 @@ import {
   BackupNudgeBadge,
   SettingsBackupNudge,
 } from "../../features/backupPasskey/BackupNudge/BackupNudge"
-import { allowanceRowValue } from "../../features/allowance/allowanceView"
+import { allowanceRowValue } from "@obsidion/wallet-features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
@@ -41,14 +42,18 @@ import {
 } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
-import { claimChosenName } from "../../features/onboarding/oxideOnboarding"
-import { selectHistoryRow } from "../../features/backupPasskey/accountHistory"
+import { claimChosenName } from "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
+import { askRules } from "../../features/registration/askRules"
+import { selectHistoryRow } from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
 import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
-import historyCopy from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
+import historyCopy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import usageDataCopy from "../usageData.copy"
 import copy from "./SettingsScreen.copy"
 
 // ponytail: hoist to config once a FAQ page exists.
+/** The chosen-name claim under this build's asks. */
+const claimName = claimChosenName(askRules)
+
 const FAQ_URL = "https://docs.zk.money/docs/faq"
 const X_URL = "https://x.com/zk_money"
 
@@ -398,7 +403,7 @@ export function SettingsScreen() {
       {modal === "name" && identity?.handle && (
         <ChooseNameSheet
           tag={identity.handle}
-          claim={claimChosenName}
+          claim={claimName}
           onClose={() => setModal(undefined)}
         />
       )}

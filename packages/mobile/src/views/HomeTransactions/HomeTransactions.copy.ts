@@ -1,6 +1,5 @@
 export const copy = {
-  tabs: { transactions: "Transactions", pending: "Pending" },
+  title: "Activity",
   viewAll: "View all",
-  emptyPending: "Nothing pending.",
   empty: "No transactions yet.",
 }

@@ -7,8 +7,11 @@ export interface DiscProps {
   icon?: IconName
   letter?: string
   size?: number
-  /** `control` is a search result's quiet mark. */
-  tone?: "brand" | "control"
+  /**
+   * `control` is a search result's quiet mark. `warn` and `bad` put the icon in that color on the
+   * control fill, as a notice that something waits or went wrong.
+   */
+  tone?: "brand" | "control" | "warn" | "bad"
   /** `tile` is an option's mark: a rounded square. */
   shape?: "round" | "tile"
 }
@@ -23,13 +26,13 @@ export function Disc({
 }: DiscProps) {
   const styles = useStyles()
   const { color } = usePalette()
-  const ink = tone === "brand" ? color.white : color.textPrimary
+  const ink = tone === "brand" ? color.white : tone === "control" ? color.textPrimary : color[tone]
   return (
     <View
       style={[
         styles.disc,
         { width: diameter, height: diameter },
-        styles[tone],
+        tone === "brand" ? styles.brand : styles.control,
         shape === "tile" && styles.tile,
       ]}
     >

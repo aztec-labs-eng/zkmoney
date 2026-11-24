@@ -1,6 +1,7 @@
 import { Pressable, View } from "react-native"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
+import { GradientSpinner } from "./Spinner"
 import { Text } from "./Text"
 import { opacity, radius, size, space } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
@@ -11,6 +12,8 @@ export interface ButtonProps {
   buttonStyle?: "gradient" | "secondary"
   icon?: IconName
   isDisabled?: boolean
+  /** Its action runs: a spinner takes the icon's place, and the button takes no press. */
+  busy?: boolean
   onPress(): void
 }
 
@@ -20,6 +23,7 @@ export function Button({
   buttonStyle = "gradient",
   icon,
   isDisabled,
+  busy,
   onPress,
 }: ButtonProps) {
   const styles = useStyles()
@@ -29,8 +33,8 @@ export function Button({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityState={{ disabled: isDisabled }}
-      disabled={isDisabled}
+      accessibilityState={{ disabled: isDisabled, busy }}
+      disabled={isDisabled || busy}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
@@ -40,7 +44,7 @@ export function Button({
       ]}
     >
       <View style={styles.body}>
-        {icon && <Icon name={icon} size={20} color={ink} />}
+        {busy ? <GradientSpinner size={20} /> : icon && <Icon name={icon} size={20} color={ink} />}
         <Text variant="cta" style={{ color: ink }}>
           {title}
         </Text>
