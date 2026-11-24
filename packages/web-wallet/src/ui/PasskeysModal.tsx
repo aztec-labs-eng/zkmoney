@@ -10,7 +10,7 @@ import {
 import { UNREAD, serviceStatus, type QueryState } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { backupPasskeySettingsEnabled } from "../config/features"
-import type { AccountKeys, Row } from "@obsidion/wallet-features/engine/backupPasskey/accountKeys"
+import type { AccountKeys, Row } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 import { AccountProtection } from "../features/backupPasskey/AccountProtection/AccountProtection"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import type { SheetFrom } from "../features/backupPasskey/backupFunnel"
@@ -22,7 +22,7 @@ import {
   selectSheetClose,
   type BackupKey,
   type KeysRead,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { useRotationDrive } from "../features/backupPasskey/rotationDrive"
 import { LeaveSheet } from "../features/backupPasskey/screens/LeaveSheet/LeaveSheet"
 import { Modal } from "./Modal"

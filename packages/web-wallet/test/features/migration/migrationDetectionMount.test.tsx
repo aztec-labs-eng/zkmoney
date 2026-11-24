@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { HistoricResidualSummary } from "@obsidion/wallet-features/engine/migration/historicResiduals"
+import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
@@ -246,12 +246,12 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/probeAccountResiduals", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/probeAccountResiduals", () => ({
   probeAccountResiduals: h.probe,
   reconcilePendingPaylinks: h.reconcile,
   migrationFeatureListed: h.featureListed,
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/createWebMetadataMigration", () => {
+vi.mock("../../../../wallet-features/src/flows/migration/createWebMetadataMigration", () => {
   const create = async (...args: unknown[]) => ({
     holdings: async () => true,
     ...(await h.metadataSession(...args)),
@@ -291,9 +291,9 @@ vi.mock("../../../src/dev/demoFlag", async (importOriginal) => ({
   isDemoMode: () => h.demo,
 }))
 const freeze = vi.hoisted(() => ({ onFrozen: () => {} }))
-vi.mock("../../../../wallet-features/src/engine/migration/freezeWatch", async (importOriginal) => ({
+vi.mock("../../../../wallet-features/src/flows/migration/freezeWatch", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("@obsidion/wallet-features/engine/migration/freezeWatch")
+    typeof import("@obsidion/wallet-features/flows/migration/freezeWatch")
   >()),
   watchForFreeze: (_config: unknown, _tuples: unknown, onFrozen: () => void) => {
     freeze.onFrozen = onFrozen
@@ -328,7 +328,7 @@ const { KeepOpenNotice } = await import(
   "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
 )
 const { markOldHoldingsRead, markUpgradeMovesFunds, oldVersionScope } = await import(
-  "@obsidion/wallet-features/engine/migration/oldVersionBalance"
+  "@obsidion/wallet-features/flows/migration/oldVersionBalance"
 )
 const { useOldVersionHoldings } = await import(
   "../../../src/features/migration/useOldVersionHoldings"
@@ -338,12 +338,12 @@ const { platformStorage } = await import("../../../src/platform/storage/platform
 const lockPage = () => ({ config: h.config, platform: { storage: platformStorage } })
 const { loadRecords, selectEntry } = await import("@obsidion/front-core")
 const { ManifestUnavailableError } = await import(
-  "@obsidion/wallet-features/engine/migration/freezeWatch"
+  "@obsidion/wallet-features/flows/migration/freezeWatch"
 )
 const { acquireUpgradeLock, upgradeLock } = await import(
-  "@obsidion/wallet-features/engine/migration/upgradeLock"
+  "@obsidion/wallet-features/flows/migration/upgradeLock"
 )
-const { resetApprovals } = await import("@obsidion/wallet-features/engine/migration/approvalGate")
+const { resetApprovals } = await import("@obsidion/wallet-features/flows/migration/approvalGate")
 
 const incomplete: HistoricResidualSummary = {
   tuple: { portal: "0x" + "01".repeat(20), l2Token: "0x" + "01".repeat(32) } as never,

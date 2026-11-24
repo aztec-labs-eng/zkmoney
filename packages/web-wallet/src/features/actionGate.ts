@@ -14,7 +14,7 @@ import { useBalanceMoving, useRerootPending } from "./backupPasskey/backupRotati
 import {
   upgradeLockNow,
   type UpgradeLockPage,
-} from "@obsidion/wallet-features/engine/migration/upgradeLock"
+} from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import { useUpgradeLock } from "./migration/useUpgradeLock"
 import { balanceMovingNow, type BackupRotations } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -26,7 +26,7 @@ import {
   type WalletAction,
 } from "@obsidion/wallet-features/actionGate"
 import { openMigrationDialog, upgradeStatus, useUpgradeStatus } from "./migration/migrationDialog"
-import { withdrawableSources } from "@obsidion/wallet-features/engine/migration/oldVersionWithdraw"
+import { withdrawableSources } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 import { useNameClaimPending, useRegistrationDepositOwed } from "./registration/openRegistration"
 import { useSponsoredRailPending } from "./registration/sponsoredRailReadiness"
 

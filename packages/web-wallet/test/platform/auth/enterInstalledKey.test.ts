@@ -63,7 +63,7 @@ const installedReader = {
 }
 
 const { enterWithPasskey } = await import(
-  "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
+  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 )
 const {
   credentialIdToMetadata,

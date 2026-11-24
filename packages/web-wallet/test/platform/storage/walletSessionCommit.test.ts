@@ -1,7 +1,7 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { committed, pageOver, testCore, testPage } from "../../support/page"
 import { afterEach, describe, expect, it } from "vitest"
-import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
+import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import {
   closeSession,

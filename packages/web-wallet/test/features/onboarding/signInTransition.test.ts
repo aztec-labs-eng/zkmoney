@@ -5,7 +5,7 @@ import {
   signInTransition,
   type SignInEvent,
   type SignInState,
-} from "@obsidion/wallet-features/engine/onboarding/signInTransition"
+} from "@obsidion/wallet-features/flows/onboarding/signInTransition"
 
 const START: SignInState = {
   shown: false,

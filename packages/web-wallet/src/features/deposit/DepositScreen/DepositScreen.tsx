@@ -51,7 +51,7 @@ import {
 } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { ChooseNameSheet } from "../ChooseNameSheet/ChooseNameSheet"
-import { registrationOwed } from "@obsidion/wallet-features/engine/registration/openRegistration"
+import { registrationOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import {
   useOpenRegistration,
   useRegistrationTagConfirmed,
@@ -91,7 +91,7 @@ import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
-import { bridgeRoutes } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+import { bridgeRoutes } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { acrossBridge } from "../../../session/walletChains"
 import {
   DepositFlow,
@@ -114,14 +114,14 @@ import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addr
 import {
   openDepositScreenFlow,
   type DepositScreenInputs,
-} from "@obsidion/wallet-features/engine/deposit/depositScreenFlow"
-import { depositScreenStart } from "@obsidion/wallet-features/engine/deposit/depositScreenTransition"
+} from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
+import { depositScreenStart } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
 import {
   selectDepositHold,
   selectEntry,
   selectEntrySheet,
   selectSwitch,
-} from "@obsidion/wallet-features/engine/deposit/depositScreenView"
+} from "@obsidion/wallet-features/flows/deposit/depositScreenView"
 import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
 import { useDepositArrivalMinutes } from "../depositArrival"
 import { useSession } from "../../../session/session"
