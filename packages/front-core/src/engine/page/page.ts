@@ -2,15 +2,18 @@
  * The Page's engine: what a front builds once, from its platform and the resolved config. Every
  * session it opens shares it. It reaches the host only through `WalletPlatform`.
  */
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Pace } from "@obsidion/core/cadence"
 import type {
   PasskeyChoice,
   PasskeyCreation,
   PasskeyReach,
   PasskeyTypes,
+  OxideEnvTuple,
   SignInRoute,
   SourceAccountKeys,
   SourceGenerationModule,
+  SourceGenerationSession,
 } from "@obsidion/core/types"
 import type {
   AlphaAuthProvider,
@@ -237,6 +240,29 @@ export interface SourceGenerations {
    * one session's keys, so each step waits for the one before it.
    */
   withSigner<T>(wrap: (sign: SourceSign) => SourceSign, step: () => Promise<T>): Promise<T>
+}
+
+/**
+ * Where a retired deployment is read: through a PXE of this release, or, on a rollup of another
+ * Aztec generation, through that generation's session.
+ */
+export type SourceChain =
+  | { kind: "pxe"; wallet: ObsidionWallet; account: ObsidionAccount }
+  | { kind: "generation"; session: SourceGenerationSession }
+
+/**
+ * Opens the account's chain on `historic`, a retired tuple, from `active`, the account on this
+ * rollup. The front opens it: another generation's session runs from that generation's own bundle.
+ */
+export type OpenSourceChain = (
+  active: { wallet: ObsidionWallet; account: ObsidionAccount },
+  current: OxideEnvTuple,
+  historic: OxideEnvTuple,
+) => Promise<SourceChain>
+
+/** The keys a retired rollup's account opens under: the session's secret key and passkey provider. */
+export interface SourceChainKeys extends Pick<AlphaAuthService, "getSecretKey"> {
+  sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined>
 }
 
 /** Where the front goes when the wallet leaves the page. */
@@ -776,6 +802,11 @@ export interface WalletPlatform {
     locks: DeviceLocks
   }
   generations: SourceGenerations
+  /**
+   * Opens the account's chain on a retired deployment: through the node `page`'s profile names for
+   * it, under `auth`'s keys.
+   */
+  sourceChainOpener(page: Session["page"], auth: SourceChainKeys): OpenSourceChain
   /** Starts the backend a local refund proves on; later calls share the first start. */
   startProver(): Promise<unknown>
   errors: PlatformErrors
