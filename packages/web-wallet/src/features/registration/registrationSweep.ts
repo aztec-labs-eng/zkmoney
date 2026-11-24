@@ -300,14 +300,13 @@ export async function runRegistrationSweep(
       "pending registration record lacks the passkey to install — cannot sweep",
     )
   }
-  const { r1Install, backups } = await buildRegistrationR1Install(
+  const r1Install = await buildRegistrationR1Install(
     opts.keys.secretKey,
     record.account as Address,
     env,
     reader,
     record.r1Key,
     record.credentialId,
-    record.backup,
   )
 
   const channel = await deps.channel()
@@ -328,7 +327,6 @@ export async function runRegistrationSweep(
       },
       signedTerms,
       r1Install,
-      backups,
     },
     {
       deployed,

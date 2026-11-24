@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import {
-  type Address,
-  createPublicClient,
-  custom,
-  encodeAbiParameters,
-  toFunctionSelector,
-} from "viem"
+import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { Network } from "@obsidion/core/constants"
 
@@ -22,7 +16,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { deriveSharedSecret, PREFERRED_RESOLVER_OWNER } from "@obsidion/sdk"
 import { deriveStealthKey } from "../../src/oxide/oxideAccountKeys"
-import { registrationInstallsBackup } from "../../src/oxide/oxideRegistration"
 import {
   createOxideL1Reader,
   fetchSignupResolverOperator,
@@ -277,34 +270,5 @@ describe("legacyRegistrationSalt", () => {
     expect(
       legacyRegistrationSalt(secret, { x: resolverPoint.x, y: resolverPoint.y }, nameHash),
     ).toBe(asResolver.toString())
-  })
-})
-
-describe("createOxideL1Reader on a controller that predates backups", () => {
-  // Staging's controller has no R1_INSTALL_BATCH_CALL_GAS and no fallback: the call reverts with no
-  // data, as the preview's sign-ups hit.
-  const BATCH = toFunctionSelector("R1_INSTALL_BATCH_CALL_GAS()")
-  const uint = (n: bigint) => encodeAbiParameters([{ type: "uint256" }], [n])
-  const client = createPublicClient({
-    transport: custom({
-      request: async ({ method, params }) => {
-        if (method === "eth_chainId") return "0x1"
-        if (method !== "eth_call") throw new Error(`unexpected ${method}`)
-        const [{ data }] = params as [{ data: string }]
-        if (data.startsWith(BATCH)) throw { code: 3, message: "execution reverted", data: "0x" }
-        return uint(100_000n)
-      },
-    }),
-  })
-  const REGISTRY = "0x00000000000000000000000000000000000000aa" as Address
-
-  it("reads the one-key limits and offers no backup", async () => {
-    const reader = createOxideL1Reader(client)
-    expect(await reader.readR1InstallGas(REGISTRY)).toEqual({
-      verification: 100_000n,
-      callBase: 100_000n,
-      callPerWord: 100_000n,
-    })
-    expect(await registrationInstallsBackup(reader, REGISTRY)).toBe(false)
   })
 })

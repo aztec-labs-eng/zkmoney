@@ -6,12 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
 import type { Address } from "viem"
-import {
-  MAINNET_DAI,
-  MAINNET_USDC,
-  MAINNET_USDT,
-  decodeRegistrationProofs,
-} from "@oxide/l1-contracts"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts"
 import { Network } from "@obsidion/core/constants"
 import { deploymentOfTuples, type OxideDeploymentTable } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -93,6 +88,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   buildSipaSweepBroadcasts,
   buildClaimSponsorPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
+  encodeRegistrationProofs: () => "0x",
   BroadcasterContract: { at: () => ({}) },
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -137,15 +133,7 @@ const PAYLOAD = {
   bootstrap: `0x${"44".repeat(20)}`,
   domainAuth: { nonce: 1n, deadline: 2n, signature: "0x" },
   signedTerms: { fee: 0n, minDeposit: 0n, nonce: 0n, deadline: 0n, signature: "0x" },
-  r1Install: {
-    qx: `0x${"a1".repeat(32)}`,
-    qy: `0x${"a2".repeat(32)}`,
-    metadata: `0x${"c1".repeat(16)}`,
-    signature: "0x",
-  },
-  backups: [
-    { qx: `0x${"b1".repeat(32)}`, qy: `0x${"b2".repeat(32)}`, metadata: `0x${"c3".repeat(40)}` },
-  ],
+  r1Install: {},
 }
 
 const tuples = { oxideTuple: async () => TUPLE, feeTokenBridgeTuple: async () => TUPLE }
@@ -223,11 +211,6 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
     )
     const [, , params] = buildSipaSweepBroadcasts.mock.calls[0]
     expect(params.intent).toBe(OxideSipaIntent.Registration)
-  })
-
-  it("publishes the backup key in the sweep's proofs", async () => {
-    const { params } = await broadcastCall(Network.SANDBOX)
-    expect(decodeRegistrationProofs(params.proofs as never).backups).toEqual(PAYLOAD.backups)
   })
 
   it("does not publish when the subsidy would deploy another SIPA", async () => {

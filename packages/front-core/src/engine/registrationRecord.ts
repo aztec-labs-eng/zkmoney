@@ -24,15 +24,6 @@ export interface PendingRegistrationR1Key {
   qy: Hex
 }
 
-/** A backup passkey the registration installs, as a backup add names it. */
-export interface PendingRegistrationBackup {
-  pubkey: PendingRegistrationR1Key
-  /** The raw credential id. */
-  credentialId: Hex
-  /** The wallet key sealed under the backup passkey's PRF output. */
-  envelope: Hex
-}
-
 export interface PendingRegistrationRecord {
   /** Predicted L1 OxideAccount (the record's `owner`). */
   account: string
@@ -47,8 +38,6 @@ export interface PendingRegistrationRecord {
   /** The passkey credential id (base64url) the install records as the r1 key's metadata — pinned so a
    *  resumed rebuild is identical. */
   credentialId?: string
-  /** The backup passkey the install adds after the r1 key — pinned so a resumed rebuild is identical. */
-  backup?: PendingRegistrationBackup
   /** Chain the session started on; a tick under a different chain no-ops. */
   l1ChainId: number
 

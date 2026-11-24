@@ -29,7 +29,6 @@ import {
   buildR1InstallUserOp,
   computeUserOpHash,
   type AuthKeyEntry,
-  type BackupR1KeyArg,
   type R1InstallArg,
   type R1InstallGas,
   type R1PublicKeyArg,
@@ -37,8 +36,6 @@ import {
 } from "@oxide/l1-contracts"
 import {
   EMPTY_SIGNED_TERMS,
-  backupKeyEntry,
-  type BackupPasskeyAdd,
   type DomainAuthArg,
   type SignedTermsArg,
   type SipaDeployArgs,
@@ -234,8 +231,6 @@ export interface RegistrationBroadcastPayload {
   /** The passkey install the sweep bundles through the EntryPoint: the r1 key, its credential-id
    *  metadata, and the bootstrap-key signature over the install UserOp. */
   r1Install: R1InstallArg
-  /** The backup keys the same UserOp installs after the r1 key; empty for one key. */
-  backups: readonly BackupR1KeyArg[]
   /** The L2 recipient the broadcast `SIPA` event is delivered to; the contract commits it into the hash. */
   recipient: Hex
   /** The `SIPA` event's `shared_secret_salt` the recipient commitment binds to. */
@@ -286,7 +281,7 @@ function assemblePayload(
   derivation: RegistrationDerivation,
   claim: NameClaimResponse,
   consentSig: Hex,
-  { r1Install, backups }: RegistrationR1Install,
+  r1Install: R1InstallArg,
   bootstrap: Address,
 ): RegistrationBroadcastPayload {
   return {
@@ -302,7 +297,6 @@ function assemblePayload(
     },
     signedTerms: signedTermsStruct(claim.terms),
     r1Install,
-    backups,
     recipient: derivation.recipient,
     sharedSecretSalt: derivation.sharedSecretSalt,
   }
@@ -319,29 +313,11 @@ function requireEntryPoint(env: OxideRegistrationEnv): Address {
   return env.entryPoint
 }
 
-/** The signed r1 install and the backup keys it installs after the r1 key. */
-export interface RegistrationR1Install {
-  r1Install: R1InstallArg
-  backups: readonly BackupR1KeyArg[]
-}
-
-/**
-/** Whether the controller the registry names installs a backup key beside the sign-up key. */
-export async function registrationInstallsBackup(
-  l1: Pick<RegistrationL1Reads, "readR1InstallGas">,
-  registry: Address,
-): Promise<boolean> {
-  return (await l1.readR1InstallGas(registry)).batchCall !== undefined
-}
-
 /**
  * The passkey install the sweep bundles: an ERC-4337 UserOp calling `addAuthKey(r1Key, credentialId)`
- * on the owner's account, signed by the bootstrap key over the EntryPoint's hash of it. With a
- * backup the op is one batch that installs the backup after the r1 key, with the metadata a backup
- * add installs; a backup is offered only where {@link registrationInstallsBackup}, so a controller
- * that predates backup keys refuses one. The controller rebuilds this exact op at sweep time, so any
- * deviation fails the sweep. Deterministic in the inputs and the controller — a resumed rebuild
- * re-signs identical bytes — since the op fixes nonce 0 and zero gas fees.
+ * on the owner's account, signed by the bootstrap key over the EntryPoint's hash of it. The controller
+ * rebuilds this exact op at sweep time, so any deviation fails the sweep. Deterministic in the inputs —
+ * a resumed rebuild re-signs identical bytes — since the op fixes nonce 0 and zero gas fees.
  */
 export async function buildRegistrationR1Install(
   masterSecret: FieldLike,
@@ -350,21 +326,15 @@ export async function buildRegistrationR1Install(
   l1: Pick<RegistrationL1Reads, "readR1InstallGas">,
   r1Key: R1PublicKeyArg,
   credentialId: string,
-  backup?: BackupPasskeyAdd,
-): Promise<RegistrationR1Install> {
+): Promise<R1InstallArg> {
   const entryPoint = requireEntryPoint(env)
   const metadata = credentialIdToMetadata(credentialId)
   const gas = await l1.readR1InstallGas(env.registry)
-  if (backup && gas.batchCall === undefined) {
-    throw new WalletError("invariant", "the registration controller predates backup keys")
-  }
-  const entry = backup && backupKeyEntry(backup)
-  const backups = entry ? [{ ...entry.key, metadata: entry.metadata }] : []
-  const op = buildR1InstallUserOp(owner, 0n, r1Key, metadata, gas, backups)
+  const op = buildR1InstallUserOp(owner, 0n, r1Key, metadata, gas)
   const userOpHash = computeUserOpHash(env.l1ChainId, entryPoint, op)
   const bootstrap = deriveBootstrapKey(masterSecret)
   const signature = await bootstrap.sign({ hash: userOpHash })
-  return { r1Install: { qx: r1Key.qx, qy: r1Key.qy, metadata, signature }, backups }
+  return { qx: r1Key.qx, qy: r1Key.qy, metadata, signature }
 }
 
 /**
@@ -481,8 +451,6 @@ export interface OxideRegistrationDeps {
   passkey?: AccountPasskey
   /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
   credentialId: string
-  /** A backup passkey the sweep installs beside the r1 key; only where the controller can. */
-  backup?: BackupPasskeyAdd
   /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
   seedSipaDeposit?: (seed: RegistrationSipaSeed) => Promise<void>
   l1: RegistrationL1Reads
@@ -699,7 +667,6 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       l2Address: deps.l2Address,
       r1Key: { qx: deps.r1Key.qx, qy: deps.r1Key.qy },
       credentialId: deps.credentialId,
-      ...(deps.backup ? { backup: deps.backup } : {}),
       l1ChainId: env.l1ChainId,
       sipaAddress: derivation.sipaAddress,
       fee: fee.toString(),
@@ -730,7 +697,6 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     l1,
     deps.r1Key,
     deps.credentialId,
-    deps.backup,
   )
   const payload = assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address)
 
@@ -1085,7 +1051,6 @@ async function rebuildBody(
     signDeps.l1,
     signDeps.r1Key,
     signDeps.credentialId,
-    record.backup,
   )
   // The scalar re-derives from the master secret.
   if (signDeps.persistStealthScalar)
