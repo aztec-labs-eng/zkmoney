@@ -72,7 +72,7 @@ cycle features/withdraw -> features/operations  # ZKM-1881
 dev BootGate.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
 dev features/contacts/registryResolution.ts -> dev/contactDemo.ts  # ZKM-1881
 dev features/receive/useReceiveCode.ts -> dev/demoReceiveCode.ts  # ZKM-1881
-dev features/withdraw/selfFinalize.ts -> dev/demoFinalization.ts  # ZKM-1881
+dev features/withdraw/WithdrawalExitModal.tsx -> dev/demoFinalization.ts  # ZKM-1881
 dev ui/BootErrorScreen.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
 dev ui/screens/SettingsScreen.tsx -> dev/ConfigProfileModal.tsx  # ZKM-1881
 dev walletBoot.tsx -> dev/DemoBoot.tsx  # ZKM-1881
@@ -265,7 +265,6 @@ folder features/withdraw/WithdrawalExitModal.tsx no-folder  # ZKM-1668
 folder features/withdraw/WithdrawalSpeedPicker.tsx no-css  # ZKM-1668
 folder features/withdraw/WithdrawalSpeedPicker.tsx no-folder  # ZKM-1668
 folder features/withdraw/speedChoice.tsx no-folder  # ZKM-1668
-folder features/withdraw/withdrawAssets.tsx no-folder  # ZKM-1668
 folder features/withdraw/withdrawQuote.tsx no-copy  # ZKM-1668
 folder features/withdraw/withdrawQuote.tsx no-css  # ZKM-1668
 folder features/withdraw/withdrawQuote.tsx no-folder  # ZKM-1668
@@ -429,8 +428,8 @@ rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/withdraw
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> packages/wallet-features/src/migration/migrationErrors.ts  # ZKM-1881
 rank features/deposit/recovery/frozenDepositRefund.ts -> features/migration/createWebMetadataMigration.ts  # ZKM-1881
 rank features/deposit/recovery/frozenDepositRefund.ts -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
-rank features/deposit/recovery/frozenDepositRefund.ts -> features/withdraw/frozenExitRun.ts  # ZKM-1881
 rank features/deposit/recovery/frozenDepositRefund.ts -> packages/wallet-features/src/engine/migration/sourceSipaSources.ts  # ZKM-1881
+rank features/deposit/recovery/frozenDepositRefund.ts -> packages/wallet-features/src/engine/withdraw/frozenExitRun.ts  # ZKM-1881
 rank features/deposit/recovery/previousVersionSipa.ts -> packages/wallet-features/src/engine/migration/sourceHistoryReplay.ts  # ZKM-1881
 rank features/deposit/recovery/previousVersionSipa.ts -> packages/wallet-features/src/engine/migration/sourceSipaSources.ts  # ZKM-1881
 rank features/identity/OpenInBrowser/OpenInBrowser.tsx -> features/contacts/connectReceive.ts  # ZKM-1881
