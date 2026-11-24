@@ -7,11 +7,12 @@ import { mountDonateCard } from "./donateCard"
 function start(root: HTMLElement): void {
   const params = new URLSearchParams(location.search)
   const code = params.get("d") ?? ""
-  const fixture = import.meta.env.DEV
-    ? params.get("demo") === "1"
-      ? "demo"
-      : params.get("fixture")
-    : null
+  const fixture =
+    import.meta.env.DEV || import.meta.env.VITE_XCARD_FIXTURES === "true"
+      ? params.get("demo") === "1"
+        ? "demo"
+        : params.get("fixture")
+      : null
 
   const source = (): Promise<CardSource> => {
     if (fixture) return import("./devFixture").then(({ fixtureSource }) => fixtureSource(fixture))

@@ -78,6 +78,8 @@ jobs:
           VITE_DOCS_SHOW_DRAFTS: "true"
           # The donation card's Donate opens this PR's wallet preview (src/xcard/cardConfig.ts).
           XCARD_PR_NUMBER: ${{ github.event.pull_request.number }}
+          # The card's ?demo=1 and ?fixture= states on PR previews only (src/xcard/main.ts).
+          VITE_XCARD_FIXTURES: "true"
         run: pnpm --filter "${{ matrix.pkg }}" build
 
       - name: Upload bundle
