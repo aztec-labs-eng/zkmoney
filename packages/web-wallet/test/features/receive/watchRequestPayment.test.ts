@@ -9,7 +9,7 @@ import {
   type StoredRequest,
   type TokenTransaction,
 } from "@obsidion/front-core"
-import { watchRequestPayment } from "../../../src/features/receive/useReceiveCode"
+import { watchRequestPayment } from "../../../src/features/receive/watchRequestPayment"
 import { openTestSession } from "../../support/session"
 import type { ReceiveCode } from "@obsidion/front-core"
 
