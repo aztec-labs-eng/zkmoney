@@ -34,13 +34,16 @@ export interface WithdrawState extends WithdrawQuoteState {
   failure?: ErrorCode
 }
 
-/** A bridge answer, kept for its ask; `fee` is its whole fee when it priced From itself. */
+/**
+ * A bridge answer, kept for its ask; `route` keys its floor and `fee`, its whole fee when it
+ * priced From itself.
+ */
 export interface PricedBridge {
   key: string
-  floorRoute: string
+  route: string
   floor: bigint
   answer: BridgeOutAnswer
-  fee?: { route: string; fee: bigint }
+  fee?: bigint
 }
 
 export type WithdrawEvent =
@@ -127,12 +130,12 @@ export function withdrawTransition(s: WithdrawState, e: WithdrawEvent): Withdraw
     case "priced": {
       let next = s
       if (e.bridge) {
-        const { key, floorRoute, floor, answer, fee } = e.bridge
+        const { key, route, floor, answer, fee } = e.bridge
         next = {
           ...next,
           bridge: { key, answer },
-          floor: { route: floorRoute, floor },
-          ...(fee ? { lastFee: fee } : {}),
+          floor: { route, floor },
+          ...(fee !== undefined ? { lastFee: { route, fee } } : {}),
         }
       }
       if (e.lastFee) next = { ...next, lastFee: e.lastFee }

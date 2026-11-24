@@ -381,7 +381,7 @@ export function WithdrawFlow({
   const quote = useSwapSimulation({ ...asks.swapAsk, ...quoteArgs, quotes: flow.swapQuote })
   const gaslessSimulated = useSwapSimulation({ ...asks.gaslessAsk, ...quoteArgs })
   const gaslessQuote = asks.gaslessLive ? gaslessSimulated : quote
-  const ask = bridgeAsk(asks, asks.onL1 ? undefined : quote.fee?.floorAtomic, wallet)
+  const ask = bridgeAsk(asks, asks.onL1 ? undefined : quote.fee?.floorAtomic)
   const { provider, l2Token, chainId: askChain, token: askToken } = ask ?? {}
   const { amount: askAmount, proverTip: askTip } = ask ?? {}
   const heldAsk = useMemo(
@@ -546,6 +546,9 @@ export function WithdrawFlow({
       setTypedName(connectedWallet.walletName ?? "")
     })
 
+  // On the gas and review steps the no-gas quote is read apart, and either can fail.
+  const quoteFailed =
+    onL1 && (quote.status === "unavailable" || gaslessQuote.status === "unavailable")
   const blockers = (
     <>
       {v.problem && !v.overspent ? (
@@ -563,7 +566,7 @@ export function WithdrawFlow({
         v.overspent && <span className="ww-pay__error">{copy.amount.overspent}</span>
       )}
       {typedError && <span className="ww-pay__error">{typedError}</span>}
-      {onL1 && quote.status === "unavailable" && (
+      {quoteFailed && (
         <Warning
           title={
             v.direct || networkHasSwapStack(config.network)
@@ -971,7 +974,7 @@ export function WithdrawFlow({
             ? { figure: dollars(v.feeAtomic ?? v.staleFeeAtomic), stale: true }
             : feeFigure !== undefined
             ? { figure: feeFigure }
-            : v.bridgeFailed || (onL1 && gaslessQuote.status === "unavailable")
+            : v.bridgeFailed || quoteFailed
             ? { error: copy.amount.quoteFailed }
             : "unknown",
           asset: {
@@ -1011,7 +1014,9 @@ export function WithdrawFlow({
     // A gas share through the stablecoin withdrawal executor adds no fee.
     const extraFee =
       v.gasTopUp === undefined ? (
-        copy.gas.quoting
+        quoteFailed ? undefined : (
+          copy.gas.quoting
+        )
       ) : v.gasTopUp === 0n ? undefined : v.topUpPending ? (
         <span className={styles.stale}>{fmt(copy.gas.extraFee, { fee: dollars(v.gasTopUp) })}</span>
       ) : (
