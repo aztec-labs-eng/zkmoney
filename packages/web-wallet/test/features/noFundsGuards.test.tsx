@@ -22,7 +22,7 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
 }))
-vi.mock("../../src/features/paylink/sponsoredPaylink", () => ({
+vi.mock("../../../wallet-features/src/engine/paylink/sponsoredPaylink", () => ({
   DEFAULT_CLAIM_WINDOW_DAYS: 30,
   createSponsoredLink: vi.fn(),
   hasPendingDeposits: () => pendingDeposits,

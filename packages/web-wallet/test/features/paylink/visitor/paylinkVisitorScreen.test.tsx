@@ -77,7 +77,9 @@ vi.mock("../../../../src/ui/NotificationsBell/NotificationsBell", () => ({
   },
 }))
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent, fireOnboardingEvent, reportLanding }))
-vi.mock("../../../../src/features/paylink/paylinkExit", () => ({ cashOutLink: vi.fn() }))
+vi.mock("../../../../../wallet-features/src/engine/paylink/paylinkExit", () => ({
+  cashOutLink: vi.fn(),
+}))
 vi.mock("../../../../src/ui/screens/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum", badge: "pending" }),
 }))

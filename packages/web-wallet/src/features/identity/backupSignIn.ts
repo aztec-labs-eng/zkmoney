@@ -1,7 +1,8 @@
 import { backupSignInFacts } from "@obsidion/passkey-web"
-import { reportBackupPasskeySignIn, type BackupSignInRoute } from "../../lib/backupPasskeyTelemetry"
+import type { BackupSignInFacts, BackupSignInRoute } from "@obsidion/front-core"
+import { reportBackupPasskeySignIn } from "../../lib/backupPasskeyTelemetry"
 
-export type { BackupSignInRoute }
+export type { BackupSignInFacts, BackupSignInRoute }
 
 /**
  * The backup sign-in event: one per sign-in a backup passkey answered, once its outcome is known.
@@ -9,16 +10,6 @@ export type { BackupSignInRoute }
  * the assertion.
  */
 export type BackupSignInOutcome = "succeeded" | "failed" | "cancelled" | "refused"
-
-export interface BackupSignInFacts {
-  /** Whether the answering passkey can be backed up, once an assertion answered. */
-  backupEligible?: boolean
-  /** The provider this browser's record names for the passkey, when it holds one. */
-  aaguid?: string
-  route?: BackupSignInRoute
-  /** Set once the sign-in reported its end. One facts object stands for one sign-in. */
-  ended?: true
-}
 
 /** The sign-in's first end is the one it reports. */
 export function noteBackupSignIn(outcome: BackupSignInOutcome, facts: BackupSignInFacts): void {
