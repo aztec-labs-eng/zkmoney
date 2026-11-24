@@ -656,6 +656,7 @@
   "packages/web-wallet/src/features/token/tokenName.copy.ts",
   "packages/web-wallet/src/features/token/tokenName.ts",
   "packages/web-wallet/src/features/token/tokenServices.ts",
+  "packages/web-wallet/src/features/token/useTxAmountCap.ts",
   "packages/web-wallet/src/features/withdraw/PrivacyBadge/PrivacyBadge.copy.ts",
   "packages/web-wallet/src/features/withdraw/WithdrawFlow/SpeedCards/SpeedCards.copy.ts",
   "packages/web-wallet/src/features/withdraw/WithdrawFlow/WithdrawFlow.copy.ts",
