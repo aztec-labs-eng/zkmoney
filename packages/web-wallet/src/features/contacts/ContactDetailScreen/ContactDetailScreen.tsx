@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom"
 import type { Address } from "viem"
 import { useActionGuard } from "../../actionGate"
 import {
+  requestAmountBucket,
   accountContacts,
   WalletError,
   contactRowFromEntry,
@@ -29,7 +30,7 @@ import {
   avatarColors,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { fireEvent, requestAmountBucket } from "../../../lib/analytics"
+import { fireEvent } from "../../../lib/analytics"
 import { useBack } from "../../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"

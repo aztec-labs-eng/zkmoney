@@ -6,6 +6,7 @@ import { Modal } from "../../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
+  requestAmountBucket,
   accountContacts,
   exceedsBalance,
   TxInFlightError,
@@ -19,7 +20,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, fireEvent, lapTimer, requestAmountBucket } from "../../../lib/analytics"
+import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import { fireRequestOpened } from "@obsidion/wallet-features/engine/requestOpened"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
