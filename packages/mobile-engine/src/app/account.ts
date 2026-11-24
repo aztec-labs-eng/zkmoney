@@ -15,9 +15,11 @@ import {
   deploymentScans,
   deriveBootstrapKey,
   deriveStealthKey,
+  fixed,
   keyedService,
   memoryStore,
   openTeeSigner,
+  pageTokenServices,
   resolveTagViaRegistry,
   scanSipaDeposits,
   setupSipaDiscovery,
@@ -165,13 +167,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const main = await TokenService.create(wallet, account)
     const { address: mainAddress, symbol, decimals } = await main.fetchTokenInformation()
     // A sweep is stored on the token of the row it settled on, which can be another than Main's.
-    const others = keyedService<[string], TokenService>(
-      "tokenService",
-      { retry: "manual", key: (l2Token) => [l2Token.toLowerCase()] },
-      ([l2Token]) => TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(l2Token)),
-    )
+    const others = pageTokenServices(fixed("wallet", wallet))
     const tokenFor = (l2Token: string) =>
-      same(l2Token, mainToken) ? Promise.resolve(main) : others(l2Token).ready()
+      same(l2Token, mainToken)
+        ? Promise.resolve(main)
+        : others(account, l2Token.toLowerCase()).ready()
 
     const db = ctx.saved.scoped(`deposits/${recipient.toString()}/`)
     const store = createSipaDeposits({ db, account: true, now: page.now })
