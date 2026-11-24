@@ -51,7 +51,8 @@ import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
 import { registrationDepositState } from "./registrationDepositState"
-import { manualRegistrationSweep } from "../../registration/registrationSweep"
+import { manualRegistrationSweep } from "@obsidion/wallet-features/engine/registration/registrationSweep"
+import { askRules } from "../../registration/askRules"
 import type { RegistrationTerms } from "@obsidion/front-core"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
@@ -489,10 +490,9 @@ export function ManualSweepAction({
       // The paid address (typed destination or the connected account) is only known once the
       // channel resolves, so it is screened at submit rather than in the form.
       await manualRegistrationSweep(session, record, {
-        wagmi: l1.wagmi,
+        rules: askRules,
         keys,
         ...opts,
-        pace: session.page.pace,
         screen: (a) => screener.screen(a),
         onStage,
         onNotice: setNotice,

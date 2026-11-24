@@ -9,22 +9,20 @@ import type { Hex } from "viem"
 import {
   claimRefusalReason,
   withClaimRetry,
+  type AccountServiceClient,
   type NameClaimRecord,
   type NameClaims,
+  type Page,
   type PendingRegistrationRecord,
   type RegistrationStore,
   type SignupStash,
   type OnboardingKeys,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
-import type { PageFacts } from "../../session/pageChain"
-import { askRules } from "./askRules"
-import { accountServiceFor } from "./registrationDeps"
-import { rememberReissuedClaim } from "@obsidion/wallet-features/engine/registration/receivedClaims"
-
-/** Shown while a self-clearing refusal is waited out: nothing has failed yet. */
-export const CLAIM_WAIT_NOTICE = "Waiting for this name's reservation to clear…"
+import type { AskRules } from "../../registration/registrationAsk"
+import copy from "../../registration/registrationSweep.copy"
+import { rememberReissuedClaim } from "./receivedClaims"
 
 /**
  * A refusal the wait ran out on. Each names a hold that ends by itself, on a name nobody else can
@@ -48,7 +46,14 @@ export async function requireNameClaim(
     nameClaims: Pick<NameClaims, "get" | "put">
     registrations: Pick<RegistrationStore, "apply">
     signup?: Pick<SignupStash, "grantToken">
-    page: PageFacts
+    page: Pick<Page, "now">
+    /** This build's registration asks, which a re-issued claim's ticket is read against. */
+    rules: AskRules
+    /** The account service a claim is re-requested from, as the record's owner. */
+    accountService(
+      keys: Pick<OnboardingKeys, "secretKey">,
+      grantToken?: string,
+    ): Pick<AccountServiceClient, "signDomain">
   },
   record: Pick<
     PendingRegistrationRecord,
@@ -66,7 +71,7 @@ export async function requireNameClaim(
   const usable =
     cached &&
     cached.nameHash?.toLowerCase() === record.nameHash.toLowerCase() &&
-    Number(cached.deadline) * 1000 > Date.now()
+    Number(cached.deadline) * 1000 > own.page.now()
       ? cached
       : undefined
   // The account service is asked only when no cached claim can sweep the committed fee: a claim
@@ -82,15 +87,14 @@ export async function requireNameClaim(
 
   let fresh: NameClaimResponse
   try {
-    const { config } = own.page
-    const accountService = accountServiceFor(config, keys, own.signup?.grantToken(record.tag))
+    const accountService = own.accountService(keys, own.signup?.grantToken(record.tag))
     fresh = await withClaimRetry(
       () =>
         accountService.signDomain({
           nameHash: record.nameHash,
           userAddress: record.account as Hex,
         }),
-      { onWait: () => opts.onNotice?.(CLAIM_WAIT_NOTICE) },
+      { onWait: () => opts.onNotice?.(copy.claimWait) },
     )
   } catch (err) {
     const waitedOut = selfClearingCode(claimRefusalReason(err))
@@ -108,6 +112,6 @@ export async function requireNameClaim(
     ...(fresh.terms ? { terms: { ...fresh.terms } } : {}),
   }
   await store.put(claim)
-  rememberReissuedClaim(askRules, own.registrations, record, fresh)
+  rememberReissuedClaim(own.rules, own.registrations, record, fresh)
   return claim
 }

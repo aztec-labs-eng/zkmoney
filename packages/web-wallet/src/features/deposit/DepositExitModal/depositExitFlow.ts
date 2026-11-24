@@ -33,7 +33,8 @@ import {
 import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { signInDeps } from "../../identity/signInDeps"
-import { manualRegistrationSweep } from "../../registration/registrationSweep"
+import { manualRegistrationSweep } from "@obsidion/wallet-features/engine/registration/registrationSweep"
+import { askRules } from "../../registration/askRules"
 import { recoverDeposit } from "../recovery/sipaRecovery"
 import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { selfSweep } from "@obsidion/wallet-features/engine/sipa/selfSweep"
@@ -150,7 +151,7 @@ export function openDepositExitFlow(
   // The registration is read again here: the detection tick can settle it (swept, failed_taken)
   // while the sheet is open, and a stale record would sign a doomed sweep.
   const registrationSweep = async (
-    opts: Omit<Parameters<typeof exits.registrationSweep>[2], "keys" | "onNotice">,
+    opts: Omit<Parameters<typeof exits.registrationSweep>[2], "keys" | "onNotice" | "rules">,
   ) => {
     if (serviceStatus(session.wallet.get()) !== "ready") throw new WalletError("wallet.notReady")
     const wallet = await session.wallet.ready()
@@ -167,7 +168,7 @@ export function openDepositExitFlow(
     // The page is reloading: nothing settles before it goes.
     if (reloadIfSessionSwitched(session, reg.l2Address)) return new Promise<never>(() => {})
     const onNotice = (notice: string) => dispatch({ type: "progress", progress: { notice } })
-    return exits.registrationSweep(session, reg, { keys, ...opts, onNotice })
+    return exits.registrationSweep(session, reg, { keys, ...opts, onNotice, rules: askRules })
   }
 
   const reveal = () => {
