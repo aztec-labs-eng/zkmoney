@@ -142,7 +142,9 @@ export function oldVersionHoldings(
   }
   const recordedTotal = recordedMain + recordedSavings
   const current = accountCurrent(lock, o.record)
-  // A held lock's figure already counts them.
+  // A held lock's figure already counts them. The moved-funds mark outlives the check that
+  // wrote it, so a pending lock never counts on it: a later failed v5 read opens Send on the
+  // record, and Home would then show unmoved v5 funds as sendable.
   const counted =
     (lock === "pending" && !current) ||
     (lock === "released" && !!account && upgradeMovedFunds(page, account) === true)
