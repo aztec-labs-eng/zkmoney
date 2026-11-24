@@ -14,18 +14,6 @@ export function isFailedSubmission(
 }
 
 /**
- * The transaction reached the node but its outcome is unknown. Flows throw this in place of the
- * transport error so callers report the row as pending and let the chain settle it; reporting a
- * failure here is what invites a second payment.
- */
-export class TxInFlightError extends Error {
-  constructor(readonly txHash: string, cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause })
-    this.name = "TxInFlightError"
-  }
-}
-
-/**
  * A node refused the transaction because one it holds already spends the same notes, and it
  * refuses every retry until that one lands or expires.
  */

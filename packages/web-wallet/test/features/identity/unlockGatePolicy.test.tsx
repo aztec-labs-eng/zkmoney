@@ -37,7 +37,11 @@ const h = vi.hoisted(() => ({
   fireEvent: vi.fn(),
 }))
 
-vi.mock("../../../src/lib/analytics", () => ({ fireEvent: h.fireEvent, failureCode: () => "err" }))
+vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fireEvent: h.fireEvent,
+  failureCode: () => "err",
+}))
 
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({

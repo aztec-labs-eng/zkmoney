@@ -1,9 +1,9 @@
 /** The external-wallet pay sheet's flow: its sheets, and a pay click that waits on a wallet. */
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
-import type { L1Wallet } from "../../session/l1Wallet"
 import type { ScreenFlow } from "../../ui/useScreenFlow"
 import type { PayStart } from "./payStart"
 import { payStart, payTransition, type PayEvent, type PayState } from "./payTransition"
+import type { L1Wallet } from "@obsidion/front-core"
 
 export interface PayInputs {
   /** No payment fits the limits or capacity: nothing opens a send. */

@@ -1,8 +1,9 @@
 /** A burn writes its withdrawal to the session it was handed, whichever session is current. */
 import { afterEach, expect, it } from "vitest"
 import type { WithdrawalRecord } from "@obsidion/front-core"
-import { runOperation } from "../../../src/features/operations/operations"
-import { runBurn } from "../../../src/features/withdraw/withdrawGateway"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import { runBurn } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession, handOffAccount } from "../../../src/session/session"
 import { testPage } from "../../support/page"
@@ -30,6 +31,7 @@ it("keeps a visitor's burn in the visitor's session after a sign-in makes anothe
   let mine!: () => void
   const burning = runOperation(
     visitor,
+    flowCancelled(visitor.page.platform),
     { operationId: "op-burn", flow: "withdraw", summary: "25 DAI" },
     (op) =>
       runBurn({

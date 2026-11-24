@@ -2,15 +2,20 @@
 import {
   createOxideTeeSignerSource,
   ensAddresses,
+  highFees,
   openPage as openEnginePage,
+  pageFpcRefuel,
+  pageTokenServices,
   passThroughScreener,
   PredicateScreeningService,
   screenings,
   syncCatchUp,
   type BridgeInProvider,
+  type HighFees,
   createClock,
   memoryStore,
   type ReadonlyStore,
+  type SessionDeps,
   type Store,
   type Page as EnginePage,
   type PortalCapacityRegistry,
@@ -21,73 +26,90 @@ import {
   type TeeSignerSource,
   type WithdrawalSpeedupEstimator,
   valueOf,
+  createSignupStash,
+  type SignupStash,
+  type TokenServices,
+  type DepositTokens,
+  type ArrivalGrid,
+  depositCapacityRegistry,
+  l1Balances,
+  type L1Balances,
+  readL1DepositTokenBalance,
+  registrationFunnel,
+  pageSpeedupEstimator,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
-import { createNode, TokenService, type FpcRefuelService, type ObsidionWallet } from "@obsidion/sdk"
+import {
+  createNode,
+  Network,
+  TokenService,
+  type FpcRefuelService,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
+import { sessionTasks } from "@obsidion/wallet-features/engine/sessionTasks"
 import type { Config } from "wagmi"
-import type { Address } from "viem"
+import { createPublicClient, type Address } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
-import type { WebBootConfig, WebWalletConfig } from "../config/env"
+import { l1ChainFor, l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
-import { fleetUrl } from "../config/oxideTuple"
-import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
-import { pageBackupReminder, type BackupReminder } from "../features/backupPasskey/backupReminder"
-import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
-import { registrationCustody } from "../features/registration/openRegistration"
+import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
+import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccount"
+import {
+  pageBackupReminder,
+  type BackupReminder,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupReminderState"
+import { registrationCustody } from "@obsidion/wallet-features/engine/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
-import { createClaims, type Claims } from "../features/paylink/claims"
-import { verifyTag } from "../features/contacts/registryResolution"
-import { createSignupStash, type SignupStash } from "../features/registration/signupStash"
-import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
-import type { ShownAddress } from "../features/sipa/depositTarget"
-import { registrationFunnel } from "../features/registration/registrationFunnel"
+import { createClaims, type Claims } from "@obsidion/front-core"
+import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import type { OnboardingMock } from "@obsidion/wallet-features/engine/onboarding/signupFlow"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
-import { landingRate, type LandingRate } from "../features/savings/landingRate"
-import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
-import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
+import { landingRate, type LandingRate } from "@obsidion/front-core"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
-import { createPreparedTicket, type PreparedTicket } from "../features/onboarding/goldenTicket"
-import { pageTicketOffer, type PageTicketOffer } from "../features/paylink/ticketOffer"
+import {
+  createPreparedTicket,
+  type PreparedTicket,
+} from "@obsidion/wallet-features/engine/onboarding/goldenTicket"
+import { pageTicketOffer, type PageTicketOffer } from "@obsidion/front-core"
 import {
   rollupMigrationStores,
   type RollupMigrationStores,
 } from "../features/migration/rollupMigrationStores"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
+import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
 import {
   accountsOfSession,
   followSavedSession,
   switchSession,
   type PageSessionDeps,
   type PageSessions,
-  type SessionDeps,
 } from "../session/session"
-import { sessionTasks } from "./sessionTasks"
+import { browserHost, browserL1Exits, browserL1Wallet } from "./browserHost"
+import { depositProcessing } from "./depositProcessing"
+import { sessionFront } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
-import { deviceState, type Device } from "../platform/storage/deviceKeys"
+import { deviceState, type Device, type DeviceState } from "../platform/storage/deviceKeys"
+import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import type { PageTheme } from "../platform/storage/theme"
 import { bindTestDatabase } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
-import { browserPlatform } from "../platform/browserPlatform"
+import { browserPlatform, browserProvers, type BrowserPlatform } from "../platform/browserPlatform"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
-import { capacityRegistry } from "../features/deposit/capacityRegistry"
-import { pageTokenServices, type TokenServices } from "../features/token/tokenServices"
-import { chainClock, type ChainClock } from "../features/paylink/chainClock"
-import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
-import { highFees, type HighFees } from "../features/fees/highFees"
-import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
-import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
-import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
+import { chainClock, type ChainClock } from "@obsidion/front-core"
+import {
+  networkReadiness,
+  type NetworkReady,
+} from "@obsidion/wallet-features/engine/cutover/networkReadiness"
 import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
-import { pageFpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
-import { openL1Wallet, type L1Wallet } from "../session/l1Wallet"
+import { openL1Wallet } from "../session/l1Wallet"
 import type { PageChain } from "../session/pageChain"
 import {
   createPageChain,
@@ -97,14 +119,15 @@ import {
   type PageLoaders,
   type PageReads,
 } from "./pageChain"
-import type { ArrivalGrid } from "../features/deposit/depositArrival"
-import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
-import type { DepositStart } from "../features/deposit/depositStart"
-import type { WithdrawStart } from "../features/withdraw/WithdrawFlow/withdrawStart"
+import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
+import type { WithdrawStart } from "@obsidion/wallet-features/engine/withdraw/withdrawStart"
 import type { PayStart } from "../features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
+import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
+import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
+import type { L1Wallet } from "@obsidion/front-core"
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
 export interface Page extends EnginePage, PageSessions, PageReads {
@@ -169,8 +192,6 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   rollup: RollupMigrationStores
   /** The one request a connected wallet holds for the page, whichever sheet asked. */
   walletPrompt: WalletPrompt
-  /** Who pays each sponsored batch, over the page's auth service. */
-  sponsors: PageSponsors
   /** Sky's live rate the landing advertises; the boot starts it. */
   landingRate: LandingRate
   /** The taps the pre-boot screen took before the wallet's router was up. */
@@ -181,6 +202,7 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   preparedTicket: PreparedTicket
   ticketOffer: PageTicketOffer
   theme: PageTheme
+  platform: BrowserPlatform
 }
 
 /** Where each screen of a demo page opens. */
@@ -214,8 +236,16 @@ export function openPage(
     l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
   } = {},
 ): Page {
-  const platform = browserPlatform(config.network, pace)
-  const engine = openEnginePage(platform, { network: config.network, contractServiceOptions })
+  const wagmi = wagmiConfig(config)
+  const noirWasm = pageNoirWasm()
+  const host = browserHost()
+  const platform = browserPlatform(config.network, pace, {
+    ...host,
+    provers: browserProvers(noirWasm, host.telemetry),
+    l1Wallet: browserL1Wallet(wagmi),
+    l1: browserL1Exits(config, wagmi, pace),
+  })
+  const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
   const { database, prover, query, now, contractService } = engine
   bindTestDatabase(database)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
@@ -227,9 +257,8 @@ export function openPage(
   )
   const chain = createPageChain(
     config,
-    { query, database, now },
-    contractServiceOptions.resolveClassArtifact,
-    primed,
+    { query, now },
+    loaders?.resolveTag ? { ...engine.chain, resolveTag: loaders.resolveTag } : engine.chain,
   )
   // The Main token's co-signer; it shares every token's fleet signers.
   const teeSignerSource = createOxideTeeSignerSource({
@@ -240,10 +269,8 @@ export function openPage(
     oxideClient: () => valueOf(contractService)?.getOxideClient(),
   })
   const { wallet } = engine
-  const wagmi = wagmiConfig(config)
   // The page's own node client, for reads a view starts before or without the wallet.
   let node: AztecNode | undefined
-  const noirWasm = pageNoirWasm()
   const page: Page = {
     ...engine,
     config,
@@ -252,23 +279,31 @@ export function openPage(
     ...core,
     auth,
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash, wagmi, auth, config),
+    pastUser: createPastUser(tabStash, wagmi, auth, config, platform.errors),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),
     walletPrompt: createWalletPrompt(),
-    sponsors: pageSponsors(auth),
     landingRate: landingRate(query, { config, chain }),
     preBoot: createPreBoot(),
     noirWasm,
-    preparedTicket: createPreparedTicket(noirWasm),
-    ticketOffer: pageTicketOffer(query, config),
+    preparedTicket: createPreparedTicket(platform.provers.goldenTicket),
+    ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme: platform.theme,
+    platform,
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource,
     wagmi,
     l1Wallet: devL1Wallet?.({ pace, wagmi }) ?? openL1Wallet({ wagmi }),
-    capacity: capacityRegistry(config, wallet, query),
+    capacity: depositCapacityRegistry(
+      {
+        l1Client: () => l1PublicClient(config),
+        preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
+        sandbox: config.network === Network.SANDBOX,
+      },
+      wallet,
+      query,
+    ),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet),
     chainClock: chainClock(query, wallet),
@@ -279,7 +314,11 @@ export function openPage(
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, auth),
     networkReady: networkReadiness(query, wallet),
-    highFees: highFees(query, config, wallet),
+    highFees: highFees(
+      query,
+      { network: config.network, publicClient: () => l1PublicClient(config) },
+      wallet,
+    ),
     l1Balance: l1Balances(query, (account, token) =>
       readL1DepositTokenBalance(account, token, { config, chain }),
     ),
@@ -299,8 +338,12 @@ export function openPage(
     speedupEstimator: pageSpeedupEstimator(wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, engine.visible),
-    fpcRefuel: pageFpcRefuel(wallet, config),
-    sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
+    fpcRefuel: pageFpcRefuel(wallet, {
+      publicClient: () =>
+        createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
+      threshold: config.fpcRefuelThreshold,
+    }),
+    sipaProcessingObserver: (deposits) => depositProcessing(page, deposits),
     ...createPageReads({ config, chain }, query, {
       bridgeOut: chain.bridgeOut,
       bridgeInProvider,
@@ -318,18 +361,23 @@ export const pageSessionDeps =
     return {
       namespace,
       database: page.database,
-      auth: page.auth,
-      device: page.device,
-      sessionLock: page.sessionLock,
       leaving: page.leaving,
       wallet: page.wallet,
       contractService: page.contractService,
       visible: page.visible,
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
+      sinceLoad: () => performance.now(),
+      storagePrefixes: { root: WEB_STORAGE_PREFIX, sipaSlots: SIPA_SLOTS_PREFIX },
+      /** The account's address as this browser's passkey map records it. */
+      openedAddress: () => {
+        const { storageId, passkeyMap, credentialId } = page.device.get()
+        if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
+        return recordAddress(passkeyMap, page.config.rpId, credentialId)
+      },
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
-      features: sessionTasks,
+      features: sessionTasks(page, sessionFront),
       page,
       rollup: page.rollup,
       ...(namespace.id
@@ -347,3 +395,14 @@ export const pageSessionDeps =
         : {}),
     }
   }
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    page: Page
+    /** The page's, as are `device` and `sessionLock`. */
+    auth: WebAlphaAuthService
+    device: ReadonlyStore<DeviceState>
+    sessionLock: SessionLock
+    claims: Claims
+  }
+}

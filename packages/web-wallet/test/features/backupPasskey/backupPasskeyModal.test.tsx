@@ -68,13 +68,8 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   createOxideL1Reader: () => ({ readAuthKeysCounted: h.readAuthKeysCounted }),
-  resolveOxideIdentity: h.resolveOxideIdentity,
-  deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => GENERATIONS,
-}))
 vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/platform/auth/WebPasskeyIdentityMap")>()),
   authenticatorFor: (_map: string | null, pubkeyHex: string) => h.authenticators[pubkeyHex],
@@ -94,7 +89,7 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
     return h.flowDeps
   },
 }))
-vi.mock("../../../src/features/backupPasskey/backupPasskeyFacts", () => ({
+vi.mock("../../../src/features/backupPasskey/useBackupEntryFacts", () => ({
   useBackupEntryFacts: () => ({ facts: h.facts, refresh: h.factsRefresh }),
 }))
 
@@ -111,11 +106,12 @@ import {
   type MemoryBackend,
   type QueryState,
   type Store,
+  type Session,
+  type RegistrationPending,
 } from "@obsidion/front-core"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
-import unreadableCopy from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
-import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
-import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
+import unreadableCopy from "@obsidion/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
+import approveCopy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
@@ -132,15 +128,14 @@ import {
   word,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
-import type { Session } from "../../../src/session/session"
-import { holdCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
-import introCopy from "../../../src/features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
-import keysCopy from "../../../src/features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
+import { holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import introCopy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
+import keysCopy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 const { PasskeysSheet } = await import("../../../src/ui/PasskeysSheet/PasskeysSheet")
 
-const BOOTSTRAP = `0x${"b0".repeat(20)}`
+const BOOTSTRAP = `0x${"b0".repeat(20)}` as const
 const L2_ADDRESS = `0x${"12".repeat(32)}`
 const GENERATIONS = { kind: "generations" }
 const SWEEP = { index: "1", blockNumber: 90, blockHash: word(0x90), credited: "1400" }
@@ -279,7 +274,15 @@ let release: Store<QueryState<BackupAddRelease>>
 /** The sponsored-rail query's answer. */
 const answer = (value: RegistrationPending | false) =>
   ({ status: "ready", value, refreshing: false } as const)
-const chain = () => ({ wallet: h.obsidionWallet, contractService: {} })
+const chain = () => ({
+  wallet: h.obsidionWallet,
+  contractService: {},
+  oxideGenerations: async () => GENERATIONS as never,
+  keyReads: {
+    resolveOxideIdentity: h.resolveOxideIdentity,
+    deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
+  },
+})
 
 beforeEach(async () => {
   backend = memoryBackend()

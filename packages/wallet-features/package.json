@@ -19,10 +19,14 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && eslint --max-warnings 0"
   },
   "dependencies": {
+    "@aztec-labs/aztec.js": "v6.0.0",
     "@obsidion/core": "workspace:*",
-    "@obsidion/front-core": "workspace:*"
+    "@obsidion/front-core": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
+    "viem": "2.57.1"
   },
   "devDependencies": {
+    "@aztec-labs/foundation": "v6.0.0",
     "@obsidion/lint-config": "workspace:*",
     "@react-native/metro-babel-transformer": "0.88.1",
     "@types/node": "^22.19.6",

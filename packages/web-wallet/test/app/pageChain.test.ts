@@ -2,16 +2,21 @@
 /** The page's reads beside its chain facts: each kept as long as it holds, and none starts a wallet. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
-import { ASSET_TUPLE_TIMEOUT_MS, createPageWallet, type QueryEntry } from "@obsidion/front-core"
 import {
-  createPageChain,
-  depositTokenReads,
+  ASSET_TUPLE_TIMEOUT_MS,
+  createPageWallet,
   RESOLVER_OPERATOR_REUSE_MS,
-  slotGrids,
-} from "../../src/app/pageChain"
-import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtures"
+  type QueryEntry,
+} from "@obsidion/front-core"
+import { depositTokenReads, slotGrids } from "../../src/app/pageChain"
+import {
+  DEMO_ACROSS_EXIT,
+  DEMO_OXIDE_DEPLOYMENT,
+  DEMO_OXIDE_TUPLE,
+} from "../../src/dev/demoFixtures"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { PageChain } from "../../src/session/pageChain"
+import { testPageChain } from "../support/pageChain"
 import { testChain, testQuery } from "../support/query"
 
 const address = (byte: string) => `0x${byte.repeat(20)}` as const
@@ -83,7 +88,7 @@ describe("createPageChain", () => {
       accountMetadataRegistry: address("ae"),
       deployedAtBlock: "1",
     }
-    const reads = createPageChain(config, testChain(), undefined, {
+    const reads = testPageChain(config, testChain(), {
       tuple,
       deployment: DEMO_OXIDE_DEPLOYMENT,
     })
@@ -99,10 +104,31 @@ describe("createPageChain", () => {
     expect(outcome(b)).toBe(outcome(a))
   })
 
+  it("pays a pinned bridge's escrow factory from the Across exit, and a left deployment's from its own entry", async () => {
+    const across = {
+      apiUrl: "https://across.example",
+      chains: [],
+      oxide: { exit: DEMO_ACROSS_EXIT.id },
+    }
+    const primed = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT }
+    const reads = testPageChain({ ...config, features: { across } }, testChain(), primed)
+    const left = {
+      ...DEMO_OXIDE_TUPLE,
+      bridgeId: "brg-dai-retired",
+      acrossBridgeEscrowFactory: address("fe"),
+    }
+    expect(await reads.acrossEscrowFactory(DEMO_OXIDE_TUPLE)).toBe(
+      DEMO_ACROSS_EXIT.contracts.acrossBridgeEscrowFactory,
+    )
+    expect(await reads.acrossEscrowFactory(left)).toBe(left.acrossBridgeEscrowFactory)
+    const noExit = testPageChain({ ...config, features: {} }, testChain(), primed)
+    expect(await noExit.acrossEscrowFactory(DEMO_OXIDE_TUPLE)).toBeUndefined()
+  })
+
   it("keeps one fleet signer per fleet and portal, and connects a failed one on its next call", async () => {
     vi.useFakeTimers()
     fetchMock.mockRejectedValue(new Error("fleet down"))
-    const reads = createPageChain(config, testChain())
+    const reads = testPageChain(config)
     const signer = reads.connectFleetSigner(FLEET, PORTAL)
     expect(reads.connectFleetSigner(FLEET, `0x${PORTAL.slice(2).toUpperCase()}`)).toBe(signer)
     expect(reads.connectFleetSigner(FLEET, FEE_TOKEN)).not.toBe(signer)
@@ -128,7 +154,7 @@ describe("createPageChain", () => {
 
   it("reads a failed capacity key again from 15 s, doubling, only while subscribed", async () => {
     vi.useFakeTimers()
-    const reads = createPageChain(config, testChain())
+    const reads = testPageChain(config)
     // The pinned deployment has no bridge for this row.
     const key = reads.capacityKey(address("0b"))
     const failed = failures(key)
@@ -159,7 +185,7 @@ describe("createPageChain", () => {
     vi.useFakeTimers()
     const { openWallet, walletWanted } = createPageWallet({ contractService: {} as never })
     openWallet(() => Promise.reject(new Error("booted")))
-    const reads = createPageChain(config, testChain())
+    const reads = testPageChain(config)
     const services = {
       withdrawalRails: reads.withdrawalRails(),
       swapSimulator: reads.swapSimulator(DEMO_OXIDE_TUPLE),
@@ -203,6 +229,9 @@ describe("createPageChain", () => {
       Exclude<
         keyof PageChain,
         | "invalidateDeployment"
+        | "l1Client"
+        | "l1MulticallClient"
+        | "nodeGenerations"
         | "broadcasterArtifact"
         | "ensClient"
         | "ensName"
@@ -212,6 +241,8 @@ describe("createPageChain", () => {
         | "originChain"
         | keyof typeof services
         | "teeSignerOfToken"
+        | "acrossEscrowFactory"
+        | "resolveTag"
       >,
       QueryEntry<unknown>
     >

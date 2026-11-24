@@ -6,9 +6,9 @@ import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { ManualExitSheet } from "./ManualExitSheet"
-import { selfRefundOldVersion } from "./oldVersionSelfRefund"
-import { refundedMoves } from "../deposit/recovery/refundedMoves"
+import { selfRefundOldVersion } from "@obsidion/wallet-features/engine/withdraw/oldVersionSelfRefund"
 import { useSession } from "../../session/session"
+import { refundedMoves } from "@obsidion/front-core"
 
 const EXPLAINER =
   "No relayer has sent this withdrawal from the old version. You can send it yourself instead of waiting for one to pick it up."
@@ -41,7 +41,7 @@ export function OldVersionRefundExitModal({
         </>
       }
       buttonTitle="Process manually"
-      run={(opts) => selfRefundOldVersion(config, refundedMoves(session), record, refund, opts)}
+      run={(opts) => selfRefundOldVersion(page, refundedMoves(session), record, refund, opts)}
       onError={(e) => {
         fireEvent("action_failed", {
           action: "withdraw:old-version-self-refund",

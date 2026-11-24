@@ -17,11 +17,12 @@ import {
   SELF_SLOTS,
   selfDeployment,
   type IdentityView,
+  windowKeys,
+  type SipaKeys,
 } from "@obsidion/front-core"
 import { selfSipaNonce } from "@obsidion/sdk"
-import { createPageChain } from "../../../../src/app/pageChain"
-import { createSipaAddresses } from "../../../../src/features/deposit/sipaAddresses"
-import { windowKeys, type SipaKeys } from "../../../../src/features/deposit/sipaRail"
+import { testPageChain } from "../../../support/pageChain"
+import { createSipaAddresses } from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
 import { testChain } from "../../../support/query"
 
@@ -102,7 +103,8 @@ describe("recordShown", () => {
     const addresses = createSipaAddresses({
       page: {
         config: defaultConfig,
-        chain: createPageChain(defaultConfig, testChain(), undefined, { tuple: TUPLE }),
+        chain: testPageChain(defaultConfig, testChain(), { tuple: TUPLE }),
+        now: () => Date.now(),
       },
       store,
       wallet: fixed("wallet", {

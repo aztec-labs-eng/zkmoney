@@ -2,7 +2,8 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
-    "rootDir": ".",
+    // Tests reach front-core's shared task table by relative path, as web-wallet's tests do.
+    "rootDir": "..",
     "types": ["node"]
   },
   "include": ["src/**/*.ts", "test/**/*.ts"],

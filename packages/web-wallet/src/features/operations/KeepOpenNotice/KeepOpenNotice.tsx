@@ -1,14 +1,15 @@
 import { useStore } from "@obsidion/front-core/react"
+import { SAFE_SHOWN_MS } from "@obsidion/wallet-features/operations/operations"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { useState, type CSSProperties } from "react"
 import { fmt } from "../../../lib/fmt"
 import { openedSession, useSession } from "../../../session/session"
 import { useDomEffect } from "../../../ui/useDomEffect"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { flowCopy } from "../operationCopy"
-import { SAFE_SHOWN_MS, useKeepOpenNotice } from "../operations"
+import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
+import { useKeepOpenNotice } from "../useOperations"
 import type { TabPlace } from "../TabLine"
-import copy from "./KeepOpenNotice.copy"
+import copy from "@obsidion/wallet-features/operations/KeepOpenNotice.copy"
 import styles from "./KeepOpenNotice.module.css"
 
 const shown = { "--shown": `${SAFE_SHOWN_MS}ms` } as CSSProperties

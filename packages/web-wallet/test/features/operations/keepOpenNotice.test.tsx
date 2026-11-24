@@ -10,23 +10,24 @@ import { WalletError, type OperationEvent } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { KeepOpenNotice } from "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
-import copy from "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice.copy"
-import { flowCopy } from "../../../src/features/operations/operationCopy"
+import copy from "@obsidion/wallet-features/operations/KeepOpenNotice.copy"
+import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import {
   runOperation,
   SAFE_SHOWN_MS,
   type OperationFlow,
   type OperationHandle,
   type OperationInput,
-} from "../../../src/features/operations/operations"
-import { fundingSummary } from "../../../src/features/backupPasskey/backupPasskeyCopy"
-import { withdrawingCopy } from "../../../src/features/cutover/cutoverCopy"
-import refundCopy from "../../../src/features/deposit/recovery/FrozenDepositRefundModal.copy"
-import upgradeCopy from "../../../src/features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
-import { migrationSummary } from "../../../src/features/migration/upgradeCopy"
-import { cashOutSummary } from "../../../src/features/paylink/paylinkExit"
+} from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import { fundingSummary } from "@obsidion/wallet-features/engine/backupPasskey/fundingFigures"
+import { withdrawingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
+import refundCopy from "@obsidion/wallet-features/deposit/recovery/FrozenDepositRefundModal.copy"
+import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
+import { migrationSummary } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { cashOutSummary } from "@obsidion/wallet-features/engine/paylink/paylinkExit"
 import { requestLinkSummary } from "../../../src/features/requests/shortRequestLink"
-import { moveSummary } from "../../../src/features/savings/moveSummary"
+import { moveSummary } from "@obsidion/wallet-features/engine/savings/moveSummary"
 import { fmt } from "../../../src/lib/fmt"
 import { tokenFigure, usdBalance } from "../../../src/ui/format"
 import { testCore, testPage } from "../../support/page"
@@ -66,12 +67,17 @@ async function start(
 ) {
   let op: OperationHandle | undefined
   let end!: (err?: Error) => void
-  const done = runOperation(testSession(), { operationId, ...named }, (h) => {
-    op = h
-    return new Promise<void>((resolve, reject) => {
-      end = (err) => (err ? reject(err) : resolve())
-    })
-  })
+  const done = runOperation(
+    testSession(),
+    flowCancelled(testSession().page.platform),
+    { operationId, ...named },
+    (h) => {
+      op = h
+      return new Promise<void>((resolve, reject) => {
+        end = (err) => (err ? reject(err) : resolve())
+      })
+    },
+  )
   await act(async () => {
     while (!op) await new Promise((r) => setTimeout(r, 0))
   })

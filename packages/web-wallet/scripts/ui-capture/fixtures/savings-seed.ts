@@ -28,6 +28,7 @@ import {
   type BuiltMove,
   type MoveDirection,
   type MoveQuote,
+  type Session,
 } from "@obsidion/front-core"
 import { DEMO_COMPLETE_ADDRESS, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import {
@@ -36,8 +37,7 @@ import {
   installL1RpcStub,
   type RpcHandler,
 } from "../../../src/dev/fakeL1Rpc"
-import { moveRails } from "../../../src/features/savings/movesSession"
-import type { Session } from "../../../src/session/session"
+import { moveRails } from "@obsidion/wallet-features/engine/savings/movesSession"
 import { fixtureState } from "./control"
 import { field, ROLLUP, TX_HASH } from "./data"
 

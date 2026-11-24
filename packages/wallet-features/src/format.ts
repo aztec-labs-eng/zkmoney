@@ -1,0 +1,78 @@
+/** Money formatting every front shares: whole cents, dollar figures and coin figures. */
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { groupedCents } from "./groupedCents"
+
+/** Whole cents, rounded up or down in the token's integer arithmetic. */
+export function toCents(amount: bigint, decimals: number, up: boolean): bigint {
+  if (decimals <= 2) return amount * 10n ** BigInt(2 - decimals)
+  const step = 10n ** BigInt(decimals - 2)
+  const whole = amount / step
+  return up && amount % step !== 0n ? whole + 1n : whole
+}
+
+/** `$1,234.56` from whole cents. */
+export function usdFromCents(cents: bigint): string {
+  const sign = cents < 0n ? "-" : ""
+  const abs = cents < 0n ? -cents : cents
+  return `${sign}$${(abs / 100n).toLocaleString("en-US")}.${String(abs % 100n).padStart(2, "0")}`
+}
+
+/**
+ * `$1,234.56` from base units with the cents truncated, as the ticking Savings balance shows them;
+ * every Savings dollar figure uses it so none disagrees with the balance by a cent.
+ */
+export function usdAtomicFloor(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
+  return usdFromCents(toCents(atomic, decimals, false))
+}
+
+/** `$1,234.56` — a balance string with thousands separators. */
+export function usdBalance(balance: string): string {
+  const n = Number(balance)
+  if (!Number.isFinite(n)) return `$${balance}`
+  return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+/** `0.25 USDC` / `1,200 DAI`: a token amount by {@link groupedCents}. */
+export function tokenFigure(display: string, symbol: string): string {
+  return `${groupedCents(display) ?? display} ${symbol}`
+}
+
+/** Request-link face: grouped dollars, or "Any amount" when the row carries no fixed amount. */
+export function requestAmountLabel(amount: number): string {
+  return amount > 0 ? usdBalance(String(amount)) : "Any amount"
+}
+
+/** `$115` / `$0.50` / `<$0.01` — dollars from a decimal display string; whole amounts drop the cents. */
+export function usdFigure(display: string): string {
+  const n = Number(display)
+  if (!Number.isFinite(n)) return display
+  // A charge that rounds to nothing still charges: never render it as free.
+  if (n > 0 && n < 0.005) return "<$0.01"
+  return `$${n.toFixed(2)}`.replace(/\.00$/, "")
+}
+
+const FINE: ReadonlySet<string> = new Set(["ETH", "WETH", "BTC", "WBTC", "CBBTC", "TBTC"])
+
+/** The decimals a coin's amounts show: 5 for ETH and BTC coins, 2 for stablecoins. */
+export function displayDecimals(symbol: string): number {
+  return FINE.has(symbol.toUpperCase()) ? 5 : 2
+}
+
+/**
+ * `23.94 USDC` / `0.01234 ETH`: an amount rounded half up to its coin's display decimals, grouped.
+ * Stablecoins keep both cents unless whole; fine coins drop trailing zeros. Dust never reads as zero.
+ */
+export function coinFigure(atomic: bigint, decimals: number, symbol: string): string {
+  const places = Math.min(displayDecimals(symbol), decimals)
+  const step = 10n ** BigInt(decimals - places)
+  const sign = atomic < 0n ? "-" : ""
+  const abs = atomic < 0n ? -atomic : atomic
+  const units = (abs + step / 2n) / step
+  if (abs > 0n && units === 0n) return `<0.${"1".padStart(places, "0")} ${symbol}`
+  const scale = 10n ** BigInt(places)
+  const whole = (units / scale).toLocaleString("en-US")
+  const fraction = String(units % scale).padStart(places, "0")
+  const shown =
+    displayDecimals(symbol) === 2 ? fraction.replace(/^00$/, "") : fraction.replace(/0+$/, "")
+  return `${sign}${whole}${shown ? `.${shown}` : ""} ${symbol}`
+}

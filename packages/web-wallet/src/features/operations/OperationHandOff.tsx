@@ -18,10 +18,10 @@ import type { OperationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
-import { flowCopy } from "./operationCopy"
-import copy from "./OperationHandOff.copy"
+import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
+import copy from "@obsidion/wallet-features/operations/OperationHandOff.copy"
 import { useSession } from "../../session/session"
-import { currentOperation } from "./operations"
+import { currentOperation } from "@obsidion/wallet-features/operations/operations"
 
 export interface OperationHandOffHandle {
   /** Leave now, as the hand-off would: the bell carries the operation, which runs on. */

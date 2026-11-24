@@ -1,7 +1,10 @@
 import { Icon, Toast } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { fmt } from "../../lib/fmt"
-import { useOperationsInProgress, useTabBoundOperation } from "../../features/operations/operations"
+import {
+  useOperationsInProgress,
+  useTabBoundOperation,
+} from "../../features/operations/useOperations"
 import type { TabPlace } from "../../features/operations/TabLine"
 import {
   NotificationsPanel,

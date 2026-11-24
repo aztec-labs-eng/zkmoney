@@ -1,5 +1,5 @@
 import * as actual from "../../../src/features/requests/accountlessRequest"
-import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../../../src/features/requests/eip681"
+import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "@obsidion/wallet-features/eip681"
 import { DEMO_L1_TOKEN } from "../../../src/dev/demoFixtures"
 import { fixtureState, pause } from "./control"
 import { SIPA } from "./data"

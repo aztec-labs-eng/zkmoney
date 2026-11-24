@@ -5,13 +5,13 @@ import type { ContactRow as ContactRowData } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
 import { PaylinkInfoModal, shownVariant } from "../../paylink/PaylinkInfoModal"
-import { voucherAvailable } from "../../paylink/sponsoredPaylink"
+import { voucherAvailable } from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "../../paylink/usePaylinkDeps"
 import { StableCopy } from "../../../ui/StableCopy"
-import { holdOrder, recentPeople } from "../recentPeople"
+import { holdOrder, recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import { useSession } from "../../../session/session"
 import styles from "./SendScreen.module.css"
-import copy from "./SendScreen.copy"
+import copy from "@obsidion/wallet-features/contacts/SendScreen/SendScreen.copy"
 
 const RECENT_COUNT = 4
 const SEND_LINE = [copy.paylinkLine.account, copy.paylinkLine.anyone]

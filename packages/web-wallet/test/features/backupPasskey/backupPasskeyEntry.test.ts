@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   entryBlocks,
   type EntryConditions,
-} from "../../../src/features/backupPasskey/backupPasskeyEntry"
+} from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import { ENTRY_READY } from "../../support/backupAdd"
 
 const DAI = 10n ** 18n

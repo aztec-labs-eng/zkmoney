@@ -6,7 +6,7 @@
 import { useEffect } from "react"
 import { fireEvent } from "../../lib/analytics"
 import { isActiveTab } from "../../platform/storage/activeTab"
-import { useTabBoundOperation } from "./operations"
+import { useTabBoundOperation } from "./useOperations"
 
 export function LeaveGuardMount(): null {
   const flow = useTabBoundOperation()?.flow

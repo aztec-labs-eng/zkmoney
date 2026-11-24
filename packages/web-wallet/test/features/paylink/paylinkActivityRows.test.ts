@@ -31,7 +31,7 @@ import {
   savePreparedLink,
   saveRefundSubmitted,
   type LinkDraft,
-} from "../../../src/features/paylink/sponsoredPaylink"
+} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 
 const TX_HASH = `0x${"ab".repeat(32)}`
@@ -63,7 +63,11 @@ let nextOp = 0
 /** A create's operation, begun as `runOperation` begins it. */
 async function createOp(): Promise<string> {
   const operationId = `op-create-${++nextOp}`
-  await openTestSession().operations.begin({ operationId, flow: "paylink-create", summary: "$25 paylink" })
+  await openTestSession().operations.begin({
+    operationId,
+    flow: "paylink-create",
+    summary: "$25 paylink",
+  })
   return operationId
 }
 
@@ -175,7 +179,8 @@ describe("paylink activity rows", () => {
 
     const rows = await savedRows()
     expect(rows.some((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM_BACK)).toBe(false)
-    const [back] = operationRows(openTestSession().operations.view.get()).records as PaylinkTransaction[]
+    const [back] = operationRows(openTestSession().operations.view.get())
+      .records as PaylinkTransaction[]
     const create = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.PAY)!
     expect(back).toMatchObject({
       operationId: backId,
@@ -264,7 +269,9 @@ describe("paylink activity rows", () => {
   it("never takes the slot of a link that was sent", async () => {
     await sentLink()
     const operationId = await createOp()
-    await expect(savePreparedLink(openTestSession(), draft(operationId), FIELDS)).rejects.toMatchObject({
+    await expect(
+      savePreparedLink(openTestSession(), draft(operationId), FIELDS),
+    ).rejects.toMatchObject({
       code: "invariant",
     })
   })

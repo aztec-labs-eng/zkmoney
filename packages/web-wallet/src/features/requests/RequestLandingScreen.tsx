@@ -23,6 +23,7 @@ import {
   type RegistryTagResolution,
   type RequestInlinePacket,
   serviceStatus,
+  loadDepositTokens,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -42,17 +43,20 @@ import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
 import { enteredIdentity } from "../../session/account"
 import { useSession } from "../../session/session"
-import { resolveTagForCommit } from "../contacts/registryResolution"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
+import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { resolveAccountlessRequest } from "./accountlessRequest"
 import type { AccountlessResolveResult, TagWarning } from "./accountlessRequest"
 import { RequestDecimalsMismatchError, RequesterNotUpgradedError } from "./accountlessRequestErrors"
 import type { RequesterMismatch } from "./accountlessRequestErrors"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
-import { loadDepositTokens } from "../sipa/loadDepositFacts"
-import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
-import { fireRequestOpened } from "./requestOpened"
+import {
+  requestAmountDisplay,
+  validateRequestPacket,
+  type RequestLinkProblem,
+} from "@obsidion/wallet-features/engine/requests/requestLink"
+import { fireRequestOpened } from "@obsidion/wallet-features/engine/requestOpened"
 import { resolveShortRequest } from "./shortRequestLink"
 import { useShortLinkLookup } from "../shortLinks"
 import type { PayStart } from "./payStart"
@@ -282,18 +286,16 @@ function SignedInRequest({
         const [rollupAddress, tuple, payeeProblem] = await Promise.all([
           rollupAddressOf(config, node, chainIdentity),
           chain.oxideTuple.read(),
-          standing
-            ? standingProblem(resolveTagForCommit({ config, chain }, packet.requesterTag))
-            : null,
+          standing ? standingProblem(resolveTagForCommit({ chain }, packet.requesterTag)) : null,
         ])
         if (cancelled) return
         const found = standing
           ? payeeProblem
-          : validateRequestPacket(packet, {
-              rollupAddress,
-              l2Token: tuple.l2Token,
-              requireTokenAddress: false,
-            })
+          : validateRequestPacket(
+              packet,
+              { rollupAddress, l2Token: tuple.l2Token, requireTokenAddress: false },
+              Date.now(),
+            )
         if (cancelled) return
         if (found) {
           setProblem(found)
@@ -423,7 +425,14 @@ function AccountlessRequest({
   // accountless surface (usually a no-op — a visitor with no account granted no consent).
   useOpened(() => {
     if (!own && !signedIn) reportLanding(standing ? "pay_page" : "request_link")
-    if (!own) fireRequestOpened(source, packet.requestId, amount, packet.requesterTag)
+    if (!own)
+      fireRequestOpened(
+        page.platform.telemetry,
+        source,
+        packet.requestId,
+        requestAmountBucket(amount),
+        packet.requesterTag,
+      )
   })
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1941
@@ -462,11 +471,11 @@ function AccountlessRequest({
           ])
           const problem = standing
             ? payeeProblem
-            : validateRequestPacket(packet, {
-                rollupAddress,
-                l2Token: tuple.l2Token,
-                requireTokenAddress: true,
-              })
+            : validateRequestPacket(
+                packet,
+                { rollupAddress, l2Token: tuple.l2Token, requireTokenAddress: true },
+                Date.now(),
+              )
           if (problem) return { kind: "problem", problem }
           return { kind: "resolved", result: await (early ?? resolve()) }
         } catch (e) {

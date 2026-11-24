@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/front-core"
 import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
 import { PORTAL } from "../../fixtures/sandboxProfile"
-import { createPageChain } from "../../../src/app/pageChain"
-import { landingRate } from "../../../src/features/savings/landingRate"
+import { testPageChain } from "../../support/pageChain"
+import { landingRate } from "@obsidion/front-core"
 import { sandboxConfig } from "../../support/seedBootConfig"
-import { testChain, testQuery } from "../../support/query"
+import { testQuery } from "../../support/query"
 
 const MANIFEST_URL = "http://profile-oxide.test/sandbox.json"
 const L1_URL = "http://profile-l1.test"
@@ -158,7 +158,7 @@ afterEach(() => vi.unstubAllGlobals())
 /** A page over the sandbox config, or one that lists `holdings`, with chain reads of its own. */
 const page = (holdings?: string[]) => {
   const listing = holdings ? { ...config, holdings } : config
-  return { config: listing, chain: createPageChain(listing, testChain()) }
+  return { config: listing, chain: testPageChain(listing) }
 }
 
 describe("landingRate", () => {

@@ -3,11 +3,11 @@ import { normalizeTag } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
 import { ContactRow, TextField, avatarColors } from "@obsidion/web-ds"
-import { filterContacts } from "../../contacts/contactsView"
-import { recentPeople } from "../../contacts/recentPeople"
+import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
+import { recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import { useSession } from "../../../session/session"
 import styles from "./RequestContactPicker.module.css"
-import copy from "./RequestContactPicker.copy"
+import copy from "@obsidion/wallet-features/receive/RequestContactPicker/RequestContactPicker.copy"
 
 const RECENT_COUNT = 4
 

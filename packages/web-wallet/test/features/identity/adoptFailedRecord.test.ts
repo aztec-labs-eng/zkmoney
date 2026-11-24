@@ -2,15 +2,18 @@
 import { afterEach, describe, expect, it } from "vitest"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { adoptRecoveredAccount } from "../../../src/features/identity/passkeyAccount"
+import { adoptRecoveredAccount } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import {
   activeNamespace,
   closeSession,
+  commitSecret,
+  handOffAccount,
   namespaceOf,
   openedSession,
   switchSession,
 } from "../../../src/session/session"
+import type { WebSignIn } from "../../../src/features/identity/signInDeps"
 import { testPage } from "../../support/page"
 import { sessionPage } from "../../support/session"
 
@@ -42,9 +45,15 @@ describe("adoptRecoveredAccount", () => {
     const open = switchSession(activeNamespace(page.device), pageSessionDeps(page))
     await Promise.allSettled([open.accountRecord!.get()])
 
+    const signIn: WebSignIn = {
+      session: open,
+      accounts: () => openedSession.get()!.accountRecord!,
+      commit: commitSecret,
+      handOff: handOffAccount,
+    }
     const { session } = await adoptRecoveredAccount(
       wallet,
-      { session: open, accounts: () => openedSession.get()!.accountRecord! },
+      signIn,
       recovered as never,
       {} as never,
       "first",

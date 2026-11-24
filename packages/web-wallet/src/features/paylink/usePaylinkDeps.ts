@@ -2,9 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { NO_SERVICE, serviceStatus, type WithdrawalRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
-import { linkWithdrawalIdentity, linkVoucherUses, type PaylinkExitDeps } from "./paylinkExit"
-import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
-import type { PaymentLink } from "./types"
+import {
+  linkWithdrawalIdentity,
+  linkVoucherUses,
+  type PaylinkExitDeps,
+} from "@obsidion/wallet-features/engine/paylink/paylinkExit"
+import type { SponsoredPaylinkDeps } from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../session/session"
 
 /** The paylink deps once the PXE, contracts and enclave are up, before an account signs. */

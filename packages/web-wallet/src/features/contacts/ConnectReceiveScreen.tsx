@@ -18,13 +18,12 @@ import { ContactsScreen } from "./ContactsScreen/ContactsScreen"
 import {
   confirmConnect,
   previewConnect,
-  stashInboundConnect,
   stashToPayload,
-  takeConnectStash,
   type ConnectPreview,
-} from "./connectReceive"
+} from "@obsidion/wallet-features/engine/contacts/connectReceive"
+import { stashInboundConnect, takeConnectStash } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "../../platform/storage/tabStash"
-import { verifyTag } from "./registryResolution"
+import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 
 type ViewState =
   | { kind: "loading" }
@@ -62,7 +61,7 @@ export function ConnectReceiveScreen() {
     consumed.current = true
     // In-app navigations reach here without passing the App-mount capture — stash-and-strip again
     // (no-op when the fragment is already gone), then consume.
-    stashInboundConnect()
+    stashInboundConnect(window.location, window.history, tabStash)
     const stash = takeConnectStash(tabStash)
     if (!stash) {
       navigate("/contacts", { replace: true })

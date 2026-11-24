@@ -1281,13 +1281,25 @@ importers:
 
   packages/wallet-features:
     dependencies:
+      '@aztec-labs/aztec.js':
+        specifier: v6.0.0
+        version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
       '@obsidion/front-core':
         specifier: workspace:*
         version: link:../front-core
+      '@obsidion/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      viem:
+        specifier: 2.57.1
+        version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@aztec-labs/foundation':
+        specifier: v6.0.0
+        version: 6.0.0
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../lint-config
@@ -1491,6 +1503,9 @@ importers:
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@obsidion/wallet-features':
+        specifier: workspace:*
+        version: link:../wallet-features
       '@obsidion/web-ds':
         specifier: workspace:*
         version: link:../design-system

@@ -14,6 +14,13 @@ import {
   type SIPADepositPhase,
   type SipaDeposit,
   serviceStatus,
+  loadDepositDisplayFacts,
+  settlementOf,
+  type DepositDisplayFacts,
+  type DepositTokenOption,
+  type DepositTokens,
+  targetEligibility,
+  depositValuation,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { SipaIntentName } from "@obsidion/core/oxide"
@@ -26,7 +33,7 @@ import {
   Spinner,
 } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
-import { useUserFlowActive } from "../../operations/operations"
+import { useUserFlowActive } from "../../operations/useOperations"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { writeClipboard } from "../../../ui/hooks"
@@ -42,45 +49,35 @@ import {
   RegistrationAskLine,
   useRegistrationAsk,
 } from "../../registration/RegistrationAskLine/RegistrationAskLine"
-import { formatDepositDue } from "../../registration/depositAmounts"
+import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { ChooseNameSheet } from "../ChooseNameSheet/ChooseNameSheet"
+import { registrationOwed } from "@obsidion/wallet-features/engine/registration/openRegistration"
 import {
-  registrationOwed,
   useOpenRegistration,
   useRegistrationTagConfirmed,
 } from "../../registration/openRegistration"
-import { buildErc20TransferUriWithoutAmount } from "../../requests/eip681"
+import { buildErc20TransferUriWithoutAmount } from "@obsidion/wallet-features/eip681"
 import { DepositFromWalletModal } from "../DepositFromWalletModal/DepositFromWalletModal"
 import {
   DepositSentStatus,
   depositArrivedFigure,
   depositSentStatusSheet,
 } from "../DepositSentStatus/DepositSentStatus"
-import sentStatusCopy from "../DepositSentStatus/DepositSentStatus.copy"
+import sentStatusCopy from "@obsidion/wallet-features/deposit/DepositSentStatus/DepositSentStatus.copy"
 import { Modal } from "../../../ui/Modal"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
-import {
-  depositCreditNote,
-  loadDepositDisplayFacts,
-  settlementOf,
-  useDepositTokensRead,
-  type DepositDisplayFacts,
-  type DepositTokenOption,
-  type DepositTokens,
-} from "../../sipa/loadDepositFacts"
-import { sentDepositRecord } from "../sentDepositRecord"
+import { sentDepositRecord } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 import { AddressLimitsDetail } from "../AddressLimits"
-import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "../../limits/limitsCopy"
+import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "@obsidion/wallet-features/limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
-import { formatPublicLimit, usdFigureGrouped } from "../../limits/publicLimit"
-import { sourceFromTarget } from "../../limits/capacitySources"
-import { targetEligibility, useTargetCapacity } from "../targetCapacity"
-import { fundingCapacityView } from "../fundingCapacity"
-import { permittedAccount, pickAccount, savedInWallet } from "../../../session/l1Wallet"
+import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
+import { useTargetCapacity } from "../targetCapacity"
+import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
+import { pickAccount, savedInWallet } from "../../../session/l1Wallet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { ChangeWalletPicker, ConnectedTrailing } from "../ChangeWalletPicker/ChangeWalletPicker"
 import { NEVER_READ, useDepositWatch } from "../../sipa/useDepositWatch"
@@ -94,19 +91,17 @@ import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
-import { bridgeRoutes } from "../bridgeChains"
+import { bridgeRoutes } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
 import { acrossBridge } from "../../../session/walletChains"
 import {
   DepositFlow,
   type DepositFlowNav,
   type DepositOrigin,
   type DepositFlowSheet,
-  type WalletKind,
 } from "../DepositFlow/DepositFlow"
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
-import { balanceAccount } from "../coinBalance"
-import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
-import { tokenName } from "../../token/tokenName"
+import { balanceAccount } from "@obsidion/wallet-features/deposit/coinBalance"
+import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import {
   DepositAddressSheet,
@@ -115,26 +110,37 @@ import {
   type DepositSpottedProblem,
 } from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
-import { AddressesPublishingError } from "../addressesPublishing"
-import { openDepositScreenFlow, type DepositScreenInputs } from "./depositScreenFlow"
-import { depositScreenStart } from "./depositScreenTransition"
+import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
+import {
+  openDepositScreenFlow,
+  type DepositScreenInputs,
+} from "@obsidion/wallet-features/engine/deposit/depositScreenFlow"
+import { depositScreenStart } from "@obsidion/wallet-features/engine/deposit/depositScreenTransition"
 import {
   selectDepositHold,
   selectEntry,
   selectEntrySheet,
   selectSwitch,
-} from "../depositScreenView"
+} from "@obsidion/wallet-features/engine/deposit/depositScreenView"
 import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
-import { depositValuation } from "../depositValuation"
 import { useDepositArrivalMinutes } from "../depositArrival"
 import { useSession } from "../../../session/session"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import { fmt, fmtNodes } from "../../../lib/fmt"
-import { spottedFunds } from "./spottedFunds"
-import depositCopy from "./DepositScreen.copy"
-import sendCopy from "../sendFromWallet.copy"
+import { spottedFunds } from "@obsidion/wallet-features/deposit/DepositScreen/spottedFunds"
+import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
+import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import styles from "./DepositScreen.module.css"
-import type { DepositStart } from "../depositStart"
+import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
+import { useDepositTokensRead } from "../../sipa/useDepositTokens"
+import { depositCreditNote } from "@obsidion/wallet-features/sipa/depositCredit"
+import {
+  formatPublicLimit,
+  usdFigureGrouped,
+} from "@obsidion/wallet-features/limits/publicLimitWords"
+import type { SavedL1Wallet } from "@obsidion/front-core"
+import { permittedAccount } from "@obsidion/front-core"
+import type { WalletKind } from "@obsidion/wallet-features/deposit/depositStart"
 
 /** A sent deposit in these phases shows its detail and its Recover action, not its status. */
 const SENT_ENDED: SIPADepositPhase[] = ["recoverable", "recovered"]
@@ -279,6 +285,7 @@ function DepositScreenBody({
     openDepositScreenFlow(
       {
         l1Wallet: session.page.l1Wallet,
+        platform: session.page.platform,
         clock: session.page,
         records: session.sipaDeposits.view,
         passedAt: session.sipaPipeline?.passedAt ?? NEVER_READ,
@@ -378,7 +385,9 @@ function DepositScreenBody({
   // A target's sweep takes its own fee, so a deposit sent to it is shown at that fee.
   const sentFacts =
     facts && target?.fee !== undefined ? { ...facts, sweepFeeAtomic: target.fee } : facts
-  const sentRecord = sent ? sentDepositRecord(sent, stored, l1ChainId, sentFacts) : undefined
+  const sentRecord = sent
+    ? sentDepositRecord(sent, stored, l1ChainId, sentFacts, session.page.now())
+    : undefined
   // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the sweep
   // still takes the real fee. Copy/Deposit stay disabled until it loads.
   const quoteFailed = fee == null && factsFailed
@@ -480,7 +489,7 @@ function DepositScreenBody({
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity({ kind: "active", token: token.settlesIn })
   const arrivalMinutes = useDepositArrivalMinutes()
-  const capacityEligibility = targetEligibility(capacity, { status: "unknown" })
+  const capacityEligibility = targetEligibility(capacity, { status: "unknown" }, Date.now())
   const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,
     mode: "address",

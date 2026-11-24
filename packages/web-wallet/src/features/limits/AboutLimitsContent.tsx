@@ -7,10 +7,10 @@ import {
   type LimitsRow,
   type LimitsSectionView,
   type LimitsTopic,
-} from "./aboutLimitsView"
+} from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { LIMITS_DOCS_URL } from "../../lib/links"
 import { CheckAgainPill } from "../../ui/CheckAgainPill/CheckAgainPill"
-import * as copy from "./limitsCopy"
+import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 import { useDomEffect } from "../../ui/useDomEffect"
 import "./aboutLimits.css"
 

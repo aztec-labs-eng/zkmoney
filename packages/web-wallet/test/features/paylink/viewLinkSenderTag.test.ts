@@ -15,9 +15,6 @@ const resolveTagViaRegistry = vi.fn()
 
 vi.stubGlobal("location", { origin: "https://wallet.test" })
 const config = await (await import("../../support/seedBootConfig")).sandboxConfig()
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagViaRegistry: (_page: unknown, tag: string) => resolveTagViaRegistry(tag),
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({
@@ -37,8 +34,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   },
 }))
 
-const { viewLink } = await import("../../../src/features/paylink/sponsoredPaylink")
-const deps = { session: { page: { config } }, wallet: {}, contractService: {} } as never
+const { viewLink } = await import("@obsidion/wallet-features/engine/paylink/sponsoredPaylink")
+const { browserHost } = await import("../../../src/app/browserHost")
+const page = {
+  config,
+  platform: browserHost(),
+  chain: { resolveTag: (tag: string) => resolveTagViaRegistry(tag) },
+}
+const deps = { session: { page }, wallet: {}, contractService: {} } as never
 
 describe("viewLink's sender tag", () => {
   beforeEach(() => {

@@ -1,4 +1,5 @@
-import { sponsoredActionBlock } from "./allowanceView"
+import { allowanceProvesBlock } from "@obsidion/front-core"
+import { sponsoredActionBlock } from "@obsidion/wallet-features/allowance/allowanceView"
 import { useSponsoredAllowance } from "./useSponsoredAllowance"
 
 /**
@@ -7,7 +8,7 @@ import { useSponsoredAllowance } from "./useSponsoredAllowance"
  */
 export function useSponsoredActionBlock(enabled: boolean): string | undefined {
   const { snapshot } = useSponsoredAllowance(enabled)
-  return enabled ? sponsoredActionBlock(snapshot) : undefined
+  return enabled ? sponsoredActionBlock(allowanceProvesBlock(snapshot)) : undefined
 }
 
 /** The reason beside the disabled action. */

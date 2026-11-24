@@ -3,7 +3,7 @@
 // share price. Its Main token holds while the manifest is read again.
 import { describe, expect, it } from "vitest"
 import { memoryStore, type QueryState } from "@obsidion/front-core"
-import { upgradePricing } from "../../../../src/features/migration/upgradeRunAccount"
+import { upgradePricing } from "@obsidion/wallet-features/engine/migration/upgradeRunAccount"
 import type { SavingsPrice } from "@obsidion/front-core"
 import { sandboxConfig } from "../../../support/seedBootConfig"
 

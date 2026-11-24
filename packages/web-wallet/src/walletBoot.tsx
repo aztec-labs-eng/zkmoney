@@ -10,7 +10,7 @@ import { markInAppBrowser } from "./features/identity/inAppHost"
 import { warmBoot } from "./bootWarmup"
 import { openPage, type PageBoot } from "./app/sessionDeps"
 import { claimActiveTab } from "./ActiveTabGate/ActiveTabGate"
-import { GOOGLE_CALLBACK_PATH } from "./features/paylink/googleRelay"
+import { GOOGLE_CALLBACK_PATH } from "./platform/googleRelay"
 import { pagePace } from "./platform/pagePace"
 import { documentVisible } from "./platform/browserPlatform"
 

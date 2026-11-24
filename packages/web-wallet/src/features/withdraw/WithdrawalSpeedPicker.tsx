@@ -4,19 +4,10 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { Icon } from "@obsidion/web-ds"
 import { fmt } from "../../lib/fmt"
 import { tokenAmount } from "../../ui/format"
-import type { FasterWithdrawal } from "./useFasterWithdrawal"
+import type { FasterWithdrawal } from "@obsidion/front-core"
 import { usePickerDismiss } from "../../ui/usePickerDismiss"
-import copy from "./WithdrawalSpeedPicker.copy"
-
-export type WithdrawalSpeed = "standard" | "faster"
-
-export function etaLabel(seconds: number): string {
-  const minutes = Math.max(1, Math.round(seconds / 60))
-  if (minutes < 60) return `About ${minutes} min`
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  return rest ? `About ${hours} h ${rest} min` : `About ${hours} h`
-}
+import copy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
+import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 
 /** The Speed row while the first Faster quote is worked out. */
 export function WithdrawalSpeedChecking() {

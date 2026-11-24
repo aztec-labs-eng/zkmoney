@@ -24,6 +24,7 @@ import {
   sipaDeploymentTag,
   type RequestInlinePacket,
   type SipaLinkPreimage,
+  predictSipaCandidate,
 } from "@obsidion/front-core"
 import {
   readDepositFee,
@@ -35,14 +36,16 @@ import {
 } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
 import { withTimeout } from "@obsidion/front-core"
-import { predictSipaCandidate } from "../deposit/sipaPredict"
 import {
   RequestDecimalsMismatchError,
   RequesterNotUpgradedError,
   requesterMismatch,
 } from "./accountlessRequestErrors"
 import type { RequesterMismatch } from "./accountlessRequestErrors"
-import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "./eip681"
+import {
+  buildErc20TransferUri,
+  buildErc20TransferUriWithoutAmount,
+} from "@obsidion/wallet-features/eip681"
 
 export interface AccountlessResolveResult {
   sipaAddress: string

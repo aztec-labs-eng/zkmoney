@@ -15,29 +15,31 @@ import {
   type BackupFunnelMarks,
   type BackupRotationPhase,
   type BackupRotationRecord,
+  lap,
+  amountBucket,
 } from "@obsidion/front-core"
 import type { BackupAddChoice } from "@obsidion/passkey-web"
-import {
-  amountBucket,
-  fireEvent,
-  type AnalyticsEvent,
-  type AnalyticsProps,
-} from "../../lib/analytics"
+import { fireEvent, type AnalyticsEvent, type AnalyticsProps } from "../../lib/analytics"
 import { firstInTab } from "../../lib/trafficSource"
-import { lap } from "../registration/registrationFunnel"
-import type { WithdrawalSpeed } from "../withdraw/WithdrawalSpeedPicker"
-import type { AccountHistory } from "./accountHistory"
-import { charged, type BackupFailure } from "./backupFailure"
-import type { EntryAction, EntryCondition } from "./backupPasskeyEntry"
-import type { HomeNudge } from "./backupReminder"
+import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import type { AccountHistory } from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
+import {
+  charged,
+  type BackupFailure,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
+import type {
+  EntryAction,
+  EntryCondition,
+} from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
+import type { HomeNudge } from "@obsidion/wallet-features/backupPasskey/backupReminder"
 import {
   blockedScreen,
   type BackupAddState,
   type BackupDelay,
   type BackupScreenId,
   type CancelFrom,
-} from "./backupScreen"
-import type { PreviousMoveOutcome } from "./previousAccountWatcher"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import type { PreviousMoveOutcome } from "@obsidion/wallet-features/engine/backupPasskey/previousAccountWatcher"
 import type { SheetKind, SheetMove } from "./screens/FailedScreen/failedSheet"
 
 /** `"<n>"` below `top`, then `"<top>+"`. */

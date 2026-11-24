@@ -14,21 +14,27 @@ import {
   TxInFlightError,
   WalletError,
   type Contacts,
+  accountKitOf,
+  type AccountKit,
+  type Session,
+  RAIL_REGISTERED,
+  noteSubscribed,
 } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { parseUnits } from "viem"
-import { runOperation, type OperationHandle } from "../operations/operations"
-import { accountKitOf, type AccountKit, type Session } from "../../session/session"
+import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { accountContacts } from "../../session/contacts"
 import {
   getXmtpSender,
   getXmtpUiState,
   xmtpUnavailableCode,
 } from "../../platform/xmtp/xmtpLifecycle"
-import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
-import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
+import {
+  resolveTagForCommit,
+  resolveTagViaRegistry,
+} from "@obsidion/wallet-features/engine/contacts/registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
@@ -99,6 +105,7 @@ export function sendToContact(
   const operationId = nextOperationId("send")
   return runOperation(
     session,
+    flowCancelled(session.page.platform),
     { operationId, flow: "send", summary: `$${args.amountDisplay} to @${args.tag}` },
     (op) => sendToContactFlow(op, session, args, onStage),
     (r) => r.txHash,
@@ -154,7 +161,7 @@ async function sendResolved(
 ): Promise<{ txHash: string }> {
   const contact = { name: args.tag, address: l2Address, verified: true, tag: args.tag }
   const [sponsor, token, resolveSpendMetadata] = await Promise.all([
-    claimSponsorContext(deps, RAIL_REGISTERED),
+    deps.session.page.sponsors.context(deps, RAIL_REGISTERED),
     deps.tokenService.fetchTokenInformation(),
     deps.account.makeSpendMetadataResolver(),
   ])

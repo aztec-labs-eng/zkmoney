@@ -16,44 +16,38 @@ import {
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { SendScreen } from "../../contacts/SendScreen/SendScreen"
-import type { CreateStage, PaymentLink } from "../types"
+import type { CreateStage, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
   hasPendingDeposits,
   voucherAvailable,
-} from "../sponsoredPaylink"
+} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "../usePaylinkDeps"
 import { useGoldenTicketOffer } from "../goldenTicketOffer"
 import {
   linkBaseUnits,
-  linkTicketEligibility,
-  TICKET_GRANT_COPY,
-  ticketThresholdHint,
   ticketThresholdLabel,
-} from "../ticketThreshold"
+} from "@obsidion/wallet-features/engine/paylink/ticketThresholdUnits"
+import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
+import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
-import {
-  amountError,
-  decimalInput,
-  fixedCents,
-  floorToCents,
-  parseAmount,
-  usd,
-} from "../../../ui/format"
+import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../../ui/format"
+import { fixedCents } from "@obsidion/wallet-features/money"
 import { emailLockedLinksEnabled } from "../../../config/features"
-import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
+import { useCurrentOperation, useUserFlowActive } from "../../operations/useOperations"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
-import { paylinkRowUrl } from "../../shortLinks"
+import { paylinkRowUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { useSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
-import copy from "./NewLinkScreen.copy"
+import copy from "@obsidion/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import { fmt } from "../../../lib/fmt"
 import { useOpened } from "../../../ui/useScreenFlow"
@@ -86,7 +80,7 @@ export function NewLinkScreen() {
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
-  const { identity, paylinkSweep } = useSession()
+  const { identity, paylinkSweep, page } = useSession()
   const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
@@ -106,7 +100,9 @@ export function NewLinkScreen() {
     left.current = true
     outcome.finish()
     // The row stores the full link, so the sheet is found by that, not the short one shared.
-    const state = link.current ? { openPaylink: paylinkRowUrl(link.current.fragment) } : undefined
+    const state = link.current
+      ? { openPaylink: paylinkRowUrl(page.platform.links, link.current.fragment) }
+      : undefined
     // The link's detail opens from the route, so it asks the chain here, as a row's tap does.
     if (state) paylinkSweep.recheck()
     navigate("/activity", { replace: true, state })
@@ -133,7 +129,7 @@ export function NewLinkScreen() {
   // The token and co-signer connect async after mount; the CTA waits for the full deps set.
   const ready = !!deps
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   // Resolved on the review sheet, so the row promises exactly what the create will do.
   // eslint-disable-next-line local/effect-hook -- ZKM-1942
@@ -307,7 +303,7 @@ export function NewLinkScreen() {
                 {feeRows}
                 {ticketMinimum !== undefined && (
                   <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                    {ticketThresholdHint(ticketMinimum)}
+                    {fmt(ticketCopy.hint, { minimum: ticketMinimum })}
                   </span>
                 )}
                 <PrimaryGradientButton
@@ -419,7 +415,7 @@ export function NewLinkScreen() {
                 </div>
                 {grantsTicket && (
                   <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                    {TICKET_GRANT_COPY}
+                    {ticketCopy.grant}
                   </span>
                 )}
                 {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
