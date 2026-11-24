@@ -8,7 +8,6 @@ import {
   type Transaction,
   type Session,
 } from "@obsidion/front-core"
-import { addContact } from "./useInlineContactSearch"
 import {
   resolveTagForCommit,
   resolveTagViaRegistry,
@@ -63,6 +62,23 @@ export async function lookUpUnsavedContact(
   } catch (e) {
     if (e instanceof TagValidationError) return null
     throw e
+  }
+}
+
+/** Write-through for the shared add-contact hooks over the contact book. */
+export async function addContact(
+  contacts: Pick<Contacts, "addEntry">,
+  name: string,
+  address: string,
+  email?: string,
+  verified?: boolean,
+  tag?: string,
+): Promise<{ success: boolean; errors?: string }> {
+  try {
+    await contacts.addEntry({ name, address, email, verified, tag })
+    return { success: true }
+  } catch (e) {
+    return { success: false, errors: e instanceof Error ? e.message : String(e) }
   }
 }
 
