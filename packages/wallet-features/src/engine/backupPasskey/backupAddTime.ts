@@ -2,7 +2,7 @@
  * How long the backup add's funding takes: the bound the plan stores for the delayed rule, and the
  * release the screens' estimate is built on.
  */
-import { BlockNumber } from "@aztec-labs/foundation/branded-types"
+import { BlockNumber } from "@aztec-labs/aztec.js/fields"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   backupAddTakesMs,
@@ -13,12 +13,15 @@ import {
   type WithdrawalPhase,
   type WithdrawalRecord,
   type WithdrawalSpeedupEstimator,
-  type Session,
+  type Service,
   burnLanding,
   SWAP_QUOTE_REFRESH_MS,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { withTimeout } from "@obsidion/front-core"
+import { withTimeout } from "@obsidion/front-core/headless"
+
+/** The page's withdrawal speed-up estimator, which the front builds. */
+type SpeedupPage = { speedupEstimator: Service<WithdrawalSpeedupEstimator> }
 
 /** A cold proof calibration scans L1 logs; past this the bound takes the usual proof time. */
 const CALIBRATE_WITHIN_MS = 10_000
@@ -26,7 +29,7 @@ const CALIBRATE_WITHIN_MS = 10_000
 /** The most an add takes from paying, by this device's burns and the rollup's epochs and proofs. */
 export async function readBackupAddTakesMs(
   durations: BurnDurations,
-  page: Pick<Session["page"], "speedupEstimator">,
+  page: SpeedupPage,
   node: ObsidionWallet["node"],
 ): Promise<number> {
   const calibrate = page.speedupEstimator.ready().then((estimator) => estimator.calibrate())
@@ -39,7 +42,7 @@ export async function readBackupAddTakesMs(
   return backupAddTakesMs(landing.latest, constants, fullProof)
 }
 
-type ReleasePage = Pick<Session["page"], "speedupEstimator" | "wallet">
+type ReleasePage = SpeedupPage & { wallet: Service<ObsidionWallet> }
 
 /** The estimate for the funding that landed in L2 block `landedBlock`, or for one landing now. */
 async function estimateFunding(

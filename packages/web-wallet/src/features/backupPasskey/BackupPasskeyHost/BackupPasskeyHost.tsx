@@ -32,7 +32,7 @@ import {
   useSponsoredRailReadFailed,
 } from "../../registration/sponsoredRailReadiness"
 import { backupAddSheetOptions } from "../backupAddOptions"
-import { fundingBlock } from "../backupAddTime"
+import { fundingBlock } from "@obsidion/wallet-features/engine/backupPasskey/backupAddTime"
 import { useBackupAddRelease, useFundingRow } from "../useBackupAddTime"
 import { backupFailure, warnFailure, type BackupStep } from "../backupFailure"
 import {

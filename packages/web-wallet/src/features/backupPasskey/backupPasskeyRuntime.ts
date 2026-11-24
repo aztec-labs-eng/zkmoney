@@ -95,7 +95,7 @@ import {
   runBurn,
   withdrawalOptions,
 } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
-import { readBackupAddTakesMs } from "./backupAddTime"
+import { readBackupAddTakesMs } from "@obsidion/wallet-features/engine/backupPasskey/backupAddTime"
 import {
   backupMoveTokens,
   moveCap,

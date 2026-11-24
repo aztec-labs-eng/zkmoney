@@ -9,9 +9,14 @@ import {
   type BurnLanding,
   type WithdrawalSpeedupEstimate,
   SWAP_QUOTE_REFRESH_MS,
-} from "@obsidion/front-core"
-import { backupAddReleases, fundingBlock } from "../../../src/features/backupPasskey/backupAddTime"
-import { testQuery } from "../../support/query"
+  memoryStore,
+  queries,
+} from "@obsidion/front-core/headless"
+import { createPace } from "@obsidion/core/cadence"
+import { backupAddReleases, fundingBlock } from "../../../src/engine/backupPasskey/backupAddTime"
+
+const testQuery = () =>
+  queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
 
 const estimate = (standard: number, tipped: number) =>
   ({ standardEtaSeconds: standard, tippedEtaSeconds: tipped } as WithdrawalSpeedupEstimate)
