@@ -351,8 +351,8 @@ export function createPageReads(
       poll: ETH_USD_REFRESH_MS,
     })(),
     /**
-     * What `recipient` has received from the active deployment's withdrawal executors since the
-     * deployment: every zk.money withdrawal to it, with no sender.
+     * What `recipient` has received through the active deployment's portal since the deployment:
+     * every zk.money withdrawal to it, with no sender.
      */
     donationTotal: query<[Address], DonationTotal>("donationTotal", {
       load:
@@ -366,6 +366,7 @@ export function createPageReads(
             token: bridgeUnderlying(tuple) as Address,
             recipient,
             payers,
+            portal: tuple.portal as Address,
             ...(tuple.deployedAtBlock ? { fromBlock: BigInt(tuple.deployedAtBlock) } : {}),
           })
         }),

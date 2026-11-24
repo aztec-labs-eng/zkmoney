@@ -3,12 +3,14 @@ import type { Address, PublicClient } from "viem"
 import { donationTotal } from "../../../src/oxide/withdrawal/donationTotal.js"
 
 const TOKEN = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
+const PORTAL = "0x4444444444444444444444444444444444444444" as Address
 const SEAL = "0x12f61AB980C463C3eCf53fAD0611eA385d15B866" as Address
 const STABLECOIN = "0x1111111111111111111111111111111111111111" as Address
 const PLAIN = "0x2222222222222222222222222222222222222222" as Address
 const OTHER = "0x3333333333333333333333333333333333333333" as Address
 
 interface Transfer {
+  tx: string
   token: Address
   from: Address
   to: Address
@@ -16,24 +18,45 @@ interface Transfer {
   block: bigint
 }
 
-/** An L1 whose `getLogs` filters `transfers` the way a node filters Transfer topics. */
-function chainWith(transfers: Transfer[]): Pick<PublicClient, "getLogs"> {
-  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+interface Release {
+  tx: string
+  portal: Address
+  flow: number
+  executor: Address
+  block: bigint
+}
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/** An L1 whose `getLogs` filters transfers and portal releases the way a node filters topics. */
+function chainWith(transfers: Transfer[], releases: Release[]): Pick<PublicClient, "getLogs"> {
   return {
     getLogs: (async (filter: {
       address: Address
-      args: { from: Address[]; to: Address }
+      event: { name: string }
+      args: { from?: Address[]; to?: Address; flow?: number; executor?: Address[] }
       fromBlock: bigint
-    }) =>
-      transfers
+    }) => {
+      if (filter.event.name === "Transfer")
+        return transfers
+          .filter(
+            (t) =>
+              same(t.token, filter.address) &&
+              filter.args.from!.some((from) => same(from, t.from)) &&
+              same(t.to, filter.args.to!) &&
+              t.block >= filter.fromBlock,
+          )
+          .map((t) => ({ transactionHash: t.tx, args: { from: t.from, to: t.to, value: t.value } }))
+      return releases
         .filter(
-          (t) =>
-            same(t.token, filter.address) &&
-            filter.args.from.some((from) => same(from, t.from)) &&
-            same(t.to, filter.args.to) &&
-            t.block >= filter.fromBlock,
+          (r) =>
+            same(r.portal, filter.address) &&
+            r.flow === filter.args.flow &&
+            filter.args.executor!.some((executor) => same(executor, r.executor)) &&
+            r.block >= filter.fromBlock,
         )
-        .map((t) => ({ args: { from: t.from, to: t.to, value: t.value } }))) as never,
+        .map((r) => ({ transactionHash: r.tx, args: { flow: r.flow, executor: r.executor } }))
+    }) as never,
   }
 }
 
@@ -41,39 +64,42 @@ const dai = (n: number) => BigInt(n) * 10n ** 18n
 
 describe("donationTotal", () => {
   const transfers: Transfer[] = [
-    { token: TOKEN, from: STABLECOIN, to: SEAL, value: dai(50), block: 10n },
-    { token: TOKEN, from: PLAIN, to: SEAL, value: dai(10), block: 20n },
-    { token: TOKEN, from: OTHER, to: SEAL, value: dai(1_000), block: 30n },
-    { token: TOKEN, from: STABLECOIN, to: OTHER, value: dai(7), block: 40n },
-    { token: OTHER, from: STABLECOIN, to: SEAL, value: dai(3), block: 50n },
-    { token: TOKEN, from: STABLECOIN, to: SEAL, value: dai(100), block: 60n },
+    { tx: "0xa", token: TOKEN, from: STABLECOIN, to: SEAL, value: dai(50), block: 10n },
+    { tx: "0xb", token: TOKEN, from: PLAIN, to: SEAL, value: dai(10), block: 20n },
+    { tx: "0xc", token: TOKEN, from: OTHER, to: SEAL, value: dai(1_000), block: 30n },
+    { tx: "0xd", token: TOKEN, from: STABLECOIN, to: OTHER, value: dai(7), block: 40n },
+    { tx: "0xe", token: OTHER, from: STABLECOIN, to: SEAL, value: dai(3), block: 50n },
+    { tx: "0xf", token: TOKEN, from: STABLECOIN, to: SEAL, value: dai(100), block: 60n },
+    // A refund the portal ran, and an executor transfer with no portal release in its tx.
+    { tx: "0x10", token: TOKEN, from: STABLECOIN, to: SEAL, value: dai(400), block: 70n },
+    { tx: "0x11", token: TOKEN, from: PLAIN, to: SEAL, value: dai(900), block: 80n },
+    // A withdrawal another portal ran.
+    { tx: "0x12", token: TOKEN, from: STABLECOIN, to: SEAL, value: dai(800), block: 90n },
   ]
+  const releases: Release[] = [
+    { tx: "0xa", portal: PORTAL, flow: 0, executor: STABLECOIN, block: 10n },
+    { tx: "0xb", portal: PORTAL, flow: 0, executor: PLAIN, block: 20n },
+    { tx: "0xd", portal: PORTAL, flow: 0, executor: STABLECOIN, block: 40n },
+    { tx: "0xe", portal: PORTAL, flow: 0, executor: STABLECOIN, block: 50n },
+    { tx: "0xf", portal: PORTAL, flow: 0, executor: STABLECOIN, block: 60n },
+    { tx: "0x10", portal: PORTAL, flow: 1, executor: STABLECOIN, block: 70n },
+    { tx: "0x12", portal: OTHER, flow: 0, executor: STABLECOIN, block: 90n },
+  ]
+  const chain = chainWith(transfers, releases)
+  const base = { token: TOKEN, recipient: SEAL, payers: [STABLECOIN, PLAIN], portal: PORTAL }
 
-  it("sums the executors' transfers of the token to the recipient", async () => {
-    const totals = await donationTotal(chainWith(transfers), {
-      token: TOKEN,
-      recipient: SEAL,
-      payers: [STABLECOIN, PLAIN],
-    })
-    expect(totals).toEqual({ total: dai(160), count: 3 })
+  it("sums only the token transfers the portal released as withdrawals to the recipient", async () => {
+    expect(await donationTotal(chain, base)).toEqual({ total: dai(160), count: 3 })
   })
 
   it("counts from the first block it is given", async () => {
-    const totals = await donationTotal(chainWith(transfers), {
-      token: TOKEN,
-      recipient: SEAL,
-      payers: [STABLECOIN, PLAIN],
-      fromBlock: 15n,
+    expect(await donationTotal(chain, { ...base, fromBlock: 15n })).toEqual({
+      total: dai(110),
+      count: 2,
     })
-    expect(totals).toEqual({ total: dai(110), count: 2 })
   })
 
   it("is zero with no executor to read", async () => {
-    const totals = await donationTotal(chainWith(transfers), {
-      token: TOKEN,
-      recipient: SEAL,
-      payers: [],
-    })
-    expect(totals).toEqual({ total: 0n, count: 0 })
+    expect(await donationTotal(chain, { ...base, payers: [] })).toEqual({ total: 0n, count: 0 })
   })
 })
