@@ -10,7 +10,7 @@ import {
   capacityFacts,
   productLimitFacts,
   sponsorshipFacts,
-} from "../../../src/features/limits/aboutLimitsFacts"
+} from "@obsidion/wallet-features/limits/aboutLimitsFacts"
 import { CAPACITY_LOW } from "@obsidion/wallet-features/limits/limitsCopy"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"

@@ -59,7 +59,7 @@ import { AddressCapacityPanel, capacityShareWarning } from "../deposit/AddressCa
 import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
-import type { LimitsTopic } from "../limits/aboutLimitsView"
+import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { useTargetCapacity } from "../deposit/targetCapacity"
 import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
 import type { AccountlessResolveResult } from "./accountlessRequest"

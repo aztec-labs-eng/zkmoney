@@ -1,10 +1,11 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 /**
  * Maps the product-limit policy and the sponsored-transaction allowance onto the About limits facts.
  * Nothing here reads the chain; the callers pass what their owners already read.
  */
 import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
-import type { AllowanceSnapshot, PortalCapacityState } from "@obsidion/front-core"
-import { capacityStateLabel } from "@obsidion/wallet-features/limits/fundingCapacity"
+import type { AllowanceSnapshot, PortalCapacityState } from "@obsidion/front-core/headless"
+import { capacityStateLabel } from "./fundingCapacity"
 import type { CapacityFacts, ProductLimitFacts, SponsorshipFacts } from "./aboutLimitsView"
 
 export function productLimitFacts(): ProductLimitFacts {

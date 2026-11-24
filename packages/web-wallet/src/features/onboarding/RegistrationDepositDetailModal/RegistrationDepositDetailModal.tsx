@@ -79,7 +79,7 @@ import {
   type DepositTerms,
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
-import type { LimitsTopic } from "../../limits/aboutLimitsView"
+import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { useSession } from "../../../session/session"
 import copy from "./RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"

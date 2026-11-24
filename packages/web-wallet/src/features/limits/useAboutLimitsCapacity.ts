@@ -8,9 +8,9 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
-import { capacityFacts } from "./aboutLimitsFacts"
+import { capacityFacts } from "@obsidion/wallet-features/limits/aboutLimitsFacts"
 import type { CapacitySource } from "@obsidion/wallet-features/limits/capacitySources"
-import type { CapacityFacts } from "./aboutLimitsView"
+import type { CapacityFacts } from "@obsidion/wallet-features/limits/aboutLimitsView"
 
 const noSubscribe = () => () => {}
 const noState = () => undefined
