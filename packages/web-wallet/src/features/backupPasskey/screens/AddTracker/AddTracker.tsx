@@ -1,11 +1,18 @@
 import { InfoBox, StepTracker, type SheetAction, type TrackerStep } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { usdFromCents } from "../../../../ui/format"
-import { addCost } from "../../backupCost"
-import { failureLine, type BackupFailure } from "../../backupFailure"
-import { relandingCopy } from "../../backupPasskeyCopy"
-import type { BackupActions, BackupSaved, Tracked } from "../../backupScreen"
-import copy from "./AddTracker.copy"
+import { addCost } from "@obsidion/wallet-features/backupPasskey/backupCost"
+import {
+  failureLine,
+  type BackupFailure,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
+import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import type {
+  BackupActions,
+  BackupSaved,
+  Tracked,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import styles from "./AddTracker.module.css"
 
 const MINUTE = 60_000

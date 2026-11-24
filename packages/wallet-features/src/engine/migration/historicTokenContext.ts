@@ -23,7 +23,7 @@ import type { Address, PublicClient } from "viem"
 type SourceNodes = { sourceRollupNodes?: ReadonlyMap<string, string> }
 
 /** The chain a retired token's co-signer is read from. */
-type TeeSigners = { teeSignerOfToken(token: string): Promise<RegisteredTeeSigner> }
+export type TeeSigners = { teeSignerOfToken(token: string): Promise<RegisteredTeeSigner> }
 
 /** The retired deployment whose l2Token is `tokenAddress`, or null when none in the manifest has it. */
 export async function findHistoricTuple(

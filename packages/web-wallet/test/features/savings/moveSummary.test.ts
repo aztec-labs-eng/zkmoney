@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { HoldingPrice } from "@obsidion/front-core"
 import { fmt } from "../../../src/lib/fmt"
-import { moveSummary } from "../../../src/features/savings/moveSummary"
+import { moveSummary } from "@obsidion/wallet-features/engine/savings/moveSummary"
 import copy from "@obsidion/wallet-features/savings/moveSummary.copy"
 
 describe("moveSummary", () => {

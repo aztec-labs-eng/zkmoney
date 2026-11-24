@@ -23,7 +23,7 @@ import { useRegistrationRefunded } from "../../registration/registrationRecovery
 import { askedTotal } from "../../registration/askRules"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { useSession } from "../../../session/session"
-import copy from "./RegistrationRefundAction.copy"
+import copy from "@obsidion/wallet-features/onboarding/RegistrationRefundAction/RegistrationRefundAction.copy"
 import { fmt } from "../../../lib/fmt"
 
 /**

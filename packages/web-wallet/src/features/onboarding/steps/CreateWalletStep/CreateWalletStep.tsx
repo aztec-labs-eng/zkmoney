@@ -6,7 +6,7 @@ import { LandingFeatureCards, useLandingRate } from "../LandingFeatureCards"
 import type { LandingRate } from "@obsidion/front-core"
 import { useSession } from "../../../../session/session"
 import { BootSplash } from "../../../../ui/PxeBoot"
-import copy from "./CreateWalletStep.copy"
+import copy from "@obsidion/wallet-features/onboarding/steps/CreateWalletStep/CreateWalletStep.copy"
 import styles from "./CreateWalletStep.module.css"
 
 type CreateWalletProps = {

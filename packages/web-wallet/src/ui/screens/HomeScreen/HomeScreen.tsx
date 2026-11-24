@@ -73,7 +73,7 @@ import { RotationApprovalLine } from "../../../features/backupPasskey/RotationAp
 import { MovedAccountLine } from "../../../features/identity/MovedAccountLine/MovedAccountLine"
 import { useOldVersionHoldings } from "../../../features/migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
-import { oldVersionLeftovers } from "../../../features/migration/oldVersionLeftovers"
+import { oldVersionLeftovers } from "@obsidion/wallet-features/engine/migration/oldVersionLeftovers"
 import { useUpgradeLock } from "../../../features/migration/useUpgradeLock"
 import iosApp from "../../../assets/home/ios-app.webp"
 import quickFresh from "../../../assets/home/quick-fresh.webp"
