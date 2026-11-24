@@ -118,7 +118,7 @@ import {
   type RegistrationPayloads,
 } from "@obsidion/wallet-features/engine/broadcasts/registrationExecutor"
 import { rotationExecutor } from "@obsidion/wallet-features/engine/broadcasts/rotationBroadcastExecutor"
-import { slotExecutor } from "../features/broadcasts/slotExecutor"
+import { slotExecutor } from "@obsidion/wallet-features/engine/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { movedAccountCatchUp } from "@obsidion/wallet-features/engine/identity/movedAccountCatchUp"
 import {

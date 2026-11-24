@@ -13,7 +13,7 @@ import {
   type Session,
   type ClaimSponsorDeps,
 } from "@obsidion/front-core"
-import { broadcastTxHashes } from "../broadcasts/slotExecutor"
+import { broadcastTxHashes } from "@obsidion/wallet-features/engine/broadcasts/slotExecutor"
 
 /** The split of `read`'s allowance, on the instance and rail that read used. */
 export async function readAllowanceUsage(

@@ -45,13 +45,9 @@ import {
   noteSubscribed,
   getOxideToken,
   requireTupleField,
-} from "@obsidion/front-core"
-import type { ExecutorSession } from "@obsidion/wallet-features/engine/broadcasts/rotationBroadcastExecutor"
-import {
-  deriveSipa,
-  sipaPoolDeployment,
-  type SipaPage,
-} from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
+} from "@obsidion/front-core/headless"
+import type { ExecutorSession } from "./rotationBroadcastExecutor"
+import { deriveSipa, sipaPoolDeployment, type SipaPage } from "../deposit/sipaAddresses"
 
 /** What a broadcast publishes for one address. */
 export interface SipaPublishInputs {
