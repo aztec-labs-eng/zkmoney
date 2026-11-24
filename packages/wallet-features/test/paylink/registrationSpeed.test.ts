@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** After a ceremony gate, only a speed picked while it was open replaces the one the tap noted. */
 import { describe, expect, it } from "vitest"
-import { afterGate, type SpeedDecision } from "../../../src/features/paylink/registrationProverTip"
+import { afterGate, type SpeedDecision } from "../../src/paylink/registrationSpeed"
 
 const noted: SpeedDecision = { tip: 0n, speed: "standard", picks: 1 }
 

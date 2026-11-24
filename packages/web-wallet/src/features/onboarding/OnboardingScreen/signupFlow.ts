@@ -92,11 +92,8 @@ import { markNewAccountHere } from "@obsidion/wallet-features/engine/migration/u
 import { tabStash } from "../../../platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { openStashedLink } from "@obsidion/wallet-features/engine/paylink/linkStatus"
-import {
-  afterGate,
-  type RegistrationSpeed,
-  type SpeedDecision,
-} from "../../paylink/registrationProverTip"
+import type { RegistrationSpeed } from "../../paylink/registrationProverTip"
+import { afterGate, type SpeedDecision } from "@obsidion/wallet-features/paylink/registrationSpeed"
 import {
   claimSponsoredLink,
   viewLink,
