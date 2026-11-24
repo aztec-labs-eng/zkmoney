@@ -1,19 +1,10 @@
-// @vitest-environment node
-/** The invite link's host, and the invite read: the code and whether a referral is credited. */
+/** The invite read: the code and whether a referral is credited. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { inviteLink, loadInvite } from "../../../src/features/invite/useInvite"
-import { defaultConfig } from "../../support/page"
+import { loadInvite } from "../../../src/engine/invite/loadInvite"
 afterEach(() => vi.unstubAllGlobals())
 
-describe("inviteLink", () => {
-  it("names the invite host beside the wallet's own, and production's anywhere else", () => {
-    vi.stubGlobal("location", { hostname: "wallet.staging.zk.money" })
-    expect(inviteLink("k7q2m9x")).toBe("invite.staging.zk.money/k7q2m9x")
-    vi.stubGlobal("location", { hostname: "localhost" })
-    expect(inviteLink("k7q2m9x")).toBe("invite.zk.money/k7q2m9x")
-  })
-})
+const config = { accountServiceUrl: "https://account.test", accountServiceTestMode: false }
 
 /** An account service answering the invite code and `credited` referrals. */
 function service(credited: number) {
@@ -26,9 +17,9 @@ function service(credited: number) {
   return fetch
 }
 
-/** A session over the seeded page, whose auth holds `secretKey`. */
+/** A session over a page with `config`, whose auth holds `secretKey`. */
 const session = (secretKey: Fr | undefined) =>
-  ({ page: { config: defaultConfig }, auth: { getSecretKey: async () => secretKey } } as never)
+  ({ page: { config }, auth: { getSecretKey: async () => secretKey } } as never)
 const unlocked = () => session(new Fr(123n))
 const locked = () => session(undefined)
 
@@ -38,8 +29,8 @@ describe("loadInvite", () => {
     await expect(loadInvite(unlocked())).resolves.toEqual({ code: "k7q2m9x", credited: false })
     const paths = fetch.mock.calls.map(([url]) => url.split("?")[0])
     expect(paths.sort()).toEqual([
-      `${defaultConfig.accountServiceUrl}/domain/invite`,
-      `${defaultConfig.accountServiceUrl}/domain/invite/status`,
+      `${config.accountServiceUrl}/domain/invite`,
+      `${config.accountServiceUrl}/domain/invite/status`,
     ])
   })
 
