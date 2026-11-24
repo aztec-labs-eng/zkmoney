@@ -11,13 +11,9 @@ const h = vi.hoisted(() => ({
 vi.mock("../../../../../wallet-features/src/engine/onboarding/goldenTicket", () => ({
   redeemGoldenTicketForLink: h.redeem,
 }))
-vi.mock("../../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({}),
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
-}))
 
 const { redeemLinkedGoldenTicket } = await import(
-  "../../../../src/features/onboarding/oxideOnboarding"
+  "@obsidion/wallet-features/engine/onboarding/tagClaim"
 )
 
 const keys = {
@@ -31,7 +27,10 @@ const config = { accountServiceUrl: "http://127.0.0.1:5060" } as WebWalletConfig
 const wallet = { wallet: true } as never
 // The active executor's withdrawal fee: 0.1 DAI.
 const device = {
-  page: { chain: { activeWithdrawalExecutor: answered({ fee: 10n ** 17n }) } },
+  page: {
+    chain: { activeWithdrawalExecutor: answered({ fee: 10n ** 17n }) },
+    platform: { storage: { tabStash } },
+  },
   contractService: fixed("contractService", {}),
 } as never
 const DAI = 10n ** 18n

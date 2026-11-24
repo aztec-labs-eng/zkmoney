@@ -2,7 +2,7 @@ import type { ChosenTag, OnboardingKeys, TicketSignupAttempt } from "@obsidion/f
 import type { NameClaimResponse } from "@obsidion/core/types"
 import type { RefusalState } from "../../identity/PasskeyRefusal"
 import type { TicketActivation } from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
-import type { SignupStage } from "../oxideOnboarding"
+import type { SignupStage } from "@obsidion/wallet-features/engine/onboarding/tagClaim"
 import type { CreateRefusal } from "./createFailure"
 
 export type Step = "invite" | "tag" | "terms" | "create" | "claim" | "pending"

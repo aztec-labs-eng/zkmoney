@@ -56,14 +56,12 @@ import { resolveSignInTag } from "@obsidion/wallet-features/engine/contacts/regi
 import { tabStash } from "../../../platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { BY_TAG_FAILURE_CODES, diagnoseMiss, lookupPasskeyByTag } from "../findPasskeyByTag"
+import { claimTag, enterWithPasskey, type EnterResult } from "../oxideOnboarding"
 import {
-  claimTag,
   confirmTag,
-  enterWithPasskey,
   reservedTagMatch,
   type EnteredClaim,
-  type EnterResult,
-} from "../oxideOnboarding"
+} from "@obsidion/wallet-features/engine/onboarding/tagClaim"
 import {
   keyOptions,
   oneRowPerWallet,
