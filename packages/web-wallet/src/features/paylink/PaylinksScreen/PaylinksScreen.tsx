@@ -18,7 +18,7 @@ import { rowTimestamp } from "../../../ui/format"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { rowView, type RowItem } from "../../../ui/screens/activityView"
 import { isUnclaimedLink } from "../unclaimedLink"
-import { paylinkRowShareUrl } from "../../shortLinks"
+import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import copy from "./PaylinksScreen.copy"
 import styles from "./PaylinksScreen.module.css"
 
@@ -73,7 +73,10 @@ export function PaylinkEntry({
   phone,
 }: {
   item: RowItem
-  host: Pick<ActivityHost, "linkRecovery" | "copyLink" | "copiedLinkId" | "network" | "open">
+  host: Pick<
+    ActivityHost,
+    "linkRecovery" | "copyLink" | "copiedLinkId" | "links" | "network" | "open"
+  >
   phone: boolean
 }) {
   const row = rowView(item)
@@ -91,7 +94,8 @@ export function PaylinkEntry({
           {
             title: host.copiedLinkId === row.id ? rowCopy.action.copied : rowCopy.action.copyLink,
             actionStyle: "gradient" as const,
-            onClick: () => host.copyLink(row.id, paylinkRowShareUrl(row.paylink!, host.network)),
+            onClick: () =>
+              host.copyLink(row.id, paylinkRowShareUrl(host.links, row.paylink!, host.network)),
           },
         ]
       : []),
