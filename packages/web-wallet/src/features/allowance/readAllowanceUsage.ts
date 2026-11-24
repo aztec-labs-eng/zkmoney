@@ -15,10 +15,21 @@ import {
 } from "@obsidion/front-core"
 import { broadcastTxHashes } from "@obsidion/wallet-features/engine/broadcasts/slotExecutor"
 
+/** The chain reads the split makes, which its tests replace. */
+export interface AllowanceUsageReads {
+  /** The payer's allowance notes on the rail. */
+  readClaimFpcSubscriptionNotes: typeof readClaimFpcSubscriptionNotes
+  /** The deposit-address broadcasts an account sent from a block on. */
+  broadcastTxHashes: typeof broadcastTxHashes
+}
+
+const READS: AllowanceUsageReads = { readClaimFpcSubscriptionNotes, broadcastTxHashes }
+
 /** The split of `read`'s allowance, on the instance and rail that read used. */
 export async function readAllowanceUsage(
   deps: ClaimSponsorDeps & { session: Pick<Session, "sipaDiscovery" | "page"> },
   read: AllowanceRead,
+  reads: AllowanceUsageReads = READS,
 ): Promise<AllowanceUsage | undefined> {
   const user = deps.account.getAddress()
   const fpcAddress = AztecAddress.fromStringUnsafe(read.fpcAddress)
@@ -29,7 +40,7 @@ export async function readAllowanceUsage(
   // The notes are the payer's; the broadcasts that spent them are the payer's own before a
   // rotation and the acting account's after it.
   const payer = AztecAddress.fromStringUnsafe(read.payer)
-  const notes = await readClaimFpcSubscriptionNotes(
+  const notes = await reads.readClaimFpcSubscriptionNotes(
     deps.wallet,
     fpcAddress,
     fpcArtifact,
@@ -41,7 +52,12 @@ export async function readAllowanceUsage(
   const fromBlock = Math.min(...current.map((note) => note.blockNumber))
   const broadcasts = new Set<string>()
   for (const account of payer.equals(user) ? [user] : [payer, user]) {
-    for (const hash of await broadcastTxHashes(deps.session, deps.wallet, account, fromBlock)) {
+    for (const hash of await reads.broadcastTxHashes(
+      deps.session,
+      deps.wallet,
+      account,
+      fromBlock,
+    )) {
       broadcasts.add(hash)
     }
   }

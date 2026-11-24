@@ -5,21 +5,14 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { RegistrationPendingError } from "@obsidion/front-core"
+import { readSponsoredAllowance } from "../../../src/features/allowance/readAllowance"
 
-const { readClaimFpcAllowance } = vi.hoisted(() => ({
-  readClaimFpcAllowance: vi.fn(async () => ({
-    subscribed: false,
-    uses: 0,
-    maxTx: 100,
-    refillPeriod: 86_400,
-  })),
+const readClaimFpcAllowance = vi.fn(async () => ({
+  subscribed: false,
+  uses: 0,
+  maxTx: 100,
+  refillPeriod: 86_400,
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  readClaimFpcAllowance,
-}))
-
-const { readSponsoredAllowance } = await import("../../../src/features/allowance/readAllowance")
 
 const user = { toString: () => "0xuser" }
 const claimSponsorContext = vi.fn()
@@ -41,7 +34,7 @@ describe("readSponsoredAllowance", () => {
 
   it("reads the instance and rail the account's batches use", async () => {
     claimSponsorContext.mockResolvedValueOnce(sponsor("0xretired", 1))
-    const read = await readSponsoredAllowance(deps)
+    const read = await readSponsoredAllowance(deps, readClaimFpcAllowance)
     expect(claimSponsorContext).toHaveBeenCalledWith(deps, "registered")
     expect(readClaimFpcAllowance).toHaveBeenCalledWith(
       {},
@@ -56,7 +49,7 @@ describe("readSponsoredAllowance", () => {
   it("reads the payer's note when the context names one", async () => {
     const payer = { toString: () => "0xpayer" }
     claimSponsorContext.mockResolvedValueOnce({ ...sponsor("0xcurrent", 1), payer })
-    const read = await readSponsoredAllowance(deps)
+    const read = await readSponsoredAllowance(deps, readClaimFpcAllowance)
     expect(readClaimFpcAllowance).toHaveBeenCalledWith(
       {},
       expect.anything(),
@@ -70,14 +63,15 @@ describe("readSponsoredAllowance", () => {
   it("falls back to the current instance while registration is pending", async () => {
     claimSponsorContext.mockRejectedValueOnce(new RegistrationPendingError({ pending: "message" }))
     claimSponsorRail.mockResolvedValueOnce({ sponsor: sponsor("0xcurrent", 1), rail: {} })
-    const read = await readSponsoredAllowance(deps)
+    const read = await readSponsoredAllowance(deps, readClaimFpcAllowance)
     expect(claimSponsorRail).toHaveBeenCalledWith(deps, "registered")
     expect(read.fpcAddress).toBe("0xcurrent")
   })
 
   it("surfaces any other failure as a failed read", async () => {
-    claimSponsorContext.mockRejectedValueOnce(new Error("L1 unreachable"))
-    await expect(readSponsoredAllowance(deps)).rejects.toThrow("L1 unreachable")
+    const failure = new Error("L1 unreachable")
+    claimSponsorContext.mockRejectedValueOnce(failure)
+    await expect(readSponsoredAllowance(deps, readClaimFpcAllowance)).rejects.toBe(failure)
     expect(claimSponsorRail).not.toHaveBeenCalled()
   })
 })

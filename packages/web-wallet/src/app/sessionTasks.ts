@@ -1052,6 +1052,7 @@ declare module "@obsidion/front-core" {
     recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     savingsLine: ReadonlyStore<SavingsLine>
+    sponsoredAllowance: SponsoredAllowance | null
   }
   interface SessionTasks {
     sipaBroadcasts: Task
