@@ -18,7 +18,7 @@ import { erc4626Abi, isAddressEqual, zeroHash, type Address, type Hex } from "vi
 import type { PublicClient } from "viem"
 import { WalletError } from "../../../engine/errors"
 import { SWAP_ESCROW_RECOVERY_DEADLINE_S } from "../../../oxide/swapEscrowRecovery"
-import type { MoveQuote } from "../../../engine/moveTransition"
+import type { MoveQuote } from "../../../engine/moves/moveTransition"
 import { l1MoveReads, movePortals } from "./moveReads"
 import type { BlockRange, MoveBurn, MoveOutcome, MoveRoute, MoveRoutes } from "./types"
 

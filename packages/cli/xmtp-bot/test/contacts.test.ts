@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createContacts, type Contacts } from "@obsidion/front-core/dist/engine/contacts.js"
+import { createContacts, type Contacts } from "@obsidion/front-core/headless"
 import { FileStorageAdapter } from "../src/pipeline/fileStorage.ts"
 import { persistScannedContact, resolveRecipient, lookupXmtpBinding } from "../src/contacts.ts"
 

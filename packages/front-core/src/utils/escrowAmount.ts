@@ -20,6 +20,7 @@ export function parseEscrowAmount(
   // atomic 0 doubles as the "any amount" sentinel for request links, so a fixed
   // request could silently become pay-any-amount. Fail closed instead.
   if (human > 0 && atomic === 0n) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`amount ${normalized} is below the smallest unit at ${decimals} decimals`)
   }
   return { atomic, human }

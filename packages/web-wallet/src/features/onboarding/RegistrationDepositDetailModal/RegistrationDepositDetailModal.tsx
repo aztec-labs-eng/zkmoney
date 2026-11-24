@@ -11,12 +11,14 @@ import {
   isTerminalRegistrationPhase,
   sipaSweepAllowed,
   truncateMiddle,
-  useScreener,
   type PendingRegistrationRecord,
   type RegistrationStage,
   serviceStatus,
-  useStore,
+  reservedUntil,
+  type RegistrationFunding,
+  type L1ExitStage,
 } from "@obsidion/front-core"
+import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { useRegistrationStage } from "../../registration/openRegistration"
 import { useSipaRecord } from "../../sipa/useDepositWatch"
@@ -36,32 +38,26 @@ import {
 } from "../../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
-import type { L1ExitStage } from "../../sipa/l1ExitChannels"
-import {
-  useWalletPrompt,
-  useWalletPromptStall,
-  WalletPromptOpenError,
-} from "../../../session/walletPrompt"
-import type { WalletPromptToken } from "../../../session/walletPrompt"
+import { useWalletPrompt, useWalletPromptStall } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../../deposit/WalletPromptNote/WalletPromptNote"
-import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
+import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"
 import { GateStep } from "../../identity/PhoneSteps"
-import { reusePasskeyAccount } from "../../identity/passkeyAccount"
+import { reusePasskeyAccount } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+import { signInDeps } from "../../identity/signInDeps"
+import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { failureCode, fireEvent } from "../../../lib/analytics"
-import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
 import { registrationDepositState } from "./registrationDepositState"
-import { manualRegistrationSweep } from "../../registration/registrationSweep"
+import { manualRegistrationSweep } from "@obsidion/wallet-features/engine/registration/registrationSweep"
+import { askRules } from "../../registration/askRules"
 import type { RegistrationTerms } from "@obsidion/front-core"
-import { reservedUntil } from "../../registration/registrationTerms"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
-import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
+import exitCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
-import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {
   DepositAddressRow,
@@ -70,19 +66,20 @@ import {
   useRegistrationFunding,
 } from "../steps/DepositAddress/DepositAddress"
 import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
+import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { PendingLimitsLink, WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../../limits/capacitySources"
+import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
 import {
   DepositLimitRows,
   type DepositTerms,
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
-import type { LimitsTopic } from "../../limits/aboutLimitsView"
-import type { RegistrationFunding } from "../../registration/registrationFunding"
-import { useSession, signedInAccount } from "../../../session/session"
+import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
+import { useSession } from "../../../session/session"
 import copy from "./RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
+import { useDepositTokens } from "../../sipa/useDepositTokens"
+import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
 export function registrationDepositStatus(
@@ -409,7 +406,7 @@ export function ManualSweepAction({
   // sweep, whether it is at a prompt or adopting the key this tab already holds. The close has
   // already marked that cancel; any other removal is only an unmount.
   const op = useRef<AbortController | undefined>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(
     () => () => {
       attempt.current?.unmounted()
@@ -471,13 +468,16 @@ export function ManualSweepAction({
       op.current?.abort()
       op.current = new AbortController()
       const signal = op.current.signal
-      const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
+      const signIn = session.page.platform.passkey.passkeyTelemetry.begin({
+        ceremony: "unlock",
+        flow: "deposit",
+      })
       attempt.current = signIn
       const obsidionWallet = await session.wallet.ready(signal)
       const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
           obsidionWallet,
-          { session, accounts: () => signedInAccount(session) },
+          signInDeps(session),
           record.l2Address,
           undefined,
           gate,
@@ -490,10 +490,9 @@ export function ManualSweepAction({
       // The paid address (typed destination or the connected account) is only known once the
       // channel resolves, so it is screened at submit rather than in the form.
       await manualRegistrationSweep(session, record, {
-        wagmi: l1.wagmi,
+        rules: askRules,
         keys,
         ...opts,
-        pace: session.page.pace,
         screen: (a) => screener.screen(a),
         onStage,
         onNotice: setNotice,

@@ -7,9 +7,13 @@ import {
 } from "../../../../src/features/registration/pastUser"
 import type { WebWalletConfig } from "../../../../src/config/env"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
+import { SessionChangedError } from "../../../../src/platform/auth/sessionErrors"
 import { testAuth, testWagmi } from "../../../support/page"
 
-const pastUserOf = () => createPastUser(tabStash, testWagmi, testAuth(), {} as WebWalletConfig)
+const pastUserOf = () =>
+  createPastUser(tabStash, testWagmi, testAuth(), {} as WebWalletConfig, {
+    sessionChanged: () => new SessionChangedError(),
+  })
 const OLD = `0x3f${"00".repeat(17)}a91c` as const
 const OWNER = "0xowner"
 const run = (...events: PastUserEvent[]) =>

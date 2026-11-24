@@ -415,6 +415,23 @@ describe("a deployment with two bridges", () => {
     ).toEqual([A("51")])
   })
 
+  it("serves the stablecoin withdrawal executor and subsidy on the fee token's bridge alone", () => {
+    const outputs = {
+      ...twoRows(),
+      stablecoinWithdrawalExecutor: A("5b"),
+      stablecoinWithdrawalSubsidy: A("5c"),
+    }
+    const doc = sandboxManifestDocument(sandboxManifest(sandboxBridges(outputs, META)))
+    const dai = extractPinnedOxideEnvTuple(doc, { portal: L1("1") }).tuple
+    const sky = extractPinnedOxideEnvTuple(doc, { portal: A("51") }).tuple
+    expect(dai).toMatchObject({
+      stablecoinWithdrawalExecutor: A("5b"),
+      stablecoinWithdrawalSubsidy: A("5c"),
+    })
+    expect(sky.stablecoinWithdrawalExecutor).toBeUndefined()
+    expect(sky.stablecoinWithdrawalSubsidy).toBeUndefined()
+  })
+
   it("reads as one Sky escrow holding of the sUSDS bridge, moved to and from the fee token's", () => {
     const doc = sandboxManifestDocument(sandboxManifest(sandboxBridges(twoRows(), META)))
     const { deployment } = pinnedOxideDeployment(doc, { portal: L1("1") })

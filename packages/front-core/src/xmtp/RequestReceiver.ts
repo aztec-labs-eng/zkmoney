@@ -42,6 +42,7 @@ export function fulfillmentSatisfiesRequest(
   if (request.amountAtomic != null && tx.amountAtomic != null) {
     try {
       return BigInt(tx.amountAtomic) >= BigInt(request.amountAtomic)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     } catch {
       // Malformed raw amount: fall through to the display compare.
     }

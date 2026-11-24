@@ -5,17 +5,23 @@
  * records with the link's reads and the claim standing in.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { loadRecords, TxInFlightError, type RegistrationTerms } from "@obsidion/front-core"
+import {
+  loadRecords,
+  peekClaimStash,
+  type RegistrationTerms,
+  stashClaimLink,
+  TxInFlightError,
+} from "@obsidion/front-core"
 import {
   CLAIM_IO,
+  DETECT_BUDGET_MS,
   openClaimFlow,
   reviewQuote,
   type ClaimInputs,
 } from "../../../../src/features/paylink/ClaimLinkSheet/claimFlow"
-import { peekClaimStash, stashClaimLink } from "../../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
-import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
-import type { PaymentLink } from "../../../../src/features/paylink/types"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { subscribeErrorModal } from "../../../../src/errors/errorModal"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
@@ -25,7 +31,7 @@ import {
   pendingRecord,
   seedRegistration,
 } from "../../../support/registrationFixtures"
-import { PAYLINK_FRAGMENT } from "../../../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../../../wallet-features/test/fixtures/scanPayloads"
 
 const fresh = (over: Partial<PaymentLink> = {}): PaymentLink => ({
   url: "u",
@@ -287,7 +293,10 @@ describe("Home's claim sheet", () => {
     vi.useFakeTimers()
     const deciding = await sheet({ detecting: true })
     const decided = await sheet({ detecting: false })
-    await vi.advanceTimersByTimeAsync(15_000)
+    // A 4x-throttled phone decided 16.2 s after the sheet opened (ZKM-2201).
+    await vi.advanceTimersByTimeAsync(16_200)
+    expect(deciding.flow.state.get().detectExpired).toBe(false)
+    await vi.advanceTimersByTimeAsync(DETECT_BUDGET_MS - 16_200)
     expect(deciding.flow.state.get().detectExpired).toBe(true)
     expect(decided.flow.state.get().detectExpired).toBe(false)
   })

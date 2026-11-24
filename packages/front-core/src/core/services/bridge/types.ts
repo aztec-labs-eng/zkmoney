@@ -171,6 +171,28 @@ export interface WithdrawalRecord {
     value?: string
   }
 
+  /**
+   * A payout the stablecoin withdrawal executor swaps at release: the burn pays `recipient`, and the executor swaps
+   * `daiForGas` to ETH, then the rest into `output`. A swap that cannot pay `minOut` reverts the release, and the
+   * payout's recovery account can then `recover` it as DAI. `receivedAmount` counts `output`.
+   */
+  stablecoinPayout?: {
+    output: "DAI" | "USDC" | "USDT"
+    /** The least the recipient gets, in `output`'s units (bigint as string); 0 for DAI. */
+    minOut: string
+    /** DAI the executor swaps to ETH for gas (bigint as string). Absent without a gas share. */
+    daiForGas?: string
+    /** What the payout's recovery salt derives from. */
+    nonce: Hex
+    /** What the quote at confirm expected, in `output`'s units (bigint as string); absent on a rebuilt record. */
+    estimatedOut?: string
+    /** The ETH the quote at confirm expected for gas, wei (bigint as string). */
+    estimatedGasOut?: string
+    /** The ETH the release bought for gas, wei (bigint as string). "0" when the pool was off the price feed and the
+     *  executor left the DAI in `output`. Absent until the release is read. */
+    gasDelivered?: string
+  }
+
   /** The vault move a burn funds through the multi-step executor; its move record holds the rest. */
   vaultMove?: {
     holdingId: string
@@ -202,7 +224,8 @@ export interface WithdrawalRecord {
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
   swapExecuteTxHash?: Hex
 
-  /** L1 tx of the `recoverERC20` that moved the escrow's DAI to `recoveryTarget`. */
+  /** L1 tx of the recovery that moved the DAI to `recoveryTarget`: the escrow's `recoverERC20`, or the stablecoin
+   *  executor's `recover`. */
   recoveryTxHash?: Hex
 
   /** Where a recovery sent the DAI. */
@@ -263,6 +286,13 @@ export interface WithdrawalRecord {
 
   /** Hash of the link's secret, used to match a reopened link without storing it. */
   paylinkId?: string
+
+  /**
+   * The burn's finalization request, as its tx broadcast it (oxide-lib `encodeFinalizationData`). A
+   * release or a recovery builds from it, with no recovery events, which for a link's burn only the
+   * link's keys read.
+   */
+  finalizationRequest?: Hex
 
   /** Decimal token-unit amount string (e.g. "12.5"). */
   amount: string

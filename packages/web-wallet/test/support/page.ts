@@ -3,59 +3,69 @@ import { http } from "viem"
 import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
 import {
+  createPageWallet,
   createProver,
   createTurn,
   createClock,
   ensAddresses,
   memoryStore,
   openDatabase,
+  pageSponsors,
+  loadOxideGenerations,
+  createOxideL1Reader,
+  MAX_PASSKEY_CANDIDATES,
+  highFees,
+  pageTokenServices,
   passThroughScreener,
   queries,
   screenings,
   service,
   type AddressScreener,
   type Database,
+  type PrimedReads,
+  createSignupStash,
+  depositCapacityRegistry,
+  l1Balances,
 } from "@obsidion/front-core"
+import { createNode, Network } from "@obsidion/sdk"
+import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
+import {
+  browserAuthErrors,
+  browserIdentityMap,
+  browserProofSealer,
+  browserProvers,
+} from "../../src/platform/browserPlatform"
+import { browserGoogleSignIn } from "../../src/platform/googleRelay"
 import type { Page } from "../../src/app/sessionDeps"
-import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { openL1Wallet } from "../../src/session/l1Wallet"
-import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
-import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
-import {
-  createPageChain,
-  createPageReads,
-  depositTokenReads,
-  slotGrids,
-  type PrimedReads,
-} from "../../src/app/pageChain"
+import { pageTicketOffer } from "@obsidion/front-core"
+import { createPageReads, depositTokenReads, slotGrids } from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
+import { sourceGenerations } from "../../src/platform/browserPlatform"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
 } from "../../src/platform/auth/WebAlphaAuthService"
 import { createPastUser } from "../../src/features/registration/pastUser"
-import { createClaims } from "../../src/features/paylink/claims"
-import { verifyTag } from "../../src/features/contacts/registryResolution"
-import { createSignupStash } from "../../src/features/registration/signupStash"
+import { createClaims } from "@obsidion/front-core"
+import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { TEST_CONFIG } from "./seedBootConfig"
+import { testPageChain } from "./pageChain"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
-import { createPageWallet } from "../../src/platform/wallet"
-import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
-import { chainClock } from "../../src/features/paylink/chainClock"
+import { chainClock } from "@obsidion/front-core"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
-import { networkReadiness } from "../../src/features/cutover/networkReadiness"
-import { highFees } from "../../src/features/fees/highFees"
-import { l1Balances } from "../../src/features/deposit/l1Balances"
-import { pageTokenServices } from "../../src/features/token/tokenServices"
+import { networkReadiness } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
+import { l1PublicClient } from "../../src/config/oxideTuple"
+import { createWalletPrompt } from "@obsidion/front-core"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
@@ -120,6 +130,25 @@ export const testWagmi = createConfig({
 export const defaultConfig = (globalThis as { [TEST_CONFIG]?: WebWalletConfig })[TEST_CONFIG]!
 
 /**
+ * A page's input, built on its first read: a suite that stubs a module or global it names and
+ * never reaches its domain never builds it.
+ */
+function lazy<T extends object>(build: () => T): T {
+  let built: T | undefined
+  return new Proxy({} as T, {
+    get: (_, key) => (built ??= build())[key as keyof T],
+  })
+}
+
+/** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
+export const testPlatform = () => ({
+  ...browserHost(),
+  now: () => Date.now(),
+  l1Wallet: browserL1Wallet(testWagmi),
+  l1: browserL1Exits(defaultConfig, testWagmi, createPace()),
+})
+
+/**
  * A visible page over the test's wallet database, with `auth` and `config` in place of its own, its
  * reads `primed`.
  */
@@ -131,17 +160,14 @@ export function testPage(
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
-  const wallet = createPageWallet({} as never)
+  const provers = browserProvers(noirWasm, browserHost().telemetry)
+  const wallet = createPageWallet({ contractService: {} as never })
   const pace = createPace()
   const visible = memoryStore(true).readonly
   const now = () => Date.now()
   const query = queries({ pace, visible, now })
-  const chain = createPageChain(
-    config,
-    { query, database: testCore().database, now },
-    undefined,
-    primed,
-  )
+  const theme = pageTheme({ dataset: {} })
+  const chain = testPageChain(config, { query, database: testCore().database, now }, primed)
   const page: Page = {
     ...testCore(),
     config,
@@ -158,22 +184,46 @@ export function testPage(
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash, testWagmi, pageAuth, config),
+    pastUser: createPastUser(tabStash, testWagmi, pageAuth, config, {
+      sessionChanged: () => page.platform.errors.sessionChanged(),
+    }),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),
     prover: createProver({ now: () => Date.now() }),
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
-    sponsors: pageSponsors(pageAuth),
+    sponsors: pageSponsors({ sessionChanged: () => page.platform.errors.sessionChanged() }),
+    oxideGenerations: (wallet, contractService) =>
+      loadOxideGenerations(wallet, contractService, { chain }),
+    readAuthKeys: (account) =>
+      createOxideL1Reader(chain.l1Client()).readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
     landingRate: query<[], { rate: undefined }>("landingRate", {
       load: async () => ({ rate: undefined }),
     })(),
     preBoot: createPreBoot(),
     noirWasm,
-    preparedTicket: createPreparedTicket(noirWasm),
-    ticketOffer: pageTicketOffer(query, config),
-    theme: pageTheme({ dataset: {} }),
+    preparedTicket: createPreparedTicket(provers.goldenTicket),
+    ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
+    theme,
+    platform: lazy(() => ({
+      ...browserHost(),
+      l1Wallet: browserL1Wallet(testWagmi),
+      identityMap: browserIdentityMap,
+      authErrors: browserAuthErrors,
+      provers,
+      googleSignIn: browserGoogleSignIn,
+      proofSealer: browserProofSealer,
+      l1: browserL1Exits(config, testWagmi, pace),
+      generations: sourceGenerations,
+      databaseBackend: opfsBackend,
+      contractStorage: {} as never,
+      visible,
+      pace,
+      now,
+      startedAt: performance.timeOrigin,
+      theme,
+    })),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },
@@ -184,7 +234,15 @@ export function testPage(
     ...wallet,
     contractService: never("contractService"),
     manifestGate: never("manifestGate"),
-    capacity: capacityRegistry(config, wallet.wallet, query),
+    capacity: depositCapacityRegistry(
+      {
+        l1Client: () => l1PublicClient(config),
+        preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
+        sandbox: config.network === Network.SANDBOX,
+      },
+      wallet.wallet,
+      query,
+    ),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),
@@ -194,7 +252,11 @@ export function testPage(
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, pageAuth),
     networkReady: networkReadiness(query, wallet.wallet),
-    highFees: highFees(query, config, wallet.wallet),
+    highFees: highFees(
+      query,
+      { network: config.network, publicClient: () => l1PublicClient(config) },
+      wallet.wallet,
+    ),
     // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
     screening: screenings(query, passThroughScreener),

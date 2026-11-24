@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
-import type { ActivityItem } from "../../src/engine/feedRules"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
+import type { ActivityItem } from "../../src/engine/feed/feedRules"
 import { chainUpgradeBatches, chainUpgradeRun } from "../../src/core/migration/chainUpgradeBatches"
 import { upgradeRunsOf } from "../../src/core/migration/upgradeRuns"
 

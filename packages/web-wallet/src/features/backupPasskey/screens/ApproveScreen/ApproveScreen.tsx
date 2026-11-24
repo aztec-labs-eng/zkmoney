@@ -2,10 +2,10 @@ import { useRef, useState, type Ref } from "react"
 import {
   backupFundingQuote,
   untippedFunding,
-  useStore,
   type BackupFundingQuote,
   type BalanceView,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   FactBox,
   InfoBox,

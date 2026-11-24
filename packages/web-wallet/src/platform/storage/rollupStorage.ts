@@ -28,3 +28,10 @@ export const deviceStorage = {
   setItem: (key: DeviceStorageKey, value: string): void => storage()?.setItem(key, value),
   removeItem: (key: DeviceStorageKey): void => storage()?.removeItem(key),
 }
+
+/** {@link deviceStorage} as the page's platform takes it. */
+export const deviceStash = {
+  get: deviceStorage.getItem,
+  set: deviceStorage.setItem,
+  remove: deviceStorage.removeItem,
+}

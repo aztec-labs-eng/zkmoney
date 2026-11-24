@@ -1,4 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
+import { parseUnits } from "viem"
 import { expect, test, type Page } from "../support/test"
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import {
@@ -39,6 +40,10 @@ interface StoredWithdrawal {
   phase: string
   amount: string
   recipient: string
+  rawAmount?: string
+  proverTip?: string
+  withdrawalFee?: string
+  relayerTip?: string
 }
 
 test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ context, page }) => {
@@ -71,7 +76,14 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
       intervals: [5_000],
     })
     .toMatch(/l2_mined|awaiting_proven|finalizing_l1|done/)
-  expect((await withdrawals(page))[0]!.recipient.toLowerCase()).toBe(L1_RECIPIENT.toLowerCase())
+  const burned = (await withdrawals(page))[0]!
+  expect(burned.recipient.toLowerCase()).toBe(L1_RECIPIENT.toLowerCase())
+  expect(BigInt(burned.rawAmount!)).toBe(parseUnits(WITHDRAW_AMOUNT, 18))
+  const net =
+    BigInt(burned.rawAmount!) -
+    BigInt(burned.proverTip ?? 0) -
+    BigInt(burned.withdrawalFee ?? 0) -
+    BigInt(burned.relayerTip!)
 
   // Signed and mined, the sheet can be left; the bell carries the release.
   await leaveWithdrawalStatus(sheet)
@@ -84,11 +96,11 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
     .poll(
       async () => {
         await mine()
-        return (await erc20Balance(L1_RECIPIENT)) > l1Before
+        return (await erc20Balance(L1_RECIPIENT)) - l1Before
       },
       { ...CHAIN_READ_POLL, timeout: 600_000 },
     )
-    .toBe(true)
+    .toBe(net)
   await expect.poll(async () => (await withdrawals(page))[0]?.phase, CHAIN_READ_POLL).toBe("done")
 
   await navigateTo(page, "Activity")

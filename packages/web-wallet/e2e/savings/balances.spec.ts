@@ -185,9 +185,24 @@ async function move(
 
 const moves = (page: Page): Promise<StoredMove[]> => readAccountRecords<StoredMove>(page, "moves")
 
-const text = async (page: Page, selector: string): Promise<string | null> => {
-  const node = page.locator(selector).first()
-  return (await node.count()) ? await node.innerText().catch(() => null) : null
+/**
+ * Runs in the page: Home's figures and whether the balance shows as syncing, at one instant. Read
+ * in separate calls, a figure that settles just as the syncing ends reads as changing after it.
+ */
+function readFigures(): Omit<Sample, "at"> {
+  const text = (selector: string) =>
+    document.querySelector<HTMLElement>(selector)?.innerText ?? null
+  const option = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((node) => node.textContent?.includes(name))
+      ?.querySelector("strong")?.innerText ?? null
+  const menu = document.querySelector('[role="listbox"][aria-label="Accounts"]')
+  return {
+    main: menu ? option("Main Account") : text('[data-testid="wallet-balance"]'),
+    savings: menu ? option("Savings") : text('[data-testid="savings-balance"]'),
+    earned: text(".ww-home__earned b"),
+    busy: document.querySelector('.ww-home__balance-value[aria-busy="true"]') !== null,
+  }
 }
 
 /**
@@ -205,20 +220,8 @@ async function watchFigures(
   let checked = 0
   while (Date.now() < end) {
     if (Date.now() > start + CLAIM_TIMEOUT_MS) throw new Error("the move was never claimed")
-    const menu = page.getByRole("listbox", { name: "Accounts" })
-    const [main, savings, earned] = (await menu.count())
-      ? await Promise.all([
-          text(page, '[role="option"]:has-text("Main Account") strong'),
-          text(page, '[role="option"]:has-text("Savings") strong'),
-          text(page, ".ww-home__earned b"),
-        ])
-      : await Promise.all([
-          text(page, '[data-testid="wallet-balance"]'),
-          text(page, '[data-testid="savings-balance"]'),
-          text(page, ".ww-home__earned b"),
-        ])
-    const busy = (await page.locator('.ww-home__balance-value[aria-busy="true"]').count()) > 0
-    samples.push({ at: Date.now() - start, main, savings, earned, busy })
+    const figures = await page.evaluate(readFigures)
+    samples.push({ at: Date.now() - start, ...figures })
     if (until && end === Infinity && Date.now() - checked >= UNTIL_CHECK_MS) {
       checked = Date.now()
       if (await until()) end = Date.now() + ms

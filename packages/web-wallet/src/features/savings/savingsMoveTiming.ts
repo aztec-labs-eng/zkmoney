@@ -11,11 +11,12 @@ import {
   type SavingsMoveTiming,
   savingsMoveEta,
   serviceStatus,
-  useStore,
+  type Session,
+  loadArrivalGrid,
 } from "@obsidion/front-core"
-import { loadArrivalGrid } from "../deposit/depositArrival"
-import { etaLabel } from "../withdraw/WithdrawalSpeedPicker"
-import { useSession, type Session } from "../../session/session"
+import { useStore } from "@obsidion/front-core/react"
+import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import { useSession } from "../../session/session"
 
 /** A burn that has landed: its release is estimated from where it sits in its epoch. */
 const LANDED = { expected: 0, earliest: 0, latest: 0 }
@@ -48,7 +49,10 @@ export const savingsMoveTimings = (query: QueryFactory, page: () => TimingPage) 
 
 export type SavingsMoveTimings = ReturnType<typeof savingsMoveTimings>
 
-const UNREAD = memoryStore<QueryState<SavingsMoveTiming>>({ status: "pending" }).readonly
+const UNREAD = memoryStore<QueryState<SavingsMoveTiming>>({
+  status: "pending",
+  refreshing: false,
+}).readonly
 
 /** The shared timing once the wallet is up; undefined while it loads or where a read failed. */
 export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {

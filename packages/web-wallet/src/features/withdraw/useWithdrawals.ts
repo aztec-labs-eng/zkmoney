@@ -1,5 +1,5 @@
 import { useCallback } from "react"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 

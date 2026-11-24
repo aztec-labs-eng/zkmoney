@@ -22,9 +22,9 @@ import {
   paylinkRowView,
   truncateMiddle,
   type PaylinkRowStatusLabel,
-  useStore,
   withOperation,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
@@ -41,15 +41,16 @@ import { usdFigure } from "../../format"
 import { useL2TxUrl } from "../../useL2TxUrl"
 import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
 import { creatorLinkAction, isOtherRollupLink, type CreatorLinkAction } from "@obsidion/front-core"
-import { paylinkRowShareUrl } from "../../../features/shortLinks"
+import { paylinkRowShareUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { LinkRecoverModal } from "../../../features/paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "../../../features/paylink/chainTime"
 import { usePaylinkDeps } from "../../../features/paylink/usePaylinkDeps"
-import { useTabLine } from "../../../features/operations/operations"
+import { useTabLine } from "../../../features/operations/useOperations"
 import { HashRow } from "../../detailRows"
 import { useCopy } from "../../hooks"
 import { linkFragmentOf, type ActivityRowView } from "../activityView"
 import { StatusWithReason } from "../DepositStatusValue"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./TxDetailModal.copy"
@@ -330,7 +331,11 @@ export function TxDetailModal({
                       "unknown",
                       navigator.share({
                         text: fmt(copy.shareText, { amount: amountFace }),
-                        url: paylinkRowShareUrl(row.paylink!, session.network),
+                        url: paylinkRowShareUrl(
+                          session.page.platform.links,
+                          row.paylink!,
+                          session.network,
+                        ),
                       }),
                     )
                   }}
@@ -340,9 +345,9 @@ export function TxDetailModal({
                 title={copied ? copy.copied : copy.copyPaylink}
                 leadingIcon={copied ? "check" : "file-copy"}
                 onClick={() =>
-                  void copyText(paylinkRowShareUrl(row.paylink!, session.network)).then(
-                    (copiedLink) => copiedLink && onClose(),
-                  )
+                  void copyText(
+                    paylinkRowShareUrl(session.page.platform.links, row.paylink!, session.network),
+                  ).then((copiedLink) => copiedLink && onClose())
                 }
               />
             </div>

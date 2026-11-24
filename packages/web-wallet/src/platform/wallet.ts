@@ -1,19 +1,12 @@
 /**
- * The page's wallet: one PXE per page, over the store the active tab opened. It boots once the page
- * wants it, so a pay page boots nothing until a screen needs it. A failed boot waits for a reload.
+ * The browser's PXE boot, over the store the active tab opened: the page's wallet runs it once the
+ * page wants the wallet. A failed module download reloads the page, twice at most.
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
-import {
-  derived,
-  memoryStore,
-  service,
-  WalletError,
-  type ReadonlyStore,
-  type Service,
-} from "@obsidion/front-core"
+import type { OpenWallet } from "@obsidion/front-core"
 import { ObsidionWallet, type ContractServiceFactory, type SendTurns } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { fireEvent } from "../lib/analytics"
@@ -120,42 +113,8 @@ async function boot(
   }
 }
 
-/** The page's wallet, the no-wallet stand-in until the active tab opens its store. */
-export interface PageWallet {
-  /** Pending until the page wants it over an opened store: demo mode opens none. `ready()` wants it. */
-  wallet: Service<ObsidionWallet>
-  /** The rollup address the wallet is pinned to, once it is built. */
-  networkId: ReadonlyStore<string | undefined>
-  /** The page wants the wallet; the PXE boots while it holds. */
-  walletWanted: ReadonlyStore<boolean>
-  /** The boot asks for the wallet. Before `openWallet` it asks for nothing. */
-  wantWallet(): void
-  /** Builds the wallet over the active tab's store; the first call wins. */
-  openWallet(node: AztecNode, target: PxeTarget, create: CreateWallet): void
-}
-
-/** A want before the store opens boots nothing, even once it opens. */
-export function createPageWallet(contractService: ContractServiceFactory): PageWallet {
-  const wanted = memoryStore(false)
-  const opened = memoryStore<(() => Promise<ObsidionWallet>) | undefined>(undefined)
-  const wallet = service(
-    "wallet",
-    { from: [], when: wanted.readonly, dispose: (w) => w.pxe.stop(), retry: "manual" },
-    () => {
-      const open = opened.get()
-      if (!open) throw new WalletError("invariant", "the wallet is wanted before its store opened")
-      return open()
-    },
-  )
-  const wantWallet = () => void (opened.get() && wanted.set(true))
-  return {
-    // A flow that waits for the wallet asks for it, as a boot screen does.
-    wallet: { ...wallet, ready: (signal) => (wantWallet(), wallet.ready(signal)) },
-    networkId: derived([wallet], (s) => (s.status === "ready" ? s.value.networkId : undefined)),
-    walletWanted: wanted.readonly,
-    wantWallet,
-    openWallet(node, target, create) {
-      if (!opened.get()) opened.set(() => boot(node, target, create, contractService))
-    },
-  }
-}
+/** The page wallet's boot over the active tab's `target`, the wallet built by `create`. */
+export const pxeBoot =
+  (node: AztecNode, target: PxeTarget, create: CreateWallet): OpenWallet =>
+  (contractService) =>
+    boot(node, target, create, contractService)

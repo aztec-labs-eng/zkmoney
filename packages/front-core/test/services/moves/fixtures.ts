@@ -24,7 +24,11 @@ import {
   zeroHash,
 } from "viem"
 import type { Address, Hash, Hex, PublicClient, StateOverride } from "viem"
-import type { MoveDeposit, MoveDirection, MoveQuote } from "../../../src/engine/moveTransition"
+import type {
+  MoveDeposit,
+  MoveDirection,
+  MoveQuote,
+} from "../../../src/engine/moves/moveTransition"
 import type {
   BlockRange,
   BuiltBurn,
@@ -40,7 +44,7 @@ import type {
 } from "../../../src/core/services/moves/types"
 import { sides, type L1Tx, type MoveL1 } from "./moveRoutesContract"
 import { WalletError } from "../../../src/engine/errors"
-import type { Withdrawals } from "../../../src/engine/withdrawals"
+import type { Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 
 export const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 export const SUSDS = "0x00000000000000000000000000000000000000d2" as Address

@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The SIPA passes run one at a time: a task's pass and a previous account's never overlap. */
 import { describe, expect, it } from "vitest"
-import { passQueue } from "../../../../src/features/deposit/sipaTasks"
+import { passQueue } from "@obsidion/wallet-features/engine/deposit/sipaTasks"
 
 const deferred = () => {
   let resolve!: () => void

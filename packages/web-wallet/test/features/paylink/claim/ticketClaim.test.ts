@@ -6,22 +6,24 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  memoryStore,
-  startRuntime,
-  TxInFlightError,
-  WalletError,
+  createClaims,
   type ErrorCode,
+  memoryStore,
   type OperationRecord,
   type RegistrationTerms,
+  startRuntime,
+  stashClaimLink,
+  TimeoutError,
+  TxInFlightError,
+  WalletError,
   type Withdrawals,
 } from "@obsidion/front-core"
 import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
-import { runOperation } from "../../../../src/features/operations/operations"
-import { createClaims } from "../../../../src/features/paylink/claims"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { claimNote } from "../../../../src/features/paylink/sponsoredPaylink"
-import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
-import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import {
   claimLinkId,
   claimRefused,
@@ -30,8 +32,7 @@ import {
   ticketClaimGate,
   ticketClaimView,
 } from "../../../../src/features/paylink/ticketClaim"
-import type { PaymentLink } from "../../../../src/features/paylink/types"
-import { TimeoutError } from "../../../../src/lib/withTimeout"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import {
@@ -40,7 +41,7 @@ import {
   pendingRecord,
   seedRegistration,
 } from "../../../support/registrationFixtures"
-import { PAYLINK_FRAGMENT } from "../../../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../../../wallet-features/test/fixtures/scanPayloads"
 import { later, sessions, table } from "../../../../../front-core/test/engine/taskTable"
 
 const OPENS = 1_000
@@ -349,6 +350,7 @@ it("stops after one try on a link that does not match its escrow, and stays stop
   const refused = () =>
     runOperation(
       openTestSession(),
+      flowCancelled(openTestSession().page.platform),
       { operationId: nextOperationId("paylink-claim"), flow: "paylink-claim", summary: "" },
       async (op) => {
         await claimNote(

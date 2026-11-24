@@ -5,14 +5,17 @@
  */
 import type { Address, Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { runMetadataMigration, type OldVersionWithdrawal } from "@obsidion/front-core"
+import {
+  runMetadataMigration,
+  type OldVersionWithdrawal,
+  type RefundedMoves,
+} from "@obsidion/front-core"
 import { FrozenMetadataMigrationSource, planFrozenSelfRefunds } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { Pace } from "@obsidion/core/cadence"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
-import type { FrozenExitRead } from "./frozenExitRun"
-import type { RefundedMoves } from "../deposit/recovery/refundedMoves"
+import type { FrozenExitRead } from "@obsidion/wallet-features/engine/withdraw/frozenExitRun"
 import {
   getOldVersionWithdrawalStore,
   pendingRefundIds,
@@ -61,6 +64,7 @@ const CONFIRM_TIMEOUT_MS = 30 * 60 * 1000
 async function openSource(ws: WithdrawableSource) {
   const session = await ws.open()
   if (!(session.source instanceof FrozenMetadataMigrationSource))
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("This version's funds can't be withdrawn yet")
   return session.source
 }
@@ -71,6 +75,7 @@ async function register(ws: WithdrawableSource) {
   await controller.load()
   const record = await runMetadataMigration(controller, { signal: new AbortController().signal })
   if (record?.phase !== "done")
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(record?.error ?? "Your account couldn't be set up on this version. Try again.")
 }
 
@@ -90,8 +95,10 @@ async function settled(
     const record = await settleOldVersionWithdrawal(config, moves, id)
     if (record?.phase === "done") return record
     if (record?.phase === "failed")
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("Your withdrawal didn't go through. Nothing moved.")
     if (Date.now() > end)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
         "Your withdrawal is sent, but Ethereum has not run it yet. Activity shows it until it does.",
       )
@@ -178,6 +185,7 @@ export function zkMoneyExit(
         if (sent) await records.update(base.id, (record) => ({ ...record, allSent: true }))
       }
       if (!sent)
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error("Nothing is left to send. A withdrawal on its way shows in Activity.")
       // Every refund is broadcast, so closing the app now loses nothing.
       onStage("sending")

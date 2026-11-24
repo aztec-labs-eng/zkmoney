@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import type { WebWalletConfig } from "../config/env"
-import { useLeavingLosesTransaction } from "../features/operations/operations"
+import { useLeavingLosesTransaction } from "../features/operations/useOperations"
 import type { EndpointKind } from "../config/endpointOverrides"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { EndpointFields, defaultHost, useEndpointEditor } from "./endpointsEditor"

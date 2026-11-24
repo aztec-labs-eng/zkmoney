@@ -7,10 +7,10 @@ import { createPace } from "@obsidion/core/cadence"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { openDatabase, type Database } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { queries } from "../../src/engine/query"
-import { memoryStore } from "../../src/engine/store"
+import { openDatabase, type Database } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { queries } from "../../src/engine/runtime/query"
+import { memoryStore } from "../../src/engine/store/store"
 import {
   deploymentScans,
   OPERATOR_SCAN_REORG_MARGIN,

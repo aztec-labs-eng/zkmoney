@@ -4,9 +4,7 @@
  * for real, so the target and calldata assertions are byte-exact against the SIPA-intents encoder
  * (the local mirror until it vendors).
  */
-import { createPace } from "@obsidion/core/cadence"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { Config } from "wagmi"
 import {
   decodeFunctionData,
   formatUnits,
@@ -26,7 +24,6 @@ import {
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { testQuery } from "../../../support/query"
-const pace = createPace()
 
 const SIPA = `0x${"11".repeat(20)}` as Address
 const OTHER_SIPA = `0x${"99".repeat(20)}` as Address
@@ -46,24 +43,14 @@ const HASH = `0x${"ab".repeat(32)}` as Hex
 const FEE = 10n
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 
-const l1Clients = vi.hoisted(() => ({ getL1Clients: vi.fn() }))
-const bridge = vi.hoisted(() => ({
-  submitViaDesktopBridge: vi.fn(),
-  isDesktopL1SubmitActive: vi.fn(() => false),
-}))
-
-vi.mock("../../../../src/session/l1Wallet", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/session/l1Wallet")>()),
-  ...l1Clients,
-}))
-vi.mock("../../../../src/platform/desktopBridge", () => bridge)
-
 const { SELF_BROADCAST_RESWEEPABLE, buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } =
   await import("@obsidion/sdk")
-const { selfSweepDeposit, sweepChannel, sweepDeployArgs, sweepManifestFrom, SweepRefusedError } =
-  await import("../../../../src/features/sipa/sipaSweep")
+const { selfSweepDeposit, sweepDeployArgs, sweepManifestFrom, SweepRefusedError } = await import(
+  "@obsidion/front-core"
+)
+const { sweepChannel } = await import("@obsidion/wallet-features/engine/sipa/selfSweep")
 const { encodeErrorResult, toFunctionSelector } = await import("viem")
-const { STUCK_SWEEP_MS } = await import("../../../../src/features/deposit/recovery/sipaRecovery")
+const { STUCK_SWEEP_MS } = await import("@obsidion/front-core")
 
 /** The deposit intent this wallet's stealth `recipientHash` (COMMITMENT) commits to. */
 const depositIntent = buildDepositIntent({ implementation: IMPL, recipientCommitment: COMMITMENT })
@@ -122,8 +109,6 @@ const tuple = {
   forwardingTable: FORWARDING_TABLE,
   depositSubsidy: SUBSIDY,
 } satisfies OxideEnvTuple
-
-const WAGMI = {} as Config
 
 describe("sweepManifestFrom", () => {
   it("names the manifest field a thin deployment is missing", () => {
@@ -502,70 +487,70 @@ describe("selfSweepDeposit", () => {
 })
 
 describe("sweepChannel", () => {
-  const config = { l1ChainId: 11155111, l1RpcUrl: "http://l1" } as never
+  const exits = (viaHelperPage: boolean) => {
+    const channel = { target: WALLET, sendTransaction: vi.fn(), waitForReceipt: vi.fn() }
+    return {
+      channel,
+      l1: {
+        viaHelperPage: () => viaHelperPage,
+        walletChannel: vi.fn(async () => channel),
+        helperPageChannel: vi.fn((params: { destination: Address }) => ({
+          ...channel,
+          target: params.destination,
+        })),
+        helperPageTransfer: vi.fn(),
+        isTransferUnresolved: () => false,
+        isTransferRefused: (_error: unknown): _error is Error => false,
+      },
+    }
+  }
 
-  beforeEach(() => {
-    vi.clearAllMocks()
-    bridge.isDesktopL1SubmitActive.mockReturnValue(false)
-  })
-
-  it("tips the connected account in a browser with an injected wallet", async () => {
-    l1Clients.getL1Clients.mockResolvedValue({
-      walletClient: { sendTransaction: vi.fn(async () => HASH) },
-      publicClient: { waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })) },
-      account: WALLET,
-      chain: { id: 11155111 },
-    })
+  it("tips the connected account where the front has a wallet", async () => {
+    const { l1 } = exits(false)
     const channel = await sweepChannel({
-      config,
+      l1,
+      chainId: 11155111,
       record: record(),
       publicClient: {} as never,
-      opts: { pace, wagmi: WAGMI, from: WALLET },
+      opts: { from: WALLET },
     })
     expect(channel.target).toBe(WALLET)
-    expect(l1Clients.getL1Clients).toHaveBeenCalledWith(WAGMI, 11155111, WALLET)
+    expect(l1.walletChannel).toHaveBeenCalledWith({ from: WALLET, onStage: undefined })
+    expect(l1.helperPageChannel).not.toHaveBeenCalled()
   })
 
-  it("tips the typed address through the desktop helper page", async () => {
-    bridge.isDesktopL1SubmitActive.mockReturnValue(true)
-    bridge.submitViaDesktopBridge.mockResolvedValue(HASH)
-    const waitForTransactionReceipt = vi.fn(async () => ({ status: "success" }))
+  it("tips the typed address through the helper page", async () => {
+    const { l1 } = exits(true)
+    const publicClient = {} as never
     const channel = await sweepChannel({
-      config,
+      l1,
+      chainId: 11155111,
       record: record(),
-      publicClient: { waitForTransactionReceipt } as never,
-      opts: { pace, wagmi: WAGMI, destination: TYPED },
+      publicClient,
+      opts: { destination: TYPED },
     })
 
     expect(channel.target).toBe(TYPED)
-    await expect(channel.sendTransaction(MULTICALL3_ADDRESS, "0xdeadbeef")).resolves.toBe(HASH)
-    const params = bridge.submitViaDesktopBridge.mock.calls[0]![0]
-    expect(params.tx).toEqual({ to: MULTICALL3_ADDRESS, data: "0xdeadbeef", chainId: 11155111 })
-    expect(params.display.title).toBe("Finish your zk.money deposit")
-    expect(Object.fromEntries(params.display.lines)).toMatchObject({
-      "Deposit address": SIPA,
-      "Network tip to": TYPED,
-    })
-    await expect(channel.waitForReceipt(HASH)).resolves.toBe(true)
+    const params = l1.helperPageChannel.mock.calls[0]![0] as {
+      destination: Address
+      chainId: number
+      publicClient: unknown
+      display: { lines: [string, string][] }
+    }
+    expect(params).toMatchObject({ destination: TYPED, chainId: 11155111, publicClient })
+    expect(params.display.lines.map(([, value]) => value)).toEqual(
+      expect.arrayContaining([SIPA, TYPED]),
+    )
   })
 
-  it("refuses bridge mode without a valid address to tip", async () => {
-    bridge.isDesktopL1SubmitActive.mockReturnValue(true)
-    await expect(
-      sweepChannel({
-        config,
-        record: record(),
-        publicClient: {} as never,
-        opts: { pace, wagmi: WAGMI },
-      }),
-    ).rejects.toMatchObject({ code: "sweep.tipDestinationMissing" })
-    await expect(
-      sweepChannel({
-        config,
-        record: record(),
-        publicClient: {} as never,
-        opts: { pace, wagmi: WAGMI, destination: "0xnope" as Address },
-      }),
-    ).rejects.toMatchObject({ code: "sweep.tipDestinationMissing" })
+  it("refuses the helper page without a valid address to tip", async () => {
+    const { l1 } = exits(true)
+    const sweep = (opts: { destination?: Address }) =>
+      sweepChannel({ l1, chainId: 11155111, record: record(), publicClient: {} as never, opts })
+    await expect(sweep({})).rejects.toMatchObject({ code: "sweep.tipDestinationMissing" })
+    await expect(sweep({ destination: "0xnope" as Address })).rejects.toMatchObject({
+      code: "sweep.tipDestinationMissing",
+    })
+    expect(l1.helperPageChannel).not.toHaveBeenCalled()
   })
 })

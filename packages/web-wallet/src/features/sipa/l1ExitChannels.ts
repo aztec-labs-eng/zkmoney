@@ -4,30 +4,21 @@
  * the launcher hands the prepared transaction to a helper page in the user's default browser and
  * the funds go to an address the user types (any EOA can submit — only `target` is paid).
  */
-import type { Address, Hex, PublicClient } from "viem"
+import type { Hex, PublicClient } from "viem"
 import type { Config } from "wagmi"
 import type { Pace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
+import {
+  L1_RECEIPT_POLL_MS,
+  type HelperPageChannelParams,
+  type L1ExitChannel,
+  type L1ExitStage,
+} from "@obsidion/front-core"
 import { l1ChainFor, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { submitViaDesktopBridge } from "../../platform/desktopBridge"
 import { getL1Clients } from "../../session/l1Wallet"
 import copy from "./l1ExitChannels.copy"
-
-/** A live L1 receipt wait's interval. viem keeps its own timer, which no pace wake reaches. */
-export const L1_RECEIPT_POLL_MS = 4_000
-
-/** Progress of one L1 submission — shared by both exits. */
-export type L1ExitStage = "signing" | "awaiting-browser" | "confirming"
-
-/** Who the transaction pays and how it reaches L1. Shared by the recovery and self-sweep exits. */
-export interface L1ExitChannel {
-  /** Receives the recovered funds, the deposit fee on a self-sweep, or a finalize's relayer tip. */
-  target: Address
-  sendTransaction: (to: Address, data: Hex) => Promise<Hex>
-  /** False on a reverted transaction. */
-  waitForReceipt: (hash: Hex) => Promise<boolean>
-}
 
 /**
  * The injected wallet pays the gas and is itself the destination. Receipts are polled over the
@@ -85,21 +76,12 @@ export async function injectedWalletChannel(
   }
 }
 
-export interface DesktopBridgeChannelParams {
-  /**
-   * Who the transaction pays. Typed by the user on the deposit exits; on a withdrawal finalize it
-   * is the withdrawal's own recipient, which takes the relayer tip.
-   */
-  destination: Address
-  /** The only account the helper page may pay from. */
-  from?: Address
-  chainId: number
-  /** App-owned client: the helper page's wallet is not ours to poll. */
-  publicClient: PublicClient
-  /** Helper-page summary; the network row is appended. */
-  display: { title: string; lines: [string, string][] }
-  onHelperOpened?: (submitUrl: string) => void
-  onStage?: (stage: L1ExitStage) => void
+/**
+ * The desktop helper page's channel. `destination` is typed by the user on the deposit exits; on a
+ * withdrawal finalize it is the withdrawal's own recipient, which takes the relayer tip. The
+ * network row is appended to `display`.
+ */
+export interface DesktopBridgeChannelParams extends HelperPageChannelParams {
   /** The page's: the receipt wait polls at its interval. */
   pace: Pick<Pace, "foreignMs">
 }

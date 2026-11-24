@@ -16,6 +16,7 @@
  *   const report = profiler.stop()
  */
 
+// eslint-disable-next-line local/barrel -- ZKM-1668
 import { appVersion } from "../lib/analytics"
 import type { WebWalletConfig } from "../config/env"
 import {
@@ -68,6 +69,7 @@ const SKIP = new Set([
 ])
 
 /** Collect method names from an object and its prototype chain, stopping at Object.prototype. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 function collectMethods(target: any): string[] {
   const seen = new Set<string>()
   let obj = target
@@ -78,6 +80,7 @@ function collectMethods(target: any): string[] {
         if (typeof obj[name] === "function" && !seen.has(name)) {
           seen.add(name)
         }
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       } catch {
         // getter that throws — skip
       }
@@ -104,6 +107,7 @@ function collectMethods(target: any): string[] {
  * writes we do not own the methods, so we leave them alone. A frozen object fails too, which is
  * equally correct: it cannot be patched either way.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 function canObserveOwnWrites(target: any): boolean {
   const key = "__profilerProbe"
   const probe = () => {}
@@ -129,11 +133,13 @@ function canObserveOwnWrites(target: any): boolean {
  * Restricted to a plain object literal: spreading a class instance would drop its prototype, and
  * an options bag is the only shape that carries this hook.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 function wrapStagedFinalizer(arg: any, profiler: Profiler): any {
   if (!arg || typeof arg !== "object" || typeof arg.finalize !== "function") return arg
   if (Object.getPrototypeOf(arg) !== Object.prototype) return arg
   if (arg.finalize.__profiled) return arg
   const original = arg.finalize
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
   const finalize: any = (...a: any[]) => profiler.runSpan("finalize", "tee", () => original(...a))
   finalize.__profiled = true
   return { ...arg, finalize }
@@ -144,13 +150,16 @@ function wrapStagedFinalizer(arg: any, profiler: Profiler): any {
  * context (zone.js covers Promise/setTimeout/addEventListener natively; user-space callback
  * patterns like SerialQueue.put need this), and span-wrap a staged finalizer in passing.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 function prepareArgs(args: any[], profiler: Profiler): any[] {
   return args.map((a) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
     if (typeof a === "function" && !(a as any).__zoneBound) return bindCurrentZone(a)
     return wrapStagedFinalizer(a, profiler)
   })
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 function wrapAllMethods(target: any, category: Category, profiler: Profiler): () => void {
   const restores: (() => void)[] = []
   const methods = collectMethods(target)
@@ -165,14 +174,17 @@ function wrapAllMethods(target: any, category: Category, profiler: Profiler): ()
 
   for (const name of methods) {
     const original = target[name]
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
     if (typeof original !== "function" || (original as any).__profiled) continue
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
     const wrapped = function (this: any, ...args: any[]) {
       if (!profiler.isRecording) return original.apply(this, args)
       return profiler.runSpan(name, category, () =>
         original.apply(this, prepareArgs(args, profiler)),
       )
     }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
     ;(wrapped as any).__profiled = true
     try {
       target[name] = wrapped
@@ -197,7 +209,7 @@ function wrapAllMethods(target: any, category: Category, profiler: Profiler): ()
  * contractSyncService.node, synchronizer.node, …) is swapped for the same facade and spans are not
  * attributed to clones.
  */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+// eslint-disable-next-line no-restricted-syntax, @typescript-eslint/no-explicit-any -- ZKM-1778
 const facades = new WeakMap<object, any>()
 
 /**
@@ -208,6 +220,7 @@ const facades = new WeakMap<object, any>()
  * `withCache`'s hash-pinned read cache — keeps working, and cache-served reads show up as
  * near-zero-duration spans, which in-place wrapping of the raw node underneath cannot see.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 function profilingFacade(target: any, category: Category, profiler: Profiler): any {
   const existing = facades.get(target)
   if (existing) return existing
@@ -223,6 +236,7 @@ function profilingFacade(target: any, category: Category, profiler: Profiler): a
         return value
       }
       const name = prop
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       return function (this: any, ...args: any[]) {
         if (!profiler.isRecording) return value.apply(t, args)
         return profiler.runSpan(name, category, () => value.apply(t, prepareArgs(args, profiler)))
@@ -238,6 +252,7 @@ function profilingFacade(target: any, category: Category, profiler: Profiler): a
  * application operations. Their blocking `get()` can span seconds of idle time and swamp the
  * profile.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 function isQueueLike(obj: any): boolean {
   try {
     return typeof obj.get === "function" && typeof obj.put === "function"
@@ -366,6 +381,7 @@ class Profiler {
         finalize(true)
         throw e
       }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       if (result && typeof (result as any).then === "function") {
         return (result as Promise<T>).then(
           (v) => {
@@ -411,10 +427,12 @@ class Profiler {
    * wallet; `aztecNode` is accepted alongside `node` so a wallet shape from another kit still
    * instruments.
    */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
   instrumentWallet(wallet: any) {
     if (!wallet || this._instrumentedWallets.has(wallet)) return
     this._instrumentedWallets.add(wallet)
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
     const wrapped = new Set<any>()
 
     wrapped.add(wallet)
@@ -446,10 +464,12 @@ class Profiler {
    * Queue-like objects (BaseMemoryQueue, FifoQueue, …) are skipped: their `get`/`put`/`process` are
    * worker-loop infrastructure that blocks for seconds waiting for items.
    */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
   private instrumentInternals(root: any, alreadyWrapped: Set<any>, depth = 2) {
     if (depth <= 0) return
     for (const key of Object.getOwnPropertyNames(root)) {
       if (key.startsWith("_") || key === "log") continue
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       let value: any
       try {
         value = root[key]
