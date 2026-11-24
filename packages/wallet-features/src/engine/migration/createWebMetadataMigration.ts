@@ -1,12 +1,19 @@
 import {
   accountRecordState,
+  collectOnboardingKeys,
   createMetadataMigrationSession,
+  portalContract,
   pubkeyToR1KeyArg,
   savingsValue,
+  sharePriceAt,
   UpgradeActivity,
+  type ChainReads,
+  type KeyedSession,
+  type MetadataMigrationSessionOptions,
+  type Page,
+  type ReadonlyStore,
   type SipaDeposits,
-  type Session,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   createLocalMetadataMigrationSource,
   FrozenMetadataMigrationSource,
@@ -19,31 +26,14 @@ import {
 } from "@obsidion/sdk"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
-import { l1MulticallClient } from "../../config/oxideTuple"
-import { proverBackend } from "../../platform/barretenberg"
-import { withSourceSigner } from "../../platform/sourceGeneration"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import { collectOnboardingKeys } from "../../session/account"
-import { stillCommitted } from "../../session/stillCommitted"
-import { portalContract } from "@obsidion/front-core"
-import { sourceChain } from "../../platform/sourceChain"
-import { historicTokenContext } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
-import {
-  sourceFrozenEscrows,
-  sourceLinkRows,
-} from "@obsidion/wallet-features/engine/migration/sourceFrozenEscrows"
-import { sourceSavingsDeposits } from "@obsidion/wallet-features/engine/migration/sourceSavingsDeposits"
-import { sourceSweptDeposits } from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
-import { oldVersionScope } from "@obsidion/wallet-features/engine/migration/oldVersionBalance"
-import {
-  FREEZE_POLL_MS,
-  ManifestUnavailableError,
-  pause,
-} from "@obsidion/wallet-features/engine/migration/freezeWatch"
-import { SourceBusyError } from "@obsidion/wallet-features/migration/migrationErrors"
-import { sharePriceAt } from "@obsidion/front-core"
-import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
+import { historicTokenContext, type TeeSigners } from "./historicTokenContext"
+import { sourceFrozenEscrows, sourceLinkRows, type LinkSession } from "./sourceFrozenEscrows"
+import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
+import { sourceSweptDeposits, type OpenSourceChain } from "./sourceSipaSources"
+import { oldVersionScope } from "./oldVersionBalance"
+import type { UpgradeLockPage } from "./upgradeLock"
+import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
+import { SourceBusyError } from "../../migration/migrationErrors"
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
@@ -54,10 +44,10 @@ export const webMetadataMigrationKey = (
 
 /** `accountRecordState` with this session's key and the pinned deployment. */
 export async function webAccountRecordState(
-  session: Pick<Session, "auth" | "page">,
+  session: KeyedSession & { page: Pick<Page, "chain" | "platform"> },
   account: ObsidionAccount,
 ) {
-  const { config, chain: pageChain } = session.page
+  const { chain: pageChain } = session.page
   const [keys, current, metadataCurrent] = await Promise.all([
     collectOnboardingKeys(session, account),
     pageChain.oxideTuple.read(),
@@ -68,19 +58,46 @@ export async function webAccountRecordState(
     current,
     metadataCurrent,
     secretKey: keys.secretKey,
-    client: l1MulticallClient(config),
+    client: pageChain.l1MulticallClient(),
   })
 }
 
-/** Browser signing and storage adapters around the shared durable migration session. */
+/** What a run signs with: the session's keys, and its passkey's signature over a metadata digest. */
+export type MigrationAuth = KeyedSession["auth"] & {
+  signMetadataChallenge: MetadataMigrationSessionOptions["passkey"]["signChallenge"]
+}
+
+/**
+ * The session a run is for: its page, whose chain reads Savings' share price, the passkey its device
+ * signed in with, and the lock its link reads take.
+ */
+export type MigrationSession = LinkSession & {
+  page: Page &
+    UpgradeLockPage & { chain: Pick<ChainReads, "holdings" | "holdingPrice"> & TeeSigners }
+  device: ReadonlyStore<{ credentialId?: string | null }>
+}
+
+/** The front-core session a run drives; a test passes a fake in its place. */
+export interface MigrationSteps {
+  session: typeof createMetadataMigrationSession
+}
+
+const FRONT_CORE_STEPS: MigrationSteps = { session: createMetadataMigrationSession }
+
+/**
+ * The shared durable migration session over the page's platform: its storage, locks, passkey
+ * prompts and prover.
+ */
 export async function createWebMetadataMigration(params: {
   wallet: ObsidionWallet
   account: ObsidionAccount
   /** The session's deposit records: the rail claims the migration's direct deposits. */
   deposits: Pick<SipaDeposits, "get">
-  auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys" | "signMetadataChallenge">
+  auth: MigrationAuth
   /** The session the run is for; the run records old-version holdings in its balance store. */
-  own: Session
+  own: MigrationSession
+  /** Opens the account's chain on the historic tuple. */
+  sourceChain: OpenSourceChain
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined
   contractService: ContractService
@@ -94,12 +111,11 @@ export async function createWebMetadataMigration(params: {
   tipRecipient?: Address
   /** Swept deposits the account's own scan misses, such as an address no `SIPA` event announced. */
   extraDeposits?: FrozenDepositDescriptor[]
-  /** Opens a retired deployment's chain. */
-  openSourceChain?: typeof sourceChain
+  steps?: MigrationSteps
 }) {
-  const { config, chain: pageChain } = params.own.page
+  const { config, chain: pageChain, platform } = params.own.page
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
-  const client = l1MulticallClient(config)
+  const client = pageChain.l1MulticallClient()
   const keys = await collectOnboardingKeys(
     { auth: params.auth, page: params.own.page },
     params.account,
@@ -108,22 +124,21 @@ export async function createWebMetadataMigration(params: {
   const storageId = own.namespace.id
   const balances = own.balanceStore
   const { credentialId } = own.device.get()
-  if (!storageId || !balances || !stillCommitted(own)) throw new SessionChangedError()
+  if (!storageId || !balances || !platform.session.stillCommitted(own))
+    throw platform.errors.sessionChanged()
   // The run is one session's: another account, or this account under another passkey, ends it.
   const checkSession = () => {
-    if (!stillCommitted(own) || own.device.get().credentialId !== credentialId) {
-      throw new SessionChangedError()
+    if (!platform.session.stillCommitted(own) || own.device.get().credentialId !== credentialId) {
+      throw platform.errors.sessionChanged()
     }
   }
   const key = webMetadataMigrationKey(params.current, params.historic, params.account)
   const hasSource = params.historic.portal.toLowerCase() !== params.current.portal.toLowerCase()
   const chain = hasSource
-    ? await (params.openSourceChain ?? sourceChain)(
-        { config, chain: pageChain },
+    ? await params.sourceChain(
         { wallet: params.wallet, account: params.account },
         params.current,
         params.historic,
-        params.auth,
       )
     : undefined
   const sourceContext =
@@ -178,17 +193,17 @@ export async function createWebMetadataMigration(params: {
   const paylinkRows = () => sourceLinkRows({ tuple: params.historic, current: params.current, own })
   const lockName = `${storageId}/${key}`
   const lock = <T>(fn: () => Promise<T>) =>
-    navigator.locks.request(lockName, async () => {
+    platform.storage.locks.hold(lockName, async () => {
       checkSession()
       return fn()
     })
   const lockNow = <T>(fn: () => Promise<T>) =>
-    navigator.locks.request(lockName, { ifAvailable: true }, async (held) => {
+    platform.storage.locks.holdIfFree(lockName, async (held) => {
       if (!held) throw new SourceBusyError()
       checkSession()
       return fn()
     })
-  const session = await createMetadataMigrationSession({
+  const session = await (params.steps ?? FRONT_CORE_STEPS).session({
     wallet: params.wallet,
     account: params.account,
     contracts: params.contractService,
@@ -203,7 +218,7 @@ export async function createWebMetadataMigration(params: {
     scans: pageChain.scans,
     secretKey: keys.secretKey,
     key,
-    activity: UpgradeActivity.get(webStorage),
+    activity: UpgradeActivity.get(platform.storage.account),
     deposits: params.deposits,
     holdings: async (amount, anchor) => {
       checkSession()
@@ -226,12 +241,11 @@ export async function createWebMetadataMigration(params: {
     storage: {
       getItem: async (key) => {
         checkSession()
-        // eslint-disable-next-line local/legacy-store -- ZKM-1625
-        return webStorage.getItem(key)
+        return platform.storage.account.getItem(key)
       },
       setItem: async (key, value) => {
         checkSession()
-        await webStorage.setItem(key, value)
+        await platform.storage.account.setItem(key, value)
       },
     },
     // A pass holds this lock from start to end, and a gated send inside it waits for its turn on
@@ -271,7 +285,7 @@ export async function createWebMetadataMigration(params: {
         const runtime = {
           ...generation,
           build: (...args: Parameters<typeof generation.build>) =>
-            withSourceSigner(
+            platform.generations.withSigner(
               (sign) => {
                 const saved = savedRefundSigner((challenge) => sign(challenge))
                 return (challenge) => saved(Buffer.from(challenge))
@@ -312,7 +326,7 @@ export async function createWebMetadataMigration(params: {
           await usableRoute(context.destination.portal, context.destination.operationExecutor)
         ).deployment,
         wrapRefundSigner: savedRefundSigner,
-        startProver: proverBackend,
+        startProver: platform.startProver,
         source: { tuple: params.historic, tokenService: sourceContext.tokenService },
         sourceChain: chain?.kind === "pxe" ? chain : undefined,
         depositDescriptors,

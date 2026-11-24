@@ -11,19 +11,24 @@ import {
   isNameReserved,
   registrationCandidates,
   seedRegistrationCandidates,
-  type Page,
+  type CandidatePage,
+  type RegistrationFacts,
   type RegistrationSeedStores,
-  type Session,
   type SipaDeposit,
   type SipaFundingToken,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { WalletError } from "@obsidion/core/errors"
-import type { PageFacts } from "../../../session/pageChain"
-import { l1PublicClient } from "../../../config/oxideTuple"
-import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
+import { EmptyDepositError } from "../../deposit/depositReadErrors"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
-import { findFrozenDeposit, type FrozenDeposit } from "./frozenDepositRefund"
-import copy from "@obsidion/wallet-features/deposit/recovery/sipaRecovery.copy"
+
+/** What opens the account's chain on a retired tuple, for the previous version's lookups. */
+type OpenSourceChain = Parameters<typeof findPreviousVersionDeposit>[2]
+import {
+  findFrozenDeposit,
+  type FrozenDeposit,
+  type FrozenDepositSession,
+} from "./frozenDepositRefund"
+import copy from "../../deposit/recovery/sipaRecovery.copy"
 
 /** What the Settings recovery needs for a token stranded at one of this wallet's deposit addresses. */
 export interface StrandedToken {
@@ -38,26 +43,33 @@ export interface StrandedFrozenDeposit {
   frozen: FrozenDeposit
 }
 
-/** `previousVersion` also looks on the previous Aztec generation, as this account. */
+/** What the read takes of the session: its deposit addresses, registrations and keys. */
+export type StrandedSession = FrozenDepositSession &
+  RegistrationSeedStores & { page: RegistrationFacts & CandidatePage }
+
+/**
+ * `previousVersion` also looks on the previous Aztec generation, as this account: it opens the
+ * account's chain on a retired tuple.
+ */
 export async function readStrandedToken(
-  session: Session,
+  session: StrandedSession,
   sipa: Address,
   token: Address,
   networkId: string,
 ): Promise<StrandedToken>
 export async function readStrandedToken(
-  session: Session,
+  session: StrandedSession,
   sipa: Address,
   token: Address,
   networkId: string,
-  previousVersion: boolean,
+  previousVersion: OpenSourceChain | undefined,
 ): Promise<StrandedToken | StrandedFrozenDeposit>
 export async function readStrandedToken(
-  session: Session,
+  session: StrandedSession,
   sipa: Address,
   token: Address,
   networkId: string,
-  previousVersion = false,
+  previousVersion?: OpenSourceChain,
 ): Promise<StrandedToken | StrandedFrozenDeposit> {
   const { config } = session.page
   const stored = async () => (await session.sipaDeposits.get(sipa)) ?? null
@@ -77,7 +89,7 @@ export async function readStrandedToken(
     record !== null || (!!ownSlots && (await ownSlots.recordShown(sipa).then(ok, failed)))
   if (!record) record = await stored()
   if (!record && previousVersion) {
-    await findPreviousVersionDeposit(session, sipa).catch((error: unknown) => {
+    await findPreviousVersionDeposit(session, sipa, previousVersion).catch((error: unknown) => {
       console.warn("[sipaRecovery] previous version lookup failed:", error)
       throw new WalletError("recovery.previousVersionUnreadable")
     })
@@ -98,7 +110,7 @@ export async function readStrandedToken(
   if (!record.messageSecret) {
     throw new WalletError("recovery.detailsPendingRetry")
   }
-  const client = l1PublicClient(config)
+  const client = session.page.chain.l1Client()
   const erc20 = { address: token, abi: erc20Abi } as const
   const balance = await client
     .readContract({ ...erc20, functionName: "balanceOf", args: [sipa] })
@@ -106,7 +118,9 @@ export async function readStrandedToken(
       throw new WalletError("recovery.notErc20")
     })
   if (balance === 0n) {
-    const frozen = previousVersion ? await findFrozenDeposit(session, record) : null
+    const frozen = previousVersion
+      ? await findFrozenDeposit(session, record, previousVersion)
+      : null
     if (frozen) return { record, frozen }
     throw new EmptyDepositError()
   }
@@ -132,7 +146,7 @@ export async function readStrandedToken(
  */
 async function rederiveRegistrationDeposit(
   own: RegistrationSeedStores,
-  page: PageFacts & Pick<Page, "now">,
+  page: CandidatePage,
   networkId: string,
   sipa: Address,
 ) {

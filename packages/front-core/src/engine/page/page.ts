@@ -3,7 +3,12 @@
  * session it opens shares it. It reaches the host only through `WalletPlatform`.
  */
 import type { Pace } from "@obsidion/core/cadence"
-import type { PasskeyTypes, SignInRoute, SourceGenerationModule } from "@obsidion/core/types"
+import type {
+  PasskeyTypes,
+  SignInRoute,
+  SourceAccountKeys,
+  SourceGenerationModule,
+} from "@obsidion/core/types"
 import type {
   AlphaAuthService,
   ContractService,
@@ -164,10 +169,18 @@ export interface SessionHolder {
   reloadIfSessionSwitched(session: Session, l2Address: string): boolean
 }
 
+/** How a source generation signs a passkey challenge. */
+export type SourceSign = SourceAccountKeys["passkey"]["sign"]
+
 /** The Aztec generations this build reads beside its own, each from its own bundle. */
 export interface SourceGenerations {
   /** The bundle built for Aztec `major`, loaded once. */
   load(major: string): Promise<SourceGenerationModule>
+  /**
+   * Runs `step` with every passkey prompt of a source generation going through `wrap`. Runs share
+   * one session's keys, so each step waits for the one before it.
+   */
+  withSigner<T>(wrap: (sign: SourceSign) => SourceSign, step: () => Promise<T>): Promise<T>
 }
 
 /** Where the front goes when the wallet leaves the page. */
@@ -212,6 +225,14 @@ export interface WalletKeyValue {
 export interface AccountStorage extends IStorageAdapter {
   /** Each other rollup's database, read through `read`; a database it cannot read fails the read. */
   readOtherDatabases<T>(read: (db: RetiredDatabase) => T): Promise<T[]>
+}
+
+/** Locks every tab of the device shares, by name. */
+export interface DeviceLocks {
+  /** Runs `fn` once it holds `name`, after any other holder lets go. */
+  hold<T>(name: string, fn: () => Promise<T>): Promise<T>
+  /** Runs `fn` holding `name` when no one else holds it; otherwise runs it at once with `held` false. */
+  holdIfFree<T>(name: string, fn: (held: boolean) => Promise<T>): Promise<T>
 }
 
 /**
@@ -486,8 +507,11 @@ export interface WalletPlatform {
     deviceStash: DeviceStash
     wallet: WalletKeyValue
     account: AccountStorage
+    locks: DeviceLocks
   }
   generations: SourceGenerations
+  /** Starts the backend a local refund proves on; later calls share the first start. */
+  startProver(): Promise<unknown>
   errors: PlatformErrors
   telemetry: PlatformTelemetry
   provers: PlatformProvers

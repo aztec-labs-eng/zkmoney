@@ -24,7 +24,7 @@ import { fundingSummary } from "../../../src/features/backupPasskey/backupPasske
 import { withdrawingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import refundCopy from "@obsidion/wallet-features/deposit/recovery/FrozenDepositRefundModal.copy"
 import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
-import { migrationSummary } from "../../../src/features/migration/upgradeCopy"
+import { migrationSummary } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { cashOutSummary } from "../../../src/features/paylink/paylinkExit"
 import { requestLinkSummary } from "../../../src/features/requests/shortRequestLink"
 import { moveSummary } from "../../../src/features/savings/moveSummary"

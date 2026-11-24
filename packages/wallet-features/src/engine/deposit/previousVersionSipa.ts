@@ -10,33 +10,49 @@ import {
   deploymentScanRange,
   retiredDatabaseOf,
   retiredSipaDeposit,
+  type Page,
+  type RegistrationSeedStores,
   type SipaDepositFields,
   type Session,
-} from "@obsidion/front-core"
-import { epochDay } from "@obsidion/sdk"
+} from "@obsidion/front-core/headless"
+import { epochDay, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
-import { l1PublicClient } from "../../../config/oxideTuple"
-import type { PageFacts } from "../../../session/pageChain"
-import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
-import type { SourceRollupWallet } from "../../../platform/sourceRollupWallet"
-import { webStorage } from "../../../platform/storage/WebStorageAdapter"
-import { sourceChain } from "../../../platform/sourceChain"
-import { readSourceHistory } from "@obsidion/wallet-features/engine/migration/sourceHistoryReplay"
-import { sourceResolverKeys } from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
-import copy from "@obsidion/wallet-features/deposit/recovery/sipaRecovery.copy"
+import { readSourceHistory } from "../migration/sourceHistoryReplay"
+import { sourceResolverKeys, type OpenSourceChain } from "../migration/sourceSipaSources"
+import copy from "../../deposit/recovery/sipaRecovery.copy"
 
-/** Copies `sipa`'s record from the previous generation into this rollup's store, when it has one. */
-export async function findPreviousVersionDeposit(session: Session, sipa: Address): Promise<void> {
+/** What the lookup reads of the session: the account, its deposit records and its key. */
+export type PreviousVersionSession = Pick<
+  Session,
+  "sipaDeposits" | "wallet" | "account" | "identity"
+> & {
+  page: Pick<Page, "config" | "chain" | "platform">
+  auth: Pick<RegistrationSeedStores["auth"], "getSecretKey">
+}
+
+/**
+ * Copies `sipa`'s record from the previous generation into this rollup's store, when it has one.
+ * `sourceChain` opens the account's chain on a retired tuple.
+ */
+export async function findPreviousVersionDeposit(
+  session: PreviousVersionSession,
+  sipa: Address,
+  sourceChain: OpenSourceChain,
+): Promise<void> {
   // The lookup's account: a switch during it never writes into another account's store.
   const { sipaDeposits, wallet, account, auth, identity } = session
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!account) throw new Error(copy.signInToLookUp)
+  const { storage } = session.page.platform
   const record =
-    (await webStorage.readOtherDatabases((db) => retiredSipaDeposit(db, sipa))).find(Boolean) ??
+    (await storage.account.readOtherDatabases((db) => retiredSipaDeposit(db, sipa))).find(
+      Boolean,
+    ) ??
     (await fromSourceGeneration(
       session.page,
       sipa,
       { wallet: await wallet.ready(), account: await account.ready() },
+      sourceChain,
       auth,
       identity.get().value?.handle,
     ))
@@ -44,15 +60,16 @@ export async function findPreviousVersionDeposit(session: Session, sipa: Address
 }
 
 async function fromSourceGeneration(
-  { config, chain: pageChain, platform }: PageFacts & Pick<Session["page"], "platform">,
+  { config, chain: pageChain, platform }: Pick<Page, "config" | "chain" | "platform">,
   sipa: Address,
-  active: SourceRollupWallet,
-  auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">,
+  active: { wallet: ObsidionWallet; account: ObsidionAccount },
+  sourceChain: OpenSourceChain,
+  auth: PreviousVersionSession["auth"],
   handle: string | undefined,
 ): Promise<SipaDepositFields | null> {
   const masterSecret = await auth.getSecretKey()
   if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
-  const publicClient = l1PublicClient(config)
+  const publicClient = pageChain.l1Client()
   const [current, sources, scanHead] = await Promise.all([
     pageChain.oxideTuple.read(),
     pageChain.otherManifestSources.read(),
@@ -63,7 +80,7 @@ async function fromSourceGeneration(
     if (!isRetiredRollupSource(tuple, current)) continue
     // A deployment without SIPAs, such as Sky savings, handed out no deposit address.
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
-    const chain = await sourceChain({ config, chain: pageChain }, active, current, tuple, auth)
+    const chain = await sourceChain(active, current, tuple)
     if (chain.kind !== "generation") continue
     // A failed registration search still lets the history find a plain deposit address.
     let registrationFailure: unknown
@@ -108,7 +125,7 @@ async function fromSourceGeneration(
 
 /** `sipa` as one of the account's registration addresses on `tuple`, announced on L2 or not. */
 async function registrationDeposit(o: {
-  page: PageFacts
+  page: Pick<Page, "config" | "chain">
   session: SourceGenerationSession
   tuple: OxideEnvTuple
   publicClient: PublicClient
@@ -134,7 +151,7 @@ async function registrationDeposit(o: {
 
 /** `sipa` as a resolver address from any day of the deployment. */
 async function resolverDeposit(o: {
-  page: PageFacts
+  page: Pick<Page, "config" | "chain">
   session: SourceGenerationSession
   tuple: OxideEnvTuple
   publicClient: PublicClient

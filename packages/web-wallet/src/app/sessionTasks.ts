@@ -104,7 +104,7 @@ import type {
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
 import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
-import { webAccountRecordState } from "../features/migration/createWebMetadataMigration"
+import { webAccountRecordState } from "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"
 import {
   metadataRecordStates,
   oldVersionsByRecord,
@@ -164,10 +164,10 @@ import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "@obsidion/front-core"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
-import { upgradePricing } from "../features/migration/upgradeRunAccount"
+import { upgradePricing } from "@obsidion/wallet-features/engine/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
 import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
-import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
+import { settleOldVersionWithdrawal } from "@obsidion/wallet-features/engine/withdraw/oldVersionWithdrawals"
 import {
   rescanWithdrawals,
   withdrawalRescan,
@@ -522,7 +522,7 @@ export function sessionFront(
         wallet,
         records: session.rollup.oldVersionWithdrawals(),
         settle: (id, wallet) =>
-          settleOldVersionWithdrawal(session.page.config, refundedMoves(session), id, (hash) =>
+          settleOldVersionWithdrawal(session.page, refundedMoves(session), id, (hash) =>
             broadcastState(wallet, hash),
           ),
       }),
