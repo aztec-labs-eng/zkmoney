@@ -105,21 +105,21 @@ import type {
   AccountScan,
   FrontWork,
   SharedWork,
-} from "@obsidion/wallet-features/engine/sessionTasks"
+} from "@obsidion/wallet-features/flows/sessionTasks"
 import {
   selectAccountHistory,
   type AccountHistory,
-} from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
-import { backupAddReleases } from "@obsidion/wallet-features/engine/backupPasskey/backupAddTime"
+} from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
+import { backupAddReleases } from "@obsidion/wallet-features/flows/backupPasskey/backupAddTime"
 import {
   accountKeys,
   readKeysOnDone,
-} from "@obsidion/wallet-features/engine/backupPasskey/accountKeys"
-import { webAccountRecordState } from "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"
+} from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
+import { webAccountRecordState } from "@obsidion/wallet-features/flows/migration/createWebMetadataMigration"
 import {
   metadataRecordStates,
   oldVersionsByRecord,
-} from "@obsidion/wallet-features/engine/migration/metadataRecord"
+} from "@obsidion/wallet-features/flows/migration/metadataRecord"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccount"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
@@ -129,37 +129,37 @@ import {
   registrationExecutor,
   type RegistrationPayloads,
   type RegistrationRebuildFront,
-} from "@obsidion/wallet-features/engine/broadcasts/registrationExecutor"
-import { readAllowanceUsage } from "@obsidion/wallet-features/engine/broadcasts/readAllowanceUsage"
-import { rotationExecutor } from "@obsidion/wallet-features/engine/broadcasts/rotationBroadcastExecutor"
-import { slotExecutor } from "@obsidion/wallet-features/engine/broadcasts/slotExecutor"
-import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
-import { movedAccountCatchUp } from "@obsidion/wallet-features/engine/identity/movedAccountCatchUp"
+} from "@obsidion/wallet-features/flows/broadcasts/registrationExecutor"
+import { readAllowanceUsage } from "@obsidion/wallet-features/flows/broadcasts/readAllowanceUsage"
+import { rotationExecutor } from "@obsidion/wallet-features/flows/broadcasts/rotationBroadcastExecutor"
+import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
+import { resolveTagForCommit } from "@obsidion/wallet-features/flows/contacts/registryResolution"
+import { movedAccountCatchUp } from "@obsidion/wallet-features/flows/identity/movedAccountCatchUp"
 import {
   fundDeposit,
   type FundDepositParams,
-} from "@obsidion/wallet-features/engine/deposit/fundDeposit"
+} from "@obsidion/wallet-features/flows/deposit/fundDeposit"
 import {
   bridgeFills,
   listedBridgeSymbol,
-} from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { bridgeFillDetectors } from "../session/bridgeFillDetectors"
-import { createSipaAddresses } from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
-import { sipaPipeline } from "@obsidion/wallet-features/engine/deposit/sipaTasks"
-import { historicImports } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
+import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
+import { historicImports } from "@obsidion/wallet-features/flows/migration/historicActivityImport"
 import { upgradeStatusStore } from "../features/migration/migrationDialog"
-import { upgradeLockReads } from "@obsidion/wallet-features/engine/migration/upgradeLock"
+import { upgradeLockReads } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import {
   bell,
   bellRows,
   notificationSources,
 } from "@obsidion/wallet-features/notifications/notifications"
-import { claimPublishesAddress } from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
-import { TICKET_CLAIM_IO, ticketClaim } from "@obsidion/wallet-features/engine/paylink/ticketClaim"
+import { claimPublishesAddress } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import { TICKET_CLAIM_IO, ticketClaim } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
 import { claimVerdictNow } from "../features/actionGate"
 import { admissionRules, askRules } from "../features/registration/askRules"
-import { registrationPricing } from "@obsidion/wallet-features/engine/registration/registrationPricing"
-import { registrationRecovery } from "@obsidion/wallet-features/engine/registration/registrationRecovery"
+import { registrationPricing } from "@obsidion/wallet-features/flows/registration/registrationPricing"
+import { registrationRecovery } from "@obsidion/wallet-features/flows/registration/registrationRecovery"
 import {
   registrationDetection,
   registrationEntry,
@@ -167,26 +167,23 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-} from "@obsidion/wallet-features/engine/registration/registrationTasks"
+} from "@obsidion/wallet-features/flows/registration/registrationTasks"
 import {
   buildWebDetectionDeps,
   registrationRebuildFront,
 } from "../features/registration/webRegistration"
-import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
-import {
-  movesPorts,
-  shareRescanTokens,
-} from "@obsidion/wallet-features/engine/savings/movesSession"
+import { runDetectionTick } from "@obsidion/wallet-features/flows/registration/registrationDetection"
+import { movesPorts, shareRescanTokens } from "@obsidion/wallet-features/flows/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "@obsidion/front-core"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
-import { upgradePricing } from "@obsidion/wallet-features/engine/migration/upgradeRunAccount"
-import { settleOldVersionWithdrawal } from "@obsidion/wallet-features/engine/withdraw/oldVersionWithdrawals"
+import { upgradePricing } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
+import { settleOldVersionWithdrawal } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import {
   rescanWithdrawals,
   withdrawalRescan,
   type RescanDeps,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
-import { createContactsByL2 } from "@obsidion/wallet-features/engine/contacts/inboxPorts"
+} from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
 import { saveIdentity } from "../session/account"
 import { signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
@@ -199,7 +196,7 @@ import { backupReports } from "./backupReports"
 import { walletOpenedReport } from "./walletOpenedReport"
 import { withdrawReports } from "./withdrawReports"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
-import type { OnboardingMock } from "@obsidion/wallet-features/engine/onboarding/signupFlow"
+import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),

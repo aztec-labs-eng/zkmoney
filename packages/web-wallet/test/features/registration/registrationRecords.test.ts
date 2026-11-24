@@ -27,14 +27,14 @@ import {
 } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { abandonPendingRegistration } from "@obsidion/wallet-features/engine/registration/abandonRegistration"
-import { registrationScheduleForSipa } from "@obsidion/wallet-features/engine/registration/registrationDetection"
+import { abandonPendingRegistration } from "@obsidion/wallet-features/flows/registration/abandonRegistration"
+import { registrationScheduleForSipa } from "@obsidion/wallet-features/flows/registration/registrationDetection"
 import { useTagPresentationPending } from "../../../src/features/registration/webRegistration"
 import {
   openRegistration,
   registrationCustody,
   registrationTagConfirmed,
-} from "@obsidion/wallet-features/engine/registration/openRegistration"
+} from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { useOwedRegistration } from "../../../src/features/registration/owedRegistration"
 import { holdAtSipa } from "../../support/sipaDeposits"
 import { testWalletDbs } from "../../support/fakeWalletDb"

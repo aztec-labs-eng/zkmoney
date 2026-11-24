@@ -5,7 +5,7 @@ import {
   rescanWithdrawals,
   type RescanDeps,
   type RescanToken,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 
 const WALLET = {} as ObsidionWallet
 const OWNER = "0xowner"

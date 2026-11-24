@@ -1,5 +1,5 @@
 import { SheetShell } from "@obsidion/web-ds"
-import type { BackupScreenProps } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { BackupStandIn } from "../../BackupPasskeyPanel"
 

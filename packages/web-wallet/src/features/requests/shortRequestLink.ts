@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useReducer, useState } from "react"
 import { NO_SERVICE, serviceStatus, signerKitOf } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { type LinkKey, randomLinkKey, shortLinksEnabled } from "@obsidion/sdk"
-import { shortRequestUrl } from "@obsidion/wallet-features/engine/shortLinks"
+import { shortRequestUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { useSession } from "../../session/session"
 import {
   codePayload,
   publishCode,
   type ShareableRequest,
-} from "@obsidion/wallet-features/engine/requests/shortRequest"
+} from "@obsidion/wallet-features/flows/requests/shortRequest"
 
 /** `idle` until handed out; `failed` already holds the fresh key the next hand-out publishes. */
 export type ShortLinkStatus = "idle" | "publishing" | "ready" | "failed"

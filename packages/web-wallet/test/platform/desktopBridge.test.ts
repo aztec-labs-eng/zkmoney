@@ -13,7 +13,7 @@ import {
   RECHECK_BUDGET_MS,
   submitViaDesktopBridge,
 } from "../../src/platform/desktopBridge"
-import { PROCEED_READ_WAIT_MS } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
+import { PROCEED_READ_WAIT_MS } from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
 
 const PATH = "/desktop/l1-submit"
 const ID = "ab".repeat(16)

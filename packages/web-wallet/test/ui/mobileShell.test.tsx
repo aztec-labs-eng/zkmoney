@@ -84,7 +84,7 @@ vi.mock("../../src/features/scan/ScannerModal", () => ({
   ),
 }))
 vi.mock("../../src/features/scan/scanPayload", () => ({ scanPayload: vi.fn() }))
-vi.mock("@obsidion/wallet-features/engine/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
+vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
 vi.mock("../../src/features/contacts/TagSearchBar", () => ({
   TagSearchBar: ({
     autoFocus,

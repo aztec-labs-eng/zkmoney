@@ -8,7 +8,7 @@ import type { ProbePage } from "@obsidion/front-core"
 import {
   openTagPickFlow,
   type TagPickDeps,
-} from "@obsidion/wallet-features/engine/registration/tagPickFlow"
+} from "@obsidion/wallet-features/flows/registration/tagPickFlow"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { fakeTabStash } from "../../support/tabStash"
 import { answered, testQuery } from "../../support/query"

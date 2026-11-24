@@ -19,7 +19,7 @@ import { deviceState } from "../../../../src/platform/storage/deviceKeys"
 import {
   rememberTicketSpent,
   ticketKnownSpent,
-} from "@obsidion/wallet-features/engine/paylink/ticketSpent"
+} from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 
 const account = { credentialId: "created-passkey", l2Address: `0x${"ab".repeat(32)}` }
 

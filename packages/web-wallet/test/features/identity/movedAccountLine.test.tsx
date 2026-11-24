@@ -7,7 +7,7 @@ import { MovedAccountLine } from "../../../src/features/identity/MovedAccountLin
 import {
   markMovedAccount,
   movedAccountMark,
-} from "@obsidion/wallet-features/engine/identity/movedAccount"
+} from "@obsidion/wallet-features/flows/identity/movedAccount"
 import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
 import { setIdentity } from "../../support/identity"
 import { seedDeviceKeys } from "../../support/page"

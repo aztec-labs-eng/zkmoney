@@ -50,13 +50,13 @@ import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import type { FundStart } from "@obsidion/wallet-features/deposit/depositStart"
-import type { CarriedAmount } from "@obsidion/wallet-features/engine/deposit/depositScreenTransition"
-import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
+import type { CarriedAmount } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
+import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
 import {
   openFundFlow,
   type FundInputs,
-} from "@obsidion/wallet-features/engine/deposit/fundFromWalletFlow"
-import type { FundNote } from "@obsidion/wallet-features/engine/deposit/fundFromWalletTransition"
+} from "@obsidion/wallet-features/flows/deposit/fundFromWalletFlow"
+import type { FundNote } from "@obsidion/wallet-features/flows/deposit/fundFromWalletTransition"
 import {
   selectFeeChanged,
   selectShortfall,
