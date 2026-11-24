@@ -5,7 +5,7 @@
  * resolution and commit never persists a stale record.
  */
 
-import { TagValidationError, type PageChainCore } from "@obsidion/front-core"
+import { TagValidationError, type PageChainCore } from "@obsidion/front-core/headless"
 
 /** What a resolution reads: the page's chain. */
 type RegistryPage = { chain: Pick<PageChainCore, "resolveTag"> }

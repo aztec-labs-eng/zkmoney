@@ -9,7 +9,7 @@ import {
   parseUserTagFromQRPayload,
   type Contact,
 } from "@obsidion/front-core"
-import { previewConnect } from "../contacts/connectReceive"
+import { previewConnect } from "@obsidion/wallet-features/engine/contacts/connectReceive"
 import { pastedLinkRoute } from "@obsidion/wallet-features/engine/paylink/pastedLink"
 
 export type ScanDestination = { to: string; state?: { searchTag: string } }

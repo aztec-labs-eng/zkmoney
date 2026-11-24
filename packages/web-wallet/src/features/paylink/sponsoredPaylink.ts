@@ -129,7 +129,7 @@ import {
 } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { latestChainSeconds } from "./chainTime"
-import { resolveTagViaRegistry } from "../contacts/registryResolution"
+import { resolveTagViaRegistry } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
