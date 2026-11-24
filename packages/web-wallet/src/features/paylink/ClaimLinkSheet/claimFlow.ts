@@ -8,6 +8,8 @@ import {
   type RegistrationTerms,
   type Session,
   committedProverTip,
+  paylinkWindowRevert,
+  ticketSignupFunding,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
@@ -116,14 +118,15 @@ export function reviewQuote(i: {
   const withdrawalFee =
     i.quoting || terms?.withdrawalFee === undefined ? i.live.fee : BigInt(terms.withdrawalFee)
   if (!i.schedule || proverTip === undefined || withdrawalFee === undefined) return undefined
-  return paylinkSignupQuote({
+  const figures = {
     ...(i.paylink !== undefined ? { paylink: i.paylink } : {}),
     schedule: i.schedule,
     sweepFee: i.sweepFee,
     proverTip,
     withdrawalFee,
     ticket: !terms?.paylinkDeposit,
-  })
+  }
+  return paylinkSignupQuote({ ...figures, funding: ticketSignupFunding(figures) })
 }
 
 /** A failure a later try may get past: a read that timed out behind other work. */
@@ -137,7 +140,7 @@ const cancelled = (e: unknown) => isPasskeyCancelled(e) || e instanceof GoogleSi
 export function claimFailureReason(e: unknown): string | undefined {
   if (cancelled(e)) return undefined
   return (
-    claimWindowRevertCopy(e)?.message ??
+    claimWindowRevertCopy(paylinkWindowRevert(e))?.message ??
     fundingRefusalCopy(e) ??
     (e instanceof Error ? errorMessage(e) : copy.unknownFailure)
   )
@@ -145,7 +148,7 @@ export function claimFailureReason(e: unknown): string | undefined {
 
 /** The error sheet for a failed claim. */
 export function showClaimFailure(e: unknown, reason: string): void {
-  const windowCopy = claimWindowRevertCopy(e)
+  const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
   if (e instanceof EmailMismatchError) {
     showErrorModal({ title: copy.emailMismatch, message: reason, context: "paylink:claim" })
   } else if (windowCopy) {

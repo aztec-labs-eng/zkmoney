@@ -22,6 +22,7 @@ import {
   type WithdrawalPhase,
   bridgeInReturned,
   INTERRUPTED_ERRORS,
+  paylinkWindowRevert,
 } from "@obsidion/front-core"
 import type { AcrossBridge } from "@obsidion/config-client"
 import { itemNote } from "../features/migration/residualNotes"
@@ -67,7 +68,9 @@ const ROW_INTERRUPTED: Partial<Record<string, string>> = {
 const FAILURE_WORDS: FailureWords = {
   interrupted: (flow) => ROW_INTERRUPTED[flow],
   named: (flow, error) =>
-    flow === "paylink-claim" ? claimWindowRevertCopy(error)?.message : undefined,
+    flow === "paylink-claim"
+      ? claimWindowRevertCopy(paylinkWindowRevert(error))?.message
+      : undefined,
   refused: (error, context) => sponsorshipErrorCopy(error, context)?.message,
 }
 

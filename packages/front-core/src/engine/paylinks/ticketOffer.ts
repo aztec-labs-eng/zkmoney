@@ -1,5 +1,11 @@
-import { isBaseUnits } from "@obsidion/core/constants"
+import { isBaseUnits, type GoldenTicketQuote } from "@obsidion/core/constants"
+import type { RegistrationSchedule } from "@obsidion/core/types"
 import { AccountServiceClient } from "../../oxide/accountServiceClient"
+import {
+  goldenTicketBurn,
+  goldenTicketCoverage,
+  type GoldenTicketCoverage,
+} from "../../oxide/goldenTicketFunding"
 import { WalletError } from "../errors"
 import type { QueryEntry, QueryFactory } from "../runtime/query"
 
@@ -40,3 +46,28 @@ export function pageTicketOffer(
 }
 
 export type PageTicketOffer = ReturnType<typeof pageTicketOffer>
+
+/** What a ticket signup's claim burns on its schedule, and what a note of known amount leaves. */
+export interface TicketSignupFunding {
+  burn: GoldenTicketQuote
+  /** Undefined while the note's amount is unknown. */
+  coverage?: GoldenTicketCoverage
+}
+
+/** Prices one ticket signup's burn, and the note's cover of it once its amount is known. */
+export function ticketSignupFunding(args: {
+  paylink?: bigint
+  schedule: RegistrationSchedule
+  proverTip: bigint
+  /** The source executor's withdrawal fee. */
+  withdrawalFee: bigint
+}): TicketSignupFunding {
+  const { paylink, schedule, proverTip, withdrawalFee } = args
+  return {
+    burn: goldenTicketBurn(schedule, proverTip, withdrawalFee),
+    coverage:
+      paylink === undefined
+        ? undefined
+        : goldenTicketCoverage(paylink, schedule, proverTip, withdrawalFee),
+  }
+}

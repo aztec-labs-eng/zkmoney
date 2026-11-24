@@ -2,6 +2,7 @@
 /** A bell entry names its sender as the activity row does, and quotes its figure in dollars. */
 import {
   INTERRUPTED_ERRORS,
+  paylinkWindowRevert,
   truncateMiddle,
   type NotificationEntry,
   type OperationRecord,
@@ -114,7 +115,7 @@ describe("an operation's entry", () => {
   it("words a claim outside its window as the claim screen does, without its summary", () => {
     const error = "Assertion failed: window not open"
     expect(ended({ flow: "paylink-claim", error }).description).toBe(
-      claimWindowRevertCopy(error)!.message,
+      claimWindowRevertCopy(paylinkWindowRevert(error))!.message,
     )
   })
 })

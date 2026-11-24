@@ -1,4 +1,3 @@
-// hermes-check: skipped until S9 -- ZKM-2271
 /**
  * How a paylink-funded signup splits the note. The claim burns front-core's `goldenTicketBurn` to
  * the registration SIPA: the signed schedule's floor, the relayer tip and the committed prover tip.
@@ -9,8 +8,7 @@
  */
 import { GOLDEN_TICKET_BRIDGE_REMAINDER, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
-import { goldenTicketBurn, goldenTicketCoverage } from "@obsidion/front-core/headless"
+import type { TicketSignupFunding } from "@obsidion/front-core/headless"
 import { ticketTagCharge } from "../registration/registrationAsk"
 
 export interface PaylinkSignupQuote {
@@ -46,15 +44,13 @@ export function paylinkSignupQuote(args: {
   /** A golden ticket's schedule: the tag is free whatever the live sweep fee, and the whole signed
    *  fee is the network's. */
   ticket?: boolean
+  /** What the claim burns and the note leaves: front-core's `ticketSignupFunding` of these figures. */
+  funding: TicketSignupFunding
 }): PaylinkSignupQuote {
   const { paylink, schedule, sweepFee, proverTip, withdrawalFee, ticket } = args
-  const burn = goldenTicketBurn(schedule, proverTip, withdrawalFee)
+  const { burn, coverage } = args.funding
   const tagFee = ticket && sweepFee !== undefined ? 0n : ticketTagCharge(schedule, sweepFee)
   const sweepPart = tagFee === undefined ? schedule.fee : schedule.fee - tagFee
-  const coverage =
-    paylink === undefined
-      ? undefined
-      : goldenTicketCoverage(paylink, schedule, proverTip, withdrawalFee)
   const dust = burn.returned <= GOLDEN_TICKET_BRIDGE_REMAINDER
   return {
     paylink,

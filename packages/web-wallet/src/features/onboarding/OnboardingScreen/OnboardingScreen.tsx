@@ -67,7 +67,7 @@ import { RegistrationRefundAction } from "../RegistrationRefundAction/Registrati
 import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { heldDepositLine } from "../../deposit/processingCopy"
-import { canManualRegistrationSweep } from "@obsidion/front-core"
+import { canManualRegistrationSweep, ticketSignupFunding } from "@obsidion/front-core"
 import { InvitationStep, type InviteNotice } from "../steps/InvitationStep/InvitationStep"
 import { ClaimTagModal } from "../steps/ClaimTagModal"
 import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
@@ -362,17 +362,20 @@ export function OnboardingScreen({
     ? 0n
     : ticketSpeed.proverTip ?? (ticketBeforePasskey ? 0n : undefined)
   const ticketFee = mock ? 0n : ticketWithdrawalFee
-  const paylinkQuote =
+  const ticketFigures =
     ticketStash && ticketSchedule && ticketProverTip !== undefined && ticketFee !== undefined
-      ? paylinkSignupQuote({
+      ? {
           ...(ticketStash.amount !== undefined ? { paylink: BigInt(ticketStash.amount) } : {}),
           schedule: ticketSchedule,
           sweepFee: relayerFee,
           proverTip: ticketProverTip,
           withdrawalFee: ticketFee,
           ticket: !ticketStash.paid,
-        })
+        }
       : undefined
+  const paylinkQuote =
+    ticketFigures &&
+    paylinkSignupQuote({ ...ticketFigures, funding: ticketSignupFunding(ticketFigures) })
   const chainLabel = depositChainLabel(config)
   const earnedAskLabel = formatDepositDue(
     askedTotal("earned_tag"),

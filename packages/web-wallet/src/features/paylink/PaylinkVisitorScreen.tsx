@@ -42,7 +42,7 @@ import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuati
 import {
   linkBaseUnits,
   ticketThresholdLabel,
-} from "@obsidion/wallet-features/paylink/ticketThresholdUnits"
+} from "@obsidion/wallet-features/engine/paylink/ticketThresholdUnits"
 import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import { fmt } from "../../lib/fmt"

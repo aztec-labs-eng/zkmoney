@@ -1,7 +1,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import { bestEffort, commitRegistrationProverTip } from "@obsidion/front-core"
+import { bestEffort, commitRegistrationProverTip, ticketSignupFunding } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fmt } from "../../../lib/fmt"
@@ -174,20 +174,22 @@ export function ClaimLinkSheet({
     withdrawalFee: fundFee,
   })
   // The review is chosen, and priced, only once the voucher and the sweep fee answered.
-  const fundQuote =
+  const fundFigures =
     voucher.uses !== undefined &&
     sweepFee !== undefined &&
     fundSchedule &&
     fundFee !== undefined &&
     fundSpeed.proverTip !== undefined
-      ? paylinkSignupQuote({
+      ? {
           ...(paylinkAmount !== undefined ? { paylink: paylinkAmount } : {}),
           schedule: fundSchedule,
           withdrawalFee: fundFee,
           sweepFee,
           proverTip: fundSpeed.proverTip,
-        })
+        }
       : undefined
+  const fundQuote =
+    fundFigures && paylinkSignupQuote({ ...fundFigures, funding: ticketSignupFunding(fundFigures) })
   // Which modal applies is decided before any shows: the plain prompt never flashes ahead of the
   // review. A read that fails, or a decision past its time, falls back to the plain prompt.
   const fundRefused =
