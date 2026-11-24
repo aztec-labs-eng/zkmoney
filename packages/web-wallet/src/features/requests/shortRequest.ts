@@ -5,7 +5,6 @@ import {
   requestLinkOperationId,
   trackSubmission,
   TxInFlightError,
-  type Session,
   RAIL_REGISTERED,
   noteSubscribed,
   type ClaimSponsorDeps,
@@ -24,9 +23,13 @@ import {
   MAX_LINK_PAYLOAD_BYTES,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
-import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import {
+  runOperation,
+  type OperationHandle,
+  type RunSession,
+} from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import type { Operations, ReceiveCode } from "@obsidion/front-core"
+import type { Operations, Page, ReceiveCode } from "@obsidion/front-core"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
 export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">
@@ -38,12 +41,15 @@ export function codePayload(code: ShareableRequest): Uint8Array | undefined {
   return bytes.length > 0 && bytes.length <= MAX_LINK_PAYLOAD_BYTES ? bytes : undefined
 }
 
+/** The sponsor's deps, with the prover the announce tx reports its progress to. */
+export type AnnounceDeps = ClaimSponsorDeps & { session: { page: Pick<Page, "prover"> } }
+
 /**
  * Publish a code signed by its short link's key: one sponsored call, no passkey. The FPC
  * subscription pays, folded into this tx when the account has none yet.
  */
 export async function announceCode(
-  deps: ClaimSponsorDeps,
+  deps: AnnounceDeps,
   key: LinkKey,
   bytes: Uint8Array,
   op: OperationHandle,
@@ -111,8 +117,8 @@ export const requestLinkSummary = (amount: number) =>
 
 /** Publish a code as an operation the bell lists; resolves once the chain includes it. */
 export async function publishCode(
-  session: Pick<Session, "operations" | "page">,
-  deps: ClaimSponsorDeps,
+  session: RunSession & { page: Pick<Page, "platform"> },
+  deps: AnnounceDeps,
   requestId: string,
   key: LinkKey,
   bytes: Uint8Array,
