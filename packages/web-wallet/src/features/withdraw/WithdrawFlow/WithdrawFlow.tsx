@@ -113,7 +113,7 @@ import { useFasterWithdrawal } from "../useFasterWithdrawal"
 import { useWithdrawals } from "../useWithdrawals"
 import { ratePrivacy } from "../useWalletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
-import { isEtherfiContact, useSavedL1Wallets } from "../../../session/savedL1Wallets"
+import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
 import { FEE_UNAVAILABLE_COPY, useSwapSimulation } from "../withdrawQuote"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
@@ -145,7 +145,7 @@ import chainsCopy from "../../../ui/chains.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import styles from "./WithdrawFlow.module.css"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
-import type { SavedL1Wallet } from "@obsidion/front-core"
+import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"
 
 /** A token amount floored to its coin's display decimals, grouped. */
 const shownAmount = (atomic: bigint, decimals: number, symbol: string) => {

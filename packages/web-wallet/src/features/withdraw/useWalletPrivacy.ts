@@ -2,6 +2,7 @@ import { useMemo } from "react"
 import type { Address } from "viem"
 import {
   derived,
+  isEtherfiContact,
   memoryStore,
   type L1AddressActivity,
   type QueryState,
@@ -9,7 +10,6 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { isEtherfiContact } from "../../session/savedL1Wallets"
 import {
   localVerdict,
   withdrawalsTo,
