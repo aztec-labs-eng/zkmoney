@@ -19,10 +19,11 @@ import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { BackupNudge } from "../../backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
-import { inviteLink, useInvite } from "../../invite/useInvite"
+import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
+import { useInvite } from "../../invite/useInvite"
 import { useOldVersionHoldings } from "../../migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../migration/OldVersionLeftoversNotice"
-import { oldVersionLeftovers } from "../../migration/oldVersionLeftovers"
+import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useUpgradeLock } from "../../migration/useUpgradeLock"
 import { ActivationHome } from "../../onboarding/ActivationHome/ActivationHome"
@@ -87,7 +88,7 @@ function Wallet() {
   const [moving, setMoving] = useState(false)
   const [box, setBox] = useState<RequestBox>("received")
   const { code: inviteCode } = useInvite()
-  const inviteUrl = inviteCode && `https://${inviteLink(inviteCode)}`
+  const inviteUrl = inviteCode && `https://${inviteLink(inviteCode, location.hostname)}`
   const {
     copied: inviteCopied,
     copy: copyInvite,
@@ -235,7 +236,7 @@ function Wallet() {
             layout="row"
             title={copy.invite.title}
             body={copy.invite.body}
-            link={inviteLink(inviteCode)}
+            link={inviteLink(inviteCode, location.hostname)}
             copyLabel={inviteCopied ? copy.invite.copied : copy.invite.copy}
             onCopy={() => void copyInvite()}
             shareLabel={copy.invite.share}

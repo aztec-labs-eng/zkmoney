@@ -23,7 +23,6 @@ import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useAccountTotals } from "../../portfolio/accountTotals"
 import { EarningsCalculatorSheet, apyPercent } from "../../savings/EarningsCalculator"
 import { COIN, holdingFace } from "../../savings/HoldingLineRow/HoldingLineRow"
-import { selectHoldingRows } from "../../savings/holdingRows"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../savings/SavingsArt"
 import {
@@ -31,11 +30,13 @@ import {
   moveInLine,
   savingsTotal,
   selectEarnedPending,
+  selectHoldingRows,
   selectSavingsRate,
   selectVaultSwappable,
   type SavingsLine,
-} from "../../savings/savingsLine"
-import { splitTicking, useSavingsEstimate } from "../../savings/savingsEstimate"
+} from "@obsidion/front-core"
+import { splitTicking } from "@obsidion/wallet-features/savings/tickingFigure"
+import { useSavingsEstimate } from "../../savings/useSavingsEstimate"
 import { useSavings, useSavingsAvailable } from "../../savings/useSavings"
 import { VaultDetails } from "../../savings/VaultDetails/VaultDetails"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
