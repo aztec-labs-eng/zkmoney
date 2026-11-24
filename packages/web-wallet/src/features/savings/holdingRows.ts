@@ -1,15 +1,14 @@
 import { assetUsd } from "@obsidion/front-core"
-import type { HoldingCopy, HoldingWords } from "../../config/env"
 import type { SavingsLine, SavingsLineFigures } from "./savingsLine"
 
-/** One line of "You're earning on". */
-export interface HoldingRowView {
+/** One line of "You're earning on", with the profile's words for its holding. */
+export interface HoldingRowView<W extends object = object> {
   /** The line's holding id. */
   id: string
   /** The vault asset's symbol; absent until the line is priced. */
   symbol?: string
   /** What the profile says of it; absent without words. */
-  words?: HoldingWords
+  words?: W
   isNew: boolean
   /** The profile no longer lists it: funds can only leave. */
   exitOnly: boolean
@@ -25,18 +24,18 @@ export interface HoldingRowView {
  * A Savings line as a row, named by the profile's words. `vaultSwapping`, in dollars, is what a swap
  * out of it carries until the vault it lands in holds it.
  */
-export function holdingRow(
+export function holdingRow<W extends object>(
   { line, price, shares, position }: SavingsLineFigures,
-  words: HoldingCopy,
+  words: Readonly<Record<string, W>>,
   vaultSwapping = 0n,
-): HoldingRowView {
+): HoldingRowView<W> {
   const own = Object.hasOwn(words, line.id) ? words[line.id] : undefined
   const rate = position?.rate ?? price?.rate
   return {
     id: line.id,
     ...(price ? { symbol: price.assetSymbol } : {}),
     ...(own ? { words: own } : {}),
-    isNew: !line.exitOnly && own?.new === true,
+    isNew: !line.exitOnly && own !== undefined && "new" in own && own.new === true,
     exitOnly: line.exitOnly,
     held: (shares ?? 0n) > 0n,
     ...(position
@@ -49,11 +48,11 @@ export function holdingRow(
 }
 
 /** Savings' rows in line order; empty until every line is read. */
-export function selectHoldingRows(
+export function selectHoldingRows<W extends object>(
   savings: SavingsLine,
-  words: HoldingCopy,
+  words: Readonly<Record<string, W>>,
   vaultSwapping: ReadonlyMap<string, bigint> = new Map(),
-): HoldingRowView[] {
+): HoldingRowView<W>[] {
   return savings.hydrated
     ? savings.lines.map((figures) => holdingRow(figures, words, vaultSwapping.get(figures.line.id)))
     : []

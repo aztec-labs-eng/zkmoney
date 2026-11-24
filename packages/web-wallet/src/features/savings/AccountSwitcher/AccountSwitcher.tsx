@@ -2,10 +2,9 @@ import { useRef, useState, type ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { useDomEffect } from "../../../ui/useDomEffect"
+import type { SavingsAccount } from "../savingsMove"
 import copy from "./AccountSwitcher.copy"
 import styles from "./AccountSwitcher.module.css"
-
-export type SavingsAccount = "main" | "savings"
 
 /** Home's account pill: Main or Savings, with both balances and their total in the menu. */
 export function AccountSwitcher({

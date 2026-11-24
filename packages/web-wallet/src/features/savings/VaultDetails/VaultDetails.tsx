@@ -5,14 +5,15 @@ import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
 import { useActivityHost } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
-import { selectHoldingRows, type HoldingRowView } from "../holdingRows"
+import { selectHoldingRows } from "../holdingRows"
+import type { HoldingWords } from "../../../config/env"
 import { selectVaultSwappable } from "../savingsLine"
 import { etaPhrase, moveNowEta, useSavingsMoveTiming } from "../savingsMoveTiming"
 import copy from "./VaultDetails.copy"
 import styles from "./VaultDetails.module.css"
 
 /** The profile's facts about a line; how long a move back takes, once timed. */
-function facts(words: NonNullable<HoldingRowView["words"]>, eta: string | undefined) {
+function facts(words: HoldingWords, eta: string | undefined) {
   return [
     { label: copy.fact.yieldFrom, value: words.yieldFrom },
     {

@@ -26,10 +26,8 @@ import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { ClaimLinkSheet } from "../../../features/paylink/ClaimLinkSheet/ClaimLinkSheet"
-import {
-  AccountSwitcher,
-  type SavingsAccount,
-} from "../../../features/savings/AccountSwitcher/AccountSwitcher"
+import { AccountSwitcher } from "../../../features/savings/AccountSwitcher/AccountSwitcher"
+import type { SavingsAccount } from "../../../features/savings/savingsMove"
 import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"

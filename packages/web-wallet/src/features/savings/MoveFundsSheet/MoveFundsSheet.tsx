@@ -60,6 +60,7 @@ import {
 import { apyPercent } from "../EarningsCalculator"
 import { moveOperationId } from "../movesSession"
 import { holdingRow, type HoldingRowView } from "../holdingRows"
+import type { HoldingWords } from "../../../config/env"
 import { MoveVault, vaultPickerItem, vaultTransferAsset } from "../MoveVault/MoveVault"
 import { moveInLine, moveLine, moveLines, type SavingsPosition } from "../savingsLine"
 import { moveNowEta, savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
@@ -124,7 +125,7 @@ const NO_TARGETS: readonly string[] = []
 const MAIN = "main"
 
 /** A vault by the profile's name for it, else its asset's. */
-const vaultName = (vault: HoldingRowView | undefined) =>
+const vaultName = (vault: HoldingRowView<HoldingWords> | undefined) =>
   vault?.words?.rateName ??
   (vault?.symbol === undefined ? copy.savings : fmt(copy.vaultName, { symbol: vault.symbol }))
 
