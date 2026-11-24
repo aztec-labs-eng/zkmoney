@@ -1,7 +1,4 @@
-// hermes-check: skipped until S9 -- ZKM-2271
 /** What the wallet says about the account's sponsored-transaction allowance. */
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
-import { allowanceBlocksSponsoredAction } from "@obsidion/front-core/headless"
 import type { AllowanceSnapshot } from "@obsidion/front-core/headless"
 import copy from "./allowanceView.copy"
 
@@ -14,19 +11,11 @@ export function formatPeriod(seconds: number): string {
 }
 
 /**
- * Why a sponsored action cannot be sent, when the allowance proves it; undefined otherwise. Only a
- * fresh stored zero on a rail that never renews proves it. A zero that may renew, a failed read or
- * re-read, or a read being replaced blocks nothing: the chain decides.
+ * Why a sponsored action cannot be sent, when the allowance proves it (front-core's
+ * `allowanceProvesBlock`); undefined otherwise.
  */
-export function sponsoredActionBlock(snapshot: AllowanceSnapshot): string | undefined {
-  if (
-    snapshot.status !== "ready" ||
-    snapshot.refreshing ||
-    snapshot.error !== undefined ||
-    !allowanceBlocksSponsoredAction(snapshot.state)
-  )
-    return undefined
-  return copy.doesNotRenew
+export function sponsoredActionBlock(proven: boolean): string | undefined {
+  return proven ? copy.doesNotRenew : undefined
 }
 
 /** The Settings row's value: "42 left", or what stands in for a count. */

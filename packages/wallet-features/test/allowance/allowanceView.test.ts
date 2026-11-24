@@ -31,25 +31,9 @@ const available = (count: number): Ready => ({
 })
 
 describe("sponsoredActionBlock", () => {
-  it("blocks only a fresh stored zero on a rail that never renews", () => {
-    expect(sponsoredActionBlock(ready({ maxTx: 1, refillPeriod: 0 }))).toBe(copy.doesNotRenew)
-  })
-
-  it.each([
-    ["while a new read is running", { refreshing: true }],
-    ["after a failed re-read", { error: new Error("PXE down") }],
-  ])("does not block on a cached refusal %s", (_, over) => {
-    expect(
-      sponsoredActionBlock({ ...ready({ maxTx: 1, refillPeriod: 0 }), ...over }),
-    ).toBeUndefined()
-  })
-
-  it("lets through a zero that may renew, uses left, a new account, and a failed or pending read", () => {
-    expect(sponsoredActionBlock(ready({}))).toBeUndefined()
-    expect(sponsoredActionBlock(ready({ uses: 3 }))).toBeUndefined()
-    expect(sponsoredActionBlock(ready({ subscribed: false }))).toBeUndefined()
-    expect(sponsoredActionBlock({ status: "unavailable", error: new Error("x") })).toBeUndefined()
-    expect(sponsoredActionBlock({ status: "loading" })).toBeUndefined()
+  it("says the allowance does not renew when the allowance proves the block, and nothing otherwise", () => {
+    expect(sponsoredActionBlock(true)).toBe(copy.doesNotRenew)
+    expect(sponsoredActionBlock(false)).toBeUndefined()
   })
 })
 
