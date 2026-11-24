@@ -113,10 +113,11 @@ import {
   hasCustody,
   hasDepositAdmission,
 } from "@obsidion/wallet-features/registration/admission"
-import { admissionRules } from "../../registration/askRules"
+import { admissionRules, askRules } from "../../registration/askRules"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
-import { rememberReissuedClaim, wireTermsFundTicket } from "../../registration/registrationTerms"
+import { rememberReissuedClaim } from "@obsidion/wallet-features/engine/registration/receivedClaims"
+import { wireTermsFundTicket } from "@obsidion/wallet-features/registration/registrationAsk"
 import { abandonPendingRegistration } from "@obsidion/wallet-features/engine/registration/abandonRegistration"
 import { buildWebDetectionDeps } from "../../registration/webRegistration"
 import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
@@ -1164,7 +1165,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
           accountService: {
             signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
               const claim = await accountService.signDomain(...args)
-              if (rememberReissuedClaim(session.registrations, rec, claim).ticketRefused)
+              if (rememberReissuedClaim(askRules, session.registrations, rec, claim).ticketRefused)
                 renewalRefused = true
               return claim
             },

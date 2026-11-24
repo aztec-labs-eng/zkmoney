@@ -7,7 +7,8 @@ import {
 import { useDepositAdmission } from "./admission"
 import { useOpenRegistration } from "./openRegistration"
 import { useRegistrationRefunded } from "./registrationRecovery"
-import { signedWithoutSchedule, useRegistrationTerms } from "./registrationTerms"
+import { signedWithoutSchedule } from "@obsidion/wallet-features/registration/registrationAsk"
+import { useRegistrationTerms } from "./registrationTerms"
 import { useRegistrationPublishStalled } from "./webRegistration"
 
 export interface OwedRegistration {

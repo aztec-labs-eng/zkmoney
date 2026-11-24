@@ -106,11 +106,11 @@ import {
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../registration/registrationTerms"
 import {
-  PAYLINK_TICKET_REFUSED_MESSAGE,
   registrationOffer,
   signedSchedule,
-} from "../registration/registrationTerms"
+} from "@obsidion/wallet-features/registration/registrationAsk"
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"

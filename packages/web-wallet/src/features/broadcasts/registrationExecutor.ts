@@ -27,7 +27,8 @@ import {
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { buildRetrySignDeps } from "../registration/registrationDeps"
-import { rememberReissuedClaim } from "../registration/registrationTerms"
+import { rememberReissuedClaim } from "@obsidion/wallet-features/engine/registration/receivedClaims"
+import { askRules } from "../registration/askRules"
 import { buildWebDetectionDeps } from "../registration/webRegistration"
 import type { DetectionStores } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 
@@ -93,7 +94,7 @@ async function rebuild(
       // A re-issued claim carries a new hold, and the stored terms follow it.
       signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
         const claim = await accountService.signDomain(...args)
-        rememberReissuedClaim(session.registrations, record, claim)
+        rememberReissuedClaim(askRules, session.registrations, record, claim)
         return claim
       },
     },
