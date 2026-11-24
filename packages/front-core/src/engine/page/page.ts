@@ -144,6 +144,8 @@ export interface PasskeyPolicy<
   backupRefusal(error: unknown): BackupPasskeyRefusal | undefined
   /** The manager a passkey made with this AAGUID is saved in; undefined where naming one would be a guess. */
   providerName(aaguid: string | undefined): string | undefined
+  /** A non-empty list naming only physical transports: the shape a hardware key's creation reports. */
+  isPhysicalOnly(transports: readonly string[] | undefined): boolean
 }
 
 /** The front's session holder, and its storage of the session a sign-out ends. */
@@ -375,6 +377,12 @@ export type StoredRecoveryMetadata = RecoveryMetadata & {
   backupEligible?: boolean
 }
 
+/** What the device recorded of the authenticator holding a passkey, and when it last opened a session. */
+export type AuthenticatorRecord = Pick<
+  StoredRecoveryMetadata,
+  "prfAaguid" | "authenticatorType" | "securityKey" | "transports" | "inferredTransports"
+> & { usedAt?: number }
+
 /**
  * The front's map of the passkeys this device opened wallets with, read from the device's stored
  * `map`. `K` names the front's own record of a key, which the engine passes through.
@@ -389,10 +397,7 @@ export interface IdentityMap<K = unknown> {
   /** The keys of the set `credentialId`'s record names, in its order, when it opens a wallet. */
   walletKeysFor(map: string | null, rpId: string, credentialId: string): WalletKey<K>[] | undefined
   /** The authenticator the device recorded for the passkey holding `pubkeyHex`. */
-  authenticatorFor(
-    map: string | null,
-    pubkeyHex: string,
-  ): { prfAaguid?: string; usedAt?: number } | undefined
+  authenticatorFor(map: string | null, pubkeyHex: string): AuthenticatorRecord | undefined
   /** Whether any passkey on the device opened a wallet under `rpId`. */
   hasOpeningBreadcrumb(map: string | null, rpId: string): boolean
 }

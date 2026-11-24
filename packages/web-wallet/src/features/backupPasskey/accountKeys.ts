@@ -6,8 +6,10 @@ import {
   parseKeyMetadata,
   resolveOxideIdentity,
   type BackupNudges,
+  type AuthenticatorRecord,
   type BackupRotationRecord,
   type ParsedKeyMetadata,
+  type PasskeyPolicy,
   type Query,
   type QueryFactory,
   type ReadonlyStore,
@@ -15,12 +17,7 @@ import {
   type Session,
   generationAddresses,
 } from "@obsidion/front-core"
-import { isPhysicalOnly, providerNameFor } from "@obsidion/passkey-web"
 import type { Address } from "viem"
-import {
-  authenticatorFor,
-  type AuthenticatorRecord,
-} from "../../platform/auth/WebPasskeyIdentityMap"
 import type { AccountHistory } from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
 import type { backupAddReleases } from "@obsidion/wallet-features/engine/backupPasskey/backupAddTime"
 
@@ -45,6 +42,18 @@ export type AccountKeys = {
 
 type AccountKeysParts = Pick<Session, "page" | "auth" | "device" | "wallet" | "contractService">
 
+/** The front-core reads the key list makes, which its tests replace. */
+export interface AccountKeyReads {
+  /** The L1 account the MSK's bootstrap owner names, verified against the session's addresses. */
+  resolveOxideIdentity: typeof resolveOxideIdentity
+  /** The MSK's bootstrap owner. */
+  deriveBootstrapKey: (
+    secretKey: Parameters<typeof deriveBootstrapKey>[0],
+  ) => Pick<ReturnType<typeof deriveBootstrapKey>, "address">
+}
+
+const READS: AccountKeyReads = { resolveOxideIdentity, deriveBootstrapKey }
+
 /** The sign-up passkey keeps its raw credential id; a backup passkey carries an envelope the opener accepts. */
 export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
   if (parsed.kind === "credential-id") return "Sign-up"
@@ -61,6 +70,7 @@ async function readAccountKeys(
   own: AccountKeysParts,
   address: string,
   signal: AbortSignal,
+  reads: AccountKeyReads,
 ): Promise<AccountKeys | "unverified"> {
   const { page, auth, device } = own
   const keys = await auth.sessionKeys()
@@ -70,11 +80,11 @@ async function readAccountKeys(
     own.contractService.ready(signal),
   ])
   const generations = await page.oxideGenerations(wallet, contractService)
-  const bootstrap = deriveBootstrapKey(keys.secretKey).address
+  const bootstrap = reads.deriveBootstrapKey(keys.secretKey).address
   const session = (await keys.authProvider.getPubkeys())
     .map((part) => part.toString("hex"))
     .join("")
-  const identity = await resolveOxideIdentity(
+  const identity = await reads.resolveOxideIdentity(
     generations,
     bootstrap,
     address,
@@ -85,28 +95,35 @@ async function readAccountKeys(
   if (identity.kind === "unverified" || identity.kind === "none") return "unverified"
   if (identity.kind !== "verified") throw new WalletError("unknown", `identity ${identity.kind}`)
   const { entries, authKeyCount } = await page.readAuthKeys(identity.identity.account)
+  const { passkey, identityMap } = page.platform
   const rows = entries.map((entry): Row => {
     const pubkeyHex = authKeyPubkeyHex(entry) ?? `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`
     return {
       pubkeyHex,
       label: keyLabel(parseKeyMetadata(entry.metadata)),
       signsHere: pubkeyHex === session,
-      provider: providerFor(authenticatorFor(device.get().passkeyMap, pubkeyHex)),
+      provider: providerFor(
+        passkey,
+        identityMap.authenticatorFor(device.get().passkeyMap, pubkeyHex),
+      ),
     }
   })
   return { rows, authKeyCount, owner: identity.identity.account, session }
 }
 
 /** The manager this browser recorded for a key; a hardware key no table names is called what it is. */
-function providerFor(record: AuthenticatorRecord | undefined): string | undefined {
+function providerFor(
+  passkey: Pick<PasskeyPolicy, "providerName" | "isPhysicalOnly">,
+  record: AuthenticatorRecord | undefined,
+): string | undefined {
   if (!record) return undefined
-  const named = providerNameFor(record.prfAaguid)
+  const named = passkey.providerName(record.prfAaguid)
   if (named) return named
   const securityKey =
     record.securityKey ||
     record.authenticatorType === "security-key" ||
     Boolean(record.inferredTransports) ||
-    isPhysicalOnly(record.transports)
+    passkey.isPhysicalOnly(record.transports)
   return securityKey ? "Security key" : undefined
 }
 
@@ -117,9 +134,10 @@ function providerFor(record: AuthenticatorRecord | undefined): string | undefine
 export const accountKeys = (
   query: QueryFactory,
   own: AccountKeysParts,
+  reads: AccountKeyReads = READS,
 ): Query<[address: string], AccountKeys | "unverified"> =>
   query<[address: string], AccountKeys | "unverified">("accountKeys", {
-    load: (address, signal) => readAccountKeys(own, address, signal),
+    load: (address, signal) => readAccountKeys(own, address, signal, reads),
     stale: 0,
   })
 

@@ -35,6 +35,7 @@ const passkey: PasskeyPolicy = {
   written: () => false,
   backupRefusal: () => undefined,
   providerName: () => undefined,
+  isPhysicalOnly: () => false,
 }
 
 const screen = (onLaptop: boolean, reach = "reachable"): GateScreen => ({

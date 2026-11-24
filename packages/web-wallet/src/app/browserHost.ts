@@ -7,6 +7,7 @@ import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
 import {
   isPasskeyCancelled,
   isPasskeyPolicyError,
+  isPhysicalOnly,
   mayStartLaptopCeremony,
   passkeyWritten,
   PhoneUnreachableError,
@@ -94,6 +95,7 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       written: (error) => passkeyWritten(error),
       backupRefusal: (error) => backupRefusal(error),
       providerName: (aaguid) => providerNameFor(aaguid),
+      isPhysicalOnly: (transports) => isPhysicalOnly(transports),
     },
     session: {
       activeNamespace,
