@@ -13,8 +13,8 @@ const m = vi.hoisted(() => ({
   settle: vi.fn(),
   producing: vi.fn(),
 }))
-vi.mock("@obsidion/front-core", () => ({ runMetadataMigration: m.register }))
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   FrozenMetadataMigrationSource: class {},
   // One batch per candidate that moves at least the minimum.
   planFrozenSelfRefunds: (o: { candidates: { amount: string }[]; minimumAmount: bigint }) =>
@@ -22,11 +22,13 @@ vi.mock("@obsidion/sdk", () => ({
       .filter((c) => BigInt(c.amount) >= o.minimumAmount)
       .map((c) => ({ amount: BigInt(c.amount) })),
 }))
-vi.mock("../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
-}))
+const page = {
+  now: () => Date.now(),
+  chain: { l1Client: () => ({ getBlockNumber: async () => 100n } as never) },
+  platform: { storage: { account: {} as never } },
+}
 // Ethereum is read again at once rather than after a live network's interval.
-const exit = () => zkMoneyExit({} as never, {} as never, createPace({ maxMs: 0 }))
+const exit = () => zkMoneyExit({} as never, page, createPace({ maxMs: 0 }), m.register)
 vi.mock("../../../src/features/withdraw/oldVersionWithdrawals", () => ({
   getOldVersionWithdrawalStore: () => ({
     load: async () => {},

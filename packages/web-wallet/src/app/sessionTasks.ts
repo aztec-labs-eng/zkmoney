@@ -522,7 +522,7 @@ export function sessionFront(
         wallet,
         records: session.rollup.oldVersionWithdrawals(),
         settle: (id, wallet) =>
-          settleOldVersionWithdrawal(session.page.config, refundedMoves(session), id, (hash) =>
+          settleOldVersionWithdrawal(session.page, refundedMoves(session), id, (hash) =>
             broadcastState(wallet, hash),
           ),
       }),

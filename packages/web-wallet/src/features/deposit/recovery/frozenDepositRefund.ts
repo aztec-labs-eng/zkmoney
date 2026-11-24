@@ -7,14 +7,20 @@ import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { SipaDeposit, Session, L1ExitChannel } from "@obsidion/front-core"
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
-import { l1PublicClient } from "../../../config/oxideTuple"
-import { createWebMetadataMigration } from "../../migration/createWebMetadataMigration"
+import {
+  createWebMetadataMigration,
+  type MigrationAuth,
+  type MigrationSession,
+} from "../../migration/createWebMetadataMigration"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
   type WithdrawableSource,
 } from "../../migration/oldVersionWithdraw"
-import { sweptDepositsOf } from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
+import {
+  sweptDepositsOf,
+  type OpenSourceChain,
+} from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
 import { portalContract, refundedMoves } from "@obsidion/front-core"
 import {
   runFrozenExit,
@@ -34,19 +40,23 @@ export interface FrozenDeposit {
   decimals: number
 }
 
+/** The session a refund is for, with the auth its migration run signs with. */
+export type FrozenDepositSession = MigrationSession & { auth: MigrationAuth }
+
 /**
  * `record`'s sweeps into a frozen old version's portal, or null when no such portal holds any. The
  * migration check may not know the address, so its sweeps go to the refund runtime with it.
+ * `sourceChain` opens the account's chain on the portal's tuple.
  */
 export async function findFrozenDeposit(
-  session: Session,
+  session: FrozenDepositSession,
   record: SipaDeposit,
+  sourceChain: OpenSourceChain,
 ): Promise<FrozenDeposit | null> {
   const { sipaDeposits, wallet, account, token, contractService, auth, page } = session
-  const { config } = session.page
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!account || !token) throw new Error(copy.signInToRefund)
-  const publicClient = l1PublicClient(config)
+  const publicClient = page.chain.l1Client()
   const [current, sources, head] = await Promise.all([
     session.page.chain.oxideTuple.read(),
     session.page.chain.retiredRollupSources.read(),
@@ -79,6 +89,7 @@ export async function findFrozenDeposit(
             deposits: sipaDeposits,
             auth,
             own: session,
+            sourceChain,
             handle: session.identity.get().value?.handle,
             contractService: await contractService.ready(),
             toTokenService: await token.ready(),
@@ -118,7 +129,7 @@ export async function refundFrozenDeposit(
   channel: L1ExitChannel,
   onBatch?: (progress: FrozenExitProgress) => void,
 ) {
-  const exit = await openOldVersionExit(session.page.config, found.source, channel.target)
+  const exit = await openOldVersionExit(session.page, found.source, channel.target)
   const runtime: FrozenExitRuntime = {
     build: (...args) => exit.runtime.build(...args),
     candidates: async (opts) => {

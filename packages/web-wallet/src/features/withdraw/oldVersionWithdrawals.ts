@@ -3,24 +3,34 @@
  * pending until the old portals ran every refund or L2 dropped its broadcast. A closed tab resumes
  * the check in the wallet runtime.
  */
-import { OxidePortalAbi } from "@oxide/l1-contracts"
 import type { Address, Hex, PublicClient } from "viem"
 import {
   OldVersionWithdrawalStorage,
   SWAP_STUCK_THRESHOLD_MS,
   type BroadcastTxState,
   type OldVersionWithdrawal,
+  type PageChainCore,
   type RefundedMoves,
+  type WalletPlatform,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { OxidePortalAbi } from "@obsidion/sdk"
+
+type AccountStorage = WalletPlatform["storage"]["account"]
+
+/** What the records read: the L1 the old portals ran their refunds on, and the account's storage. */
+export interface OldVersionPage {
+  chain: Pick<PageChainCore, "l1Client">
+  platform: { storage: Pick<WalletPlatform["storage"], "account"> }
+}
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-let store: OldVersionWithdrawalStorage | undefined
+const stores = new WeakMap<AccountStorage, OldVersionWithdrawalStorage>()
 
-export function getOldVersionWithdrawalStore(): OldVersionWithdrawalStorage {
-  return (store ??= new OldVersionWithdrawalStorage(webStorage))
+/** The records kept in the account's `storage`: one store for each storage, which every reader shares. */
+export function getOldVersionWithdrawalStore(storage: AccountStorage): OldVersionWithdrawalStorage {
+  let store = stores.get(storage)
+  if (!store) stores.set(storage, (store = new OldVersionWithdrawalStorage(storage)))
+  return store
 }
 
 /** What a withdrawal sends, net of tips, in 18-decimal USD: every refund L2 did not drop. */
@@ -48,7 +58,7 @@ export function setProducingOldVersionWithdrawal(id: string | undefined) {
  * before Run swap manually. A refund needs no L2 network proof, so its relayer runs it once its
  * broadcast lands.
  */
-export function oldVersionRefundOffer(record: OldVersionWithdrawal, now = Date.now()) {
+export function oldVersionRefundOffer(record: OldVersionWithdrawal, now: number) {
   if (record.phase !== "sending" || record.id === producing) return undefined
   return record.refunds.find(
     (r) =>
@@ -84,12 +94,12 @@ type RefundedDeposits = NonNullable<OldVersionWithdrawal["refunds"][number]["dep
  * them into the latest copy of the record. Resolves to the record as saved.
  */
 export async function settleOldVersionWithdrawal(
-  config: WebWalletConfig,
+  page: OldVersionPage,
   moves: RefundedMoves,
   id: string,
   l2State?: (txHash: string) => Promise<BroadcastTxState>,
 ) {
-  const records = getOldVersionWithdrawalStore()
+  const records = getOldVersionWithdrawalStore(page.platform.storage.account)
   await records.load()
   const record = records.get(id)
   if (!record || record.phase !== "sending") return record
@@ -102,7 +112,7 @@ export async function settleOldVersionWithdrawal(
     record.refunds.map(async (refund) => {
       if (refund.l1TxHash || refund.dropped) return
       const l1TxHash = await refundTx(
-        l1PublicClient(config),
+        page.chain.l1Client(),
         refund.portal as Address,
         refund.ids,
         BigInt(record.fromBlock),
@@ -142,12 +152,13 @@ function withPhase(record: OldVersionWithdrawal): OldVersionWithdrawal {
  * the record anymore, since the offer skips one that does, so no refund joins it after this.
  */
 export async function noteSelfRefunded(
+  page: Pick<OldVersionPage, "platform">,
   moves: RefundedMoves,
   id: string,
   refund: OldVersionWithdrawal["refunds"][number],
   l1TxHash: Hex,
 ) {
-  const records = getOldVersionWithdrawalStore()
+  const records = getOldVersionWithdrawalStore(page.platform.storage.account)
   await records.load()
   const to = records.get(id)?.to as Address | undefined
   const next = await records.update(id, (latest) =>

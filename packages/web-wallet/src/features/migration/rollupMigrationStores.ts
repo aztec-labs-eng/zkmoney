@@ -24,6 +24,6 @@ export function rollupMigrationStores(): RollupMigrationStores {
   return {
     upgrades: UpgradeActivity.get(webStorage),
     oldVersionWithdrawals: () =>
-      (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore())),
+      (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore(webStorage))),
   }
 }

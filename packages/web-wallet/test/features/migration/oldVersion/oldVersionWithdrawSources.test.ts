@@ -1,10 +1,8 @@
-import { act, createElement } from "react"
-import { createRoot } from "react-dom/client"
 import { describe, expect, it, vi } from "vitest"
 import {
   setWithdrawableSources,
   skipUnrefundableSource,
-  useWithdrawableSources,
+  withdrawableSources,
 } from "../../../../src/features/migration/oldVersionWithdraw"
 const source = (portal: string) => ({ source: { portal }, savings: false, open: vi.fn() } as never)
 
@@ -13,23 +11,10 @@ describe("withdrawable sources", () => {
     const sources = [source("0xA"), source("0xB")]
     setWithdrawableSources(sources)
     skipUnrefundableSource({ portal: "0xa" } as never)
-    const shown = () => {
-      let value: readonly { source: { portal: string } }[] = []
-      const root = createRoot(document.createElement("div"))
-      act(() =>
-        root.render(
-          createElement(() => {
-            value = useWithdrawableSources()
-            return null
-          }),
-        ),
-      )
-      act(() => root.unmount())
-      return value
-    }
-    expect(shown().map((s) => s.source.portal)).toEqual(["0xB"])
+    const shown = () => withdrawableSources.get().map((s) => s.source.portal)
+    expect(shown()).toEqual(["0xB"])
 
     setWithdrawableSources(sources)
-    expect(shown().map((s) => s.source.portal)).toEqual(["0xB"])
+    expect(shown()).toEqual(["0xB"])
   })
 })

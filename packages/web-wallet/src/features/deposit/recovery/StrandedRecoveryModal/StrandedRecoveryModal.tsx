@@ -8,6 +8,7 @@ import {
   TextField,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
+import { sourceChainOpener } from "../../../../platform/sourceChain"
 import { useSession } from "../../../../session/session"
 import { Modal } from "../../../../ui/Modal"
 import { DepositExitModal } from "../../DepositExitModal/DepositExitModal"
@@ -56,7 +57,7 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
           sipa as Address,
           token as Address,
           networkId,
-          previousVersion,
+          previousVersion ? sourceChainOpener(session.page, session.auth) : undefined,
         ),
       )
     } catch (e) {

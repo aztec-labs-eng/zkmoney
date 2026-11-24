@@ -11,8 +11,6 @@ import {
   type RefundedMoves,
 } from "@obsidion/front-core"
 import { FrozenMetadataMigrationSource, planFrozenSelfRefunds } from "@obsidion/sdk"
-import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
 import type { Pace } from "@obsidion/core/cadence"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
 import type { FrozenExitRead } from "@obsidion/wallet-features/engine/withdraw/frozenExitRun"
@@ -22,6 +20,7 @@ import {
   setProducingOldVersionWithdrawal,
   settleOldVersionWithdrawal,
   withdrawalSent,
+  type OldVersionPage,
 } from "./oldVersionWithdrawals"
 
 export type ZkMoneyExitStage = "preparing" | "sending"
@@ -70,34 +69,37 @@ async function openSource(ws: WithdrawableSource) {
 }
 
 /** Drives this version's registration run to its end: the name record and recurring sponsorship. */
-async function register(ws: WithdrawableSource) {
+async function register(ws: WithdrawableSource, run: typeof runMetadataMigration) {
   const { controller } = await ws.registration()
   await controller.load()
-  const record = await runMetadataMigration(controller, { signal: new AbortController().signal })
+  const record = await run(controller, { signal: new AbortController().signal })
   if (record?.phase !== "done")
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(record?.error ?? "Your account couldn't be set up on this version. Try again.")
 }
 
-async function inFlight() {
-  const records = getOldVersionWithdrawalStore()
+/** What a run reads: the records' page, and its wall time. */
+export type ZkMoneyExitPage = OldVersionPage & { now: () => number }
+
+async function inFlight(page: OldVersionPage) {
+  const records = getOldVersionWithdrawalStore(page.platform.storage.account)
   await records.load()
   return pendingRefundIds(records.list())
 }
 
 async function settled(
-  config: WebWalletConfig,
+  page: ZkMoneyExitPage,
   moves: RefundedMoves,
   id: string,
   pace: Pick<Pace, "wait">,
 ) {
-  for (const end = Date.now() + CONFIRM_TIMEOUT_MS; ; await pace.wait(POLL_MS)) {
-    const record = await settleOldVersionWithdrawal(config, moves, id)
+  for (const end = page.now() + CONFIRM_TIMEOUT_MS; ; await pace.wait(POLL_MS)) {
+    const record = await settleOldVersionWithdrawal(page, moves, id)
     if (record?.phase === "done") return record
     if (record?.phase === "failed")
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("Your withdrawal didn't go through. Nothing moved.")
-    if (Date.now() > end)
+    if (page.now() > end)
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
         "Your withdrawal is sent, but Ethereum has not run it yet. Activity shows it until it does.",
@@ -105,11 +107,15 @@ async function settled(
   }
 }
 
-/** `pace`: the page's, which the wait for each refund to settle reads on. */
+/**
+ * `pace`: the page's, which the wait for each refund to settle reads on. `run` drives the name
+ * claim's registration run; a test passes a fake in its place.
+ */
 export function zkMoneyExit(
   moves: RefundedMoves,
-  config: WebWalletConfig,
+  page: ZkMoneyExitPage,
   pace: Pick<Pace, "wait">,
+  run: typeof runMetadataMigration = runMetadataMigration,
 ): ZkMoneyExit {
   return {
     async fee(reads) {
@@ -117,7 +123,7 @@ export function zkMoneyExit(
         moving: { main: 0n, savings: 0n },
         tips: { main: 0n, savings: 0n },
       }
-      const skip = await inFlight()
+      const skip = await inFlight(page)
       for (const { ws, read } of reads) {
         const batches = planFrozenSelfRefunds({
           ...read,
@@ -133,15 +139,15 @@ export function zkMoneyExit(
 
     async run(sources, to, onStage, usd) {
       onStage("preparing")
-      if (sources[0]) await register(sources[0])
-      const records = getOldVersionWithdrawalStore()
-      const skip = await inFlight()
+      if (sources[0]) await register(sources[0], run)
+      const records = getOldVersionWithdrawalStore(page.platform.storage.account)
+      const skip = await inFlight(page)
       const base: OldVersionWithdrawal = {
         id: crypto.randomUUID(),
-        startTime: Date.now(),
+        startTime: page.now(),
         to,
         feeUsd: "0",
-        fromBlock: String(await l1PublicClient(config).getBlockNumber()),
+        fromBlock: String(await page.chain.l1Client().getBlockNumber()),
         refunds: [],
         phase: "sending",
       }
@@ -170,7 +176,7 @@ export function zkMoneyExit(
                     deposits,
                     usd: String(usd(ws, amount - WITHDRAW_RELAYER_TIP)),
                     l2TxHash: txHash,
-                    sentAt: Date.now(),
+                    sentAt: page.now(),
                   },
                 ],
               })
@@ -189,7 +195,7 @@ export function zkMoneyExit(
         throw new Error("Nothing is left to send. A withdrawal on its way shows in Activity.")
       // Every refund is broadcast, so closing the app now loses nothing.
       onStage("sending")
-      const done = await settled(config, moves, base.id, pace)
+      const done = await settled(page, moves, base.id, pace)
       const hash = done.refunds.at(-1)?.l1TxHash as Hex | undefined
       return { sent: withdrawalSent(done), left, ...(hash ? { hash } : {}) }
     },

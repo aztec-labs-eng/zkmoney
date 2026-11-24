@@ -3,14 +3,11 @@
  * the user's own L1 address. The user's L1 wallet submits each refund and pays its gas, so no relayer
  * and no sponsorship on this version is needed.
  */
-import { memoryStore } from "@obsidion/front-core"
-import { useSyncExternalStore } from "react"
+import { memoryStore, type PageChainCore } from "@obsidion/front-core"
 import { erc20Abi, type Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { FrozenMetadataMigrationSource } from "@obsidion/sdk"
-import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
 import type { FrozenExitRuntime } from "@obsidion/wallet-features/engine/withdraw/frozenExitRun"
 import type { createWebMetadataMigration } from "./createWebMetadataMigration"
 
@@ -56,9 +53,8 @@ export function withdrawableSourceFor(portal: string): WithdrawableSource | unde
   return published.find((s) => s.source.portal.toLowerCase() === portal.toLowerCase())
 }
 
-export function useWithdrawableSources(): readonly WithdrawableSource[] {
-  return useSyncExternalStore(withdrawable.subscribe, withdrawable.get)
-}
+/** What Withdraw offers: the published sources, less those no batch refunds. */
+export const withdrawableSources = withdrawable.readonly
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const withdrawals = memoryStore(0)
@@ -69,9 +65,7 @@ export function noteOldVersionWithdrawn(): void {
 }
 
 /** Changes after each withdrawal. */
-export function useOldVersionWithdrawals(): number {
-  return useSyncExternalStore(withdrawals.subscribe, withdrawals.get)
-}
+export const oldVersionWithdrawals = withdrawals.readonly
 
 export interface OldVersionExit {
   runtime: FrozenExitRuntime
@@ -86,11 +80,11 @@ export interface OldVersionExit {
 
 /** A source's refund runtime. Without `recipient`, which submits each refund, it only reads. */
 export async function openOldVersionExit(
-  config: WebWalletConfig,
+  page: { chain: Pick<PageChainCore, "l1Client"> },
   { source, open }: Pick<WithdrawableSource, "source" | "open">,
   recipient?: Address,
 ): Promise<OldVersionExit> {
-  const client = l1PublicClient(config)
+  const client = page.chain.l1Client()
   const token = bridgeUnderlying(source) as Address
   const [session, symbol, decimals] = await Promise.all([
     open(recipient),

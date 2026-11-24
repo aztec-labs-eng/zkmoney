@@ -426,8 +426,9 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
 function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> }) {
   const { l1TxUrl } = useL1Links()
   const host = useActivityHost()
+  const { page } = useSession()
   const { record } = item
-  const stuck = oldVersionRefundOffer(record)
+  const stuck = oldVersionRefundOffer(record, page.now())
   const hash = record.refunds.at(-1)?.l1TxHash
   const url = hash && l1TxUrl(hash)
   return (

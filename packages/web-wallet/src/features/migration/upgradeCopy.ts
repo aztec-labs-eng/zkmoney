@@ -1,8 +1,8 @@
 import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/front-core"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import type { SavingsAccount } from "@obsidion/front-core"
-import type { UpgradeStatus } from "./migrationDialog"
-import { usdBalance } from "../../ui/format"
+import type { UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeState"
+import { usdBalance } from "@obsidion/wallet-features/format"
 
 /** Where a run stands, as the upgrade dialog says it. */
 export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {

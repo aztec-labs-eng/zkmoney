@@ -41,7 +41,7 @@ export function OldVersionRefundExitModal({
         </>
       }
       buttonTitle="Process manually"
-      run={(opts) => selfRefundOldVersion(config, refundedMoves(session), record, refund, opts)}
+      run={(opts) => selfRefundOldVersion(page, refundedMoves(session), record, refund, opts)}
       onError={(e) => {
         fireEvent("action_failed", {
           action: "withdraw:old-version-self-refund",

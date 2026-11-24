@@ -4,29 +4,29 @@
  * recipient changes, as a relayer would name itself: the proof and the enclave's signature leave it
  * open. The channel's `target` takes the tip, as in `selfFinalize`.
  */
-import type { Pace } from "@obsidion/core/cadence"
 import { toHex, type Address, type Hex } from "viem"
-import type { Config } from "wagmi"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type {
   OldVersionRefund,
   OldVersionWithdrawal,
   L1ExitChannel,
   L1ExitStage,
+  PageChainConfig,
   RefundedMoves,
+  WalletPlatform,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { usdAtomicFloor } from "../../ui/format"
-import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
+import { usdAtomicFloor } from "@obsidion/wallet-features/format"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
   withdrawableSourceFor,
   type OldVersionExit,
 } from "../migration/oldVersionWithdraw"
-import { noteSelfRefunded, settleOldVersionWithdrawal } from "./oldVersionWithdrawals"
+import {
+  noteSelfRefunded,
+  settleOldVersionWithdrawal,
+  type OldVersionPage,
+} from "./oldVersionWithdrawals"
 
 const ALREADY_RAN =
   "A relayer sent this withdrawal first and the funds have already reached the recipient."
@@ -97,13 +97,16 @@ export async function selfRefundOldVersionWithdrawal(
 }
 
 export interface SelfRefundOptions {
-  wagmi: Config
   /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
   from?: Hex
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
-  /** The page's: the L1 receipt wait polls at its interval. */
-  pace: Pick<Pace, "foreignMs">
+}
+
+/** What a self-refund reads: the records' page, its chain's id and the front's L1 exits. */
+export interface SelfRefundPage extends OldVersionPage {
+  config: Pick<PageChainConfig, "l1ChainId">
+  platform: OldVersionPage["platform"] & Pick<WalletPlatform, "l1">
 }
 
 /**
@@ -111,22 +114,17 @@ export interface SelfRefundOptions {
  * calldata is built, so there the tip goes to the withdrawal's own recipient.
  */
 async function refundChannel(
-  config: WebWalletConfig,
+  page: SelfRefundPage,
   record: OldVersionWithdrawal,
   refund: OldVersionRefund,
   opts: SelfRefundOptions,
 ): Promise<L1ExitChannel> {
-  if (!isDesktopL1SubmitActive())
-    return await injectedWalletChannel(config, {
-      pace: opts.pace,
-      wagmi: opts.wagmi,
-      from: opts.from,
-      onStage: opts.onStage,
-    })
-  return desktopBridgeChannel({
+  const { l1 } = page.platform
+  if (!l1.viaHelperPage()) return await l1.walletChannel({ from: opts.from, onStage: opts.onStage })
+  return l1.helperPageChannel({
     destination: record.to as Address,
-    chainId: config.l1ChainId,
-    publicClient: l1PublicClient(config),
+    chainId: page.config.l1ChainId,
+    publicClient: page.chain.l1Client(),
     display: {
       title: "Send your zk.money withdrawal",
       lines: [
@@ -136,13 +134,12 @@ async function refundChannel(
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
-    pace: opts.pace,
   })
 }
 
 /** Send `refund` of `record` over whichever channel this build has. Resolves to the L1 tx hash. */
 export async function selfRefundOldVersion(
-  config: WebWalletConfig,
+  page: SelfRefundPage,
   moves: RefundedMoves,
   record: OldVersionWithdrawal,
   refund: OldVersionRefund,
@@ -153,10 +150,10 @@ export async function selfRefundOldVersion(
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Your old version's funds aren't loaded yet. Try again in a little while.")
   const hash = await selfRefundOldVersionWithdrawal(record, refund, {
-    channel: await refundChannel(config, record, refund, opts),
-    open: (tipRecipient) => openOldVersionExit(config, source, tipRecipient),
-    settle: (id) => settleOldVersionWithdrawal(config, moves, id),
-    saveRun: (id, run, hash) => noteSelfRefunded(moves, id, run, hash),
+    channel: await refundChannel(page, record, refund, opts),
+    open: (tipRecipient) => openOldVersionExit(page, source, tipRecipient),
+    settle: (id) => settleOldVersionWithdrawal(page, moves, id),
+    saveRun: (id, run, hash) => noteSelfRefunded(page, moves, id, run, hash),
   })
   // The old version holds less now: Home and Withdraw read it again.
   noteOldVersionWithdrawn()
