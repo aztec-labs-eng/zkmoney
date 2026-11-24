@@ -22,6 +22,7 @@ import {
   type PrimedReads,
   createSignupStash,
   depositCapacityRegistry,
+  l1Balances,
 } from "@obsidion/front-core"
 import { createNode, Network } from "@obsidion/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
@@ -55,7 +56,6 @@ import { chainClock } from "@obsidion/front-core"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
 import { networkReadiness } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
 import { l1PublicClient } from "../../src/config/oxideTuple"
-import { l1Balances } from "../../src/features/deposit/l1Balances"
 import { pageBackupReminder } from "../../src/features/backupPasskey/backupReminder"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */

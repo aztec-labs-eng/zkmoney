@@ -17,11 +17,12 @@ import {
   SELF_SLOTS,
   selfDeployment,
   type IdentityView,
+  windowKeys,
+  type SipaKeys,
 } from "@obsidion/front-core"
 import { selfSipaNonce } from "@obsidion/sdk"
 import { testPageChain } from "../../../support/pageChain"
 import { createSipaAddresses } from "../../../../src/features/deposit/sipaAddresses"
-import { windowKeys, type SipaKeys } from "../../../../src/features/deposit/sipaRail"
 import { defaultConfig } from "../../../support/page"
 import { testChain } from "../../../support/query"
 

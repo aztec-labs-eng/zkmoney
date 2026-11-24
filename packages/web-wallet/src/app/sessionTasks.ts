@@ -74,6 +74,10 @@ import {
   loadDepositDisplayFacts,
   tokenMetadata,
   refundedMoves,
+  readL1DepositTokenBalance,
+  resolverDeployments,
+  openSipaDiscovery,
+  openSipaKeys,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -114,9 +118,7 @@ import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { movedAccountCatchUp } from "@obsidion/wallet-features/engine/identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
-import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
-import { resolverDeployments, openSipaDiscovery, openSipaKeys } from "../features/deposit/sipaRail"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { historicImports } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
 import { upgradeStatusStore } from "../features/migration/migrationDialog"

@@ -6,7 +6,11 @@
 import { createPace } from "@obsidion/core/cadence"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
-import { createPortalCapacityStore, type PortalCapacityStore } from "@obsidion/front-core"
+import {
+  createPortalCapacityStore,
+  type PortalCapacityStore,
+  type L1TokenBalance,
+} from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
@@ -21,7 +25,6 @@ import {
   FundingPreflightError,
   runFundingPreflight,
 } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
-import type { L1TokenBalance } from "../../../src/features/deposit/l1DepositTokenBalance"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { testQuery } from "../../support/query"
 const pace = createPace()

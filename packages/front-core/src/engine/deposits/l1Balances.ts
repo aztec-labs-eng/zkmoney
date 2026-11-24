@@ -1,4 +1,4 @@
-import type { Query, QueryFactory } from "@obsidion/front-core"
+import type { Query, QueryFactory } from "../runtime/query"
 import type { Address } from "viem"
 import type { L1TokenBalance } from "./l1DepositTokenBalance"
 

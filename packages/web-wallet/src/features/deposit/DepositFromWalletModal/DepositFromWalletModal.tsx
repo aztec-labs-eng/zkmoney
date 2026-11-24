@@ -12,6 +12,7 @@ import {
   type UsdValuation,
   settlementOf,
   type DepositTokenOption,
+  amountExceedsBalance,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
@@ -36,7 +37,6 @@ import { DepositReview } from "../DepositReview/DepositReview"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useCopy } from "../../../ui/hooks"
-import { amountExceedsBalance } from "../l1DepositTokenBalance"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
 import type { DepositStage } from "../sipaAddresses"

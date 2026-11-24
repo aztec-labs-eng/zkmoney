@@ -20,26 +20,26 @@ import {
   deriveBootstrapKey,
   deriveSelfSipaKey,
   deriveStealthKey,
-  keyedService,
-  readResolverDeployments,
-  service,
-  setupSipaDiscovery,
-  WalletError,
-  sipaRowFundingTokens,
-  sipaRows,
-  type KeyedService,
-  type QueryFactory,
-  type ResolverDeployment,
-  type Service,
-  type SipaRow,
-  tokenMetadata,
-} from "@obsidion/front-core"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
+} from "../../oxide/oxideAccountKeys"
+import { keyedService, service, type KeyedService, type Service } from "../runtime/service"
+import { readResolverDeployments, type ResolverDeployment } from "../../oxide/resolverPayments"
+import { setupSipaDiscovery } from "../../oxide/sipaDiscovery"
+import { sipaRowFundingTokens, sipaRows, type SipaRow } from "../../oxide/sipaRows"
+import type { QueryFactory } from "../runtime/query"
+import { tokenMetadata } from "./depositTokens"
+import { WalletError } from "../errors"
+import { l1PublicClient, type PageChainConfig, type PageChainCore } from "../page/pageChain"
+import { requireTupleField } from "../registration/registrationFacts"
+
+/** What the rail reads of the page. */
+export interface SipaRailPage {
+  config: Pick<PageChainConfig, "l1ChainId" | "l1Chain" | "l1RpcUrl" | "network">
+  chain: PageChainCore
+}
 
 /** The pinned deployment's token, which every self-derived address names before it is funded. */
 export async function pinnedToken(
-  page: PageFacts,
+  page: SipaRailPage,
   tuple: OxideEnvTuple,
 ): Promise<{ address: Address; symbol: string; decimals: number }> {
   const address = requireTupleField(tuple, "token") as Address
@@ -47,7 +47,7 @@ export async function pinnedToken(
 }
 
 /** The pinned table's rows the pipeline claims through, each token's metadata read off L1. */
-export async function railRows({ config, chain }: PageFacts): Promise<SipaRow[]> {
+export async function railRows({ config, chain }: SipaRailPage): Promise<SipaRow[]> {
   const table = await chain.deploymentTable.read()
   return sipaRows(table, config.l1ChainId, (token) => tokenMetadata({ chain }, token))
 }
@@ -75,7 +75,7 @@ export const windowKeys = ({ stealthKey, msk, recipient }: SipaKeys) => ({
 
 /** The account's SIPA keys, rebuilt with the account. */
 export function openSipaKeys(
-  page: PageFacts,
+  page: SipaRailPage,
   wallet: Service<ObsidionWallet>,
   account: Service<ObsidionAccount>,
   secretKey: () => Promise<Fr | null | undefined>,
@@ -116,7 +116,7 @@ export interface SipaDiscovery {
  * Built once something asks for it.
  */
 export function openSipaDiscovery(
-  { config, chain }: PageFacts,
+  { config, chain }: SipaRailPage,
   wallet: Service<ObsidionWallet>,
   contractService: Service<ContractService>,
 ): KeyedService<[], SipaDiscovery> {
@@ -154,7 +154,7 @@ export function openSipaDiscovery(
 const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
 
 /** The resolver's deployments for the account's keys, read again once stale or after a failure. */
-export function resolverDeployments(query: QueryFactory, page: PageFacts) {
+export function resolverDeployments(query: QueryFactory, page: SipaRailPage) {
   const { config, chain } = page
   return query<[SipaKeys], ResolverDeployment[]>("resolverDeployments", {
     load: async (keys) => {

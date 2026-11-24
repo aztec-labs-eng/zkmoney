@@ -14,6 +14,7 @@ import {
   openDatabase,
   service,
   type SipaDeposit,
+  type SipaKeys,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
@@ -23,7 +24,6 @@ import {
   createSipaAddresses,
   type SipaAddresses,
 } from "../../../src/features/deposit/sipaAddresses"
-import type { SipaKeys } from "../../../src/features/deposit/sipaRail"
 import { defaultConfig } from "../../support/page"
 import { answered } from "../../support/query"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"

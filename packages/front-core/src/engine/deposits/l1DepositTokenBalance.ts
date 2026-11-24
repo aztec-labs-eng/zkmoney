@@ -1,8 +1,8 @@
 import { erc20Abi, formatUnits, parseUnits, type Address } from "viem"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
-import { isNativeToken } from "./bridgeChains"
-import { tokenMetadata } from "@obsidion/front-core"
+import { isNativeEth } from "../../oxide/sipaFunding"
+import { l1PublicClient, type PageChainConfig, type PageChainCore } from "../page/pageChain"
+import { requireTupleField } from "../registration/registrationFacts"
+import { tokenMetadata } from "./depositTokens"
 
 export type L1TokenBalance = {
   /** Raw ERC-20 units. */
@@ -41,10 +41,19 @@ export function amountExceedsBalance(amountDisplay: string, balance: L1TokenBala
 export async function readL1DepositTokenBalance(
   account: Address,
   token: Address | undefined,
-  { config, chain }: PageFacts,
+  {
+    config,
+    chain,
+  }: {
+    config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">
+    chain: Pick<
+      PageChainCore,
+      "oxideTuple" | "oxideDeployment" | "deploymentTable" | "tokenMetadata"
+    >
+  },
 ): Promise<L1TokenBalance> {
   const client = l1PublicClient(config)
-  if (token && isNativeToken(token)) {
+  if (token && isNativeEth(token)) {
     const { symbol, decimals } = config.l1Chain.nativeCurrency
     return l1TokenBalance(await client.getBalance({ address: account }), decimals, symbol)
   }
