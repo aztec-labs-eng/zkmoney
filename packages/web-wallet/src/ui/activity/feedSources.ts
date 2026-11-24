@@ -228,3 +228,13 @@ export function contactActivity(
     }),
   )
 }
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    reads: ActivityReads
+    feedBase: ReturnType<typeof feedBase>
+    homeRows: ReadonlyStore<RecordSet<Transaction>>
+    feed: ReadonlyStore<FeedSources>
+    contactActivity: ReadonlyStore<ContactActivitySources>
+  }
+}

@@ -2,8 +2,9 @@
 import { memoryStore, type ErrorCode, type ReadonlyStore } from "@obsidion/front-core"
 import type { DoublerGameParams } from "@obsidion/sdk"
 import { fmt } from "../../../lib/fmt"
-import type { Session } from "../../../session/session"
-import { failureCodeOf, isFlowCancelled, runOperation } from "../../operations/operations"
+import type { Session } from "@obsidion/front-core"
+import { failureCodeOf, runOperation } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../../operations/flowCancelled"
 import { doublerAmount } from "../doubler"
 import { shortDoublerUrl } from "../../shortLinks"
 import copy from "./NewDoublerScreen.copy"
@@ -43,6 +44,7 @@ export function openNewDoublerFlow(
       try {
         const opened = await runOperation(
           session,
+          isFlowCancelled,
           {
             operationId: crypto.randomUUID(),
             flow: "doubler-open",

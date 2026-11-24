@@ -2,11 +2,11 @@
 
 Each wallet domain's view Selectors, screen flows, Tasks and copy, written once for both fronts. The web wallet's views and the React Native app's screens draw what a Selector returns, in words from the domain's copy file. The React Native app runs these Selectors in Hermes, over stores mirrored from its hidden web view, so nothing here may need React, the DOM or a browser global.
 
-The package holds no domain yet. Domains move in from `packages/web-wallet/src/features/`, and `src/placeholder.ts` goes with the first one.
+Domains move in from `packages/web-wallet/src/features/`. The first is `operations`: the runner every user-started transaction goes through, and the Selectors over its records.
 
 ## Where it sits
 
-Above `@obsidion/front-core`, below `web-wallet`. It reaches front-core only through `@obsidion/front-core/headless`, never the root, `./react` or `./assets`. Its dependencies are declared in `package.json`, so `pnpm graph:check` fails if one of them ever imports it back.
+Above `@obsidion/front-core`, below `web-wallet`. It reaches front-core only through `@obsidion/front-core/headless`, never the root, `./react` or `./assets`, and only for types: Metro cannot resolve front-core's `.js` import specifiers, so a runtime import fails `pnpm test:hermes`. A runtime value both need, such as `TxInFlightError`, lives in `@obsidion/core`. Its dependencies are declared in `package.json`, so `pnpm graph:check` fails if one of them ever imports it back.
 
 ## Layout
 

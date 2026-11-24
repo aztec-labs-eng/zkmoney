@@ -21,7 +21,7 @@ import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { flowCopy } from "./operationCopy"
 import copy from "./OperationHandOff.copy"
 import { useSession } from "../../session/session"
-import { currentOperation } from "./operations"
+import { currentOperation } from "@obsidion/wallet-features/operations/operations"
 
 export interface OperationHandOffHandle {
   /** Leave now, as the hand-off would: the bell carries the operation, which runs on. */

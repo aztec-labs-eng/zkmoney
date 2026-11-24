@@ -10,7 +10,7 @@ import { loadRecords } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { runLinkBurn } from "../../../src/features/paylink/linkBurn"
-import type { OperationHandle } from "../../../src/features/operations/operations"
+import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { testCore, testPage } from "../../support/page"
 
 const fragment = encodePaylinkInline({

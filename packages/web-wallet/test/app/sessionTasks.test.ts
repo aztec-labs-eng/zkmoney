@@ -7,6 +7,8 @@ import {
   memoryBackend,
   openDatabase,
   registrationId,
+  openSession,
+  type SessionDeps,
 } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import type { WebWalletConfig } from "../../src/config/env"
@@ -17,7 +19,6 @@ import { stashClaimLink } from "../../src/features/paylink/claimStash"
 import { linkIdentity } from "../../src/features/paylink/linkIdentity"
 import { TICKET_CLAIM_IO } from "../../src/features/paylink/ticketClaim"
 import { tabStash } from "../../src/platform/storage/tabStash"
-import { openSession, type SessionDeps } from "../../src/session/session"
 import { PAYLINK_FRAGMENT } from "../fixtures/scanPayloads"
 import { testPage } from "../support/page"
 import { pendingRecord } from "../support/registrationFixtures"
@@ -35,7 +36,7 @@ afterEach(() => {
 
 /** An account's session whose wallet, account and token are ready, running only `names`. */
 function open(names: string[], over: Partial<Core> = {}, sessionOver: Partial<SessionDeps> = {}) {
-  let services: ReturnType<typeof sessionTasks>["services"] | undefined
+  let services: ReturnType<typeof sessionTasks>["parts"] | undefined
   let tasks: ReturnType<typeof sessionTasks>["tasks"] = []
   const features = (core: Core) => {
     const ready = {
@@ -45,7 +46,7 @@ function open(names: string[], over: Partial<Core> = {}, sessionOver: Partial<Se
       ...over,
     }
     const real = sessionTasks(ready as unknown as Core)
-    services = real.services
+    services = real.parts
     tasks = real.tasks.filter((t) => names.includes(t.name))
     return { ...real, tasks }
   }
@@ -65,7 +66,9 @@ function open(names: string[], over: Partial<Core> = {}, sessionOver: Partial<Se
     ...sessionOver,
   }
   const activeSince = vi.spyOn(deps.page.activeSince, "get").mockReturnValue(5)
-  const getSecretKey = vi.spyOn(deps.auth, "getSecretKey").mockResolvedValue(undefined as never)
+  const getSecretKey = vi
+    .spyOn(deps.page.auth, "getSecretKey")
+    .mockResolvedValue(undefined as never)
   const session = openSession(deps)
   ends.push(session.close)
   return { session, services: services!, tasks, previous, activeSince, getSecretKey }

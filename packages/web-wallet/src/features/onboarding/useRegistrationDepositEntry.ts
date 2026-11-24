@@ -9,11 +9,12 @@ import {
   isUnfundedSipaDeposit,
   registrationAt,
   type PendingRegistrationRecord,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useFundingTransfer } from "../registration/registrationFunding"
-import { useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 import { usdFigure } from "../../ui/format"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
 import { useDepositAdmission, useDepositShown } from "../registration/admission"

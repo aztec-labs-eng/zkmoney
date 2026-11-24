@@ -6,6 +6,8 @@ import {
   WalletError,
   deriveSwapEscrowRecoverySalt,
   type WithdrawalRecord,
+  accountKitOf,
+  type Chain,
 } from "@obsidion/front-core"
 import {
   acrossBridgeRoute,
@@ -22,7 +24,8 @@ import { requireTupleField } from "../../config/oxideTuple"
 import { usdBalance } from "../../ui/format"
 import type { PageFacts } from "../../session/pageChain"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
-import { runOperation } from "../operations/operations"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
 import {
   burnContext,
   runSponsoredBurn,
@@ -33,7 +36,6 @@ import {
 } from "./withdrawGateway"
 import { withdrawalExecutor } from "./withdrawalFee"
 import { readAcrossExit, requireAcrossEscrowFactory, type BridgeOutPriced } from "./bridgeOutQuote"
-import { accountKitOf, type Chain } from "../../session/session"
 
 /** What a bridge-out pays and lands, chosen and priced before the burn. */
 export interface BridgeOutChoice {
@@ -156,6 +158,7 @@ export function submitBridgeOut(
   const summary = `${usdBalance(formatUnits(amount, DEFAULT_DECIMALS))} to ${args.chain.name}`
   return runOperation(
     deps.session,
+    isFlowCancelled,
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     async (op) => {
       onStage("building")

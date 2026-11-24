@@ -40,7 +40,12 @@ import { healRegistrationDeposits, type RegistrationSeedStores } from "./registr
 import type { RegistrationPricing } from "./registrationPricing"
 import { registrationCandidates, seedRegistrationCandidates } from "./registrationRederive"
 import type { ClaimSponsorDeps } from "./claimSponsorship"
-import { sponsoredRailPending } from "./sponsoredRailReadiness"
+import type { createSubscriptionChecks } from "./subscriptionChecks"
+import { sponsoredRailPending, type RailQuery } from "./sponsoredRailReadiness"
+import type { fundingTransfers } from "./registrationFunding"
+import type { registrationRecovery } from "./registrationRecovery"
+import type { PastUser } from "./pastUser"
+import type { SignupStash } from "./signupStash"
 import type { RegistrationPending } from "./registrationRail"
 import { hasCustody, runDetectionTick, type WebDetectionDeps } from "./webRegistration"
 
@@ -327,4 +332,20 @@ export function sponsoredRail(
     poll: RAIL_RECHECK_MS,
     final: (waiting) => waiting === false,
   })()
+}
+
+declare module "@obsidion/front-core" {
+  interface SessionParts extends RegistrationPricing {
+    signup: SignupStash
+    pastUser: PastUser
+    confirmTag: (record: Pick<PendingRegistrationRecord, "sipaAddress">) => Promise<void>
+    registrationRecovery: ReturnType<typeof registrationRecovery>
+    fundingTransfers: ReturnType<typeof fundingTransfers>
+    railPending: RailQuery
+    subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
+  }
+  interface SessionTasks {
+    registrationIdentity: Task
+    registrationRefunds: Task
+  }
 }

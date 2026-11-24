@@ -16,6 +16,8 @@ import {
   within,
   type PendingRegistrationRecord,
   type RegistrationRoute,
+  chainOf,
+  type Session,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
@@ -50,7 +52,7 @@ import {
   saveIdentity,
   type OnboardingKeys,
 } from "../../../session/account"
-import { chainOf, handOffAccount, signedInAccount, type Session } from "../../../session/session"
+import { handOffAccount, signedInAccount } from "../../../session/session"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { isGateCancelled, PHONE_CREATION, type CeremonyGate } from "../../identity/ceremonyGate"
 import { isPasskeyNotOffered } from "../../identity/PasskeyRefusal"
@@ -1742,5 +1744,11 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       fastRefusals = 0
       latest().gate.cancel()
     },
+  }
+}
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    onboardingMock: (() => OnboardingMock | null) | undefined
   }
 }

@@ -39,11 +39,17 @@ import {
   type L1Call,
   type MovePorts,
   type MoveRecord,
+  type MoveRail,
   type MovesAccount,
   type ReadonlyStore,
   type RecordSet,
   type Service,
+  type Task,
   type WithdrawalRecord,
+  type moveQuotes,
+  type openMoves,
+  type vaultSwapQuotes,
+  type Session,
 } from "@obsidion/front-core"
 import {
   buildBurnReleaseArgs,
@@ -60,9 +66,11 @@ import {
 } from "@obsidion/sdk"
 import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { runOperation } from "../operations/operations"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
 import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
+import type { SavingsLine } from "./savingsLine"
 import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../limits/withdrawalLimit"
 import { l2TokenService } from "../token/l2TokenService"
 import { portalContract } from "@obsidion/front-core"
@@ -74,7 +82,6 @@ import {
   type BurnSession,
   type RescanToken,
 } from "../withdraw/withdrawGateway"
-import type { Session } from "../../session/session"
 import { moveSummary } from "./moveSummary"
 
 const RETRY = { baseMs: 30_000, maxMs: 30_000 }
@@ -287,7 +294,7 @@ function browserAccount(
     const vaultSwapping = request.intoHoldingId !== undefined
     const summary = moveSummary(vaultSwapping ? "vaultSwap" : direction, amount, price)
     const input = { operationId: request.operationId, flow: "savings" as const, summary }
-    return runOperation(session, input, async (op) => {
+    return runOperation(session, isFlowCancelled, input, async (op) => {
       const sourceToken = await tokenOf(source)
       // Only a burn out of Savings needs the co-signer.
       if (!onMain(source)) sourceToken.setTeeSigner(await connectSigner(session, source.l2Token))
@@ -483,3 +490,18 @@ export async function moveFinalizeDeployment(
 
 /** A move's operation id: one per `add` or `withdraw`. */
 export const moveOperationId = (): string => nextOperationId("withdraw")
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    moveCommands: ReturnType<typeof openMoves> | null
+    moveQuote: ReturnType<typeof moveQuotes> | null
+    vaultSwapQuote: ReturnType<typeof vaultSwapQuotes> | null
+    vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>
+    recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
+    runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
+    savingsLine: ReadonlyStore<SavingsLine>
+  }
+  interface SessionTasks {
+    settleMoves: Task | null
+  }
+}

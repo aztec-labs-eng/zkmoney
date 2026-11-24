@@ -8,6 +8,8 @@ import {
   TxInFlightError,
   NO_SERVICE,
   serviceStatus,
+  signerKitOf,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -26,7 +28,8 @@ import {
   shortLinksEnabled,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
-import { runOperation, type OperationHandle } from "../operations/operations"
+import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
 import {
   claimSponsorContext,
   noteSubscribed,
@@ -34,7 +37,7 @@ import {
 } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { shortRequestUrl } from "../shortLinks"
-import { signerKitOf, useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 import type { Operations, ReceiveCode } from "@obsidion/front-core"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
@@ -133,11 +136,16 @@ export async function publishCode(
   const summary = requestLinkSummary(amount)
   const { operations } = session
   try {
-    await runOperation(session, { operationId, flow: "request-link", summary }, async (op) => {
-      // No screen waits on it, so the bell reports how it ends.
-      await operations.apply(operationId, { type: "handedOff", at: Date.now() })
-      await announceCode(deps, key, bytes, op)
-    })
+    await runOperation(
+      session,
+      isFlowCancelled,
+      { operationId, flow: "request-link", summary },
+      async (op) => {
+        // No screen waits on it, so the bell reports how it ends.
+        await operations.apply(operationId, { type: "handedOff", at: Date.now() })
+        await announceCode(deps, key, bytes, op)
+      },
+    )
   } catch (e) {
     if (!(e instanceof TxInFlightError)) throw e
     await chainOutcome(operations, operationId)

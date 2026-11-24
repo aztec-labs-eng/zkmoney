@@ -1,6 +1,10 @@
-import { INTERRUPTED_ERRORS, type OperationFailureCause } from "@obsidion/front-core"
+import {
+  INTERRUPTED_ERRORS,
+  type OperationFailureCause,
+  type OperationRecord,
+} from "@obsidion/front-core"
+import type { OperationFlow } from "@obsidion/wallet-features/operations/operations"
 import { claimWindowRevertCopy } from "../paylink/claimWindow"
-import type { OperationFlow } from "./operations"
 
 interface FlowCopy {
   /**
@@ -222,4 +226,9 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
 
 export function flowCopy(flow: string): FlowCopy {
   return OPERATION_COPY[flow as OperationFlow] ?? OPERATION_COPY.send
+}
+
+/** A transaction button's label while another transaction proves, named after `current`. */
+export function busyLabelOf(current: OperationRecord | undefined): string {
+  return current ? flowCopy(current.flow).busy : "Another transaction in progress…"
 }

@@ -11,6 +11,7 @@ import {
   unresolvedSendState,
   type RegistrationPayRun,
   type SubmittedTx,
+  type Session,
 } from "@obsidion/front-core"
 import { l1ChainFor } from "../../../../config/env"
 import type { PageFacts } from "../../../../session/pageChain"
@@ -24,7 +25,6 @@ import {
   isWalletRejection,
   isWrongNetwork,
 } from "../../../../session/l1Wallet"
-import type { Session } from "../../../../session/session"
 import { FundingPreflightError, runFundingPreflight } from "../../../deposit/fundingPreflight"
 import { readL1DepositTokenBalance } from "../../../deposit/l1DepositTokenBalance"
 import { WalletPromptOpenError } from "../../../../session/walletPrompt"

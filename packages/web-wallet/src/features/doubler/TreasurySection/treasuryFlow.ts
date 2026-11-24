@@ -4,8 +4,9 @@
  */
 import { memoryStore, type ErrorCode, type ReadonlyStore } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
-import type { Session } from "../../../session/session"
-import { failureCodeOf, isFlowCancelled, runOperation } from "../../operations/operations"
+import type { Session } from "@obsidion/front-core"
+import { failureCodeOf, runOperation } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../../operations/flowCancelled"
 import { doublerAmount } from "../doubler"
 import { sendOptions } from "../doublerReads"
 import copy from "./TreasurySection.copy"
@@ -41,6 +42,7 @@ export function openTreasuryFlow(
     try {
       await runOperation(
         session,
+        isFlowCancelled,
         { operationId: crypto.randomUUID(), flow, summary },
         async (op) => {
           const client = await session.doubler.client(fragment)
@@ -75,6 +77,7 @@ export function openTreasuryFlow(
       try {
         await runOperation(
           session,
+          isFlowCancelled,
           {
             operationId: crypto.randomUUID(),
             flow: "doubler-withdraw",

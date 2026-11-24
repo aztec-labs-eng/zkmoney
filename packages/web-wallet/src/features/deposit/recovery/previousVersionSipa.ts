@@ -11,12 +11,12 @@ import {
   retiredDatabaseOf,
   retiredSipaDeposit,
   type SipaDepositFields,
+  type Session,
 } from "@obsidion/front-core"
 import { epochDay } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import type { PageFacts } from "../../../session/pageChain"
-import type { Session } from "../../../session/session"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import type { SourceRollupWallet } from "../../../platform/sourceRollupWallet"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"

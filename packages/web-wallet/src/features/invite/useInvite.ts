@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { accountServiceFor } from "../registration/registrationDeps"
-import { useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
+import type { Session } from "@obsidion/front-core"
 
 /** The invite host beside this wallet's: `wallet.<zone>` invites at `invite.<zone>`. Anywhere
  * else (a preview, a dev server) names production's. */

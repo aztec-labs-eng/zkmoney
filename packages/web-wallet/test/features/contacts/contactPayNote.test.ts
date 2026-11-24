@@ -4,11 +4,11 @@
  * and the send's operation, which takes what its row shows before proving and advances in place.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
-import { operationRows } from "@obsidion/front-core"
+import { TxInFlightError } from "@obsidion/core/errors"
+import { operationRows, type Session } from "@obsidion/front-core"
 import type { WalletSendOptions } from "../../support/submitBoundary"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { operationRecord, testOperations } from "../../support/operations"
-import type { Session } from "../../../src/session/session"
 
 const h = vi.hoisted(() => ({
   announce: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m1" })),
@@ -20,11 +20,6 @@ const h = vi.hoisted(() => ({
   removeEntry: vi.fn(async (_identity: object) => {}),
   /** Set to a hash to stand for a send the node has already been handed. */
   survivingHash: undefined as string | undefined,
-  TxInFlightError: class TxInFlightError extends Error {
-    constructor(readonly txHash: string, cause: unknown) {
-      super(cause instanceof Error ? cause.message : String(cause))
-    }
-  },
 }))
 
 /** The book the send writes through. */
@@ -47,7 +42,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     survived: async () => h.survivingHash ?? null,
     stop: () => {},
   }),
-  TxInFlightError: h.TxInFlightError,
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -329,7 +323,7 @@ describe("approving an unsaved requester", () => {
     h.survivingHash = "0xsubmitted"
     try {
       h.sendTokenSponsored.mockRejectedValueOnce(new Error("socket closed"))
-      await expect(runContactPay(send, () => {})).rejects.toBeInstanceOf(h.TxInFlightError)
+      await expect(runContactPay(send, () => {})).rejects.toBeInstanceOf(TxInFlightError)
       expect(h.addEntry).not.toHaveBeenCalled()
     } finally {
       h.survivingHash = undefined
@@ -474,7 +468,7 @@ describe("contact send cancellation and failure identity", () => {
       .catch((e: unknown) => e)
       .finally(() => (testWalletDbs().onApply = undefined))
     expect(err).toMatchObject({ message: "quota exceeded" })
-    expect(err).not.toBeInstanceOf(h.TxInFlightError)
+    expect(err).not.toBeInstanceOf(TxInFlightError)
     expect(node).not.toHaveBeenCalled()
     expect(sendOp()).toMatchObject({ state: "failed" })
     expect(sendOp()?.txHash).toBeUndefined()
@@ -490,7 +484,7 @@ describe("contact send cancellation and failure identity", () => {
       const rejection = new Error("socket closed while waiting for the mine")
       h.sendTokenSponsored.mockRejectedValueOnce(rejection)
       const thrown = await runContactPay(send, () => {}).catch((e: unknown) => e)
-      expect(thrown).toBeInstanceOf(h.TxInFlightError)
+      expect(thrown).toBeInstanceOf(TxInFlightError)
       expect(thrown).toMatchObject({ txHash: "0xsubmitted", message: rejection.message })
       // Neither failed nor dropped: the chain settles it.
       expect(sendOp()).toMatchObject({ state: "sent", txHash: "0xsubmitted" })

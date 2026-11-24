@@ -50,6 +50,9 @@ import {
   within,
   WalletError,
   withdrawalFailure,
+  accountKitOf,
+  type AccountKit,
+  type Session,
 } from "@obsidion/front-core"
 import type {
   Task,
@@ -66,8 +69,8 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import { portalDomainOfToken } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
-import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
-import { accountKitOf, type AccountKit, type Session } from "../../session/session"
+import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
@@ -289,6 +292,7 @@ export function submitSponsoredWithdrawal(
   const summary = `${amount} to ${recipientAlias?.trim() || "Ethereum"}`
   return runOperation(
     deps.session,
+    isFlowCancelled,
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     (op) =>
       submitSponsoredWithdrawalFlow(

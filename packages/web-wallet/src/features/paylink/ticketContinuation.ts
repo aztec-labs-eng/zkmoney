@@ -6,6 +6,7 @@ import {
   registrationSpentLink,
   type PendingRegistrationRecord,
   type RegistrationTerms,
+  type Session,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
@@ -17,7 +18,6 @@ import {
   signedSchedule,
 } from "../registration/registrationTerms"
 import { readRegistrationStage } from "../registration/openRegistration"
-import type { Session } from "../../session/session"
 import { loadedRegistrations } from "../registration/webRegistration"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"

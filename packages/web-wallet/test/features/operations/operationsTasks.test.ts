@@ -3,7 +3,7 @@
  * once per session and ends only what started by the time the tab became the active tab: anything
  * later is this tab's own. Both wait for the wallet; the proving marks run from the start.
  */
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ProvingStage } from "@obsidion/core/types"
 import {
   createWithdrawals,
@@ -17,9 +17,10 @@ import {
   interruptedSweep,
   operationsSettle,
   provingMarks,
+  recoverInterrupted,
 } from "../../../src/features/operations/operationsTasks"
 import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
-import { testOperations } from "../../support/operations"
+import { operationRecord, testOperations, testSession } from "../../support/operations"
 
 const db = openDatabase(memoryBackend())
 const ends: (() => void)[] = []
@@ -104,4 +105,56 @@ it("marks an operation proving from its prover stage while the page is hidden, b
     store.view.get().records.find((r) => r.operationId === id)?.provingStartedAt
   await vi.waitFor(() => expect(startedAt("hidden")).toBe(2_000))
   expect(startedAt("found")).toBeUndefined()
+})
+
+describe("recoverInterrupted", () => {
+  const activeSince = 10_000
+  const now = 20_000
+  const hash = `0x${"ab".repeat(32)}`
+  const sweepStores = () => ({
+    withdrawals: testSession().withdrawals,
+    operations: testOperations(),
+  })
+
+  it("fails a withdrawal a reload cut off before submit, and keeps one that was sent", async () => {
+    const withdrawals = testSession().withdrawals
+    const seed = (localId: string, l2TxHash?: string) =>
+      withdrawals.create({
+        localId,
+        networkId: "0xnet",
+        recipient: `0x${"22".repeat(20)}`,
+        recipientProvenance: "saved-recipient",
+        amount: "12.1",
+        tokenSymbol: "DAI",
+        phase: "submitting",
+        startTime: activeSince - 5_000,
+        ...(l2TxHash ? { l2TxHash } : {}),
+      } as Parameters<typeof withdrawals.create>[0])
+    await seed("cut-off")
+    await seed("sent", hash)
+    await recoverInterrupted(sweepStores(), activeSince, now)
+    expect((await withdrawals.get("cut-off"))?.phase).toBe("failed")
+    expect((await withdrawals.get("sent"))?.phase).toBe("submitting")
+  })
+
+  it("fails every operation from before this tab became active, never this tab's", async () => {
+    const ops = testOperations()
+    await ops.begin({ operationId: "old", flow: "send", summary: "$1" }, activeSince - 1)
+    await ops.apply("old", { type: "proving", at: Date.now() })
+    ops.release("old")
+    await ops.begin(
+      { operationId: "other-scope", flow: "paylink-claim", summary: "$1" },
+      activeSince - 1,
+    )
+    await ops.apply("other-scope", { type: "proving", at: Date.now() })
+    ops.release("other-scope")
+    await ops.begin({ operationId: "never-proved", flow: "send", summary: "$1" }, activeSince - 1)
+    ops.release("never-proved")
+    await ops.begin({ operationId: "new", flow: "send", summary: "$1" }, activeSince + 1)
+    await recoverInterrupted(sweepStores(), activeSince, now)
+    expect(operationRecord("old")).toMatchObject({ state: "failed", cause: "interrupted" })
+    expect(operationRecord("other-scope")).toMatchObject({ state: "failed", cause: "interrupted" })
+    expect(operationRecord("never-proved")).toBeUndefined()
+    expect(operationRecord("new")?.state).toBe("local")
+  })
 })

@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
 import { testPage, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import type { AccountKit } from "../../../src/session/session"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { stablecoinPayoutMinOut, type ScannedWithdrawEvent } from "@obsidion/sdk"
@@ -16,6 +15,7 @@ import {
   deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   withdrawalAmounts,
+  type AccountKit,
 } from "@obsidion/front-core"
 import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
 import {

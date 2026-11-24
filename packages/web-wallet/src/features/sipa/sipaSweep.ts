@@ -54,6 +54,7 @@ import {
   type SipaProcessingState,
   type SipaSweepBlocker,
   type SipaSweepSubject,
+  type Session,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
@@ -61,7 +62,6 @@ import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import type { Session } from "../../session/session"
 import {
   loadDepositTokens,
   settlementOf,

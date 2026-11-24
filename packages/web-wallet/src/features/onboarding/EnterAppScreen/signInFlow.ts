@@ -7,6 +7,7 @@ import {
   normalizeTag,
   valueOf,
   WalletError,
+  type Session,
 } from "@obsidion/front-core"
 import { bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
@@ -30,12 +31,7 @@ import {
 } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { leavePage } from "../../../platform/storage/walletStorage"
 import { collectOnboardingKeys, saveIdentity } from "../../../session/account"
-import {
-  handOffAccount,
-  servesAnotherAccount,
-  signedInAccount,
-  type Session,
-} from "../../../session/session"
+import { handOffAccount, servesAnotherAccount, signedInAccount } from "../../../session/session"
 import { stillCommitted } from "../../../session/stillCommitted"
 import { type CeremonyGate, isGateCancelled } from "../../identity/ceremonyGate"
 import {

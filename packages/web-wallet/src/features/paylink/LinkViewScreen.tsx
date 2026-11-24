@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { serviceStatus } from "@obsidion/front-core"
+import { serviceStatus, chainOf } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
   DEFAULT_CONTRACTS,
@@ -25,7 +25,7 @@ import { usePolledChainSeconds } from "./chainTime"
 import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { useShortLinkLookup } from "../shortLinks"
-import { chainOf, useSession } from "../../session/session"
+import { useSession } from "../../session/session"
 
 /**
  * `/link#fragment` for a paylink (a game's link is `LinkRoute`'s). A short link's fragment is looked up on chain first and replaced by the full

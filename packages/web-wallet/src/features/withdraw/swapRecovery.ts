@@ -28,6 +28,7 @@ import {
   signAccountDigestWithPasskey,
   WalletError,
   type WithdrawalRecord,
+  type Session,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
@@ -41,7 +42,6 @@ import {
 } from "../sipa/l1ExitChannels"
 import { getL1Clients } from "../../session/l1Wallet"
 import { sessionSwapRecoverer, type SwapRecoverer } from "./withdrawGateway"
-import type { Session } from "../../session/session"
 
 export interface SwapExitOptions {
   wagmi: Config

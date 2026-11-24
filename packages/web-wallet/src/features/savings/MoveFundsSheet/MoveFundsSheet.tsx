@@ -44,7 +44,9 @@ import {
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
 import { SavingsTermsAccept } from "../SavingsTerms/SavingsTerms"
-import { failureCodeOf, useBusyLabel, useUserFlowActive } from "../../operations/operations"
+import { failureCodeOf } from "@obsidion/wallet-features/operations/operations"
+import { useCurrentOperation, useUserFlowActive } from "../../operations/useOperations"
+import { busyLabelOf } from "../../operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
 import { mainTransferAsset } from "../../withdraw/withdrawAssets"
@@ -225,7 +227,7 @@ export function MoveFundsSheet({
   )
   const outcome = useProvingOutcome("savings")
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   const timing = useSavingsMoveTiming()
 

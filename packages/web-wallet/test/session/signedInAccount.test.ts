@@ -16,7 +16,8 @@ import {
 } from "../../src/session/session"
 import type { CommitSecretInput } from "@obsidion/sdk"
 import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
-import { runOperation } from "../../src/features/operations/operations"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../../src/features/operations/flowCancelled"
 
 const deviceDb = testPage().database
 
@@ -89,8 +90,11 @@ describe("handOffAccount", () => {
 
     expect(session.namespace.id).toBe("account-a")
     await signedInAccount(session).apply(account("0xa"))
-    await runOperation(session, { operationId: "op-1", flow: "send", summary: "$1" }, () =>
-      Promise.resolve(),
+    await runOperation(
+      session,
+      isFlowCancelled,
+      { operationId: "op-1", flow: "send", summary: "$1" },
+      () => Promise.resolve(),
     )
     expect((await session.operations.get("op-1"))?.state).toBe("settled")
     expect(await session.accountRecord!.get()).toMatchObject({ completeAddress: "0xa" })

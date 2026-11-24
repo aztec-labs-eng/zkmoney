@@ -5,8 +5,7 @@
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../../support/fakeReads"
-import { memoryStore, type ServiceState } from "@obsidion/front-core"
-import type { Session } from "../../../../src/session/session"
+import { memoryStore, type ServiceState, type Session } from "@obsidion/front-core"
 import { testQuery } from "../../../support/query"
 
 const CHAIN = 11155111

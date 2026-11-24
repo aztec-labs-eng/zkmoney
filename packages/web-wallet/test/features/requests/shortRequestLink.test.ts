@@ -6,7 +6,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { TxInFlightError } from "@obsidion/front-core"
+import { TxInFlightError, type Session } from "@obsidion/front-core"
 import {
   bundledLinkLocator,
   bytesToBase64Url,
@@ -18,7 +18,7 @@ import {
   MAX_LINK_PAYLOAD_BYTES,
   randomLinkKey,
 } from "@obsidion/sdk"
-import type { OperationHandle } from "../../../src/features/operations/operations"
+import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
 import {
@@ -27,7 +27,7 @@ import {
   publishCode,
   requestLinkSummary,
 } from "../../../src/features/requests/shortRequestLink"
-import { closeSession, type Session } from "../../../src/session/session"
+import { closeSession } from "../../../src/session/session"
 import { requestAmountLabel } from "../../../src/ui/format"
 import { operationEntry, operationRecord } from "../../support/operations"
 import { openTestSession } from "../../support/session"

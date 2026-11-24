@@ -34,7 +34,11 @@ import {
   type PendingFlip,
 } from "@obsidion/sdk"
 import type { PageLoaders } from "../../app/pageChain"
-import { runListedOperation, type OperationHandle } from "../operations/operations"
+import {
+  runListedOperation,
+  type OperationHandle,
+} from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
 import { doublerAmount } from "./doubler"
 import copy from "./doubler.copy"
 import { fmt } from "../../lib/fmt"
@@ -117,7 +121,7 @@ const REVEAL_RETRY = { baseMs: 1_000, maxMs: 10_000 }
 /** What this account's doubler operations run on: null for a visitor. */
 export interface DoublerOperator {
   operations: Operations
-  prover: Pick<Prover, "runBackground">
+  prover: Prover
   /** The row's network and token, as the account's sends file them. */
   rowBase(): Promise<Pick<DoublerPayload, "networkId" | "token">>
 }
@@ -219,7 +223,8 @@ export function sessionDoubler({
   const claim = async (f: FollowedFlip & { fragment: string }) => {
     const { operations, prover } = operating()
     await runListedOperation(
-      { operations },
+      { operations, page: { prover, now } },
+      isFlowCancelled,
       {
         operationId: crypto.randomUUID(),
         flow: "doubler-claim",
@@ -291,5 +296,14 @@ export function sessionDoubler({
     classId: query<[variant: DoublerVariant], string>("doublerClassId", {
       load: async (variant) => (await doublerClassId(variant)).toString(),
     }),
+  }
+}
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    /** Each doubler link's client and game, and opening new games; a visitor cannot play. */
+    doubler: SessionDoubler
+    /** The doubler games this account opened; a visitor opens none. */
+    doublerGames: DoublerGames | null
   }
 }

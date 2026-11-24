@@ -8,6 +8,7 @@ import {
   type RecordSet,
   type Registrations,
   type Transaction,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { rotationView } from "../../features/backupPasskey/backupRotations"
@@ -18,7 +19,7 @@ import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 import { feedSources, mergedRows } from "./feedSources"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */

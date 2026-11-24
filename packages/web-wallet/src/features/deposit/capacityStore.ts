@@ -7,10 +7,10 @@ import {
   portalCapacityKey,
   type PortalCapacityKey,
   type PortalCapacityStore,
+  type Session,
 } from "@obsidion/front-core"
 import { bridgeByToken, bridgeUnderlying } from "@obsidion/core/oxide"
 import type { PageFacts } from "../../session/pageChain"
-import type { Session } from "../../session/session"
 
 /**
  * The shared store for one capacity bucket. Pass the portal a deposit was made to (it may differ from the active

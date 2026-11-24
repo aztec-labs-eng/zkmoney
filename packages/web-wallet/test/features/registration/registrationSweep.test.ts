@@ -11,6 +11,7 @@ import {
   type PortalCapacityKey,
   type SipaFundingToken,
   UNKNOWN_HASH_MS,
+  type Session,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -18,7 +19,7 @@ import {
   type RegistrationSweepDeps,
 } from "../../../src/features/registration/registrationSweep"
 import { SweepRefusedError } from "../../../src/features/sipa/sipaSweep"
-import { closeSession, type Session } from "../../../src/session/session"
+import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
 import {

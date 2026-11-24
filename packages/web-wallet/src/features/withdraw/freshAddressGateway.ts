@@ -13,7 +13,8 @@ import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
-import { runOperation } from "../operations/operations"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
 import { usdBalance } from "../../ui/format"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import {
@@ -26,7 +27,7 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
-import { accountKitOf } from "../../session/session"
+import { accountKitOf } from "@obsidion/front-core"
 
 /** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
 export interface FreshQuote extends SwapCommit {
@@ -67,7 +68,7 @@ export async function submitFreshAddressWithdrawal(
   const funds = usdBalance(formatUnits(input.amountAtomic, DEFAULT_DECIMALS))
   const summary = `${funds} to ${recipientAlias?.trim() || "Ethereum"}`
   const operation = { operationId: nextOperationId("withdraw"), flow: "withdraw" as const, summary }
-  const { record } = await runOperation(deps.session, operation, async (op) => {
+  const { record } = await runOperation(deps.session, isFlowCancelled, operation, async (op) => {
     onStage("building")
     assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
     // The subsidy pays no release whose gas share goes to an address with code.

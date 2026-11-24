@@ -13,12 +13,14 @@ import {
   type BroadcastExecutor,
   type BroadcastJobOf,
   type PendingRegistrationRecord,
+  type OxideResumeDeps,
   type RegistrationBroadcastPayload,
   type Service,
+  type Task,
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
-import type { SponsorParts } from "../../session/session"
+import type { SponsorParts } from "../registration/claimSponsorship"
 import { buildRetrySignDeps } from "../registration/registrationDeps"
 import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
 import { rememberReissuedClaim } from "../registration/registrationTerms"
@@ -180,5 +182,16 @@ export function registrationExecutor(
       session.registrationPayloads.delete(job.address)
       if (recordOf(job)?.broadcast === false) await session.registrations.broadcastSent(job.address)
     },
+  }
+}
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    registrationPayloads: RegistrationPayloads
+    oweRegistrationBroadcast: NonNullable<OxideResumeDeps["oweBroadcast"]>
+    holdBroadcast: (address: string) => () => void
+  }
+  interface SessionTasks {
+    sipaBroadcasts: Task
   }
 }

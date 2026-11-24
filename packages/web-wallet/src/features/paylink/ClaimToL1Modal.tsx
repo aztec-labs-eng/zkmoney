@@ -46,7 +46,8 @@ import { claimWindowRevertCopy } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { closedLinkMessage } from "./claimWindow"
 import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
-import { useBusyLabel, useUserFlowActive } from "../operations/operations"
+import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
+import { busyLabelOf } from "../operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { Warning } from "../../ui/Warning"
@@ -136,7 +137,7 @@ export function ClaimToL1Modal({
 }) {
   const txAmountCap = useTxAmountCap()
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const { page } = useSession()
   const { config, chain } = page
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })

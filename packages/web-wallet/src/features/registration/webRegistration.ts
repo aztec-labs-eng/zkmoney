@@ -28,6 +28,7 @@ import {
   type RegistrationStore,
   type ResumeOptions,
   type WalletIdentity,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
@@ -39,7 +40,7 @@ import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { WebWalletConfig } from "../../config/env"
 import type { PageFacts, PageChain } from "../../session/pageChain"
 import { fireOnboardingEvent } from "../../lib/analytics"
-import { useSession, type Session, type SessionDeps } from "../../session/session"
+import { useSession } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
 import type { SignupStash } from "./signupStash"
 
@@ -141,7 +142,7 @@ export type DetectionStores = Pick<
   Session,
   "registrations" | "sipaDeposits" | "nameClaims" | "identity" | "page"
 > &
-  Pick<SessionDeps, "namespace" | "database" | "device"> & {
+  Pick<Session, "namespace" | "database" | "device"> & {
     oweRegistrationBroadcast?: OxideResumeDeps["oweBroadcast"]
     signup: Pick<SignupStash, "grantToken" | "clearGrant">
   }

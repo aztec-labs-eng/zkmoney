@@ -8,6 +8,7 @@ import {
   type NotificationEntry,
   type NotificationState,
   type OperationRecord,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../lib/fmt"
@@ -20,7 +21,7 @@ import { flowCopy } from "../../features/operations/operationCopy"
 import { openMigrationDialog } from "../../features/migration/migrationDialog"
 import type { Bell } from "../../features/notifications/notifications"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { acrossBridge } from "../../session/walletChains"
 import { operationIdOf } from "../../features/operations/operationEntries"

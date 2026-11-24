@@ -18,7 +18,8 @@ import {
   type OperationFlow,
   type OperationHandle,
   type OperationInput,
-} from "../../../src/features/operations/operations"
+} from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../../../src/features/operations/flowCancelled"
 import { fundingSummary } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import { withdrawingCopy } from "../../../src/features/cutover/cutoverCopy"
 import refundCopy from "../../../src/features/deposit/recovery/FrozenDepositRefundModal.copy"
@@ -66,7 +67,7 @@ async function start(
 ) {
   let op: OperationHandle | undefined
   let end!: (err?: Error) => void
-  const done = runOperation(testSession(), { operationId, ...named }, (h) => {
+  const done = runOperation(testSession(), isFlowCancelled, { operationId, ...named }, (h) => {
     op = h
     return new Promise<void>((resolve, reject) => {
       end = (err) => (err ? reject(err) : resolve())

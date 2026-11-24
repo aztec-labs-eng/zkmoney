@@ -2,24 +2,14 @@
  * Every user-started transaction runs through {@link runOperation}, as one record of its session's
  * `operations` store, and everything that says whether the tab may close reads it.
  */
-import {
-  bestEffort,
-  memoryStore,
-  TxInFlightError,
-  userFlowActive,
-  WalletError,
-  type ErrorCode,
-  type OperationEvent,
-  type OperationKind,
-  type OperationRecord,
-  type Operations,
-  type RecordSet,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { useState } from "react"
-import { openedSession, useSession, type Session } from "../../session/session"
-import { flowCopy } from "./operationCopy"
+import { bestEffort, TxInFlightError, WalletError, type ErrorCode } from "@obsidion/core/errors"
+import type {
+  OperationEvent,
+  OperationKind,
+  OperationRecord,
+  Page,
+  Session,
+} from "@obsidion/front-core/headless"
 
 /** Named as the analytics `flow` prop, so events about an operation forward as they are. */
 export type OperationFlow =
@@ -43,10 +33,11 @@ export type OperationFlow =
   | "doubler-settle"
   | "doubler-expire"
 
-/** The user stopped the flow before anything was sent: a closed passkey prompt, or a cancel. */
-export function isFlowCancelled(err: unknown): boolean {
-  return isPasskeyCancelled(err) || (err instanceof Error && err.message === "Cancelled")
-}
+/**
+ * Whether the user stopped the flow before anything was sent, such as by closing the passkey
+ * prompt. Each front passes its own test.
+ */
+export type FlowCancelled = (err: unknown) => boolean
 
 /** The `WalletError` code an error carries, its own or its cause's: a deadline wraps its timeout. */
 export function failureCodeOf(e: unknown): ErrorCode {
@@ -85,6 +76,9 @@ export interface OperationHandle {
   leaveToChain(txHash: string | undefined): void
 }
 
+/** What the runner uses of a session: its operations, and the page's prover and clock. */
+type RunSession = Pick<Session, "operations"> & { page: Pick<Page, "prover" | "now"> }
+
 /**
  * Run `run` as one user operation, behind the single-flight gate: it is `local` until it holds the
  * hash, and settles when `run` resolves. A failure before proving began, or a cancel, sent
@@ -94,7 +88,8 @@ export interface OperationHandle {
  * background proof finishes first.
  */
 export function runOperation<T>(
-  session: Pick<Session, "operations" | "page">,
+  session: RunSession,
+  cancelled: FlowCancelled,
   input: OperationInput,
   run: (op: OperationHandle) => Promise<T>,
   txHashOf?: (result: T) => string | undefined,
@@ -106,7 +101,7 @@ export function runOperation<T>(
   void bestEffort("unknown", begun)
   return page.prover.runUserFlow(async () => {
     await begun
-    return operate(operations, input.operationId, run, txHashOf, opts)
+    return operate(session, cancelled, input.operationId, run, txHashOf, opts)
   })
 }
 
@@ -119,12 +114,13 @@ export function runOperation<T>(
  * flow. It ends as a user operation would.
  */
 export async function runListedOperation<T>(
-  session: Pick<Session, "operations">,
+  session: RunSession,
+  cancelled: FlowCancelled,
   input: OperationInput,
   run: (op: OperationHandle) => Promise<T>,
 ): Promise<T> {
   await session.operations.begin(input)
-  return operate(session.operations, input.operationId, run)
+  return operate(session, cancelled, input.operationId, run)
 }
 
 /**
@@ -133,14 +129,15 @@ export async function runListedOperation<T>(
  * lists it and leaving the page loses nothing. It ends as a user operation would.
  */
 export function runBackgroundOperation<T>(
-  session: Pick<Session, "operations" | "page">,
+  session: RunSession,
+  cancelled: FlowCancelled,
   input: OperationInput,
   run: (op: OperationHandle) => Promise<T>,
 ): Promise<T> {
   const { operations, page } = session
   return page.prover.runBackground(async () => {
     await operations.begin({ ...input, background: true })
-    return operate(operations, input.operationId, run)
+    return operate(session, cancelled, input.operationId, run)
   })
 }
 
@@ -154,7 +151,8 @@ export interface RunOptions {
 
 /** Runs a begun operation's flow and ends its record by how the flow ended. */
 async function operate<T>(
-  operations: Operations,
+  { operations, page }: RunSession,
+  cancelled: FlowCancelled,
   operationId: string,
   run: (op: OperationHandle) => Promise<T>,
   txHashOf?: (result: T) => string | undefined,
@@ -180,7 +178,7 @@ async function operate<T>(
       leaveToChain: (txHash) => void (inFlight = { txHash }),
     })
     if (inFlight) await toChain(inFlight.txHash)
-    else await apply({ type: "settled", txHash: txHashOf?.(result), at: Date.now() })
+    else await apply({ type: "settled", txHash: txHashOf?.(result), at: page.now() })
     return result
   } catch (err) {
     const record = await bestEffort("unknown", operations.get(operationId))
@@ -189,7 +187,7 @@ async function operate<T>(
       type: "failed",
       error: message,
       failure: { code: failureCodeOf(err) },
-      at: Date.now(),
+      at: page.now(),
     } as const
     if (err instanceof TxInFlightError) {
       await toChain(err.txHash)
@@ -203,7 +201,7 @@ async function operate<T>(
       const lost = record.provingStartedAt !== undefined || record.handedOffAt !== undefined
       const passing =
         !record.kind || (!!opts?.dropRetryable && retryableFailure(failed.failure.code))
-      if (isFlowCancelled(err) || (!lost && passing)) {
+      if (cancelled(err) || (!lost && passing)) {
         await operations.remove(operationId).catch(console.warn)
       } else {
         await apply({ ...failed, quiet: !lost })
@@ -215,37 +213,6 @@ async function operate<T>(
   }
 }
 
-const NONE: Pick<Operations, "view" | "live" | "running" | "tabBound"> = {
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-  view: memoryStore<RecordSet<OperationRecord>>({ records: [], loaded: false, failed: false })
-    .readonly,
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-  live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-  running: memoryStore<readonly OperationRecord[]>([]).readonly,
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-  tabBound: memoryStore<OperationRecord | undefined>(undefined).readonly,
-}
-
-/** The open session's operations; none before boot opens one. */
-const useOperations = () => useStore(openedSession)?.operations ?? NONE
-
-export function useOperationsInProgress(): readonly OperationRecord[] {
-  return useStore(useOperations().running)
-}
-
-export function useTabBoundOperation(): OperationRecord | undefined {
-  return useStore(useOperations().tabBound)
-}
-
-/** Whether a user flow runs: transaction buttons disable instead of letting `sendTx` throw. */
-export const useUserFlowActive = (): boolean =>
-  useStore(useSession().page.prover.state, userFlowActive)
-
-export function useLeavingLosesTransaction(): boolean {
-  return !!useTabBoundOperation()
-}
-
 /** Whether the tab may close for one operation: `keep` while this page proves it, `safe` once sent. */
 export type TabLine = "keep" | "safe"
 
@@ -254,40 +221,59 @@ export function tabLineOf(record: OperationRecord | null, live: boolean): TabLin
   return record?.state === "local" && live ? "keep" : undefined
 }
 
-/** How long the keep-open notice says the tab may close before it goes. */
-export const SAFE_SHOWN_MS = 4000
-
-const NO_CLOCK = memoryStore(0).readonly
-
-/**
- * The operation this tab proves, and its tab line: `keep` while it binds the tab, then `safe` for a
- * moment once it is sent. A failed or cancelled one shows nothing: its flow and the bell report it.
- */
-export function useKeepOpenNotice(): { operation: OperationRecord; line: TabLine } | undefined {
-  const { operations, page } = useSession()
-  const bound = useStore(operations.tabBound)
-  const { records } = useStore(operations.view)
-  const [shown, show] = useState<{ id: string; safeAt?: number }>()
-  if (bound && bound.operationId !== shown?.id) show({ id: bound.operationId })
-  const operation = bound ?? records.find((r) => r.operationId === shown?.id)
-  const sent = !bound && (operation?.state === "sent" || operation?.state === "settled")
-  if (sent && shown?.safeAt === undefined) show({ id: operation.operationId, safeAt: page.now() })
-  const now = useStore(shown?.safeAt === undefined ? NO_CLOCK : page.seconds)
-  const safe = sent && (shown?.safeAt === undefined || now - shown.safeAt < SAFE_SHOWN_MS)
-  if (!bound && shown && !safe) show(undefined)
-  if (bound) return { operation: bound, line: "keep" }
-  return operation && safe ? { operation, line: "safe" } : undefined
-}
-
-export function useTabLine(operationId: string | undefined): TabLine | undefined {
-  const operations = useOperations()
-  const { records } = useStore(operations.view)
-  const live = useStore(operations.live)
+/** The tab line of the operation `operationId`, read off the session's records; none without one. */
+export function selectTabLine(
+  records: readonly OperationRecord[],
+  live: ReadonlySet<string>,
+  operationId: string | undefined,
+): TabLine | undefined {
   if (!operationId) return undefined
   return tabLineOf(
     records.find((r) => r.operationId === operationId) ?? null,
     live.has(operationId),
   )
+}
+
+/** How long the keep-open notice says the tab may close before it goes. */
+export const SAFE_SHOWN_MS = 4000
+
+/** The operation the keep-open notice last followed, and when it first showed it sent. */
+export interface KeepOpenShown {
+  id: string
+  safeAt?: number
+}
+
+export interface KeepOpenNotice {
+  operation: OperationRecord
+  line: TabLine
+}
+
+/**
+ * The operation this tab proves, and its tab line: `keep` while it binds the tab, then `safe` for a
+ * moment once it is sent. A failed or cancelled one shows nothing: its flow and the bell report it.
+ * `shown` is the `shown` the last call returned, the same object while it holds, and `now` the time.
+ */
+export function selectKeepOpenNotice(
+  bound: OperationRecord | undefined,
+  records: readonly OperationRecord[],
+  shown: KeepOpenShown | undefined,
+  now: number,
+): { notice: KeepOpenNotice | undefined; shown: KeepOpenShown | undefined } {
+  if (bound) {
+    return {
+      notice: { operation: bound, line: "keep" },
+      shown: bound.operationId === shown?.id ? shown : { id: bound.operationId },
+    }
+  }
+  const operation = records.find((r) => r.operationId === shown?.id)
+  const sent = operation?.state === "sent" || operation?.state === "settled"
+  if (!shown || !operation || !sent) return { notice: undefined, shown: undefined }
+  const safeAt = shown.safeAt ?? now
+  if (now - safeAt >= SAFE_SHOWN_MS) return { notice: undefined, shown: undefined }
+  return {
+    notice: { operation, line: "safe" },
+    shown: shown.safeAt === undefined ? { id: shown.id, safeAt } : shown,
+  }
 }
 
 /**
@@ -301,15 +287,4 @@ export function currentOperation(
   return records.find(
     (r) => !r.background && live.has(r.operationId) && (!r.parent || !live.has(r.parent)),
   )
-}
-
-export function useCurrentOperation(): OperationRecord | undefined {
-  const operations = useOperations()
-  return currentOperation(useStore(operations.running), useStore(operations.live))
-}
-
-/** A transaction button's label while another transaction proves, named after it. */
-export function useBusyLabel(): string {
-  const current = useCurrentOperation()
-  return current ? flowCopy(current.flow).busy : "Another transaction in progress…"
 }

@@ -1,13 +1,8 @@
 /** The terms a registration's record carries, and the writes that change them. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys, testPage, testCore } from "../../support/page"
-import type { PendingRegistrationRecord, RegistrationTerms } from "@obsidion/front-core"
-import {
-  activeNamespace,
-  closeSession,
-  switchSession,
-  type Session,
-} from "../../../src/session/session"
+import type { PendingRegistrationRecord, RegistrationTerms, Session } from "@obsidion/front-core"
+import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import {
   commitRegistrationProverTip,

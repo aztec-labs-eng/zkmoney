@@ -5,13 +5,13 @@
  */
 import { bestEffort, memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
-import type { Session } from "../../../session/session"
+import type { Session } from "@obsidion/front-core"
 import {
   failureCodeOf,
-  isFlowCancelled,
   runBackgroundOperation,
   runOperation,
-} from "../../operations/operations"
+} from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../../operations/flowCancelled"
 import {
   claimRunning,
   doublerAmount,
@@ -185,6 +185,7 @@ export function openDoublerFlow(
       "unknown",
       runBackgroundOperation(
         session,
+        isFlowCancelled,
         { operationId: crypto.randomUUID(), flow: "doubler-sweep", summary: sides.sweepSummary },
         async (op) => {
           const client = await doubler.client(fragment)
@@ -255,6 +256,7 @@ export function openDoublerFlow(
       try {
         await runOperation(
           session,
+          isFlowCancelled,
           {
             operationId: crypto.randomUUID(),
             flow: "doubler-withdraw-pot",
@@ -301,6 +303,7 @@ export function openDoublerFlow(
         const side = (heads ? sides.heads : sides.tails).toLowerCase()
         await runOperation(
           session,
+          isFlowCancelled,
           {
             operationId: crypto.randomUUID(),
             flow: "doubler-play",

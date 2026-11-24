@@ -11,6 +11,7 @@ import {
   createClock,
   memoryStore,
   type ReadonlyStore,
+  type SessionDeps,
   type Store,
   type Page as EnginePage,
   type PortalCapacityRegistry,
@@ -58,17 +59,18 @@ import {
 } from "../features/migration/rollupMigrationStores"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
+import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
 import {
   accountsOfSession,
   followSavedSession,
   switchSession,
   type PageSessionDeps,
   type PageSessions,
-  type SessionDeps,
 } from "../session/session"
 import { sessionTasks } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
-import { deviceState, type Device } from "../platform/storage/deviceKeys"
+import { deviceState, type Device, type DeviceState } from "../platform/storage/deviceKeys"
+import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import type { PageTheme } from "../platform/storage/theme"
 import { bindTestDatabase } from "../platform/storage/walletStorage"
@@ -320,15 +322,20 @@ export const pageSessionDeps =
     return {
       namespace,
       database: page.database,
-      auth: page.auth,
-      device: page.device,
-      sessionLock: page.sessionLock,
       leaving: page.leaving,
       wallet: page.wallet,
       contractService: page.contractService,
       visible: page.visible,
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
+      sinceLoad: () => performance.now(),
+      storagePrefixes: { root: WEB_STORAGE_PREFIX, sipaSlots: SIPA_SLOTS_PREFIX },
+      /** The account's address as this browser's passkey map records it. */
+      openedAddress: () => {
+        const { storageId, passkeyMap, credentialId } = page.device.get()
+        if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
+        return recordAddress(passkeyMap, page.config.rpId, credentialId)
+      },
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
       features: sessionTasks,
@@ -349,3 +356,13 @@ export const pageSessionDeps =
         : {}),
     }
   }
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    page: Page
+    /** The page's, as are `device` and `sessionLock`. */
+    auth: WebAlphaAuthService
+    device: ReadonlyStore<DeviceState>
+    sessionLock: SessionLock
+  }
+}

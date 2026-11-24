@@ -7,13 +7,18 @@ import type { Address } from "viem"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
-import { memoryStore, WalletError, type HoldingLine, type MoveQuote } from "@obsidion/front-core"
+import {
+  memoryStore,
+  WalletError,
+  type HoldingLine,
+  type MoveQuote,
+  type Session,
+} from "@obsidion/front-core"
 import type {
   SavingsLine,
   SavingsLineFigures,
   SavingsPosition,
 } from "../../../src/features/savings/savingsLine"
-import type { Session } from "../../../src/session/session"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
 import { defaultConfig } from "../../support/page"
 import { openTestSession } from "../../support/session"
@@ -81,10 +86,6 @@ vi.mock("../../../src/ui/hooks", () => ({
     finish: vi.fn(),
     cancel: vi.fn(),
   }),
-}))
-vi.mock("../../../src/features/operations/operations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/operations/operations")>()),
-  useBusyLabel: () => "Busy",
 }))
 const handOff = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/features/operations/OperationHandOff", () => ({

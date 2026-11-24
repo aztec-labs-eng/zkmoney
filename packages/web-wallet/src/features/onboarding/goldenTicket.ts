@@ -3,7 +3,6 @@
  * claim quotes the ticket schedule. Unavailable, below-threshold and uncovered leave the ticket
  * unspent; a prove or redeem failure surfaces to the caller instead of quoting a paid deposit.
  */
-import type { Chain } from "../../session/session"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Hex } from "viem"
@@ -22,6 +21,7 @@ import {
   bestEffort,
   deriveBootstrapKey,
   type AccountServiceClient,
+  type Chain,
 } from "@obsidion/front-core"
 import { proveGoldenTicketInBrowser, warmGoldenTicketProver } from "../paylink/goldenTicketProver"
 import type { NoirWasm } from "../../platform/noirProver"

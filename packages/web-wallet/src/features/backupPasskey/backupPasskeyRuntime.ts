@@ -23,6 +23,7 @@ import {
   type PaylinkRecord,
   type RotationFlowDeps,
   type SignInput,
+  type Session,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -70,7 +71,8 @@ import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
-import { runOperation } from "../operations/operations"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import {
   creatorLinkFor,
@@ -97,7 +99,7 @@ import {
   seedRotationDeposit,
 } from "./rotationPublish"
 import { accountRotations } from "./backupRotations"
-import { activeNamespace, signedInAccount, type Session } from "../../session/session"
+import { activeNamespace, signedInAccount } from "../../session/session"
 import { linkFragmentOf } from "../../ui/screens/activityView"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
@@ -733,6 +735,7 @@ export async function buildBackupFlowDeps(input: {
       ])
       const { result } = await runOperation(
         session,
+        isFlowCancelled,
         {
           operationId: nextOperationId("withdraw"),
           flow: "withdraw",

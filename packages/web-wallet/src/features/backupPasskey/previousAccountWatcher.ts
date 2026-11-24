@@ -19,6 +19,8 @@ import {
   unreadDeposits,
   type PreviousMoveDeps,
   type PreviousMoveResult,
+  type SavedPreviousAccount,
+  type Session,
   type TxOutcome,
 } from "@obsidion/front-core"
 import {
@@ -28,11 +30,11 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type RecoveryMetadata,
+  type TokenService,
 } from "@obsidion/sdk"
 import { getWebOxideToken } from "../../config/classArtifacts"
-import type { PreviousAccountParts } from "../../session/session"
 import { usdAtomicFloor } from "../../ui/format"
-import { claimSponsorContext } from "../registration/claimSponsorship"
+import { claimSponsorContext, type SponsorParts } from "../registration/claimSponsorship"
 import { loadOxideGenerations } from "../registration/oxideGenerations"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
@@ -40,6 +42,42 @@ import { singleKeyAccount } from "../registration/sponsorAccounts"
 import { l2TokenService } from "../token/l2TokenService"
 import { backupMoveTokens, moveCap } from "./backupMoveTokens"
 import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
+
+/** The session parts a rotated wallet's previous-account watcher reads and saves. */
+export interface PreviousAccountParts {
+  /** The session these parts are of: its keys sign and its record names the account. */
+  session: SponsorParts & Pick<Session, "contractService">
+  saved: SavedPreviousAccount
+  /** The session's SIPA passes over another account of its key; null for a visitor. */
+  pipeline: {
+    passFor(
+      recipient: AztecAddress,
+      tokenServiceFor: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
+    ): Promise<{ completed: boolean }>
+    historyFor(recipient: AztecAddress): Promise<{ completed: boolean }>
+  } | null
+  /**
+   * What `shares` of the holding whose share token is `token` redeem for, in dollars; undefined
+   * where the deployment has no such holding.
+   */
+  savingsValue(token: string, shares: bigint): Promise<bigint | undefined>
+}
+
+declare module "@obsidion/front-core" {
+  interface SignInDeps {
+    /** A rotated wallet's previous account, whose history its own scans read. */
+    previousAccount?: {
+      /** Serves the session whose parts these are; the answer lets go of it. */
+      serve(parts: PreviousAccountParts): () => void
+      /** Finds the account and saves it for the feed and the bell; undefined while there is none. */
+      locate(wallet: ObsidionWallet): Promise<string | undefined>
+      /** The account once the PXE can read its events; undefined while there is none. */
+      registeredAddress(wallet: ObsidionWallet): Promise<string | undefined>
+      /** Records the deposits it was paid, claiming nothing; answers whether the scan read all. */
+      readHistory(wallet: ObsidionWallet): Promise<boolean>
+    }
+  }
+}
 
 const sameToken = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 

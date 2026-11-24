@@ -9,10 +9,10 @@ import {
   isPaylinkWindowNotOpenRevert,
   isPaylinkWindowRevert,
   memoryStore,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { ReadonlyStore } from "@obsidion/front-core"
-import type { Session } from "../../session/session"
 import type { LinkStatus, PaymentLink } from "./types"
 
 /** A link that can no longer be claimed has nothing else to offer: its message is the whole page. */

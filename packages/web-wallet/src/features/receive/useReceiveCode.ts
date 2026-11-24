@@ -9,12 +9,13 @@ import {
   type ReceiveCode,
   NO_SERVICE,
   serviceStatus,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../session/contacts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
-import { useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 import { useDepositWatch } from "../sipa/useDepositWatch"
 import { createAndStoreRequestLink, requestLinkOrigin } from "../requests/requestLinkCreation"
 import {

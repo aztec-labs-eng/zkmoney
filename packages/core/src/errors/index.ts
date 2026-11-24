@@ -244,6 +244,18 @@ export class WalletError extends Error {
   }
 }
 
+/**
+ * The transaction reached the node but its outcome is unknown. Flows throw this in place of the
+ * transport error so callers report the row as pending and let the chain settle it; reporting a
+ * failure here is what invites a second payment.
+ */
+export class TxInFlightError extends Error {
+  constructor(readonly txHash: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause })
+    this.name = "TxInFlightError"
+  }
+}
+
 /** `e` as a failure: a `WalletError` keeps its code, anything else takes `fallback`. */
 export function toFailure(e: unknown, fallback: ErrorCode = "unknown"): Failure {
   if (e instanceof WalletError)

@@ -5,13 +5,8 @@ const fakeAuth = () => ({ recordsStale: () => h.stale })
 import { reloadIfSessionSwitched } from "../../../src/session/sessionReload"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { savedIdentity, setIdentity } from "../../support/identity"
-import {
-  closeSession,
-  namespaceOf,
-  openSession,
-  switchSession,
-  type Session,
-} from "../../../src/session/session"
+import { closeSession, namespaceOf, switchSession } from "../../../src/session/session"
+import { openSession, type Session } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 
 const address = `0x${"ab".repeat(32)}`

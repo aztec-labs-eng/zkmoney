@@ -39,6 +39,7 @@ import {
   isNativeEth,
   NATIVE_ETH,
   type SipaFundingToken,
+  type Session,
 } from "@obsidion/front-core"
 import {
   predictAccountAddress,
@@ -61,7 +62,6 @@ import {
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
-import type { Session } from "../../../session/session"
 import { EmptyDepositError } from "../depositReadErrors"
 import { emptiedError, readSipaDeployed } from "../../sipa/sipaSweep"
 import { predictSipaCandidate } from "../sipaPredict"

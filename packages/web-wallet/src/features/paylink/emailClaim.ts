@@ -15,9 +15,13 @@ import {
   stablecoinUserPayload,
   type SwappedStablecoinPayout,
 } from "@obsidion/sdk"
-import { generateZkJwtProof, type ZkJwtProof, type ZkJwtProofs } from "@obsidion/front-core"
+import {
+  generateZkJwtProof,
+  type ZkJwtProof,
+  type ZkJwtProofs,
+  type Session,
+} from "@obsidion/front-core"
 import { requireTupleField } from "../../config/oxideTuple"
-import type { Session } from "../../session/session"
 import type { WithdrawalPayout } from "../withdraw/withdrawalFee"
 import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
 import { signInWithGoogleIdToken } from "./googleRelay"

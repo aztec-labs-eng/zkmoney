@@ -16,6 +16,8 @@ import {
   task,
   type IdentityView,
   type PendingRegistrationRecord,
+  openSession,
+  type SessionDeps,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import type { Hex } from "viem"
@@ -30,7 +32,6 @@ import {
 } from "../../../src/features/registration/registrationTasks"
 import type { WebDetectionDeps } from "../../../src/features/registration/webRegistration"
 import { sessionTasks } from "../../../src/app/sessionTasks"
-import { openSession, type SessionDeps } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"
 import { pendingRecord, registrationTerms } from "../../support/registrationFixtures"

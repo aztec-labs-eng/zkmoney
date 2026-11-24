@@ -66,7 +66,8 @@ import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../../ui/flow/AmountStep/AmountStep.copy"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
 import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
-import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
+import { useCurrentOperation, useUserFlowActive } from "../../operations/useOperations"
+import { busyLabelOf } from "../../operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
@@ -221,7 +222,7 @@ export function WithdrawFlow({
   const handle = identity?.handle
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const { records } = useWithdrawals()
   const outcome = useProvingOutcome("withdraw")
   const handOff = useRef<OperationHandOffHandle>(null)

@@ -3,7 +3,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it } from "vitest"
 import { memoryStore, queries } from "@obsidion/front-core"
-import { createSubscriptionChecks } from "../../src/session/session"
+import { createSubscriptionChecks } from "../../../src/features/registration/subscriptionChecks"
 
 const KEY = "0xacc|0xfpc|1"
 

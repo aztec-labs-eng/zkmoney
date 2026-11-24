@@ -6,8 +6,8 @@ import {
   type Contact,
   type Contacts,
   type Transaction,
+  type Session,
 } from "@obsidion/front-core"
-import type { Session } from "../../session/session"
 import { addContact } from "./useInlineContactSearch"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 

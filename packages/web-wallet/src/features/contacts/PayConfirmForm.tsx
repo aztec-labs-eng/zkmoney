@@ -1,7 +1,8 @@
 import { ConfirmationSheetDetailRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { usd } from "../../ui/format"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
-import { useBusyLabel } from "../operations/operations"
+import { useCurrentOperation } from "../operations/useOperations"
+import { busyLabelOf } from "../operations/operationCopy"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import balanceCopy from "../../ui/balance.copy"
 
@@ -32,7 +33,7 @@ export function PayConfirmForm({
   payee?: { tag: string; savesContact: boolean }
   onConfirm: () => void
 }) {
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const unsponsored = useSponsoredActionBlock(isSend)
   // A send waits for this session's balance read; paying a request opens here.
   const checking = isSend && balanceUnconfirmed

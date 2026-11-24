@@ -26,7 +26,7 @@ import {
 import type { WebWalletConfig } from "../config/env"
 import type { DoublerMockName, GameMockName } from "../app/devRoutes"
 import { roundAt, roundAtOrAfter } from "../features/doubler/doubler"
-import type { Session } from "../session/session"
+import type { Session } from "@obsidion/front-core"
 import type { DemoMock } from "./demoMock"
 import { DEMO_L2_ADDRESS, DEMO_L2_TOKEN, DEMO_NETWORK_ID } from "./demoFixtures"
 

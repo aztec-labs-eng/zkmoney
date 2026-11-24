@@ -6,7 +6,7 @@ import {
   type SignInInputs,
 } from "../../src/features/onboarding/EnterAppScreen/signInFlow"
 import type { GateResult } from "../../src/features/identity/ceremonyGate"
-import type { Session } from "../../src/session/session"
+import type { Session } from "@obsidion/front-core"
 import { defaultConfig, seedDeviceKeys } from "./page"
 import { openTestSession } from "./session"
 

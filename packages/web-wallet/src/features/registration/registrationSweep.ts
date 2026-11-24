@@ -40,6 +40,7 @@ import {
   type SipaProcessingState,
   type SipaSweepSubject,
   type SubmittedTx,
+  type Session,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
@@ -64,7 +65,6 @@ import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import { seededRegistrationSalt } from "./registrationDepositSeed"
 import type { OnboardingKeys } from "../../session/account"
-import type { Session } from "../../session/session"
 
 /** A blocked verdict throws Predicate's own reason, stopping the sweep before signing. */
 export async function assertScreened(

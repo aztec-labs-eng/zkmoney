@@ -38,8 +38,8 @@ test("doubler: open a game, flip it, settle and sweep", async ({ browser, contex
   await depositIntoWallet(page, FUND)
 
   console.log("[doubler-qa] creator funded")
-  await navigateTo(page, "Send")
-  await page.getByText("Start a double-or-nothing game").click()
+  await navigateTo(page, "Games")
+  await page.getByText("Start a game", { exact: true }).click()
   await page.getByLabel("Treasury", { exact: true }).fill(TREASURY)
   await page.getByRole("button", { name: "Open game", exact: true }).click()
   await page.getByRole("button", { name: /^Open game for/ }).click()

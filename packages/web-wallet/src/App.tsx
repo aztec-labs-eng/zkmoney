@@ -2,7 +2,7 @@ import { setPerfLogFlag, TokenService } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import { serviceStatus, type ReadonlyStore, type ServiceState } from "@obsidion/front-core"
-import { ScreeningProvider, useStore } from "@obsidion/front-core/react"
+import { ScreeningProvider, useStartAssets, useStore } from "@obsidion/front-core/react"
 import {
   BrowserRouter,
   Navigate,
@@ -51,7 +51,7 @@ import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen/W
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount/MigrationDetectionMount"
-import { useStartAssets, useSession } from "./session/session"
+import { useSession } from "./session/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell/AppShell"
@@ -156,7 +156,7 @@ export function BootHold() {
  */
 function AssetGate() {
   const ready = useBootReady()
-  useStartAssets(ready)
+  useStartAssets(useSession(), ready)
   return <Outlet />
 }
 

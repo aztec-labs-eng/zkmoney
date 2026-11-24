@@ -1491,6 +1491,9 @@ importers:
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@obsidion/wallet-features':
+        specifier: workspace:*
+        version: link:../wallet-features
       '@obsidion/web-ds':
         specifier: workspace:*
         version: link:../design-system
