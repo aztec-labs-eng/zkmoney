@@ -15,7 +15,7 @@ import {
 import {
   createSipaAddresses,
   sipaPoolDeployment,
-} from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
+} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
 import { answered } from "../../../support/query"
 

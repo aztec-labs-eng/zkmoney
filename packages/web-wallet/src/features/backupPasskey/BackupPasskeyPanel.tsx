@@ -8,8 +8,8 @@ import { DepositFact } from "../../ui/screens/DepositFact"
 import {
   failureLine,
   type BackupFailure,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
-import { formatDai } from "@obsidion/wallet-features/engine/backupPasskey/fundingFigures"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import { formatDai } from "@obsidion/wallet-features/flows/backupPasskey/fundingFigures"
 import {
   approveCopy,
   attentionLine,
@@ -29,7 +29,7 @@ import type {
   BackupPayFacts,
   BackupScreen,
   RotationScreen,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { IntroScreen } from "./screens/IntroScreen/IntroScreen"
 import { KeysLoading, KeysScreen } from "./screens/KeysScreen/KeysScreen"
 import { PlaceScreen } from "./screens/PlaceScreen/PlaceScreen"

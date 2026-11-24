@@ -8,7 +8,7 @@ import {
   stepDetail,
   stepIndex,
 } from "../../src/backupPasskey/backupPasskeyCopy"
-import type { BackupProgress, BackupStage } from "../../src/engine/backupPasskey/backupScreen"
+import type { BackupProgress, BackupStage } from "../../src/flows/backupPasskey/backupScreen"
 
 /** The figures a line shows, in order. */
 const figures = (line: string | undefined) => line?.match(/\d+/g) ?? []

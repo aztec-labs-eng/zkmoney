@@ -41,12 +41,12 @@ import {
   linkOf,
   ticketClaimGate,
   ticketClaimView,
-} from "@obsidion/wallet-features/engine/paylink/ticketClaim"
+} from "@obsidion/wallet-features/flows/paylink/ticketClaim"
 import { useActionVerdict } from "../../actionGate"
 import {
   openTicketClaimReview,
   ticketActivation,
-} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import {
@@ -60,7 +60,7 @@ import {
 } from "@obsidion/wallet-features/registration/registrationAsk"
 import { useRegistrationTerms } from "../../registration/registrationTerms"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
-import { REGISTRATIONS_PAUSED_NOTICE } from "@obsidion/wallet-features/engine/onboarding/onboardingErrorCopy"
+import { REGISTRATIONS_PAUSED_NOTICE } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { useSession } from "../../../session/session"

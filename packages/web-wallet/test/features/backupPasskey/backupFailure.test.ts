@@ -28,7 +28,7 @@ import {
   failureScreen,
   stateFailure,
   type BackupStep,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { DepositReadError } from "@obsidion/wallet-features/deposit/depositReadErrors"
 import { sent, signedRecord, BACKUP_PASSKEY } from "../../support/backupAdd"

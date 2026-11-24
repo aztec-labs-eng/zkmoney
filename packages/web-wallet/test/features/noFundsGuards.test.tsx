@@ -22,18 +22,18 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
 }))
-vi.mock("../../../wallet-features/src/engine/paylink/sponsoredPaylink", () => ({
+vi.mock("../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   DEFAULT_CLAIM_WINDOW_DAYS: 30,
   createSponsoredLink: vi.fn(),
   hasPendingDeposits: () => pendingDeposits,
 }))
-vi.mock("../../../wallet-features/src/engine/withdraw/withdrawGateway", () => ({
+vi.mock("../../../wallet-features/src/flows/withdraw/withdrawGateway", () => ({
   submitSponsoredWithdrawal: vi.fn(),
 }))
 vi.mock("../../src/features/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ records: [], hydrated: true, checkAgain: vi.fn() }),
 }))
-vi.mock("../../../wallet-features/src/engine/contacts/contactPay", () => ({
+vi.mock("../../../wallet-features/src/flows/contacts/contactPay", () => ({
   runContactPay: vi.fn(),
   recipientUpgraded: async () => true,
   RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},

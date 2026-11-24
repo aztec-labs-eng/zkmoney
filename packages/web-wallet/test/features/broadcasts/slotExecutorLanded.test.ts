@@ -9,7 +9,7 @@ import {
   type SipaDepositFields,
   openSession as buildSession,
 } from "@obsidion/front-core"
-import { slotExecutor } from "@obsidion/wallet-features/engine/broadcasts/slotExecutor"
+import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { closeSession, namespaceOf } from "../../../src/session/session"
 import { testPage } from "../../support/page"

@@ -3,7 +3,7 @@ import {
   PreviousAccountWatcher,
   type PreviousAccountParts,
   type PreviousAccountReads,
-} from "@obsidion/wallet-features/engine/backupPasskey/previousAccountWatcher"
+} from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 
 declare module "@obsidion/front-core" {
   interface SignInDeps {

@@ -56,7 +56,7 @@ import {
   pickedAmount,
   type PayInputs,
   type RegistrationFunding,
-} from "@obsidion/wallet-features/engine/onboarding/registrationPayFlow"
+} from "@obsidion/wallet-features/flows/onboarding/registrationPayFlow"
 import { useDepositTokensRead } from "../../../sipa/useDepositTokens"
 import { depositTokenIcon } from "../../../../ui/CoinIcon/coinIcons"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"

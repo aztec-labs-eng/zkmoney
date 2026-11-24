@@ -19,11 +19,11 @@ import {
 import type { Address } from "viem"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
 import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
-import { openDepositHandOutFlow } from "@obsidion/wallet-features/engine/deposit/depositHandOutFlow"
+import { openDepositHandOutFlow } from "@obsidion/wallet-features/flows/deposit/depositHandOutFlow"
 import {
   createSipaAddresses,
   type SipaAddresses,
-} from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
+} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig, testPlatform } from "../../support/page"
 import { answered } from "../../support/query"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"

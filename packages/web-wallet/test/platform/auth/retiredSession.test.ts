@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
+import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
 import { pageOver, reloadDevice, testPage } from "../../support/page"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { storageIdFromSecret } from "../../../src/platform/storage/activeStorage"

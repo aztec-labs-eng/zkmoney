@@ -11,10 +11,10 @@ import {
   type BackupFlowDeps,
   type BackupFlowFront,
   type BackupFlowInput,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupFlowDeps"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { upgradeLockNow } from "@obsidion/wallet-features/engine/migration/upgradeLock"
+import { upgradeLockNow } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import { upgradeRunUnfinished, upgradeStatus } from "../migration/migrationDialog"
 import { linkFragmentOf } from "../../ui/screens/activityView"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"

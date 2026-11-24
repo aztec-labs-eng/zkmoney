@@ -12,7 +12,7 @@ import {
   deriveBootstrapKey,
 } from "@obsidion/front-core"
 import { GoldenTicketWitnessError } from "@obsidion/sdk"
-import { ticketKnownSpent } from "@obsidion/wallet-features/engine/paylink/ticketSpent"
+import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 
 const h = vi.hoisted(() => ({
   prepare: vi.fn(),
@@ -34,7 +34,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   decodePaylinkInline: () => h.params,
 }))
 
-const ticket = await import("@obsidion/wallet-features/engine/onboarding/goldenTicket")
+const ticket = await import("@obsidion/wallet-features/flows/onboarding/goldenTicket")
 const { PREPARED_ROOT_MAX_AGE_BLOCKS, prewarmGoldenTicket, redeemGoldenTicketForLink } = ticket
 const prepared = ticket.createPreparedTicket({ prove: h.prove, warm: h.warm })
 

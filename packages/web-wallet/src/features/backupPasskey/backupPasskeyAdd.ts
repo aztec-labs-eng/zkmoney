@@ -15,7 +15,7 @@ import type { BackupAddTracker, BackupCreation } from "../../platform/auth/backu
 import {
   BackupStepError,
   LeftoverPasskeyError,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 
 /** What creating the backup passkey and saving the attempt needs. The rotation itself runs on the flow's deps. */
 export interface BackupAddDeps {

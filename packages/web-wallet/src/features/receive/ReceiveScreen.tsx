@@ -22,7 +22,7 @@ import { REQUESTS_PATH } from "../requests/nonContactView"
 import {
   RecipientNotUpgradedError,
   requestFromContact,
-} from "@obsidion/wallet-features/engine/contacts/contactPay"
+} from "@obsidion/wallet-features/flows/contacts/contactPay"
 import { errorCopy } from "../../errors/catalog"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"

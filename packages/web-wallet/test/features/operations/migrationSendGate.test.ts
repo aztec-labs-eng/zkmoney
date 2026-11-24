@@ -16,7 +16,7 @@ import {
 import {
   backgroundSend,
   runGatedMigrationQueue,
-} from "@obsidion/wallet-features/engine/migration/gatedMigration"
+} from "@obsidion/wallet-features/flows/migration/gatedMigration"
 import { operationRecord, testOperations, testSession } from "../../support/operations"
 
 const POLL_MS = 5

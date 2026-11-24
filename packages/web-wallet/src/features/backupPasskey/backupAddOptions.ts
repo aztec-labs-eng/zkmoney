@@ -29,7 +29,7 @@ export function backupAddSheetOptions(input: {
 type PasskeyAddChoice = BackupAddChoice
 type PasskeyAddOptions = BackupAddOptions
 
-declare module "@obsidion/wallet-features/engine/backupPasskey/backupScreen" {
+declare module "@obsidion/wallet-features/flows/backupPasskey/backupScreen" {
   interface BackupPasskeyTerms {
     choice: PasskeyAddChoice
     options: PasskeyAddOptions

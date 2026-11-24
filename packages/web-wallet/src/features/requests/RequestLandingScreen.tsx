@@ -44,14 +44,14 @@ import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
 import { enteredIdentity } from "../../session/account"
 import { useSession } from "../../session/session"
-import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import { resolveTagForCommit } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
-import { resolveAccountlessRequest } from "@obsidion/wallet-features/engine/requests/accountlessRequest"
+import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import type {
   AccountlessResolveResult,
   TagWarning,
-} from "@obsidion/wallet-features/engine/requests/accountlessRequest"
+} from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import {
   RequestDecimalsMismatchError,
   RequesterNotUpgradedError,
@@ -62,9 +62,9 @@ import {
   requestAmountDisplay,
   validateRequestPacket,
   type RequestLinkProblem,
-} from "@obsidion/wallet-features/engine/requests/requestLink"
-import { fireRequestOpened } from "@obsidion/wallet-features/engine/requestOpened"
-import { resolveShortRequest } from "@obsidion/wallet-features/engine/requests/shortRequest"
+} from "@obsidion/wallet-features/flows/requests/requestLink"
+import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
+import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
 import { useShortLinkLookup } from "../shortLinks"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { errorMessage } from "../../errors/catalog"
