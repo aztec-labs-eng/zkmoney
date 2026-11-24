@@ -10,19 +10,20 @@ import { WalletError, type OperationEvent } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { KeepOpenNotice } from "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
-import copy from "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice.copy"
-import { flowCopy } from "../../../src/features/operations/operationCopy"
+import copy from "@obsidion/wallet-features/operations/KeepOpenNotice.copy"
+import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import {
   runOperation,
   SAFE_SHOWN_MS,
   type OperationFlow,
   type OperationHandle,
   type OperationInput,
-} from "../../../src/features/operations/operations"
+} from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { fundingSummary } from "../../../src/features/backupPasskey/backupPasskeyCopy"
-import { withdrawingCopy } from "../../../src/features/cutover/cutoverCopy"
-import refundCopy from "../../../src/features/deposit/recovery/FrozenDepositRefundModal.copy"
-import upgradeCopy from "../../../src/features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
+import { withdrawingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
+import refundCopy from "@obsidion/wallet-features/deposit/recovery/FrozenDepositRefundModal.copy"
+import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { migrationSummary } from "../../../src/features/migration/upgradeCopy"
 import { cashOutSummary } from "../../../src/features/paylink/paylinkExit"
 import { requestLinkSummary } from "../../../src/features/requests/shortRequestLink"
@@ -66,12 +67,17 @@ async function start(
 ) {
   let op: OperationHandle | undefined
   let end!: (err?: Error) => void
-  const done = runOperation(testSession(), { operationId, ...named }, (h) => {
-    op = h
-    return new Promise<void>((resolve, reject) => {
-      end = (err) => (err ? reject(err) : resolve())
-    })
-  })
+  const done = runOperation(
+    testSession(),
+    flowCancelled(testSession().page.platform),
+    { operationId, ...named },
+    (h) => {
+      op = h
+      return new Promise<void>((resolve, reject) => {
+        end = (err) => (err ? reject(err) : resolve())
+      })
+    },
+  )
   await act(async () => {
     while (!op) await new Promise((r) => setTimeout(r, 0))
   })

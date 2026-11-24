@@ -12,7 +12,7 @@ import {
   selectSavingsEarned,
   type SavingsLine,
   type SavingsPosition,
-} from "./savingsLine"
+} from "@obsidion/front-core"
 
 /** Tick while funded with a rate: the micro-cent estimate moves, so must the figure. */
 export const SAVINGS_ESTIMATE_TICK_MS = 120

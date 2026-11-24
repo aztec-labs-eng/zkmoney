@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PaymentLink } from "../../../../src/features/paylink/types"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import { openTestSession } from "../../../support/session"
@@ -18,11 +18,11 @@ const m = vi.hoisted(() => ({
   handOff: vi.fn(),
   screening: { cleared: true, screener: {} },
 }))
-vi.mock("../../../../src/features/paylink/emailClaim", () => ({
+vi.mock("../../../../../front-core/src/engine/paylinks/emailClaim", () => ({
   obtainEmailL1Proof: (_clientId: unknown, ...a: unknown[]) => m.verify(...a),
   emailL1Caller: m.caller,
 }))
-vi.mock("../../../../src/features/paylink/paylinkSource", () => ({
+vi.mock("../../../../../wallet-features/src/engine/paylink/paylinkSource", () => ({
   paylinkTuple: async () => ({ stablecoinWithdrawalExecutor: m.executor }),
 }))
 vi.mock("../../../../src/ui/screening", () => ({
@@ -36,13 +36,10 @@ vi.mock("../../../../src/session/savedL1Wallets", () => ({ useSavedL1Wallets: ()
 const DIRECT_FEE = vi.hoisted(() => 350_000_000_000_000_000n)
 const route = vi.hoisted(() => ({ state: "ready" as "ready" | "pending" | "unavailable" }))
 const FEE_COPY = "The fee can't be read right now. Check your connection and try again."
-vi.mock("../../../../src/features/withdraw/withdrawQuote", async () => {
-  const { formatUnits } = await import("viem")
+vi.mock("../../../../src/features/withdraw/withdrawQuote", () => {
   return {
     FEE_UNAVAILABLE_COPY: "The fee can't be read right now. Check your connection and try again.",
     SWAP_QUOTE_REFRESH_MS: 30_000,
-    withdrawalFeeDisplay: (state: { fee?: { floorAtomic: bigint } }) =>
-      state.fee ? formatUnits(state.fee.floorAtomic, 18) : undefined,
     useSwapSimulation: ({ proverTip = 0n }: { proverTip?: bigint }) =>
       route.state === "ready"
         ? {
@@ -55,7 +52,6 @@ vi.mock("../../../../src/features/withdraw/withdrawQuote", async () => {
             },
           }
         : { status: route.state === "unavailable" ? "unavailable" : "ready" },
-    swapFloorAtomic: (state: { fee?: { floorAtomic: bigint } }) => state.fee?.floorAtomic ?? 0n,
     WithdrawalEstimate: () => null,
   }
 })

@@ -10,6 +10,8 @@ import {
   canRecoverStablecoinPayout,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
+  escrowLeg,
+  isBridgeRefund,
   isWithdrawalDelayed,
   withdrawalOutput,
   WITHDRAWAL_TERMINAL_PHASES,
@@ -18,10 +20,16 @@ import {
 } from "@obsidion/front-core"
 import { fmt } from "../../lib/fmt"
 import chainsCopy from "../../ui/chains.copy"
-import copy from "./waitingNote.copy"
-import { unswappableCopy } from "./unswappableCopy"
-import { etaLabel } from "./WithdrawalSpeedPicker"
-import { withdrawalFailureText } from "./withdrawalFailure"
+import copy from "@obsidion/wallet-features/withdraw/waitingNote.copy"
+import { unswappableCopy } from "@obsidion/wallet-features/withdraw/unswappableCopy"
+import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
+
+const stuckCopy = (record: WithdrawalRecord) =>
+  unswappableCopy(record, {
+    bridgeRefund: isBridgeRefund(record),
+    recoverable: !!escrowLeg(record),
+  })
 
 const PROVING =
   "Your device is proving this withdrawal privately. The amount is still in your balance."
@@ -78,7 +86,7 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
     case "bridging":
       return copy.awaitingBridge
     case "recoverable":
-      return unswappableCopy(record)
+      return stuckCopy(record)
     case "failed":
       return withdrawalFailureText(record)
     case "done":
@@ -109,7 +117,7 @@ export function releaseNote(
   /** The release's timing where the page has it; the note names no wait without one. */
   eta?: WithdrawalReleaseEta,
 ): string | undefined {
-  if (record.phase === "recoverable") return unswappableCopy(record)
+  if (record.phase === "recoverable") return stuckCopy(record)
   if (!record.l2TxHash || WITHDRAWAL_TERMINAL_PHASES.has(record.phase)) return
   if (canSelfFinalizeWithdrawal(record, now)) return withSwapLeg(RELEASE_IT_YOURSELF, record)
   if (canSelfExecuteSwap(record, now)) return SWAP_IT_YOURSELF

@@ -4,7 +4,20 @@ import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "vi
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { memoryStore, type AddressScreener } from "@obsidion/front-core"
+import {
+  type AddressScreener,
+  type EmailClaimStage,
+  emailL1Caller,
+  type FasterWithdrawal,
+  memoryStore,
+  obtainEmailL1Proof,
+  type SavedL1Wallet,
+  swapFloorAtomic,
+  withdrawalFeeDisplay,
+  type WithdrawalPayout,
+  type WithdrawalQuoteState,
+  paylinkWindowRevert,
+} from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import type { PaylinkL1Proof, SwappedStablecoinPayout } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -21,43 +34,44 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
-import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
-import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
-import type { WithdrawalPayout } from "../withdraw/withdrawalFee"
 import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
-import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import {
+  withdrawalReceiveAsset,
+  type WithdrawalReceiveAsset,
+} from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import {
   isStablecoinLeg,
   type PlannedLeg,
   type SwapCommit,
   type WithdrawStage,
-} from "../withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import {
   FEE_UNAVAILABLE_COPY,
-  swapFloorAtomic,
   useSwapSimulation,
   WithdrawalEstimate,
-  withdrawalFeeDisplay,
-  type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
-import { paylinkTuple } from "./paylinkSource"
-import { claimWindowRevertCopy } from "./claimWindow"
-import type { PaymentLink } from "./types"
-import { closedLinkMessage } from "./claimWindow"
-import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
-import { useBusyLabel, useUserFlowActive } from "../operations/operations"
+import { paylinkTuple } from "@obsidion/wallet-features/engine/paylink/paylinkSource"
+import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
+import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { Warning } from "../../ui/Warning"
 import { LimitReason } from "../limits/publicLimit"
-import { withdrawalLimitProblem, withdrawalLimitRefusal } from "../limits/withdrawalLimit"
+import {
+  withdrawalLimitProblem,
+  withdrawalLimitRefusal,
+} from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { useTxAmountCap } from "../token/useTxAmountCap"
 import { ChainIcon } from "../../ui/ChainIcon/ChainIcon"
 import { PickerList } from "../../ui/PickerList/PickerList"
 import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import claimCopy from "./ClaimToL1Modal.copy"
-import withdrawCopy from "../withdraw/WithdrawFlow/WithdrawFlow.copy"
+import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"
 import type { BridgeOutChoice } from "../withdraw/bridgeOut"
@@ -136,7 +150,7 @@ export function ClaimToL1Modal({
 }) {
   const txAmountCap = useTxAmountCap()
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const { page } = useSession()
   const { config, chain } = page
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -196,7 +210,7 @@ export function ClaimToL1Modal({
     { chainId: route.kind === "bridge" ? route.chainId : undefined, debounceMs: 300 },
   )
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     emailAbort.current?.abort()
     attempt.current++
@@ -208,7 +222,9 @@ export function ClaimToL1Modal({
     setEmailStage(undefined)
     setEmailError(undefined)
     return () => {
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
       attempt.current++
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
       planningAttempt.current++
       emailAbort.current?.abort()
     }
@@ -274,6 +290,7 @@ export function ClaimToL1Modal({
   const overLimit = limitProblem !== undefined
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const readSource = useCallback(async () => {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!link.tokenAddress) throw new Error("The link token is not available yet")
     return paylinkTuple({ config, chain }, link.tokenAddress)
   }, [link.tokenAddress, config, chain])
@@ -339,6 +356,7 @@ export function ClaimToL1Modal({
     !receiveOption.direct &&
     amountAtomic !== undefined &&
     amountAtomic <= swapMinimumAtomic
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
   const swapCommit =
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
       ? { relayerTip: quote.fee.swapRelayerTip, ...quote.estimate }
@@ -369,7 +387,7 @@ export function ClaimToL1Modal({
     emailCaller.terms === payoutTerms
       ? emailCaller.caller
       : undefined
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!emailPayee) return
     let live = true
@@ -385,7 +403,7 @@ export function ClaimToL1Modal({
           })
       })
       .catch((e) => {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1806
+        // eslint-disable-next-line local/message-in-state -- ZKM-1942
         if (live) setEmailError(e instanceof Error ? e.message : "Email verification failed")
       })
     return () => {
@@ -395,7 +413,7 @@ export function ClaimToL1Modal({
 
   // A speed choice that changes the tip moves the escrow, so its plan and the proof bound to it go.
   const replan = !!swapLeg && (speedChoice.held ? speed === "standard" : proverTip > 0n)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!replan) return
     emailAbort.current?.abort()
@@ -410,7 +428,7 @@ export function ClaimToL1Modal({
 
   // A failed plan stays failed until the address or asset changes: re-planning on every quote
   // refresh would loop on a persistent error.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
     if (!swapCommit || belowSwapFloor || amountAtomic === undefined || overLimit) return
@@ -427,7 +445,7 @@ export function ClaimToL1Modal({
       })
       .catch((e) => {
         if (planningAttempt.current === owned)
-          // eslint-disable-next-line local/message-in-state -- ZKM-1806
+          // eslint-disable-next-line local/message-in-state -- ZKM-1942
           setEmailError(e instanceof Error ? e.message : "Swap unavailable")
       })
   }, [
@@ -529,7 +547,7 @@ export function ClaimToL1Modal({
         return
       }
       outcome.finish()
-      const windowCopy = claimWindowRevertCopy(e)
+      const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
       if (windowCopy) showErrorModal({ ...windowCopy, context: "paylink:claim-l1" })
       else showReportableError(e, "paylink:claim-l1")
       setPhase("confirm")
@@ -671,7 +689,7 @@ export function ClaimToL1Modal({
           <span>Token</span>
           <b>
             <img
-              src={bridge ? withdrawalReceiveAsset(bridge.token).icon : receiveOption.icon}
+              src={receiveAssetIcon(bridge ? bridge.token : receiveOption.id)}
               alt=""
               width={16}
               height={16}

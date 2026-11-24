@@ -140,12 +140,16 @@ function export_build_hashes {
 function init_oxide {
   [ "$(git submodule status vendor/oxide | cut -c1)" = " " ] && return
   if [ -n "${OXIDE_PAT:-}" ]; then
-    # As .github/scripts/init-oxide-submodule.sh: HTTPS with the token as a header, never in a URL or a log.
-    local auth
-    auth=$(printf 'x-access-token:%s' "$OXIDE_PAT" | base64 | tr -d '\n')
-    git -c "url.https://github.com/aztec-labs-eng/.insteadOf=git@github.com:aztec-labs-eng/" \
-      -c "http.https://github.com/aztec-labs-eng/.extraheader=AUTHORIZATION: basic $auth" \
-      submodule update --init --recursive vendor/oxide
+    # As .github/scripts/init-oxide-submodule.sh: HTTPS with the token as a header, passed in git's environment, never
+    # in a URL or an argument (CI's process log records every command's arguments).
+    (
+      export GIT_CONFIG_COUNT=2 \
+        GIT_CONFIG_KEY_0=url.https://github.com/aztec-labs-eng/.insteadOf \
+        GIT_CONFIG_VALUE_0=git@github.com:aztec-labs-eng/ \
+        GIT_CONFIG_KEY_1=http.https://github.com/aztec-labs-eng/.extraheader \
+        GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$OXIDE_PAT" | base64 | tr -d '\n')"
+      git submodule update --init --recursive vendor/oxide
+    )
   else
     git submodule update --init --recursive vendor/oxide
   fi

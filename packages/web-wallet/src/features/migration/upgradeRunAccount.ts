@@ -8,7 +8,8 @@ import {
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { WebWalletConfig } from "../../config/env"
 import type { PageFacts } from "../../session/pageChain"
-import type { SavingsAccount } from "../savings/AccountSwitcher/AccountSwitcher"
+import type { SavingsAccount } from "@obsidion/front-core"
+import type { metadataRecordStates } from "@obsidion/wallet-features/engine/migration/metadataRecord"
 
 /** The account a run pays into: `webMetadataMigrationKey` saves its destination portal as its second segment. */
 export const upgradeRunAccount = (config: WebWalletConfig, run: string): SavingsAccount =>
@@ -53,4 +54,11 @@ export function upgradePricing({ config, chain }: PageFacts): ReadonlyStore<Upgr
       settled: tuple.status !== "pending" && savings !== undefined,
     }
   })
+}
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    upgradePricing: ReadonlyStore<UpgradePricing>
+    metadataRecordState: ReturnType<typeof metadataRecordStates> | null
+  }
 }

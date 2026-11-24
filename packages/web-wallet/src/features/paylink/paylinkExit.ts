@@ -26,23 +26,31 @@ import {
 } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
-  bestEffort,
-  withdrawalRecipients,
-  paylinkIdentity,
   type AddressScreener,
+  bestEffort,
+  chainOf,
+  type ChainSession,
+  owePaylinkClaim,
+  paylinkIdentity,
+  RAIL_VOUCHER,
+  reportPaylinkClaims,
+  type Session,
+  withdrawalExecutorFee,
+  withdrawalRecipients,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
-import type { OperationHandle } from "../operations/operations"
-import { claimSponsorRail } from "../registration/claimSponsorship"
-import { RAIL_VOUCHER } from "../registration/rails"
-import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
-import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
-import { linkIdentity } from "./linkIdentity"
-import { runLinkBurn } from "./linkBurn"
-import { historicTeeSigner } from "../migration/historicTokenContext"
-import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
-import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import {
+  assertPaylinkSwapSource,
+  paylinkTuple,
+  readPaylinkSource,
+} from "@obsidion/wallet-features/engine/paylink/paylinkSource"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
+import { historicTeeSigner } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
+import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import {
   burnPayout,
   currentDeployment,
@@ -57,9 +65,8 @@ import {
   type SwapCommit,
   type PlannedLeg,
   type WithdrawStage,
-} from "../withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
-import { chainOf, type ChainSession, type Session } from "../../session/session"
 
 /** What a bearer exit needs beside the session's wallet and contracts: no account. */
 export interface PaylinkExitDeps {
@@ -72,7 +79,7 @@ export interface PaylinkExitDeps {
 async function voucherDeps(session: PaylinkExitDeps["session"], fragment: string) {
   const chain = await chainOf(session)
   const source = await readPaylinkSource(chain, fragment, session.page)
-  const { sponsor } = await claimSponsorRail(chain, RAIL_VOUCHER, { tuple: source.tuple })
+  const { sponsor } = await session.page.sponsors.rail(chain, RAIL_VOUCHER, { tuple: source.tuple })
   return { ...chain, sponsor, ...source }
 }
 
@@ -93,7 +100,7 @@ export async function linkVoucherUses(
   const tuple = tokenAddress
     ? await paylinkTuple(session.page, tokenAddress)
     : (await readPaylinkSource(chain, fragment, session.page)).tuple
-  const { sponsor } = await claimSponsorRail(chain, RAIL_VOUCHER, { tuple })
+  const { sponsor } = await session.page.sponsors.rail(chain, RAIL_VOUCHER, { tuple })
   return paylinkVoucherUses({ ...chain, sponsor }, params)
 }
 
@@ -131,19 +138,24 @@ export function cashOutLink(
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
-  return runLinkBurn(deps.session, fragment, cashOutSummary(bridge?.chain.name), (op) =>
-    cashOutLinkFlow(
-      op,
-      deps,
-      fragment,
-      recipient,
-      onStage,
-      receiveAsset,
-      quote,
-      zkProof,
-      swap,
-      bridge,
-    ),
+  return runLinkBurn(
+    deps.session,
+    flowCancelled(deps.session.page.platform),
+    fragment,
+    cashOutSummary(bridge?.chain.name),
+    (op) =>
+      cashOutLinkFlow(
+        op,
+        deps,
+        fragment,
+        recipient,
+        onStage,
+        receiveAsset,
+        quote,
+        zkProof,
+        swap,
+        bridge,
+      ),
   )
 }
 
@@ -163,6 +175,7 @@ export async function planCashOutSwap(
   const chain = await chainOf(session)
   const reads = session.page.chain
   const { params, note, tuple } = await readPaylinkSource(chain, fragment, session.page)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   const recoverer = { account: recipient, secret: params.secret }
   return planPayoutLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
@@ -187,6 +200,7 @@ async function cashOutLinkFlow(
   // throw (verdict unknown) aborts too — fail closed. A bridge screens on its destination chain.
   const verdict = await deps.screener.screen(recipient, bridge?.chain.chainId)
   if (!verdict.compliant) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
 
@@ -228,16 +242,16 @@ async function cashOutLinkFlow(
   const withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple, payout)
   const fee = withdrawalFee + WITHDRAW_RELAYER_TIP
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
-  const { config } = deps.session.page
+  const l1 = deps.session.page.chain.l1Client()
   const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
-    : payoutOptions(config, tuple, swap, stablecoin)
+    ? { ...withdrawalOptions(l1, tuple), escrow: bridgeLeg.escrow }
+    : payoutOptions(l1, tuple, swap, stablecoin)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
   op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
   if (deps.rollupAddress) {
-    await owePaylinkClaim(deps.session.owedClaims, paylinkId, {
+    await owePaylinkClaim(deps.session.page, deps.session.owedClaims, paylinkId, {
       rollupAddress: deps.rollupAddress,
       secret: params.secret,
       flavor: params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
@@ -296,7 +310,7 @@ async function cashOutLinkFlow(
     "unknown",
     deps.session.withdrawals
       .all()
-      .then((burns) => reportPaylinkClaims(burns, deps.session.owedClaims)),
+      .then((burns) => reportPaylinkClaims(deps.session.page, burns, deps.session.owedClaims)),
   )
   return record
 }

@@ -20,7 +20,7 @@ import { DepositHashFact } from "../../../ui/screens/DepositHashFact"
 import { DepositStatusValue } from "../../../ui/screens/DepositStatusValue"
 import { TabLine } from "../../operations/TabLine"
 import { useWithdrawableSources } from "../../migration/oldVersionWithdraw"
-import shared from "../savingsMove.copy"
+import shared from "@obsidion/wallet-features/savings/savingsMove.copy"
 import {
   isStrandedMove,
   moveNet,
@@ -29,11 +29,11 @@ import {
   savingsMoveFigure,
   savingsMoveStatus,
   vaultSwapFigures,
-} from "../savingsMove"
+} from "@obsidion/front-core"
 import { savingsEtaCopy } from "../savingsMoveTiming"
 import { useSession } from "../../../session/session"
-import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
-import copy from "./SavingsMoveDetailModal.copy"
+import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
+import copy from "@obsidion/wallet-features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.copy"
 import styles from "./SavingsMoveDetailModal.module.css"
 
 /**

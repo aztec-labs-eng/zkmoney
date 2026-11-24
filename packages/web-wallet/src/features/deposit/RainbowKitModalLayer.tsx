@@ -13,11 +13,11 @@ export function RainbowKitModalLayer({ children }: { children: ReactNode }) {
     if (!open) return
     // RainbowKit handles Escape itself. Prevent its default action from cancelling the native
     // sheet restored by that same key event, without stopping RainbowKit's keydown listener.
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") event.preventDefault() }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") event.preventDefault()
+    }
     document.addEventListener("keydown", onKeyDown, true)
     return () => document.removeEventListener("keydown", onKeyDown, true)
   }, [open])
-  return <ModalSuspension suspended={open}>
-    {children}
-  </ModalSuspension>
+  return <ModalSuspension suspended={open}>{children}</ModalSuspension>
 }

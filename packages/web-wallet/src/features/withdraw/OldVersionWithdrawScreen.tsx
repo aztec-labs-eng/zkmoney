@@ -12,7 +12,7 @@ import {
   WALLET_TOKEN_SYMBOL,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
-import { savingsValue } from "@obsidion/front-core"
+import { savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
@@ -24,11 +24,7 @@ import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../../ui/format"
 import { useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type L1ExitStage,
-} from "../sipa/l1ExitChannels"
+import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
@@ -37,7 +33,8 @@ import {
   type WithdrawableSource,
 } from "../migration/oldVersionWithdraw"
 import { openMigrationDialog } from "../migration/migrationDialog"
-import { isFlowCancelled, runOperation } from "../operations/operations"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {
   frozenExitSummary,
   runFrozenExit,
@@ -46,8 +43,12 @@ import {
   type FrozenExitSent,
   type FrozenFunds,
   type FrozenSourceFunds,
-} from "./frozenExitRun"
-import { reviewCopy, withdrawDoneCopy, withdrawingCopy } from "../cutover/cutoverCopy"
+} from "@obsidion/wallet-features/engine/withdraw/frozenExitRun"
+import {
+  reviewCopy,
+  withdrawDoneCopy,
+  withdrawingCopy,
+} from "@obsidion/wallet-features/cutover/cutoverCopy"
 import { useNetworkReady } from "../cutover/networkReady"
 import { notifyIfArmed } from "../cutover/notify"
 import { TextButton } from "../cutover/parts"
@@ -60,7 +61,6 @@ import {
   type ZkMoneyExitStage,
   type ZkMoneyQuote,
 } from "./zkMoneyExit"
-import { refundedMoves } from "../deposit/recovery/refundedMoves"
 import { useSession } from "../../session/session"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }
@@ -190,6 +190,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     return () => {
       live = false
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943
   }, [config, zk, scan])
   // Withdraw stops offering what no batch refunds, such as a note above the portal's cap.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
@@ -238,6 +239,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     try {
       const result = await runOperation(
         session,
+        flowCancelled(session.page.platform),
         {
           operationId: crypto.randomUUID(),
           flow: "withdraw",
@@ -252,7 +254,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       else noteOldVersionWithdrawn()
     } catch (e) {
       noteOldVersionWithdrawn()
-      if (!isFlowCancelled(e))
+      if (!flowCancelled(session.page.platform)(e))
         showReportableError(e, "withdraw:zk-money", { title: "Withdrawal stopped" })
       setScan((n) => n + 1)
     } finally {
@@ -270,6 +272,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     try {
       await runOperation(
         session,
+        flowCancelled(session.page.platform),
         {
           operationId: crypto.randomUUID(),
           flow: "withdraw",
@@ -320,7 +323,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       else noteOldVersionWithdrawn()
     } catch (e) {
       if (moved) noteOldVersionWithdrawn()
-      if (!isFlowCancelled(e) && !isWalletRejection(e))
+      if (!flowCancelled(session.page.platform)(e) && !isWalletRejection(e))
         showReportableError(e, "withdraw:old-version", { title: "Withdrawal stopped" })
       setScan((n) => n + 1)
     } finally {

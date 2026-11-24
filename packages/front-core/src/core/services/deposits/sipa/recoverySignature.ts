@@ -21,6 +21,7 @@ function addressWord(address: EthAddress): Buffer {
 
 function assertNonce(nonce: Buffer) {
   if (nonce.length !== 32) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`recovery nonce must be 32 bytes, got ${nonce.length}`)
   }
 }
@@ -72,6 +73,7 @@ export function buildRecoverEthDigest(args: {
  */
 export function signSipaRecovery(innerDigest: Buffer, recoveryPrivateKey: bigint): `0x${string}` {
   if (innerDigest.length !== 32) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`recovery digest must be 32 bytes, got ${innerDigest.length}`)
   }
   const prefixed = keccak256(Buffer.concat([ETH_SIGNED_MESSAGE_PREFIX, innerDigest]))

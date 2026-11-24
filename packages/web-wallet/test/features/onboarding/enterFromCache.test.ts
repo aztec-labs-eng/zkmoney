@@ -8,6 +8,7 @@ import type { RecoverPasskeyResult } from "@obsidion/sdk"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { WebSignIn } from "../../../src/features/identity/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
 import { openTestSession } from "../../support/session"
 import { testCore } from "../../support/page"
@@ -86,23 +87,22 @@ const reader = {
   readAuthKeysCounted: async (account: string) => h.authKeys(account),
 }
 const published = { catalog: CATALOG as unknown[] }
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => ({
-    reader,
-    registry: REGISTRY,
-    rollupVersion: "1",
-    catalog: published.catalog,
-  }),
-  generationFactories: () => [ACTIVE_FACTORY, PREVIOUS_FACTORY],
-}))
+const oxideGenerations = async () => ({
+  reader,
+  registry: REGISTRY,
+  rollupVersion: "1",
+  catalog: published.catalog,
+})
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   createOxideL1Reader: () => reader,
 }))
 
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
-const { reusePasskeyAccount } = await import("../../../src/features/identity/passkeyAccount")
-const { isGateCancelled } = await import("../../../src/features/identity/ceremonyGate")
+const { reusePasskeyAccount } = await import(
+  "@obsidion/wallet-features/engine/identity/passkeyAccount"
+)
+const { isGateCancelled } = await import("@obsidion/wallet-features/engine/identity/ceremonyGate")
 
 const ADDR = `0x${"aa".repeat(32)}`
 /** The two-key account a backup add on another browser moved the wallet to. */
@@ -144,7 +144,11 @@ const oxideTuple = async () => ({
   registry: `0x${"22".repeat(20)}`,
   ensDomain: "zkmoney.eth",
 })
-const page = { config: { rpId: "localhost" }, chain: fakeReads({ oxideTuple }) } as never
+const page = {
+  config: { rpId: "localhost" },
+  chain: fakeReads({ oxideTuple }),
+  oxideGenerations,
+} as never
 const gate = vi.fn(async () => ({
   signal: new AbortController().signal,
   reach: "unknown" as const,
@@ -164,11 +168,14 @@ const held: RecoverPasskeyResult = {
 
 const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
 /** What a sign-in reads beside its request: the account records and the session it starts in. */
-const signInDeps = {
+const { commitSecret, handOffAccount } = await import("../../../src/session/session")
+const signInDeps: WebSignIn = {
   accounts,
   get session() {
     return openTestSession()
   },
+  commit: commitSecret,
+  handOff: handOffAccount,
 }
 
 beforeEach(() => {

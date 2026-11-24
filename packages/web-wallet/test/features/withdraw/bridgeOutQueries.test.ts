@@ -1,7 +1,7 @@
 /** The bridge-out quote and routes Queries, and the floor an answer names. */
 import { describe, expect, it, vi } from "vitest"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/front-core"
+import { WalletError, SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "@obsidion/front-core"
 import {
   ACROSS_INPUT_TO_DAI,
   acrossBridgeOut,
@@ -10,10 +10,6 @@ import {
   type BridgeOutAsk,
   type BridgeOutPriced,
 } from "../../../src/features/withdraw/bridgeOutQuote"
-import {
-  SWAP_QUOTE_MAX_AGE_MS,
-  SWAP_QUOTE_REFRESH_MS,
-} from "../../../src/features/withdraw/swapQuotes"
 import {
   DEMO_ACROSS_EXIT,
   DEMO_OXIDE_DEPLOYMENT,

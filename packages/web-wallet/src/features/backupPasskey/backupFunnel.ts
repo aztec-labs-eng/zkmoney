@@ -15,17 +15,13 @@ import {
   type BackupFunnelMarks,
   type BackupRotationPhase,
   type BackupRotationRecord,
+  lap,
+  amountBucket,
 } from "@obsidion/front-core"
 import type { BackupAddChoice } from "@obsidion/passkey-web"
-import {
-  amountBucket,
-  fireEvent,
-  type AnalyticsEvent,
-  type AnalyticsProps,
-} from "../../lib/analytics"
+import { fireEvent, type AnalyticsEvent, type AnalyticsProps } from "../../lib/analytics"
 import { firstInTab } from "../../lib/trafficSource"
-import { lap } from "../registration/registrationFunnel"
-import type { WithdrawalSpeed } from "../withdraw/WithdrawalSpeedPicker"
+import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import type { AccountHistory } from "./accountHistory"
 import { charged, type BackupFailure } from "./backupFailure"
 import type { EntryAction, EntryCondition } from "./backupPasskeyEntry"

@@ -5,17 +5,11 @@ import { stubProvingDevice } from "../../../support/provingDevice"
 
 const h = vi.hoisted(() => ({ prove: vi.fn(), fire: vi.fn() }))
 vi.mock("../../../../src/platform/noirProver", () => ({ proveNoirCircuit: h.prove }))
-vi.mock("../../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  fireOnboardingEvent: h.fire,
-}))
 vi.mock("../../../../../contracts/src/artifacts/target/golden_ticket/golden_ticket.json", () => ({
   default: { bytecode: "", abi: {} },
 }))
 
-const { proveGoldenTicketInBrowser } = await import(
-  "../../../../src/features/paylink/goldenTicketProver"
-)
+const { browserGoldenTicketProver } = await import("../../../../src/platform/goldenTicketProver")
 
 type OnLap = (lap: NoirProofLap, ms: number) => void
 
@@ -43,7 +37,7 @@ beforeEach(() => {
 })
 afterEach(() => restore())
 
-describe("proveGoldenTicketInBrowser", () => {
+describe("browserGoldenTicketProver", () => {
   it("reports the phases a failed proof finished and still fails", async () => {
     restore = stubProvingDevice(false, 4)
     const oom = new RangeError("Out of memory")
@@ -54,7 +48,8 @@ describe("proveGoldenTicketInBrowser", () => {
       ],
       oom,
     )
-    await expect(proveGoldenTicketInBrowser({}, async () => {})).rejects.toBe(oom)
+    const telemetry = { onboardingEvent: h.fire }
+    await expect(browserGoldenTicketProver(async () => {}, telemetry).prove({})).rejects.toBe(oom)
     expect(sent()).toEqual({
       status: "failed",
       wasm_ms: 90,

@@ -1,5 +1,5 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import type { SipaDeposit } from "@obsidion/front-core"
+import type { SipaDeposit, Session } from "@obsidion/front-core"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { deriveRecoveryAddress } from "@obsidion/sdk"
 import type { Address } from "viem"
@@ -10,7 +10,6 @@ import {
   DEMO_L2_ADDRESS,
   demoStealthKey,
 } from "../../../src/dev/demoFixtures"
-import type { Session } from "../../../src/session/session"
 import { captureSession } from "./control"
 import { ROLLUP, SIPA, SIPA_NEXT } from "./data"
 

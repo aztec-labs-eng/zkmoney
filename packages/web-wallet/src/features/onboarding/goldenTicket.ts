@@ -3,7 +3,6 @@
  * claim quotes the ticket schedule. Unavailable, below-threshold and uncovered leave the ticket
  * unspent; a prove or redeem failure surfaces to the caller instead of quoting a paid deposit.
  */
-import type { Chain } from "../../session/session"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Hex } from "viem"
@@ -18,15 +17,15 @@ import {
   type PreparedGoldenTicketWitness,
 } from "@obsidion/sdk"
 import {
+  type AccountServiceClient,
   AccountServiceError,
   bestEffort,
+  type Chain,
   deriveBootstrapKey,
-  type AccountServiceClient,
+  type GoldenTicketProver,
+  type TicketDevice,
 } from "@obsidion/front-core"
-import { proveGoldenTicketInBrowser, warmGoldenTicketProver } from "../paylink/goldenTicketProver"
-import type { NoirWasm } from "../../platform/noirProver"
-import { rememberTicketSpent } from "../paylink/ticketSpent"
-import type { TicketDevice } from "../paylink/ticketSignupAccount"
+import { rememberTicketSpent } from "@obsidion/wallet-features/engine/paylink/ticketSpent"
 
 export type GoldenTicketOutcome =
   | "created"
@@ -50,16 +49,16 @@ export const PREPARED_ROOT_MAX_AGE_BLOCKS = 100
 
 /**
  * The page's one prepared witness of a link, bar its owner, read once per wallet and link, and the
- * witness wasm its proof runs on.
+ * prover its proof runs on.
  */
-export function createPreparedTicket(wasm: NoirWasm) {
+export function createPreparedTicket(prover: GoldenTicketProver) {
   let prepared:
     | { wallet: ObsidionWallet; fragment: string; witness: Promise<PreparedGoldenTicketWitness> }
     | undefined
   const holds = (wallet: ObsidionWallet, fragment: string) =>
     prepared?.wallet === wallet && prepared.fragment === fragment
   return {
-    wasm,
+    prover,
     holds,
     /** A failed read is not kept. */
     read(chain: Chain, fragment: string): Promise<PreparedGoldenTicketWitness> {
@@ -91,9 +90,8 @@ export function prewarmGoldenTicket(
   chain: Chain,
   fragment: string,
 ): void {
-  warmGoldenTicketProver(prepared.wasm).catch((err) =>
-    console.warn("golden ticket prover warm-up failed", err),
-  )
+  prepared.prover.warm().catch((err) => console.warn("golden ticket prover warm-up failed", err))
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   prepared.read(chain, fragment).catch(() => {})
 }
 
@@ -109,12 +107,14 @@ async function redeemableWitness(
   head: number,
 ): Promise<{ witness: PreparedGoldenTicketWitness; settled: Promise<void> }> {
   const early = prepared.holds(chain.wallet, fragment)
+  // eslint-disable-next-line local/no-swallow -- ZKM-1671
   const reuse = await prepared.read(chain, fragment).catch(() => undefined)
   const age = reuse ? head - reuse.blockNumber : -1
   if (reuse && age >= 0 && age <= PREPARED_ROOT_MAX_AGE_BLOCKS) {
     const settled = early
       ? assertGoldenTicketNoteSettled(chain, decodePaylinkInline(fragment), reuse)
       : Promise.resolve()
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     settled.catch(() => {})
     return { witness: reuse, settled }
   }
@@ -176,7 +176,7 @@ export async function redeemGoldenTicketForLink(args: {
     return { status: "cannot_cover", amount }
   args.onProving?.()
   try {
-    const { proof } = await proveGoldenTicketInBrowser(ticket.inputs, prepared.wasm)
+    const { proof } = await prepared.prover.prove(ticket.inputs)
     await settled
     const { status } = await args.accountService.redeemGoldenTicket({
       proof: `0x${Buffer.from(proof).toString("hex")}`,

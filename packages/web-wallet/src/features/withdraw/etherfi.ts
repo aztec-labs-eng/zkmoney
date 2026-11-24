@@ -9,7 +9,7 @@ import { useSession } from "../../session/session"
 import { networkHasSwapStack, SWAP_ROUTE_SHOWCASE } from "./freshAddressAvailability"
 import { useOxideTuple } from "./useOxideTuple"
 import type { BridgeOutChain } from "./bridgeOutQuote"
-import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 
 /** Where ether.fi Cash shows the user the address its balance is funded at. */
 export const ETHERFI_SHARE_ADDRESS_URL = "https://www.ether.fi/app/cash/add/crypto/share-address"

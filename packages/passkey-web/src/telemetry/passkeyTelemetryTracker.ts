@@ -284,6 +284,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
   quiet(() =>
     Promise.resolve((options.environment ?? defaultEnvironment)()).then(
       (value) => void (environment = value ?? environment),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       () => {},
     ),
   )
@@ -309,6 +310,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
         (value) => {
           if (listed(PASSKEY_PLATFORM_AUTHENTICATORS, value)) platformAuthenticator = value
         },
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         () => {},
       ),
     )
@@ -450,6 +452,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       ...(listed(PASSKEY_NATIVE_LOCKS, lockGet) ? { native_lock_get: lockGet } : {}),
       ...passkeyEnvironmentPropsFor(env),
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     quiet(() => Promise.resolve(options.send(props)).catch(() => {}))
   }
 

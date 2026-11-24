@@ -52,7 +52,11 @@ import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/Depos
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import { TxDetailModal } from "../../../ui/screens/TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
-import { chatContactOf, chatMessageOf, type ChatMessage } from "../contactChat"
+import {
+  chatContactOf,
+  chatMessageOf,
+  type ChatMessage,
+} from "@obsidion/wallet-features/contacts/contactChat"
 import {
   addressKindLabel,
   contactDetail,
@@ -62,17 +66,20 @@ import {
   l2ContactHeader,
   l2ContactLabel,
   removeIdentityOf,
-} from "../contactsView"
+} from "@obsidion/wallet-features/contacts/contactsView"
 import { declineRequestById, resolveXmtpAddress } from "../requestActions"
 import { REMIND_TITLE, useRemind } from "../useRemind"
-import { announceOutgoingRequest, newOutgoingRequest } from "../requestFlow"
+import {
+  announceOutgoingRequest,
+  newOutgoingRequest,
+} from "@obsidion/wallet-features/engine/contacts/requestFlow"
 import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
 import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
-import copy from "./ContactDetailScreen.copy"
+import copy from "@obsidion/wallet-features/contacts/ContactDetailScreen/ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
 import { useDomEffect } from "../../../ui/useDomEffect"
 
@@ -193,7 +200,7 @@ function ContactDetail() {
 
   // A person the book did not hold when the visit first read it is asked of the registry.
   const asksRegistry = loaded && firstSeen === null
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (!asksRegistry) return
     let cancelled = false
@@ -295,6 +302,7 @@ function ContactDetail() {
         entry.tag,
         requestDraft.amount,
         walletAsset.decimals,
+        Date.now(),
         requestDraft.note,
       )
       if (!row) {

@@ -7,9 +7,10 @@ import {
   withdrawalReceiveAsset,
   withdrawalReceiveAssets,
   type WithdrawalReceiveAssetOption,
-} from "./withdrawAssets"
-import type { WithdrawalReceiveAsset } from "./withdrawAssets"
-import copy from "./WithdrawalAssetPicker.copy"
+  type WithdrawalReceiveAsset,
+} from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { receiveAssetIcon } from "./withdrawAssetIcons/withdrawAssetIcons"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawalAssetPicker.copy"
 
 const PICKER_NAMES: Partial<Record<WithdrawalReceiveAsset, string>> = copy.pickerNames
 
@@ -49,7 +50,7 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
         aria-controls={listboxId}
         onClick={() => setOpen((current) => !current)}
       >
-        <img src={selected.icon} alt="" width={16} height={16} />
+        <img src={receiveAssetIcon(selected.id)} alt="" width={16} height={16} />
         {selected.symbol}
         <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
       </button>
@@ -75,7 +76,7 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
                 triggerRef.current?.focus()
               }}
             >
-              <img src={option.icon} alt="" width={30} height={30} />
+              <img src={receiveAssetIcon(option.id)} alt="" width={30} height={30} />
               <span>
                 <b>{option.symbol}</b>
                 <small>{PICKER_NAMES[option.id] ?? option.name}</small>

@@ -5,7 +5,13 @@
  * records with the link's reads and the claim standing in.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { loadRecords, TxInFlightError, type RegistrationTerms } from "@obsidion/front-core"
+import {
+  loadRecords,
+  peekClaimStash,
+  type RegistrationTerms,
+  stashClaimLink,
+  TxInFlightError,
+} from "@obsidion/front-core"
 import {
   CLAIM_IO,
   DETECT_BUDGET_MS,
@@ -13,10 +19,9 @@ import {
   reviewQuote,
   type ClaimInputs,
 } from "../../../../src/features/paylink/ClaimLinkSheet/claimFlow"
-import { peekClaimStash, stashClaimLink } from "../../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
-import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
-import type { PaymentLink } from "../../../../src/features/paylink/types"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { subscribeErrorModal } from "../../../../src/errors/errorModal"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
@@ -26,7 +31,7 @@ import {
   pendingRecord,
   seedRegistration,
 } from "../../../support/registrationFixtures"
-import { PAYLINK_FRAGMENT } from "../../../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../../../wallet-features/test/fixtures/scanPayloads"
 
 const fresh = (over: Partial<PaymentLink> = {}): PaymentLink => ({
   url: "u",

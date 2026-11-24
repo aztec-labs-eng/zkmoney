@@ -328,6 +328,7 @@ export function createSipaProcessingObserver(
     const entry = termsOf(record)
     if (entry) {
       const before = entry.get()
+      // eslint-disable-next-line local/no-swallow -- ZKM-1671
       await entry.read().catch(() => undefined)
       if (entry.get() !== before) lookups += 1
       const portal = portalOf(record)

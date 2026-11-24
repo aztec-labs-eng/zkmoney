@@ -18,10 +18,10 @@ import type { OperationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
-import { flowCopy } from "./operationCopy"
-import copy from "./OperationHandOff.copy"
+import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
+import copy from "@obsidion/wallet-features/operations/OperationHandOff.copy"
 import { useSession } from "../../session/session"
-import { currentOperation } from "./operations"
+import { currentOperation } from "@obsidion/wallet-features/operations/operations"
 
 export interface OperationHandOffHandle {
   /** Leave now, as the hand-off would: the bell carries the operation, which runs on. */
@@ -86,13 +86,14 @@ export function OperationHandOff({
     if (left.current) return
     left.current = true
     if (rootId.current)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       void operations.apply(rootId.current, { type: "handedOff", at: Date.now() }).catch(() => {})
     leaveRef.current()
   }, [operations])
   useImperativeHandle(ref, () => ({ leave, beat }), [leave, beat])
 
   // The flow's operation is the root one running when this mounts, or the first to start after.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     const check = () => {
       const live = operations.live.get()
@@ -121,12 +122,12 @@ export function OperationHandOff({
     }
   }, [leave, until, operations, setBeat])
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (until === "prepared" && prepared) leave()
   }, [leave, until, prepared])
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     const { progress } = page.prover
     let last = progress.get().signing

@@ -6,9 +6,10 @@ import {
   type BackupRotationRecord,
   type BackupRotations,
   type RecordSet,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 
 /** The saved records; `loading` until the first read lands, `unreadable` once a read failed. */
 export type SavedRotations = readonly BackupRotationRecord[] | "loading" | "unreadable"

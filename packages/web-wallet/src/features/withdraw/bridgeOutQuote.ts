@@ -12,6 +12,8 @@ import {
   WalletError,
   type BridgeOutProvider,
   type QueryFactory,
+  SWAP_QUOTE_REFRESH_MS,
+  withdrawalExecutor,
 } from "@obsidion/front-core"
 import {
   acrossBridgeRoute,
@@ -26,9 +28,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { acrossBridge } from "../../session/walletChains"
 import type { PageFacts } from "../../session/pageChain"
-import { fillReader } from "../deposit/bridgeChains"
-import { SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "./swapQuotes"
-import { withdrawalExecutor } from "./withdrawalFee"
+import { fillReader } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
 
 type BridgeConfig = Pick<WebWalletConfig, "features">
 
@@ -307,7 +307,6 @@ export function bridgeOutQueries(
           },
         ),
       poll: SWAP_QUOTE_REFRESH_MS,
-      stale: SWAP_QUOTE_MAX_AGE_MS,
     }),
     /** The bridge-out routes of the deployment that holds `token`. */
     bridgeOutRoutes: query<[string], BridgeOutChain[]>("bridgeOutRoutes", { load: routes }),

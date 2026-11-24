@@ -76,6 +76,7 @@ export function disableDemoMode(): void {
 }
 
 /** Test seam — drops the latch so a suite can exercise more than one URL. */
+// eslint-disable-next-line local/test-export -- ZKM-1778
 export function resetDemoFlagForTests(): void {
   latched = undefined
 }

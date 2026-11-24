@@ -1,11 +1,20 @@
 /** Home's claim sheet for one stashed link: its state, its commands, and the reads it runs. */
 import {
   bestEffort,
+  clearClaimStash,
+  committedProverTip,
+  type EmailClaimOwner,
+  type LinkFunding,
   memoryStore,
+  obtainEmailClaimProof,
+  type RegistrationTerms,
+  type Session,
+  subscribeToChainSeconds,
   TxInFlightError,
   valueOf,
   WalletError,
-  type RegistrationTerms,
+  paylinkWindowRevert,
+  ticketSignupFunding,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
@@ -15,16 +24,13 @@ import { showErrorModal, showReportableError } from "../../../errors/errorModal"
 import { errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { fmt } from "../../../lib/fmt"
-import type { Session } from "../../../session/session"
-import type { WithdrawStage } from "../../withdraw/withdrawGateway"
+import type { WithdrawStage } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import type { ClaimBeat, ClaimStage } from "../ClaimLinkModal"
 import type { ClaimToL1Choice } from "../ClaimToL1Modal"
-import { subscribeToChainSeconds } from "../chainTime"
-import { claimWaitSeconds, claimWindowRevertCopy, withExpiry } from "../claimWindow"
-import { clearClaimStash } from "../claimStash"
+import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
+import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import { tabStash } from "../../../platform/storage/tabStash"
-import { obtainEmailClaimProof, type EmailClaimOwner } from "../emailClaim"
-import { GoogleSignInCancelled } from "../googleRelay"
+import { GoogleSignInCancelled } from "../../../platform/googleRelay"
 import { LINK_READ_BUDGET_MS, readBefore, seededLink, watchLink } from "../linkStatus"
 import {
   claimLinkToL1,
@@ -35,17 +41,18 @@ import {
   type ViewLinkDeps,
 } from "../sponsoredPaylink"
 import {
-  fundingRefusalCopy,
   releaseLinkDeposit,
   ticketSignupContinuation,
   ticketSignupSpent,
-} from "../ticketContinuation"
-import { committedProverTip } from "../../registration/registrationTerms"
-import { paylinkSignupQuote, type PaylinkSignupQuote } from "../paylinkSignupQuote"
-import type { PaymentLink } from "../types"
-import type { LinkFunding } from "../claims"
-import { failureCodeOf, retryableFailure } from "../../operations/operations"
-import copy from "./ClaimLinkSheet.copy"
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+import { fundingRefusalCopy } from "@obsidion/wallet-features/paylink/ticketHold"
+import {
+  paylinkSignupQuote,
+  type PaylinkSignupQuote,
+} from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { failureCodeOf, retryableFailure } from "@obsidion/wallet-features/operations/operations"
+import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
 
 /** Home's claim sheet for one stashed link. */
 export interface ClaimState {
@@ -112,14 +119,15 @@ export function reviewQuote(i: {
   const withdrawalFee =
     i.quoting || terms?.withdrawalFee === undefined ? i.live.fee : BigInt(terms.withdrawalFee)
   if (!i.schedule || proverTip === undefined || withdrawalFee === undefined) return undefined
-  return paylinkSignupQuote({
+  const figures = {
     ...(i.paylink !== undefined ? { paylink: i.paylink } : {}),
     schedule: i.schedule,
     sweepFee: i.sweepFee,
     proverTip,
     withdrawalFee,
     ticket: !terms?.paylinkDeposit,
-  })
+  }
+  return paylinkSignupQuote({ ...figures, funding: ticketSignupFunding(figures) })
 }
 
 /** A failure a later try may get past: a read that timed out behind other work. */
@@ -133,7 +141,7 @@ const cancelled = (e: unknown) => isPasskeyCancelled(e) || e instanceof GoogleSi
 export function claimFailureReason(e: unknown): string | undefined {
   if (cancelled(e)) return undefined
   return (
-    claimWindowRevertCopy(e)?.message ??
+    claimWindowRevertCopy(paylinkWindowRevert(e))?.message ??
     fundingRefusalCopy(e) ??
     (e instanceof Error ? errorMessage(e) : copy.unknownFailure)
   )
@@ -141,7 +149,7 @@ export function claimFailureReason(e: unknown): string | undefined {
 
 /** The error sheet for a failed claim. */
 export function showClaimFailure(e: unknown, reason: string): void {
-  const windowCopy = claimWindowRevertCopy(e)
+  const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
   if (e instanceof EmailMismatchError) {
     showErrorModal({ title: copy.emailMismatch, message: reason, context: "paylink:claim" })
   } else if (windowCopy) {
@@ -363,7 +371,7 @@ export function openClaimFlow(
       )
       let link: PaymentLink
       try {
-        link = seededLink(session.page.config, fragment)
+        link = seededLink(session.page, fragment)
       } catch {
         // A fragment that doesn't decode has nothing to prompt for.
         clearClaimStash(tabStash, fragment)

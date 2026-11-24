@@ -1,6 +1,12 @@
 import type { ReactNode } from "react"
 import { Link } from "react-router-dom"
-import { depositAmounts, type SipaDeposit } from "@obsidion/front-core"
+import {
+  depositAmounts,
+  type SipaDeposit,
+  settlementDecimals,
+  settlementSymbol,
+  type DepositTokens,
+} from "@obsidion/front-core"
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { shortL1Addr, tokenFigure } from "../../../ui/format"
@@ -13,13 +19,8 @@ import {
   type RingStageBlock,
 } from "../../../ui/flow/RingStage/RingStage"
 import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
-import {
-  settlementDecimals,
-  settlementSymbol,
-  type DepositTokens,
-} from "../../sipa/loadDepositFacts"
-import sendCopy from "../sendFromWallet.copy"
-import copy from "./DepositSentStatus.copy"
+import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositSentStatus/DepositSentStatus.copy"
 
 /** For the sheet that shows the status. */
 export const depositSentStatusSheet = ringStageSheet
