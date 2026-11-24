@@ -54,7 +54,7 @@ export interface ActionState {
    * the rotations are not read.
    */
   rerootPending: boolean | undefined
-  /** The account's upgrade lock is released: it is current on this version. */
+  /** The account is current on this version: its lock is released, or no lock is held and its L1 record names it here. */
   current: boolean
   /** The account's upgrade lock is held: an upgrade it started is not done. */
   locked: boolean
