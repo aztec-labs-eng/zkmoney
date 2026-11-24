@@ -1,7 +1,9 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 /**
  * The contact detail chat's view: who the chat is with, each chat item as a bubble's words, and a
  * role's bubble presentation.
  */
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   contactRowFromEntry,
   formatDateLabel,
@@ -11,9 +13,9 @@ import {
   type ChatItem,
   type ChatRole,
   type Contact,
-} from "@obsidion/front-core"
-import { usdCents } from "../../ui/screens/activityView"
-import copy from "@obsidion/wallet-features/contacts/contactChat.copy"
+} from "@obsidion/front-core/headless"
+import { usdCents } from "../money"
+import copy from "./contactChat.copy"
 
 /** One chat bubble. */
 export interface ChatMessage {

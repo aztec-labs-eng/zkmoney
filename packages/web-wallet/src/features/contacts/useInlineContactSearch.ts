@@ -3,8 +3,15 @@ import { normalizeTag, type ContactRow, type Contacts } from "@obsidion/front-co
 import { useInlineAddContact, useStore, type InlineAddedContact } from "@obsidion/front-core/react"
 import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
-import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
-import { freshResolutionConfirms, inlinePanelState, shouldResolveInline } from "./contactsView"
+import {
+  resolveTagForCommit,
+  resolveTagViaRegistry,
+} from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import {
+  freshResolutionConfirms,
+  inlinePanelState,
+  shouldResolveInline,
+} from "@obsidion/wallet-features/contacts/contactsView"
 import { probeNameAvailability } from "../registration/nameAvailability"
 
 /** Write-through for the shared add-contact hooks over the contact book. */

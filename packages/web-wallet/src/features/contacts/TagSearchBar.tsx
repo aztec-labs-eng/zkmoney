@@ -14,7 +14,7 @@ import {
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
-import { filterContacts } from "./contactsView"
+import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
 import { useInlineContactSearch } from "./useInlineContactSearch"
 
 /**

@@ -47,7 +47,7 @@ import {
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
 } from "../../identity/PasskeyRefusal"
-import { resolveSignInTag } from "../../contacts/registryResolution"
+import { resolveSignInTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { peekClaimStash } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"

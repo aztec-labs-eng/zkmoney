@@ -22,6 +22,7 @@ import {
   type QueryEntry,
   type QueryFactory,
   type RegistryTagResolution,
+  type TagResolver,
   type DepositTokens,
   loadDepositDisplayFacts,
   loadDepositTokens,
@@ -58,7 +59,7 @@ import { swapQuotes } from "../features/withdraw/swapQuotes"
 import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge } from "../session/walletChains"
-import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
+import { resolveTagViaRegistry } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
 
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
@@ -125,7 +126,7 @@ export function createPageChain(
   const { bridgeChainClient } = chainReads
   const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
   const tagResolutions = query<[string], RegistryTagResolution>("tagResolution", {
-    load: (tag) => resolveTagViaRegistry({ config, chain: reads }, tag),
+    load: (tag) => resolveTagViaRegistry({ chain: reads }, tag),
     stale: 0,
   })
 
@@ -234,6 +235,8 @@ export interface PageLoaders {
   ethUsd: () => Promise<bigint>
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
+  /** A tag's Registry resolution. */
+  resolveTag: TagResolver
 }
 
 /** The page's bridge and L1-address Services and Queries, each built once. */

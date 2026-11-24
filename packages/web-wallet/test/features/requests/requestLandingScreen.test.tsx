@@ -52,9 +52,6 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
   fireEvent,
 }))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagForCommit: (_page: unknown, tag: string) => tagLookup(tag),
-}))
 vi.mock("../../../src/config/env", async () => {
   const { http } = await import("viem")
   return {
@@ -110,6 +107,7 @@ const { RequestLandingScreen } = await import("../../../src/features/requests/Re
 const { L1IdentityUnavailableError } = await import("@obsidion/front-core")
 
 const { openTestSession } = await import("../../support/session")
+const { assignReads } = await import("../../support/fakeReads")
 const { defaultConfig } = await import("../../support/page")
 const config = {
   ...defaultConfig,
@@ -174,7 +172,11 @@ describe("RequestLandingScreen accountless landing", () => {
     })
     await setIdentity(null)
     // The identity gate reads the passkey map from the open session's device keys.
-    openTestSession({ config, primed: { tuple: { token: L1_TOKEN, l2Token: L2_TOKEN } as never } })
+    const session = openTestSession({
+      config,
+      primed: { tuple: { token: L1_TOKEN, l2Token: L2_TOKEN } as never },
+    })
+    assignReads(session.page.chain, { resolveTag: (tag: string) => tagLookup(tag) })
     config.endpoints = defaultConfig.endpoints
     getNodeInfo.mockClear()
     container = document.createElement("div")

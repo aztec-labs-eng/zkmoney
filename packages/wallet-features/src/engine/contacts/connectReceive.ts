@@ -15,47 +15,8 @@ import {
   type Contact,
   type HandshakeInlinePacket,
   type QRHandshakePreview,
-} from "@obsidion/front-core"
-import { tabStash } from "../../platform/storage/tabStash"
-
-export const CONNECT_STASH_KEY = "obsidion.pending-connect"
-
-export interface ConnectStash {
-  /** Raw `location.hash` (leading `#` included) — the packet fragment. */
-  hash: string
-}
-
-type TabStash = typeof tabStash
-
-interface ConnectLocation {
-  pathname: string
-  hash: string
-}
-
-/** Stash an inbound /connect fragment. Nothing outside the fragment is read — the URL has no identity. */
-export function captureConnectStash(loc: ConnectLocation, stash: TabStash): boolean {
-  if (loc.pathname !== "/connect" || loc.hash.length < 2) return false
-  const packet: ConnectStash = { hash: loc.hash }
-  stash.set(CONNECT_STASH_KEY, JSON.stringify(packet))
-  return true
-}
-
-export function hasConnectStash(stash: TabStash): boolean {
-  return stash.get(CONNECT_STASH_KEY) !== null
-}
-
-/** Consume-once read: the stash is deleted before it is returned, so a re-render can't replay it. */
-export function takeConnectStash(stash: TabStash): ConnectStash | null {
-  const raw = stash.get(CONNECT_STASH_KEY)
-  if (raw === null) return null
-  stash.remove(CONNECT_STASH_KEY)
-  try {
-    const parsed = JSON.parse(raw) as ConnectStash
-    return typeof parsed.hash === "string" && parsed.hash.startsWith("#") ? parsed : null
-  } catch {
-    return null
-  }
-}
+} from "@obsidion/front-core/headless"
+import type { ConnectStash } from "../../connectStash"
 
 /**
  * Rebuild the canonical scan payload from the stash so the shared parser re-validates the packet
@@ -64,13 +25,6 @@ export function takeConnectStash(stash: TabStash): ConnectStash | null {
  */
 export function stashToPayload(stash: ConnectStash): string {
   return buildHandshakeLink(HANDSHAKE_LINK_HOST, stash.hash.slice(1))
-}
-
-/** Browser entry for App: stash, then drop the fragment from the URL (the packet lives in the stash). */
-export function stashInboundConnect(): void {
-  if (captureConnectStash(window.location, tabStash)) {
-    history.replaceState(null, "", window.location.pathname + window.location.search)
-  }
 }
 
 /* ------------------------------ preview phase ------------------------------ */

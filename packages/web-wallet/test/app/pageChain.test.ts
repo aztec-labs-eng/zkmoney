@@ -216,6 +216,7 @@ describe("createPageChain", () => {
         | "originChain"
         | keyof typeof services
         | "teeSignerOfToken"
+        | "resolveTag"
       >,
       QueryEntry<unknown>
     >

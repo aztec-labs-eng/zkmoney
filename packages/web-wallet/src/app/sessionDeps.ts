@@ -59,7 +59,7 @@ import { pageBackupReminder, type BackupReminder } from "../features/backupPassk
 import { registrationCustody } from "@obsidion/wallet-features/engine/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "@obsidion/front-core"
-import { verifyTag } from "../features/contacts/registryResolution"
+import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
@@ -245,7 +245,11 @@ export function openPage(
     { ...core, signing: prover.signing },
     () => followSavedSession(core.device, sessions),
   )
-  const chain = createPageChain(config, { query, now }, engine.chain)
+  const chain = createPageChain(
+    config,
+    { query, now },
+    loaders?.resolveTag ? { ...engine.chain, resolveTag: loaders.resolveTag } : engine.chain,
+  )
   // The Main token's co-signer; it shares every token's fleet signers.
   const teeSignerSource = createOxideTeeSignerSource({
     l1RpcUrl: config.l1RpcUrl,

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { fixedCents } from "../../src/ui/format"
+import { fixedCents } from "../src/money"
 
 describe("fixedCents", () => {
   it("rounds half up to cents for any token decimals", () => {

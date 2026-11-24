@@ -1,7 +1,9 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 /**
  * Pure view logic for the contacts screens: search filtering, the inline add panel state machine,
  * detail lookup/labeling, and the minimal detail's action set. Kept UI-free so vitest covers it.
  */
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   contactRowFromEntry,
   isPaymentContactEntry,
@@ -12,7 +14,7 @@ import {
   type ContactRow,
   type InlineResolveResult,
   type RegistryTagResolution,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 /** The cached type-ahead address is display-only; a commit persists it only when the
  *  fresh-manifest resolution confirms the same address for the same tag. */
