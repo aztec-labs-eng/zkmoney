@@ -3,7 +3,7 @@ import { amountError, decimalInput } from "../../ui/format"
 import { useLookup } from "@obsidion/front-core/react"
 import type { ReceiveCode } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
-import type { CodeForm } from "./receiveCode"
+import type { CodeForm } from "@obsidion/wallet-features/receive/receiveCode"
 import { parseRequestAmount } from "./receiveView"
 
 /** Typing settles for this long before the code is minted again. */

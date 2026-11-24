@@ -7,7 +7,7 @@ import { filterContacts } from "../../contacts/contactsView"
 import { recentPeople } from "../../contacts/recentPeople"
 import { useSession } from "../../../session/session"
 import styles from "./RequestContactPicker.module.css"
-import copy from "./RequestContactPicker.copy"
+import copy from "@obsidion/wallet-features/receive/RequestContactPicker/RequestContactPicker.copy"
 
 const RECENT_COUNT = 4
 

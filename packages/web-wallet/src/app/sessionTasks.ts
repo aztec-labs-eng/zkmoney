@@ -159,7 +159,7 @@ import {
   type RescanDeps,
 } from "../features/withdraw/withdrawGateway"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
-import { createContactsByL2 } from "../platform/xmtp/adapters"
+import { createContactsByL2 } from "@obsidion/wallet-features/engine/contacts/inboxPorts"
 import { saveIdentity } from "../session/account"
 import { signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"

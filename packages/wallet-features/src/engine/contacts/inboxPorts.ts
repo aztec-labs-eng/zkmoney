@@ -19,7 +19,7 @@ import {
   type Requests,
   type RequestStoreWrites,
   type RequestTagBindingResolver,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 /** The book, read once. */
 type ContactReads = { all(): Promise<readonly Contact[]> }
@@ -104,10 +104,7 @@ export function createRequestSenderPolicy(
 }
 
 /** Receiver writes over the requests store, via the shared row mapping. */
-export function createRequestStoreWrites(
-  store: Requests,
-  now: () => number = Date.now,
-): RequestStoreWrites {
+export function createRequestStoreWrites(store: Requests, now: () => number): RequestStoreWrites {
   return {
     findById: async (requestId: string) => (await store.get(requestId)) ?? null,
     addIncomingRequest: (input: IncomingRequestInput) =>
