@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { upgradeApprovals } from "../../../src/features/migration/runMigrationQueue"
+import { upgradeApprovals } from "../../../src/engine/migration/runMigrationQueue"
 
 describe("an upgrade's approvals", () => {
   it("has no count for an upgrade that asks nothing", () => {

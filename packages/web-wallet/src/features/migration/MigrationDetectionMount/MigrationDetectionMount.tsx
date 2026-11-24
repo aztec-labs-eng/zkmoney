@@ -1,5 +1,11 @@
-import { upgradeApprovals, type MigrationQueueJob } from "../runMigrationQueue"
-import { backgroundSend, runGatedMigrationQueue } from "../gatedMigration"
+import {
+  upgradeApprovals,
+  type MigrationQueueJob,
+} from "@obsidion/wallet-features/engine/migration/runMigrationQueue"
+import {
+  backgroundSend,
+  runGatedMigrationQueue,
+} from "@obsidion/wallet-features/engine/migration/gatedMigration"
 import { reloadPage, walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import { Modal } from "../../../ui/Modal"
@@ -164,7 +170,7 @@ import {
 } from "../upgradeLock"
 import { savingsTotal, sharePriceAt } from "../../savings/savingsLine"
 import styles from "./MigrationDetectionMount.module.css"
-import copy from "./MigrationDetectionMount.copy"
+import copy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { fmt } from "../../../lib/fmt"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000

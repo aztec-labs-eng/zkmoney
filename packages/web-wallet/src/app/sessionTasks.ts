@@ -91,7 +91,10 @@ import { selectAccountHistory, type AccountHistory } from "../features/backupPas
 import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
 import { webAccountRecordState } from "../features/migration/createWebMetadataMigration"
-import { metadataRecordStates, oldVersionsByRecord } from "../features/migration/metadataRecord"
+import {
+  metadataRecordStates,
+  oldVersionsByRecord,
+} from "@obsidion/wallet-features/engine/migration/metadataRecord"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { backupPasskeySettingsEnabled } from "../config/features"
