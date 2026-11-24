@@ -4,15 +4,11 @@
  * the reads and the store, and names the words for an address whose portal nothing proves.
  */
 import type { SipaPortalTerms } from "@obsidion/sdk"
-import {
-  portalCapacityKey,
-  type CapacityEligibility,
-  type CapacityTarget,
-  type PortalCapacityKey,
-  type QueryState,
-  type SipaDeposit,
-  type TargetCapacity,
-} from "@obsidion/front-core"
+import type { CapacityEligibility } from "../../oxide/portalCapacityEligibility"
+import { portalCapacityKey, type PortalCapacityKey } from "../../oxide/portalCapacityStore"
+import type { QueryState } from "../runtime/query"
+import type { SipaDeposit } from "./sipaDeposits"
+import type { CapacityTarget, TargetCapacity } from "./targetCapacity"
 
 /** Why capacity is unknown for an address whose portal nothing proves; `detail` is the front's words. */
 export function unprovenPortal(detail: string): CapacityEligibility {

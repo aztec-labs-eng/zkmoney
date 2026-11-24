@@ -4,13 +4,15 @@
  */
 import { describe, expect, it } from "vitest"
 import type { SipaPortalTerms } from "@obsidion/sdk"
-import { portalCapacityKey, type QueryState, type SipaDeposit } from "@obsidion/front-core"
+import { portalCapacityKey } from "../../../src/oxide/portalCapacityStore"
+import type { QueryState } from "../../../src/engine/runtime/query"
+import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import {
   targetKeyRead,
   targetRecord,
   targetResolution,
   unprovenPortal,
-} from "../../../src/features/deposit/targetCapacityResolution"
+} from "../../../src/engine/deposits/targetCapacityResolution"
 
 const SIPA = `0x${"5A".repeat(20)}`
 const PORTAL = `0x${"a0".repeat(20)}`

@@ -7,6 +7,10 @@ import { useCallback, useMemo, useSyncExternalStore } from "react"
 import {
   depositCapacityStore,
   sipaRecordRoute,
+  targetKeyRead,
+  targetRecord,
+  targetResolution,
+  unprovenPortal,
   UNREAD,
   type CapacityTarget,
   type PortalCapacityState,
@@ -14,12 +18,6 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import {
-  targetKeyRead,
-  targetRecord,
-  targetResolution,
-  unprovenPortal,
-} from "./targetCapacityResolution"
 
 const UNPROVEN = unprovenPortal("The portal this address forwards to can't be confirmed.")
 
