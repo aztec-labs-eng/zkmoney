@@ -4,7 +4,7 @@ import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
 import { shortL1Addr } from "../../../ui/format"
 import { fmt } from "../../../lib/fmt"
-import copy from "./SwitchAccountModal.copy"
+import copy from "@obsidion/wallet-features/deposit/SwitchAccountModal/SwitchAccountModal.copy"
 import styles from "./SwitchAccountModal.module.css"
 
 /** A saved wallet's account is not the one connected: switch in the wallet, or bridge from the connected one. */

@@ -1,12 +1,12 @@
 import { useRef, type ReactNode } from "react"
 import { GradientSpinner, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
+import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { OperationHandOff, type OperationHandOffHandle } from "../../operations/OperationHandOff"
 import { OnboardingCard } from "../OnboardingCard"
 import { ticketAmountFigure } from "./GoldenTicketHead"
 import { PaylinkSignupRows } from "./PaylinkSignupRows/PaylinkSignupRows"
 import { SignupStepper } from "./SignupStepper"
-import { senderLine } from "../../paylink/senderLine"
+import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import copy from "./ClaimReviewStep.copy"
 
 /**

@@ -30,6 +30,8 @@ import {
   type MoveSend,
   type RecoveryState,
   type RotationDrive,
+  fasterIsWorthIt,
+  type FasterWithdrawal,
 } from "@obsidion/front-core"
 import {
   providerNameFor,
@@ -55,7 +57,6 @@ import {
 import type { EntryFacts } from "./backupPasskeyFacts"
 import type { BackupRotationState } from "./backupRotations"
 import type { FundFit } from "./fundFitFlow"
-import { fasterIsWorthIt, type FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
 
 /** A passkey on the account, as the key list read it. */
 export interface BackupKey {

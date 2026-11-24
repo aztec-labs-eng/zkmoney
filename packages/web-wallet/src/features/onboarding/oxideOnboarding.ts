@@ -12,51 +12,62 @@
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
 import type { PageFacts } from "../../session/pageChain"
-import { refundedEntry } from "../registration/admission"
-import { assertEarnedQuote } from "../registration/earnedQuote"
+import { refundedEntry } from "@obsidion/wallet-features/registration/admission"
+import { askRules } from "../registration/askRules"
+import { assertEarnedQuote } from "@obsidion/wallet-features/registration/earnedQuote"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
-  MAX_PASSKEY_CANDIDATES,
+  activeWithdrawalFee,
+  type AnchorTier,
+  claimedTag,
+  collectingDeriver,
   composeWireNameHash,
-  matchWireNameHash,
   createOxideL1Reader,
   deriveBootstrapKey,
-  readInstalledPasskeyKey,
-  requireVerifiedIdentity,
-  resolveOxideIdentity,
-  resolveRecoveredMsk,
-  startOxideRegistrationSession,
-  StoredAddressMismatchError,
-  type AnchorTier,
-  type PendingRegistrationRecord,
+  generationAddresses,
+  generationFactories,
+  goldenTicketCoverage,
+  matchWireNameHash,
+  MAX_PASSKEY_CANDIDATES,
+  type NameClaims,
   type NameTakenReason,
+  type OnboardingKeys,
   type OxideL1Reader,
-  UnverifiedOxideIdentityError,
-  type ResolvedMsk,
   type OxideRegistrationSessionDeps,
   type OxideRegistrationStage,
-  goldenTicketCoverage,
-  type NameClaims,
+  type Page,
+  type PendingRegistrationRecord,
+  readInstalledPasskeyKey,
+  type RegistrationPage,
   type RegistrationRecovery,
   type RegistrationRoute,
   type RegistrationStore,
   type RegistrationTerms,
+  type Session,
+  signIn,
+  type SignInChain,
+  type SignInStep,
+  startOxideRegistrationSession,
+  StoredAddressMismatchError,
+  type TicketDevice,
+  type TicketSignupStash,
+  UnverifiedOxideIdentityError,
+  updateTicketSignup,
+  type WalletPlatform,
 } from "@obsidion/front-core"
-import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { receivedClaimTerms } from "@obsidion/wallet-features/engine/registration/receivedClaims"
 import {
-  receivedClaimTerms,
   wireTermsFundLink,
   wireTermsFundTicket,
-} from "../registration/registrationTerms"
-import { linkIdentity } from "../paylink/linkIdentity"
-import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
+} from "@obsidion/wallet-features/registration/registrationAsk"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { tabStash } from "../../platform/storage/tabStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
-import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
+import type { RegistrationPayloads } from "@obsidion/wallet-features/engine/broadcasts/registrationExecutor"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
@@ -65,24 +76,30 @@ import {
   type PasskeyRequestScope,
   currentDevicePosture,
 } from "@obsidion/passkey-web"
-import { GateCancelledError, type CeremonyGate, isGateCancelled } from "../identity/ceremonyGate"
-import { markMovedAccount, movedAccount, type MovedAccount } from "../identity/movedAccount"
 import {
-  PasskeyMismatchError,
+  GateCancelledError,
+  type CeremonyGate,
+  isGateCancelled,
+} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../platform/browserPlatform"
+import {
+  markMovedAccount,
+  movedAccount,
+  type MovedAccount,
+} from "@obsidion/wallet-features/engine/identity/movedAccount"
+import {
   adoptRecoveredAccount,
   attemptFrom,
   ceremonyPath,
-  collectingDeriver,
   deriveAddressWith,
   keySetOf,
   resolveKeySource,
   settleRecovery,
   type CeremonyRequest,
   type InstalledKey,
-  type SignInDeps,
-} from "../identity/passkeyAccount"
-import type { OnboardingKeys } from "../../session/account"
-import type { Session } from "../../session/session"
+} from "@obsidion/wallet-features/engine/identity/passkeyAccount"
+import { PasskeyMismatchError } from "../identity/passkeyMismatch"
+import type { WebSignIn } from "../identity/signInDeps"
 import { accountServiceFor, registrationSessionDeps } from "../registration/registrationDeps"
 import {
   type AccountPasskeys,
@@ -96,15 +113,11 @@ import {
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { backupPasskeyOutcomeFor } from "../../lib/backupPasskeyTelemetry"
 import { type BackupSignInFacts, noteBackupSignIn } from "../identity/backupSignIn"
-import { enterTiers, requireResolved } from "./recoveryProbes"
-import { generationAddresses } from "../registration/generationAddresses"
-import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
-import { resolveTagForCommit } from "../contacts/registryResolution"
+import { enterTiers } from "./recoveryProbes"
+import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 
-import { attributeInboundInvite } from "../invite/inboundInvite"
-import type { TicketDevice } from "../paylink/ticketSignupAccount"
+import { attributeInboundInvite } from "@obsidion/wallet-features/engine/invite/inboundInvite"
 
 export type ClaimStatus = "reserved" | "claimed"
 
@@ -330,7 +343,7 @@ function signInRequest(options: {
  */
 async function enterKeyMaterial(options: {
   auth: WebAlphaAuthService
-  gate: CeremonyGate
+  gate: CeremonyGate<BrowserPasskey>
   chooser?: boolean
   phone?: boolean
   hints?: SignInHints
@@ -465,7 +478,7 @@ export function checkpointRegistrationTerms(
 ): RegistrationTerms {
   const ticket = opts.ticket && wireTermsFundTicket(claim.terms) ? opts.ticket : null
   return {
-    ...receivedClaimTerms(claim),
+    ...receivedClaimTerms(askRules, claim),
     ...(opts.earnedExpected ? { earnedExpected: true } : {}),
     ...(ticket
       ? {
@@ -562,7 +575,11 @@ export function claimTag(
     payloads: session.registrationPayloads,
     sessionDeps: async (stage) => {
       // Settled before anything registers: account-service refuses an invitee who already is.
-      await attributeInboundInvite(accountServiceFor(config, keys))
+      await attributeInboundInvite(
+        session.page.platform.storage.deviceStash,
+        accountServiceFor(config, keys),
+        session.page.now(),
+      )
       return registrationSessionDeps(handle, keys, session.page, wallet.networkId, session, stage)
     },
     redeemTicket: (onProving) =>
@@ -637,7 +654,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
       throw new WalletError("registration.restartWrongWallet")
     }
     const refund = await deps.recovery.assertRefunded(refundedRecord)
-    entry = refundedEntry(refundedRecord, refund)
+    entry = refundedEntry(askRules, refundedRecord, refund)
   }
   const session = await deps.sessionDeps(onStage)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
@@ -706,7 +723,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
         (await deps.redeemTicket(() => onStage?.("ticket_prove"))) === "unavailable"
       if (ticket) onStage?.("reserve")
       const claim = await accountService.signDomain(...args)
-      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms)
+      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(askRules, claim.terms)
       if (linkDeposit && (await linkCoversDeposit(linkDeposit, claim.terms, deps.withdrawalFee)))
         depositLink = linkDeposit
       return claim
@@ -759,6 +776,11 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
   }
 }
 
+/** What a passkey sign-in reads of the page. */
+type EnterPage = PageFacts &
+  Pick<RegistrationPage, "platform"> &
+  Pick<Page, "oxideGenerations"> & { platform: Pick<WalletPlatform, "passkey"> }
+
 /**
  * Returning user, passkey-first: assert the passkey, settle its signing key (the key the L1 account
  * installed at registration, when it names one; otherwise a second assertion), derive both
@@ -782,14 +804,14 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
  */
 export async function enterWithPasskey(
   wallet: ObsidionWallet,
-  page: PageFacts,
+  page: EnterPage,
   handle: string | undefined,
   options: {
-    signIn: SignInDeps
+    signIn: WebSignIn
     contractService: ContractService
     tiers?: AnchorTier[]
     grantToken?: string
-    gate: CeremonyGate
+    gate: CeremonyGate<BrowserPasskey>
     chooser?: boolean
     /** Steer a laptop's prompt to the phone, the wrong-key card's way on. */
     phone?: boolean
@@ -814,7 +836,9 @@ export async function enterWithPasskey(
     return result
   } catch (err) {
     if (backup.facts) {
-      const outcome = isGateCancelled(err) ? "cancelled" : backupPasskeyOutcomeFor(err)
+      const outcome = isGateCancelled(err)
+        ? "cancelled"
+        : page.platform.passkey.backupPasskeyOutcomeFor(err)
       noteBackupSignIn(outcome, backup.facts)
     }
     throw err
@@ -823,7 +847,7 @@ export async function enterWithPasskey(
 
 async function enterOnce(
   wallet: ObsidionWallet,
-  page: PageFacts,
+  page: EnterPage,
   handle: string | undefined,
   options: Parameters<typeof enterWithPasskey>[3],
   backup: { facts?: BackupSignInFacts },
@@ -835,7 +859,7 @@ async function enterOnce(
   const strict = options.strictTag || options.hints !== undefined
   // Started before the prompt, so the assertion still opens inside the click's activation window,
   // and awaited before the first account prediction.
-  const generationsRead = loadOxideGenerations(wallet, options.contractService, page)
+  const generationsRead = page.oxideGenerations(wallet, options.contractService)
   void bestEffort("unknown", generationsRead)
 
   const { auth } = options.signIn.session
@@ -870,35 +894,47 @@ async function enterOnce(
   throwIfEnded()
   const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(recovered)))
   const addressesFor = generationAddresses(page, recovered.pubkey)
-  // A record the chain's list has moved past still picks the key, by the set it was written with;
-  // the entry then derives under the chain's set and rewrites the record to it.
-  const anchorDerive = recovered.staleSet
-    ? deriveAddressWith(wallet, recovered.staleSet)
-    : deriver.derive
   const { observed } = recovered
-  let resolved: ResolvedMsk
+  // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
+  const remembered = strict
+    ? undefined
+    : usertagFor(auth.device.get().passkeyMap, config.rpId, recovered.credentialId) ??
+      recovered.usertag
+  // Naming the claim: the caller-supplied handle (from the claim link), the tag this credential
+  // claimed on this browser, or the name the passkey itself carries (from the cached key, which has
+  // none, the name the reload carried), each verified against the on-chain nameHash — none that
+  // matches confirms manually.
+  const names = [handle, remembered, strict ? undefined : recovered.userHandle ?? options.named]
+  const grantToken = handle ? options.grantToken : undefined
+  const grant =
+    grantToken && handle
+      ? { nameHash: composeWireNameHash(handle, ensDomain), token: grantToken }
+      : undefined
+  const chain: SignInChain = {
+    deriveAddress: deriver.derive,
+    // A record the chain's list has moved past still picks the key, by the set it was written with;
+    // the entry then derives under the chain's set and rewrites the record to it.
+    ...(recovered.staleSet ? { recordAddress: deriveAddressWith(wallet, recovered.staleSet) } : {}),
+    tiers: options.tiers ?? enterTiers(config, generations, grant, addressesFor),
+    identity: generations,
+    retiredAddress: addressesFor,
+    ensDomain,
+  }
+  let step: SignInStep
   let storedAddressMismatch = false
   let verdict: MismatchVerdict | undefined
   try {
-    const grantToken = handle ? options.grantToken : undefined
-    const grant =
-      grantToken && handle
-        ? { nameHash: composeWireNameHash(handle, ensDomain), token: grantToken }
-        : undefined
-    resolved = await resolveRecoveredMsk(
-      recovered,
-      anchorDerive,
-      options.tiers ?? enterTiers(config, generations, grant, addressesFor),
-    )
+    step = await signIn(chain, { ...recovered, names }, active)
   } catch (err) {
     // This browser's own record for the credential no longer reproduces from the passkey.
     if (!(err instanceof StoredAddressMismatchError)) throw err
     verdict = auth.mismatchVerdict(recovered)
     // The plain path shows the card from the thrown error; the hinted path from the result.
     if (!options.hints) throw Object.assign(err, { verdict, observed })
-    resolved = { kind: "unknown" }
+    step = { kind: "unknown" }
     storedAddressMismatch = true
   }
+  if (step.kind === "stopped") throw new GateCancelledError()
   throwIfEnded()
   const evidence = () => ({
     credentialId: recovered.credentialId,
@@ -907,28 +943,24 @@ async function enterOnce(
     observed,
     ...(generations.catalogIncomplete ? { catalogIncomplete: true } : {}),
   })
-  if (resolved.kind === "unknown") {
+  if (step.kind === "unknown") {
     if (!options.hints) return { entered: false, reason: "unknown", ...evidence() }
     return { entered: false, reason: "unknown", ...evidence(), storedAddressMismatch, verdict }
   }
-  const { msk, slot } = requireResolved(resolved)
+  if (step.kind === "ambiguous") throw new AmbiguousPasskeyError()
+  const { msk, slot } = step.key
   const cancel = attemptFrom(attempt)
-  // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
-  const remembered = strict
-    ? undefined
-    : usertagFor(auth.device.get().passkeyMap, config.rpId, recovered.credentialId) ??
-      recovered.usertag
 
-  let derived = await deriver.derive(msk)
+  let derived = step.key.address
   // A record the chain's list has moved past (a backup added on another browser): the entry derives
   // under the chain's set and rewrites the record to it. Any miss or failure leaves the refusal.
-  const movedPast = async (err: UnverifiedOxideIdentityError) => {
+  const movedPast = async (accounts: readonly Address[]) => {
     if (recovered.expectedAddress === undefined || recovered.staleSet) return undefined
     try {
       return await movedAccount({
         generations,
         bootstrap: deriveBootstrapKey(msk).address,
-        accounts: err.accounts,
+        accounts,
         record: { pubkey: recovered.pubkey, passkeySet: recovered.passkeys },
         msk,
         readAuthKeys: (account) => l1.readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
@@ -938,26 +970,18 @@ async function enterOnce(
       return undefined
     }
   }
-  let identity: ReturnType<typeof requireVerifiedIdentity>
+  let identity = step.kind === "claimed" ? step.identity : undefined
+  let matched = step.kind === "claimed" ? step.tag : undefined
   let moved: MovedAccount | undefined
-  try {
-    identity = requireVerifiedIdentity(
-      await resolveOxideIdentity(
-        generations,
-        deriveBootstrapKey(msk).address,
-        derived,
-        addressesFor(msk, derived),
-      ),
-    )
-  } catch (err) {
+  if (step.kind === "unverified") {
     // The key was settled by the passkey, not by the account's key set: an account with more keys
     // derives an address the key alone cannot, so the tag-first sign-in is the way in.
-    const setUnread = isUnsettled(begun) && installedKey === undefined
-    if (err instanceof UnverifiedOxideIdentityError && setUnread) throw new PasskeySetUnreadError()
-    moved = err instanceof UnverifiedOxideIdentityError ? await movedPast(err) : undefined
-    if (!moved) throw err
+    if (isUnsettled(begun) && installedKey === undefined) throw new PasskeySetUnreadError()
+    moved = await movedPast(step.accounts)
+    if (!moved) throw new UnverifiedOxideIdentityError(step.accounts)
     identity = moved.identity
     derived = moved.address
+    matched = claimedTag(names, ensDomain, identity.nameHash)
   }
   throwIfEnded()
   // A tag named the account: the key must open that account and no other. Nothing is written for
@@ -994,7 +1018,7 @@ async function enterOnce(
       undefined,
       active,
     )
-    if (moved) markMovedAccount(derived)
+    if (moved) markMovedAccount(options.signIn.session.page.platform.storage, derived)
     // The commit stands, but a scope that ended while the account was persisted hands nothing back:
     // no result reaches a screen the user left.
     throwIfEnded()
@@ -1018,16 +1042,6 @@ async function enterOnce(
     address: account.getAddress().toString(),
     ensDomain,
   }
-  // Naming the claim: the caller-supplied handle (from the claim link), the tag this credential
-  // claimed on this browser, or the name the passkey itself carries (from the cached key, which has
-  // none, the name the reload carried), each verified against the on-chain nameHash — none that
-  // matches confirms manually.
-  const carried = strict ? undefined : recovered.userHandle ?? options.named
-  const matched =
-    (handle && tagMatches(claim, handle)) ||
-    (remembered && tagMatches(claim, remembered)) ||
-    (carried && tagMatches(claim, carried)) ||
-    null
   if (matched) {
     return { entered: true, handle: matched, address: claim.address, account, held }
   }

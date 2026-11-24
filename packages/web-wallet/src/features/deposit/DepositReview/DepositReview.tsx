@@ -4,7 +4,7 @@ import { fmt } from "../../../lib/fmt"
 import flowStyles from "../../../ui/flow/flow.module.css"
 import { Hops, MoveReview, type MoveHop, type MoveRoute } from "../../../ui/MoveReview/MoveReview"
 import { WalletCallout } from "../WalletCallout/WalletCallout"
-import copy from "./DepositReview.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositReview/DepositReview.copy"
 
 export interface DepositReviewProps {
   /** The coin over the title. */

@@ -13,13 +13,13 @@ import {
   type MoveRoutes,
   type MovesAccount,
 } from "../../../src/core/services/moves/types"
-import { openDatabase } from "../../../src/engine/database"
-import { memoryBackend } from "../../../src/engine/memoryBackend"
-import { createMoveStore } from "../../../src/engine/moves"
-import type { MoveRecord } from "../../../src/engine/moveTransition"
-import { fixed } from "../../../src/engine/service"
-import { memoryStore } from "../../../src/engine/store"
-import { createWithdrawals } from "../../../src/engine/withdrawals"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
+import { createMoveStore } from "../../../src/engine/moves/moves"
+import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
+import { fixed } from "../../../src/engine/runtime/service"
+import { memoryStore } from "../../../src/engine/store/store"
+import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
   DAI_PORTAL,
   FEED,

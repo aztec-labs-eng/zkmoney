@@ -2,9 +2,9 @@
 /** What the driver shows its subscribers, over the real flow with a dependency build that fails. */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { BackupRotationRecord } from "../../../src/engine/backupRotations"
-import type { RecordSet } from "../../../src/engine/persistentStore"
-import { memoryStore } from "../../../src/engine/store"
+import type { BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
+import type { RecordSet } from "../../../src/engine/store/persistentStore"
+import { memoryStore } from "../../../src/engine/store/store"
 import { RotationDriver } from "../../../src/core/rotation/rotationDriver"
 import { OWNER, signedRecord } from "../../__test-helpers__/backupRotation"
 

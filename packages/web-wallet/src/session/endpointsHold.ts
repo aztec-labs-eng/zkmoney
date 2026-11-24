@@ -22,7 +22,7 @@ export function useEndpointsHeld(): boolean {
  * the pill is disabled in the same paint as the work that starts.
  */
 export function useHoldEndpoints(active: boolean): void {
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useLayoutEffect(() => {
     if (!active) return
     holders.set(holders.get() + 1)

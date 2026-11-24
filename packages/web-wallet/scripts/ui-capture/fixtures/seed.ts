@@ -22,6 +22,7 @@ import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIden
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { backupFixture, keyPubkey, sessionPubkeyHex } from "./backup-passkey"
 import {
+  answerSavingsReads,
   savingsDeployment,
   savingsFixture,
   savingsListed,
@@ -94,7 +95,9 @@ export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => 
       WALLET_TOKEN_SYMBOL,
     )
   }
-  if (savings) await seedSavings(session, savings)
+  // A visitor holds no Savings: its landing reads the fixture's vaults alone.
+  if (savings && !session.balanceStore) answerSavingsReads(config.l1RpcUrl, savings)
+  else if (savings) await seedSavings(session, savings)
   // `?backupFixture=<name>`: the session signs with the demo passkey, whose record Settings reads the
   // protection level from, and the fixture's keys carry their names and managers on this device.
   const backup = backupFixture()

@@ -9,10 +9,11 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { WebSignIn } from "../../../src/features/identity/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
 import { testPage, committed, pageOver } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { closeSession } from "../../../src/session/session"
+import { closeSession, commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
@@ -55,10 +56,6 @@ const unnamedGenerations = {
     },
   ],
 }
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => h.generations ?? unnamedGenerations,
-  generationFactories: () => [FACTORY],
-}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   createOxideL1Reader: () => ({
@@ -76,7 +73,7 @@ const { enterWithPasskey } = await import("../../../src/features/onboarding/oxid
 const { credentialIdToMetadata, deriveBootstrapKey } = await import("@obsidion/front-core")
 let accounts = recordingAccounts()
 /** What a sign-in reads beside its request: the account records and the session it starts in. */
-const signInDeps = {
+const signInDeps: WebSignIn = {
   get accounts() {
     return accounts
   },
@@ -84,6 +81,8 @@ const signInDeps = {
     const { device, page } = openTestSession()
     return { auth: h.service as never, device, page }
   },
+  commit: commitSecret,
+  handOff: handOffAccount,
 }
 const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
 /** The L1 account the installed-key read predicts for a master key under the catalog's factory. */
@@ -100,7 +99,11 @@ const oxideTuple = async () => ({
   registry: `0x${"22".repeat(20)}`,
   ensDomain: "zkmoney.eth",
 })
-const page = { config: { rpId: "localhost" }, chain: fakeReads({ oxideTuple }) } as never
+const page = {
+  config: { rpId: "localhost" },
+  chain: fakeReads({ oxideTuple }),
+  oxideGenerations: async () => h.generations ?? unnamedGenerations,
+} as never
 
 /** A gate that starts one attempt, picks `route`, and lets the approve-again tap through. */
 function gateFor(route?: "this-device" | "phone" | "security-key") {

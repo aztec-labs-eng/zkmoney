@@ -1,16 +1,20 @@
+import { useRef, useState } from "react"
 import { HoldingSelect, RatePill } from "@obsidion/web-ds"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
-import { PickerList, type PickerItem } from "../../../ui/PickerList/PickerList"
+import type { PickerItem } from "../../../ui/PickerList/PickerList"
+import { PickerMenu } from "../../../ui/PickerMenu/PickerMenu"
 import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
 import { COIN, holdingFace } from "../HoldingLineRow/HoldingLineRow"
-import type { HoldingRowView } from "../holdingRows"
-import copy from "./MoveVault.copy"
+import type { HoldingRowView } from "@obsidion/front-core"
+import type { HoldingWords } from "../../../config/env"
+import copy from "@obsidion/wallet-features/savings/MoveVault/MoveVault.copy"
+import styles from "./MoveVault.module.css"
 
 /** The coin size of a transfer widget's chip. */
 const TRANSFER_COIN = 32
 
 /** A vault as a row of a picker: its coin, name and rate. */
-export function vaultPickerItem(row: HoldingRowView): PickerItem {
+export function vaultPickerItem(row: HoldingRowView<HoldingWords>): PickerItem {
   const face = holdingFace(row)
   return {
     id: row.id,
@@ -22,7 +26,7 @@ export function vaultPickerItem(row: HoldingRowView): PickerItem {
 }
 
 /** A vault as a side of the transfer widget: its asset, and its rate under it. */
-export function vaultTransferAsset(row: HoldingRowView): TransferAsset {
+export function vaultTransferAsset(row: HoldingRowView<HoldingWords>): TransferAsset {
   const face = holdingFace(row)
   return {
     icon: <CoinIcon token={{ icon: face.icon }} size={TRANSFER_COIN} />,
@@ -31,38 +35,52 @@ export function vaultTransferAsset(row: HoldingRowView): TransferAsset {
   }
 }
 
-/** A vault as the card a flow moves through. */
-export function VaultCard({ row, onChange }: { row: HoldingRowView; onChange?: () => void }) {
-  const face = holdingFace(row)
-  return (
-    <HoldingSelect
-      icon={<CoinIcon token={{ icon: face.icon }} size={COIN} />}
-      title={face.title}
-      rate={face.rate && <RatePill size="xs" label={face.rate} />}
-      subtitle={face.subtitle}
-      changeLabel={copy.change}
-      onChange={onChange}
-    />
-  )
-}
-
 /**
- * The vault a move goes through. `choices` are the vaults that can take the move: with more than
- * one, "Change" calls `onChange`. Given `onPick`, it is the list to pick another from instead.
+ * The vault a move goes through, as a card. `choices` are the vaults that can take the move: with
+ * more than one, "Change" opens them in a list under the card, and the one picked goes to `onPick`.
  */
 export function MoveVault({
   row,
   choices,
-  onChange,
   onPick,
 }: {
-  row: HoldingRowView | undefined
-  choices: readonly HoldingRowView[]
-  onChange?: () => void
-  onPick?: (id: string) => void
+  row: HoldingRowView<HoldingWords> | undefined
+  choices: readonly HoldingRowView<HoldingWords>[]
+  onPick: (id: string) => void
 }) {
-  if (onPick)
-    return <PickerList selected={row?.id} onPick={onPick} items={choices.map(vaultPickerItem)} />
+  const [open, setOpen] = useState(false)
+  const card = useRef<HTMLDivElement>(null)
+  const change = useRef<HTMLButtonElement>(null)
+  const changeable = choices.length > 1
+  if (open && (!row || !changeable)) setOpen(false)
   if (!row) return null
-  return <VaultCard row={row} onChange={choices.length > 1 ? onChange : undefined} />
+  const face = holdingFace(row)
+  return (
+    <div className={styles.card} ref={card}>
+      <HoldingSelect
+        icon={<CoinIcon token={{ icon: face.icon }} size={COIN} />}
+        title={face.title}
+        rate={face.rate && <RatePill size="xs" label={face.rate} />}
+        subtitle={face.subtitle}
+        changeLabel={copy.change}
+        onChange={changeable ? () => setOpen((was) => !was) : undefined}
+        expanded={changeable ? open : undefined}
+        changeRef={change}
+      />
+      {open && (
+        <PickerMenu
+          anchor={card}
+          trigger={change}
+          onDismiss={() => setOpen(false)}
+          label={copy.list}
+          items={choices.map(vaultPickerItem)}
+          selected={row.id}
+          onPick={(id) => {
+            setOpen(false)
+            onPick(id)
+          }}
+        />
+      )}
+    </div>
+  )
 }

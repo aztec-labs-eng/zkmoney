@@ -1,16 +1,16 @@
 import { ContactRow, Icon, RowChevron, Spinner } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { shortL1Addr } from "../../../ui/format"
-import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import { WalletPill } from "../../../ui/flow/WalletPill/WalletPill"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useSession } from "../../../session/session"
-import { openChangeWalletFlow } from "./changeWalletFlow"
-import copy from "./ChangeWalletPicker.copy"
+import { openChangeWalletFlow } from "@obsidion/wallet-features/engine/deposit/changeWalletFlow"
+import copy from "@obsidion/wallet-features/deposit/ChangeWalletPicker/ChangeWalletPicker.copy"
 import flowStyles from "../../../ui/flow/flow.module.css"
 import styles from "./ChangeWalletPicker.module.css"
+import type { SavedL1Wallet } from "@obsidion/front-core"
 
 type L1Wallet = ReturnType<typeof useL1Wallet>
 

@@ -37,14 +37,14 @@ import { scanSipaDeposits } from "../../../src/oxide/sipaScan"
 import type { SipaRow } from "../../../src/oxide/sipaRows"
 import { mintTestTokens } from "../../../../sdk/test/utils/tee/oxidePortalHarness.js"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
-import { openDatabase } from "../../../src/engine/database"
-import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import {
   claimedSweepsTotal,
   createSipaDeposits,
   directDepositKey,
   sipaSweepsReceived,
-} from "../../../src/engine/sipaDeposits"
+} from "../../../src/engine/deposits/sipaDeposits"
 import {
   setupOxideTokenSandbox,
   type OxideTokenSandbox,

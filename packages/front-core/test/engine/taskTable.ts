@@ -2,10 +2,10 @@
 // web-wallet's through a relative import. `start` is the package's own `startRuntime`.
 import { createPace, type Pace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, expect, vi } from "vitest"
-import { openDatabase, type Database } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { readyOf, type Service, type ServiceState } from "../../src/engine/service"
-import { memoryStore, type ReadonlyStore } from "../../src/engine/store"
+import { openDatabase, type Database } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { readyOf, type Service, type ServiceState } from "../../src/engine/runtime/service"
+import { memoryStore, type ReadonlyStore } from "../../src/engine/store/store"
 
 type Task = { readonly name: string }
 type Milestones = {

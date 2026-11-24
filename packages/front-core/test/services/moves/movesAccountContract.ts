@@ -1,7 +1,7 @@
 // The cases every `MovesAccount` implementation passes.
 import { getAddress, isAddressEqual, type Hex } from "viem"
 import { expect, it } from "vitest"
-import type { MoveQuote } from "../../../src/engine/moveTransition"
+import type { MoveQuote } from "../../../src/engine/moves/moveTransition"
 import type {
   DepositClaim,
   MoveRoute,

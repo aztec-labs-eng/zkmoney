@@ -1,5 +1,12 @@
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
-import { groupedCents } from "./groupedCents"
+import {
+  requestAmountLabel,
+  toCents,
+  usdBalance,
+  usdFigure,
+  usdFromCents,
+} from "@obsidion/wallet-features/format"
+import { groupedCents } from "@obsidion/wallet-features/groupedCents"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   AMOUNT_MAX_DECIMALS,
@@ -77,44 +84,11 @@ export function chargedAmount(amount: string, fee: string, decimals: number): st
   }
 }
 
-/** Whole cents, rounded up or down in the token's integer arithmetic. */
-export function toCents(amount: bigint, decimals: number, up: boolean): bigint {
-  if (decimals <= 2) return amount * 10n ** BigInt(2 - decimals)
-  const step = 10n ** BigInt(decimals - 2)
-  const whole = amount / step
-  return up && amount % step !== 0n ? whole + 1n : whole
-}
-
-/** `$1,234.56` from whole cents. */
-export function usdFromCents(cents: bigint): string {
-  const sign = cents < 0n ? "-" : ""
-  const abs = cents < 0n ? -cents : cents
-  return `${sign}$${(abs / 100n).toLocaleString("en-US")}.${String(abs % 100n).padStart(2, "0")}`
-}
-
-/** `1234.57`: a balance rounded half up to cents, ungrouped; `0.00` for none. */
-export function fixedCents(balance: { atomic: bigint; decimals: number } | null): string {
-  if (!balance) return "0.00"
-  const shift = balance.decimals - 2
-  const cents =
-    shift >= 0
-      ? (balance.atomic + 10n ** BigInt(shift) / 2n) / 10n ** BigInt(shift)
-      : balance.atomic * 10n ** BigInt(-shift)
-  return `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`
-}
+export { requestAmountLabel, toCents, usdBalance, usdFigure, usdFromCents }
 
 /** `$12.34` — two-decimal dollars for a whole-token (USD-pegged) display amount. */
 export function usd(amount: number): string {
   return `$${amount.toFixed(2)}`
-}
-
-/** `$115` / `$0.50` / `<$0.01` — dollars from a decimal display string; whole amounts drop the cents. */
-export function usdFigure(display: string): string {
-  const n = Number(display)
-  if (!Number.isFinite(n)) return display
-  // A charge that rounds to nothing still charges: never render it as free.
-  if (n > 0 && n < 0.005) return "<$0.01"
-  return `$${n.toFixed(2)}`.replace(/\.00$/, "")
 }
 
 /** `0.25 USDC` / `1,200 DAI`: a token amount by {@link groupedCents}. */
@@ -141,18 +115,6 @@ export const HIDDEN_BALANCE = "$••••••"
  */
 export function usdAtomicFloor(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
   return usdFromCents(toCents(atomic, decimals, false))
-}
-
-/** `$1,234.56` — a balance string with thousands separators. */
-export function usdBalance(balance: string): string {
-  const n = Number(balance)
-  if (!Number.isFinite(n)) return `$${balance}`
-  return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-}
-
-/** Request-link face: grouped dollars, or "Any amount" when the row carries no fixed amount. */
-export function requestAmountLabel(amount: number): string {
-  return amount > 0 ? usdBalance(String(amount)) : "Any amount"
 }
 
 /** One timestamp shape for every activity row, over front-core's date/time labels. */

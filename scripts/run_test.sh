@@ -37,7 +37,7 @@ case "$1" in
     PATH=$PWD/.test-all/bin/terraform-1.10.5:$PATH TF_DATA_DIR=$data .github/scripts/tf-check.sh
     ;;
   debt-check)
-    node --test scripts/debtTags.test.mjs scripts/debt-check-styles.test.mjs scripts/comments.test.mjs
+    node --test 'scripts/*.test.mjs'
     exec node scripts/debt-check.mjs
     ;;
   stand-ins-only)

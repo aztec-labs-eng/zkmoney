@@ -1,38 +1,41 @@
 import {
+  type BackupRotations,
   bestEffort,
+  type Claims,
+  type ClaimsState,
+  type EmailClaimOwner,
+  latestChainSeconds,
   linkIdFor,
   loadRecords,
+  type OperationRecord,
+  peekClaimStash,
+  type Service,
+  type Session,
   task,
+  type Task,
   TxInFlightError,
   userFlowActive,
   within,
-  type BackupRotations,
-  type OperationRecord,
-  type Service,
-  type Task,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { claimVerdictNow } from "../actionGate"
-import { retryableFailure } from "../operations/operations"
+import { retryableFailure } from "@obsidion/wallet-features/operations/operations"
 import {
   CLAIM_IO,
   claimFailureReason,
   retryable,
   showClaimFailure,
 } from "./ClaimLinkSheet/claimFlow"
-import { latestChainSeconds } from "./chainTime"
-import { claimWaitSeconds, withExpiry } from "./claimWindow"
-import type { Claims, ClaimsState } from "./claims"
-import { peekClaimStash } from "./claimStash"
+import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import { tabStash } from "../../platform/storage/tabStash"
-import type { EmailClaimOwner } from "./emailClaim"
 import { seededLink } from "./linkStatus"
 import { linkClaimed, type PaylinkSession, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
-import type { ReadyPaylinkDeps } from "./sponsoredPaylink"
-import { ticketSignupContinuation, type TicketActivation } from "./ticketContinuation"
-import type { PaymentLink } from "./types"
-import type { Session } from "../../session/session"
+import type { LinkPage, ReadyPaylinkDeps } from "./sponsoredPaylink"
+import {
+  ticketSignupContinuation,
+  type TicketActivation,
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 
 const TICKET_CLAIM_MS = 5_000
 
@@ -130,7 +133,7 @@ export const TICKET_CLAIM_IO = {
   chainSeconds: ((...a) => latestChainSeconds(...a)) as typeof latestChainSeconds,
   /** No upgrade or balance move holds a claim. */
   open: async (own: Pick<Session, "page" | "backupRotations">, address: string) =>
-    (await claimVerdictNow(own.page.config, address, own.backupRotations)) === "open",
+    (await claimVerdictNow(own.page, address, own.backupRotations)) === "open",
   claim: (own: EmailClaimOwner, deps: SponsoredPaylinkDeps, fragment: string, link: PaymentLink) =>
     CLAIM_IO.claim(
       own,
@@ -149,9 +152,9 @@ export const TICKET_CLAIM_IO = {
   showFailure: showClaimFailure,
 }
 
-export function linkOf(config: WebWalletConfig, fragment: string): PaymentLink | null {
+export function linkOf(page: LinkPage, fragment: string): PaymentLink | null {
   try {
-    return seededLink(config, fragment)
+    return seededLink(page, fragment)
   } catch {
     return null
   }
@@ -204,7 +207,7 @@ export function ticketClaim(
       const signup = () =>
         ticketSignupContinuation(own, fragment, address, burns())?.activation.state
       const activation = signup()
-      const link = linkOf(own.page.config, fragment)
+      const link = linkOf(own.page, fragment)
       const ready = activation === "ready" && link !== null
       const chainNow = ready
         ? await bestEffort(

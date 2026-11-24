@@ -368,6 +368,7 @@ export class AccountServiceClient {
       grantToken?: string
     } = {},
   ) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!baseUrl) throw new Error("AccountServiceClient: empty baseUrl")
     if (
       !opts.readOnly &&
@@ -376,6 +377,7 @@ export class AccountServiceClient {
       !opts.sessionProvider &&
       !opts.bootstrapProvider
     ) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
         "AccountServiceClient: an assertionProvider, sessionProvider, or bootstrapProvider is required outside testMode",
       )
@@ -452,6 +454,7 @@ export class AccountServiceClient {
   async redeemGoldenTicket(req: GoldenTicketRedeemRequest): Promise<GoldenTicketRedeemResponse> {
     if (this.readOnly) throw new ReadOnlyClientError("/domain/golden-ticket")
     const owner = (this.bootstrapProvider?.subject ?? req.owner)?.toLowerCase()
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!owner) throw new Error("redeemGoldenTicket: no bootstrap subject to bind the ticket to")
     const body = {
       keyId: owner,
@@ -473,6 +476,7 @@ export class AccountServiceClient {
   async claimPastUser(req: PastUserClaimRequest): Promise<PastUserClaimResponse> {
     if (this.readOnly) throw new ReadOnlyClientError("/domain/eligibility/claim")
     const keyId = this.bootstrapProvider?.subject.toLowerCase()
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!keyId) throw new Error("claimPastUser: no bootstrap subject to bind the proof to")
     const [, , owner, nullifier] = req.publicInputs
     const body = { keyId, proof: req.proof, publicInputs: req.publicInputs }
@@ -502,6 +506,7 @@ export class AccountServiceClient {
   async inviteCode(): Promise<string> {
     const { code } = await this.signedInvite<{ code?: unknown }>("/domain/invite", "CODE")
     if (typeof code !== "string" || !code)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("account-service /domain/invite answered with a malformed body")
     return code
   }
@@ -519,6 +524,7 @@ export class AccountServiceClient {
   private async signedInvite<T>(path: string, route: InviteRoute, code?: string): Promise<T> {
     if (this.readOnly) throw new ReadOnlyClientError(path)
     if (!this.bootstrapProvider)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(`AccountServiceClient: ${path} needs a bootstrap provider`)
     const keyId = this.bootstrapProvider.subject
     const timestamp = Math.floor(Date.now() / 1000)
@@ -560,6 +566,7 @@ export class AccountServiceClient {
     } else if (this.testMode) {
       keyId = req.keyId ?? "test"
     } else {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(`AccountServiceClient: ${path} needs a bootstrap provider`)
     }
 
@@ -582,6 +589,7 @@ export class AccountServiceClient {
         !Array.isArray(nameHashes) ||
         !nameHashes.every((h) => typeof h === "string" && NAME_HASH_HEX.test(h))
       ) {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error(`account-service ${path} answered with a malformed body`)
       }
       return nameHashes as Hex[]
@@ -611,6 +619,7 @@ export class AccountServiceClient {
       : await this.get<AvailabilityDetails>(`/domain/available?nameHash=${nameHash}`)
     const { status, blocked, grantValid, grantBound } = details
     if (grantToken && (typeof grantValid !== "boolean" || typeof grantBound !== "boolean")) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("account-service /domain/available omitted grant state")
     }
     return {

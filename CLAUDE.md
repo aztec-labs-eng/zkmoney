@@ -52,7 +52,7 @@ When adding or moving tests, follow [write-tests](.claude/skills/write-tests/SKI
 
 ## Workflow rule: wallet code follows the wallet guidelines
 
-Before changing code in `web-wallet`, `front-core` or `passkey-web`, read [the wallet architecture and coding guidelines](./docs/conventions/wallet-architecture.md). They are the reference for its **Stores**, **Services**, **Queries**, **Tasks**, errors, tests and layout, and they win over any other document. A refactor slice also follows the [preamble](./docs/proposals/web-wallet-refactor-preamble.md)'s process.
+Before changing code in `web-wallet`, `wallet-features`, `front-core` or `passkey-web`, read [the wallet architecture and coding guidelines](./docs/conventions/wallet-architecture.md). They are the reference for its **Stores**, **Services**, **Queries**, **Tasks**, errors, tests and layout, and they win over any other document. A refactor slice also follows the [preamble](./docs/proposals/web-wallet-refactor-preamble.md)'s process.
 
 ## Workflow rule: public wallet export
 
@@ -155,7 +155,7 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 
 ```shell
 cd packages/backend/config-service && pnpm start    # Config profiles + sandbox oxide manifest (localhost:8083)
-cd packages/tooling/sandbox-env/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Executes broadcast L1 operations (`l1-operations` mode) — SIPA deposit sweeps AND L2->L1 withdrawal releases through the portal and the plain withdrawal executor — under --allow-unprofitable (relayer EOA absorbs the gas; the relayer reads the pinned entry's deposit/withdrawal subsidy contracts itself — all unfunded). Reads OXIDE_ENV_REGISTRY_URL and OXIDE_PORTAL from .env.sandbox (no defaults; fails loudly without them); `pnpm start:dry` never signs and keeps its own state DB, since it records each skipped send as executed. NOT a pnpm workspace member — see its run.sh.
+cd packages/tooling/sandbox-env/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Executes broadcast L1 operations (`l1-operations` mode) — SIPA deposit sweeps AND L2->L1 withdrawal releases through the portal, or through the stablecoin withdrawal subsidy to the portal — under --allow-unprofitable (relayer EOA absorbs the gas; the relayer reads the pinned entry's deposit/withdrawal subsidy contracts itself — all unfunded). Reads OXIDE_ENV_REGISTRY_URL and OXIDE_PORTAL from .env.sandbox (no defaults; fails loudly without them); `pnpm start:dry` never signs and keeps its own state DB, since it records each skipped send as executed. NOT a pnpm workspace member — see its run.sh.
 ```
 
 ### Sandbox
@@ -189,7 +189,8 @@ packages/
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
-  front-core/        — Shared front-end library (published as @obsidion/front-core)
+  wallet-features/   — Each wallet domain's view Selectors, screen flows, Tasks and copy, written once for the web wallet and the mobile app (@obsidion/wallet-features). No React, DOM or browser globals; takes front-core only through `./headless`. Selectors and copy run on the mobile screens in Hermes; flows and Tasks sit in `src/engine/`, import front-core and the sdk, and run in the web wallet and the mobile app's hidden web view, which the Hermes check skips until S9.
+  front-core/        — Shared front-end library (published as @obsidion/front-core). Its `./opfs` entry opens the PXE store and the wallet database over OPFS for the browser fronts; `./headless` never reaches it.
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipe (Dockerfile.service, images.json)
@@ -210,7 +211,6 @@ packages/
   web-bench/         — Web benchmarking tool
   web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
   web-wallet-desktop/ — Electron launcher running the built web wallet locally
-  paylink-web/       — Static paylink landing page (paylink.zk.money / paylink.test.zk.money); redirects paylinks to the web wallet
   auth-web/          — Static site at auth.zk.money, the production WebAuthn RP origin; serves `.well-known/webauthn` for the related origins
   desktop-download-web/ — Desktop wallet download page (download.zk.money) and product docs (docs.zk.money); React + Vite, static
   marketing-web/     — The zk.money marketing site for the apex host; static HTML and CSS whose calls to action open the web wallet
@@ -232,7 +232,7 @@ This monorepo enforces a strict dependency layering. Pick the right package for 
 _kind_ of code it is, not by who happens to import it first. The rules below are load-bearing — past
 merges that put the wrong thing in the wrong package cost real time to undo.
 
-### The five layers
+### The six layers
 
 Listed bottom-up; each layer may import from any layer below it, never from a layer above. The
 numbering is a strict ordering — `core` is the deepest, `web-wallet` is the shallowest, and the
@@ -257,10 +257,14 @@ earns you sdk. Depends on contracts (and therefore core).
 services (relayer, gateway), pure data transforms and domain services that don't call contracts.
 Depends on sdk for on-chain types and a few utility entry points; never originates a contract method
 call of its own. Its engine, the **Stores**, **Services**, **Queries**, **Tasks** and **Runtime**, follows
-the [wallet guidelines](./docs/conventions/wallet-architecture.md#the-engine).
+the [wallet guidelines](./docs/conventions/wallet-architecture.md#the-engine). Its `./opfs` entry
+holds the browser-only code the browser fronts share, the openers of the PXE store and the wallet
+database over OPFS; `./headless` never reaches it, so a node front loads no OPFS code.
 
-**5. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
-Its folders follow the guidelines' [App layout](./docs/conventions/wallet-architecture.md#app-layout).
+**5. `@obsidion/wallet-features`** — Each wallet domain's view **Selectors**, screen flows, **Tasks** and copy, which the web wallet and the mobile app both run. It sits on front-core, through `./headless` only, and on sdk. Its **Selectors**, copy and pure helpers run on the mobile screens in Hermes, so the Hermes check covers them and they import front-core and sdk for types only. A Selector that still calls front-core helpers at run time is exempt until S9 under ZKM-2271: it carries a `hermes-check` skip marker and a tagged lint disable over each front-core import. Its flows and **Tasks** live in `src/engine/`: they import front-core's `./headless` and sdk directly, and run in the web wallet and in the mobile app's hidden web view. The Hermes check skips `src/engine/` until S9, whose native PXE removes the hidden web view; the check then covers the whole package again. What differs per front reaches the engine through front-core's `WalletPlatform`. It has no React, DOM or browser globals and no barrels, and a domain's copy file imports nothing. Its domains keep web-wallet's feature ranking, and nothing in it imports web-wallet. Each domain moves in from `web-wallet/src/features/`.
+
+**6. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
+Its folders follow the guidelines' [Repository structure](./docs/conventions/wallet-architecture.md#repository-structure).
 
 ### Where the config-client leaf sits
 
@@ -306,6 +310,9 @@ new code touches .nr / Noir / contract codegen / artifact loader
 calls contract.methods.X() or models on-chain types         → sdk
 persists state, talks to an HTTP backend, or transforms
   data without contract calls                               → front-core
+a domain's view Selector, screen flow, Task or copy that
+  the mobile app also runs                                  → wallet-features
+opens the PXE store or the wallet database over OPFS        → front-core/opfs
 browser-only runtime adapters or wallet UI                  → web-wallet
 deploys or funds L2 contracts as an operator                → tooling/l2-contracts-deployer
 stands up, funds, or stands in for the local sandbox        → tooling/sandbox-env
@@ -348,6 +355,8 @@ never the reverse.
 - `selectFeed` — merges the transfer rows, own operations, links, requests, SIPA deposits, withdrawals, upgrades
   and Savings moves into one keyed list of typed items, every exclusion applied in one place. A
   pure selector over records, node-tested.
+- `createPxeStore` and `openWalletDatabase` — the OPFS-sqlite PXE store and wallet database, behind
+  `./opfs`. Browser-only by runtime, but every browser front opens them the same way.
 
 **Belongs in `sdk`:**
 
@@ -361,7 +370,6 @@ never the reverse.
 
 - `opfsBackend` — the `DatabaseBackend` over the rollup's OPFS wallet database. The `Database` and
   every store over it are in front-core; the browser backend isn't.
-- `createPxeStore` — the OPFS-sqlite PXE store. Browser-only by runtime.
 
 ### Common gotchas
 

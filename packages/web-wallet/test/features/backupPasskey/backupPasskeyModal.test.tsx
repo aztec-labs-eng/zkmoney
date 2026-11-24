@@ -72,9 +72,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => GENERATIONS,
-}))
 vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/platform/auth/WebPasskeyIdentityMap")>()),
   authenticatorFor: (_map: string | null, pubkeyHex: string) => h.authenticators[pubkeyHex],
@@ -111,10 +108,11 @@ import {
   type MemoryBackend,
   type QueryState,
   type Store,
+  type Session,
+  type RegistrationPending,
 } from "@obsidion/front-core"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import unreadableCopy from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
-import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
 import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
@@ -131,7 +129,6 @@ import {
   word,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
-import type { Session } from "../../../src/session/session"
 import { holdCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import introCopy from "../../../src/features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "../../../src/features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
@@ -280,13 +277,17 @@ let release: Store<QueryState<BackupAddRelease>>
 /** The sponsored-rail query's answer. */
 const answer = (value: RegistrationPending | false) =>
   ({ status: "ready", value, refreshing: false } as const)
-const chain = () => ({ wallet: h.obsidionWallet, contractService: {} })
+const chain = () => ({
+  wallet: h.obsidionWallet,
+  contractService: {},
+  oxideGenerations: async () => GENERATIONS as never,
+})
 
 beforeEach(async () => {
   backend = memoryBackend()
   rotations = testRotations(backend)
   rail = memoryStore<QueryState<RegistrationPending | false>>(answer(false))
-  release = memoryStore<QueryState<BackupAddRelease>>({ status: "pending" })
+  release = memoryStore<QueryState<BackupAddRelease>>({ status: "pending", refreshing: false })
   session = openTestSession({
     auth: fakeAuth(),
     ...chain(),
@@ -469,7 +470,7 @@ describe("the Passkeys modal's add entry", () => {
     expect(proceed()).toBeNull()
     await act(async () => root.unmount())
     container.remove()
-    rail.set({ status: "pending" })
+    rail.set({ status: "pending", refreshing: false })
     await mount()
     // Idle until tapped, then held until the rollup answers.
     expect(start()?.disabled).toBe(false)

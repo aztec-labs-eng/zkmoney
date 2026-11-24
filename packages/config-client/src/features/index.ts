@@ -1,5 +1,6 @@
 export * from "./define.js"
 export * from "./definitions/across.js"
+export * from "./definitions/v5Snapshot.js"
 export * from "./registry.js"
 export * from "./document.js"
 export * from "./oxideRole.js"

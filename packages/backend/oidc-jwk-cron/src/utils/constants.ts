@@ -1,7 +1,7 @@
 import {
   Network,
   AZTEC_NODE_URL as CORE_AZTEC_NODE_URL,
-  TESTNET_NODE_URL,
+  TESTNET_V6_NODE_URL,
 } from "@obsidion/core/constants"
 
 // Network toggle: Network.SANDBOX, Network.TESTNET, or Network.MAINNET (default: sandbox)
@@ -16,7 +16,7 @@ export const NETWORK = process.env.NETWORK ?? Network.SANDBOX
 // profile must be able to import NETWORK without this throwing first.
 export function resolveAztecNodeUrl(): string {
   if (process.env.AZTEC_NODE_URL) return process.env.AZTEC_NODE_URL
-  if (NETWORK === Network.TESTNET) return TESTNET_NODE_URL
+  if (NETWORK === Network.TESTNET) return TESTNET_V6_NODE_URL
   if (NETWORK === Network.MAINNET) {
     const mainnetNodeUrl = process.env.AZTEC_NODE_URL_MAINNET
     if (!mainnetNodeUrl) {

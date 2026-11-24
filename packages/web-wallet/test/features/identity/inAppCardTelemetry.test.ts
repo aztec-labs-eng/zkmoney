@@ -30,8 +30,7 @@ afterEach(() => {
 })
 
 const load = () => import("../../../src/features/identity/inAppCardTelemetry")
-const as = (userAgent: string) =>
-  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
+const as = (userAgent: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
 const sent = () =>
   fetchSpy.mock.calls.map(([url, init]) => ({
     url,

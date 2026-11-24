@@ -1,6 +1,6 @@
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
-import { createContacts } from "@obsidion/front-core/dist/engine/contacts.js"
+import { createContacts } from "@obsidion/front-core/headless"
 import { loadOrCreateIdentity } from "../identity.ts"
 import { getOrCreateWallet } from "../aztec.ts"
 import { resolveRecipient } from "../contacts.ts"

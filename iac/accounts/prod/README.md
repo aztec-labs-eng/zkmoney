@@ -27,7 +27,7 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 | Name | Type | Points to |
 | --- | --- | --- |
 | `old` | A alias | A CloudFront distribution in the Labs management account |
-| `paylink`, `paylink.test`, `auth`, `docs` | CNAME | Vercel projects |
+| `auth`, `docs` | CNAME | Vercel projects |
 | apex, `_dmarc` | TXT | SPF and DMARC for `zk.money` |
 | `_ens` | TXT | ENS DNS-import anchor |
 | `mailgun`, `krs._domainkey.mailgun`, `_dmarc.mailgun`, `email.mailgun` | TXT, MX, CNAME | Mailgun sending domain (below) |

@@ -11,10 +11,10 @@ import {
   selectHoldingFigures,
 } from "../../../src/core/services/holdings/holdingFigures"
 import type { HoldingPrice } from "../../../src/core/services/holdings/holdingFigures"
-import type { LedgerMove } from "../../../src/engine/holdingLedger"
-import { queries } from "../../../src/engine/query"
-import type { QueryState } from "../../../src/engine/query"
-import { memoryStore } from "../../../src/engine/store"
+import type { LedgerMove } from "../../../src/engine/balances/holdingLedger"
+import { queries } from "../../../src/engine/runtime/query"
+import type { QueryState } from "../../../src/engine/runtime/query"
+import { memoryStore } from "../../../src/engine/store/store"
 import { FakeL1 } from "../../oxide/pipeline/fakeL1"
 
 const ONE = 10n ** 18n

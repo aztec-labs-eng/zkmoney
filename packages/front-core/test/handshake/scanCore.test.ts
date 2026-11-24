@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
-import { createContacts } from "../../src/engine/contacts"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
+import { createContacts } from "../../src/engine/contacts/contacts"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import {
   runQRHandshakeScan,
   withReentrancyGuard,

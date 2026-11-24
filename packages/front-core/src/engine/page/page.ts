@@ -1,0 +1,619 @@
+/**
+ * The Page's engine: what a front builds once, from its platform and the resolved config. Every
+ * session it opens shares it. It reaches the host only through `WalletPlatform`.
+ */
+import type { Pace } from "@obsidion/core/cadence"
+import type { PasskeyTypes, SignInRoute, SourceGenerationModule } from "@obsidion/core/types"
+import type {
+  AlphaAuthService,
+  ContractService,
+  ContractServiceOptions,
+  IContractServiceStorage,
+  Network,
+  ObsidionAccount,
+  ObsidionWallet,
+} from "@obsidion/sdk"
+import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
+import type { AccountRecord } from "../account/account"
+import type { ProofSealer } from "../account/zkJwtProofs"
+import type { IdentityView, WalletIdentity } from "../account/identity"
+import {
+  contractServiceFactory,
+  manifestGate,
+  openContractService,
+} from "../runtime/contractService"
+import { createProver, type Prover } from "../runtime/prover"
+import { queries, type QueryFactory } from "../runtime/query"
+import type { Service } from "../runtime/service"
+import { createPageWallet, type PageWallet } from "../runtime/wallet"
+import { createClock } from "../store/clock"
+import { openDatabase, type Database, type DatabaseBackend, type Write } from "../store/database"
+import { memoryStore, type ReadonlyStore, type Store } from "../store/store"
+import { createTurn, type Turn } from "../store/turns"
+import type { Namespace, Session, SessionParts } from "../session/session"
+import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
+import type { IZkJwtProver } from "../../core/services/zkJwt"
+import type { PrimedReads } from "../../oxide/chainFacts"
+import type { RetiredDatabase } from "../../core/migration/historicActivityImport"
+import type { IStorageAdapter } from "../../core/storages/adapter"
+import type { KnownDerivedKeyDomain } from "../../core/storages/derived-key-domains"
+import type { OxideIdentityDeps } from "../../oxide/oxideIdentityGeneration"
+import type { BoundedAuthKeys } from "../../oxide/oxideRegistration"
+import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
+import { MAX_PASSKEY_CANDIDATES } from "../../oxide/passkeyCredentialByTag"
+import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
+import {
+  l1PublicClient,
+  openPageChain,
+  type PageChainConfig,
+  type PageChainCore,
+} from "./pageChain"
+import { loadOxideGenerations } from "./oxideGenerations"
+
+/** What a passkey attempt reports itself as: its ceremony, and the flow that asked for it. */
+export interface PasskeyAttemptContext {
+  ceremony: string
+  flow?: string
+}
+
+/** How the front's passkey telemetry reads a result that is a refusal or a failure. */
+export interface PasskeyAttemptReading {
+  outcome: string
+  reason?: string
+}
+
+/** One user's passkey attempt, as the front's telemetry reports it. */
+export interface PasskeyAttempt<P extends PasskeyTypes = PasskeyTypes> {
+  /**
+   * Runs `fn` as this attempt, which ends when it settles. `own` scopes the passkey requests `fn`
+   * makes to this attempt; `classify` reads a resolved value as a refusal or a failure.
+   */
+  run<T>(
+    fn: (own: unknown) => Promise<T>,
+    classify?: (result: T) => PasskeyAttemptReading | undefined,
+  ): Promise<T>
+  /** What a laptop's phone-route check answered: every later event of the attempt carries it. */
+  notePhoneReach(reach: P["reach"]): void
+  /** The user cancelled in the app. */
+  userCancelled(): void
+  /** A newer attempt replaced this one. */
+  superseded(): void
+  /** The screen that owned this attempt went away. */
+  unmounted(): void
+}
+
+/** The front's passkey telemetry: each attempt it begins reports how its ceremony ended. */
+export interface PasskeyTracker<P extends PasskeyTypes = PasskeyTypes> {
+  begin(context: PasskeyAttemptContext): PasskeyAttempt<P>
+}
+
+/** How a backup passkey's sign-in that threw reads: cancelled, refused by the device, or failed. */
+export type BackupPasskeyFailure = "cancelled" | "refused" | "failed"
+
+/**
+ * The front's passkey policy, which a ceremony gate asks before it holds a sheet, and how a
+ * ceremony's failure reads. `P` names the policy's own terms, which the engine passes through
+ * without reading them. `T` names the front's own tracker the same way.
+ */
+export interface PasskeyPolicy<
+  P extends PasskeyTypes = PasskeyTypes,
+  T extends PasskeyTracker<P> = PasskeyTracker<P>,
+> {
+  /** What a sign-in, a phone, or a failed probe says: no phone reach known, and no laptop creation. */
+  unprobed: { reach: P["reach"]; creation: P["creation"] }
+  /** Whether a laptop may start a creation, with what the browser said about reaching a phone. */
+  mayStartLaptopCeremony(reach: P["reach"]): boolean
+  /** The refusal of a creation on a laptop that cannot reach a phone. */
+  phoneUnreachable(): Error
+  /** The route a creation's pick asks for. */
+  routeForChoice(choice: P["choice"]): SignInRoute
+  /** The creation sheet's options for what the probes said, with the page's own reads taken now. */
+  sheetOptions(input: {
+    reach: P["reach"]
+    creation: P["creation"]
+    preferred?: P["choice"]
+    refusals: number
+  }): {
+    options: readonly { id: P["choice"]; supported: readonly string[] }[]
+    selected: P["choice"]
+  }
+  /** The user closed the passkey prompt, or it timed out, before it answered: nothing was signed. */
+  isCancelled(error: unknown): boolean
+  /** The passkey policy refused the ceremony, in words the screen shows: nothing was signed. */
+  isRefusal(error: unknown): error is Error
+  /** The front's passkey telemetry, which each passkey attempt begins with. */
+  passkeyTelemetry: T
+  /** How a backup passkey's sign-in that threw reads to the front's telemetry. */
+  backupPasskeyOutcomeFor(error: unknown): BackupPasskeyFailure
+}
+
+/** The front's session holder, and its storage of the session a sign-out ends. */
+export interface SessionHolder {
+  /** The namespace the device's pointers name: where the session's identity is saved. */
+  activeNamespace(device: ReadonlyStore<unknown>): Namespace
+  /** Stops the open session's tasks. */
+  stopSession(): void
+  /** Removes the session from every other rollup's database, and any copy an older build left. */
+  clearSessionEverywhere(rollupVersion: string): Promise<void>
+  /** Stages the device's session as signed out: the cached key alone when the pointers stay. */
+  stageSignedOutKeys(w: Write, keepPointers: boolean): void
+  /** The session over `account` that a sign-in hands off to: the page makes it current. */
+  handOff(session: Session, account: ObsidionAccount): Session
+  /** The committed account's record, read from the session that serves it. */
+  signedInAccount(session: Session): AccountRecord
+  /** Whether `session` still serves the account the device committed. */
+  stillCommitted(session: CommittedSession): boolean
+  /** Whether the device committed an account this page does not serve. */
+  servesAnotherAccount(device: ReadonlyStore<unknown>): boolean
+  /** Saves the committed account's identity; it stops once `stillOwns` says the page moved on. */
+  saveIdentity(
+    page: Session["page"],
+    identity: WalletIdentity,
+    stillOwns?: () => boolean,
+  ): Promise<void>
+  /**
+   * The identity a signed-in device holds: null when no passkey on it opened a wallet under
+   * `rpId`, undefined while the identity loads or after it failed.
+   */
+  enteredIdentity(
+    identity: IdentityView,
+    passkeyMap: string | null,
+    rpId: string,
+  ): WalletIdentity | null | undefined
+  /** Reloads the page when another tab switched the device to an account other than `l2Address`. */
+  reloadIfSessionSwitched(session: Session, l2Address: string): boolean
+}
+
+/** The Aztec generations this build reads beside its own, each from its own bundle. */
+export interface SourceGenerations {
+  /** The bundle built for Aztec `major`, loaded once. */
+  load(major: string): Promise<SourceGenerationModule>
+}
+
+/** Where the front goes when the wallet leaves the page. */
+export interface Navigation {
+  /** Leaves for sign-in with a full reload. */
+  leavePage(): Promise<void>
+  /** Leaves for `path` with a full reload. */
+  leaveTo(path: string): Promise<void>
+}
+
+/**
+ * Moves between the front's screens, which a screen hands the flow it runs: `replace` swaps the
+ * current entry, and `state` rides with the move.
+ */
+export type Navigate = (to: string, options?: { replace?: boolean; state?: unknown }) => void
+
+/** What tells whether a session still serves the committed account: its namespace, and the front's device. */
+export type CommittedSession = Pick<Session, "namespace"> &
+  (SessionParts extends { device: infer D } ? { device: D } : unknown)
+
+/** This tab's stash, which outlives its reload; it throws where the tab has no storage. */
+export interface TabStash {
+  get(key: string): string | null
+  set(key: string, value: string): void
+  remove(key: string): void
+}
+
+/**
+ * The device's key-value store over the wallet database. A read answers at once, from the copy a
+ * write updates at once; a commit resolves once its write is saved.
+ */
+export interface WalletKeyValue {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+  /** Every key held. */
+  keys(): string[]
+  commitItem(key: string, value: string): Promise<void>
+  /** Writes every pair at once; a null value removes its key. */
+  commitTransaction(ops: readonly (readonly [key: string, value: string | null])[]): Promise<void>
+}
+
+/** The committed account's storage, and the databases this device kept for earlier rollups. */
+export interface AccountStorage extends IStorageAdapter {
+  /** Each other rollup's database, read through `read`; a database it cannot read fails the read. */
+  readOtherDatabases<T>(read: (db: RetiredDatabase) => T): Promise<T[]>
+}
+
+/**
+ * The device's stash, kept across its tabs and read before any wallet database opens. Where the
+ * device has no storage it reads nothing and keeps nothing; a write it refuses throws.
+ */
+export interface DeviceStash {
+  get(key: string): string | null
+  set(key: string, value: string): void
+  remove(key: string): void
+}
+
+/** How the front shows a failure, and the errors its screens tell apart. */
+export interface PlatformErrors {
+  /** Reports a logout that failed; `retry` runs the failed step again. */
+  logoutFailed(error: unknown, retry?: () => void): void
+  /** The session changed while the work ran: a commit, a sign-out, or another tab's. */
+  sessionChanged(): Error
+  /** The asserted passkey derives a different account than the one the claim was started with. */
+  passkeyMismatch(): Error
+  /** Shows a failure the user can report; `context` names the step, as in "registration:fund". */
+  report(
+    error: unknown,
+    context: string,
+    options?: { title?: string; message?: string; retry?: { label: string; run: () => void } },
+  ): void
+  /** Shows a known failure in the front's own words, with nothing to report. */
+  notice(notice: { title: string; message: string }): void
+  /** The words a failure shows, with the front's fallback for one it has no words for. */
+  message(error: unknown): string
+  /** A `WalletError`'s words, its data filled in; undefined for any other error. */
+  words(error: unknown): string | undefined
+}
+
+/** An analytics event's properties: flat values only. */
+export type TelemetryProps = Record<string, string | number | boolean | undefined>
+
+/** What the front reports of the wallet's work. */
+export interface PlatformTelemetry {
+  /** Hears a key's commit: a backup passkey's sign-in reports that it succeeded. */
+  keyCommitted(key: { credentialId: string; pubkey: string }): void
+  /** Sends a product event. */
+  event(name: string, props?: TelemetryProps): void
+  /** Sends a signup funnel event, with the visit's landing attribution where the front adds it. */
+  onboardingEvent(name: string, props?: TelemetryProps): void
+  /** Whether the user's consent lets product events leave the device. */
+  analyticsEnabled(): boolean
+  /** Sends a payment link's lifecycle event, on its own route, when analytics is on. */
+  paylinkEvent(event: PaylinkLifecycleEvent): void
+  /** Reports the first page a visitor with no account sees in a tab, once per tab. */
+  landing(page: string): void
+  /** The analytics code a failure reports under. */
+  failureCode(error: unknown): string
+  /** True the first time this tab asks for `name`, and false after. */
+  firstInTab(name: string): boolean
+  /** A stopwatch: each call returns the milliseconds since the last, or since it started. */
+  lapTimer(): () => number
+}
+
+/** A golden ticket's proof, which a signup from a payment link spends the link's ticket with. */
+export interface GoldenTicketProver {
+  /** Loads the circuit and the prover ahead of the proof, which needs the passkey's owner. */
+  warm(): Promise<void>
+  prove(inputs: Record<string, unknown>): Promise<{ proof: Uint8Array; publicInputs: string[] }>
+}
+
+/** The circuits the front proves in its own runtime. */
+export interface PlatformProvers {
+  /** An email-locked payment link's zkJWT. */
+  zkJwt: IZkJwtProver
+  goldenTicket: GoldenTicketProver
+}
+
+/** How the front signs the user in with Google for an ID token. */
+export interface GoogleSignIn {
+  /**
+   * Google's ID token for the account the user picks, its `nonce` claim set to `nonce`.
+   * `loginHint` pre-selects an account; the token is checked whichever account comes back.
+   */
+  idToken(request: {
+    nonce: string
+    clientId: string
+    loginHint?: string
+    signal?: AbortSignal
+  }): Promise<string>
+}
+
+/** A remembered account for the sign-in screen: a record that opens a wallet and names the tag it claimed. */
+export type RememberedAccount = {
+  credentialId: string
+  /** Raw 64-byte `x‖y` as lowercase hex without `0x`, the candidate form a pinned sign-in takes. */
+  pubkeyHex: string
+  l2Address: string
+  usertag: string
+  /** The row's passkey opens the wallet through its envelope, so the screen can label it. */
+  backup: boolean
+}
+
+/**
+ * A key of a wallet's set, with the device's record that opens the wallet with it, when it holds
+ * one, as a sign-in names the key. `K` is the front's record of a key.
+ */
+export type WalletKey<K = unknown> = { pubkeyHex: string; record?: K }
+
+/**
+ * The front's map of the passkeys this device opened wallets with, read from the device's stored
+ * `map`. `K` names the front's own record of a key, which the engine passes through.
+ */
+export interface IdentityMap<K = unknown> {
+  /** The accounts the sign-in screen offers under `rpId`. */
+  candidates(map: string | null, rpId: string): RememberedAccount[]
+  /** The same rows from the device's other rollups, roots only. */
+  retiredCandidates(rpId: string): Promise<RememberedAccount[]>
+  /** The tag the device's record for `credentialId` names under `rpId`. */
+  usertagFor(map: string | null, rpId: string, credentialId: string): string | undefined
+  /** The keys of the set `credentialId`'s record names, in its order, when it opens a wallet. */
+  walletKeysFor(map: string | null, rpId: string, credentialId: string): WalletKey<K>[] | undefined
+  /** The authenticator the device recorded for the passkey holding `pubkeyHex`. */
+  authenticatorFor(
+    map: string | null,
+    pubkeyHex: string,
+  ): { prfAaguid?: string; usedAt?: number } | undefined
+  /** Whether any passkey on the device opened a wallet under `rpId`. */
+  hasOpeningBreadcrumb(map: string | null, rpId: string): boolean
+}
+
+/**
+ * What a record-anchored mismatch means for the UI. `wrong-key` is a certain wrong key on this
+ * computer — a `this-device` answer whose bound slot was evaluated and still did not derive the
+ * recorded address; `not-reproduced` is the weaker "this attempt didn't open it", the copy a re-run
+ * or another device may still fix.
+ */
+export type MismatchVerdict = "wrong-key" | "not-reproduced"
+
+/** Which device answered and its class, kept beside a recovery result the plain result drops. */
+export type Observation = {
+  credentialId: string
+  attachment?: "platform" | "cross-platform"
+  /** The provider this device's record names for the credential, when it holds one. */
+  recordAaguid?: string
+}
+
+/** What the front's auth service puts on the errors a sign-in ends in. */
+export interface AuthErrors {
+  /** A stored-address mismatch's verdict. */
+  mismatchVerdict(error: unknown): MismatchVerdict | undefined
+  /** The observation a recovery's error carries. */
+  observed(error: unknown): Observation | undefined
+  /** The hinted key is not one the assertion's signature recovers to. */
+  isHintedKeyMismatch(error: unknown): boolean
+}
+
+/** A signing client over the front's connected L1 wallet, on the chain a call asked for. */
+export interface L1Clients {
+  walletClient: WalletClient
+  account: Hex
+  chain: Chain
+}
+
+/** The front's connected L1 wallet, and how the failures of its calls read. */
+export interface PlatformL1Wallet {
+  /** A signing client on `chainId`, sending from `from` or the wallet's account. */
+  clients(chainId: number, from?: Hex): Promise<L1Clients>
+  /** The wallet disconnected during the call. */
+  isDisconnect(error: unknown): boolean
+  /** The user refused the call in the wallet. */
+  isRejection(error: unknown): boolean
+  /** The wallet is on another chain than the call asked for. */
+  isWrongNetwork(error: unknown): boolean
+  /** The front refused the call while its wallet prompt was already open. */
+  isPromptOpen(error: unknown): boolean
+}
+
+/** The origins a shared link opens on. */
+export interface LinkOrigins {
+  /** The page's origin: a full link opens on it, and so does a short one the apex doesn't route. */
+  origin: string
+  /** Whether the zk.money apex routes short links. */
+  linkHost: boolean
+  /** The origin a request link opens on, while the apex doesn't route short links. */
+  requestOrigin(network: Network): string
+}
+
+/** Progress of one L1 submission. */
+export type L1ExitStage = "signing" | "awaiting-browser" | "confirming"
+
+/** Who an L1 transaction pays and how it reaches L1. */
+export interface L1ExitChannel {
+  /** Receives the recovered funds, the deposit fee on a self-sweep, or a finalize's relayer tip. */
+  target: Address
+  sendTransaction: (to: Address, data: Hex) => Promise<Hex>
+  /** False on a reverted transaction. */
+  waitForReceipt: (hash: Hex) => Promise<boolean>
+}
+
+/** What a helper page shows and pays: the front's other way to put a transaction on L1. */
+export interface HelperPageChannelParams {
+  /** Who the transaction pays. */
+  destination: Address
+  /** The only account the helper page may pay from. */
+  from?: Address
+  chainId: number
+  /** The page's own client: the helper page's wallet is not ours to poll. */
+  publicClient: PublicClient
+  /** The helper page's summary. */
+  display: { title: string; lines: [string, string][] }
+  onHelperOpened?: (submitUrl: string) => void
+  onStage?: (stage: L1ExitStage) => void
+}
+
+/** A prepared transaction a helper page sends, as given, from the user's own wallet. */
+export interface HelperPageTransfer {
+  /** `from` makes the helper page refuse any other account. */
+  tx: { from?: Hex; to: Hex; data: Hex; value?: Hex; chainId: number }
+  /** The helper page's summary. */
+  display: { title: string; lines: [string, string][] }
+  /** Called with the helper page's URL once it opened: orientation, and the manual fallback. */
+  onHelperOpened?: (submitUrl: string) => void
+  timeoutMs?: number
+  /**
+   * Runs each time the helper page asks to send, right before it opens the wallet. Resolving in
+   * time approves that send; rejecting, or not settling in time, refuses it. Until one send is
+   * approved every rejection means nothing was sent; after one, every rejection is unresolved.
+   */
+  recheck?: () => Promise<void>
+  /**
+   * Runs once `recheck` passed in time, with the transfer's submission id, so a caller can durably
+   * record that a send may follow; the approval waits for it, and a rejection refuses that send.
+   */
+  beforeApprove?: (submission: string) => Promise<void>
+}
+
+/** How the front puts an L1 transaction the user signs on chain. */
+export interface L1Exits {
+  /** Whether a helper page submits it, from a wallet the front cannot reach itself. */
+  viaHelperPage(): boolean
+  /** The connected wallet's channel: it pays the gas and is itself the destination. */
+  walletChannel(opts: {
+    /** Pins the signing account to the front's selection. */
+    from?: Hex
+    onStage?: (stage: L1ExitStage) => void
+  }): Promise<L1ExitChannel>
+  /** The helper page's channel: any account submits, and only `destination` is paid. */
+  helperPageChannel(params: HelperPageChannelParams): L1ExitChannel
+  /** Hands `transfer` to the helper page; resolves with the hash its wallet reports. */
+  helperPageTransfer(transfer: HelperPageTransfer): Promise<Hex>
+  /** An approved helper page send reported no hash: its wallet may still send it. */
+  isTransferUnresolved(error: unknown): boolean
+  /** The helper page refused the transfer before anything was sent, in words a sheet shows. */
+  isTransferRefused(error: unknown): error is Error
+}
+
+/** What a front gives the engine: each field is a capability of its host. */
+export interface WalletPlatform {
+  /** The wallet database's backend. */
+  databaseBackend: DatabaseBackend
+  /** Where the contract service keeps its artifact memo. */
+  contractStorage: IContractServiceStorage
+  /** Whether the wallet is shown: the page's polls pause while it is not. */
+  visible: ReadonlyStore<boolean>
+  /** Every poll on outside state waits on it; a test world wakes it. */
+  pace: Pace
+  /** Wall time, ms epoch. */
+  now: () => number
+  /** When the page started, ms epoch. */
+  startedAt: number
+  passkey: PasskeyPolicy
+  session: SessionHolder
+  navigation: Navigation
+  storage: {
+    tabStash: TabStash
+    deviceStash: DeviceStash
+    wallet: WalletKeyValue
+    account: AccountStorage
+  }
+  generations: SourceGenerations
+  errors: PlatformErrors
+  telemetry: PlatformTelemetry
+  provers: PlatformProvers
+  googleSignIn: GoogleSignIn
+  /** Seals an account's proofs under its key for `domain`, so only that account opens them. */
+  proofSealer(
+    auth: Pick<AlphaAuthService, "getDerivedKey">,
+    domain: KnownDerivedKeyDomain,
+  ): ProofSealer
+  links: LinkOrigins
+  identityMap: IdentityMap
+  authErrors: AuthErrors
+  l1Wallet: PlatformL1Wallet
+  l1: L1Exits
+}
+
+/** What the page's sign-in and signup read of the resolved config, beside its chain's. */
+export interface PageIdentityConfig extends PageChainConfig {
+  /** The relying party the device's passkeys are scoped to. */
+  rpId: string
+  /** The account-service a signup reserves its tag with and a sign-in asks for the names it claimed. */
+  accountServiceUrl: string
+  /** account-service runs without its attestation gate: the wallet neither asks it for a reservation nor confirms one. */
+  accountServiceTestMode: boolean
+}
+
+/** The resolved config the page's engine reads. */
+export interface PageConfig extends PageIdentityConfig {
+  /** What the page's contract service is built from. */
+  contractServiceOptions: ContractServiceOptions
+}
+
+/** The engine's page: every session it opens shares it. */
+export interface Page extends PageWallet {
+  /** The host the page was built on: the capabilities that differ between fronts. */
+  platform: WalletPlatform
+  database: Database
+  visible: ReadonlyStore<boolean>
+  /** Every poll on outside state waits on it; a test world wakes it. */
+  pace: Pace
+  /** Every remote value of the page, read at its pace while the page is visible. */
+  query: QueryFactory
+  /** Wall time, ms epoch: every clock and task of the page reads it. */
+  now: () => number
+  /** Wall time each second, ticking while a countdown reads it. */
+  seconds: ReadonlyStore<number>
+  /** Wall time every 30 s, for selectors: request expiry, stuck clocks, elapsed waits. */
+  wallClock: ReadonlyStore<number>
+  /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
+  leaving: Store<boolean>
+  /** When this page became the active one: the interrupted-operations sweep ends what started before. */
+  activeSince: Store<number>
+  /** The one prover every proof of the page goes through: user flows go before background proofs. */
+  prover: Prover
+  contractService: Service<ContractService>
+  /** Fails on a mainnet manifest the contract service refused. */
+  manifestGate: Service<true>
+  /** Every registration session and tick of the page's sessions, one at a time. */
+  registrationTurn: Turn
+  /** The resolved config the page was opened over. */
+  config: PageIdentityConfig
+  /** The page's chain core: its manifest facts, L1 clients, node generations and oxide env. */
+  chain: PageChainCore
+  /** Who pays each sponsored batch, over the auth service of the session it runs in. */
+  sponsors: PageSponsors
+  /** The identity generations an account resolves over: this rollup's ClaimFPC catalog and the retired rollups the manifest names. */
+  oxideGenerations(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+  ): Promise<OxideIdentityDeps>
+  /** At most `MAX_PASSKEY_CANDIDATES` of `account`'s installed passkey keys, with its total count. */
+  readAuthKeys(account: Address): Promise<BoundedAuthKeys>
+}
+
+/**
+ * The page over `platform` and `config`. `primed`: the demo's fixtures, read in place of the
+ * manifest.
+ */
+export function openPage(platform: WalletPlatform, config: PageConfig, primed?: PrimedReads): Page {
+  const { pace, visible, now } = platform
+  const database = openDatabase(platform.databaseBackend)
+  const query = queries({ pace, visible, now })
+  const wallet = createPageWallet({
+    contractService: contractServiceFactory({
+      network: config.network,
+      storage: platform.contractStorage,
+      options: config.contractServiceOptions,
+    }),
+  })
+  const contractService = openContractService({
+    wallet: wallet.wallet,
+    options: config.contractServiceOptions,
+    // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
+    registerSponsorFpc: false,
+  })
+  const chain = openPageChain(
+    config,
+    { query, database, client: () => l1PublicClient(config) },
+    config.contractServiceOptions.resolveClassArtifact,
+    primed,
+  )
+  return {
+    platform,
+    database,
+    visible,
+    pace,
+    query,
+    now,
+    seconds: createClock(1000, now),
+    wallClock: createClock(30_000, now),
+    leaving: memoryStore(false),
+    // The host sets it once the page is the active one; until then the page's start stands.
+    activeSince: memoryStore(platform.startedAt),
+    prover: createProver({ now }),
+    ...wallet,
+    contractService,
+    manifestGate: manifestGate(contractService),
+    registrationTurn: createTurn(),
+    config,
+    chain,
+    sponsors: pageSponsors(platform.errors),
+    oxideGenerations: (wallet, contractService) =>
+      loadOxideGenerations(wallet, contractService, { chain }),
+    readAuthKeys: (account) =>
+      createOxideL1Reader(chain.l1Client()).readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
+  }
+}

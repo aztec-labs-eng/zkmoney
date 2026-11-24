@@ -1,11 +1,14 @@
 import { GradientText } from "@obsidion/web-ds"
-import { serviceStatus, UNREAD, useStore } from "@obsidion/front-core"
+import { serviceStatus, UNREAD } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { errorMessage } from "../errors/catalog"
 import { fmt } from "../lib/fmt"
 import copy from "./ContractAddressesModal.copy"
 import { Modal } from "./Modal"
 import { useCopy } from "./hooks"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { Row } from "../session/contractAddresses"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../session/session"
 
 function AddressRow({ row }: { row: Row }) {

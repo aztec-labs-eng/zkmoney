@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import type { ScanDestination } from "./scanPayload"
+import type { ScanDestination } from "@obsidion/wallet-features/scan/scanHandoff"
 import { useDomEffect } from "../../ui/useDomEffect"
 
 const NavigationContext = createContext<((destination: ScanDestination) => void) | null>(null)
@@ -11,11 +11,14 @@ export function ScanNavigationProvider({ children }: { children: ReactNode }) {
   const location = useLocation()
   const pending = useRef<ScanDestination | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const handoff = useCallback((destination: ScanDestination) => {
-    pending.current = destination
-    setAttempt((value) => value + 1)
-    navigate(destination.to, { state: destination.state })
-  }, [navigate])
+  const handoff = useCallback(
+    (destination: ScanDestination) => {
+      pending.current = destination
+      setAttempt((value) => value + 1)
+      navigate(destination.to, { state: destination.state })
+    },
+    [navigate],
+  )
 
   useDomEffect(() => {
     const destination = pending.current
@@ -26,11 +29,19 @@ export function ScanNavigationProvider({ children }: { children: ReactNode }) {
     if (!root) return
     const focused = document.activeElement
     // The destination's search or confirmation may already have claimed focus.
-    if (focused instanceof HTMLElement && focused !== document.body && (
-      focused.closest("dialog[open]") ||
-      (root.contains(focused) && !focused.closest(".ww-shell-header, .ww-sidebar") && focused !== root)
-    )) return
-    const target = root.querySelector<HTMLElement>(".ww-panel") ?? root.querySelector<HTMLElement>("main") ?? root
+    if (
+      focused instanceof HTMLElement &&
+      focused !== document.body &&
+      (focused.closest("dialog[open]") ||
+        (root.contains(focused) &&
+          !focused.closest(".ww-shell-header, .ww-sidebar") &&
+          focused !== root))
+    )
+      return
+    const target =
+      root.querySelector<HTMLElement>(".ww-panel") ??
+      root.querySelector<HTMLElement>("main") ??
+      root
     if (!target.hasAttribute("tabindex")) target.tabIndex = -1
     target.focus({ preventScroll: true })
   }, [attempt, location.key, location.pathname, location.hash])
@@ -40,8 +51,12 @@ export function ScanNavigationProvider({ children }: { children: ReactNode }) {
 
 export function useScanNavigation() {
   const handoff = useContext(NavigationContext)
-  return useCallback((destination: ScanDestination) => {
-    if (!handoff) throw new Error("Scanner navigation requires AppShell")
-    handoff(destination)
-  }, [handoff])
+  return useCallback(
+    (destination: ScanDestination) => {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
+      if (!handoff) throw new Error("Scanner navigation requires AppShell")
+      handoff(destination)
+    },
+    [handoff],
+  )
 }

@@ -1,4 +1,11 @@
-import { WalletError, withFeePayer, type Database, type Write } from "@obsidion/front-core"
+import {
+  WalletError,
+  withFeePayer,
+  type Database,
+  type RememberedAccount,
+  type WalletKey as KeyOfWallet,
+  type Write,
+} from "@obsidion/front-core"
 import type { AccountKey } from "@obsidion/passkey-web"
 import type { FeePayerEntry, RecoveryMetadata } from "@obsidion/sdk"
 import { DEVICE_KEYS } from "../storage/deviceKeys"
@@ -208,22 +215,10 @@ export function authenticatorFor(
   )
 }
 
-/** A remembered account for the sign-in screen: a record that opens a wallet and names the tag it claimed. */
-export type RememberedAccount = {
-  credentialId: string
-  /** Raw 64-byte `x‖y` as lowercase hex without `0x`, the candidate form a pinned sign-in takes. */
-  pubkeyHex: string
-  l2Address: string
-  usertag: string
-  /** The row's passkey opens the wallet through its envelope, so the screen can label it. */
-  backup: boolean
-}
+export type { RememberedAccount }
 
-/**
- * A key of a wallet's set, with this browser's record that opens the wallet with it, when it holds
- * one, as a sign-in names the key.
- */
-export type WalletKey = { pubkeyHex: string; record?: AccountKey }
+/** A key of a wallet's set, with this browser's record of it. */
+export type WalletKey = KeyOfWallet<AccountKey>
 
 /**
  * The keys of the set `credentialId`'s record names, in its order. Undefined unless that record

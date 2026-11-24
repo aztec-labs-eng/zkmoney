@@ -1,40 +1,38 @@
 /**
  * Mounts front-core's inbox pipeline (driver + request receiver) and the
  * chain-native transfer scanner over node adapters — the bot-side mirror of web's mounts.
- * Deep dist imports throughout: front-core's root barrel pulls React via `./hooks`, which a
- * Node CLI must not load.
+ * Imports front-core through `./headless`, the entry that reaches no React and no images.
  */
 
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { createPublicClient, http, type PublicClient } from "viem"
-import { XmtpInboxReceiverDriver } from "@obsidion/front-core/dist/xmtp/inboxDriver.js"
-import { RequestReceiver } from "@obsidion/front-core/dist/xmtp/RequestReceiver.js"
-import type { ITagForwardResolver } from "@obsidion/front-core/dist/xmtp/receiverTypes.js"
-import type { Transaction } from "@obsidion/front-core/dist/types/transactions.js"
-import { TransferEventScanner } from "@obsidion/front-core/dist/core/services/transactions/TransferEventScanner.js"
-import { createTransferEventSource } from "@obsidion/sdk"
-import type {
-  IncomingRequestInput,
-  RequestStoreWrites,
-} from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
-import { createContacts, type Contacts } from "@obsidion/front-core/dist/engine/contacts.js"
-import { createTransfers, type Transfers } from "@obsidion/front-core/dist/engine/transfers.js"
-import { createXmtpCursors } from "@obsidion/front-core/dist/engine/xmtpCursors.js"
 import {
+  XmtpInboxReceiverDriver,
+  RequestReceiver,
+  type ITagForwardResolver,
+  type Transaction,
+  TransferEventScanner,
+  type IncomingRequestInput,
+  type RequestStoreWrites,
+  createContacts,
+  type Contacts,
+  createTransfers,
+  type Transfers,
+  createXmtpCursors,
   createRequests,
   payerApprovals,
   type RequestStatus,
   type Requests,
-} from "@obsidion/front-core/dist/engine/requests.js"
-import type { Task } from "@obsidion/front-core/dist/engine/runtime.js"
-import { derived, type ReadonlyStore } from "@obsidion/front-core/dist/engine/store.js"
-import type { RecordSet } from "@obsidion/front-core/dist/engine/persistentStore.js"
-import type { Database } from "@obsidion/front-core/dist/engine/database.js"
-import { resolveTagViaRegistry } from "@obsidion/front-core/dist/oxide/registryTagResolution.js"
-import {
+  type Task,
+  derived,
+  type ReadonlyStore,
+  type RecordSet,
+  type Database,
+  resolveTagViaRegistry,
   TagValidationError,
   type RegistryTagResolution,
-} from "@obsidion/front-core/dist/core/services/RegistryTagResolver.js"
+} from "@obsidion/front-core/headless"
+import { createTransferEventSource } from "@obsidion/sdk"
 import type { Network } from "@obsidion/sdk"
 import type { AztecWallet } from "../aztec.ts"
 import type { ResolvedConfig } from "../config.ts"

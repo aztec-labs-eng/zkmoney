@@ -1,5 +1,5 @@
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { openDatabase } from "../../src/engine/store/database"
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -15,7 +15,7 @@ import {
 } from "@obsidion/sdk"
 import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
 import { runSwapEscrowExecute, runSwapEscrowRecovery } from "../../src/oxide/swapEscrowRecovery"
-import { createWithdrawals } from "../../src/engine/withdrawals"
+import { createWithdrawals } from "../../src/engine/withdrawals/withdrawals"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { OnNetwork } from "../../src/types/networkStamp"
 

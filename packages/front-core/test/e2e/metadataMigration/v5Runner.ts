@@ -299,7 +299,8 @@ export type V5Source = Awaited<ReturnType<typeof startV5Source>>
 /**
  * Funds `owner`'s v5 address and freezes the source: the test deposits each `V5_DEPOSITS` amount, and a runner
  * scenario of its own carries them into a proven block. Then `destinationRollup` becomes canonical in the source
- * Registry, the runner freezes the portal as a non-owner, and the source node keeps serving the frozen chain.
+ * Registry and the runner freezes the portal as a non-owner. With `readFrom: "live-node"` the source node keeps
+ * serving the frozen chain. With `"snapshot"` the runner captures the chain, stops the node and serves the snapshot.
  */
 export async function fundAndFreezeV5Source(
   v5: V5Source,
@@ -308,6 +309,7 @@ export async function fundAndFreezeV5Source(
     l1: WalletClient
     owner: AztecAddress
     destinationRollup: Address
+    readFrom: "live-node" | "snapshot"
     /** The owner's deposits. `V5_DEPOSITS` by default. */
     deposits?: readonly bigint[]
     /** Settled notes the runner sends to outside owners before the freeze, `amount` split in `notes`. */
@@ -374,8 +376,19 @@ export async function fundAndFreezeV5Source(
     await anvil.stopImpersonatingAccount({ address: owner })
   }
   await v5.runner.call("freeze", { portal: v5.start.portals[0]!.label }, RUNNER_CALL)
-  await v5.runner.call("capture", { readFrom: "live-node" }, RUNNER_CALL)
+  const { frozenChain } = await v5.runner.call("capture", { readFrom: o.readFrom }, RUNNER_CALL)
+  const nodeUrl = frozenChain.url ?? v5.nodeUrl
+  if (o.readFrom === "snapshot") {
+    if (nodeUrl === v5.nodeUrl) throw new Error("The v5 runner returned no snapshot URL")
+    const answered = await fetch(v5.nodeUrl, { signal: AbortSignal.timeout(5_000) }).then(
+      () => true,
+      () => false,
+    )
+    if (answered) throw new Error("The v5 source node still answers after the snapshot capture")
+  }
   return {
+    /** Where a wallet reads the frozen chain. */
+    nodeUrl,
     descriptors,
     /** Who sent the seeded notes: the owners' wallets find them only with these as senders. */
     senders: [...senders],
