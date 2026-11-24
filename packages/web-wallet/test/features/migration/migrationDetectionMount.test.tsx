@@ -178,7 +178,12 @@ vi.mock("../../../src/session/session", async () => {
     // The bug report sheet reads the usage data consent.
     device: core.memoryStore({ analyticsConsent: false }).readonly,
     savingsLine: { get: () => h.savings, subscribe: () => () => {} },
-    metadataRecordState: () => ({ read: () => h.recordState() }),
+    // A Query entry: the views see it unread, and the boot choice reads it.
+    metadataRecordState: () => ({
+      get: () => core.UNREAD.get(),
+      subscribe: (listener: () => void) => core.UNREAD.subscribe(listener),
+      read: () => h.recordState(),
+    }),
   }
   return {
     openedSession: core.memoryStore({ operations }).readonly,
