@@ -1,6 +1,7 @@
 /** A Receive code's request read paid: a failed read of its payment is tried again, never dropped. */
 import { describe, expect, it, vi } from "vitest"
 import {
+  createSipaDeposits,
   createTransfers,
   createRequests,
   memoryBackend,
@@ -10,7 +11,6 @@ import {
   type TokenTransaction,
 } from "@obsidion/front-core"
 import { watchRequestPayment } from "../../../src/features/receive/watchRequestPayment"
-import { openTestSession } from "../../support/session"
 import type { ReceiveCode } from "@obsidion/front-core"
 
 const TOKEN = "0x" + "aa".repeat(32)
@@ -58,7 +58,11 @@ describe("watchRequestPayment", () => {
     backend.failing = { reads: true }
     const onPaid = vi.fn()
     const stop = watchRequestPayment({ requestId: REQ } as ReceiveCode, {
-      session: { requests, transfers, sipaDeposits: openTestSession().sipaDeposits },
+      session: {
+        requests,
+        transfers,
+        sipaDeposits: createSipaDeposits({ db, account: true, now: Date.now }),
+      },
       contacts: () => [],
       onPaid,
     })

@@ -4,6 +4,7 @@ import {
   payerForPaidLink,
   type ContactRow,
   type ReceiveCode,
+  type Requests,
   type Session,
 } from "@obsidion/front-core"
 
@@ -28,7 +29,7 @@ export type PaidCode = Omit<CodePayment, "added"> & { payerId?: string }
 export function watchRequestPayment(
   code: ReceiveCode,
   deps: {
-    session: Pick<Session, "requests" | "transfers" | "sipaDeposits">
+    session: Pick<Session, "transfers" | "sipaDeposits"> & { requests: Requests }
     contacts: () => readonly ContactRow[]
     onPaid: (found: Omit<PaidCode, "hadAddress">) => void
   },

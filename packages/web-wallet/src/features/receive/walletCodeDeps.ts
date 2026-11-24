@@ -1,8 +1,11 @@
-import { isUnfundedSipaDeposit, randomCodeRequestId, type Session } from "@obsidion/front-core"
 import {
-  createAndStoreRequestLink,
-  requestLinkOrigin,
-} from "@obsidion/wallet-features/engine/requests/requestLinkCreation"
+  isUnfundedSipaDeposit,
+  randomCodeRequestId,
+  type Page,
+  type Requests,
+  type Session,
+} from "@obsidion/front-core"
+import { createAndStoreRequestLink } from "@obsidion/wallet-features/engine/requests/requestLinkCreation"
 import {
   CODE_ADDRESS_MAX_AGE_MS,
   receiveCodeId,
@@ -16,8 +19,11 @@ import {
 export function walletCodeDeps(
   session: Pick<
     Session,
-    "requests" | "sipaDeposits" | "sipaAddresses" | "receiveCodes" | "token" | "network"
-  >,
+    "sipaDeposits" | "sipaAddresses" | "receiveCodes" | "token" | "network"
+  > & {
+    requests: Requests
+    page: Pick<Page, "platform">
+  },
   wallet: { tag: string; networkId: string; requester?: string },
 ): CodeDeps | null {
   const { requests, sipaDeposits, sipaAddresses, receiveCodes, token } = session
@@ -44,7 +50,7 @@ export function walletCodeDeps(
           tokenDecimals: info.decimals,
           tokenSymbol: info.symbol,
           networkId,
-          baseUrl: requestLinkOrigin(location.origin, session.network),
+          baseUrl: session.page.platform.links.requestOrigin(session.network),
           ...args,
         },
         requests,

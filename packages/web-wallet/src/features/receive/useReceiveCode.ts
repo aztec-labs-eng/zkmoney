@@ -35,6 +35,7 @@ export function useReceiveCode(enabled: boolean) {
   const identity = useStore(useSession().identity).value
   const tag = identity?.handle
   const session = useSession()
+  const { now } = session.page
   const rollupAddress = useStore(session.page.networkId)
   const { requests, sipaDeposits, sipaAddresses, receiveCodes, token } = session
   const contracts = useStore(session.contractService, serviceStatus)
@@ -108,18 +109,18 @@ export function useReceiveCode(enabled: boolean) {
     },
     [deps, run],
   )
-  const refresh = useCallback(() => load((d) => currentCode(d, Date.now())), [load])
+  const refresh = useCallback(() => load((d) => currentCode(d, now())), [load, now])
 
   // Each visit opens on a plain code, retried while it cannot be made.
   // eslint-disable-next-line local/effect-hook -- ZKM-1941
-  useEffect(() => load((d) => openCode(d, Date.now())), [load])
+  useEffect(() => load((d) => openCode(d, now())), [load, now])
   // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     if (!failed || code) return
     // eslint-disable-next-line local/timer-in-view -- ZKM-1941
-    const timer = setTimeout(() => load((d) => openCode(d, Date.now())), POLL_MS)
+    const timer = setTimeout(() => load((d) => openCode(d, now())), POLL_MS)
     return () => clearTimeout(timer)
-  }, [failed, code, load])
+  }, [failed, code, load, now])
 
   // A paid code never shows again: it is dropped at once and its replacement retried until minted.
   const retry = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -131,7 +132,7 @@ export function useReceiveCode(enabled: boolean) {
       setPayment({ ...found, hadAddress: !!paidCode.address })
       setCode(undefined)
       const replace = () =>
-        void run(() => nextCode(deps, paidCode, Date.now()))
+        void run(() => nextCode(deps, paidCode, now()))
           .then(setCode)
           .catch((err) => {
             console.warn("[receive] next code not minted, retrying:", err)
@@ -140,7 +141,7 @@ export function useReceiveCode(enabled: boolean) {
           })
       replace()
     },
-    [deps, run],
+    [deps, run, now],
   )
 
   // Ethereum: the rail's record of the address. A funded record is the payment.
@@ -158,11 +159,11 @@ export function useReceiveCode(enabled: boolean) {
   useEffect(() => {
     if (!code || payment || demo) return
     const replaceStale = () => {
-      if (!code.address || codeIsStale(code, Date.now(), deps?.requester)) refresh()
+      if (!code.address || codeIsStale(code, now(), deps?.requester)) refresh()
     }
     // eslint-disable-next-line local/timer-in-view -- ZKM-1941
     return session.page.pace.every(POLL_MS, replaceStale)
-  }, [code, payment, demo, refresh, deps?.requester, session.page.pace])
+  }, [code, payment, demo, refresh, deps?.requester, session.page.pace, now])
 
   // Private: a receive carrying the code's request id pays it.
   // eslint-disable-next-line local/effect-hook -- ZKM-1941
@@ -179,14 +180,14 @@ export function useReceiveCode(enabled: boolean) {
     async (form: CodeForm) => {
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!deps) throw new Error("wallet not ready")
-      setCode(await run(() => setCodeAmount(deps, form, Date.now())))
+      setCode(await run(() => setCodeAmount(deps, form, now())))
     },
-    [deps, run],
+    [deps, run, now],
   )
   const clearAmount = useCallback(async () => {
     if (!deps) return
-    setCode(await run(() => clearCode(deps, Date.now())))
-  }, [deps, run])
+    setCode(await run(() => clearCode(deps, now())))
+  }, [deps, run, now])
 
   return {
     tag,
