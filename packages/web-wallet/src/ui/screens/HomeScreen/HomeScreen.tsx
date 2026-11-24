@@ -47,12 +47,9 @@ import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
 import { useSavings } from "../../../features/savings/useSavings"
-import {
-  ESTIMATE_TITLE,
-  splitTicking,
-  useSavingsEstimate,
-  type SavingsEstimate,
-} from "../../../features/savings/savingsEstimate"
+import type { SavingsEstimate } from "../../../features/savings/savingsEstimate"
+import { ESTIMATE_TITLE, splitTicking } from "../../../features/savings/tickingFigure"
+import { useSavingsEstimate } from "../../../features/savings/useSavingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"

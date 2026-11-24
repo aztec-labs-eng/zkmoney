@@ -17,7 +17,7 @@ import {
   vaultSwapFigures,
   type SavingsMoveStatus,
 } from "@obsidion/front-core"
-import { savingsEtaCopy } from "../savingsMoveTiming"
+import { savingsEtaCopy } from "../savingsEta"
 import copy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import styles from "./SavingsMoveRow.module.css"
 
