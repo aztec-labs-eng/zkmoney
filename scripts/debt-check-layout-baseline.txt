@@ -438,8 +438,8 @@ rank features/migration/MigrationDetectionMount/MigrationDetectionMount.tsx -> f
 rank features/migration/probeAccountResiduals.ts -> features/paylink/chainTime.ts  # ZKM-1881
 rank features/operations/OperationHandOff.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
 rank features/paylink/ClaimLinkModal.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
-rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> features/backupPasskey/backupPasskeyCopy.ts  # ZKM-1881
 rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> features/onboarding/steps/ClaimReviewStep.tsx  # ZKM-1881
+rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> packages/wallet-features/src/backupPasskey/backupPasskeyCopy.ts  # ZKM-1881
 rank features/paylink/NewLinkScreen/NewLinkScreen.tsx -> features/contacts/SendScreen/SendScreen.tsx  # ZKM-1881
 rank features/paylink/PaylinkOnboardingScreen.tsx -> features/onboarding/OnboardingScreen/OnboardingScreen.tsx  # ZKM-1881
 rank features/paylink/PaylinkVisitorScreen.tsx -> features/onboarding/InvitationChrome.tsx  # ZKM-1881
