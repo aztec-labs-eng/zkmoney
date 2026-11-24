@@ -14,7 +14,7 @@ import { useNextRoute } from "../../../ui/hooks"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
-import { walletInAppUpFront } from "../../identity/inAppUpFront"
+import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, promptCauses } from "../../identity/PasskeyRefusal"
 import {

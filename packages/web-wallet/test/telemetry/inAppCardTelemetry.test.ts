@@ -29,7 +29,7 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
-const load = () => import("../../../src/features/identity/inAppCardTelemetry")
+const load = () => import("../../src/telemetry/inAppCardTelemetry")
 const as = (userAgent: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
 const sent = () =>
   fetchSpy.mock.calls.map(([url, init]) => ({
@@ -41,7 +41,7 @@ const sent = () =>
 describe("in-app card telemetry", () => {
   it("posts a display through the sign-up channel: no identifier, no cookie, whatever consent says", async () => {
     as(UA.iosX)
-    const { bindAnalyticsConsent } = await import("../../../src/lib/analytics")
+    const { bindAnalyticsConsent } = await import("../../src/lib/analytics")
     const consent = vi.fn(() => false)
     bindAnalyticsConsent(consent)
     const { inAppCardShown } = await load()

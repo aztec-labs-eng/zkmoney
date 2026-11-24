@@ -1,6 +1,6 @@
 import { backupSignInFacts } from "@obsidion/passkey-web"
 import type { BackupSignInFacts, BackupSignInRoute } from "@obsidion/front-core"
-import { reportBackupPasskeySignIn } from "../../lib/backupPasskeyTelemetry"
+import { reportBackupPasskeySignIn } from "../lib/backupPasskeyTelemetry"
 
 export type { BackupSignInFacts, BackupSignInRoute }
 

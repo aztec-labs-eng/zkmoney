@@ -1,6 +1,6 @@
 import { currentInAppUpFront, type InAppUpFront } from "@obsidion/passkey-web"
-import { hasOpeningBreadcrumb } from "../../platform/auth/WebPasskeyIdentityMap"
-import type { DeviceState } from "../../platform/storage/deviceKeys"
+import { hasOpeningBreadcrumb } from "./WebPasskeyIdentityMap"
+import type { DeviceState } from "../storage/deviceKeys"
 
 /**
  * What an app's built-in browser is told before the wallet's first passkey prompt, unless a

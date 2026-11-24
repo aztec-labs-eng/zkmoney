@@ -85,7 +85,7 @@ const { enterWithPasskey } = await import(
 const { reusePasskeyAccount } = await import(
   "@obsidion/wallet-features/flows/identity/passkeyAccount"
 )
-const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
+const { PasskeyMismatchError } = await import("../../../src/platform/auth/passkeyMismatch")
 const { commitSecret, handOffAccount } = await import("../../../src/session/session")
 const { GateCancelledError, isGateCancelled } = await import(
   "@obsidion/wallet-features/flows/identity/ceremonyGate"

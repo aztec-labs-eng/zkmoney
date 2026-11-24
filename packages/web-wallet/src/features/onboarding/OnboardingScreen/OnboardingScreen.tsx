@@ -29,7 +29,7 @@ import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/Passk
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
 import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passkey-web"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
-import { walletInAppUpFront } from "../../identity/inAppUpFront"
+import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { OperationHandOff } from "../../operations/OperationHandOff"

@@ -4,7 +4,7 @@
  * counts again, and leaving through the app's own menu sends nothing.
  */
 import { currentAppDropsOpenLink, currentUserAgentInfoSync } from "@obsidion/passkey-web"
-import { fireOnboardingEvent } from "../../lib/analytics"
+import { fireOnboardingEvent } from "../lib/analytics"
 
 /** The surfaces that count the card; any other report context sends nothing. */
 export const IN_APP_CARD_SCREENS = ["enter", "onboarding"] as const

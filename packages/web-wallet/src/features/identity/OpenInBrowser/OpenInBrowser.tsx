@@ -17,7 +17,11 @@ import { peekClaimStash } from "@obsidion/front-core"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { useSession } from "../../../session/session"
 import { stampLandingSource, withLandingSource } from "../../../lib/trafficSource"
-import { inAppCardShown, inAppCardTapped, type InAppCardContext } from "../inAppCardTelemetry"
+import {
+  inAppCardShown,
+  inAppCardTapped,
+  type InAppCardContext,
+} from "../../../telemetry/inAppCardTelemetry"
 
 const REOPEN = "Open the link you were sent again, in your phone's browser."
 const REOPEN_AFTER_HINT = "Or open the link you were sent again, in your phone's browser."
