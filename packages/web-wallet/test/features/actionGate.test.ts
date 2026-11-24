@@ -14,7 +14,7 @@ vi.mock("../../src/features/registration/sponsoredRailReadiness", () => ({
   useSponsoredRailPending: () => false,
 }))
 
-const { useActionGuard } = await import("../../src/features/actionGate")
+const { claimVerdictNow, useActionGuard } = await import("../../src/features/actionGate")
 const { migrationDialogReason, setUpgradeStatus } = await import(
   "../../src/features/migration/migrationDialog"
 )
@@ -105,6 +105,17 @@ describe("starting an action from a press", () => {
       const run = press("send")
       expect(run.mock.calls.length > 0).toBe(runs)
       run.leave()
+    },
+  )
+
+  it.each([
+    ["current", "open"],
+    [undefined, "upgrade"],
+  ] as const)(
+    "a claim after a failed check, with a record that reads %s, is %s",
+    async (record, verdict) => {
+      setUpgradeStatus({ state: "failed", registration: false })
+      expect(await claimVerdictNow(lockPage, "0xabc", null, record)).toBe(verdict)
     },
   )
 
