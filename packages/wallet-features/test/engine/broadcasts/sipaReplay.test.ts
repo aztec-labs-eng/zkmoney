@@ -7,13 +7,13 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hex } from "viem"
 import { buildDepositIntent, deriveSelfSipaSecret, selfSipaNonce } from "@obsidion/sdk"
-import type { SipaDeposit } from "@obsidion/front-core"
+import type { SipaDeposit } from "@obsidion/front-core/headless"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   isKnownSipaSet,
   publishInputsFromRecord,
-} from "../../../../src/features/broadcasts/slotExecutor"
-import { slotFloor } from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
+} from "../../../src/engine/broadcasts/slotExecutor"
+import { slotFloor } from "../../../src/engine/deposit/sipaAddresses"
 
 const KEY = new Fr(0x5e1fn)
 const DAY = 20662

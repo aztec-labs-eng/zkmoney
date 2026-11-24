@@ -22,6 +22,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
 import { useSession } from "../../session/session"
+import { askRules } from "./askRules"
 
 /** The detection deps over the web's passkey identity map and onboarding analytics. */
 export function buildWebDetectionDeps(
@@ -44,6 +45,12 @@ export function buildWebDetectionDeps(
     extras,
   )
 }
+
+/** What a registration broadcast's rebuild reads from this build: its asks, and its detection deps. */
+export const registrationRebuildFront = (
+  config: WebWalletConfig,
+  session: DetectionStores & Pick<Session, "device">,
+) => ({ askRules, detectionDeps: () => buildWebDetectionDeps(config, session) })
 
 /** Re-renders on the records of the session the view runs in, and reads them. */
 function useRegistrationReads(): RegistrationReads {

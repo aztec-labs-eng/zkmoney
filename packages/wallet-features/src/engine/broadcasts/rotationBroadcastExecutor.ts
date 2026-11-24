@@ -6,8 +6,8 @@
  * given up on. An attempt that dies before its hash sent nothing and is not counted.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { TxHash } from "@aztec-labs/stdlib/tx"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import {
   BROADCAST_WAIT_MS,
@@ -26,6 +26,7 @@ import {
   type BroadcastExecutor,
   type BroadcastJobOf,
   type Session,
+  type Task,
   readSipaDeployed,
   getSipaSweepRoutes,
   RAIL_REGISTERED,
@@ -34,26 +35,31 @@ import {
   type SponsorParts,
   unlockedSessionKeys,
   getOxideToken,
-} from "@obsidion/front-core"
+  requireTupleField,
+  type KeyedSession,
+} from "@obsidion/front-core/headless"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
+  encodeAddPasskeyIntentData,
+  encodeAddPasskeyProofs,
   OxideSipaIntent,
   type ObsidionWallet,
   type PersistedRotation,
 } from "@obsidion/sdk"
-import { encodeAddPasskeyIntentData, encodeAddPasskeyProofs } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 
 /** The session whose ledger owes a rotation's broadcast, and whose broadcasts task sends it. */
-export type RotationSession = Pick<Session, "sipaDeposits" | "tasks" | "wake">
+export type RotationSession = Pick<Session, "sipaDeposits" | "wake"> & {
+  tasks: { sipaBroadcasts: Task }
+}
 
 /** The session's stores its executors send over: a visitor has no rotations. */
 export type ExecutorSession = SponsorParts &
-  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService" | "auth">
+  KeyedSession &
+  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService">
 
 /**
  * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
@@ -83,9 +89,10 @@ const ended = () => new WalletError("deposit.addressRetired", "backup passkey at
 async function recordOf(
   rotations: BackupRotations,
   job: BroadcastJobOf<"rotation">,
+  now: () => number,
 ): Promise<BackupRotationRecord | null> {
   const record = await rotations.get(job.source.owner).catch((err: unknown) => {
-    if (rotations.view.get().failed) throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS)
+    if (rotations.view.get().failed) throw new BroadcastDeferred(now() + BROADCAST_WAIT_MS)
     throw err
   })
   return record?.rotation?.sipa.toLowerCase() === job.address ? record : null
@@ -109,20 +116,21 @@ export function rotationExecutor(
     if (!session.backupRotations) throw new WalletError("wallet.notReady", "no account session")
     return session.backupRotations
   }
-  const bookkeeping = () => ({ store: store(), now: Date.now })
+  const now = () => session.page.now()
+  const bookkeeping = () => ({ store: store(), now })
   return {
     landed: async (job) => {
-      const record = await recordOf(store(), job)
+      const record = await recordOf(store(), job, now)
       return record ? publishLanded(record, job.republishSince ?? 0) : false
     },
     send: async (job, attempt) => {
-      const record = await recordOf(store(), job)
+      const record = await recordOf(store(), job, now)
       if (!record?.plan) throw ended()
       // The flow gives a funded, unswept address up at this count; nothing more is proved for it.
       if ((record.publish?.count ?? 0) >= PUBLISH_BOUND) throw ended()
       const rotation = signedRotation(record)
       const keys = await unlockedSessionKeys(session, wallet)
-      if (!keys) throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
+      if (!keys) throw new BroadcastDeferred(now() + BROADCAST_WAIT_MS, "unlock")
       const { config, chain } = session.page
 
       const contractService = await session.contractService.ready()
@@ -133,7 +141,7 @@ export function rotationExecutor(
         sponsorDeps.session.page.sponsors.context(sponsorDeps, RAIL_REGISTERED),
         getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
         registeredBroadcaster(chain, wallet, tuple),
-        readSipaDeployed(l1PublicClient(config), sipa),
+        readSipaDeployed(chain.l1Client(), sipa),
         getSipaSweepRoutes(
           session.page,
           tuple,
@@ -198,7 +206,7 @@ export function rotationExecutor(
     // The landing's block is what a republish is judged against; a receipt that no longer shows the
     // broadcast in a block records nothing, and the scheduler asks the chain again.
     onLanded: async (job) => {
-      const record = await recordOf(store(), job)
+      const record = await recordOf(store(), job, now)
       if (!record || !job.txHash) return
       const receipt = await wallet.node.getTxReceipt(TxHash.fromString(job.txHash))
       if (receipt.blockNumber === undefined || isFailedSubmission(receipt))

@@ -5,10 +5,9 @@
  * the eligibility, and a first-ever broadcast folds the deferred subscribe into the same tx.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { BlockNumber } from "@aztec-labs/foundation/branded-types"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { getAddress, type Address, type Hex } from "viem"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { BlockNumber, Fr } from "@aztec-labs/aztec.js/fields"
+import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { sipaGenerationOf } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -45,14 +44,10 @@ import {
   RAIL_REGISTERED,
   noteSubscribed,
   getOxideToken,
-} from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+  requireTupleField,
+} from "@obsidion/front-core/headless"
 import type { ExecutorSession } from "./rotationBroadcastExecutor"
-import {
-  deriveSipa,
-  sipaPoolDeployment,
-} from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
+import { deriveSipa, sipaPoolDeployment, type SipaPage } from "../deposit/sipaAddresses"
 
 /** What a broadcast publishes for one address. */
 export interface SipaPublishInputs {
@@ -120,14 +115,14 @@ export function isKnownSipaSet(candidate: SipaRecoverCandidate, tuple: OxideEnvT
  * not this deployment's to publish; its record stays for recovery.
  */
 async function recordedPublishInputs(
-  config: WebWalletConfig,
+  l1: PublicClient,
   record: SipaDeposit | undefined,
   tuple: OxideEnvTuple,
 ): Promise<SipaPublishInputs | null> {
   const recorded = publishInputsFromRecord(record)
   if (!recorded || !record) return null
   if (!isKnownSipaSet(recorded.candidate, tuple)) return null
-  const predicted = await predictSipaCandidate(l1PublicClient(config), recorded.candidate)
+  const predicted = await predictSipaCandidate(l1, recorded.candidate)
   return predicted.toLowerCase() === record.sipaAddress.toLowerCase() ? recorded : null
 }
 
@@ -184,7 +179,7 @@ async function broadcastSipa(
   },
 ): Promise<string> {
   const { config } = opts.session.page
-  const publicClient = l1PublicClient(config)
+  const publicClient = opts.session.page.chain.l1Client()
 
   const contractService = await opts.session.contractService.ready()
   const derived =
@@ -198,7 +193,7 @@ async function broadcastSipa(
           messageSecret: derived.resolution.messageSecret,
           sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
         }
-      : await recordedPublishInputs(config, record, tuple)
+      : await recordedPublishInputs(publicClient, record, tuple)
   if (!inputs) throw new WalletError("deposit.addressRetired")
   const { address, user, messageSecret, intent, sipaArgs, sipaFactory } = inputs
   const [deployed, routes] = await Promise.all([
@@ -281,9 +276,13 @@ async function broadcastSipa(
   return receipt.txHash.toString()
 }
 
-/** The session's stores and SIPA services: a visitor has no keys. */
+/**
+ * The session's stores, its SIPA services and the page its addresses derive over: a visitor has
+ * no keys.
+ */
 // Spelled out: a `Pick<Session, "sipaKeys">` here types the services by the tasks that build them.
 type SlotSession = ExecutorSession & {
+  page: SipaPage
   sipaKeys: Service<SipaKeys> | null
   sipaDiscovery: () => Service<SipaDiscovery>
 }
@@ -301,10 +300,10 @@ export function slotExecutor(
       if (!record) throw new WalletError("deposit.addressRetired")
       const keys = sipaKeys?.get()
       if (keys?.status !== "ready")
-        throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
+        throw new BroadcastDeferred(session.page.now() + BROADCAST_WAIT_MS, "unlock")
       // The broadcast pays with the note a backup passkey's balance move spends.
       if (await balanceMovingNow(session.backupRotations, keys.value.recipient.toString()))
-        throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "balanceMove")
+        throw new BroadcastDeferred(session.page.now() + BROADCAST_WAIT_MS, "balanceMove")
       const tuple = await session.page.chain.oxideTuple.read()
 
       const contractService = await session.contractService.ready()
@@ -316,7 +315,7 @@ export function slotExecutor(
         )
       } catch (err) {
         if (!(err instanceof RegistrationPendingError)) throw err
-        throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "registration")
+        throw new BroadcastDeferred(session.page.now() + BROADCAST_WAIT_MS, "registration")
       }
       // Registered on the pinned deployment's rollup: a fill of the previous one is never served.
       if (job.kind === "pool" && record.slot?.deployment !== sipaPoolDeployment(tuple))
