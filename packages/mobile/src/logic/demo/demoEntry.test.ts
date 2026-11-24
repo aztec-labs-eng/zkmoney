@@ -94,7 +94,7 @@ test("every way-in sheet opens the demo while no sign-in runs, a failed Log in's
 test("a signed-in account, or a sign-in at any step, never opens the demo, whatever sheet is up", () => {
   const signedIn = startDemo(LOOK, () => undefined).engine.getState()
   assert.ok(signedIn?.account)
-  const steps: SignInStep[] = ["waiting", "finding", "clearing", "opening"]
+  const steps: SignInStep[] = ["waiting", "finding", "needsTag", "clearing", "opening"]
   const signingIn = steps.map(
     (step): EngineState => ({ ...SIGNED_OUT, signIn: { step, since: 0 } }),
   )
