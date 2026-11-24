@@ -57,6 +57,7 @@ export function DonateVisitorScreen({
       decimals={decimals}
       state={s}
       maxAtomic={terms.maxAtomic}
+      feeAtomic={terms.feeAtomic}
       over={block === "over"}
       onPreset={flow.preset}
       onOther={flow.other}

@@ -1,4 +1,4 @@
-/** The page both donors share: the hero, the amounts, the terms, the action and who sees what. */
+/** The page both donors share: the hero, the amounts and their cost, the terms, the action and who sees what. */
 import type { ReactNode } from "react"
 import type { DonationLink } from "@obsidion/sdk"
 import { Icon } from "@obsidion/web-ds"
@@ -7,6 +7,7 @@ import { fmt } from "../../../lib/fmt"
 import { BrandLockup } from "../../../ui/BrandLockup"
 import { DonateAmounts } from "../DonateAmounts/DonateAmounts"
 import { DonateHero } from "../DonateHero/DonateHero"
+import { DonationCost } from "../DonationCost/DonationCost"
 import { TermsAccept } from "../TermsAccept/TermsAccept"
 import shared from "../donate.copy"
 import common from "../donate.module.css"
@@ -18,6 +19,7 @@ export function DonatePage({
   header,
   state,
   maxAtomic,
+  feeAtomic,
   over,
   onPreset,
   onOther,
@@ -32,6 +34,8 @@ export function DonatePage({
   header?: string
   state: DonateState
   maxAtomic: bigint | undefined
+  /** The network fee a donation pays on top; undefined until priced. */
+  feeAtomic: bigint | undefined
   over: boolean
   onPreset: (atomic: bigint) => void
   onOther: (typed: string) => void
@@ -55,6 +59,11 @@ export function DonatePage({
           over={over}
           onPreset={onPreset}
           onOther={onOther}
+        />
+        <DonationCost
+          amountAtomic={state.choice.atomic}
+          feeAtomic={feeAtomic}
+          decimals={decimals}
         />
         {footer}
         <TermsAccept link={link} accepted={state.accepted} onChange={onAccept} />

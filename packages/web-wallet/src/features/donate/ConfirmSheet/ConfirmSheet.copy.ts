@@ -5,6 +5,7 @@ export default {
   arrivesOn: "Arrives on",
   ethereum: "Ethereum",
   fee: "Network fee",
+  total: "Total",
   free: "Free",
   feeLoading: "Checking",
   sees: "{title} sees",

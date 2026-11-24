@@ -87,6 +87,7 @@ export function DonateScreen({
       header={balance.known ? usdAtomic(spendable, decimals) : undefined}
       state={s}
       maxAtomic={terms.maxAtomic}
+      feeAtomic={terms.feeAtomic}
       over={block === "over"}
       onPreset={flow.preset}
       onOther={flow.other}
@@ -117,10 +118,11 @@ export function DonateScreen({
         )
       }
     >
-      {s.confirming && chosen !== undefined && (
+      {s.confirming && chosen !== undefined && s.choice.atomic !== undefined && (
         <ConfirmSheet
           link={link}
           amount={chosen}
+          amountAtomic={s.choice.atomic}
           decimals={decimals}
           feeAtomic={terms.feeAtomic}
           stage={s.stage}

@@ -1,4 +1,4 @@
-/** An account's confirm sheet: who receives, the fee and who sees what, then the passkey. */
+/** An account's confirm sheet: who receives, the fee and total, who sees what, then the passkey. */
 import type { ReactNode } from "react"
 import type { DonationLink } from "@obsidion/sdk"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
@@ -14,6 +14,7 @@ import styles from "./ConfirmSheet.module.css"
 export function ConfirmSheet({
   link,
   amount,
+  amountAtomic,
   decimals,
   feeAtomic,
   stage,
@@ -23,6 +24,7 @@ export function ConfirmSheet({
   link: DonationLink
   /** The donation, as shown. */
   amount: string
+  amountAtomic: bigint
   decimals: number
   feeAtomic: bigint | undefined
   stage: WithdrawStage | undefined
@@ -40,6 +42,10 @@ export function ConfirmSheet({
         : feeAtomic === 0n
         ? copy.free
         : usdAtomic(feeAtomic, decimals),
+    ],
+    [
+      copy.total,
+      feeAtomic === undefined ? copy.feeLoading : usdAtomic(amountAtomic + feeAtomic, decimals),
     ],
     [fmt(copy.sees, { title }), copy.seesValue, copy.seesNot],
   ]
