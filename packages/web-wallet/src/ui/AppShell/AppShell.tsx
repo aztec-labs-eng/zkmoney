@@ -12,7 +12,7 @@ import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConse
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useActionGuard } from "../../features/actionGate"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
-import { useTagUnpicked } from "../../features/onboarding/useTagUnpicked"
+import { useTagUnpicked } from "@obsidion/wallet-features/flows/onboarding/useTagUnpicked"
 import { TagSearchBar } from "../../features/contacts/TagSearchBar"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { enteredIdentity } from "../../session/account"
@@ -159,7 +159,7 @@ export function SidebarLayout({
   const awaitingActivation = useRegistrationDepositOwed(session)
   const guard = useActionGuard()
   // An unpicked drawn tag is never shown: no account button and no share.
-  const unpicked = useTagUnpicked()
+  const unpicked = useTagUnpicked(session)
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
