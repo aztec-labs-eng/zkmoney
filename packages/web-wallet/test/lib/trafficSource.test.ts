@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ONBOARDING_EVENT_PROPS } from "../../../backend/zkmoney-api/src/routes/events"
+import { captureInboundInvite, inboundInvite } from "../../src/features/invite/inboundInvite"
 import { ATTRIBUTED_EVENTS } from "../../src/lib/analytics"
 import {
   ATTRIBUTION_TTL_MS,
@@ -9,6 +10,7 @@ import {
   captureLandingSource,
   landingAttribution,
   markTicketChannel,
+  phoneLinkUrl,
   withLandingSource,
 } from "../../src/lib/trafficSource"
 
@@ -86,6 +88,33 @@ it("reads a link from zk.money's website as the site channel, keeping the visit'
 
 it("reads an address it cannot parse as a direct visit to no link", () => {
   expect(attribution("not a url", "https://t.co/abc")).toEqual(attribution("https://zk.money/", ""))
+})
+
+describe("phoneLinkUrl", () => {
+  afterEach(() => {
+    localStorage.removeItem("webwallet.attribution")
+    localStorage.removeItem("webwallet.inbound-invite")
+    window.history.replaceState(null, "", "/")
+  })
+
+  it("marks the phone's landing as the phone_link channel, carrying the laptop's source", () => {
+    localStorage.removeItem("webwallet.attribution")
+    window.history.replaceState(null, "", "/?via=site&utm_source=email")
+    captureLandingSource(0)
+    const url = phoneLinkUrl()
+    expect(url).toBe(`${window.location.origin}/?via=phone_link&utm_source=email`)
+    expect(attribution(url, "")).toEqual({ channel: "phone_link", source: "email" })
+  })
+
+  it("carries the invite to the phone, which still counts as the hand-off", () => {
+    localStorage.removeItem("webwallet.attribution")
+    window.history.replaceState(null, "", "/?invite=abcd1234")
+    captureLandingSource(0)
+    const url = phoneLinkUrl("abcd1234")
+    captureInboundInvite(url, 0)
+    expect(inboundInvite(0)).toBe("abcd1234")
+    expect(attribution(url, "").channel).toBe("phone_link")
+  })
 })
 
 describe("markTicketChannel", () => {

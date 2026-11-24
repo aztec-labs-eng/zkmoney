@@ -10,6 +10,7 @@ import {
   type SignUpOptions,
   type SignUpSheetLine,
   type StepsHero,
+  routeForChoice,
 } from "@obsidion/passkey-web"
 import { useId, useRef, useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
@@ -21,6 +22,8 @@ import type { GateState } from "@obsidion/wallet-features/engine/identity/ceremo
 import type { BrowserPasskey } from "../../platform/browserPlatform"
 import { SignUpChoiceSelect } from "./SignUpChoiceSelect"
 import { PHONE_CREATION, SIGN_UP_ICONS, signUpSheetOptions } from "./signUpSheetOptions"
+import { PhoneHandoff } from "./PhoneHandoff/PhoneHandoff"
+import { phoneHandoffTapped } from "./phoneHandoffTelemetry"
 
 /** Under Continue: the help page's list of the passkeys that work. */
 function DocsLink() {
@@ -201,6 +204,7 @@ export function PhoneSteps({
   creation = PHONE_CREATION,
   openOn,
   reopened,
+  phoneHandoff = false,
   details,
   disabled,
   loading,
@@ -218,6 +222,11 @@ export function PhoneSteps({
   openOn?: SignUpChoice
   /** Why the sheet re-opens after a creation made nothing. */
   reopened?: SheetReopen
+  /**
+   * The sheet may lead with the hand-off to the phone where the options call for it. Only a plain
+   * sign-up sets it: the phone's own sign-up could not carry a payment link's.
+   */
+  phoneHandoff?: boolean
   /** What the signup commits to, above the picker: a payment's split. */
   details?: ReactNode
   /** Nothing can start: what it would commit to is not priced yet, or cannot be afforded. */
@@ -275,9 +284,11 @@ export function PhoneSteps({
 
   const { options, selected, line, warning: sheetWarning } = sheet.current
   const option = options.find((o) => o.id === (picked ?? selected)) ?? options[0]
+  const leadsWithHandoff = phoneHandoff && sheet.current.phoneHandoff === true
   return (
     <div className={classes} data-testid="phone-steps" data-choice={option.id}>
       {top}
+      {leadsWithHandoff && <PhoneHandoff reach={reach} />}
       {/* Both lines speak to a Windows or Linux user outside Chrome, so they sit together. */}
       {creation.chromeTip && (
         <StepsNote testId="phone-steps-chrome-tip">
@@ -324,7 +335,13 @@ export function PhoneSteps({
         title={SIGN_UP_SHEET_COPY.continueLabel}
         testId="phone-steps-continue"
         isDisabled={disabled}
-        onClick={() => onChoose(option.id, option.supported, sheetWarning)}
+        onClick={() => {
+          if (leadsWithHandoff) {
+            const key = routeForChoice(option.id) === "security-key"
+            phoneHandoffTapped(key ? "security_key" : "try_again")
+          }
+          onChoose(option.id, option.supported, sheetWarning)
+        }}
       />
       <DocsLink />
       <SheetFoot onCancel={onCancel} cancelLabel={cancelLabel} />
@@ -428,12 +445,15 @@ export function GateStep({
   details,
   tag,
   onPick,
+  phoneHandoff,
 }: {
   state: Extract<GateState<BrowserPasskey>, { kind: "awaiting-action" }>
   onCancel?: () => void
   cancelLabel?: string
   /** A creation's payment split, shown on its sheet. */
   details?: ReactNode
+  /** See `PhoneSteps`. */
+  phoneHandoff?: boolean
   /** Bare tag the passkey is for. */
   tag?: string
   /** The sheet's warning for the run that follows, handed over in the same click as the pick. */
@@ -469,6 +489,7 @@ export function GateStep({
       creation={state.creation}
       openOn={state.openOn}
       reopened={state.reopened}
+      phoneHandoff={phoneHandoff}
       details={details}
       tag={tag}
     />

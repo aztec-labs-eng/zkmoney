@@ -771,7 +771,13 @@ export function OnboardingScreen({
   // Cancel closes the sheet; a link's signup keeps its own way back.
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
-      <GateStep state={gateState} details={ticketSplit} tag={handle} onPick={flow.warn} />
+      <GateStep
+        state={gateState}
+        details={ticketSplit}
+        tag={handle}
+        onPick={flow.warn}
+        phoneHandoff={!fromPaylink}
+      />
     ) : draftBusy ? (
       <PhoneSteps
         reach="unknown"

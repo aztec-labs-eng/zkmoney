@@ -213,6 +213,10 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   // each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The hand-off to the phone that leads a laptop's re-opened sign-up sheet: shown, and a control
+  // tapped.
+  "onboarding_phone_handoff_shown",
+  "onboarding_phone_handoff_exit",
   // The all-user daily count: at most one per browser per UTC day, from a wallet holding an account.
   "wallet_opened",
 ])
@@ -1203,7 +1207,16 @@ const ENTRY = enumOf("direct", "link", "invite", "ticket")
  * `invite` as a source is an older build's.
  */
 const ATTRIBUTION = {
-  channel: enumOf("paylink", "ticket", "request_link", "pay_page", "invite", "site", "none"),
+  channel: enumOf(
+    "paylink",
+    "ticket",
+    "request_link",
+    "pay_page",
+    "invite",
+    "site",
+    "phone_link",
+    "none",
+  ),
   source: enumOf(
     "email",
     "x-post",
@@ -1326,6 +1339,13 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
       in_app: FORWARDED_PROPS.in_app,
       screen: enumOf("enter", "onboarding"),
       control: enumOf("open_link", "copy_link", "update_link"),
+    },
+    // The hand-off to the phone that leads the sign-up sheet a closed prompt re-opens, on a Windows
+    // or Linux laptop outside Google Chrome: every card shown, and every control tapped.
+    onboarding_phone_handoff_shown: { os: enumOf("windows", "linux") },
+    onboarding_phone_handoff_exit: {
+      os: enumOf("windows", "linux"),
+      control: enumOf("phone_link", "copy_link", "try_again", "security_key"),
     },
     // At most one per browser per UTC day, once a wallet's account opens, whatever the consent
     // answer: the all-user count of daily wallets. It carries no props.

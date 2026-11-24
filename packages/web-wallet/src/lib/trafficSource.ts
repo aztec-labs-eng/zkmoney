@@ -5,7 +5,8 @@ import { tabStash } from "../platform/storage/tabStash"
 
 /**
  * The link a visitor arrived on. `ticket` is a payment link that pays for the account; `site` is
- * a link on zk.money's own website (marketing-web).
+ * a link on zk.money's own website (marketing-web); `phone_link` is the QR code or link a laptop's
+ * sign-up handed to the phone.
  */
 export const CHANNELS = [
   "paylink",
@@ -14,6 +15,7 @@ export const CHANNELS = [
   "pay_page",
   "invite",
   "site",
+  "phone_link",
   "none",
 ] as const
 export type Channel = (typeof CHANNELS)[number]
@@ -68,8 +70,10 @@ function channelOf(url: URL): Channel {
   if (path === "/link" || path === "/p") return "paylink"
   if (path === "/request" || path === "/r") return "request_link"
   if (path.startsWith("/pay/")) return "pay_page"
+  const via = url.searchParams.get("via")
+  if (via === "phone_link") return via
   if (url.searchParams.has("invite")) return "invite"
-  if (url.searchParams.get("via") === "site") return "site"
+  if (via === "site") return via
   return "none"
 }
 
@@ -161,6 +165,16 @@ export function withLandingSource(url: string): string {
   if (site && !params.has("via")) params.set("via", "site")
   const href = parsed.toString()
   return href === new URL(url).toString() ? url : href
+}
+
+/**
+ * The wallet's address for the visitor's phone, marked `via=phone_link` so what it starts there
+ * counts. It carries the invite this visit landed with, so its inviter keeps the credit; the phone
+ * still counts as the hand-off, which `channelOf` reads before the invite.
+ */
+export function phoneLinkUrl(invite?: string): string {
+  const params = new URLSearchParams({ via: "phone_link", ...(invite ? { invite } : {}) })
+  return withLandingSource(`${window.location.origin}/?${params}`)
 }
 
 /** Puts the landing's source in the address bar, which an app's own Open in browser menu opens. */

@@ -122,21 +122,23 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 | Signup passkey outcomes | HogQL stacked bar per day: signup passkey creations by `outcome` (`succeeded` \| `cancelled` \| `refused` \| `failed` \| `abandoned`) | `passkey_ceremony` (`web-signup`, `create`) |
 | Wallet in-app browser cards shown | Trends, breakdown by `in_app` (`ios_x` \| `ios_other` \| `android_x` \| `android_other`): the "open this in your browser" card's first display per page load per `when` (`up_front` before any passkey request, `after_miss` after a failed one), on the `screen` (`enter` \| `onboarding`). Displays, not people | `onboarding_in_app_shown` |
 | Wallet in-app browser card taps | Trends, breakdown by `control` (`open_link` \| `copy_link` \| `update_link`): every tap on the card's controls. Leaving through the app's own menu sends nothing, so taps are neither a floor nor a ceiling on people who left | `onboarding_in_app_exit` |
+| Wallet phone hand-off cards shown | Trends, breakdown by `os` (`windows` \| `linux`): the "Sign up on your phone instead?" card that leads the sign-up sheet a closed passkey prompt re-opens, on a Windows or Linux laptop outside Google Chrome. A payment link's sign-up never shows it. Every card counts, so a visitor who closes twice counts twice. Displays, not people. The count and the card each check the browser, so in rare cases one shows without the other | `onboarding_phone_handoff_shown` |
+| Wallet phone hand-off card taps | Trends, breakdown by `control`: `phone_link` (Show QR code), `copy_link`, and the sheet's Continue under the card, `try_again` on any option but the key and `security_key` on the key. Every tap counts. The phone's own sign-ups carry `channel` = `phone_link` (§1e) | `onboarding_phone_handoff_exit` |
 | Registration deposit conversion | HogQL table: addresses shown, funded, swept and lapsed, with funded as a percent of shown and swept as a percent of funded | `registration_deposit_shown`, `_funded`, `_swept`, `registration_lapsed` |
 | Tag-change conversion | HogQL table: opened → route chosen → confirmed → funded → registered, each with its percent of the step before, plus every exit | `tag_change_opened`, `_route_chosen`, `_confirmed`, `_funded`, `_registered`, `_abandoned` |
 | Time to change tag | Trends: median `duration_ms` from confirmed to funded, and from funded to registered | `tag_change_funded`, `tag_change_registered` |
 
 ### 1e. Acquisition
 
-Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `unknown` is an older build.
+Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `phone_link` is the QR code or link the phone hand-off card on a laptop's sign-up sheet shows, marked `via=phone_link`; it carries the laptop's `source`. `unknown` is an older build.
 
 | Panel | Insight | Events |
 | --- | --- | --- |
 | Acquisition steps by week | HogQL table: landings, signup screens, first Create wallet clicks, accounts with a new passkey, wallet entries, login screens, logins, and accounts per landing. Each row counted once by `uuid` | `landing_viewed`, `onboarding_started`, `onboarding_create_attempted`, `onboarding_account_created`, `wallet_entered`, `login_opened`, `login_succeeded` |
-| Accounts by link type | HogQL stacked bars: accounts with a new passkey per week by `channel` | `onboarding_account_created` |
+| Accounts by link type | HogQL stacked bars: accounts with a new passkey per week by `channel`. `phone_link` has no bar; the table below counts it | `onboarding_account_created` |
 | Accounts by source | HogQL stacked bars: accounts with a new passkey per week by `source`, X posts and ads together, Telegram, Discord and Reddit as `communities` | `onboarding_account_created` |
 | Link types, landing to account | HogQL table, last 30 days, per `channel` and `source`: landings, signup screens, accounts, logins, accounts per landing | as above |
-| Referred share of accounts | HogQL line: the share of each week's accounts that landed on a shared link (`invite`, `paylink`, `ticket`, `request_link`, `pay_page`) | `onboarding_account_created` |
+| Referred share of accounts | HogQL line: the share of each week's accounts that landed on a shared link (`invite`, `paylink`, `ticket`, `request_link`, `pay_page`), leaving out `phone_link` accounts, whose link stays with the laptop | `onboarding_account_created` |
 | Signups and logins by week | HogQL bars: accounts with a new passkey and logins on the login screen | `onboarding_account_created`, `login_succeeded` |
 | Login failures | HogQL table, last 30 days, by `method` (`chooser` \| `pinned`) and `code` | `login_failed` |
 
@@ -421,7 +423,7 @@ filter, then open the seeded dashboard and compare the rendered values with the 
 including series count, percentage formatting, axis assignment, and the values after a date-filter
 change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
 
-Apply migrations `010_posthog_passkey_cursor.sql` and `020_wallet_opened_forward_index.sql` before
+Apply migrations `010_posthog_passkey_cursor.sql` and `021_phone_handoff_forward_index.sql` before
 deploying the API. They add the cursor and the index the hourly send reads; without them the send
 logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
 

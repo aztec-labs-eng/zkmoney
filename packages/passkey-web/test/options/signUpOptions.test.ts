@@ -900,6 +900,50 @@ describe("signUpOptionsFor", () => {
       }
     })
   })
+
+  describe("the phone hand-off", () => {
+    it("leads the sheet a closed prompt re-opens on Windows and Linux outside Google Chrome", () => {
+      for (const ua of [
+        UA.windowsEdge,
+        UA.windowsBrave,
+        UA.windowsFirefox,
+        UA.linuxEdge,
+        UA.linuxFirefox,
+      ]) {
+        for (const reach of ["ok", "no-hybrid"] as const) {
+          expect(sheet(ua, { reopened: "unfinished", reach }).phoneHandoff).toBe(true)
+        }
+      }
+    })
+
+    it("leaves out Google Chrome on Windows and Linux, the Mac and ChromeOS", () => {
+      for (const ua of [
+        UA.windowsChrome,
+        UA.windows10Chrome,
+        UA.linuxChrome,
+        UA.macChrome,
+        UA.macEdge,
+        UA.macSafari,
+        UA.macFirefox,
+        UA.chromeOs,
+      ]) {
+        expect(sheet(ua, { reopened: "unfinished" }).phoneHandoff).toBeUndefined()
+      }
+    })
+
+    it("leads Google Chrome's sheet once Google Password Manager is withdrawn from it", () => {
+      const withdrawn = withoutManager(laptopCreationFor(UA.windowsChrome), "gpm")
+      expect(
+        sheet(UA.windowsChrome, { creation: withdrawn, reopened: "unfinished" }).phoneHandoff,
+      ).toBe(true)
+    })
+
+    it("leaves out a first sheet and a prompt the browser refused before it opened", () => {
+      for (const reopened of [undefined, "blocked", "blocked-again"] as const) {
+        expect(sheet(UA.linuxFirefox, { reopened }).phoneHandoff).toBeUndefined()
+      }
+    })
+  })
 })
 
 describe("routeForChoice", () => {

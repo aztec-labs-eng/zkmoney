@@ -164,6 +164,9 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // The wallet's in-app browser card: first display per page load per moment, and each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The hand-off to the phone on a laptop's re-opened sign-up sheet: every card, and each control tapped.
+  "onboarding_phone_handoff_shown",
+  "onboarding_phone_handoff_exit",
   // The v5 to v6 upgrade funnel (consented).
   "migration_prompted",
   "migration_started",
@@ -368,6 +371,7 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   "pay_page",
   "invite",
   "site",
+  "phone_link",
   "none",
   "x-post",
   "x-ads",
@@ -769,7 +773,7 @@ group by week order by week desc`,
     {
       name: "Accounts by link type",
       description:
-        "Accounts with a new passkey per week, by the link the visit landed on: paylink, ticket (a payment link that paid for the account), request_link, pay_page, invite, site (a link on zk.money's website), or none (no link, or a build from before links were recorded).",
+        "Accounts with a new passkey per week, by the link the visit landed on: paylink, ticket (a payment link that paid for the account), request_link, pay_page, invite, site (a link on zk.money's website), or none (no link, or a build from before links were recorded). Accounts a laptop's sign-up handed to the phone (phone_link) have no bar; Link types, landing to account counts them.",
       query: hogql(
         `
 select toStartOfWeek(timestamp) as week,
@@ -837,13 +841,13 @@ group by channel, source order by accounts desc, landings desc`,
     {
       name: "Referred share of accounts",
       description:
-        "Share of each week's accounts with a new passkey that landed on a shared link: invite, paylink, ticket, request_link or pay_page.",
+        "Share of each week's accounts with a new passkey that landed on a shared link: invite, paylink, ticket, request_link or pay_page. Accounts a laptop's sign-up handed to the phone (phone_link) are left out, since the link the laptop landed on stays with the laptop.",
       query: hogql(
         `
 select toStartOfWeek(timestamp) as week,
   countIf(channel in ${REFERRED_CHANNELS}) / count() as referred_share
 from (${ACQUISITION_ROWS})
-where event = 'onboarding_account_created' and mode = 'create' and channel != 'unknown'
+where event = 'onboarding_account_created' and mode = 'create' and channel not in ('unknown', 'phone_link')
 group by week order by week`,
         "-90d",
         { display: "line", x: "week", y: ["referred_share"], percent: true },
@@ -2974,6 +2978,22 @@ group by day order by day`,
         description:
           "Taps on the card's controls: Open in browser, Copy link, or the Play Store link (update_link). Taps, not departures: a tap may not leave the app and may repeat, and leaving through the app's own menu sends nothing, so taps over cards shown is neither a floor nor a ceiling on people who left.",
         query: trends([ev("onboarding_in_app_exit", { label: "Card taps" })], {
+          breakdown: ["control"],
+        }),
+      },
+      {
+        name: "Wallet phone hand-off cards shown",
+        description:
+          "The Sign up on your phone instead? card on the sign-up sheet a closed passkey prompt re-opens, on Windows or Linux outside Google Chrome, by os. Every card counts: displays, not people. The count and the card check the browser separately, so rarely one shows without the other. The phone's sign-ups land with channel phone_link (Link types, landing to account).",
+        query: trends([ev("onboarding_phone_handoff_shown", { label: "Cards shown" })], {
+          breakdown: ["os"],
+        }),
+      },
+      {
+        name: "Wallet phone hand-off card taps",
+        description:
+          "Taps on the hand-off card and the sheet under it: phone_link (Show QR code), copy_link, try_again (Continue on any option but the key) and security_key (Continue on the key). Every tap counts, so taps over cards shown is not a share of people.",
+        query: trends([ev("onboarding_phone_handoff_exit", { label: "Card taps" })], {
           breakdown: ["control"],
         }),
       },

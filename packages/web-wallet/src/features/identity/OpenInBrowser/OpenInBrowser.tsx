@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect } from "react"
 import { useLocation } from "react-router-dom"
 import {
   type InAppUpFront,
@@ -68,10 +68,7 @@ export function OpenInBrowser({
   const { signup } = useSession()
   const way = wayOut(path, state, signup.pageGrantToken(new URL(window.location.href)))
   const linkDropped = currentAppDropsOpenLink()
-  const { copied, copy } = useCopy()
-  const [copyFailed, setCopyFailed] = useState(false)
-  /** Bumped per copy: any copy that lands clears the failure, only the latest can report one. */
-  const latestCopy = useRef(0)
+  const { copied, failed: copyFailed, copy } = useCopy()
   const counted = telemetry && way.kind !== "none" ? telemetry : undefined
   // Routing may have dropped the landing's stamp; the app's own menu opens the address bar.
   // eslint-disable-next-line local/effect-hook -- ZKM-1944
@@ -86,10 +83,7 @@ export function OpenInBrowser({
 
   const copyLink = async (url: string) => {
     if (counted) inAppCardTapped(counted, "copy_link")
-    const mine = ++latestCopy.current
-    setCopyFailed(false)
-    const ok = await copy(url)
-    if (ok || mine === latestCopy.current) setCopyFailed(!ok)
+    await copy(url)
   }
   const copyLabel = copied ? COPY.copied : COPY.copyLink
   const status = (

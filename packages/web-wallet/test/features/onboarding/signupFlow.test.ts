@@ -521,3 +521,22 @@ describe("the pending step's exits", () => {
     expect(navigate).toHaveBeenCalled()
   })
 })
+
+describe("the phone hand-off", () => {
+  it("counts the card once when a closed prompt re-opens the sheet on a Linux laptop", async () => {
+    const linuxFirefox = "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0"
+    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(linuxFirefox)
+    onTestFinished(() => void ua.mockRestore())
+    const { flow, io, gate } = await open()
+    // The re-opened sheet waits for the next pick.
+    gate.gate.mockResolvedValueOnce(LAPTOP).mockImplementationOnce(() => new Promise(() => {}))
+    io.createAccount.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    flow.leaveTerms(true)
+    await flush()
+    expect(gate.gate).toHaveBeenCalledTimes(2)
+    const shown = io.fireOnboarding.mock.calls.filter(
+      ([e]) => e === "onboarding_phone_handoff_shown",
+    )
+    expect(shown).toEqual([["onboarding_phone_handoff_shown", { os: "linux" }]])
+  })
+})

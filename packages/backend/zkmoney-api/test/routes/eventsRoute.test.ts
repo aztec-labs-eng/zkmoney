@@ -1619,6 +1619,13 @@ describe("POST /events", () => {
           ["handoff_adopted", adopted, adopted],
           // The daily wallet ping keeps nothing but its name and envelope.
           ["wallet_opened", { has_account: true, viewport: "sm" }, {}],
+          // The phone hand-off keeps the laptop's OS and the control, never the link it showed.
+          ["onboarding_phone_handoff_shown", { os: "linux" }, { os: "linux" }],
+          [
+            "onboarding_phone_handoff_exit",
+            { os: "windows", control: "copy_link", url: "https://zk.money/?via=phone_link" },
+            { os: "windows", control: "copy_link" },
+          ],
         ] as const) {
           query.mockClear()
           const res = await postHandoff({ event, app_version: sha, ...envelope, props })

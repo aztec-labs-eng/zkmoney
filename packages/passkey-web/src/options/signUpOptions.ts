@@ -46,6 +46,8 @@ export type SignUpOptions = {
   line?: SignUpSheetLine
   /** Shown while the chosen option runs, where a script zk.money cannot use answers the page. */
   warning?: string
+  /** The sheet leads with the hand-off to the phone (`leadsWithPhoneHandoff`). */
+  phoneHandoff?: true
 }
 
 export type SignUpOptionsInput = {
@@ -88,6 +90,24 @@ export const routeForChoice = (choice: SignUpChoice): SignInRoute => ROUTES[choi
  */
 export const ignoresHintsFor = (ua: UserAgentInfo): boolean =>
   ua.browserFamily === "safari" || ua.browserFamily === "firefox" || ua.osFamily === "windows"
+
+/**
+ * Whether the sheet a closed prompt re-opens leads with the hand-off to the phone: on a Windows or
+ * Linux laptop outside Google Chrome, where no Google Password Manager can keep the passkey on the
+ * computer. A prompt the browser refused before it opened re-opens without it.
+ */
+export const leadsWithPhoneHandoff = ({
+  creation,
+  os,
+  reopened,
+}: {
+  creation: LaptopCreation
+  os: OsFamily
+  reopened?: SheetReopen
+}): boolean =>
+  reopened === "unfinished" &&
+  (os === "windows" || os === "linux") &&
+  !(creation.local && creation.managers.includes("gpm"))
 
 /** Where a preference lands, first offered wins. */
 const FALLBACK: Readonly<Record<SignUpChoice, readonly SignUpChoice[]>> = {
@@ -278,5 +298,6 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
     selected,
     ...(line ? { line } : {}),
     ...(unsupported ? { warning: copy.extensionWarning } : {}),
+    ...(leadsWithPhoneHandoff({ creation, os, reopened }) ? { phoneHandoff: true as const } : {}),
   }
 }
