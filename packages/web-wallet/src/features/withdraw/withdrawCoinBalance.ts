@@ -1,6 +1,6 @@
 import { zeroAddress, type Address } from "viem"
-import { coinPricing, type CoinPricing } from "../deposit/coinBalance"
-import type { BridgeOutChain } from "./bridgeOutQuote"
+import { coinPricing, type CoinPricing } from "@obsidion/wallet-features/deposit/coinBalance"
+import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
 
 /** Where a picker row reads the recipient's balance of the coin that lands. */
 export interface WithdrawCoinRead {

@@ -10,10 +10,10 @@ import {
   currentAllowanceNotes,
   type AllowanceRead,
   type AllowanceUsage,
+  type Session,
+  type ClaimSponsorDeps,
 } from "@obsidion/front-core"
-import type { ClaimSponsorDeps } from "../registration/claimSponsorship"
-import { broadcastTxHashes } from "../broadcasts/slotExecutor"
-import type { Session } from "../../session/session"
+import { broadcastTxHashes } from "@obsidion/wallet-features/engine/broadcasts/slotExecutor"
 
 /** The split of `read`'s allowance, on the instance and rail that read used. */
 export async function readAllowanceUsage(

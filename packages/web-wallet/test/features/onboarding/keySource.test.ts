@@ -13,7 +13,9 @@ const fakeAuth = () => ({
   recoverFromCache: h.recoverFromCache,
 })
 
-const { resolveKeySource } = await import("../../../src/features/identity/passkeyAccount")
+const { resolveKeySource } = await import(
+  "@obsidion/wallet-features/engine/identity/passkeyAccount"
+)
 
 const held = { credentialId: "cred-held" }
 
@@ -43,10 +45,12 @@ describe("resolveKeySource", () => {
 
   it("a phone-steered request is always a ceremony, even with a held key", async () => {
     h.recoverFromCache.mockResolvedValue(held)
-    expect(await resolveKeySource(openTestSession().auth, { discover: true, phone: true })).toEqual({
-      kind: "ceremony-required",
-      request: { discover: true, phone: true },
-    })
+    expect(await resolveKeySource(openTestSession().auth, { discover: true, phone: true })).toEqual(
+      {
+        kind: "ceremony-required",
+        request: { discover: true, phone: true },
+      },
+    )
     expect(h.recoverFromCache).not.toHaveBeenCalled()
   })
 })

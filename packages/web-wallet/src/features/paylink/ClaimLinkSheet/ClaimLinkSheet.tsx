@@ -1,47 +1,48 @@
 import { WalletError } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import { bestEffort } from "@obsidion/front-core"
+import { bestEffort, commitRegistrationProverTip, ticketSignupFunding } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useActionGuard, useActionVerdict } from "../../actionGate"
-import { balanceMovingCopy } from "../../backupPasskey/backupPasskeyCopy"
+import { balanceMovingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
-import {
-  commitRegistrationProverTip,
-  useRegistrationTerms,
-} from "../../registration/registrationTerms"
-import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
+import { useRegistrationTerms } from "../../registration/registrationTerms"
+import { useActiveWithdrawalFee } from "../../withdraw/useActiveWithdrawalFee"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { usePolledChainSeconds } from "../chainTime"
 import { ClaimLinkModal, ClaimProvingModal } from "../ClaimLinkModal"
 import { ClaimToL1Modal } from "../ClaimToL1Modal"
+import { useClaimCountdown } from "../claimWindow"
 import {
   claimWaitSeconds,
   closedLinkMessage,
-  LINK_STATUS_LABEL,
-  PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
-  useClaimCountdown,
   withExpiry,
-} from "../claimWindow"
-import { paylinkSignupQuote } from "../paylinkSignupQuote"
+} from "@obsidion/wallet-features/paylink/claimWindow"
+import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
+import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useRegistrationSpeed } from "../registrationProverTip"
-import { planLinkClaimSwap } from "../sponsoredPaylink"
+import { planLinkClaimSwap } from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 import {
   bindLinkDeposit,
-  ticketHoldNotice,
   ticketSignupCommitted,
   ticketSignupContinuation,
   unfundedRegistration,
-} from "../ticketContinuation"
-import { claimLinkId, claimRefused } from "../ticketClaim"
+} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
+import { claimLinkId, claimRefused } from "@obsidion/wallet-features/engine/paylink/ticketClaim"
 import { useLinkVoucher, usePaylinkDeps } from "../usePaylinkDeps"
-import copy from "./ClaimLinkSheet.copy"
-import { DETECT_BUDGET_MS, openClaimFlow, reviewQuote, type ClaimInputs } from "./claimFlow"
+import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
+import {
+  DETECT_BUDGET_MS,
+  openClaimFlow,
+  reviewQuote,
+  type ClaimInputs,
+} from "@obsidion/wallet-features/engine/paylink/claimFlow"
 
 /**
  * Home's claim of an inbound paylink (ULT-671 pages 6–7). The prompt gives way to the claim sheet
@@ -129,7 +130,11 @@ export function ClaimLinkSheet({
     continuation?.activation.state === "ready" && link?.flavor === "direct" && !tapOnly && !tried
 
   const hold = continuation
-    ? ticketHoldNotice(continuation.activation.state, continuation.record.tag)
+    ? ticketHoldNotice(
+        session.page.platform.errors,
+        continuation.activation.state,
+        continuation.record.tag,
+      )
     : undefined
   const submitted = continuation?.activation.state === "submitted"
   // The review's amount: the note as the signup read it, else as this sheet's own read has it.
@@ -178,20 +183,22 @@ export function ClaimLinkSheet({
     withdrawalFee: fundFee,
   })
   // The review is chosen, and priced, only once the voucher and the sweep fee answered.
-  const fundQuote =
+  const fundFigures =
     voucher.uses !== undefined &&
     sweepFee !== undefined &&
     fundSchedule &&
     fundFee !== undefined &&
     fundSpeed.proverTip !== undefined
-      ? paylinkSignupQuote({
+      ? {
           ...(paylinkAmount !== undefined ? { paylink: paylinkAmount } : {}),
           schedule: fundSchedule,
           withdrawalFee: fundFee,
           sweepFee,
           proverTip: fundSpeed.proverTip,
-        })
+        }
       : undefined
+  const fundQuote =
+    fundFigures && paylinkSignupQuote({ ...fundFigures, funding: ticketSignupFunding(fundFigures) })
   // Which modal applies is decided before any shows: the plain prompt never flashes ahead of the
   // review. A read that fails, or a decision past its time, falls back to the plain prompt.
   const fundRefused =
@@ -240,7 +247,7 @@ export function ClaimLinkSheet({
     offeredWait === undefined
       ? copy.windowChecking
       : offeredWait
-      ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
+      ? claimWindowCopy.notClaimableYet
       : undefined
   // The tap commits the speed the review shows; the claim burns it once saved.
   const onClaim = () =>
@@ -318,8 +325,8 @@ export function ClaimLinkSheet({
             : submitted
             ? fmt(copy.registering, { tag: continuation.record.tag })
             : link.status !== "unclaimed" || offerRetry
-            ? LINK_STATUS_LABEL[link.status]
-            : windowStatus ?? LINK_STATUS_LABEL[link.status]
+            ? claimWindowCopy.status[link.status]
+            : windowStatus ?? claimWindowCopy.status[link.status]
         }
         statusDetail={submitted && !running ? copy.sweeping : undefined}
         amount={paylinkAmount}
@@ -378,7 +385,7 @@ export function ClaimLinkSheet({
         senderTag={link.senderTag}
         busy={s.claiming}
         onHandOff={flow.handOff}
-        status={windowStatus ?? LINK_STATUS_LABEL[link.status]}
+        status={windowStatus ?? claimWindowCopy.status[link.status]}
         error={failure}
         claimable={fundQuote?.covers === true && offeredWait === 0 && !running}
         onClaim={fundAndClaim}

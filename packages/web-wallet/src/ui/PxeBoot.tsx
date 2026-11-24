@@ -8,6 +8,7 @@ import {
   readNodeIdentity,
   type NodeIdentityField,
   type IdentityView,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { readPortalChainIdentity } from "@obsidion/sdk"
@@ -29,7 +30,8 @@ import {
 import type { WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
-import { openedSession, type Session } from "../session/session"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { openedSession } from "../session/session"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
 import { reloadPage } from "../platform/storage/walletStorage"
@@ -322,7 +324,7 @@ export function PxeBootProvider({
   children: ReactNode
 }) {
   const state = useStore(wallet)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (state.status === "failed" && pxeBoot.kind === "pxe")
       reportBootFailure(state.error, config, pxeBoot)
@@ -335,7 +337,7 @@ export function BootStarter({ wantWallet }: Pick<BootPage, "wantWallet">) {
   const { pathname } = useLocation()
   const identity = useOpenIdentity()
   // On a route change only: an identity saved on a pay page waits for the screen that needs it.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!bootWaitsForStart(identity.get(), pathname)) wantWallet()
   }, [identity, pathname, wantWallet])
@@ -416,7 +418,7 @@ function releaseSplash(): void {
     bootScreenShown = true
     firstScreen.set(true)
     document.body.dataset.bootLeaving = ""
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
     splashLeaving = setTimeout(() => {
       delete document.body.dataset.booting
       delete document.body.dataset.bootLeaving
@@ -439,7 +441,7 @@ export function BootSplash({
   inShell?: boolean
   covers?: boolean
 }) {
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useLayoutEffect(() => {
     const copy = { inShell, covers }
     mountedSplashes.push(copy)

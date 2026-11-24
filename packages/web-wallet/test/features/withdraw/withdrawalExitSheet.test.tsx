@@ -26,8 +26,10 @@ const l1 = vi.hoisted(() => ({
   switchNetwork: vi.fn(),
 }))
 
-vi.mock("../../../src/features/withdraw/selfFinalize", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/withdraw/selfFinalize")>()),
+vi.mock("../../../../wallet-features/src/engine/withdraw/selfFinalize", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@obsidion/wallet-features/engine/withdraw/selfFinalize")
+  >()),
   selfFinalize: h.selfFinalize,
 }))
 vi.mock("../../../src/lib/analytics", () => ({

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import type { AddressShareDecision } from "@obsidion/front-core"
 import { FundingCapacityPanel } from "./FundingCapacityPanel"
-import type { FundingCapacityView } from "./fundingCapacity"
+import type { FundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
 
 /** Said on every Copy and Show QR while capacity is zero or not confirmed. It is never hidden. */
 export const CAPACITY_SHARE_WARNING: Record<"warn-zero" | "warn-unknown", string> = {

@@ -116,6 +116,11 @@ medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/sheetScro
 // The mobile page's encrypted stores in Chromium (WebKit runs by hand: CI's image has no WebKit).
 medium.push(runTest("packages/mobile-engine", "test:browser"))
 
+// wallet-features bundled with Metro and compiled with hermesc, as the React Native app runs it. hermesc ships no Linux
+// arm64 build, so such a host leaves the check out; run there by hand, the script says why it can't.
+if (process.platform !== "linux" || process.arch === "x64")
+  medium.push(runTest("packages/wallet-features", "test:hermes"))
+
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
 // The mobile app and its design system, outside the workspace: their tests need no install, and

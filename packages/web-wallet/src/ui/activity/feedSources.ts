@@ -8,12 +8,14 @@ import {
   OPEN,
   PENDING,
   legacyStore,
+  mergedRows,
   operationRows,
   syncCatchUp,
   type BackupRotationRecord,
   type BridgeIns,
   type Transfers,
   type ContactActivitySources,
+  type FeedBase,
   type FeedSources,
   type Loaded,
   type OldVersionWithdrawal,
@@ -33,7 +35,7 @@ import {
   type Withdrawals,
 } from "@obsidion/front-core"
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const NO_UPGRADES: FeedSources["upgrades"] = { items: [], recipients: new Set(), loaded: false }
 
 /** The account's upgrade runs: each session's feed loads its own account's. */
@@ -83,19 +85,6 @@ function transferRows(
 ): ReadonlyStore<RecordSet<Transaction>> {
   return derived([operations.view], (ops) => operationRows(ops, keep))
 }
-
-/** Several reads as one, each record once: loaded once all are, failed if any is. */
-export function mergedRows<R extends { id: string } = Transaction>(
-  sets: readonly ReadonlyStore<RecordSet<R>>[],
-): ReadonlyStore<RecordSet<R>> {
-  return derived(sets, (...read) => ({
-    records: [...new Map(read.flatMap((set) => set.records.map((row) => [row.id, row]))).values()],
-    loaded: read.every((set) => set.loaded),
-    failed: read.some((set) => set.failed),
-  }))
-}
-
-export type FeedBase = Omit<FeedSources, "rows">
 
 /** What every feed reads beside its rows: every link and every operation among the rest. */
 export function feedBase(
@@ -227,4 +216,14 @@ export function contactActivity(
       withdrawals: burns.records,
     }),
   )
+}
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    reads: ActivityReads
+    feedBase: ReturnType<typeof feedBase>
+    homeRows: ReadonlyStore<RecordSet<Transaction>>
+    feed: ReadonlyStore<FeedSources>
+    contactActivity: ReadonlyStore<ContactActivitySources>
+  }
 }

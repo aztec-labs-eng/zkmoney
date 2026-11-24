@@ -1,0 +1,39 @@
+{
+  "name": "@obsidion/wallet-features",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Each wallet domain's view Selectors, screen flows, Tasks and copy, with no React, DOM or browser globals, so the web and React Native fronts run the same code",
+  "type": "module",
+  "exports": {
+    "./*": {
+      "source": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -b tsconfig.build.json",
+    "clean": "rm -rf ./dist .tsbuildinfo",
+    "test": "vitest run",
+    "test:hermes": "node scripts/hermes-check.mjs",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && eslint --max-warnings 0"
+  },
+  "dependencies": {
+    "@aztec-labs/aztec.js": "v6.0.0",
+    "@obsidion/core": "workspace:*",
+    "@obsidion/front-core": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
+    "viem": "2.57.1"
+  },
+  "devDependencies": {
+    "@aztec-labs/foundation": "v6.0.0",
+    "@obsidion/lint-config": "workspace:*",
+    "@react-native/metro-babel-transformer": "0.88.1",
+    "@types/node": "^22.19.6",
+    "eslint": "^9.36.0",
+    "hermes-compiler": "260318099.0.5",
+    "metro": "0.87.3",
+    "typescript": "5.7.3",
+    "vitest": "^4.1.12"
+  }
+}

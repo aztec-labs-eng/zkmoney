@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
+import { UNREAD } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
@@ -16,19 +17,20 @@ import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { PrivacyBadge, PrivacyPopover, PrivacyRatedModal } from "../PrivacyBadge/PrivacyBadge"
 import { useWalletPrivacy } from "../useWalletPrivacy"
 import { isEtherfiContact, useSavedL1WalletList } from "../../../session/savedL1Wallets"
-import { WITHDRAWAL_RECEIVE_ASSETS } from "../withdrawAssets"
-import type { BridgeOutChain } from "../bridgeOutQuote"
-import { UNREAD } from "../../fees/highFees"
-import { preferredBridgeChain } from "../../deposit/bridgeChains"
+import { WITHDRAWAL_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
+import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
+import { preferredBridgeChain } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
 import { useOxideTuple } from "../useOxideTuple"
 import { useFreshAddressAvailable } from "../freshAddressAvailability"
 import { useEtherfiAvailable } from "../etherfi"
-import etherfiCopy from "../etherfi.copy"
+import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { WithdrawFlow } from "../WithdrawFlow/WithdrawFlow"
-import type { WithdrawFlowEntry, WithdrawLocationState } from "../../../session/routeStates"
-import type { WithdrawStart } from "../WithdrawFlow/withdrawStart"
-import { connectedRecipient } from "../WithdrawFlow/walletRecipient"
-import copy from "./WithdrawMethodScreen.copy"
+import type { WithdrawLocationState } from "../../../session/routeStates"
+import type { WithdrawStart } from "@obsidion/wallet-features/engine/withdraw/withdrawStart"
+import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
+import { connectedRecipient } from "@obsidion/wallet-features/engine/withdraw/walletRecipient"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.copy"
 import chainsCopy from "../../../ui/chains.copy"
 
 /** How to add a history-free account in the wallets users most often already hold. */
@@ -115,7 +117,7 @@ function FreshAddressHowTo() {
 function useReportPickerOpened() {
   const atPicker = useMatch("/withdraw") !== null
   const reported = useRef(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (!atPicker || reported.current) return
     reported.current = true
@@ -257,7 +259,11 @@ export function WithdrawMethodScreen({
                   >
                     <IconStack front>
                       {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
-                        <CoinIcon key={asset.id} token={asset} size={26} />
+                        <CoinIcon
+                          key={asset.id}
+                          token={{ icon: receiveAssetIcon(asset.id) }}
+                          size={26}
+                        />
                       ))}
                     </IconStack>
                   </MethodOption>

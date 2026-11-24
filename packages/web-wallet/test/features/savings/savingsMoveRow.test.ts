@@ -6,11 +6,7 @@ import {
   type MoveQuote,
   type MoveState,
 } from "@obsidion/front-core"
-import {
-  savingsMoveFigure,
-  savingsMoveStatus,
-  vaultSwapFigures,
-} from "../../../src/features/savings/savingsMove"
+import { savingsMoveFigure, savingsMoveStatus, vaultSwapFigures } from "@obsidion/front-core"
 import { savingsEtaCopy } from "../../../src/features/savings/savingsMoveTiming"
 import { moveRecord as move } from "../../support/moves"
 

@@ -20,6 +20,7 @@ const INTENT_NAMES: Record<SipaIntent, SipaIntentName | undefined> = {
 /** The row intent of a factory intent. */
 export function sipaIntentName(intent: SipaIntent): SipaIntentName {
   const name = INTENT_NAMES[intent]
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!name) throw new Error(`SIPA intent ${intent} has no forwarding-table row`)
   return name
 }

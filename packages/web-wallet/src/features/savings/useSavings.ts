@@ -7,7 +7,7 @@ import {
   selectSavingsListed,
   selectSavingsTokens,
   type SavingsLine,
-} from "./savingsLine"
+} from "@obsidion/front-core"
 
 /** The Savings surfaces show after the first balance. */
 const SHOWN_AFTER: After = { firstBalance: true }
@@ -23,7 +23,10 @@ export function useSavings(): SavingsLine & { available: boolean } {
   return { available: shown && line.lines.length > 0, ...line }
 }
 
-const NO_HOLDINGS = memoryStore<QueryState<never>>({ status: "pending" }).readonly
+const NO_HOLDINGS = memoryStore<QueryState<never>>({
+  status: "pending",
+  refreshing: false,
+}).readonly
 
 /**
  * The holding a deposit swept on each L1 token lands in, once the deployment is read; pending for

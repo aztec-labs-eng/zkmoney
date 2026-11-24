@@ -1,9 +1,8 @@
 import { useMemo } from "react"
 import type { Address } from "viem"
-import type { PendingRegistrationRecord } from "@obsidion/front-core"
-import type { DepositTarget, ShownAddress } from "../sipa/depositTarget"
+import { type PendingRegistrationRecord, registrationAddressPublished } from "@obsidion/front-core"
+import type { DepositTarget, ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import type { RegistrationAsk } from "./RegistrationAskLine/RegistrationAskLine"
-import { registrationAddressPublished } from "./webRegistration"
 
 /**
  * The open registration's address as the deposit screen's target: its sweep takes the
@@ -31,10 +30,6 @@ export function useRegistrationDepositTarget(
         floor,
         ask: total,
         held: seen,
-        // The deposit rail's own cadence picks this up from here; nothing to push by hand. The
-        // funnel reports the address from the write that created its record.
-        onFunded: () => {},
-        onShown: () => {},
       },
     [address, spent, floor, total, seen],
   )

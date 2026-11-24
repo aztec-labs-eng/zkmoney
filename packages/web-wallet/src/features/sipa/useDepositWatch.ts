@@ -3,7 +3,7 @@ import { memoryStore, type SipaDeposit } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 
-const NEVER_READ = memoryStore<number | undefined>(undefined).readonly
+export const NEVER_READ = memoryStore<number | undefined>(undefined).readonly
 
 /** What the address holds, in fee-token units, and the token holding it once there is one. */
 export interface DepositWatch {

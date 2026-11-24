@@ -5,8 +5,8 @@ import {
   signupTransition,
   type SignupEvent,
   type SignupState,
-} from "../../../src/features/onboarding/OnboardingScreen/signupTransition"
-import type { OnboardingKeys } from "../../../src/session/account"
+} from "@obsidion/wallet-features/engine/onboarding/signupTransition"
+import type { OnboardingKeys } from "@obsidion/front-core"
 
 const START: SignupState = {
   step: "invite",

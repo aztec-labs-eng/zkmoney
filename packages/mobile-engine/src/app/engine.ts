@@ -197,7 +197,6 @@ export function createEngine(deps: EngineDeps): Engine {
   const balance = deps.query<[], AccountBalance>("balance", {
     load: async (signal) => (await account.ready(signal)).balance(),
     poll: BALANCE_MS,
-    stale: BALANCE_MS,
     retry: BALANCE_RETRY,
   })
   const deposits = task("deposits", {

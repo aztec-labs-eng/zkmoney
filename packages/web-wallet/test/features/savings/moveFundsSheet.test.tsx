@@ -7,13 +7,14 @@ import type { Address } from "viem"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
-import { memoryStore, WalletError, type HoldingLine, type MoveQuote } from "@obsidion/front-core"
-import type {
-  SavingsLine,
-  SavingsLineFigures,
-  SavingsPosition,
-} from "../../../src/features/savings/savingsLine"
-import type { Session } from "../../../src/session/session"
+import {
+  memoryStore,
+  WalletError,
+  type HoldingLine,
+  type MoveQuote,
+  type Session,
+} from "@obsidion/front-core"
+import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
 import { defaultConfig } from "../../support/page"
 import { openTestSession } from "../../support/session"
@@ -46,7 +47,7 @@ vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
 // A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
 const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: () => limits.cap }))
-vi.mock("../../../src/features/limits/withdrawalLimit", () => ({
+vi.mock("../../../../wallet-features/src/limits/withdrawalLimit", () => ({
   withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
   sharesBurnLimitProblem: (shares: bigint, cap?: bigint) =>
     cap !== undefined && shares > cap ? "protocol" : undefined,
@@ -81,10 +82,6 @@ vi.mock("../../../src/ui/hooks", () => ({
     finish: vi.fn(),
     cancel: vi.fn(),
   }),
-}))
-vi.mock("../../../src/features/operations/operations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/operations/operations")>()),
-  useBusyLabel: () => "Busy",
 }))
 const handOff = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/features/operations/OperationHandOff", () => ({

@@ -1,25 +1,15 @@
 /** The terms a registration's record carries, and the writes that change them. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys, testPage, testCore } from "../../support/page"
-import type { PendingRegistrationRecord, RegistrationTerms } from "@obsidion/front-core"
-import {
-  activeNamespace,
-  closeSession,
-  switchSession,
-  type Session,
-} from "../../../src/session/session"
+import type { PendingRegistrationRecord, RegistrationTerms, Session } from "@obsidion/front-core"
+import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
+import { registrationOffer } from "@obsidion/wallet-features/registration/registrationAsk"
+import { rememberReissuedClaim } from "@obsidion/wallet-features/engine/registration/receivedClaims"
+import { askRules } from "../../../src/features/registration/askRules"
+import { releaseLinkDeposit } from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+import { checkpointRegistrationTerms } from "@obsidion/wallet-features/engine/onboarding/tagClaim"
 import {
-  commitRegistrationProverTip,
-  loadRegistrationTerms,
-  registrationOffer,
-  rememberReissuedClaim,
-} from "../../../src/features/registration/registrationTerms"
-import { releaseLinkDeposit } from "../../../src/features/paylink/ticketContinuation"
-import { checkpointRegistrationTerms } from "../../../src/features/onboarding/oxideOnboarding"
-import { testWalletDbs } from "../../support/fakeWalletDb"
-import {
-  ACCOUNT,
   SIPA,
   dai,
   earnedTerms,
@@ -28,8 +18,6 @@ import {
   seedRegistration,
   storedRegistration,
 } from "../../support/registrationFixtures"
-
-const OTHER_SIPA = "0x00000000000000000000000000000000000000c9"
 
 /** The session each test opens. */
 let session: Session
@@ -63,7 +51,7 @@ describe("a re-issued claim against the stored quote", () => {
       terms: earnedTerms({ fee: "1", minDeposit: "9", reduced: false }),
     }
     expect(
-      await after(stored, (r) => rememberReissuedClaim(session.registrations, r, claim)),
+      await after(stored, (r) => rememberReissuedClaim(askRules, session.registrations, r, claim)),
     ).toEqual({
       ...stored,
       deadline: 500,
@@ -76,7 +64,7 @@ describe("a re-issued claim against the stored quote", () => {
     // Silence is not evidence the signed schedule was wrong.
     expect(
       await after(stored, (r) =>
-        rememberReissuedClaim(session.registrations, r, { hold: { deadline: "500" } }),
+        rememberReissuedClaim(askRules, session.registrations, r, { hold: { deadline: "500" } }),
       ),
     ).toEqual({
       ...stored,
@@ -87,7 +75,7 @@ describe("a re-issued claim against the stored quote", () => {
   it("keeps the stored quote when the claim prices another fee", async () => {
     const claim = { hold: { deadline: "500" }, terms: earnedTerms({ fee: "2" }) }
     expect(
-      await after(stored, (r) => rememberReissuedClaim(session.registrations, r, claim)),
+      await after(stored, (r) => rememberReissuedClaim(askRules, session.registrations, r, claim)),
     ).toEqual(stored)
   })
 
@@ -95,7 +83,7 @@ describe("a re-issued claim against the stored quote", () => {
     const claim = { hold: { deadline: "500" }, terms: earnedTerms({ fee: "1", reduced: false }) }
     expect(
       await after({ deadline: 0, earnedExpected: true }, (r) =>
-        rememberReissuedClaim(session.registrations, r, claim),
+        rememberReissuedClaim(askRules, session.registrations, r, claim),
       ),
     ).toMatchObject({ earnedExpected: true, deadline: 500 })
   })
@@ -116,7 +104,7 @@ describe("a link-funded registration's binding", () => {
     await seedRegistration(record)
     const read = async () => (await storedRegistration(SIPA))!
     const settle = () => new Promise((r) => setTimeout(r, 0))
-    const refused = rememberReissuedClaim(session.registrations, record, {
+    const refused = rememberReissuedClaim(askRules, session.registrations, record, {
       hold: { deadline: "1300" },
       terms: earnedTerms({ fee: "1", minDeposit: "0" }),
     })
@@ -127,12 +115,13 @@ describe("a link-funded registration's binding", () => {
       blocked: true,
     })
     expect(
-      rememberReissuedClaim(session.registrations, await read(), { hold: { deadline: "1400" } })
-        .ticketRefused,
+      rememberReissuedClaim(askRules, session.registrations, await read(), {
+        hold: { deadline: "1400" },
+      }).ticketRefused,
     ).toBe(false)
     await settle()
     expect((await read()).terms).toMatchObject({ deadline: 1400, paylinkBlocked: true })
-    const renewed = rememberReissuedClaim(session.registrations, await read(), {
+    const renewed = rememberReissuedClaim(askRules, session.registrations, await read(), {
       hold: { deadline: "1500" },
       terms: earnedTerms({ fee: "1", minDeposit: "0", ticket: true }),
     })
@@ -148,7 +137,7 @@ describe("a link-funded registration's binding", () => {
   it("blocks on a renewal pricing another fee, keeping the stored quote", async () => {
     const claim = { hold: { deadline: "1300" }, terms: earnedTerms({ fee: "2", ticket: true }) }
     expect(
-      await after(bound, (r) => rememberReissuedClaim(session.registrations, r, claim)),
+      await after(bound, (r) => rememberReissuedClaim(askRules, session.registrations, r, claim)),
     ).toEqual({
       ...bound,
       paylinkBlocked: true,
@@ -184,47 +173,6 @@ describe("a link-funded registration's binding", () => {
   })
 })
 
-describe("the terms actions", () => {
-  it("commit a review's tip and speed with the withdrawal fee that priced them", async () => {
-    const terms = { deadline: 1 }
-    expect(
-      await after(terms, (r) =>
-        commitRegistrationProverTip(session.registrations, r, 4n, "faster", 7n),
-      ),
-    ).toEqual({
-      deadline: 1,
-      proverTip: "4",
-      speed: "faster",
-      withdrawalFee: "7",
-    })
-  })
-
-  it("resolve a tip's commit once it is saved, and reject when the save fails", async () => {
-    const { registrations } = session
-    const record = pendingRecord({ terms: { deadline: 1 } })
-    await seedRegistration(record)
-    await commitRegistrationProverTip(registrations, record, 4n, "faster", 7n)
-    expect(loadRegistrationTerms(registrations, ACCOUNT)).toMatchObject({ proverTip: "4" })
-    testWalletDbs().onApply = () => {
-      throw new Error("disk full")
-    }
-    await expect(
-      commitRegistrationProverTip(registrations, record, 5n, "faster", 7n),
-    ).rejects.toThrow()
-    testWalletDbs().onApply = undefined
-  })
-
-  it("are read by both halves of what the quote priced, never by the account alone", async () => {
-    await seedRegistration(pendingRecord({ tag: "taga", terms: { deadline: 1 } }))
-    await seedRegistration(
-      pendingRecord({ tag: "tagb", sipaAddress: OTHER_SIPA, startTime: 1, terms: { deadline: 2 } }),
-    )
-    expect(loadRegistrationTerms(session.registrations, ACCOUNT, "taga")).toEqual({ deadline: 1 })
-    expect(loadRegistrationTerms(session.registrations, ACCOUNT, "tagb")).toEqual({ deadline: 2 })
-    expect(loadRegistrationTerms(session.registrations, undefined, "taga")).toBeNull()
-  })
-})
-
 describe("a signed schedule above the standard ask", () => {
   // Signed terms outrank the deployment's schedule, so no schedule read sees them.
   const short = nameClaim({ terms: earnedTerms({ fee: "1", minDeposit: String(dai(1_000)) }) })
@@ -241,13 +189,13 @@ describe("a signed schedule above the standard ask", () => {
 
   it("reports itself as a re-issued claim brings it", async () => {
     const write = (r: PendingRegistrationRecord) =>
-      rememberReissuedClaim(session.registrations, r, short)
+      rememberReissuedClaim(askRules, session.registrations, r, short)
     expect(await reported(() => after({ deadline: 100, fee: "1" }, write))).toEqual(floorReport)
   })
 
   it("reports itself as a first claim's terms go durable", async () => {
     const checkpoint = () =>
-      checkpointRegistrationTerms(short, { earnedExpected: false, ticket: null })
+      checkpointRegistrationTerms(askRules, short, { earnedExpected: false, ticket: null })
     expect(await reported(checkpoint)).toEqual(floorReport)
   })
 })

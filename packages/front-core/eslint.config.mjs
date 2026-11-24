@@ -4,6 +4,8 @@ import { migrated } from "@obsidion/lint-config"
 const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
+  // The guidelines' barrel ban covers components, so front-core builds its entries from barrels.
+  allowBarrels: true,
   effectPrimitives: ["src/react/useAfter.ts", "src/react/useLookup.ts"],
   pageTime: [
     "src/engine/**/*.ts",
@@ -31,11 +33,13 @@ const lint = migrated({
     "src/oxide/registrationRefunds.ts",
     "src/oxide/oxideRegistration.ts",
     "src/oxide/oxideRegistrationDeps.ts",
+    "src/oxide/chainFacts.ts",
+    "src/oxide/chainReads.ts",
   ],
-  react: ["src/react/useStore.ts", "src/react/useResource.ts", "src/react/useAfter.ts"],
+  react: ["src/**/*.ts", "src/**/*.tsx"],
+  views: ["src/**/*.tsx"],
   tests: [
     "test/engine/**/*.ts",
-    "test/hooks/useStore.test.tsx",
     "test/core/failureReason.test.ts",
     "test/types/networkStamp.test.ts",
     "test/paymentRequest/requestLinkMint.test.ts",
@@ -54,6 +58,10 @@ const lint = migrated({
     "test/oxide/registrationRecovery.test.ts",
     "test/oxide/oxideRegistrationFakes.ts",
     "test/oxide/oxideRegistrationResume.test.ts",
+    "test/oxide/chainFacts.test.ts",
+    "test/oxide/chainFactsDeps.ts",
+    "test/oxide/chainReads.test.ts",
+    "test/oxide/savingsPrices.test.ts",
     "test/e2e/reorg.e2e.ts",
     "test/services/deposits/sipa/sipaAddress.l1.test.ts",
   ],

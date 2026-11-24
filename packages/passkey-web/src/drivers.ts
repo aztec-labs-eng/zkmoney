@@ -621,7 +621,9 @@ function forgetCredential(rpId: string, credentialId: string): void {
       }
     ).PublicKeyCredential
     if (typeof api?.signalUnknownCredential !== "function") return
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     void Promise.resolve(api.signalUnknownCredential({ rpId, credentialId })).catch(() => {})
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Nothing to do: the refusal stands on its own.
   }

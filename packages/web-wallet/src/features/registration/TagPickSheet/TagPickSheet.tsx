@@ -6,8 +6,12 @@ import { useSession } from "../../../session/session"
 import { Modal } from "../../../ui/Modal"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { TagAvailabilityNotes } from "../TagAvailabilityNotes/TagAvailabilityNotes"
-import { openTagPickFlow, type TagPickDeps } from "../tagPickFlow"
-import copy from "./TagPickSheet.copy"
+import {
+  openTagPickFlow,
+  type TagPickDeps,
+} from "@obsidion/wallet-features/engine/registration/tagPickFlow"
+import { fireOnboardingEvent } from "../../../lib/analytics"
+import copy from "@obsidion/wallet-features/registration/TagPickSheet/TagPickSheet.copy"
 import styles from "./TagPickSheet.module.css"
 
 type Flow = ReturnType<typeof openTagPickFlow>
@@ -33,7 +37,9 @@ export function TagPickSheet(props: {
   children: (view: View) => ReactNode
 }) {
   const { page } = useSession()
-  const flow = useScreenFlow(undefined, () => openTagPickFlow({ ...props.flow, page }))
+  const flow = useScreenFlow(undefined, () =>
+    openTagPickFlow({ ...props.flow, page, fire: fireOnboardingEvent }),
+  )
   const state = useStore(flow.view)
   const { typed, name, status, checking, available, busy, error } = state
   const errorNote = error !== undefined && (

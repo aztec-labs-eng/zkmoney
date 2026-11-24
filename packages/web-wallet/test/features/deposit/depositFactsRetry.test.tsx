@@ -9,20 +9,18 @@ import type { Hex } from "viem"
 import { testScreenings } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
-const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
+const MANIFEST_TOKEN = vi.hoisted(() => "0x00000000000000000000000000000000000000bb" as Hex)
 
 const loadDepositDisplayFacts = vi.hoisted(() => vi.fn())
 const showReportableError = vi.hoisted(() => vi.fn())
 
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
-)
+const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
-vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const tokens = singleToken(MANIFEST_TOKEN, "TEST")
   return mockLoadDepositFacts(importOriginal, () => tokens, loadDepositDisplayFacts)
@@ -32,7 +30,7 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError }))
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const noClaim = () => async () => {}
 const { default: depositCopy } = await import(
-  "../../../src/features/deposit/DepositScreen/DepositScreen.copy"
+  "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
 )
 const { setIdentity } = await import("../../support/identity")
 const { usdFigure } = await import("../../../src/ui/format")
@@ -52,7 +50,7 @@ const { openTestSession } = await import("../../support/session")
 const { fakeL1Wallet, withL1Wallet } = await import("../../support/fakeL1Wallet")
 let wallet: ReturnType<typeof fakeL1Wallet>
 beforeEach(() => {
-  const session = openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway })
+  const session = openTestSession({ capacity: capacityFake, wallet: {}, contractService: {}, sipaAddresses: gateway })
   wallet = fakeL1Wallet()
   withL1Wallet(session, wallet.wallet)
   return session.registrations.ready

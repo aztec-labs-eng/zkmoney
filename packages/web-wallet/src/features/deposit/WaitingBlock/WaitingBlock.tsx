@@ -4,7 +4,7 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { NO_CLOCK } from "../depositArrival"
 import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
-import copy from "./WaitingBlock.copy"
+import copy from "@obsidion/wallet-features/deposit/WaitingBlock/WaitingBlock.copy"
 
 /**
  * A watched address while its deposit is awaited: what it holds, when it was last read, and the
