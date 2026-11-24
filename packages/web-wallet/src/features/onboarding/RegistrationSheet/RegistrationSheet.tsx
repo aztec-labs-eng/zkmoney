@@ -3,7 +3,7 @@ import type { Address } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
-import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
+import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { OnboardingCard } from "../OnboardingCard"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {
@@ -13,26 +13,30 @@ import {
   useRegistrationFunding,
 } from "../steps/DepositAddress/DepositAddress"
 import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
+import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
 import { WaitingBlock } from "../../deposit/WaitingBlock/WaitingBlock"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../../limits/capacitySources"
+import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
-import type { LimitsTopic } from "../../limits/aboutLimitsView"
+import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import {
   DepositTermsRows,
   formatDepositAmount,
   fundingAssetsLabel,
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
-import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
+import {
+  formatDepositDue,
+  formatDepositSeen,
+} from "@obsidion/wallet-features/registration/depositAmounts"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
-import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import copy from "./RegistrationSheet.copy"
 import styles from "./RegistrationSheet.module.css"
+import { useDepositTokens } from "../../sipa/useDepositTokens"
+import { depositTokenIcon } from "../../../ui/CoinIcon/coinIcons"
 
 /** The caller's check of the registration, run from the pill under the address. */
 export interface RegistrationCheck {
@@ -282,7 +286,13 @@ function RegistrationSheetPayment({
             <span className={styles.fundRow}>
               <span className={styles.fundLogos}>
                 {fundingTokens?.offered.map((t) => (
-                  <img key={t.symbol} src={t.icon} alt="" width={20} height={20} />
+                  <img
+                    key={t.symbol}
+                    src={depositTokenIcon(t.symbol)}
+                    alt=""
+                    width={20}
+                    height={20}
+                  />
                 ))}
               </span>
               {fundingAssetsLabel(fundingTokens)}

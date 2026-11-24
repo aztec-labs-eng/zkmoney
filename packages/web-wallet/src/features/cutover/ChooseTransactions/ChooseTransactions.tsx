@@ -3,17 +3,17 @@ import { useMemo } from "react"
 import {
   transferPages,
   formatDateLabel,
-  useStore,
+  mergedRows,
   type TransferPages,
   type FeedItem,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
 import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { PageEnd, pagedItems } from "../../../ui/activity/pagedRows/pagedRows"
-import { mergedRows } from "../../../ui/activity/feedSources"
 import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
 import { TransactionsSheet, type TransactionGroup } from "../TransactionsSheet"
 

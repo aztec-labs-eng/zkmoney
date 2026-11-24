@@ -7,7 +7,8 @@ import {
   IconCircle,
   PrimaryGradientButton,
 } from "@obsidion/web-ds"
-import { WalletError, useStore, serviceStatus, bestEffort } from "@obsidion/front-core"
+import { WalletError, serviceStatus, bestEffort } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../../ui/format"
@@ -32,7 +33,7 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const hideBal = useStore(session.device, (s) => s.hideBalances)
   const leave = useRef<AbortController | undefined>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     const controller = new AbortController()
     leave.current = controller

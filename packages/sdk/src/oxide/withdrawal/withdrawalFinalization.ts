@@ -7,12 +7,21 @@
 //   - `isSpent`         — the authoritative per-withdrawal "finalized" signal
 //                         (`OxidePortal.$isWithdrawalSpent`). Propagates RPC errors
 //                         so the watcher can fail loudly / retry.
-//   - `resolveL1TxHash` — a best-effort Etherscan-link lookup. Cosmetic; runs only
-//                         after `isSpent` is already true, so it never throws and
-//                         never blocks `done` — a missing link is fine, a wrong
-//                         link is not.
+//   - `resolveL1TxHash` — the release tx, once `isSpent` is true: the Etherscan link,
+//                         and where the tracker reads what the release paid. A
+//                         missing tx is fine, a wrong one is not.
 import { OxidePortalAbi } from "@oxide/l1-contracts"
-import { erc20Abi, parseEventLogs, type Address, type Hex, type PublicClient } from "viem"
+import { StablecoinWithdrawalExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
+import { MAINNET_WETH } from "@oxide/oxide-client/executors/stablecoin_withdrawal_quote.js"
+import {
+  erc20Abi,
+  isAddressEqual,
+  parseAbi,
+  parseEventLogs,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { readBlockTimeMs } from "../../services/sipa/sipaClaim.js"
 
 export interface ResolveL1TxHashOptions {
@@ -29,8 +38,8 @@ export interface WithdrawalFinalizationReader {
   /** Authoritative done-signal: `OxidePortal.$isWithdrawalSpent(withdrawalId)`. */
   isSpent(withdrawalId: Hex): Promise<boolean>
   /**
-   * Best-effort L1 release tx for the Etherscan link: the portal's `WithdrawalOrRefund` log for
-   * `withdrawalId`. Returns `undefined` on an exhausted window or an unreadable chain. Never throws.
+   * The L1 release tx: the portal's `WithdrawalOrRefund` log for `withdrawalId`. Undefined when the
+   * window holds none. Propagates RPC errors: the release tells a recovered payout from a paid one.
    */
   resolveL1TxHash(withdrawalId: Hex, options?: ResolveL1TxHashOptions): Promise<Hex | undefined>
   /** Block time (ms) of a resolved release tx, so a record rebuilt on a new device settles at the
@@ -38,6 +47,24 @@ export interface WithdrawalFinalizationReader {
   l1TxTimestampMs?(txHash: Hex): Promise<number | undefined>
   /** Tokens `txHash` transferred to `recipient`, raw units. Undefined when unreadable. Never throws. */
   receivedIn?(txHash: Hex, recipient: Address): Promise<bigint | undefined>
+  /** ETH the stablecoin withdrawal `executor` bought for a gas share in release tx `txHash`, wei: 0 when it skipped the
+   *  share. Propagates RPC errors: the answer decides what the screens say arrived. */
+  gasShareIn?(txHash: Hex, executor: Address): Promise<bigint>
+  /**
+   * Who `executor`'s `recover` in release tx `txHash` paid for `withdrawalId`, and how much; undefined when the tx
+   * released it the usual way. Propagates RPC errors: the answer decides the record's phase.
+   */
+  recoveryIn?(
+    txHash: Hex,
+    executor: Address,
+    withdrawalId: Hex,
+  ): Promise<WithdrawalRecovery | undefined>
+}
+
+/** A withdrawal its recovery account released to an address of its own, in the asset as is. */
+export interface WithdrawalRecovery {
+  recipient: Address
+  amount: bigint
 }
 
 export interface WithdrawalFinalizationReaderConfig {
@@ -48,6 +75,9 @@ export interface WithdrawalFinalizationReaderConfig {
   /** Per-`getLogs` chunk size, keeping ranges bounded (PAYG RPC). Default 10_000. */
   logRangeBlocks?: bigint
 }
+
+/** The WETH the stablecoin withdrawal executor unwraps a gas share from: it swaps only on mainnet. */
+const WETH_WITHDRAWAL_ABI = parseAbi(["event Withdrawal(address indexed src, uint256 wad)"])
 
 /** `IExecutor.Flow.Withdrawal`. */
 const WITHDRAWAL_FLOW = 0
@@ -112,29 +142,24 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
     withdrawalId: Hex,
     options?: ResolveL1TxHashOptions,
   ): Promise<Hex | undefined> {
-    try {
-      const toBlock = options?.toBlock ?? (await this.client.getBlockNumber())
-      const fromBlock =
-        options?.fromBlock ??
-        (toBlock > this.maxLookbackBlocks ? toBlock - this.maxLookbackBlocks : 0n)
+    const toBlock = options?.toBlock ?? (await this.client.getBlockNumber())
+    const fromBlock =
+      options?.fromBlock ??
+      (toBlock > this.maxLookbackBlocks ? toBlock - this.maxLookbackBlocks : 0n)
 
-      for (let start = fromBlock; start <= toBlock; start += this.logRangeBlocks) {
-        const end =
-          start + this.logRangeBlocks - 1n < toBlock ? start + this.logRangeBlocks - 1n : toBlock
-        const release = await readWithdrawalRelease(
-          this.client,
-          this.portal,
-          withdrawalId,
-          start,
-          end,
-        )
-        if (release) return release.txHash
-      }
-      return undefined
-    } catch {
-      // Cosmetic link only — never block `done` on an RPC hiccup.
-      return undefined
+    for (let start = fromBlock; start <= toBlock; start += this.logRangeBlocks) {
+      const end =
+        start + this.logRangeBlocks - 1n < toBlock ? start + this.logRangeBlocks - 1n : toBlock
+      const release = await readWithdrawalRelease(
+        this.client,
+        this.portal,
+        withdrawalId,
+        start,
+        end,
+      )
+      if (release) return release.txHash
     }
+    return undefined
   }
 
   async l1TxTimestampMs(txHash: Hex): Promise<number | undefined> {
@@ -144,6 +169,33 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
     } catch {
       return undefined
     }
+  }
+
+  async recoveryIn(
+    txHash: Hex,
+    executor: Address,
+    withdrawalId: Hex,
+  ): Promise<WithdrawalRecovery | undefined> {
+    const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
+    const recovered = parseEventLogs({
+      abi: StablecoinWithdrawalExecutorAbi,
+      eventName: "Recovered",
+      logs,
+      args: { withdrawalId },
+    }).find((log) => isAddressEqual(log.address, executor))
+    return recovered && { recipient: recovered.args.recipient, amount: recovered.args.amount }
+  }
+
+  async gasShareIn(txHash: Hex, executor: Address): Promise<bigint> {
+    const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
+    return parseEventLogs({
+      abi: WETH_WITHDRAWAL_ABI,
+      eventName: "Withdrawal",
+      logs,
+      args: { src: executor },
+    })
+      .filter((log) => isAddressEqual(log.address, MAINNET_WETH.toString()))
+      .reduce((sum, log) => sum + log.args.wad, 0n)
   }
 
   async receivedIn(txHash: Hex, recipient: Address): Promise<bigint | undefined> {

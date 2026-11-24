@@ -45,7 +45,7 @@ iac/scripts/lock-providers.sh            # re-record checksums, keep the pinned 
 iac/scripts/lock-providers.sh --upgrade  # move to the newest versions the constraints allow
 ```
 
-Rewrites the `.terraform.lock.hcl` of all five roots. Needs the registry, not AWS credentials. Commit what it writes. CI's `tf-check.sh` inits every root against its lock, so a missing or stale lock fails the PR.
+Rewrites the `.terraform.lock.hcl` of all configured roots. Needs the registry, not AWS credentials. Commit what it writes. CI's `tf-check.sh` inits every root against its lock, so a missing or stale lock fails the PR.
 
 Locks record `linux_amd64` and `darwin_arm64`. The `zh:` checksums already cover every platform; `darwin_arm64` is there so an operator's own `init` does not rewrite the tracked file.
 

@@ -1,8 +1,7 @@
 import type { CSSProperties } from "react"
 import { ChainIcon } from "../ChainIcon/ChainIcon"
 import { BrandIcon } from "../brand/BrandIcon/BrandIcon"
-import { ICONS } from "./coinIcons"
-import type { DepositTokenOption } from "../../features/sipa/loadDepositFacts"
+import { depositTokenIcon, ICONS } from "./coinIcons"
 import ethLogo from "../../assets/deposit/eth.svg"
 import wethLogo from "../../assets/deposit/weth.svg"
 import wbtcLogo from "../../assets/deposit/wbtc.svg"
@@ -11,13 +10,16 @@ import styles from "./CoinIcon.module.css"
 /** Where a coin is held: a chain, as the config names it, or the brand for the private balance. */
 export type CoinBadge = { id: number; name: string } | "brand"
 
-/** The coin, with the logo of where it is held as its badge; none without `badge`. */
+/**
+ * The coin, with the logo of where it is held as its badge; none without `badge`. A deposit token
+ * shows its symbol's logo.
+ */
 export function CoinIcon({
   token,
   size = 44,
   badge,
 }: {
-  token: Pick<DepositTokenOption, "icon">
+  token: { icon: string } | { symbol: string }
   size?: number
   badge?: CoinBadge
 }) {
@@ -26,7 +28,12 @@ export function CoinIcon({
       className={badge ? `${styles.coin} ww-badged` : styles.coin}
       style={{ "width": size, "height": size, "--coin-size": `${size}px` } as CSSProperties}
     >
-      <img src={token.icon} alt="" width={size} height={size} />
+      <img
+        src={"icon" in token ? token.icon : depositTokenIcon(token.symbol)}
+        alt=""
+        width={size}
+        height={size}
+      />
       {badge && (
         <span className={styles.coinBadge}>
           {badge === "brand" ? (
@@ -55,7 +62,7 @@ export function OriginTokenIcon({
   chain,
 }: {
   symbol: string
-  coins: readonly DepositTokenOption[]
+  coins: readonly { symbol: string }[]
   size?: number
   /** The chain the token is on, shown as its badge. */
   chain?: { id: number; name: string }

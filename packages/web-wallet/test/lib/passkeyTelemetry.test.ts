@@ -152,13 +152,15 @@ describe("the wallet's own errors", () => {
     const { PasskeyEnvelopeError, StoredAddressMismatchError } = await import(
       "@obsidion/front-core"
     )
-    const { PasskeyMismatchError } = await import("../../src/features/identity/passkeyAccount")
+    const { PasskeyMismatchError } = await import("../../src/features/identity/passkeyMismatch")
     const { HintedKeyMismatchError } = await import("../../src/platform/auth/WebAlphaAuthService")
     const { SignerKeyMismatchError } = await import("../../src/platform/auth/webauthnSigning")
     const { NoPasskeySessionError, SessionChangedError } = await import(
       "../../src/platform/auth/sessionErrors"
     )
-    const { GateCancelledError } = await import("../../src/features/identity/ceremonyGate")
+    const { GateCancelledError } = await import(
+      "@obsidion/wallet-features/engine/identity/ceremonyGate"
+    )
     const cases: [Error, string, string][] = [
       [new PasskeyMismatchError(), "refused", "passkey_mismatch"],
       [new HintedKeyMismatchError(), "refused", "passkey_mismatch"],

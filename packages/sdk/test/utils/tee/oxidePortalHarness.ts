@@ -13,6 +13,7 @@ import {
   deployNitroValidator,
   deployPlainWithdrawalExecutor,
   deployPortalFactory,
+  deployStablecoinWithdrawalExecutor,
   deployTeeRegistry,
   ADD_PASSKEY_SWEEP_FEE,
   DEPOSIT_SWEEP_FEE,
@@ -63,6 +64,9 @@ export const HARNESS_REGISTRATION_FEE = REGISTRATION_SWEEP_FEE
 export const HARNESS_WITHDRAWAL_FEE = ONE_ETH / 10n
 /** Receives `HARNESS_WITHDRAWAL_FEE`: a stand-in for the FPCFunder, with no code and no other inflow. */
 export const HARNESS_FEE_BENEFICIARY = `0x${"fee".padStart(40, "0")}` as Address
+/** The subsidy a stablecoin payout's finalization request names. No relayer watches a harness portal: a test releases
+ *  the burn at the portal, which never calls it. */
+export const HARNESS_STABLECOIN_SUBSIDY = `0x${"5b".repeat(20)}` as Address
 
 export interface AztecL1Wiring {
   registry: EthAddress
@@ -155,9 +159,11 @@ export interface DeploymentResultWithNitro {
   accountFactory?: Address
   /** The NamePortal the controller notifies a claimed name through — present only with `registration`. */
   namePortal?: Address
-  /** Every withdrawal settles into it; it takes `HARNESS_WITHDRAWAL_FEE` to `HARNESS_FEE_BENEFICIARY`,
+  /** A plain withdrawal settles into it; it takes `HARNESS_WITHDRAWAL_FEE` to `HARNESS_FEE_BENEFICIARY`,
    *  pays the relayer tip and forwards the rest. */
   plainWithdrawalExecutor: Address
+  /** A DAI payout to its recipient settles into it, at the plain executor's fee and beneficiary. */
+  stablecoinWithdrawalExecutor: Address
   registrationController?: Address
   /** Routes this stack's SIPAs to `portal`; its registration row charges the heavier tip. */
   forwardingTable: Address
@@ -398,6 +404,13 @@ export async function deploySandboxOxidePortalStack(
     owner,
     priceFeed,
   )
+  const stablecoinWithdrawalExecutor = await deployStablecoinWithdrawalExecutor(
+    extendedClient,
+    portal.address,
+    HARNESS_WITHDRAWAL_FEE,
+    EthAddress.fromString(HARNESS_FEE_BENEFICIARY),
+    priceFeed,
+  )
 
   return {
     tokenPortal: portal.address.toString() as Address,
@@ -411,6 +424,7 @@ export async function deploySandboxOxidePortalStack(
     namePortal,
     registrationController,
     plainWithdrawalExecutor: plainWithdrawalExecutor.toString() as Address,
+    stablecoinWithdrawalExecutor: stablecoinWithdrawalExecutor.toString() as Address,
     forwardingTable,
     depositSIPAImplementation,
     registrationSIPAImplementation,

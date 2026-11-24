@@ -17,7 +17,7 @@ import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { loadOxideManifestTuple } from "@obsidion/front-core/dist/oxide/loadOxideManifestTuple.js"
+import { loadOxideManifestTuple } from "@obsidion/front-core/headless"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import {

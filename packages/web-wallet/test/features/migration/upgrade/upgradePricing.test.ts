@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest"
 import { memoryStore, type QueryState } from "@obsidion/front-core"
 import { upgradePricing } from "../../../../src/features/migration/upgradeRunAccount"
-import type { SavingsPrice } from "../../../../src/session/pageChain"
+import type { SavingsPrice } from "@obsidion/front-core"
 import { sandboxConfig } from "../../../support/seedBootConfig"
 
 type Tuple = { token: string; underlying?: string }
@@ -22,8 +22,11 @@ const priced = (sharePrice: bigint, readAt: number, asset: string) =>
 
 async function pricing() {
   const config = await sandboxConfig()
-  const tuple = memoryStore<QueryState<Tuple>>({ status: "pending" })
-  const price = memoryStore<QueryState<SavingsPrice | null>>({ status: "pending" })
+  const tuple = memoryStore<QueryState<Tuple>>({ status: "pending", refreshing: false })
+  const price = memoryStore<QueryState<SavingsPrice | null>>({
+    status: "pending",
+    refreshing: false,
+  })
   // The chain holds the pinned tuple and the price alone: the pricing reads nothing but its inputs.
   const store = upgradePricing({
     config,
@@ -68,7 +71,7 @@ describe("upgradePricing", () => {
     const { tuple, price, store } = await pricing()
     tuple.set(ready({ token: DAI }))
     expect(store.get().settled).toBe(false)
-    price.set({ status: "failed", error: new Error("rpc down") })
+    price.set({ status: "failed", error: new Error("rpc down"), refreshing: false })
     expect(store.get()).toMatchObject({ settled: true, sharePrice: undefined })
     // No Savings: the price answers null.
     price.set(ready(null))

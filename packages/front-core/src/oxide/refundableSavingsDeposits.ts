@@ -65,6 +65,7 @@ export async function refundableSavingsDeposits(o: {
         amount === undefined ||
         log.blockNumber === null
       )
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error("The Savings deposit has incomplete refund inputs")
       descriptors.set(key, {
         messageKey: key,

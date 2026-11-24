@@ -34,7 +34,7 @@ import {
   deriveSharedSecret,
   type SipaK1Point,
 } from "../core/services/deposits/sipa/stealth"
-import type { SipaDeposit, SipaDepositFields } from "../engine/sipaDeposits"
+import type { SipaDeposit, SipaDepositFields } from "../engine/deposits/sipaDeposits"
 import { NATIVE_ETH, type SipaFundingToken } from "./sipaFunding"
 
 /**

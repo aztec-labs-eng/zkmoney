@@ -1,6 +1,6 @@
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
-import type { QueryFactory, QueryState } from "../../engine/query"
-import { derived, type ReadonlyStore } from "../../engine/store"
+import type { QueryFactory, QueryState } from "../../engine/runtime/query"
+import { derived, type ReadonlyStore } from "../../engine/store/store"
 import { deriveAllowanceState, type SponsoredAllowanceState } from "./allowanceState"
 import type { AllowanceUsage } from "./allowanceUsage"
 
@@ -80,11 +80,10 @@ export function sponsoredAllowance(
       for (;;) {
         const usage = await readUsage(counted, signal)
         const latest = count.get()
-        const current =
-          latest.status !== "ready" || (latest.value === counted && !latest.refreshing)
-        if (current || signal.aborted) return { of: counted, usage }
-        // The count was read again during this split, so split its latest read.
-        counted = latest.refreshing ? await count.read(signal) : latest.value
+        if (signal.aborted || latest.status !== "ready" || latest.value === counted)
+          return { of: counted, usage }
+        // A newer count landed during this split, so split it.
+        counted = latest.value
       }
     },
     stale: 0,

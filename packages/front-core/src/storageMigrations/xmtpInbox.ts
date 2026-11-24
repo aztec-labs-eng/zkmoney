@@ -3,10 +3,10 @@
  * identity and per inbox. Remove when no supported build older than the one that writes
  * `acct/xmtpInbox` v1 remains.
  */
-import type { Database, Write } from "../engine/database"
+import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { encodeRecord } from "../engine/persistentStore"
-import type { XmtpInboxRecord } from "../engine/xmtpInbox"
+import { encodeRecord } from "../engine/store/persistentStore"
+import type { XmtpInboxRecord } from "../engine/messaging/xmtpInbox"
 
 /** Older builds' key prefixes: the lowercase identity, or the inbox id, follows each. */
 export const LEGACY_INBOX_ID_PREFIX = "xmtp.v2.inboxId."

@@ -4,9 +4,12 @@
  * retired ens-gateway is not consulted.
  */
 
-import type { Contact, Contacts } from "@obsidion/front-core/dist/engine/contacts.js"
-import type { IStorageAdapter } from "@obsidion/front-core/dist/core/storages/adapter.js"
-import type { RegistryTagResolution } from "@obsidion/front-core/dist/core/services/RegistryTagResolver.js"
+import type {
+  Contact,
+  Contacts,
+  IStorageAdapter,
+  RegistryTagResolution,
+} from "@obsidion/front-core/headless"
 import type { HandshakeInlinePacket } from "./handshake.ts"
 import { log } from "./log.ts"
 

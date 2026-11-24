@@ -2,8 +2,8 @@ import type { ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
-import depositCopy from "../DepositScreen/DepositScreen.copy"
-import copy from "./DepositPrivacyDisclaimer.copy"
+import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositPrivacyDisclaimer/DepositPrivacyDisclaimer.copy"
 import styles from "./DepositPrivacyDisclaimer.module.css"
 
 /** The one rule of a private deposit, shown before an address is handed out. */

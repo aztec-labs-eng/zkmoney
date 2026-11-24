@@ -17,7 +17,8 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react"
 import { createPortal } from "react-dom"
-import { serviceStatus, useStore } from "@obsidion/front-core"
+import { serviceStatus } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { profiler, type ProfileReport, type ProfileRecord, type Category } from "./index"
 import { useSession } from "../session/session"
 import { useDomEffect } from "../ui/useDomEffect"
@@ -1117,7 +1118,7 @@ export function ProfilePanel() {
   const session = useSession()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     void profiler.install(session.page.config)
     // The same handle the panel drives, for scripted recordings from the console or a Playwright
@@ -1126,7 +1127,7 @@ export function ProfilePanel() {
   }, [session.page.config])
 
   // instrumentWallet is idempotent per wallet instance, so a re-render cannot double-wrap.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!walletBuilt) return
     void session.wallet.ready().then((wallet) => profiler.instrumentWallet(wallet))

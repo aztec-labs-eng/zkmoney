@@ -20,6 +20,7 @@ export function isFrozen(now = Date.now()): boolean {
 
 export function reloadAtFreeze(
   // Lazy: keeps the wallet store out of the boot chunk.
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
   reload = () => void import("./platform/storage/walletStorage").then((m) => m.reloadPage()),
   now = () => Date.now(),
 ): void {

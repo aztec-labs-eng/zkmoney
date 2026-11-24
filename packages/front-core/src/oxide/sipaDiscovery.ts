@@ -72,6 +72,7 @@ export async function setupSipaDiscovery(deps: {
   const { pxe, node, publicClient, tuple, network } = deps
   const { accountMetadataRegistry, portal, l2Broadcaster } = tuple
   if (!accountMetadataRegistry || !portal || !l2Broadcaster) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "oxide manifest lacks the SIPA surface " +
         "(accountMetadataRegistry / portal / l2Broadcaster) — " +
@@ -80,6 +81,7 @@ export async function setupSipaDiscovery(deps: {
   }
 
   if (!tuple.forwardingTable)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`oxide manifest entry ${tuple.version} lacks forwardingTable`)
   const manifest = {
     forwardingTable: tuple.forwardingTable,

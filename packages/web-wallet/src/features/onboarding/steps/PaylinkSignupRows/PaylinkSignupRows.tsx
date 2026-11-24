@@ -1,6 +1,6 @@
 import { formatUnits } from "viem"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
-import type { PaylinkSignupQuote } from "../../../paylink/paylinkSignupQuote"
+import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { DEPOSIT_TERMS_PENDING } from "../../../deposit/DepositTermsRows/DepositTermsRows"
 import copy from "./PaylinkSignupRows.copy"
 

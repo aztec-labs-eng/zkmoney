@@ -7,13 +7,8 @@ import {
   SettingsRow,
   StatusPill,
 } from "@obsidion/web-ds"
-import {
-  UNREAD,
-  useStore,
-  serviceStatus,
-  type QueryEntry,
-  type QueryState,
-} from "@obsidion/front-core"
+import { UNREAD, serviceStatus, type QueryState } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import type { AccountKeys, Row } from "../features/backupPasskey/accountKeys"
 import { AccountProtection } from "../features/backupPasskey/AccountProtection/AccountProtection"
@@ -34,14 +29,10 @@ import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import copy from "./PasskeysModal.copy"
 import { fmt } from "../lib/fmt"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../session/session"
 
 type KeysState = QueryState<AccountKeys | "unverified">
-
-const failedAt = (entry?: QueryEntry<AccountKeys | "unverified">): KeysState | undefined => {
-  const at = entry?.get()
-  return at?.status === "failed" ? at : undefined
-}
 
 /** A key's name from the user, else its manager. */
 const keyName = (row: Row, name?: string) => name || row.provider
@@ -163,18 +154,17 @@ export function PasskeysModal({
     contracts === "ready" && walletBuilt && address ? session.accountKeys(address) : undefined
   const state: KeysState = useStore(entry ?? UNREAD)
   const names = useStore(device, (s) => s.passkeyNames)
-  // The state a retry, or showing an entry whose read failed, waits to see replaced.
-  const [waiting, setWaiting] = useState(() => ({ entry, state: failedAt(entry) }))
-  if (waiting.entry !== entry) setWaiting({ entry, state: failedAt(entry) })
+  // The state a read the user asked for waits to see replaced.
+  const [asked, setAsked] = useState<KeysState>()
   const readAgain = () => {
     if (!entry) return
     entry.refresh()
-    setWaiting({ entry, state: entry.get() })
+    setAsked(entry.get())
   }
-  // Keys whose last re-read failed stay hidden until the next read lands.
+  // Keys whose last read failed stay hidden while a read is out.
   const settled =
-    state !== waiting.state &&
-    !(state.status === "ready" && state.error !== undefined && state.refreshing)
+    !(state.refreshing && (state.status === "failed" || state.error !== undefined)) &&
+    state !== asked
   const keys: AccountKeys | "unreadable" | "unverified" | undefined = !entry
     ? "unreadable"
     : !settled || state.status === "pending"
@@ -186,7 +176,7 @@ export function PasskeysModal({
 
   // The record the host reads.
   const saved = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (
       state.status === "ready" &&

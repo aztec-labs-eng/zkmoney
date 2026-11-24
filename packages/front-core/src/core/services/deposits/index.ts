@@ -1,4 +1,4 @@
-export * from "../../../engine/sipaDeposits"
+export * from "../../../engine/deposits/sipaDeposits"
 export * from "./sipaCredits"
 export * from "./depositAmounts"
 export * from "./depositArrival"

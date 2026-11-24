@@ -65,12 +65,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   deriveBootstrapKey: () => ({ address: `0x${"b0".repeat(20)}` }),
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => ({ kind: "generations" }),
-}))
-vi.mock("../../../src/features/registration/generationAddresses", () => ({
-  generationAddresses: () => () => ({}),
-}))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys })
 vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
   buildBackupAddDeps: h.buildBackupAddDeps,
@@ -102,7 +96,11 @@ let root: Root
 let container: HTMLDivElement
 let flow: ReturnType<typeof makeFlowDeps>
 let rotations: BackupRotations
-const chain = () => ({ wallet: h.obsidionWallet, contractService: {} })
+const chain = () => ({
+  wallet: h.obsidionWallet,
+  contractService: {},
+  oxideGenerations: async () => ({ kind: "generations" } as never),
+})
 
 const flush = async (rounds = 1) => {
   for (let i = 0; i < rounds; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 0)))

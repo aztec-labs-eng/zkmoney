@@ -8,7 +8,7 @@ import {
 } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
 import { BY_TAG_FAILURE_CODES } from "../../../src/features/onboarding/findPasskeyByTag"
-import { PasskeyMismatchError } from "../../../src/features/identity/passkeyAccount"
+import { PasskeyMismatchError } from "../../../src/features/identity/passkeyMismatch"
 import { PasskeySetUnreadError } from "../../../src/features/onboarding/oxideOnboarding"
 import {
   classifyEntryFailure,

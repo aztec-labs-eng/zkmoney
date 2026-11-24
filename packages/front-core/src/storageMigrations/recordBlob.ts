@@ -2,9 +2,9 @@
  * Storage migration: the blob older builds' `RecordStorage` kept for a store, one JSON object of
  * records by key. Remove when no storage migration under this directory carries one.
  */
-import type { Write } from "../engine/database"
+import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { encodeRecord } from "../engine/persistentStore"
+import { encodeRecord } from "../engine/store/persistentStore"
 
 /**
  * Stages, in `w`, each record `toRecord` makes of the blob at `key`, under `prefix` by `id`. No blob

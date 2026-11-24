@@ -34,8 +34,17 @@ export * from "./token/transferEventSource.js"
 export * from "./withdrawal/withdrawalMemo.js"
 export * from "./withdrawal/withdrawEventSource.js"
 
-export { plainUserPayload, registerBroadcaster } from "./withdrawal/plainWithdrawal.js"
-export type { WithdrawalDeployment, WithdrawalOptions } from "./withdrawal/plainWithdrawal.js"
+export {
+  plainUserPayload,
+  registerBroadcaster,
+  stablecoinUserPayload,
+} from "./withdrawal/plainWithdrawal.js"
+export type {
+  StablecoinPayout,
+  SwappedStablecoinPayout,
+  WithdrawalDeployment,
+  WithdrawalOptions,
+} from "./withdrawal/plainWithdrawal.js"
 export * from "./migration/metadataMigrationContext.js"
 export * from "./token/depositReceipt.js"
 export * from "./migration/migrationDeposit.js"

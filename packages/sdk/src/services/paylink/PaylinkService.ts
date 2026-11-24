@@ -85,7 +85,6 @@ import type {
 import { preparePaylinkClaimSubmit } from "./claim/paylinkClaimSubmit.js"
 import {
   assertLinkChain,
-  encodePaylinkInline,
   decodePaylinkInline,
   encodePaylinkLocatorPayload,
 } from "./link/paylinkInlineCodec.js"
@@ -125,11 +124,6 @@ import {
 } from "./escrow/paylinkRecovery.js"
 
 export type { PaylinkNoteView } from "./escrow/paylinkNoteData.js"
-
-// Paylink claim-link domain. Prod default; override per environment via the
-// PAYLINK_DOMAIN env var (e.g. https://claim.staging.zk.money for staging), mirroring the
-// backend's ALLOWED_PAYLINK_DOMAINS env pattern.
-const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://paylink.zk.money"
 
 /** Client-side mirror of the contract's `assert_windows`, so a bad window fails before proving. */
 export function assertPaylinkWindow(window: PaylinkWindow): void {
@@ -1270,18 +1264,6 @@ export class PaylinkService extends ServiceBase {
         fallbackKeyHash: params.fallbackKeyHash,
       },
     })
-  }
-
-  /**
-   * Generate a self-contained payment link. The whole reconstruction payload rides inline in
-   * the URL fragment as plaintext CBOR — no server, no encryption (the link is a bearer secret).
-   * @param params - Paylink parameters to encode
-   * @returns the payment link URL
-   */
-  public async generatePaymentLink(params: PaylinkParams): Promise<string> {
-    // URL: <PAYLINK_DOMAIN>/claim#<base64url-cbor> (default paylink.zk.money). The payload rides in
-    // the fragment so it never reaches a static host's request logs or Referer headers.
-    return `${DOMAIN}/claim#${encodePaylinkInline(params)}`
   }
 
   /**

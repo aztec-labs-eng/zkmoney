@@ -61,9 +61,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { computeStealthRecipientHash } from "@obsidion/sdk"
-import { openDatabase, type Database } from "../src/engine/database"
-import { memoryBackend } from "../src/engine/memoryBackend"
-import { createSipaDeposits, type SipaDeposits } from "../src/engine/sipaDeposits"
+import { openDatabase, type Database } from "../src/engine/store/database"
+import { memoryBackend } from "../src/engine/store/memoryBackend"
+import { createSipaDeposits, type SipaDeposits } from "../src/engine/deposits/sipaDeposits"
 import { computeAccountSIPAAddress } from "../src/core/services/deposits/sipa/sipaAddress"
 import { deriveSelfSipaKey, deriveStealthKey } from "../src/oxide/oxideAccountKeys"
 import { createResolverWindow, SELF_SLOTS } from "../src/oxide/resolverPayments"

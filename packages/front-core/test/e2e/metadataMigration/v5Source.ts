@@ -16,8 +16,8 @@ const V5_CONTRACTS = { network: "sandbox", contracts: {} }
 
 /**
  * A frozen Oxide v5 source that the web wallet's v5 bundle reads and refunds: the pinned runner's portal on the
- * destination's token, funded for the account that `secret` and `passkey` derive on Aztec v5. The bundle runs in a
- * headless browser, as in the web wallet.
+ * destination's token, funded for the account that `secret` and `passkey` derive on Aztec v5. The source node is
+ * stopped, and the bundle reads the runner's snapshot from a headless browser, as in the web wallet.
  */
 export async function prepareV5FrozenSource(
   sandbox: OxideTokenSandbox,
@@ -42,22 +42,14 @@ export async function prepareV5FrozenSource(
       deposits: async () => descriptors,
     })
     const secretKey = secret.toString()
-    const address = await bundle.open({
+    // Sign-in derives the address without a node.
+    const address = await bundle.accountAddress({
       secretKey,
-      l1ChainId: foundry.id,
       network: V5_CONTRACTS.network,
       contracts: V5_CONTRACTS,
-      proverEnabled: false,
     })
-    // Sign-in derives the same address without a node.
-    if (
-      (await bundle.accountAddress({
-        secretKey,
-        network: V5_CONTRACTS.network,
-        contracts: V5_CONTRACTS,
-      })) !== address
-    )
-      throw new Error("The v5 bundle derives two addresses for one account")
+    await bundle.close()
+    bundle = undefined
     const frozen = await fundAndFreezeV5Source(v5, {
       l1RpcUrl: L1_URL,
       l1: relayerWallet,
@@ -65,8 +57,25 @@ export async function prepareV5FrozenSource(
       destinationRollup: (
         await sandbox.node.getNodeInfo()
       ).l1ContractAddresses.rollupAddress.toString() as Address,
+      readFrom: "snapshot",
     })
     descriptors.push(...frozen.descriptors)
+    // A fresh browser, which holds nothing it read from the stopped node.
+    bundle = await startV5Bundle({
+      nodeUrl: frozen.nodeUrl,
+      l1RpcUrl: L1_URL,
+      enclaveUrl: v5.tuple.enclaveUrl!,
+      passkey,
+      deposits: async () => descriptors,
+    })
+    const opened = await bundle.open({
+      secretKey,
+      l1ChainId: foundry.id,
+      network: V5_CONTRACTS.network,
+      contracts: V5_CONTRACTS,
+      proverEnabled: false,
+    })
+    if (opened !== address) throw new Error("The v5 bundle derives two addresses for one account")
     return { ...frozen, tuple: v5.tuple, bundle, address, stop }
   } catch (error) {
     await stop().catch(() => {})

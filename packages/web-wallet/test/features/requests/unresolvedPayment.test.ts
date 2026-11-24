@@ -4,11 +4,12 @@ import {
   clearPayment,
   holdPayment,
   paymentHeld,
-} from "../../../src/features/requests/unresolvedPayment"
+} from "@obsidion/wallet-features/engine/requests/unresolvedPayment"
 import { DEVICE_KEYS, deviceState } from "../../../src/platform/storage/deviceKeys"
 
 const A = "0x00000000000000000000000000000000000000aA"
 const B = "0x00000000000000000000000000000000000000bB"
+const NOW = 1_700_000_000_000
 
 /** A page over `entries`; `durable` says whether its database outlives the page. */
 async function page(entries = new Map<string, string>(), durable = true) {
@@ -23,7 +24,7 @@ describe("unresolved request payments", () => {
 
   it("holds a payee's address in the page's device state until the payer clears it", async () => {
     const { db, device } = await page()
-    await holdPayment(db, "mainnet", A, "s1")
+    await holdPayment(db, "mainnet", A, "s1", NOW)
     expect(paymentHeld(device.get(), "mainnet", A.toLowerCase() as typeof A)).toBe(true)
     expect(paymentHeld(device.get(), "mainnet", B)).toBe(false)
     expect(paymentHeld(device.get(), "testnet", A)).toBe(false)
@@ -33,7 +34,7 @@ describe("unresolved request payments", () => {
 
   it("lets a refused approval drop only its own hold", async () => {
     const { db, device } = await page()
-    await holdPayment(db, "mainnet", A, "s1")
+    await holdPayment(db, "mainnet", A, "s1", NOW)
     await clearPayment(db, "mainnet", A, "s2")
     expect(paymentHeld(device.get(), "mainnet", A)).toBe(true)
     await clearPayment(db, "mainnet", A, "s1")
@@ -42,9 +43,9 @@ describe("unresolved request payments", () => {
 
   it("refuses another send's hold until the payer clears it, and keeps the first", async () => {
     const { db, device } = await page()
-    await holdPayment(db, "mainnet", A, "s1")
-    await holdPayment(db, "mainnet", A, "s1")
-    await expect(holdPayment(db, "mainnet", A, "s2")).rejects.toMatchObject({
+    await holdPayment(db, "mainnet", A, "s1", NOW)
+    await holdPayment(db, "mainnet", A, "s1", NOW)
+    await expect(holdPayment(db, "mainnet", A, "s2", NOW)).rejects.toMatchObject({
       code: "deposit.sendHeld",
     })
     await clearPayment(db, "mainnet", A, "s2")
@@ -81,7 +82,7 @@ describe("unresolved request payments", () => {
 
   it("refuses the approval when the saved holds cannot be read", async () => {
     const { db } = await page(new Map([[DEVICE_KEYS.unresolvedPayments, "{"]]))
-    await expect(holdPayment(db, "mainnet", A, "s1")).rejects.toMatchObject({
+    await expect(holdPayment(db, "mainnet", A, "s1", NOW)).rejects.toMatchObject({
       code: "deposit.holdUnsaved",
     })
   })
