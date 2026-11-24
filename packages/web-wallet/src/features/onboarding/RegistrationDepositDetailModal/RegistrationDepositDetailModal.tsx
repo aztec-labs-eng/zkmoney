@@ -17,6 +17,7 @@ import {
   reservedUntil,
   type RegistrationFunding,
   type L1ExitStage,
+  registrationOverLimit,
 } from "@obsidion/front-core"
 import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
@@ -61,7 +62,6 @@ import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/Broadcas
 import {
   DepositAddressRow,
   DepositPayBlock,
-  registrationOverLimit,
   useRegistrationFunding,
 } from "../steps/DepositAddress/DepositAddress"
 import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
