@@ -6,7 +6,6 @@
 import {
   currentUserAgentInfoSync,
   leadsWithPhoneHandoff,
-  type LaptopCreation,
   type SheetReopen,
 } from "@obsidion/passkey-web"
 import { fireOnboardingEvent } from "../../lib/analytics"
@@ -21,7 +20,7 @@ const os = () => currentUserAgentInfoSync().osFamily
  * channel, where the card leads it.
  */
 export function phoneHandoffReopened(
-  creation: LaptopCreation,
+  creation: Parameters<typeof leadsWithPhoneHandoff>[0]["creation"],
   reopened: SheetReopen,
   fire: typeof fireOnboardingEvent,
 ): void {

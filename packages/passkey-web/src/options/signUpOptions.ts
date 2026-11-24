@@ -94,20 +94,21 @@ export const ignoresHintsFor = (ua: UserAgentInfo): boolean =>
 /**
  * Whether the sheet a closed prompt re-opens leads with the hand-off to the phone: on a Windows or
  * Linux laptop outside Google Chrome, where no Google Password Manager can keep the passkey on the
- * computer. A prompt the browser refused before it opened re-opens without it.
+ * computer. A prompt the browser refused before it opened re-opens without it. `creation` is the
+ * one the sheet offered, read only for whether it kept the passkey here and the managers it admitted.
  */
 export const leadsWithPhoneHandoff = ({
   creation,
   os,
   reopened,
 }: {
-  creation: LaptopCreation
+  creation: { local: boolean; managers?: readonly string[] }
   os: OsFamily
   reopened?: SheetReopen
 }): boolean =>
   reopened === "unfinished" &&
   (os === "windows" || os === "linux") &&
-  !(creation.local && creation.managers.includes("gpm"))
+  !(creation.local && creation.managers?.includes("gpm"))
 
 /** Where a preference lands, first offered wins. */
 const FALLBACK: Readonly<Record<SignUpChoice, readonly SignUpChoice[]>> = {

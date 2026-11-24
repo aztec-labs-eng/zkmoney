@@ -106,7 +106,12 @@ import {
   type LinkDeposit,
 } from "./tagClaim"
 import { prewarmGoldenTicket } from "./goldenTicket"
-import { classifyCreateFailure, type CreateAttempt, type CreateTypes } from "./createFailure"
+import {
+  classifyCreateFailure,
+  type CreateAttempt,
+  type CreateFailure,
+  type CreateTypes,
+} from "./createFailure"
 import {
   signupTransition,
   type InviteNote,
@@ -201,6 +206,16 @@ export interface SignupFront {
   inAppHold(): boolean
   /** The status a creation reports through, scoped to the passkey attempt `own`. */
   attemptStatus(own: unknown): (status: string) => void
+  /**
+   * The creation sheet re-opens after a creation that offered `creation` ended as `reopened`: the
+   * front counts, through the signup's `fire`, what it leads that sheet with. A link's signup never
+   * calls it.
+   */
+  sheetReopened(
+    creation: CreateTypes["creation"],
+    reopened: Extract<CreateFailure, { kind: "reopen" }>["reopened"],
+    fire: SignupIo["fireOnboarding"],
+  ): void
 }
 
 /** A dev build's `?mock=` preview, which fakes every backend step (`dev/mockOnboarding.ts`). */
@@ -807,10 +822,11 @@ export function openSignupFlow<P extends CreateTypes>(
       if (!PASSKEY_STEP_CODE.test(code))
         io.fireOnboarding("onboarding_failed", { step: "account", code })
       const creating = lastAttempt === CREATE_PASSKEY
+      const tried = creating ? attempted : undefined
       // Only a fresh create can start again in another browser: a reuse, or any attempt in a
       // browser that holds an account, needs an account that browser doesn't have.
       const classified = classifyCreateFailure(session.page.platform, err, {
-        attempted: creating ? attempted : undefined,
+        attempted: tried,
         portable: creating && !session.identity.get().value,
         fastRefusals,
       })
@@ -823,6 +839,8 @@ export function openSignupFlow<P extends CreateTypes>(
       else if (failure.kind === "reopen") {
         restartId = failure.restart
         reopen = { openOn: failure.openOn, reopened: failure.reopened }
+        if (!fromPaylink && tried?.creation)
+          front.sheetReopened(tried.creation, failure.reopened, io.fireOnboarding)
         void createAccountStep()
       }
     } finally {

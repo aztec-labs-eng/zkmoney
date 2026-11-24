@@ -27,7 +27,7 @@ import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
-import { inboundInvite } from "../../invite/inboundInvite"
+import { inboundInvite } from "@obsidion/wallet-features/engine/invite/inboundInvite"
 import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passkey-web"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
@@ -777,7 +777,16 @@ export function OnboardingScreen({
         details={ticketSplit}
         tag={handle}
         onPick={flow.warn}
-        phoneHandoff={fromPaylink ? undefined : { invite: inboundInvite() }}
+        phoneHandoff={
+          fromPaylink
+            ? undefined
+            : {
+                invite: inboundInvite(
+                  rendered.page.platform.storage.deviceStash,
+                  rendered.page.now(),
+                ),
+              }
+        }
       />
     ) : draftBusy ? (
       <PhoneSteps

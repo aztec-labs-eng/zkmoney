@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ONBOARDING_EVENT_PROPS } from "../../../backend/zkmoney-api/src/routes/events"
-import { captureInboundInvite, inboundInvite } from "../../src/features/invite/inboundInvite"
+import {
+  captureInboundInvite,
+  inboundInvite,
+} from "@obsidion/wallet-features/engine/invite/inboundInvite"
+import { deviceStash } from "../../src/platform/storage/rollupStorage"
 import { ATTRIBUTED_EVENTS } from "../../src/lib/analytics"
 import {
   ATTRIBUTION_TTL_MS,
@@ -111,8 +115,8 @@ describe("phoneLinkUrl", () => {
     window.history.replaceState(null, "", "/?invite=abcd1234")
     captureLandingSource(0)
     const url = phoneLinkUrl("abcd1234")
-    captureInboundInvite(url, 0)
-    expect(inboundInvite(0)).toBe("abcd1234")
+    captureInboundInvite(deviceStash, url, 0)
+    expect(inboundInvite(deviceStash, 0)).toBe("abcd1234")
     expect(attribution(url, "").channel).toBe("phone_link")
   })
 })
