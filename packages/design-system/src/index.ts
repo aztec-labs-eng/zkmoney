@@ -232,6 +232,7 @@ export { EntryTiles } from "./components/EntryTiles"
 export { SectionHeader, type SectionHeaderProps } from "./components/SectionHeader"
 export { AvatarStack, type AvatarStackProps } from "./components/AvatarStack"
 export { CountBadge, type CountBadgeProps } from "./components/CountBadge"
+export { NotificationRow, type NotificationRowProps } from "./components/NotificationRow"
 export { PillButton, type PillButtonProps } from "./components/PillButton"
 export {
   PromoCarousel,

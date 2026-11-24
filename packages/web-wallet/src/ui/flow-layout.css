@@ -205,7 +205,8 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     text-align: right;
   }
   .ww-invite .ww-invite__topbar {
-    padding: calc(20px + var(--ww-safe-area-top)) calc(16px + var(--ww-safe-area-right)) 20px calc(16px + var(--ww-safe-area-left));
+    padding: calc(20px + var(--ww-safe-area-top)) calc(16px + var(--ww-safe-area-right)) 20px
+      calc(16px + var(--ww-safe-area-left));
     gap: 12px;
     flex-wrap: wrap;
   }
@@ -214,7 +215,8 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     flex-wrap: wrap;
   }
   .ww-invite .ww-invite__center {
-    padding: 24px calc(16px + var(--ww-safe-area-right)) calc(24px + var(--ww-safe-area-bottom)) calc(16px + var(--ww-safe-area-left));
+    padding: 24px calc(16px + var(--ww-safe-area-right)) calc(24px + var(--ww-safe-area-bottom))
+      calc(16px + var(--ww-safe-area-left));
   }
   .ww-invite .ww-invite__content--landing {
     min-width: 0;
@@ -243,22 +245,29 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     background: var(--surface-dark);
     box-shadow: none;
   }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__item {
-    border-radius: 16px;
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row {
+    padding: var(--space-12);
+    border-radius: var(--radius-16);
     background: rgba(var(--ink-rgb), 0.04);
     box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
   }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__row {
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row__open {
     flex-wrap: wrap;
   }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__title {
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row__text {
+    flex-basis: 150px;
+  }
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row__title {
     white-space: normal;
     overflow: visible;
     overflow-wrap: anywhere;
   }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__dismiss {
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row__dismiss {
     width: 32px;
     height: 44px;
     opacity: 1;
+  }
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row__dismiss-slot {
+    width: 32px;
   }
 }

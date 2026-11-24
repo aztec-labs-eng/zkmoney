@@ -19,11 +19,6 @@
     gap: 8px;
     padding: 8px 16px 16px;
   }
-  :is(:global(.ww-shell), :global(.ww-invite))
-    :global(.ww-modal):global(.ww-notifications)
-    .notificationsBody {
-    flex-basis: 150px;
-  }
 }
 :is(:global(.ww-shell), :global(.ww-invite)) .notificationsHead {
   display: flex;
@@ -41,19 +36,10 @@
 }
 :is(:global(.ww-shell), :global(.ww-invite)) .notificationsList {
   overflow-y: auto;
-  padding: 8px;
-}
-:is(:global(.ww-shell), :global(.ww-invite))
-  :is(:global(.ww-shell), :global(.ww-invite))
-  .notificationsBody {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  padding: var(--space-8) 0;
 }
 :is(:global(.ww-shell), :global(.ww-invite)) .notificationsHeadActions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-12);
 }

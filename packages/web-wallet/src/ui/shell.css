@@ -82,7 +82,7 @@
 }
 
 :is(.ww-shell, .ww-invite) {
-  --ww-notifications-width: 344px;
+  --ww-notifications-width: 360px;
   /* Inherited: the UA tap highlight is a hard square on whichever node the browser picks. */
   -webkit-tap-highlight-color: transparent;
 }
@@ -5864,7 +5864,8 @@ details[open] .ww-withdraw__warning-chevron {
   }
 }
 /* Hangs from the bell's right edge (frame 2621:44017), 8px below it, and opens leftward. The bell
-   sets the room and shift that keep it inside the top bar, clear of the side rail. */
+   sets the room and shift that keep it inside the top bar, clear of the side rail. Figma
+   2685:43538 draws it 360px wide on the dark surface, a 1px solid border and 16px corners. */
 :is(.ww-shell, .ww-invite) .ww-notifications {
   position: absolute;
   top: calc(100% + var(--space-8));
@@ -5874,33 +5875,12 @@ details[open] .ww-withdraw__warning-chevron {
   max-height: 420px;
   display: flex;
   flex-direction: column;
-  border-radius: 20px;
-  background: var(--surface-sheet);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.07), 0 16px 40px rgba(0, 0, 0, 0.5);
+  box-sizing: border-box;
+  border: 1px solid var(--border-solid);
+  border-radius: var(--radius-16);
+  background: var(--surface-dark);
+  box-shadow: var(--shadow-menu);
   overflow: hidden;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 10px 12px;
-  border-radius: 14px;
-  text-align: left;
-  cursor: pointer;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__row:hover {
-  background: var(--surface-card);
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__desc,
-:is(.ww-shell, .ww-invite) .ww-notifications__time {
-  font-size: 12px;
-  color: var(--text-secondary);
 }
 /* Colored like the bell ring: gold while the tab must stay open, green after. */
 .ww-tabline {
@@ -5924,31 +5904,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-tabline--safe {
   color: var(--accent-green);
 }
-/* A failure reason has to be readable in the panel: wrap to three lines rather than clip to one. */
-:is(.ww-shell, .ww-invite) .ww-notifications__desc {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__time {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__time {
-  flex: none;
-  display: flex;
-  align-items: center;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  background: var(--accent-green, #4ade80);
-}
 :is(.ww-shell, .ww-invite) .ww-notifications__toast {
   position: absolute;
   top: calc(100% + var(--space-8));
@@ -5961,34 +5916,6 @@ details[open] .ww-withdraw__warning-chevron {
   animation: ww-fade-in 160ms ease-out;
 }
 /* The toast carries failure reasons too: wrap them at every width instead of clipping to one line. */
-:is(.ww-shell, .ww-invite) .ww-notifications__item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__item .ww-notifications__row {
-  flex: 1;
-  min-width: 0;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__dismiss {
-  flex: none;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 9999px;
-  color: var(--text-secondary);
-  opacity: 0;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__item:hover .ww-notifications__dismiss,
-:is(.ww-shell, .ww-invite) .ww-notifications__item:focus-within .ww-notifications__dismiss {
-  opacity: 1;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__dismiss:hover {
-  background: rgba(var(--ink-rgb), 0.12);
-  color: var(--text-primary);
-}
 :is(.ww-shell, .ww-invite) .ww-notifications__clear {
   font-size: 12px;
   font-weight: 500;

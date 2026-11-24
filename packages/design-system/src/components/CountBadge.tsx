@@ -4,8 +4,9 @@ export interface CountBadgeProps {
   label?: string
   /** "sm" is the 16px pill inside a `PillButton`, as "Filters 3". Default "md", 20px. */
   size?: "sm" | "md"
-  /** "neutral" is the quiet glass capsule beside a group label, as "Received 2". Default "brand". */
-  tone?: "brand" | "neutral"
+  /** "neutral" is the quiet glass capsule beside a group label, as "Received 2"; "gradient" the
+   * notification panel's brand-gradient "4 new". Default "brand". */
+  tone?: "brand" | "neutral" | "gradient"
   /** What the pill reads, as "3 new". Default the bare count. */
   text?: string
 }
@@ -16,7 +17,9 @@ export function CountBadge({ count, label, size = "md", tone = "brand", text }: 
     <span
       className={`zkm-count-badge${
         tone === "neutral" ? " zkm-count-badge--neutral" : " zkm-on-brand"
-      }${size === "sm" ? " zkm-count-badge--sm" : ""}`}
+      }${tone === "gradient" ? " zkm-count-badge--gradient" : ""}${
+        size === "sm" ? " zkm-count-badge--sm" : ""
+      }`}
       aria-label={label}
     >
       {text ?? count}
