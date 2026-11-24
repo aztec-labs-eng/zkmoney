@@ -3,7 +3,10 @@
  * another generation's session when that node runs another Aztec generation.
  */
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { SourceChain } from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
+import type {
+  OpenSourceChain,
+  SourceChain,
+} from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
 import type { RootSignerAuth } from "./rootSigner"
 import { openSourceGenerationSession, type SourcePage } from "./sourceGeneration"
 import { openSourceRollupWallet, type SourceRollupWallet } from "./sourceRollupWallet"
@@ -29,3 +32,9 @@ export async function sourceChain(
     }
   return { kind: "pxe", ...(await openSourceRollupWallet(config, nodeUrl, active, auth)) }
 }
+
+/** {@link sourceChain} on `page` with `auth`, as the migration's readers take it from their caller. */
+export const sourceChainOpener =
+  (page: SourcePage, auth: RootSignerAuth): OpenSourceChain =>
+  (active, current, historic) =>
+    sourceChain(page, active, current, historic, auth)

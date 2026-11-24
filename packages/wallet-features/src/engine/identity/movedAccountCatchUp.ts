@@ -26,7 +26,6 @@ import {
   type WalletIdentity,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { markRotatedHere } from "../migration/upgradeLock"
 import { markMovedAccount, movedAccount, sameAddress } from "./movedAccount"
 import {
   accountSaved,
@@ -103,6 +102,8 @@ export interface CatchUpDeps<S extends CatchUpSession = CatchUpSession> {
     identity: WalletIdentity,
     stillOwns?: () => boolean,
   ) => Promise<void>
+  /** Marks `to` as the account `from` moved to here, so what `from` settled stays settled. */
+  markRotated: (page: S["page"], from: string, to: string) => void
   /** Reloads the page into `address` when the session switched to it. */
   reload: (session: S, address: string) => unknown
 }
@@ -263,14 +264,14 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
 /** The identity row follows the account; a row naming the address already, or none, stays. */
 async function moveIdentity<S extends CatchUpSession>(
   session: S,
-  deps: Pick<CatchUpDeps<S>, "saveIdentity">,
+  deps: Pick<CatchUpDeps<S>, "saveIdentity" | "markRotated">,
   address: string,
   stillOwns?: () => boolean,
 ): Promise<void> {
   const identity = session.identity.get().value
   if (!identity || sameAddress(identity.address, address)) return
   await deps.saveIdentity(session.page, { ...identity, address }, stillOwns)
-  markRotatedHere(session.page, identity.address, address)
+  deps.markRotated(session.page, identity.address, address)
 }
 
 /**
@@ -281,7 +282,7 @@ async function moveIdentity<S extends CatchUpSession>(
  */
 async function finishSwitch<S extends CatchUpSession>(
   session: S,
-  deps: Pick<CatchUpDeps<S>, "saveIdentity" | "reload" | "applySnapshot">,
+  deps: Pick<CatchUpDeps<S>, "saveIdentity" | "markRotated" | "reload" | "applySnapshot">,
   keys: OnboardingKeys,
   record: RecordedKey,
   slot: PrfSlot,

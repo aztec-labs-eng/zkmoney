@@ -1,4 +1,6 @@
 /** Money formatting every front shares: whole cents, dollar figures and coin figures. */
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { groupedCents } from "./groupedCents"
 
 /** Whole cents, rounded up or down in the token's integer arithmetic. */
 export function toCents(amount: bigint, decimals: number, up: boolean): bigint {
@@ -15,11 +17,24 @@ export function usdFromCents(cents: bigint): string {
   return `${sign}$${(abs / 100n).toLocaleString("en-US")}.${String(abs % 100n).padStart(2, "0")}`
 }
 
+/**
+ * `$1,234.56` from base units with the cents truncated, as the ticking Savings balance shows them;
+ * every Savings dollar figure uses it so none disagrees with the balance by a cent.
+ */
+export function usdAtomicFloor(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
+  return usdFromCents(toCents(atomic, decimals, false))
+}
+
 /** `$1,234.56` — a balance string with thousands separators. */
 export function usdBalance(balance: string): string {
   const n = Number(balance)
   if (!Number.isFinite(n)) return `$${balance}`
   return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+/** `0.25 USDC` / `1,200 DAI`: a token amount by {@link groupedCents}. */
+export function tokenFigure(display: string, symbol: string): string {
+  return `${groupedCents(display) ?? display} ${symbol}`
 }
 
 /** Request-link face: grouped dollars, or "Any amount" when the row carries no fixed amount. */

@@ -14,8 +14,8 @@ import {
 import { providerNameFor, type BackupAddOptions, type UserAgentInfo } from "@obsidion/passkey-web"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import type { BackupStep } from "../../../src/features/backupPasskey/backupFailure"
-import type { EntryFacts } from "../../../src/features/backupPasskey/backupPasskeyFacts"
+import type { BackupStep } from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
+import type { EntryFacts } from "@obsidion/wallet-features/engine/backupPasskey/backupPasskeyFacts"
 import {
   pendingRecord,
   promptsLine,
@@ -30,8 +30,16 @@ import {
   type EntryInput,
   type KeysRead,
   type MoveTokens,
-} from "../../../src/features/backupPasskey/backupScreen"
-import { createdRecord, PLAN, sent, signedRecord, SIPA, word } from "../../support/backupAdd"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import {
+  createdRecord,
+  PLAN,
+  sent,
+  signedRecord,
+  SIPA,
+  word,
+  BACKUP_PASSKEY,
+} from "../../support/backupAdd"
 
 const DAI = 10n ** 18n
 const MIN = 60_000
@@ -95,6 +103,7 @@ const select = (over: Partial<BackupScreenInput> = {}): BackupScreen =>
     keys: KEYS,
     saved: null,
     deps: "ready",
+    passkey: BACKUP_PASSKEY,
     addable: true,
     laptop: false,
     busy: false,

@@ -42,6 +42,16 @@ export type SourceChain =
   | { kind: "pxe"; wallet: ObsidionWallet; account: ObsidionAccount }
   | { kind: "generation"; session: SourceGenerationSession }
 
+/**
+ * Opens the account's chain on `historic`, a retired tuple, from `active`, the account on this
+ * rollup. The front opens it: another generation's session runs from that generation's own bundle.
+ */
+export type OpenSourceChain = (
+  active: { wallet: ObsidionWallet; account: ObsidionAccount },
+  current: OxideEnvTuple,
+  historic: OxideEnvTuple,
+) => Promise<SourceChain>
+
 /** The derivations a scan finds the account's SIPAs with. */
 export interface SipaDerivation {
   deriveStealthKey: typeof deriveStealthKey

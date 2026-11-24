@@ -1,7 +1,7 @@
 // The sign-in flow on /enter: its arrival, the tag field, the completion writes and the reload guard.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { service } from "@obsidion/front-core"
-import { RESOLVE_DEBOUNCE_MS } from "../../../src/features/onboarding/EnterAppScreen/signInFlow"
+import { RESOLVE_DEBOUNCE_MS } from "@obsidion/wallet-features/engine/onboarding/signInFlow"
 import { closeSession } from "../../../src/session/session"
 import { savedIdentity } from "../../support/identity"
 import { committed, seedDeviceKeys } from "../../support/page"

@@ -2,19 +2,22 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { failureLine, type BackupFailure } from "../../../src/features/backupPasskey/backupFailure"
-import { relandingCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import {
+  failureLine,
+  type BackupFailure,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
+import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupActions,
   BackupScreen,
   Tracked,
-} from "../../../src/features/backupPasskey/backupScreen"
-import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import { AddingScreen } from "../../../src/features/backupPasskey/screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen"
 import { DoneScreen } from "../../../src/features/backupPasskey/screens/DoneScreen/DoneScreen"
 import { FinishScreen } from "../../../src/features/backupPasskey/screens/FinishScreen/FinishScreen"
-import finishCopy from "../../../src/features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
+import finishCopy from "@obsidion/wallet-features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
 import { closeSession } from "../../../src/session/session"
 import stepsCopy from "../../../src/ui/MoveSteps/MoveSteps.copy"

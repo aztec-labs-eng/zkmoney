@@ -44,7 +44,6 @@ export function installDesktopBridge(): void {
   delete (window as { ethereum?: unknown }).ethereum
 }
 
-
 /** Discovery's record of a published address before anything was sent to it. */
 export async function seedPublishedAddress(session: Session, sipaAddress: Address): Promise<void> {
   const messageSecret = Fr.random()

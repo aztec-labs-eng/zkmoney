@@ -7,10 +7,17 @@ import { activeNamespace, closeSession } from "../../src/session/session"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { captureOn, fixtureState, operation } from "../../scripts/ui-capture/fixtures/control"
-import { capturePaylinkRows, claimSponsoredLink, createSponsoredLink } from "../../scripts/ui-capture/fixtures/paylinks"
+import {
+  capturePaylinkRows,
+  claimSponsoredLink,
+  createSponsoredLink,
+} from "../../scripts/ui-capture/fixtures/paylinks"
 import { runContactPay as runCaptureContactPay } from "../../scripts/ui-capture/fixtures/contact-pay"
 import { demoClaimFragments, demoFundingTxHash } from "../../src/dev/demoFixtures"
-import { EmailPaylinkUnsupportedError, type SponsoredPaylinkDeps } from "../../src/features/paylink/sponsoredPaylink"
+import {
+  EmailPaylinkUnsupportedError,
+  type SponsoredPaylinkDeps,
+} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 import { fundDeposit } from "../../scripts/ui-capture/fixtures/deposits"
 import { SIPA } from "../../scripts/ui-capture/fixtures/data"
 import { DesktopSendUnresolvedError } from "../../src/platform/desktopBridge"
@@ -30,10 +37,11 @@ function state(value: string) {
   vi.stubGlobal("location", new URL(`http://localhost/?demo=activity&flowFixture=${value}`))
 }
 
-const handled = <T,>(promise: Promise<T>) => promise.then(
-  (value) => ({ value, error: undefined }),
-  (error: unknown) => ({ value: undefined, error }),
-)
+const handled = <T>(promise: Promise<T>) =>
+  promise.then(
+    (value) => ({ value, error: undefined }),
+    (error: unknown) => ({ value: undefined, error }),
+  )
 
 describe("capture service boundary contracts", () => {
   /** The signatures the page's prover heard, in order. */
@@ -47,15 +55,23 @@ describe("capture service boundary contracts", () => {
     const tab = new Map<string, string>()
     vi.stubGlobal("sessionStorage", {
       getItem: (key: string) => tab.get(key) ?? null,
-      setItem: (key: string, value: string) => { tab.set(key, value) },
-      removeItem: (key: string) => { tab.delete(key) },
+      setItem: (key: string, value: string) => {
+        tab.set(key, value)
+      },
+      removeItem: (key: string) => {
+        tab.delete(key)
+      },
     })
     // The faked flows run inside real operations, whose store persists here.
     const local = new Map<string, string>()
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => local.get(key) ?? null,
-      setItem: (key: string, value: string) => { local.set(key, value) },
-      removeItem: (key: string) => { local.delete(key) },
+      setItem: (key: string, value: string) => {
+        local.set(key, value)
+      },
+      removeItem: (key: string) => {
+        local.delete(key)
+      },
     })
     state("success")
     events.length = 0
@@ -83,22 +99,26 @@ describe("capture service boundary contracts", () => {
     const stages: string[] = []
     let prepared = false
     let release!: () => void
-    const preparation = new Promise<void>((resolve) => { release = resolve })
-    const result = handled(operation("ordered-operation", (stage) => stages.push(stage), true, {
-      operationId: "ordered-id",
-      session,
-      onPrepared: async () => { await preparation; prepared = true },
-    }))
+    const preparation = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const result = handled(
+      operation("ordered-operation", (stage) => stages.push(stage), true, {
+        operationId: "ordered-id",
+        session,
+        onPrepared: async () => {
+          await preparation
+          prepared = true
+        },
+      }),
+    )
     await vi.advanceTimersByTimeAsync(900)
     expect(stages).toEqual(["proving"])
     expect(events).toEqual([])
     release()
     await vi.advanceTimersByTimeAsync(1400)
     expect(prepared).toBe(true)
-    expect(events).toEqual([
-      { kind: "start" },
-      { kind: "end", failed: false },
-    ])
+    expect(events).toEqual([{ kind: "start" }, { kind: "end", failed: false }])
     expect(stages).toEqual(["proving"])
     await vi.advanceTimersByTimeAsync(3300)
     expect((await result).error).toBeUndefined()
@@ -108,7 +128,16 @@ describe("capture service boundary contracts", () => {
   it("stops at the cancellation callback before preparation or signing", async () => {
     const cancelled = new Error("test cancellation")
     const prepared = vi.fn()
-    const result = handled(operation("cancelled-operation", () => { throw cancelled }, true, { onPrepared: prepared, session }))
+    const result = handled(
+      operation(
+        "cancelled-operation",
+        () => {
+          throw cancelled
+        },
+        true,
+        { onPrepared: prepared, session },
+      ),
+    )
     await vi.advanceTimersByTimeAsync(6000)
     expect((await result).error).toBe(cancelled)
     expect(prepared).not.toHaveBeenCalled()
@@ -117,10 +146,14 @@ describe("capture service boundary contracts", () => {
 
   it("marks failed signing explicitly and gives a retry its own successful end event", async () => {
     state("signing-retry")
-    const first = handled(operation("signing-retry-operation", undefined, true, { operationId: "first", session }))
+    const first = handled(
+      operation("signing-retry-operation", undefined, true, { operationId: "first", session }),
+    )
     await vi.advanceTimersByTimeAsync(6000)
     expect((await first).error).toBeInstanceOf(Error)
-    const second = handled(operation("signing-retry-operation", undefined, true, { operationId: "second", session }))
+    const second = handled(
+      operation("signing-retry-operation", undefined, true, { operationId: "second", session }),
+    )
     await vi.advanceTimersByTimeAsync(6000)
     expect((await second).error).toBeUndefined()
     expect(events).toEqual([
@@ -134,7 +167,9 @@ describe("capture service boundary contracts", () => {
   it("can finish without a signing ceremony while still preparing the result", async () => {
     state("no-signing")
     const prepared = vi.fn()
-    const result = handled(operation("no-signing-operation", undefined, true, { onPrepared: prepared, session }))
+    const result = handled(
+      operation("no-signing-operation", undefined, true, { onPrepared: prepared, session }),
+    )
     await vi.advanceTimersByTimeAsync(6000)
     expect((await result).error).toBeUndefined()
     expect(prepared).toHaveBeenCalledOnce()
@@ -143,9 +178,20 @@ describe("capture service boundary contracts", () => {
 
   it("a cancelled capture send creates no row or signing event", async () => {
     const cancelled = new Error("capture cancellation")
-    const result = handled(runCaptureContactPay({
-      mode: "send", session, tag: "ada", senderTag: "bob", amountDisplay: "24",
-    }, (stage) => { if (stage === "proving") throw cancelled }))
+    const result = handled(
+      runCaptureContactPay(
+        {
+          mode: "send",
+          session,
+          tag: "ada",
+          senderTag: "bob",
+          amountDisplay: "24",
+        },
+        (stage) => {
+          if (stage === "proving") throw cancelled
+        },
+      ),
+    )
     await vi.advanceTimersByTimeAsync(6000)
     expect((await result).error).toBe(cancelled)
     expect(session.operations.view.get().records).toEqual([])
@@ -160,15 +206,34 @@ describe("capture service boundary contracts", () => {
       transfer: {
         kind: "send",
         payload: {
-          networkId: "0xnet", amountAtomic: "7", to: "other",
-          token: { address: "unrelated", name: "DAI", symbol: "DAI", decimals: 18, amount: 7, price: 1, logo: "" },
+          networkId: "0xnet",
+          amountAtomic: "7",
+          to: "other",
+          token: {
+            address: "unrelated",
+            name: "DAI",
+            symbol: "DAI",
+            decimals: 18,
+            amount: 7,
+            price: 1,
+            logo: "",
+          },
         },
       },
     })
     state("signing-failure")
-    const result = handled(runCaptureContactPay({
-      mode: "send", session, tag: "ada", senderTag: "bob", amountDisplay: "24",
-    }, () => {}))
+    const result = handled(
+      runCaptureContactPay(
+        {
+          mode: "send",
+          session,
+          tag: "ada",
+          senderTag: "bob",
+          amountDisplay: "24",
+        },
+        () => {},
+      ),
+    )
     await vi.advanceTimersByTimeAsync(6000)
     expect((await result).error).toBeInstanceOf(Error)
     const sends = operations.view.get().records.filter((op) => op.kind === "send")
@@ -177,32 +242,44 @@ describe("capture service boundary contracts", () => {
     const failed = sends.find((op) => op.operationId.startsWith("capture-op-"))!
     expect(failed.state).toBe("failed")
     expect(failed.txHash).toBeFalsy()
-    expect(events).toEqual([
-      { kind: "start" },
-      { kind: "end", failed: true },
-    ])
+    expect(events).toEqual([{ kind: "start" }, { kind: "end", failed: true }])
     operations.release("unrelated-send")
   })
 
   it("a desktop send saves its hold at the helper's approval, after the recheck, then ends unresolved", async () => {
-    vi.stubGlobal("location", new URL("http://localhost/?demo=activity&flowFixture=success&desktopFixture=unresolved"))
+    vi.stubGlobal(
+      "location",
+      new URL("http://localhost/?demo=activity&flowFixture=success&desktopFixture=unresolved"),
+    )
     // No account rows here, and the session's clock would keep every timer running.
     closeSession()
     const calls: string[] = []
     // The fixture sends nothing, so it reads no deps.
-    const sent = handled(fundDeposit({
-      target: { address: SIPA, name: "demo.sandbox.oxide" },
-      amountDisplay: "24",
-      onStage: (stage) => calls.push(stage),
-      preflight: async () => { calls.push("preflight") },
-      beforeApprove: async (submission) => {
-        calls.push(`approve:${submission}`)
-      },
-    }, {} as never))
+    const sent = handled(
+      fundDeposit(
+        {
+          target: { address: SIPA, name: "demo.sandbox.oxide" },
+          amountDisplay: "24",
+          onStage: (stage) => calls.push(stage),
+          preflight: async () => {
+            calls.push("preflight")
+          },
+          beforeApprove: async (submission) => {
+            calls.push(`approve:${submission}`)
+          },
+        },
+        {} as never,
+      ),
+    )
     await vi.runAllTimersAsync()
     const { error } = await sent
     expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
-    expect(calls).toEqual(["preflight", "awaiting-browser", "preflight", `approve:${"1".repeat(32)}`])
+    expect(calls).toEqual([
+      "preflight",
+      "awaiting-browser",
+      "preflight",
+      `approve:${"1".repeat(32)}`,
+    ])
   })
 
   it("requires demo plus an explicit fixture, rejects unknown controls, and clears the latch", async () => {
@@ -220,15 +297,22 @@ describe("capture service boundary contracts", () => {
 
   it("publishes a persisted hashless prepared link before signing, then advances the same row", async () => {
     const observations: { url: string; events: number }[] = []
-    const result = handled(createSponsoredLink(deps, "24", undefined, {
-      memo: "fixture memo",
-      onLink: (link) => observations.push({ url: link.url, events: events.length }),
-    }))
+    const result = handled(
+      createSponsoredLink(deps, "24", undefined, {
+        memo: "fixture memo",
+        onLink: (link) => observations.push({ url: link.url, events: events.length }),
+      }),
+    )
     await vi.advanceTimersByTimeAsync(900)
     expect(observations).toHaveLength(1)
     expect(observations[0].events).toBe(0)
     const [pending] = await capturePaylinkRows()
-    expect(pending).toMatchObject({ kind: "paylink-create", status: "pending", amount: 24, paylink: observations[0].url })
+    expect(pending).toMatchObject({
+      kind: "paylink-create",
+      status: "pending",
+      amount: 24,
+      paylink: observations[0].url,
+    })
     expect(pending.txHash).toBeFalsy()
     const prepared = decodePaylinkInline(observations[0].url.split("#")[1])
     expect(prepared.secret.toString()).toBe(pending.secret)
@@ -238,7 +322,13 @@ describe("capture service boundary contracts", () => {
     expect(error).toBeUndefined()
     expect(value?.txHash).toMatch(/^0x[0-9a-f]{64}$/)
     const [settled] = await capturePaylinkRows()
-    expect(settled).toMatchObject({ operationId: pending.operationId, secret: pending.secret, status: "success", txHash: value?.txHash, paylink: value?.url })
+    expect(settled).toMatchObject({
+      operationId: pending.operationId,
+      secret: pending.secret,
+      status: "success",
+      txHash: value?.txHash,
+      paylink: value?.url,
+    })
     expect(decodePaylinkInline(value!.url.split("#")[1]).secret.toString()).toBe(pending.secret)
     expect(observations).toHaveLength(1)
   })
@@ -264,28 +354,42 @@ describe("capture service boundary contracts", () => {
     expect(rows.filter((row) => row.status === "success")).toHaveLength(1)
   })
 
-  it.each(["success", "no-signing"])("returns the claim row's hash, not the funding hash (%s)", async (fixture) => {
-    state(fixture)
-    const fragment = demoClaimFragments().direct
-    const funding = demoFundingTxHash(fragment)
-    const result = handled(claimSponsoredLink(deps, fragment))
-    await vi.advanceTimersByTimeAsync(6000)
-    const { value, error } = await result
-    expect(error).toBeUndefined()
-    // The claim's operation is its only record: the chain files no row for it.
-    expect(await session.transfers.all()).toEqual([])
-    const { operations } = session
-    expect(operations.view.get().records.map((op) => op.kind)).toEqual(["paylink-claim"])
-    const rows = operationRows(operations.view.get()).records as PaylinkTransaction[]
-    expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ emailPaymentAction: PaylinkActionEnum.CLAIM, status: "success", txHash: value, token: { amount: 100 } })
-    expect(value).toMatch(/^0x[0-9a-f]{64}$/)
-    expect(value).not.toBe(funding)
-    expect(fixture === "no-signing" ? events.length : events.filter((event) => event.failed === false).length).toBe(fixture === "no-signing" ? 0 : 1)
-  })
+  it.each(["success", "no-signing"])(
+    "returns the claim row's hash, not the funding hash (%s)",
+    async (fixture) => {
+      state(fixture)
+      const fragment = demoClaimFragments().direct
+      const funding = demoFundingTxHash(fragment)
+      const result = handled(claimSponsoredLink(deps, fragment))
+      await vi.advanceTimersByTimeAsync(6000)
+      const { value, error } = await result
+      expect(error).toBeUndefined()
+      // The claim's operation is its only record: the chain files no row for it.
+      expect(await session.transfers.all()).toEqual([])
+      const { operations } = session
+      expect(operations.view.get().records.map((op) => op.kind)).toEqual(["paylink-claim"])
+      const rows = operationRows(operations.view.get()).records as PaylinkTransaction[]
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({
+        emailPaymentAction: PaylinkActionEnum.CLAIM,
+        status: "success",
+        txHash: value,
+        token: { amount: 100 },
+      })
+      expect(value).toMatch(/^0x[0-9a-f]{64}$/)
+      expect(value).not.toBe(funding)
+      expect(
+        fixture === "no-signing"
+          ? events.length
+          : events.filter((event) => event.failed === false).length,
+      ).toBe(fixture === "no-signing" ? 0 : 1)
+    },
+  )
 
   it("refuses an email link before creating a claim row", async () => {
-    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toThrow(EmailPaylinkUnsupportedError)
+    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toThrow(
+      EmailPaylinkUnsupportedError,
+    )
     expect(await capturePaylinkRows()).toEqual([])
     expect(events).toEqual([])
   })

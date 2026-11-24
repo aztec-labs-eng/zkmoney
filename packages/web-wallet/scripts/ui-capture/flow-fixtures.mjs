@@ -8,8 +8,8 @@ export function flowFixturePlugin(walletDir) {
       ["dev/seedDemo.ts", "seed.ts"],
       ["dev/demoDeposit.ts", "demo-deposit.ts"],
       ["features/contacts/contactPay.ts", "contact-pay.ts"],
-      ["features/paylink/sponsoredPaylink.ts", "paylinks.ts"],
-      ["features/paylink/paylinkExit.ts", "paylink-exit.ts"],
+      ["../../wallet-features/src/engine/paylink/sponsoredPaylink.ts", "paylinks.ts"],
+      ["../../wallet-features/src/engine/paylink/paylinkExit.ts", "paylink-exit.ts"],
       ["../../wallet-features/src/engine/withdraw/withdrawGateway.ts", "withdraw.ts"],
       ["../../wallet-features/src/engine/deposit/fundDeposit.ts", "deposits.ts"],
       ["../../wallet-features/src/engine/deposit/sipaAddresses.ts", "deposit-addresses.ts"],
@@ -29,13 +29,13 @@ export function flowFixturePlugin(walletDir) {
         "registration-detection.ts",
       ],
       ["features/sipa/useDepositWatch.ts", "registration-deposit.ts"],
-      ["features/onboarding/oxideOnboarding.ts", "registration-account.ts"],
-      ["../../wallet-features/src/identity/passkeyAccount.ts", "passkey-account.ts"],
+      ["../../wallet-features/src/engine/onboarding/tagClaim.ts", "registration-account.ts"],
+      ["../../wallet-features/src/engine/identity/passkeyAccount.ts", "passkey-account.ts"],
       ["../../front-core/src/engine/registration/nameAvailability.ts", "name-availability.ts"],
       ["features/invite/useInvite.ts", "invite.ts"],
-      ["features/backupPasskey/backupScreen.ts", "backup-screen.ts"],
-      ["features/backupPasskey/accountKeys.ts", "account-keys.ts"],
-      ["features/backupPasskey/accountHistory.ts", "account-history.ts"],
+      ["../../wallet-features/src/engine/backupPasskey/backupScreen.ts", "backup-screen.ts"],
+      ["../../wallet-features/src/engine/backupPasskey/accountKeys.ts", "account-keys.ts"],
+      ["../../wallet-features/src/engine/backupPasskey/accountHistory.ts", "account-history.ts"],
       ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
       ["config/features.ts", "features.ts"],
       ["../../front-core/src/engine/balances/savingsLine.ts", "savings.ts"],
@@ -68,9 +68,7 @@ export function flowFixturePlugin(walletDir) {
     ].map((file) => path.join(walletDir, "src", file)),
   )
   const rotationReaders = new Set(
-    ["ui/PasskeysModal.tsx", "app/sessionTasks.ts"].map((file) =>
-      path.join(walletDir, "src", file),
-    ),
+    ["ui/PasskeysModal.tsx"].map((file) => path.join(walletDir, "src", file)),
   )
   return {
     name: "wallet-ui-flow-fixtures",
@@ -87,8 +85,8 @@ export function flowFixturePlugin(walletDir) {
       }
       // The Passkeys sheet reads its keys through the backup fixture.
       if (
-        source === "@obsidion/front-core" &&
-        owner === path.join(walletDir, "src/features/backupPasskey/accountKeys.ts")
+        source === "@obsidion/front-core/headless" &&
+        owner === path.join(walletDir, "../wallet-features/src/engine/backupPasskey/accountKeys.ts")
       ) {
         return path.join(fixtures, "passkey-keys.ts")
       }
@@ -106,6 +104,13 @@ export function flowFixturePlugin(walletDir) {
         owner === path.join(walletDir, "src/app/pageChain.ts")
       ) {
         return path.join(fixtures, "withdraw-quote.ts")
+      }
+      // The bell reads the backup fixture's saved attempt through the account's rotation records.
+      if (
+        source === "@obsidion/front-core" &&
+        owner === path.join(walletDir, "src/app/sessionTasks.ts")
+      ) {
+        return path.join(fixtures, "backup-rotations.ts")
       }
       if (source === "@obsidion/front-core" && capacityReaders.has(owner)) {
         return path.join(fixtures, "capacity.ts")

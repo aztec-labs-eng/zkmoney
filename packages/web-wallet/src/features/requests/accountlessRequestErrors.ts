@@ -1,5 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 
 /** The link declares decimals that the token it is paid in does not have. */
 export class RequestDecimalsMismatchError extends Error {
