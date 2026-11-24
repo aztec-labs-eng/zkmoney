@@ -727,6 +727,7 @@
   "packages/web-wallet/test/features/paylink/visitor/paylinkVoucherAvailable.test.ts",
   "packages/web-wallet/test/features/receive/receiveCode.test.ts",
   "packages/web-wallet/test/features/receive/receiveView.test.ts",
+  "packages/web-wallet/test/features/receive/watchRequestPayment.test.ts",
   "packages/web-wallet/test/features/registration/chainPricing.test.ts",
   "packages/web-wallet/test/features/registration/depositAmounts.test.ts",
   "packages/web-wallet/test/features/registration/signupStash.test.ts",
