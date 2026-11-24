@@ -74,10 +74,10 @@ export const shownTag = (page: Page, handle: string) =>
     .or(page.getByText(handle, { exact: true }))
     .first()
 
-/** Opens the payment link sheet from the Payments page's "Pay anyone via link" card. */
+/** Opens the payment link sheet from the Payments page's "Send by paylink" card. */
 export async function openCreatePaymentLink(page: Page) {
   await navigateTo(page, "Payments")
-  await page.getByTestId("payments").getByRole("button", { name: "Create link" }).click()
+  await page.getByTestId("payments").getByRole("button", { name: "Create paylink" }).click()
 }
 
 /** The balance helpers read the Wallet page, so leave Portfolio for it. */
@@ -211,7 +211,7 @@ export async function continueToReview(
   await expect(gasContinue.or(confirm).first()).toBeVisible({ timeout })
   if (await gasContinue.isVisible()) {
     await sheet
-      .getByRole("group", { name: "ETH for gas" })
+      .getByRole("group", { name: "ETH for network fees" })
       .getByRole("button", { name: gas })
       .click()
     await expect(gasContinue).toBeEnabled({ timeout })
@@ -330,14 +330,13 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
   await navigateTo(page, "Home")
   await pollBalance(page).toBeGreaterThan(before)
   // The balance counts a deposit while its claim is still crediting; it is spendable once that ends.
-  await expect(page.getByText("Crediting", { exact: true }).filter({ visible: true })).toHaveCount(
-    0,
-    { timeout: 300_000 },
-  )
+  await expect(
+    page.getByText("Updating balance", { exact: true }).filter({ visible: true }),
+  ).toHaveCount(0, { timeout: 300_000 })
   return sipa
 }
 
-/** Sends Settings' Recover a Deposit form for `sipa` and `token`. */
+/** Sends Settings' Recover a deposit form for `sipa` and `token`. */
 export async function recoverFromSettings(
   page: Page,
   sipa: string,
@@ -345,7 +344,7 @@ export async function recoverFromSettings(
   opts?: { previousVersion: true },
 ) {
   await navigateTo(page, "Settings")
-  await page.getByText("Recover a Deposit", { exact: true }).click()
+  await page.getByText("Recover a deposit", { exact: true }).click()
   const form = page.getByRole("dialog", { name: "Recover a deposit token" })
   await form.getByLabel("Deposit address").fill(sipa)
   await form.getByLabel("Token address").fill(token)

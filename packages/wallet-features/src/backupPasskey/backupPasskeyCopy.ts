@@ -5,7 +5,7 @@ import type { BackupProgress } from "../flows/backupPasskey/backupScreen"
 export const rotationSteps = [
   "Create backup",
   "Approve with your current passkey",
-  "Fund",
+  "Pay",
   "Waiting for the network",
   "Finishing",
 ] as const
@@ -33,7 +33,7 @@ export const relandingCopy = {
   // Proposed: titles the note beside the step's own line, and on the done screen.
   title: "Confirming again",
   // Proposed.
-  line: "The network is confirming your backup again. Your funds are safe.",
+  line: "The network is confirming your backup again. Your money is safe.",
 } as const
 
 /** The line under the current step. */
@@ -52,11 +52,11 @@ export function stepDetail({
     case "funded":
       return "Your funding is on its way. You can close this tab and come back later to finish."
     case "final":
-      return "Your funding was swept. Finishing on this device."
+      return "Your funding arrived. Finishing on this device."
     case "installing":
-      return "Installing the key."
+      return "Adding your backup passkey."
     case "moving":
-      if (refunds) return `Cancelling your payment links (${refunds.landed} of ${refunds.total}).`
+      if (refunds) return `Cancelling your paylinks (${refunds.landed} of ${refunds.total}).`
       return moved && moved.included < moved.total
         ? `Moving your balance (${moved.included} of ${moved.total}).`
         : "Moving your balance."
@@ -100,8 +100,8 @@ export const moveCopy = {
   line: ({ refunds, moved }: BackupProgress) => {
     if (refunds)
       return refunds.total > 1
-        ? `Approve cancelling payment link ${refunds.landed + 1} of ${refunds.total}.`
-        : "Approve cancelling your open payment link."
+        ? `Approve cancelling paylink ${refunds.landed + 1} of ${refunds.total}.`
+        : "Approve cancelling your open paylink."
     return moved && moved.total > 1
       ? `Approve moving part ${moved.included + 1} of ${
           moved.total
@@ -109,7 +109,7 @@ export const moveCopy = {
       : "Approve moving your balance to your new account."
   },
   /** A link too close to its expiry to cancel is reclaimed once it expires. */
-  linkExpiring: "A payment link is about to expire. It's reclaimed once it does.",
+  linkExpiring: "A paylink is about to expire. The money comes back to you when it does.",
   /** Home's line while the move waits for the user. */
   home: "Your backup passkey is almost ready",
   homeDetail: "Approve moving your balance to finish.",
@@ -150,7 +150,7 @@ export const holdCopy = {
 export const savingsWaitsCopy = {
   title: "Finish adding your backup passkey",
   message:
-    "Funds moved in or out of Savings now couldn't reach your account once your backup passkey is added. Finish adding it in Settings first.",
+    "Money moved in or out of Savings now couldn't reach your account once your backup passkey is added. Finish adding it in Settings first.",
 }
 
 export const fundCopy = {
@@ -159,8 +159,8 @@ export const fundCopy = {
   approvals: "Approvals",
   approvalsValue: (now: number, moves: number, refunds = 0) =>
     refunds > 0
-      ? `${now} now, then ${refunds} to cancel your payment ${
-          refunds === 1 ? "link" : "links"
+      ? `${now} now, then ${refunds} to cancel your ${
+          refunds === 1 ? "paylink" : "paylinks"
         } and ${moves} to move your balance`
       : `${now} now, then ${moves} to move your balance`,
   takes: "Takes",
@@ -168,7 +168,7 @@ export const fundCopy = {
   /** The chosen speed's ETA line, or the withdrawal's own bound when no speed is offered. */
   takesValue: "Up to 40 minutes",
   afterSend: "Once sent, the funding cannot be cancelled. You can close this tab while it waits.",
-  fund: "Fund and continue",
+  fund: "Pay and continue",
 }
 
 export const panelCopy = {
@@ -191,8 +191,7 @@ export const panelCopy = {
     "This attempt cannot be dropped: money may have reached its deposit address. Keep this browser.",
   routeNotLive: "Not available on this network yet",
   /** The device minted an id longer than a backup key can carry; no retry changes it. */
-  credentialIdTooLong:
-    "This passkey can't be a backup: its credential id is longer than the account can store. Cancel and use another passkey.",
+  credentialIdTooLong: "This passkey can't be used as a backup. Cancel and try another one.",
   declined: "The passkey request was closed or timed out.",
 }
 
@@ -214,13 +213,13 @@ export const recoveryCopy = {
     damaged: "This attempt's record is damaged. Its funding is safe at the deposit address.",
     extra: "Funding arrived after your backup was added. It is safe at the deposit address.",
     sent: "Recovery sent. It lands in a few minutes. You can close this window.",
-    recovered: "Your funds were sent back. This backup was not added, so you can start a new one.",
+    recovered: "Your money was sent back. This backup was not added, so you can start a new one.",
   },
   funding: "Funding",
   depositAddress: "Deposit address",
   recovery: "Recovery",
-  gas: "You'll need an Ethereum wallet with ETH for gas.",
-  recover: "Recover funds",
+  gas: "You'll need an Ethereum wallet with ETH for network fees.",
+  recover: "Recover money",
   later: "Funding that reaches the address later can be recovered too.",
   checkAddress: "Check the address",
   nothingNew: "Nothing new at the deposit address.",
@@ -232,14 +231,14 @@ export const recoveryCopy = {
     line: {
       held: "This backup was not added. Its funding is safe at the deposit address until you recover it.",
       sent: "Recovery sent. It lands in a few minutes.",
-      recovered: "This backup was not added. Your funds were sent back to Ethereum.",
+      recovered: "This backup was not added. Your money was sent back to Ethereum.",
       unread: "Whether this backup was added is not known yet. Passkeys shows where it stands.",
     },
     // Proposed: titles a stopped add's row and sheet.
     notAdded: "Backup passkey not added",
     // Proposed.
     sentBack: "Sent back",
-    recoveryTx: "Recovery tx",
+    recoveryTx: "Recovery payment",
     // Proposed.
     openPasskeys: "Open Passkeys",
   },
@@ -256,5 +255,5 @@ export const attentionLine: Record<Exclude<BackupRotationAttention, "stranded">,
 export const balanceMovingCopy = {
   title: "Moving your balance",
   message:
-    "Your balance is moving to your new account. Sending, withdrawing, Savings and payment links open again once the move finishes.",
+    "Your balance is moving to your new account. Sending, withdrawing, Savings and paylinks open again once the move finishes.",
 }

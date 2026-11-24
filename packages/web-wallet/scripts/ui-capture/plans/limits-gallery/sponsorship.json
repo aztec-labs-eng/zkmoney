@@ -3,7 +3,7 @@
   "path": "/settings?flowFixture=success&capacityFixture=fits&allowanceFixture=available",
   "ready": {
     "role": "button",
-    "name": "Sponsored transactions",
+    "name": "Sponsored payments",
     "exact": false
   },
   "finalScreenshot": false,
@@ -11,28 +11,28 @@
     {
       "action": "waitFor",
       "role": "button",
-      "name": "Sponsored transactions",
+      "name": "Sponsored payments",
       "exact": false
     },
     {
       "action": "waitFor",
-      "selector": "button:has-text(\"Sponsored transactions\"):has-text(\"42 left\")"
+      "selector": "button:has-text(\"Sponsored payments\"):has-text(\"42 left\")"
     },
     {
       "action": "reachable",
       "role": "button",
-      "name": "Sponsored transactions",
+      "name": "Sponsored payments",
       "exact": false
     },
     {
       "action": "screenshot",
       "file": "06-settings-available.png",
-      "state": "Settings scrolled to the Sponsored transactions row: 42 left"
+      "state": "Settings scrolled to the Sponsored payments row: 42 left"
     },
     {
       "action": "click",
       "role": "button",
-      "name": "Sponsored transactions",
+      "name": "Sponsored payments",
       "exact": false
     },
     {
@@ -61,17 +61,17 @@
     {
       "action": "waitFor",
       "role": "button",
-      "name": "Sponsored transactions",
+      "name": "Sponsored payments",
       "exact": false
     },
     {
       "action": "waitFor",
-      "selector": "button:has-text(\"Sponsored transactions\"):has-text(\"Unknown\")"
+      "selector": "button:has-text(\"Sponsored payments\"):has-text(\"Unknown\")"
     },
     {
       "action": "reachable",
       "role": "button",
-      "name": "Sponsored transactions",
+      "name": "Sponsored payments",
       "exact": false
     },
     {
@@ -82,7 +82,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Sponsored transactions",
+      "name": "Sponsored payments",
       "exact": false
     },
     {
@@ -111,17 +111,17 @@
     {
       "action": "waitFor",
       "role": "button",
-      "name": "Sponsored transactions",
+      "name": "Sponsored payments",
       "exact": false
     },
     {
       "action": "waitFor",
-      "selector": "button:has-text(\"Sponsored transactions\"):has-text(\"0 left\")"
+      "selector": "button:has-text(\"Sponsored payments\"):has-text(\"0 left\")"
     },
     {
       "action": "reachable",
       "role": "button",
-      "name": "Sponsored transactions",
+      "name": "Sponsored payments",
       "exact": false
     },
     {
@@ -132,7 +132,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Sponsored transactions",
+      "name": "Sponsored payments",
       "exact": false
     },
     {
@@ -161,17 +161,17 @@
     {
       "action": "waitFor",
       "role": "button",
-      "name": "Sponsored transactions",
+      "name": "Sponsored payments",
       "exact": false
     },
     {
       "action": "waitFor",
-      "selector": "button:has-text(\"Sponsored transactions\"):has-text(\"Unavailable\")"
+      "selector": "button:has-text(\"Sponsored payments\"):has-text(\"Unavailable\")"
     },
     {
       "action": "reachable",
       "role": "button",
-      "name": "Sponsored transactions",
+      "name": "Sponsored payments",
       "exact": false
     },
     {
@@ -182,7 +182,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Sponsored transactions",
+      "name": "Sponsored payments",
       "exact": false
     },
     {

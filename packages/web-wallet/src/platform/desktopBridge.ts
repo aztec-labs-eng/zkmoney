@@ -38,10 +38,13 @@ interface SubmissionStatus {
   check?: number
 }
 
+/** Shown when zk.money Desktop replaced this request with a newer one. */
+export const DESKTOP_REQUEST_SUPERSEDED = "This request was replaced by a newer one."
+
 /** The launcher predates the send check that this transfer requires. */
 export class DesktopBridgeUpdateRequiredError extends Error {
   constructor() {
-    super("Update zk.money Desktop to send this transfer from your browser wallet.")
+    super("Update zk.money Desktop to send this payment from your browser wallet.")
     this.name = "DesktopBridgeUpdateRequiredError"
   }
 }
@@ -50,7 +53,7 @@ export class DesktopBridgeUpdateRequiredError extends Error {
 export class DesktopSendOpenError extends Error {
   constructor() {
     super(
-      "zk.money Desktop is still waiting on an earlier transfer from your browser wallet. Finish or cancel it there. If your wallet no longer shows it, restart zk.money Desktop.",
+      "zk.money Desktop is still waiting on an earlier payment from your browser wallet. Finish or cancel it there. If your wallet no longer shows it, restart zk.money Desktop.",
     )
     this.name = "DesktopSendOpenError"
   }
@@ -59,7 +62,7 @@ export class DesktopSendOpenError extends Error {
 /** The injected recheck did not settle within its budget; the send was refused. */
 export class DesktopRecheckTimeoutError extends Error {
   constructor() {
-    super("Checking this transfer took too long.")
+    super("Checking this payment took too long.")
     this.name = "DesktopRecheckTimeoutError"
   }
 }
@@ -71,7 +74,7 @@ export class DesktopRecheckTimeoutError extends Error {
  */
 export class DesktopSendUnresolvedError extends Error {
   constructor(cause: unknown) {
-    super("Your browser wallet may still send this transfer. If it does, zk.money detects it.", {
+    super("Your browser wallet may still send this payment. If it does, zk.money detects it.", {
       cause,
     })
     this.name = "DesktopSendUnresolvedError"
@@ -181,11 +184,11 @@ export async function submitViaDesktopBridge(params: HelperPageTransfer): Promis
       }
       if (status.state === "refused") {
         // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error(status.message ?? "This transaction request was stopped — try again")
+        throw new Error(status.message ?? "This request was stopped. Try again.")
       }
       if (status.state === "superseded") {
         // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error("This transaction request was replaced by a newer one")
+        throw new Error(DESKTOP_REQUEST_SUPERSEDED)
       }
       if (status.state === "error") {
         // eslint-disable-next-line no-restricted-syntax -- ZKM-1671

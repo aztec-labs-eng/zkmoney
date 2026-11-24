@@ -8,9 +8,9 @@
     {
       "action": "screenshot",
       "file": "sky-switch-page.png",
-      "state": "Sky and a USDC vault that switch: the move out reads Move funds"
+      "state": "Sky and a USDC vault that switch: the move out reads Move money"
     },
-    { "action": "click", "role": "button", "name": "Move funds", "exact": true },
+    { "action": "click", "role": "button", "name": "Move money", "exact": true },
     { "action": "click", "testId": "move-change-from" },
     { "action": "waitFor", "selector": "[role=listbox]" },
     { "action": "click", "testId": "picker-fea-sky-capture" },
@@ -41,7 +41,7 @@
       "path": "/savings?demo=fresh&flowFixture=success&savingsFixture=skySwitch"
     },
     { "action": "waitFor", "selector": "[data-testid=savings-holdings][data-hydrated]" },
-    { "action": "click", "role": "button", "name": "Move funds", "exact": true },
+    { "action": "click", "role": "button", "name": "Move money", "exact": true },
     { "action": "click", "testId": "move-change-from" },
     { "action": "waitFor", "selector": "[role=listbox]" },
     { "action": "click", "testId": "picker-fea-vault-capture" },

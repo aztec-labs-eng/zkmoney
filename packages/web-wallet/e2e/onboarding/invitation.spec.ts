@@ -24,7 +24,7 @@ test("the landing offers one way in, and a claim link's field gates on a valid h
   await expect(page.getByTestId("create-wallet")).toBeEnabled()
 
   await page.goto("/claim/honktheg00se")
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "You're in" })).toBeVisible({
     timeout: FIRST_LOAD_MS,
   })
   const input = page.getByRole("textbox", { name: "Your tag" })
@@ -166,7 +166,7 @@ test("a browser without passkey support is detected and explained", async ({ pag
   })
   const handle = suiteHandle("np")
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "You're in" })).toBeVisible({
     timeout: FIRST_LOAD_MS,
   })
   // Unlock access adopts the typed handle directly and opens the deposit terms, where the

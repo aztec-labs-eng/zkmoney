@@ -418,7 +418,7 @@ describe("unsweepableCopy", () => {
       expect(text).toContain("at or below the network's deposit fee (1 DAI)")
       expect(text).toContain("holds more than 1 DAI in total")
       // Two ways out, read as a choice.
-      expect(text).toContain("Alternatively, you can recover the funds")
+      expect(text).toMatch(/Alternatively, you can recover the money/)
     }
   })
 
@@ -428,7 +428,7 @@ describe("unsweepableCopy", () => {
     expect(over).toContain("Waiting won't change this.")
     expect(over).not.toContain("deposit fee (")
     expect(over).not.toContain("same deposit address")
-    expect(over).toContain("You can recover the funds")
+    expect(over).toMatch(/You can recover the money/)
     // The pool keeps the fee, so a gross of exactly ceiling + fee forwards exactly the ceiling.
     expect(copy({ amount: "5167", fee: ONE_DAI })).not.toContain("larger than the network")
     expect(copy({ amount: "5168", fee: ONE_DAI })).toContain("larger than the network")
@@ -469,7 +469,7 @@ describe("unsweepableCopy", () => {
     expect(text).toContain("can't be moved into your private balance")
     expect(text).not.toContain("deposit fee (")
     expect(text).not.toContain("larger than the network")
-    expect(text).toContain("recover the funds")
+    expect(text).toMatch(/recover the money/)
   })
 
   it("promises no recovery to a deposit discovered without its note secret", () => {

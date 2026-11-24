@@ -1,6 +1,6 @@
 export default {
   signNote:
-    "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds. The signature is checked in ZK, so your address is never linked to your tag and we never see it.",
+    "You'll sign a message to prove the wallet is yours. It costs no network fee, sends nothing, and we can never move your money. The signature is checked in ZK, so your address is never linked to your tag and we never see it.",
   close: "Close",
   confirmed: {
     title: "Welcome back",

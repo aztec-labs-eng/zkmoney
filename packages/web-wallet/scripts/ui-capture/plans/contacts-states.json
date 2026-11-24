@@ -83,7 +83,7 @@
     {
       "action": "screenshot",
       "file": "request-dialog.png",
-      "state": "Payment request from a non-contact"
+      "state": "Request from a non-contact"
     }
   ],
   "finalScreenshot": false

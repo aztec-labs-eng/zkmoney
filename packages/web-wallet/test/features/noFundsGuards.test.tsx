@@ -186,7 +186,7 @@ describe.each([
   it("blocks an empty account — the balance is known to be $0", async () => {
     await type("5")
     expect(lastButton(container).disabled).toBe(true)
-    expect(container.textContent).toMatch(/Not enough funds|Balance not enough/)
+    expect(container.textContent).toMatch(/Not enough funds|Enter a lower amount/)
   })
 
   it("blocks more than the balance, allows up to it", async () => {
@@ -195,7 +195,7 @@ describe.each([
     expect(lastButton(container).disabled).toBe(true)
     await type(upTo)
     expect(lastButton(container).disabled).toBe(false)
-    expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
+    expect(container.textContent).not.toMatch(/Not enough funds|Enter a lower amount/)
   })
 
   it("holds a cached balance until this session's read lands", async () => {

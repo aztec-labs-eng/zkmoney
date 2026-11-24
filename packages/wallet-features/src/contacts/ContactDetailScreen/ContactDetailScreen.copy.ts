@@ -38,14 +38,14 @@ export default {
   },
   catchingUp: "Catching up on messages…",
   empty: {
-    title: "No transactions yet",
-    payable: "Send or request funds",
-    l1: "Deposit or withdraw funds",
+    title: "No payments yet",
+    payable: "Send or request money",
+    l1: "Deposit or withdraw money",
     none: "No activity yet",
     // Proposed copy, pending review.
     added: "You added @{handle}",
     // Proposed copy, pending review.
-    addedBody: "Send or request funds to start.",
+    addedBody: "Send or request money to start.",
   },
   requestForm: {
     amount: "Request amount",

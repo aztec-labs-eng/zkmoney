@@ -157,7 +157,9 @@ describe("the frozen-portal exit", () => {
   it("stops on a reverted refund", async () => {
     const { runtime, channel } = frozenPortal({ a: 1n })
     channel.waitForReceipt.mockResolvedValueOnce(false)
-    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toThrow(/reverted/)
+    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toThrow(
+      /didn't go through/,
+    )
     expect(channel.sendTransaction).toHaveBeenCalledTimes(1)
   })
 

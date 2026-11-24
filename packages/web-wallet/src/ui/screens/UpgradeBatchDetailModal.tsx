@@ -36,7 +36,7 @@ export function UpgradeBatchDetailModal({
   return (
     <Modal
       variant="create"
-      label="Upgrade transfer details"
+      label="Upgrade payment details"
       className="ww-sheet ww-sheet--detail"
       onBack={onBack}
       onClose={onClose}

@@ -21,6 +21,6 @@ export default {
   detecting: "Detecting amount…",
   aria: {
     request: "Request details",
-    transaction: "Transaction details",
+    transaction: "Payment details",
   },
 } as const

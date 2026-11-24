@@ -82,6 +82,9 @@ export function NewLinkScreen() {
   const device = useStore(useSession().device)
   const main = balance.main
   const decimals = useStore(useSession().mainToken)?.decimals
+  const overspentCopy = fmt(copy.overspent, {
+    available: `$${fixedCents(main && { ...main, decimals: decimals ?? DEFAULT_DECIMALS })}`,
+  })
 
   const [phase, setPhase] = useState<Phase>("amount")
   const previousPhase = PREVIOUS_PHASE[phase]
@@ -282,7 +285,7 @@ export function NewLinkScreen() {
                     onSubmit={() => canNext && setPhase("options")}
                     error={
                       overspent
-                        ? copy.overspent
+                        ? overspentCopy
                         : amountError(amount) ??
                           (belowMin ? fmt(copy.tooSmall, { min: MIN_AMOUNT }) : undefined)
                     }
@@ -428,7 +431,7 @@ export function NewLinkScreen() {
                   </span>
                 )}
                 {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
-                {overspent && <span className="ww-pay__error">{copy.overspent}</span>}
+                {overspent && <span className="ww-pay__error">{overspentCopy}</span>}
                 <SponsoredActionNotice reason={unsponsored} />
                 <LocalPasskeyHint />
                 <PrimaryGradientButton

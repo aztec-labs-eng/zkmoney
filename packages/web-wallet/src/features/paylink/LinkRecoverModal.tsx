@@ -50,16 +50,16 @@ const COPY: Record<
   }
 > = {
   reclaim: {
-    title: "Reclaim funds",
+    title: "Reclaim money",
     explainer:
-      "The claim window on this link has closed and nobody claimed it. Reclaim it and the funds come back to your balance. If a claim landed in the final moments, this fails harmlessly and those funds stay with whoever claimed them.",
-    cta: "Reclaim funds",
+      "The claim window on this link has closed and nobody claimed it. Reclaim it and the money comes back to your balance. If someone claimed it in the final moments, nothing happens and the money stays with them.",
+    cta: "Reclaim money",
     windowLabel: "Claim window closed",
   },
   cancel: {
     title: "Cancel link",
     explainer:
-      "Nobody has claimed this link yet. Cancel it and the funds come back to your balance.",
+      "Nobody has claimed this link yet. Cancel it and the money comes back to your balance.",
     cta: "Cancel link",
     windowLabel: "Cancellable until",
   },

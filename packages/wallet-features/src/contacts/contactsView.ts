@@ -115,13 +115,15 @@ export function contactDetail(
   return { entry: unsaved, saved: !unsaved }
 }
 
+export const PENDING_HANDSHAKE_LABEL = "Waiting to connect. You can't pay them yet."
+
 /** One-line address-kind description for the detail header. */
 export function addressKindLabel(entry: Contact): string {
   switch (entry.addressKind ?? "aztec-l2") {
     case "ethereum-l1":
       return "Ethereum wallet (L1)"
     case "pending-handshake":
-      return "Handshake pending — not yet payable"
+      return PENDING_HANDSHAKE_LABEL
     default:
       return "zk.money (Aztec L2)"
   }

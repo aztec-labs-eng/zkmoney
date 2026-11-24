@@ -93,7 +93,7 @@ export async function obtainEmailL1Proof(
   signal?: AbortSignal,
 ): Promise<CachedZkProof> {
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!params.commitment) throw new Error("This link's escrow has not been read yet — try again")
+  if (!params.commitment) throw new Error("This link hasn't loaded yet. Try again.")
   const clientId = config.googleClientId
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!clientId) throw new Error("Google sign-in is not configured here")
@@ -147,7 +147,7 @@ export async function obtainEmailClaimProof(
 ): Promise<CachedZkProof> {
   const commitment = params.commitment
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!commitment) throw new Error("This link's escrow has not been read yet — try again")
+  if (!commitment) throw new Error("This link hasn't loaded yet. Try again.")
   const caller = claimerAddress.toString()
   const sealer = own.page.platform.proofSealer(own.auth, "zkjwt-store")
 
@@ -157,7 +157,7 @@ export async function obtainEmailClaimProof(
   const clientId = own.page.config.googleClientId
   if (!clientId) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("Google sign-in is not configured here — claim this link in the zk.money app")
+    throw new Error("Google sign-in isn't available here. Claim this link in the zk.money app.")
   }
   onStage?.("signing-in")
   const preimage = Fr.random().toBigInt()

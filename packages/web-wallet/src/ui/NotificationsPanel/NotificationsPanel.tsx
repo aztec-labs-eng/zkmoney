@@ -100,7 +100,7 @@ export function notificationRoute(
   const bridge = session.page && acrossBridge(session.page.config)
   const notice = fmt(copy.panel.toast, notificationText(entry, bridge))
   // A failure alert is stale once a re-inclusion confirms its row or revives its withdrawal. A
-  // withdrawal's failed entry is one; "Funds not sent", an error on the same target, is not.
+  // withdrawal's failed entry is one; "Money not sent", an error on the same target, is not.
   const failure =
     t.type === "reorg.txDetail" || (t.bridgeKind === "withdrawal" && /:failed(:|$)/.test(entry.id))
   const noticeStale: Record<string, string> =

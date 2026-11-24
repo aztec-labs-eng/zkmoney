@@ -39,7 +39,7 @@ const readIdentityMap = async (page: Page) => {
 async function startCreation(page: Page, browser: "laptop" | "phone", caseId: string) {
   const handle = suiteHandle(caseId)
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "You're in" })).toBeVisible({
     timeout: FIRST_LOAD_MS,
   })
   await page.getByTestId("unlock-access").click()

@@ -87,7 +87,7 @@ export function WithdrawChoice(props: {
   const usd = (amount?: bigint) => (amount === undefined ? "…" : usdAtomicFloor(amount))
   const balance = usd(props.total)
   const fee = usd(props.zkMoneyFee)
-  const walletFee = props.walletFee === undefined ? "gas" : `~${usd(props.walletFee)}`
+  const walletFee = props.walletFee === undefined ? "network" : `~${usd(props.walletFee)}`
   const low =
     props.total !== undefined && props.zkMoneyFee !== undefined && props.zkMoneyFee >= props.total
   const { waiting } = props

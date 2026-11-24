@@ -6,6 +6,6 @@ import "./desktopSettings.css"
 import { DesktopSettingsScreen } from "./DesktopSettingsScreen"
 
 export default function DesktopSettings() {
-  document.title = "zk.money Desktop — endpoint settings"
+  document.title = "zk.money Desktop: endpoint settings"
   return <DesktopSettingsScreen />
 }

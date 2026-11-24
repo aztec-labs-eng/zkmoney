@@ -8,11 +8,11 @@ export function GoogleCallbackScreen() {
   // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!relayGoogleCallback(window.location.hash)) {
-      setMessage("Sign-in state is missing — close this window and try again.")
+      setMessage("Sign-in didn't finish. Close this window and try again.")
       return
     }
     window.close()
-    setMessage("Sign-in complete — you can close this window.")
+    setMessage("Signed in. You can close this window.")
   }, [])
 
   return (

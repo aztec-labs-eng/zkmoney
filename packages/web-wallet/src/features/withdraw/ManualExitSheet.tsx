@@ -21,9 +21,9 @@ import { ExitWalletRow } from "./ExitWalletRow"
 import type { L1ExitStage } from "@obsidion/front-core"
 import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
 
-const STAGE_LABEL: Record<L1ExitStage, string> = {
-  "signing": "Approve the transaction in your wallet",
-  "awaiting-browser": "Approve the transaction in your browser",
+export const STAGE_LABEL: Record<L1ExitStage, string> = {
+  "signing": "Approve it in your wallet",
+  "awaiting-browser": "Approve it in your browser",
   "confirming": "Waiting for Ethereum confirmation",
 }
 
@@ -233,7 +233,7 @@ export function ManualExitSheet({
             </p>
           </div>
           {hashes.map((hash) => (
-            <HashRow key={hash} label="Transaction ID" hash={hash} url={l1TxUrl(hash)} />
+            <HashRow key={hash} label="Ethereum ID" hash={hash} url={l1TxUrl(hash)} />
           ))}
           <PrimaryGradientButton title="Done" onClick={onClose} />
         </div>

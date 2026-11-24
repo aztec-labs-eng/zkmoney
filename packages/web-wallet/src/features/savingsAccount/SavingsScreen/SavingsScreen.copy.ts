@@ -9,7 +9,7 @@ export default {
     // Proposed copy, pending review.
     add: "Add to Savings",
     moveOut: "Move to Wallet",
-    moveFunds: "Move funds",
+    moveFunds: "Move money",
   },
   // Proposed copy, pending review.
   vaults: "Your vaults",
@@ -18,7 +18,7 @@ export default {
   // Proposed copy, pending review.
   earnedSoFar: "+{amount} earned so far",
   // Proposed copy, pending review.
-  empty: "No funds here yet",
+  empty: "No money here yet",
   // Proposed copy, pending review.
   openVault: "{name} vault details",
   calculator: {
@@ -27,7 +27,7 @@ export default {
     subtitle: "See what your savings could grow to.",
   },
   // Proposed copy, pending review.
-  activity: "Transactions",
+  activity: "Activity",
   // Proposed copy, pending review.
   viewAll: "View all",
 } as const

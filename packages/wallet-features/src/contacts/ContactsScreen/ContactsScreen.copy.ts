@@ -2,7 +2,7 @@ export default {
   title: "Contacts",
   add: "Add contact",
   emptyTitle: "No contacts yet",
-  emptyBody: "Add contacts by searching for your friends @tags",
+  emptyBody: "Search for a friend's @tag to add them.",
   filterLabel: "Show contacts",
   filters: {
     all: "All",

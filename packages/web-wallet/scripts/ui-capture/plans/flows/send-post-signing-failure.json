@@ -18,7 +18,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Send funds",
+      "name": "Send money",
       "exact": true
     },
     {
@@ -29,7 +29,8 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Confirm & send",
+      "name": "Send",
+      "exact": true,
       "exact": true
     },
     {

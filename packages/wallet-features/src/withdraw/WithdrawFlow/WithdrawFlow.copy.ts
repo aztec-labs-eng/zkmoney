@@ -12,7 +12,7 @@ export default {
     namePlaceholder: "Rainbow",
     ens: {
       resolving: "Looking up this name…",
-      missing: "No address resolution found for this name.",
+      missing: "No address found for this name.",
       invalid: "This isn't a valid ENS name.",
       error: "Couldn't look up this name. Try again, or paste the address.",
     },
@@ -24,8 +24,8 @@ export default {
         "Couldn't verify this address. Check your internet connection or try another address.",
       retry: "Retry",
     },
-    historyChecking: "Checking address history…",
-    etherscan: "Want to check address's onchain history?",
+    historyChecking: "Checking address activity…",
+    etherscan: "Want to check this address's onchain activity?",
     openEtherscan: "Open Etherscan",
     or: "or",
     connect: "Connect your wallet",
@@ -36,7 +36,7 @@ export default {
   },
   etherfi: {
     title: "Withdraw to ether.fi",
-    subtitle: "Funds land in your ether.fi Cash balance. {assets}.",
+    subtitle: "Money lands in your ether.fi Cash balance. {assets}.",
     steps: [
       "Open ether.fi Cash and go to Add funds, then Crypto, then Share address.",
       "Copy the address it shows.",
@@ -58,13 +58,13 @@ export default {
       account: {
         title: "Confirm this ether.fi Cash address",
         body:
-          "ether.fi created this Cash account, but it hasn't received funds on Ethereum " +
+          "ether.fi created this Cash account, but it hasn't received money on Ethereum " +
           "before. Check it matches the address in your ether.fi app before you continue.",
       },
       rejected: {
         title: "This isn't an ether.fi Cash address",
         body:
-          "ether.fi has no record of it on Ethereum or Optimism. Funds sent here would not " +
+          "ether.fi has no record of it on Ethereum or Optimism. Money sent here would not " +
           "reach a Cash balance. Copy the address from ether.fi's share-address page.",
       },
       unknown: {
@@ -75,12 +75,12 @@ export default {
   },
   /** One phrase per ring segment, joined into the privacy card's summary. */
   privacy: {
-    activity: { clear: "no transactions", weak: "has transactions" },
+    activity: { clear: "no activity", weak: "has activity" },
     linked: { clear: "never used with zk.money", weak: "used with zk.money before" },
     identity: { clear: "no public name", weak: "has a public name" },
     /** The same phrases opening a sentence. */
     lead: {
-      activity: { clear: "No transactions", weak: "Has transactions" },
+      activity: { clear: "No activity", weak: "Has activity" },
       linked: { clear: "Never used with zk.money", weak: "Used with zk.money before" },
       identity: { clear: "No public name", weak: "Has a public name" },
     },
@@ -103,38 +103,38 @@ export default {
     noSwapStack: "Swaps aren't offered on this network. Withdraw DAI instead.",
     feeMoved:
       "The fee has changed and the amount no longer covers it. Go back and adjust the amount.",
-    overspent: "Balance not enough",
+    overspent: "You don't have enough money for this. Enter a lower amount.",
     contract: {
       title: "This address is a contract",
-      body: "ETH arrives as a plain transfer, which a contract can reject. Pick USDC or USDT, or a different address.",
+      body: "ETH arrives as a plain payment, which a contract can reject. Pick USDC or USDT, or a different address.",
     },
     contractRisk: {
       title: "This address is a contract",
-      body: "Sending funds to a smart contract can result in permanent loss. Before continuing, make sure the contract supports {token} on {network} and lets you access it.",
+      body: "Sending money to a smart contract can result in permanent loss. Before continuing, make sure the contract supports {token} on {network} and lets you access it.",
     },
   },
   picker: {
-    title: "Withdraw funds",
+    title: "Withdraw money",
   },
   gas: {
-    title: "Add gas?",
+    title: "Add ETH for network fees?",
     subtitle: "Optional · to {name} on Ethereum",
-    label: "ETH for gas",
+    label: "ETH for network fees",
     noEth: "No ETH on Ethereum",
     hasEth: "Has ETH on Ethereum",
     hasEthBody:
-      "{name} already has ETH on Ethereum to pay gas when moving funds. You can add more if you'd like.",
+      "{name} already has ETH on Ethereum to pay network fees when moving money. You can add more if you'd like.",
     noEthBody:
-      "{name} has no ETH on Ethereum to pay gas. Add a little so you can move funds from this account later.",
-    other: "Add a little ETH so {name} can move the funds.",
+      "{name} has no ETH on Ethereum to pay network fees. Add a little so you can move money from this account later.",
+    other: "Add a little ETH so {name} can move the money.",
     none: "None",
     chip: "${amount}",
     share: "≈ {gas} of ETH lands with {received} {coin}.",
-    noShare: "{received} {coin} lands without ETH for gas.",
+    noShare: "{received} {coin} lands without ETH for network fees.",
     extraFee: "+{fee} fee",
     quoting: "Quoting the fee…",
-    with: "Continue with {gas} of gas",
-    without: "Continue without gas",
+    with: "Add {gas} of ETH",
+    without: "Continue without ETH",
   },
   review: {
     send: "{amount} DAI",
@@ -145,8 +145,8 @@ export default {
     feeBreakdown: {
       withdrawal: "Withdrawal fee",
       fast: "Speed-up fee",
-      gas: "Gas top-up fee",
-      bridge: "Bridging fee",
+      gas: "ETH for network fees",
+      bridge: "Cross-chain fee",
     },
     speedLabel: "Speed",
     standard: "Standard",
@@ -165,12 +165,12 @@ export default {
     donating: "Donation sent to {title}",
     chip: "Releasing",
     /** The release landed and the bridge's leg runs. */
-    bridging: "Bridging to {chain}",
-    bridgeChip: "Bridging",
+    bridging: "Moving to {chain}",
+    bridgeChip: "Moving",
     chipAbout: "{chip} · about {minutes} min",
     line: "{amount} is leaving zk.money privately to {name}.",
     onItsWay: "{amount} is on its way to {name}.",
-    onItsWayGas: "{amount} is on its way to {name}, with {gas} of ETH for gas.",
+    onItsWayGas: "{amount} is on its way to {name}, with {gas} of ETH for network fees.",
     passkey: "Confirm with your passkey to start the withdrawal.",
     keepOpen: "Preparing your private withdrawal. Keep this tab open.",
     note: "You can close this. We'll notify you when it arrives.",
@@ -178,10 +178,10 @@ export default {
   done: {
     coin: "{received} {coin}",
     body: "{amount} reaches {name} on {chain}.",
-    bodyGas: "{amount} reaches {name} on {chain}, with {gas} of ETH for gas.",
-    bodyGasDelivered: "{amount} reaches {name} on {chain}, with {gas} ETH for gas.",
+    bodyGas: "{amount} reaches {name} on {chain}, with {gas} of ETH for network fees.",
+    bodyGasDelivered: "{amount} reaches {name} on {chain}, with {gas} ETH for network fees.",
     bodyGasSkipped:
-      "{amount} reaches {name} on {chain}. The ETH for gas swap failed, so that share arrived as {coin}.",
+      "{amount} reaches {name} on {chain}. The swap into ETH for network fees didn't go through, so that share arrived as {coin}.",
     note: "You can find it in {activity}.",
     activity: "Activity",
     done: "Done",
@@ -191,13 +191,13 @@ export default {
   failed: {
     withdrawTitle: "Withdrawal didn't complete",
     swapTitle: "Swap didn't complete",
-    failed: "The transaction was not included. Your funds are still in your private balance.",
+    failed: "The network didn't include it. Your money is still in your private balance.",
     bridge:
-      "The withdrawal went through, but the bridge to {chain} didn't fill. Your funds are waiting on Ethereum.",
-    swap: "The withdrawal went through, but the swap didn't run. Your funds are waiting on Ethereum.",
-    failedLine: "The transaction wasn't included · no fee charged",
+      "The withdrawal went through, but the move to {chain} didn't complete. Your money is waiting on Ethereum.",
+    swap: "The withdrawal went through, but the swap didn't run. Your money is waiting on Ethereum.",
+    failedLine: "The network didn't include it · no fee charged",
     bridgeLine:
-      "The route expired before it filled · no bridge fee charged. Recover the funds from Activity.",
-    swapLine: "Recover the funds from Activity.",
+      "The route expired before it completed · no cross-chain fee charged. Recover the money from Activity.",
+    swapLine: "Recover the money from Activity.",
   },
 } as const

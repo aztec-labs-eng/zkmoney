@@ -3,14 +3,15 @@ export default {
   back: "Back",
   paylink: "Send via paylink",
   paylinkLine: {
-    account: "Pay anyone via paylink. They'll need a zk.money account to claim.",
-    anyone: "Pay anyone, no account needed. They claim to zk.money or any ETH address.",
+    account: "Send to anyone by paylink. They'll need a zk.money account to claim it.",
+    anyone:
+      "Send to anyone, no account needed. They can claim it to zk.money or any Ethereum wallet.",
   },
   howto: "What is a paylink?",
   open: "Open",
   or: "or pick someone",
   search: "Search a @tag",
   recent: "Recent",
-  empty: "No one yet. Search a @tag above, or use a paylink.",
+  empty: "No contacts yet. Search for a @tag, or send a paylink.",
   viewAll: "View all contacts",
 } as const

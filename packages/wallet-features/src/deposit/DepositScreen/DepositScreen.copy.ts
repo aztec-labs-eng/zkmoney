@@ -9,13 +9,13 @@ export default {
       "Addresses you already shared keep working. Use each one only once for the best privacy.",
   },
   userNotFound:
-    "This @tag isn't registered on the current network — your saved login is likely from a previous deployment. Clear site data and claim again.",
+    "This @tag isn't registered on the current network. Your saved login is likely from a previous deployment, so clear site data and claim again.",
   /** The Fee row while the quote is still being read. */
   quotePending: "Checking…",
   /** What to do when the fee read failed and the funding controls are held. */
   feeUnavailableNote: "Use Retry to load the fee and continue.",
   titleActivate: "Deposit to activate your account",
-  title: "Deposit funds",
+  title: "Add money",
   back: "Back",
   limits: {
     minimum: "Minimum deposit",
@@ -36,7 +36,7 @@ export default {
   fromWallet: "Deposit from {wallet} · {address}",
   walletFallback: "wallet",
   fromBrowser: "Or deposit from your browser",
-  connectWallet: "Or connect a wallet to fund",
+  connectWallet: "Or connect a wallet to add money",
   disconnect: "Disconnect",
   claiming: {
     checkTitle: "Registration needs a check",
@@ -50,10 +50,10 @@ export default {
   hold: {
     waitingTitle: "Waiting for your browser wallet",
     waitingBody:
-      "A transfer to {address} may still be sent from your browser wallet. If it is, the deposit appears in your activity.",
+      "Your browser wallet may still send money to {address}. If it does, the deposit appears in your Activity.",
     unreadTitle: "Deposit state unavailable",
     unreadBody: "This browser's saved deposit state can't be read.",
-    paused: "New deposits are paused here so the same funds are not sent twice.",
+    paused: "New deposits are paused here so the same money isn't sent twice.",
     writeFailed: "This browser couldn't update its saved state. Try again.",
     viewActivity: "View activity",
     checkAgain: "Check again",
@@ -73,17 +73,17 @@ export default {
   },
   coinNote: {
     only: "Only {symbols} on {chain}.",
-    otherChain: "For any other chain, use {link}.",
-    bridgeIn: "Bridge in",
-    bridgeInWallet: "Or connect a wallet to bridge in",
+    otherChain: "For any other chain, {link}.",
+    bridgeIn: "use a cross-chain deposit",
+    bridgeInWallet: "Or connect a wallet to deposit from another chain",
   },
   landing: {
     title: "Deposit",
-    bridgeTitle: "Bridge in privately",
-    bridgeBody: "Bridge funds from available chains into your private balance.",
+    bridgeTitle: "Deposit from another chain",
+    bridgeBody: "Move money from other chains into your private balance.",
     networks: "{count} networks",
     addressTitle: "Show deposit address",
-    addressBody: "Get a one-time address to deposit available assets on {chain}.",
+    addressBody: "Get a one-time address to deposit supported tokens on {chain}.",
     moreSoon: "More networks soon",
     savedWallets: "Saved wallets",
     connect: "Connect wallet",

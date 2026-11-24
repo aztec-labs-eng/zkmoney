@@ -201,8 +201,7 @@ export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefine
  * wallet count) are spelled out under the Settings toggle and on the docs privacy page. Paylink events
  * carry amount ranges and a hashed link identifier, so no copy may promise that amounts are never sent.
  */
-export const ANALYTICS_CONSENT_COPY =
-  "Help us to improve this product by sharing anonymous usage data."
+export const ANALYTICS_CONSENT_COPY = "Help us improve zk.money by sharing usage data."
 
 const BASE_ID_KEY = "zkm_bid"
 

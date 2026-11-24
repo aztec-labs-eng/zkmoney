@@ -44,7 +44,7 @@ async function activeRecord(page: Page) {
 /** The claim wizard up to the creation sheet, on a laptop the policy lets create here. */
 async function toCreationSheet(page: Page, handle: string): Promise<void> {
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "You're in" })).toBeVisible({
     timeout: FIRST_LOAD_MS,
   })
   await page.getByTestId("unlock-access").click()

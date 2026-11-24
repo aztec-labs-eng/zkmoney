@@ -9,16 +9,16 @@ export default {
   savings: {
     title: "Savings",
     earning: "Earning {apy} combined",
-    subtitle: "Earns interest on your funds",
+    subtitle: "Earns interest on your money",
   },
   invest: { title: "Invest", subtitle: "Ether, bitcoin and gold" },
-  pots: { title: "Pots", subtitle: "Set funds aside for a goal" },
+  pots: { title: "Pots", subtitle: "Set money aside for a goal" },
   comingSoon: "Coming soon",
   explore: "Explore",
   promos: {
     label: "Explore zk.money",
-    paylink: { title: "Pay anyone via link", body: "Skip asking your friend for their address." },
-    apps: { title: "Fund an app, card or exchange" },
-    fresh: { title: "Bridge out" },
+    paylink: { title: "Send by paylink", body: "Skip asking your friend for their address." },
+    apps: { title: "Send to an app, card or exchange" },
+    fresh: { title: "Withdraw" },
   },
 } as const

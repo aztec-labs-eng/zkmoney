@@ -6,7 +6,7 @@ export default {
   /** A page the phone suspends stops proving, as a closed one does. */
   phone: "Don't close the app, switch apps or lock your phone until it's sent.",
   /** The phone card's tap: it shrinks to a strip, out of the top bar's way. */
-  shrink: "Shrink this notice. The transaction keeps going.",
+  shrink: "Shrink this notice. It keeps going.",
   /** Once it is sent, beside its summary, e.g. "$24.00 to @ada". */
   sent: "Sent",
   /** The desktop tab's ask, in the wallet's own voice. */

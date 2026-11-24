@@ -1,6 +1,11 @@
 export default {
   cardTitle: "Requests from people not in your contacts",
   requestCount: "{count} requests",
+  summary: {
+    one: "{first} asked you for money.",
+    two: "{first} and {second} asked you for money.",
+    more: "{first}, {second} and {more} more asked you for money.",
+  },
   back: "Back",
   title: "Requests from non-contacts",
   declineAll: "Decline all",

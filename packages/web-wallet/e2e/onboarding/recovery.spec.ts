@@ -67,7 +67,7 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   await page.route("**/domain/sign", (route) => route.abort("connectionrefused"))
 
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "You're in" })).toBeVisible({
     timeout: FIRST_LOAD_MS,
   })
   await page.getByTestId("unlock-access").click()

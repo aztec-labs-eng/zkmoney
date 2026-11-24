@@ -57,14 +57,14 @@ const sheets = [
     async open(page) {
       await page.goto(`${base.origin}/deposit?flowFixture=success`, { waitUntil: "domcontentloaded" })
       await page.locator(".ww-deposit-disclaimer").waitFor({ state: "visible" })
-      await page.getByRole("button", { name: "Got it!" }).click()
+      await page.getByRole("button", { name: "Got it" }).click()
       await page.getByRole("button", { name: "Show" }).click()
     },
   },
   {
     name: "deposit-qr", label: "Deposit address",
     async open(page) {
-      await dialogFor(page, "One-time deposit address").getByRole("button", { name: "Got it!" }).click()
+      await dialogFor(page, "One-time deposit address").getByRole("button", { name: "Got it" }).click()
     },
   },
   {

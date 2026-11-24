@@ -3,7 +3,7 @@ export default {
   back: "Back",
   fresh: {
     title: "To an Ethereum address",
-    body: "Send to an address and add gas simultaneously.",
+    body: "Send to an address, and add ETH for its network fees in the same step.",
   },
   bridge: {
     title: "To your app, card or wallet",
@@ -11,7 +11,7 @@ export default {
   },
   etherfi: {
     title: "Withdraw to ether.fi",
-    body: "Fund your ether.fi Cash balance from the address it gives you.",
+    body: "Add money to your ether.fi Cash balance from the address it gives you.",
   },
   walletGuides: "Wallet",
   savedWallets: "Saved wallets",

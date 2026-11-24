@@ -10,5 +10,5 @@ export default {
   add: "Add to this vault",
   // Proposed copy, pending review.
   out: "Move to Wallet",
-  move: "Move funds",
+  move: "Move money",
 } as const

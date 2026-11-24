@@ -67,11 +67,11 @@ test("request link: minted from Receive, read by a browser with no account", asy
   await expect(visitor.getByRole("button", { name: /Pay with zk.money/ })).toBeEnabled()
   const external = visitor.getByTestId("request-pay-with-wallet")
   await expect(external).toBeEnabled({ timeout: 120_000 })
-  await expect(external).toContainText("Public onchain payment")
+  await expect(external).toContainText("This payment will be public on the blockchain")
 
   // A link that is not a link says so instead of rendering an empty ask.
   await visitor.goto("/request#not-a-real-packet")
-  await expect(visitor.getByText("This payment-request link could not be read.")).toBeVisible({
+  await expect(visitor.getByText("This request link couldn't be read.")).toBeVisible({
     timeout: 30_000,
   })
 })

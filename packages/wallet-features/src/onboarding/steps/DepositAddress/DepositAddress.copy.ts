@@ -49,11 +49,11 @@ export default {
     stage: {
       idle: "Confirm payment",
       checking: "Checking network capacity…",
-      sending: "Approve the transfer in your wallet",
+      sending: "Approve the payment in your wallet",
     },
     label: "Pay from wallet",
     close: "Close",
-    topUp: "Registration top-up",
+    topUp: "Registration deposit",
     payment: "Registration payment",
     from: "From",
     token: "Token",

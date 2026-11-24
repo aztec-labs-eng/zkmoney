@@ -1,20 +1,19 @@
 export default {
   paused: {
-    title: "Sponsored transactions paused",
-    message: "This transaction was not sent. Please try again later.",
+    title: "Sponsored payments paused",
+    message: "Nothing was sent. Try again later.",
   },
   feesTooHigh: {
     title: "Network fees are too high",
     message:
-      "This transaction was not sent. Aztec network fees are too high for transactions to go " +
-      "through. Your funds are safe, and full functionality will be available when network fees " +
-      "stabilize.",
+      "Nothing was sent. Aztec network fees are too high right now. Your money is safe, and " +
+      "you can try again when fees settle.",
     link: "How sponsored fees work",
   },
   exhausted: {
-    title: "No sponsored transactions left",
+    title: "No sponsored payments left",
     message:
-      "This transaction was not sent: the account has no sponsored transactions left right " +
-      "now. Settings > Sponsored transactions shows how the allowance renews.",
+      "Nothing was sent. Your account has used up its sponsored allowance for now. " +
+      "Settings shows when it renews.",
   },
 } as const

@@ -5,7 +5,7 @@ export default {
       body: "Sending to a wallet you deposited from links the two.",
     },
     transactions: {
-      question: "Has transactions?",
+      question: "Has past activity?",
       // Proposed copy, pending review.
       body: "A new address has no past activity that could tie it to you.",
     },
@@ -29,9 +29,9 @@ export default {
     deposited: "Used with zk.money",
     withdrew: "Used {n}× with zk.money",
     withdrewUncounted: "Withdrew to it before",
-    transactions: "Has transactions",
+    transactions: "Has past activity",
     named: "Publicly named",
-    unknown: "Couldn't check its history",
+    unknown: "Couldn't check its activity",
     clear: "No links found",
   },
   etherfiName: "App · ether.fi",
