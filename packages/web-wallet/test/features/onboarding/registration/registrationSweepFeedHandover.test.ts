@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { setIdentity } from "../../../support/identity"
-import { loadRecords, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  loadRecords,
+  registrationForFeed,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 
 const IDENTITY = { address: `0x${"cd".repeat(32)}`, handle: "taga", claimedAt: 1 }
 
 const { accountRecords } = await import("../../../support/registrationFixtures")
-const { registrationForFeed } = await import(
-  "../../../../src/features/onboarding/useRegistrationDepositEntry"
-)
 const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { seedSipaDeposit, testSipaDeposits } = await import("../../../support/sipaDeposits")
