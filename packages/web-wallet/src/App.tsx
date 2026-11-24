@@ -137,13 +137,22 @@ function useBootReady(): boolean {
 
 /** Holds a surface until the PXE and the contract service are up, starting a boot that waits. */
 export function BootHold() {
-  const { page } = useSession()
+  const session = useSession()
+  const { page } = session
   const { bootStatus, bootError, retryBoot, startBoot } = usePxeBoot(page)
   const ready = useBootReady()
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(startBoot, [startBoot])
   if (bootStatus === "error")
-    return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen config={page.config} />
+    return (
+      <BootErrorScreen
+        error={bootError}
+        onRetry={retryBoot}
+        walletOpen
+        config={page.config}
+        session={session}
+      />
+    )
   if (!ready) return <BootSplash />
   return <Outlet />
 }
@@ -313,7 +322,8 @@ const failure = (state: ServiceState<unknown>) =>
   state.status === "failed" ? state.error : undefined
 
 export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {
-  const { contractService, device, page } = useSession()
+  const session = useSession()
+  const { contractService, device, page } = session
   const [services] = useState(() => createAppServices(activeTab.node, device, page))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(() => stashInboundConnect(window.location, window.history, tabStash))
@@ -353,6 +363,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                   forced={boot.bakedProfile.forced}
                                   expired={boot.bakedProfile.expired}
                                   settingsPath={getDesktopSettingsPath() ?? undefined}
+                                  session={session}
                                 />
                               ) : boot.customProfileUrl ? (
                                 <CustomProfileNotice

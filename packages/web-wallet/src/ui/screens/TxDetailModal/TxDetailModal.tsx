@@ -45,7 +45,7 @@ import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { LinkRecoverModal } from "../../../features/paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
-import { useTabLine } from "../../../features/operations/useOperations"
+import { useTabLine } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { HashRow } from "../../detailRows"
 import { useCopy } from "../../hooks"
 import { linkFragmentOf, type ActivityRowView } from "../activityView"
@@ -101,7 +101,7 @@ export function TxDetailModal({
   const networkId = useStore(session.page.networkId)
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const checking = useStore(session.paylinkSweep.checking)
-  const linkTabLine = useTabLine(row.paylinkRow?.operationId)
+  const linkTabLine = useTabLine(session, row.paylinkRow?.operationId)
   const pauseForMove = useBalanceMovingPause(session)
 
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null

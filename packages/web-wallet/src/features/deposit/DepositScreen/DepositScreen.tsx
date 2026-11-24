@@ -33,7 +33,7 @@ import {
   Spinner,
 } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
-import { useUserFlowActive } from "../../operations/useOperations"
+import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { writeClipboard } from "../../../ui/hooks"
@@ -331,7 +331,7 @@ function DepositScreenBody({
   const generating = !!handedOut.running || heldBack
   const capped = handedOut.capped || seededAddress === "capped"
   const shown = target ? target.address : deposit
-  const busy = useUserFlowActive()
+  const busy = useUserFlowActive(useSession())
   const canFund = bridgeMode || !!l1.account
   const [infoOpen, setInfoOpen] = useState(true)
   const [refreshing, setRefreshing] = useState(false)

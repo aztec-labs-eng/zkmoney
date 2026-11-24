@@ -34,7 +34,7 @@ import {
 } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { useUserFlowActive } from "../../operations/useOperations"
+import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useActionVerdict } from "../../actionGate"
 import { findContactEntry } from "@obsidion/wallet-features/contacts/contactsView"
 import { lookUpUnsavedContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
@@ -183,7 +183,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const [refused, setRefused] = useState(false)
   const railReady = useActionVerdict("send") === "open"
   const ready = isSend ? railReady && allBuilt : tokenBuilt
-  const busy = useUserFlowActive()
+  const busy = useUserFlowActive(useSession())
   // Paying a request saves an unsaved payee; a sender the wallet added from a transfer is approved by
   // paying their request.
   const savesPayee = (routerState?.contact ? !routerState.saved : !entry) || !!entry?.autoAdded

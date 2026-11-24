@@ -308,7 +308,11 @@ export function EnterAppScreen() {
           />
           {/* Beside the card, not in it: inside the card's form, Enter in a field would sign in. */}
           {endpointsOpen && (
-            <EndpointsModal config={page.config} onClose={() => setEndpointsOpen(false)} />
+            <EndpointsModal
+              session={opened}
+              config={page.config}
+              onClose={() => setEndpointsOpen(false)}
+            />
           )}
         </>
       </InvitationChrome>
