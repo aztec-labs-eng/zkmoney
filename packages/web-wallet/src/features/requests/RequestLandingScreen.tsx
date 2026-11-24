@@ -56,7 +56,7 @@ import {
   validateRequestPacket,
   type RequestLinkProblem,
 } from "@obsidion/wallet-features/engine/requests/requestLink"
-import { fireRequestOpened } from "./requestOpened"
+import { fireRequestOpened } from "@obsidion/wallet-features/engine/requests/requestOpened"
 import { resolveShortRequest } from "./shortRequestLink"
 import { useShortLinkLookup } from "../shortLinks"
 import type { PayStart } from "./payStart"
@@ -425,7 +425,14 @@ function AccountlessRequest({
   // accountless surface (usually a no-op — a visitor with no account granted no consent).
   useOpened(() => {
     if (!own && !signedIn) reportLanding(standing ? "pay_page" : "request_link")
-    if (!own) fireRequestOpened(source, packet.requestId, amount, packet.requesterTag)
+    if (!own)
+      fireRequestOpened(
+        page.platform.telemetry,
+        source,
+        packet.requestId,
+        requestAmountBucket(amount),
+        packet.requesterTag,
+      )
   })
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1941
