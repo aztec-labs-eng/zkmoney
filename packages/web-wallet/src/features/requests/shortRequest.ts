@@ -128,7 +128,7 @@ export async function publishCode(
       { operationId, flow: "request-link", summary },
       async (op) => {
         // No screen waits on it, so the bell reports how it ends.
-        await operations.apply(operationId, { type: "handedOff", at: Date.now() })
+        await operations.apply(operationId, { type: "handedOff", at: session.page.now() })
         await announceCode(deps, key, bytes, op)
       },
     )
