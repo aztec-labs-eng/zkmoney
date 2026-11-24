@@ -150,7 +150,7 @@ import {
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
-import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
+import { NO_SAVINGS, savingsLine } from "@obsidion/front-core"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"

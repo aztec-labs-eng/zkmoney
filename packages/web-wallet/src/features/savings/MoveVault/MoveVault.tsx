@@ -5,9 +5,9 @@ import type { PickerItem } from "../../../ui/PickerList/PickerList"
 import { PickerMenu } from "../../../ui/PickerMenu/PickerMenu"
 import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
 import { COIN, holdingFace } from "../HoldingLineRow/HoldingLineRow"
-import type { HoldingRowView } from "../holdingRows"
+import type { HoldingRowView } from "@obsidion/front-core"
 import type { HoldingWords } from "../../../config/env"
-import copy from "./MoveVault.copy"
+import copy from "@obsidion/wallet-features/savings/MoveVault/MoveVault.copy"
 import styles from "./MoveVault.module.css"
 
 /** The coin size of a transfer widget's chip. */

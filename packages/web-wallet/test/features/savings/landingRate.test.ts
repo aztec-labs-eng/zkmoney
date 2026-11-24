@@ -6,7 +6,7 @@ import { RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/front-core"
 import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
 import { PORTAL } from "../../fixtures/sandboxProfile"
 import { testPageChain } from "../../support/pageChain"
-import { landingRate } from "../../../src/features/savings/landingRate"
+import { landingRate } from "@obsidion/front-core"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { testQuery } from "../../support/query"
 

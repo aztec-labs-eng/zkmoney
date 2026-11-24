@@ -5,9 +5,9 @@ import { ICONS } from "../../../ui/CoinIcon/coinIcons"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
 import coin from "../../../assets/deposit/coin.svg"
 import { apyPercent } from "../EarningsCalculator"
-import type { HoldingRowView } from "../holdingRows"
+import type { HoldingRowView } from "@obsidion/front-core"
 import type { HoldingWords } from "../../../config/env"
-import copy from "./HoldingLineRow.copy"
+import copy from "@obsidion/wallet-features/savings/HoldingLineRow/HoldingLineRow.copy"
 
 export const COIN = 40
 
