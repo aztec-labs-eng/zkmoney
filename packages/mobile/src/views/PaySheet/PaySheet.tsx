@@ -383,7 +383,7 @@ function Wait({
           </View>
         )}
       </View>
-      {simulated && <NoteLine icon="info" label={copy.demo.passkey.line} />}
+      {simulated && <NoteLine icon="info" label={copy.demo.passkey.line} tile />}
       {paused && <NoteLine icon="info" label={paymentCopy.paused} />}
     </View>
   )
