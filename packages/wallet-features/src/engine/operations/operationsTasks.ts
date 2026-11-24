@@ -3,27 +3,63 @@
  * once the wallet is ready, whatever an earlier tab left `local` ends with its flow's record, and
  * `sent` operations settle from the chain.
  */
+import { bestEffort } from "@obsidion/core/errors"
 import {
-  bestEffort,
   task,
   type Operations,
+  type Prover,
   type ProvingProgress,
   type ReadonlyStore,
+  type Service,
+  type SessionCore,
   type Task,
   type Withdrawals,
-  type Service,
-} from "@obsidion/front-core"
-import type { ObsidionWallet } from "@obsidion/sdk"
+} from "@obsidion/front-core/headless"
 
 const RESOLVE_SENT_MS = 10_000
 
 const warn = (err: unknown) =>
   console.warn("[operations] could not recover interrupted operations:", err)
 
+/** A session's operation tasks, which the front lists where they run. */
+export interface OperationsWork {
+  /** Writes from the session's own stores, so it runs with no wallet. */
+  provingMarks: Task
+  settle: Task
+  interruptedSweep: Task
+}
+
+/**
+ * What the operation tasks read of the front's page: its prover's stages, its clock, and when it
+ * became the active tab.
+ */
+export interface OperationsPage {
+  prover: Pick<Prover, "progress">
+  activeSince: ReadonlyStore<number>
+  now: () => number
+}
+
 /** The session's withdrawals and its operations. */
 interface Stores {
   withdrawals: Withdrawals
   operations: Operations
+}
+
+/** Builds a session's operation tasks over its core and its page's prover, clock and active time. */
+export function operationsWork(core: SessionCore, page: OperationsPage): OperationsWork {
+  const { deps, withdrawals, operations } = core
+  const { wallet } = deps
+  return {
+    provingMarks: provingMarks(page.prover.progress, operations),
+    settle: operationsSettle({ wallet, operations }),
+    interruptedSweep: interruptedSweep({
+      wallet,
+      withdrawals,
+      operations,
+      activeSince: () => page.activeSince.get(),
+      now: page.now,
+    }),
+  }
 }
 
 /**
@@ -57,7 +93,7 @@ export function operationsSettle({
   wallet,
   operations,
 }: {
-  wallet: Service<Pick<ObsidionWallet, "node">>
+  wallet: Service<{ node: Parameters<Operations["resolveSent"]>[0] }>
   operations: Pick<Operations, "resolveSent">
 }): Task {
   return task("operationsSettle", {
@@ -72,12 +108,13 @@ export function operationsSettle({
 export function interruptedSweep({
   wallet,
   activeSince,
+  now,
   ...stores
-}: Stores & { wallet: Service<unknown>; activeSince: () => number }): Task {
+}: Stores & { wallet: Service<unknown>; activeSince: () => number; now: () => number }): Task {
   return task("interruptedSweep", {
     needs: { wallet },
     every: "once",
-    run: () => recoverInterrupted(stores, activeSince()),
+    run: () => recoverInterrupted(stores, activeSince(), now()),
   })
 }
 
@@ -90,7 +127,7 @@ export function interruptedSweep({
 export async function recoverInterrupted(
   { withdrawals, operations }: Stores,
   activeSince: number,
-  now: number = Date.now(),
+  now: number,
 ): Promise<void> {
   // A store that did not open is not empty, so nothing is failed until a later boot reads it.
   if (

@@ -75,8 +75,8 @@ import type {
   AccountReads,
   AccountScan,
   FrontWork,
+  SharedWork,
 } from "@obsidion/wallet-features/engine/sessionTasks"
-import type { FeeWork } from "@obsidion/wallet-features/engine/fees/fpcRefuel"
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
 import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
@@ -112,11 +112,6 @@ import {
   notificationSources,
   recordReorgOutcome,
 } from "../features/notifications/notifications"
-import {
-  interruptedSweep,
-  operationsSettle,
-  provingMarks,
-} from "../features/operations/operationsTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
@@ -318,12 +313,12 @@ const broadcastGate = (
 
 /**
  * Builds the web's Tasks and parts over a session's core; `accountScan` builds the shared ones, and
- * `fees` holds the shared refuel Task and its owe.
+ * `shared` holds the shared Tasks it lists and the refuel's owe.
  */
 export function sessionFront(
   core: Core,
   accountScan: (reads: AccountReads) => AccountScan,
-  fees: FeeWork,
+  { fees, operations: operationTasks }: SharedWork,
 ): FrontWork {
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
@@ -382,7 +377,7 @@ export function sessionFront(
   })
   /** They write from the session's own stores, so they run with no wallet. */
   const writers = [
-    provingMarks(page.prover.progress, session.operations),
+    operationTasks.provingMarks,
     withdrawReports({ withdrawals, funnel: session.withdrawFunnel, claims: session.owedClaims }),
     ...(session.backupRotations && session.backupFunnel
       ? [backupReports({ rotations: session.backupRotations, funnel: session.backupFunnel })]
@@ -797,13 +792,8 @@ export function sessionFront(
       onOutcome: (outcome) =>
         void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
     }),
-    operationsSettle({ wallet, operations }),
-    interruptedSweep({
-      wallet,
-      withdrawals,
-      operations,
-      activeSince: () => deps.page.activeSince.get(),
-    }),
+    operationTasks.settle,
+    operationTasks.interruptedSweep,
     ...(work?.tasks ?? []),
   ]
   const fasterOffer = fasterOffers(

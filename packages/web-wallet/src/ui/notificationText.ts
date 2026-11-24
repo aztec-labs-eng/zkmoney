@@ -21,10 +21,16 @@ import {
   type TokenTransaction,
   type WithdrawalPhase,
   bridgeInReturned,
+  INTERRUPTED_ERRORS,
 } from "@obsidion/front-core"
 import type { AcrossBridge } from "@obsidion/config-client"
 import { itemNote } from "../features/migration/residualNotes"
-import { operationText } from "../features/operations/operationEntries"
+import { sponsorshipErrorCopy } from "../features/allowance/sponsorshipError"
+import {
+  operationText,
+  type FailureWords,
+} from "@obsidion/wallet-features/operations/operationEntries"
+import { claimWindowRevertCopy } from "../features/paylink/claimWindow"
 import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
 import { fmt } from "../lib/fmt"
 import { fixedCents, shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
@@ -48,6 +54,21 @@ function dollarsOf(display: string): string {
   } catch {
     return dollars(0n)
   }
+}
+
+/** The activity row's tab-close text, by the flow whose row writes one. */
+const ROW_INTERRUPTED: Partial<Record<string, string>> = {
+  "send": INTERRUPTED_ERRORS.send,
+  "paylink-create": INTERRUPTED_ERRORS.paylinkCreate,
+  "paylink-claim": INTERRUPTED_ERRORS.paylinkClaim,
+}
+
+/** What an ended operation's failure repeats of other domains' words. */
+const FAILURE_WORDS: FailureWords = {
+  interrupted: (flow) => ROW_INTERRUPTED[flow],
+  named: (flow, error) =>
+    flow === "paylink-claim" ? claimWindowRevertCopy(error)?.message : undefined,
+  refused: (error, context) => sponsorshipErrorCopy(error, context)?.message,
 }
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -395,7 +416,7 @@ export function notificationText(
       }
     }
     case "operation":
-      return operationText(about.record)
+      return operationText(about.record, FAILURE_WORDS)
     case "oldVersionWithdrawal": {
       const { record } = about
       const words = copy.oldVersionWithdrawal

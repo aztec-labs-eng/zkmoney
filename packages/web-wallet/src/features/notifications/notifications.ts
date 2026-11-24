@@ -27,8 +27,8 @@ import {
 } from "@obsidion/front-core"
 import { mergedRows } from "../../ui/activity/feedSources"
 import type { FeedBase } from "../../ui/activity/feedSources"
-import { flowCopy } from "../operations/operationCopy"
-import { listsEnding } from "../operations/operationEntries"
+import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
+import { listsEnding } from "@obsidion/wallet-features/operations/operationEntries"
 
 export async function recordReorgOutcome(
   notifications: Notifications,

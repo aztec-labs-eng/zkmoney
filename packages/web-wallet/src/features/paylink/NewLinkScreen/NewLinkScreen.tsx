@@ -44,7 +44,7 @@ import {
 } from "../../../ui/format"
 import { emailLockedLinksEnabled } from "../../../config/features"
 import { useCurrentOperation, useUserFlowActive } from "../../operations/useOperations"
-import { busyLabelOf } from "../../operations/operationCopy"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import {

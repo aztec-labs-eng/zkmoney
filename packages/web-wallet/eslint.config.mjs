@@ -128,7 +128,6 @@ export default migrated({
     "test/ui/fixedCents.test.ts",
     "test/platform/storage/opfsBackend.test.ts",
     "test/platform/storage/sealedProofs.test.ts",
-    "test/features/operations/operationsTasks.test.ts",
     "test/features/operations/keepOpenNotice.test.tsx",
     "test/features/paylink/claim/claimFlow.test.ts",
     "test/features/onboarding/registration/registrationPayFlow.test.ts",

@@ -3,27 +3,41 @@
  * once per session and ends only what started by the time the tab became the active tab: anything
  * later is this tab's own. Both wait for the wallet; the proving marks run from the start.
  */
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProvingStage } from "@obsidion/core/types"
 import {
+  createOperations,
   createWithdrawals,
   memoryBackend,
   memoryStore,
   openDatabase,
   startRuntime,
   type ProvingProgress,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   interruptedSweep,
   operationsSettle,
   provingMarks,
   recoverInterrupted,
-} from "../../../src/features/operations/operationsTasks"
+} from "../../../src/engine/operations/operationsTasks"
 import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
-import { operationRecord, testOperations, testSession } from "../../support/operations"
 
 const db = openDatabase(memoryBackend())
 const ends: (() => void)[] = []
+
+/** A session's operations and withdrawals over memory. */
+function openStores() {
+  const db = openDatabase(memoryBackend())
+  const now = () => Date.now()
+  return { operations: createOperations({ db, now }), withdrawals: createWithdrawals({ db, now }) }
+}
+let stores = openStores()
+beforeEach(() => {
+  stores = openStores()
+})
+const testOperations = () => stores.operations
+const operationRecord = (operationId: string) =>
+  stores.operations.view.get().records.find((r) => r.operationId === operationId)
 afterEach(() => {
   for (const end of ends.splice(0)) end()
   vi.useRealTimers()
@@ -63,6 +77,7 @@ it("sweeps once the wallet is ready, up to when the tab became active, and once 
       withdrawals: createWithdrawals({ db, now: () => Date.now() }),
       operations: store,
       activeSince: () => 5_000,
+      now: () => Date.now(),
     }),
   )
   const settle = () => new Promise((resolve) => setTimeout(resolve, 10))
@@ -112,12 +127,12 @@ describe("recoverInterrupted", () => {
   const now = 20_000
   const hash = `0x${"ab".repeat(32)}`
   const sweepStores = () => ({
-    withdrawals: testSession().withdrawals,
+    withdrawals: stores.withdrawals,
     operations: testOperations(),
   })
 
   it("fails a withdrawal a reload cut off before submit, and keeps one that was sent", async () => {
-    const withdrawals = testSession().withdrawals
+    const withdrawals = stores.withdrawals
     const seed = (localId: string, l2TxHash?: string) =>
       withdrawals.create({
         localId,
