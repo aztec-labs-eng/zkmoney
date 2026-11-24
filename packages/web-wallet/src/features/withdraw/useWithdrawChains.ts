@@ -1,7 +1,7 @@
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import chainsCopy from "../../ui/chains.copy"
-import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
+import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { UNREAD } from "@obsidion/front-core"
 import { useOxideTuple } from "./useOxideTuple"
 
