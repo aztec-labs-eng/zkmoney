@@ -86,7 +86,10 @@ import { browserPlatform, type BrowserPlatform } from "../platform/browserPlatfo
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import { chainClock, type ChainClock } from "@obsidion/front-core"
-import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
+import {
+  networkReadiness,
+  type NetworkReady,
+} from "@obsidion/wallet-features/engine/cutover/networkReadiness"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
