@@ -11,21 +11,13 @@
  * Unreachable while `emailLockedLinksEnabled` is off.
  */
 import { WalletError } from "@obsidion/core/errors"
-import type { GoogleSignIn } from "@obsidion/front-core"
+import { GoogleSignInCancelled, type GoogleSignIn } from "@obsidion/front-core"
 
 export const GOOGLE_CALLBACK_PATH = "/auth/google/callback"
 
 /** Every attempt listens here and takes only the result naming its own `state`. */
 export const GOOGLE_RELAY_CHANNEL = "obsidion-google-callback"
 const SIGNIN_TIMEOUT_MS = 5 * 60_000
-
-/** The sign-in ended without a token because the user backed out, not because anything failed. */
-export class GoogleSignInCancelled extends Error {
-  constructor() {
-    super("Google sign-in was cancelled")
-    this.name = "GoogleSignInCancelled"
-  }
-}
 
 interface GoogleRelayResult {
   state: string

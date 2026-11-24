@@ -44,6 +44,11 @@ export interface PageChain extends PageChainCore, ChainReads {
   executorSubsidyAt(address: Address): QueryEntry<Address>
   /** The bridge-out `provider`, one per page; null where the profile does not configure it. */
   bridgeOut(provider: BridgeOutProviderId): BridgeOutTracking | null
+  /**
+   * The Across escrow factory a burn from `tuple`'s deployment pays: the profile's `exit` in the
+   * pinned deployment; undefined where the page has no Across exit for it.
+   */
+  acrossEscrowFactory(tuple: OxideEnvTuple): Promise<string | undefined>
   /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
   withdrawalRails(): Service<TrackerRails | null>
   /** The swap-on-withdraw simulator over `tuple`'s escrow factory, executor and token. */

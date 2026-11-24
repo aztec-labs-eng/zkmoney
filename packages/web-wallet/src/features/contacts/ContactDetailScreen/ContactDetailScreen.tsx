@@ -74,7 +74,7 @@ import {
   newOutgoingRequest,
 } from "@obsidion/wallet-features/engine/contacts/requestFlow"
 import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
-import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
 import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
 import type { WithdrawLocationState } from "../../../session/routeStates"

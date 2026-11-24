@@ -31,6 +31,7 @@ import {
   usertagFor,
   walletKeysFor,
 } from "./auth/WebPasskeyIdentityMap"
+import { proverBackend } from "./barretenberg"
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
 import { browserGoldenTicketProver } from "./goldenTicketProver"
 import { browserGoogleSignIn } from "./googleRelay"
@@ -52,7 +53,12 @@ export const documentVisible: ReadonlyStore<boolean> = {
 /** The generation bundles this build serves, each loaded on its first read. */
 export const sourceGenerations: SourceGenerations = {
   load: async (major) => (await import("./sourceGeneration")).loadSourceGeneration(major),
+  withSigner: async (wrap, step) =>
+    (await import("./sourceGeneration")).withSourceSigner(wrap, step),
 }
+
+/** Starts the bb.js backend a local refund proves on. */
+export const startBrowserProver = () => proverBackend()
 
 /** The browser passkey policy's own terms, which the wallet's flows hand back to its screens. */
 export type BrowserPasskey = {
@@ -120,6 +126,7 @@ export function browserPlatform(network: Network, pace: Pace, host: BrowserHost)
     googleSignIn: browserGoogleSignIn,
     proofSealer: browserProofSealer,
     generations: sourceGenerations,
+    startProver: startBrowserProver,
     databaseBackend: opfsBackend,
     contractStorage: new BrowserContractServiceStorage(network),
     visible: documentVisible,
