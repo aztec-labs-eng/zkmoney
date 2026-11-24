@@ -14,3 +14,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const WaitingForABlock: Story = {}
+
+export const OnATile: Story = {
+  args: { icon: "info", label: "In the real app, your passkey approves this.", tile: true },
+}

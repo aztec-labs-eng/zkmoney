@@ -10,6 +10,7 @@ import {
   GradientSpinner,
   Icon,
   NoteLine,
+  Pill,
   Qr,
   radius,
   RoundButton,
@@ -89,6 +90,7 @@ export function PaySheet({
   onWallet: toWallet,
 }: Props) {
   const styles = useStyles()
+  const demo = !!engine.demo
   /** When the person confirmed, while the page holds the payment until the last one lands. */
   const [waitingSince, setWaitingSince] = useState<number>()
   const queue = useRef<QueuedPayment>(undefined)
@@ -184,6 +186,7 @@ export function PaySheet({
         <Ready
           amount={figure}
           url={outcome.url}
+          demo={demo}
           kept={kept}
           onKept={() => setKept(true)}
           onClose={onClose}
@@ -204,7 +207,14 @@ export function PaySheet({
         {held ? (
           <Held what={what} onSend={sendAnyway} onCancel={cancel} />
         ) : (
-          <Wait beat="landing" since={waitingSince} what={what} paused={false} onClose={cancel} />
+          <Wait
+            beat="landing"
+            since={waitingSince}
+            what={what}
+            paused={false}
+            demo={demo}
+            onClose={cancel}
+          />
         )}
       </Sheet>
     )
@@ -212,7 +222,13 @@ export function PaySheet({
   if (askedAt !== undefined) {
     return (
       <Sheet>
-        <Wait beat={sheetBeat(ours)} since={ours?.since ?? askedAt} what={what} paused={paused} />
+        <Wait
+          beat={sheetBeat(ours)}
+          since={ours?.since ?? askedAt}
+          what={what}
+          paused={paused}
+          demo={demo}
+        />
       </Sheet>
     )
   }
@@ -224,7 +240,12 @@ export function PaySheet({
       : problem && copy.amountProblem[problem]
   return (
     <Sheet onClose={onClose}>
-      <SheetHead title={title} subtitle={subtitle} onClose={onClose} />
+      <SheetHead
+        title={title}
+        subtitle={subtitle}
+        mark={demo && <Pill label={copy.demo.pill} />}
+        onClose={onClose}
+      />
       <AmountField
         label={copy.amount}
         value={amount}
@@ -265,9 +286,9 @@ export function PaySheet({
           isDisabled={!request}
           onPress={onConfirm}
         />
-        {!toTag && (
+        {(demo || !toTag) && (
           <Text variant="fine" tone="secondary" align="center">
-            {copy.link.note}
+            {demo ? copy.demo.note : copy.link.note}
           </Text>
         )}
       </View>
@@ -285,6 +306,7 @@ function Wait({
   since,
   what,
   paused,
+  demo,
   onClose,
 }: {
   beat: SheetBeat
@@ -292,11 +314,14 @@ function Wait({
   since: number
   what: string
   paused: boolean
+  /** The demo runs: its passkey step is simulated, and says so. */
+  demo: boolean
   onClose?(): void
 }) {
   const styles = useStyles()
   const { color } = usePalette()
-  const title = copy.wait.beat[beat]
+  const simulated = demo && beat === "passkey"
+  const title = simulated ? copy.demo.passkey.title : copy.wait.beat[beat]
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (beat !== "preparing") return
@@ -358,6 +383,7 @@ function Wait({
           </View>
         )}
       </View>
+      {simulated && <NoteLine icon="info" label={copy.demo.passkey.line} tile />}
       {paused && <NoteLine icon="info" label={paymentCopy.paused} />}
     </View>
   )
@@ -406,12 +432,15 @@ function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCanc
 function Ready({
   amount,
   url,
+  demo,
   kept,
   onKept,
   onClose,
 }: {
   amount: string
   url: string
+  /** A demo paylink, which opens nothing. */
+  demo: boolean
   kept: boolean
   onKept(): void
   onClose(): void
@@ -426,7 +455,7 @@ function Ready({
   const onShare = async () => {
     try {
       const { action } = await Share.share({
-        message: fill(copy.ready.shareText, { amount }),
+        message: fill(demo ? copy.demo.ready.shareText : copy.ready.shareText, { amount }),
         url,
       })
       if (action === Share.sharedAction) onKept()
@@ -475,7 +504,7 @@ function Ready({
         </View>
       </View>
       <Text variant="fine" tone="secondary" align="center">
-        {copy.ready.note}
+        {demo ? copy.demo.ready.note : copy.ready.note}
       </Text>
     </>
   )

@@ -1,9 +1,11 @@
 import { StatusBar } from "expo-status-bar"
+import { useState } from "react"
 import { Appearance } from "react-native"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 import { setBackground } from "@obsidion/mobile-ds"
 import WalletEngine from "./modules/wallet-engine"
-import { createAppearance } from "./src/logic/appearance/appearance"
+import { createAppearance, type AppearanceChoice } from "./src/logic/appearance/appearance"
+import { startDemo, type DemoSession } from "./src/logic/demo/demoEntry"
 import { createEngineClient } from "./src/logic/engineClient/engineClient"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { Root } from "./src/views/Root/Root"
@@ -14,11 +16,12 @@ const engine = createEngineClient(WalletEngine)
 // The look Settings picked, shown before the first frame: the theme through React Native, which the
 // native module already gave the window at launch, and the background through the design system.
 // Storybook keeps the flat page that its story backgrounds are drawn for.
-const appearance = createAppearance(WalletEngine, ({ theme, background }) => {
+function show({ theme, background }: AppearanceChoice) {
   if (process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === "true") return
   Appearance.setColorScheme(theme === "system" ? "auto" : theme)
   setBackground(background)
-})
+}
+const appearance = createAppearance(WalletEngine, show)
 const app = WalletEngine.appVersion()
 
 // The recorded answer holds its account's keys. Reading it inside this `__DEV__` test is what
@@ -28,9 +31,29 @@ const testPasskey = recordedPasskey(recorded)
 if (recorded && !testPasskey) console.warn("EXPO_PUBLIC_TEST_PASSKEY is not a passkey's answer")
 
 function App() {
+  /** The demo while it runs, in place of the wallet page and the phone's look. It keeps nothing. */
+  const [demo, setDemo] = useState<DemoSession>()
+  /** Back from the demo, the way in waits for a tap before it asks the remembered account's passkey. */
+  const [left, setLeft] = useState(false)
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <Root engine={engine} appearance={appearance} app={app} testPasskey={testPasskey} />
+      <Root
+        // Each switch starts Root afresh, on the demo or on the wallet page.
+        key={demo ? "demo" : "wallet"}
+        engine={demo?.engine ?? engine}
+        appearance={demo?.appearance ?? appearance}
+        app={app}
+        testPasskey={testPasskey}
+        askEarly={!left}
+        demo={{
+          open: () => setDemo(startDemo(appearance.get(), show)),
+          leave: () => {
+            show(appearance.get())
+            setDemo(undefined)
+            setLeft(true)
+          },
+        }}
+      />
       <StatusBar style="auto" />
     </SafeAreaProvider>
   )

@@ -1,6 +1,7 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
-import type { ReactNode } from "react"
-import { Alert, Linking, StyleSheet, View } from "react-native"
+import { useRef, type ReactNode } from "react"
+import * as Haptics from "expo-haptics"
+import { Alert, Linking, Pressable, StyleSheet, View } from "react-native"
 import {
   Announced,
   Avatar,
@@ -15,16 +16,15 @@ import {
   Text,
   TextButton,
 } from "@obsidion/mobile-ds"
+import { DEMO_ENTRY } from "../../logic/demo/demoEntry"
 import { debugText, failureWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
+import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import type { SignInRoute } from "../../logic/passkey/passkey"
 import type { WalletSheet } from "../../logic/walletFirst/walletFirst"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./WayInSheet.copy"
-
-const TERMS_URL = "https://docs.zk.money/terms"
-const PRIVACY_URL = "https://docs.zk.money/privacy-policy"
 
 interface Props {
   sheet: WalletSheet
@@ -38,13 +38,24 @@ interface Props {
   onAnotherPasskey(): void
   /** Forgets the remembered account, so the phone greets nobody. */
   onForget(): void
+  /** Opens the demo, from the sheets that offer it. */
+  onDemo?(): void
 }
 
 /**
  * The app's own sheet over Wallet, for a way in that waits on the person: the remembered account's
  * Welcome back, a passkey that opens no wallet, and a first run's log in and sign-up.
  */
-export function WayInSheet({ sheet, route, dataStayed, onLogIn, onAnotherPasskey, onForget }: Props) {
+export function WayInSheet({
+  sheet,
+  route,
+  dataStayed,
+  onLogIn,
+  onAnotherPasskey,
+  onForget,
+  onDemo,
+}: Props) {
+  const held = useRef(false)
   const off = !route
   const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
   const create = () => Alert.alert(copy.signUp.title, copy.signUp.body)
@@ -149,9 +160,30 @@ export function WayInSheet({ sheet, route, dataStayed, onLogIn, onAnotherPasskey
   }
   return (
     <Sheet>
-      {head}
+      {onDemo && DEMO_ENTRY.kind === "hold" ? (
+        // Nothing shows the hold: the App Review notes describe it. The phone taps once when the
+        // hold registers, and the demo opens as the finger lifts: a sheet taken down under a touch
+        // leaves iOS to drop the next tap.
+        <Pressable
+          accessible={false}
+          delayLongPress={DEMO_ENTRY.ms}
+          onPressIn={() => (held.current = false)}
+          onLongPress={() => {
+            held.current = true
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+          }}
+          onPressOut={() => held.current && onDemo()}
+        >
+          {head}
+        </Pressable>
+      ) : (
+        head
+      )}
       <View style={styles.actions}>
         {actions}
+        {onDemo &&
+          DEMO_ENTRY.kind === "link" &&
+          links(<TextButton key="demo" label={copy.demo} onPress={onDemo} />)}
         {closed && (
           <Text variant="caption" tone="secondary" align="center">
             {copy.closed}

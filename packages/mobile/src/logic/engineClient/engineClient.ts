@@ -86,6 +86,8 @@ export interface EngineClient {
    * the page and its wallet. Never rejects. Undefined when the user dismissed the passkey sheet.
    */
   signInWithPasskey(credentialId?: string): Promise<EngineReply<"signIn"> | undefined>
+  /** The demo's sample wallet, served from memory in place of the wallet page. */
+  demo?: true
 }
 
 /** The native module's codes for a sign-in that failed, as the client words them. */
