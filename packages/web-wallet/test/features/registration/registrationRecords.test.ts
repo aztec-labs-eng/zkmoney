@@ -34,7 +34,7 @@ import {
   openRegistration,
   registrationCustody,
   registrationTagConfirmed,
-} from "../../../src/features/registration/openRegistration"
+} from "@obsidion/wallet-features/engine/registration/openRegistration"
 import { useOwedRegistration } from "../../../src/features/registration/owedRegistration"
 import { holdAtSipa } from "../../support/sipaDeposits"
 import { testWalletDbs } from "../../support/fakeWalletDb"
