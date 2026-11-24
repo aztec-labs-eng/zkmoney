@@ -7,7 +7,7 @@
  * The sdk owns the calldata (`buildWithdrawFinalizationCall`), from the finalization request the
  * record kept or the burn's recovery events; this file supplies the browser collaborators — the
  * portal domain and the record's executor, the pre-submit already-released read, and the submission
- * channel it shares with the deposit exits. A paylink cash-out's burn is the link escrow's, whose
+ * channel the front's L1 exits give it. A paylink cash-out's burn is the link escrow's, whose
  * recovery events this wallet can't read, so it finalizes only from its request.
  *
  * The node and the TEE signer live in React context, so the call site hands them in — or hands in
@@ -18,8 +18,7 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { createPublicClient, type Address, type Hex, type PublicClient } from "viem"
-import type { Config } from "wagmi"
+import type { Address, Hex, PublicClient } from "viem"
 import {
   buildWithdrawFinalizationCall,
   isWithdrawalSpent,
@@ -35,14 +34,11 @@ import {
   type WithdrawalRecord,
   type Withdrawals,
   type WithdrawalWiring,
-  type Session,
   type L1ExitChannel,
   type L1ExitStage,
+  type PageChainConfig,
 } from "@obsidion/front-core"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { isDemoMode } from "../../dev/demoFlag"
-import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import type { WithdrawSession } from "./withdrawGateway"
 
 /** Said whenever the withdrawal turns out to be released already, from either check. */
 const ALREADY_RELEASED =
@@ -72,7 +68,7 @@ export interface FinalizeReady {
  * account that burned. `own` is the burn's deployment and co-signer where the caller resolved it.
  */
 export async function finalizeWalletFor(
-  session: Pick<Session, "wallet" | "account" | "teeSigner" | "page">,
+  session: Pick<WithdrawSession, "wallet" | "account" | "teeSigner" | "page">,
   record: WithdrawalRecord,
   ready: FinalizeReady,
   own?: { signer: RegisteredTeeSigner },
@@ -217,7 +213,6 @@ function finalizationFailureMessage(err: unknown): string {
 }
 
 export interface SelfFinalizeOptions {
-  wagmi: Config
   /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
   from?: Hex
   /** The deployment the burn was made on; Main's live one when absent. A Savings move out's is Savings'. */
@@ -225,7 +220,9 @@ export interface SelfFinalizeOptions {
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
   /** The session whose burn this is. */
-  session: Pick<Session, "withdrawals" | "page">
+  session: Pick<WithdrawSession, "withdrawals" | "page">
+  /** Stands in for the calldata where the front has neither a node nor an enclave: the dev demo's. */
+  stubBuilder?: (portal: Address) => Promise<FinalizationBuilder | undefined>
 }
 
 /**
@@ -237,7 +234,7 @@ export interface SelfFinalizeOptions {
  * recipient, and the helper says so rather than naming an address this transaction does not pay.
  */
 export async function finalizeChannel(params: {
-  config: WebWalletConfig
+  config: Pick<PageChainConfig, "l1ChainId">
   record: Pick<
     WithdrawalRecord,
     "recipient" | "amount" | "tokenSymbol" | "swapOutput" | "swapEscrow"
@@ -247,16 +244,10 @@ export async function finalizeChannel(params: {
   opts: SelfFinalizeOptions
 }): Promise<L1ExitChannel> {
   const { config, record, opts } = params
-  if (!isDesktopL1SubmitActive()) {
-    return await injectedWalletChannel(config, {
-      pace: opts.session.page.pace,
-      wagmi: opts.wagmi,
-      from: opts.from,
-      onStage: opts.onStage,
-    })
-  }
+  const { l1 } = opts.session.page.platform
+  if (!l1.viaHelperPage()) return await l1.walletChannel({ from: opts.from, onStage: opts.onStage })
   const { final, viaEscrow } = withdrawalRecipients(record)
-  return desktopBridgeChannel({
+  return l1.helperPageChannel({
     destination: final,
     chainId: config.l1ChainId,
     publicClient: params.publicClient,
@@ -269,18 +260,7 @@ export async function finalizeChannel(params: {
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
-    pace: opts.session.page.pace,
   })
-}
-
-/**
- * Dev demo: no node and no enclave to derive calldata from, so the builder is stubbed there.
- * `import.meta.env.DEV` is a build-time literal, so a production build drops this body and the
- * dynamic import with it.
- */
-async function demoBuilder(portal: Address): Promise<FinalizationBuilder | undefined> {
-  if (!import.meta.env.DEV || !isDemoMode()) return undefined
-  return (await import("../../dev/demoFinalization")).demoFinalizationBuilder(portal)
 }
 
 /**
@@ -293,7 +273,7 @@ export async function selfFinalize(
   opts: SelfFinalizeOptions,
 ): Promise<Hex> {
   const { config, chain } = opts.session.page
-  const publicClient = createPublicClient({ transport: l1Transport(config) })
+  const publicClient = chain.l1Client()
   const wiring =
     recordWiring(record) ??
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await chain.oxideTuple.read())))
@@ -307,7 +287,7 @@ export async function selfFinalize(
   }
   const ctx = { portal: wiring.portal, l1: publicClient }
   const build =
-    (await demoBuilder(wiring.portal)) ??
+    (await opts.stubBuilder?.(wiring.portal)) ??
     walletFinalizationBuilder(needWallet(wallet), {
       portal: await chain.portalDomain(wiring.portal).read(),
       executor: wiring.plainWithdrawalExecutor,

@@ -5,6 +5,7 @@ import {
   memoryStore,
   upsertSavedL1WalletContact,
   type AddressScreener,
+  type PasskeyPolicy,
   type QueryEntry,
   type QueryState,
   type ReadonlyStore,
@@ -15,7 +16,6 @@ import {
   ACTIVE_SOURCE,
   type SwapKey,
 } from "@obsidion/front-core"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
@@ -76,6 +76,8 @@ export interface WithdrawFlowDeps {
     onStage: (stage: WithdrawStage) => void,
   ): Promise<SentRecord>
   auth: { beginSigning(): AbortController; endSigning(window: AbortController): void }
+  /** Whether a send failed because the user closed its passkey prompt. */
+  passkey: Pick<PasskeyPolicy, "isCancelled">
   /** Saves the recipient as a contact; absent for a visitor. */
   saveRecipient?: (plan: WithdrawPlan, etherfi: boolean) => Promise<unknown>
   saveEtherfi?: (address: `0x${string}`, previous?: `0x${string}`) => Promise<unknown>
@@ -186,6 +188,7 @@ export function withdrawFlowDeps(
     signing,
     send: sendPlan(session),
     auth: session.auth,
+    passkey: page.platform.passkey,
     saveRecipient: contacts
       ? (plan, etherfi) =>
           upsertSavedL1WalletContact(contacts, {
@@ -602,7 +605,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
           void bestEffort("unknown", deps.saveRecipient(plan, etherfiCash))
         dispatch({ type: "staged", stage: undefined, localId: record.localId })
       } catch (e) {
-        if (cancelled.signal.aborted || isPasskeyCancelled(e)) {
+        if (cancelled.signal.aborted || deps.passkey.isCancelled(e)) {
           outcome.cancel()
           if (!s().closed) dispatch({ type: "cancelled" })
           return

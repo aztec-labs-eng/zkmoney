@@ -11,11 +11,10 @@ import type { WithdrawalRecord } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { l1PublicClient } from "../../config/oxideTuple"
 import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { usdBalance } from "../../ui/format"
+import { usdBalance } from "@obsidion/wallet-features/format"
 import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import {
   burnContext,
@@ -77,7 +76,7 @@ export async function submitFreshAddressWithdrawal(
       assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
       // The subsidy pays no release whose gas share goes to an address with code.
       if (daiForGas > 0n) {
-        const code = await l1PublicClient(deps.session.page.config).getCode({ address: recipient })
+        const code = await deps.session.page.chain.l1Client().getCode({ address: recipient })
         if (code && code !== "0x") throw new WalletError("withdraw.gasShareToContract", recipient)
       }
       const ctx = await burnContext(kit, recipient)

@@ -1,13 +1,13 @@
 /**
- * The L2→L1 withdrawal rail for the browser, composing the shared machinery
+ * The L2→L1 withdrawal rail, composing the shared machinery
  * (`TokenService.exitToL1PrivateSponsored`, the session's withdrawal store and
- * tracker, `resolveWithdrawalWiring`) over browser collaborators. The burn is
- * ClaimFPC-sponsored — web has no fee service, so the FPC batch is the only fee
+ * tracker, `resolveWithdrawalWiring`) over the front's collaborators. The burn is
+ * ClaimFPC-sponsored — the wallet has no fee service, so the FPC batch is the only fee
  * rail — and finalization is oxide's headless relayer: once the burn is mined
  * this module only wakes the session's withdrawal tracker.
  *
  * The tracker reads the L1 through sdk readers over the tuple's portal
- * (`PageChain.withdrawalRails`); front-core originates no contract call.
+ * (`withdrawalRails` of the page's chain); front-core originates no contract call.
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -28,7 +28,9 @@ import {
   type SwapOnWithdrawPlan,
   type SwapSimulation,
   type SwappedStablecoinPayout,
+  type AlphaAuthProvider,
   type ClaimSponsorContext,
+  type RegisteredTeeSigner,
   type TokenService,
   type WithdrawalExecutor,
   type WithdrawalOptions,
@@ -53,7 +55,12 @@ import {
   withdrawalFailure,
   accountKitOf,
   type AccountKit,
+  type ExecutorReads,
+  type Page,
+  type PageChainConfig,
   type Session,
+  l1PublicClient,
+  requireTupleField,
   tokenMetadata,
   RAIL_REGISTERED,
   noteSubscribed,
@@ -70,15 +77,12 @@ import type {
   Withdrawals,
   Service,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { portalDomainOfToken } from "@obsidion/front-core"
-import { usdBalance } from "../../ui/format"
+import { usdBalance } from "@obsidion/wallet-features/format"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
-import type { PageChain } from "../../session/pageChain"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
@@ -136,8 +140,8 @@ export interface RescanDeps
   wake(): void
   /** Rejects a pass that skipped a burn whose executor it could not read, after rebuilding the rest. */
   strict?: boolean
-  readExecutor: PageChain["withdrawalExecutorAt"]
-  chain: PageChain
+  readExecutor: ExecutorReads["withdrawalExecutorAt"]
+  chain: WithdrawChain
 }
 
 /**
@@ -268,9 +272,30 @@ async function rescanToken(
   return rebuilt
 }
 
+/** The chain reads a withdrawal takes: the page's chain core, and its executor and co-signer reads. */
+export type WithdrawChain = Page["chain"] &
+  ExecutorReads & {
+    /** The co-signer of `token`'s deployment. */
+    teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
+  }
+
+/** The unlocked passkey a withdrawal's escrow recovery derives from and signs with. */
+export interface WithdrawAuth {
+  /** Undefined while the wallet is locked. */
+  getSecretKey(): Promise<Fr | undefined>
+  /** The secret and the passkey provider that signs with it; undefined while the wallet is locked. */
+  sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined>
+}
+
+/** The session a withdrawal runs in: its page's prover, sponsors and chain reads, and its passkey. */
+export type WithdrawSession = Session & {
+  page: Pick<Page, "platform" | "prover" | "sponsors" | "config"> & { chain: WithdrawChain }
+  auth: WithdrawAuth
+}
+
 export interface WithdrawDeps {
   screener: AddressScreener
-  session: Session
+  session: WithdrawSession
 }
 type WithdrawKit = WithdrawDeps & AccountKit
 
@@ -319,7 +344,7 @@ export interface BurnResult {
 
 /** What a burn writes in the session it runs in. */
 export type BurnSession = Pick<
-  Session,
+  WithdrawSession,
   "withdrawals" | "operations" | "db" | "wake" | "withdrawalTracker" | "wallet" | "page"
 >
 
@@ -469,7 +494,7 @@ export interface SwapRecoverer {
  * persisted and the escrow args land on the record before the burn is sent. Undefined for DAI.
  */
 export async function planSwapLeg(
-  reads: Pick<PageChain, "oxideTuple" | "withdrawalExecutorAt">,
+  reads: Pick<WithdrawChain, "oxideTuple" | "withdrawalExecutorAt">,
   /** Who can take the escrow back on the deployment the leg uses. */
   recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
   receiveAsset: WithdrawalReceiveAsset,
@@ -514,7 +539,7 @@ export async function planSwapLeg(
 
 /** How a burn from `tuple` settles: the deployment, and the swap leg the burn pays. */
 export function withdrawalOptions(
-  config: WebWalletConfig,
+  config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">,
   tuple: OxideEnvTuple,
   swap?: SwapLeg,
 ): WithdrawalOptions {
@@ -527,7 +552,7 @@ export function withdrawalOptions(
  * escrow, which the plain executor pays.
  */
 export function payoutOptions(
-  config: WebWalletConfig,
+  config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">,
   tuple: OxideEnvTuple,
   swap?: SwapLeg,
   stablecoin?: StablecoinLeg,
@@ -584,7 +609,7 @@ export const isStablecoinLeg = (leg: PlannedLeg): leg is StablecoinLeg => "payou
  * or a gas share, and nothing for DAI. Call it before the record exists, as {@link planSwapLeg}.
  */
 export async function planPayoutLeg(
-  reads: Pick<PageChain, "oxideTuple" | "withdrawalExecutorAt">,
+  reads: Pick<WithdrawChain, "oxideTuple" | "withdrawalExecutorAt">,
   recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
   receiveAsset: WithdrawalReceiveAsset,
   recipient: Address,
@@ -735,7 +760,7 @@ export interface SponsoredBurnInput {
 
 /** What a sponsored burn hands the sdk, off the fields its record is seeded with. */
 async function sponsoredExit(
-  config: WebWalletConfig,
+  config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">,
   tuple: OxideEnvTuple,
   input: SponsoredBurnInput,
 ) {
@@ -831,7 +856,10 @@ export function noteSponsoredMine(
 
 /** This wallet's Oxide account and its secret: the one handed in, else the unlocked passkey secret. */
 export async function sessionSwapRecoverer(
-  session: Pick<Session, "auth" | "page">,
+  session: {
+    auth: Pick<WithdrawAuth, "getSecretKey">
+    page: { chain: Pick<WithdrawChain, "l1Client"> }
+  },
   tuple: OxideEnvTuple,
   secret?: Fr,
 ): Promise<SwapRecoverer> {
@@ -839,7 +867,7 @@ export async function sessionSwapRecoverer(
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const account = await predictAccountAddress(
-    l1PublicClient(session.page.config),
+    session.page.chain.l1Client(),
     requireTupleField(tuple, "accountFactory") as Address,
     deriveBootstrapKey(msk).address,
   )

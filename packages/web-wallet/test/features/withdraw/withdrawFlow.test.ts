@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   passThroughScreener,
   type BalanceView,
@@ -164,6 +165,7 @@ function harness(initial: WithdrawState, over: Partial<WithdrawFlowDeps> = {}) {
     initial,
     send: fakeGateway().send,
     auth,
+    passkey: { isCancelled: isPasskeyCancelled },
     saveRecipient: async (plan) => void saved.push(plan),
     recordBurn: async () => {},
     l1Wallet: openL1Wallet({ wagmi: testWagmi }),
