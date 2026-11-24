@@ -1,40 +1,22 @@
-import {
-  depositOwed,
-  isTicketSignup,
-  type PendingRegistrationRecord,
-  quoteExpired,
-} from "@obsidion/front-core"
-import { useDepositAdmission } from "./admission"
-import { useOpenRegistration } from "./openRegistration"
-import { useRegistrationRefunded } from "./registrationRecovery"
-import { signedWithoutSchedule } from "@obsidion/wallet-features/registration/registrationAsk"
-import { useRegistrationTerms } from "./registrationTerms"
-import { useRegistrationPublishStalled } from "./webRegistration"
-
-export interface OwedRegistration {
-  record: PendingRegistrationRecord
-  /** The deposit screen cannot ask for this deposit: the pending step resolves it first. */
-  needsCheck: boolean
-}
+import type { Page, Session } from "@obsidion/front-core/headless"
+import { owedRecord, owedRegistration, type OwedRegistration } from "./owedRegistration"
+import { useDepositAdmission } from "./useDepositAdmission"
+import { useOpenRegistration } from "./useOpenRegistration"
+import { useRegistrationPublishStalled } from "./useRegistrationEscalated"
+import { useRegistrationRefunded } from "./useRegistrationRefunded"
+import { useRegistrationTerms } from "./useRegistrationTerms"
 
 /** The open registration while it owes its deposit, null otherwise. */
-export function useOwedRegistration(): OwedRegistration | null {
-  const open = useOpenRegistration()
-  const record = open?.stage !== undefined && depositOwed(open.stage) ? open.record : null
-  const terms = useRegistrationTerms(record?.account, record?.tag)
-  const stalled = useRegistrationPublishStalled(record)
-  const admitted = useDepositAdmission(record)
-  const refunded = useRegistrationRefunded(record)
-  if (!record) return null
-  const nowMs = Date.now()
-  const needsCheck =
-    // A link's claim funds a ticket signup: the pending step owns it.
-    isTicketSignup(terms ?? undefined) ||
-    quoteExpired(terms, nowMs) ||
-    signedWithoutSchedule(terms) ||
-    stalled ||
-    // Only a funded record's admission asks for the check: the screen spots the deposit first.
-    (admitted && record.phase === "funded") ||
-    refunded
-  return { record, needsCheck }
+export function useOwedRegistration(
+  session: Pick<
+    Session,
+    "registrations" | "sipaDeposits" | "withdrawals" | "identity" | "page" | "registrationRecovery"
+  > & { page: Pick<Page, "platform" | "wallClock"> },
+): OwedRegistration | null {
+  const record = owedRecord(useOpenRegistration(session))
+  const terms = useRegistrationTerms(session, record?.account, record?.tag)
+  const stalled = useRegistrationPublishStalled(session, record)
+  const admitted = useDepositAdmission(session, record)
+  const refunded = useRegistrationRefunded(session, record)
+  return owedRegistration(record, { terms, stalled, admitted, refunded }, session.page.now())
 }

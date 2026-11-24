@@ -48,6 +48,7 @@ import { memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createTurn, type Turn } from "../store/turns"
 import type { Namespace, Session, SessionParts } from "../session/session"
 import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
+import type { frontAskRules } from "../registration/askRules"
 import type { IZkJwtProver } from "../../core/services/zkJwt"
 import type { RecoveredCandidates } from "../../core/services/resolveRecoveredMsk"
 import type { InstalledPasskey } from "../../oxide/passkeyCredentialByTag"
@@ -160,6 +161,8 @@ export interface PasskeyPolicy<
   securityKeyWithoutPrf(error: unknown): boolean
   /** A passkey's bytes as base64url, the form its records keep its id and handle in. */
   base64Url(bytes: Uint8Array): string
+  /** Renames the passkey whose base64url `userHandle` names it under `rpId`, where its manager allows. */
+  rename(rpId: string, userHandle: string, name: string): void
   /** The manager a passkey made with this AAGUID is saved in; undefined where naming one would be a guess. */
   providerName(aaguid: string | undefined): string | undefined
   /** A non-empty list naming only physical transports: the shape a hardware key's creation reports. */
@@ -545,6 +548,15 @@ export interface IdentityMap<K = unknown> {
     | undefined
   /** Whether any passkey on the device opened a wallet under `rpId`. */
   hasOpeningBreadcrumb(map: string | null, rpId: string): boolean
+  /** The base64url user handle the device's record for `credentialId` keeps under `rpId`. */
+  userHandleFor(map: string | null, rpId: string, credentialId: string): string | undefined
+  /** Records `usertag` as the tag of the device's record for `credentialId` under `rpId`. */
+  rememberUsertag(
+    database: Database,
+    rpId: string,
+    credentialId: string,
+    usertag: string,
+  ): Promise<void>
 }
 
 /**
@@ -849,6 +861,8 @@ export interface WalletPlatform {
   authErrors: AuthErrors
   l1Wallet: PlatformL1Wallet
   l1: L1Exits
+  /** What this build asks a registration to deposit, and the quote and admission rules over it. */
+  registrationAsks: ReturnType<typeof frontAskRules>
 }
 
 /** What the page's sign-in and signup read of the resolved config, beside its chain's. */

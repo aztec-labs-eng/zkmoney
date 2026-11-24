@@ -170,7 +170,7 @@ import {
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
-} from "../../registration/sponsoredRailReadiness"
+} from "@obsidion/wallet-features/flows/registration/useSponsoredRailPending"
 import {
   markOldHoldingsRead,
   markUpgradeMovesFunds,
@@ -298,8 +298,8 @@ export function MigrationDetectionMount() {
     failed?: boolean
     approvals?: number
   }>()
-  const railPending = useSponsoredRailPending()
-  const railReadFailed = useSponsoredRailReadFailed()
+  const railPending = useSponsoredRailPending(session)
+  const railReadFailed = useSponsoredRailReadFailed(session)
   // A failed readiness read is no answer: the account is neither finishing nor settled on it.
   const railUnread = railPending === undefined || railReadFailed
   // This browser registered the account on this version, so it is not finishing an upgrade.

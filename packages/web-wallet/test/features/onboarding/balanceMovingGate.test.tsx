@@ -8,12 +8,17 @@ import { setIdentity } from "../../support/identity"
 import { signedRecord, storedRotation, testRotations, TWO_KEY, word } from "../../support/backupAdd"
 
 const ONE_KEY = word(10)
-vi.mock("../../../src/features/registration/openRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/openRegistration")>()),
-  useNameClaimPending: () => false,
-  useRegistrationDepositOwed: () => false,
-}))
-vi.mock("../../../src/features/registration/sponsoredRailReadiness", () => ({
+vi.mock(
+  "../../../../wallet-features/src/flows/registration/useOpenRegistration",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../wallet-features/src/flows/registration/useOpenRegistration")
+    >()),
+    useNameClaimPending: () => false,
+    useRegistrationDepositOwed: () => false,
+  }),
+)
+vi.mock("../../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending: () => false,
 }))
 vi.mock("../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({

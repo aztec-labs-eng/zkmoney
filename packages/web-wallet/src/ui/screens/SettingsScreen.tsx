@@ -40,10 +40,10 @@ import {
   FeaturesModal,
   featuresEditorLabel,
 } from "../../dev/ConfigProfileModal"
-import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
+import { useRegistrationTagChangeable } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
-import { askRules } from "../../features/registration/askRules"
+import { askRules } from "../../app/askRules"
 import { selectHistoryRow } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
 import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
 import historyCopy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
@@ -111,9 +111,10 @@ export function SettingsScreen() {
     | "backup"
     | "history"
   >()
-  const tagChangeable = useRegistrationTagChangeable()
+  const session = useSession()
+  const tagChangeable = useRegistrationTagChangeable(session)
   const allowance = useSponsoredAllowance()
-  const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
+  const historyRow = useStore(session.accountHistory, selectHistoryRow)
 
   return (
     <div className="ww-panel ww-panel--settings">

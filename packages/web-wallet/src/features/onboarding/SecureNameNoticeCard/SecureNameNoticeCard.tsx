@@ -48,21 +48,24 @@ import {
   ticketActivation,
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
-import { useDepositAdmission, useDepositShown } from "../../registration/admission"
+import {
+  useDepositAdmission,
+  useDepositShown,
+} from "@obsidion/wallet-features/flows/registration/useDepositAdmission"
 import {
   useRegistrationEscalated,
   useRegistrationPublishStalled,
-} from "../../registration/webRegistration"
-import { useOpenRegistration } from "../../registration/openRegistration"
+} from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
+import { useOpenRegistration } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import {
   signedWithoutSchedule,
   termsUnpriced,
 } from "@obsidion/wallet-features/registration/registrationAsk"
-import { useRegistrationTerms } from "../../registration/registrationTerms"
-import { useRegistrationPricing } from "../../registration/registrationPricing"
+import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
+import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
 import { REGISTRATIONS_PAUSED_NOTICE } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
-import { useRegistrationRefunded } from "../../registration/registrationRecovery"
+import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.copy"
@@ -148,10 +151,10 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const navigate = useNavigate()
   const session = useSession()
   const { config } = session.page
-  const escalated = useRegistrationEscalated()
+  const escalated = useRegistrationEscalated(session)
   const { wallClock } = useSession().page
   const nowMs = useStore(wallClock)
-  const open = useOpenRegistration()
+  const open = useOpenRegistration(session)
   const record = open?.record ?? null
   const deposits = useStore(session.sipaDeposits.view)
   const observer = session.sipaProcessingObserver
@@ -164,10 +167,10 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   )
   const rail = railLabel(railAt)
   const moment = railAt.openEnded ? "" : copy.moment
-  const depositAdmitted = useDepositAdmission(record)
-  const seen = useDepositShown(record)
-  const refunded = useRegistrationRefunded(record)
-  const publishStalled = useRegistrationPublishStalled(record)
+  const depositAdmitted = useDepositAdmission(session, record)
+  const seen = useDepositShown(session, record)
+  const refunded = useRegistrationRefunded(session, record)
+  const publishStalled = useRegistrationPublishStalled(session, record)
   // Whether this page is claiming the stashed link, for a ticket-funded name, or will on its own.
   const stashed = peekClaimStash(tabStash)
   const stashedLink = stashed === null ? null : linkOf(session.page, stashed)
@@ -179,9 +182,10 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const countdown = useClaimCountdown(claimWaitSeconds(opensAt, chainNow), chainNow, session.page)
   const claimOpen = useActionVerdict("claim") === "open"
   const linkFunding = claims.funding
-  const terms = useRegistrationTerms(record?.account, record?.tag)
+  const terms = useRegistrationTerms(session, record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
   const { sweepFee, schedule: chainAmounts } = useRegistrationPricing(
+    session,
     record !== null,
     unsignedFallback,
   )

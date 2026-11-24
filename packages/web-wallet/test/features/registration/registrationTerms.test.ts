@@ -6,7 +6,7 @@ import { activeNamespace, closeSession, switchSession } from "../../../src/sessi
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { registrationOffer } from "@obsidion/wallet-features/registration/registrationAsk"
 import { rememberReissuedClaim } from "@obsidion/wallet-features/flows/registration/receivedClaims"
-import { askRules } from "../../../src/features/registration/askRules"
+import { askRules } from "../../../src/app/askRules"
 import { releaseLinkDeposit } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { checkpointRegistrationTerms } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import {

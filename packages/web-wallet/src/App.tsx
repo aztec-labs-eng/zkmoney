@@ -28,7 +28,7 @@ import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { openMigrationDialog } from "./features/migration/migrationDialog"
 import { UnlockGate } from "./features/identity/UnlockGate/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen/EnterAppScreen"
-import { useNameClaimPending } from "./features/registration/openRegistration"
+import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen/OnboardingScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
@@ -42,7 +42,7 @@ import {
 } from "@obsidion/wallet-features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
-import { askRules } from "./features/registration/askRules"
+import { askRules } from "./app/askRules"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
@@ -202,8 +202,8 @@ function DraftHome({ tag }: { tag: string }) {
 
 function WalletGate() {
   const location = useLocation()
-  const claimPending = useNameClaimPending()
   const session = useSession()
+  const claimPending = useNameClaimPending(session)
   const draft = useStore(session.signup.state, (s) => s.drawnOffer)
   const { passkeyMap } = useStore(session.device)
   const entered = enteredIdentity(useStore(session.identity), passkeyMap, session.page.config.rpId)
@@ -230,7 +230,8 @@ function WalletGate() {
 
 /** Until the tag is claimed on L1 these routes go to Home, which shows the activation progress. */
 function ClaimPendingGate() {
-  if (useNameClaimPending()) return <Navigate to="/" replace />
+  const session = useSession()
+  if (useNameClaimPending(session)) return <Navigate to="/" replace />
   return <Outlet />
 }
 

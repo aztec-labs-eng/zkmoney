@@ -63,7 +63,7 @@ import {
   type ExitAction,
 } from "@obsidion/wallet-features/flows/deposit/depositExitFlow"
 import { signInDeps } from "../../identity/signInDeps"
-import { askRules } from "../../registration/askRules"
+import { askRules } from "../../../app/askRules"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {

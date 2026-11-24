@@ -3,19 +3,21 @@ import type { Config } from "wagmi"
 import { signMessage } from "wagmi/actions"
 import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import type { WebWalletConfig } from "../../config/env"
-import { iosSettings } from "../../platform/barretenberg"
+import { zeroAddress } from "viem"
+import type { PageIdentityConfig } from "@obsidion/front-core"
+import type { PastUserProof } from "@obsidion/wallet-features/flows/registration/pastUserClaim"
+import { iosSettings } from "../barretenberg"
 import { NotPastUserError } from "./pastUserProof"
 import type { PastUserProofReply, PastUserProofRequest } from "./pastUserProof.worker"
 
-export { NotPastUserError }
+type ServiceConfig = Pick<PageIdentityConfig, "accountServiceUrl">
 
 /** The old wallet signs the fixed message; the proof is made from that signature alone. */
 export function signPastUserMessage(wagmi: Config, account: Hex): Promise<Hex> {
   return signMessage(wagmi, { account, message: ELIGIBILITY_SIGN_MESSAGE })
 }
 
-export function pastUserLeavesUrl(config: WebWalletConfig): string {
+export function pastUserLeavesUrl(config: ServiceConfig): string {
   return new URL(`${config.accountServiceUrl}/domain/eligibility/leaves`, location.href).href
 }
 
@@ -42,7 +44,7 @@ function inWorker(req: PastUserProofRequest): Promise<PastUserProofReply & { ok:
 
 /** Proves that `signature` comes from a past user, for the subject `owner`. */
 export async function provePastUser(
-  config: WebWalletConfig,
+  config: ServiceConfig,
   req: { signature: Hex; owner: Hex },
 ): Promise<{ proof: Hex; publicInputs: string[] }> {
   const reply = await inWorker({
@@ -56,7 +58,7 @@ export async function provePastUser(
 }
 
 /** Whether `address` is on the past-user list. The address stays in this browser. */
-export async function lookupPastUser(config: WebWalletConfig, address: Hex): Promise<boolean> {
+export async function lookupPastUser(config: ServiceConfig, address: Hex): Promise<boolean> {
   const reply = await inWorker({
     kind: "lookup",
     address,
@@ -64,4 +66,13 @@ export async function lookupPastUser(config: WebWalletConfig, address: Hex): Pro
     ios: iosSettings(),
   })
   return "eligible" in reply && reply.eligible
+}
+
+/** Proves `signature` before any passkey exists: the proof names no owner, so it can earn one name grant. */
+export async function provePastUserForGrant(
+  config: ServiceConfig,
+  signature: Hex,
+): Promise<PastUserProof> {
+  const { proof, publicInputs } = await provePastUser(config, { signature, owner: zeroAddress })
+  return { proof, publicInputs: publicInputs as PastUserProof["publicInputs"] }
 }

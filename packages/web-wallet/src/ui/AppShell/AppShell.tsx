@@ -9,7 +9,7 @@ import {
 import { useCallback, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
-import { useRegistrationDepositOwed } from "../../features/registration/openRegistration"
+import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useActionGuard } from "../../features/actionGate"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { useTagUnpicked } from "../../features/onboarding/useTagUnpicked"
@@ -24,7 +24,7 @@ import {
   serviceStatus,
   WalletError,
 } from "@obsidion/front-core"
-import { useTagPresentationPending } from "../../features/registration/webRegistration"
+import { useTagPresentationPending } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
@@ -155,8 +155,8 @@ export function SidebarLayout({
   const identityView = useStore(session.identity)
   const identity = identityView.value
   const { passkeyMap } = useStore(session.device)
-  const tagPending = useTagPresentationPending()
-  const awaitingActivation = useRegistrationDepositOwed()
+  const tagPending = useTagPresentationPending(session)
+  const awaitingActivation = useRegistrationDepositOwed(session)
   const guard = useActionGuard()
   // An unpicked drawn tag is never shown: no account button and no share.
   const unpicked = useTagUnpicked()

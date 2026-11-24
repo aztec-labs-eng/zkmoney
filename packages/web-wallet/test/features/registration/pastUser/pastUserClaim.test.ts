@@ -5,7 +5,7 @@ import { AccountServiceError, deriveBootstrapKey } from "@obsidion/front-core"
 import {
   claimPastUser,
   PastUserAlreadyUsedError,
-} from "../../../../src/features/registration/pastUserClaim"
+} from "@obsidion/wallet-features/flows/registration/pastUserClaim"
 
 const SECRET = new Fr(7n)
 const OWNER = deriveBootstrapKey(SECRET).address.toLowerCase()

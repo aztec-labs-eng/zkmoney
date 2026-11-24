@@ -61,7 +61,8 @@ import {
   type BackupReminder,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupReminderState"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
-import { createPastUser, type PastUser } from "../features/registration/pastUser"
+import type { PastUser } from "@obsidion/wallet-features/registration/pastUser"
+import { createPastUser } from "./pastUser"
 import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
@@ -282,7 +283,7 @@ export function openPage(
     ...core,
     auth,
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash, wagmi, auth, config, platform.errors),
+    pastUser: createPastUser(tabStash, wagmi, auth, config, platform.errors, platform.l1Wallet),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(platform.storage.account),

@@ -3,16 +3,19 @@ import type { SignupFront } from "@obsidion/wallet-features/flows/onboarding/sig
 import { statusForAttempt } from "../../../platform/auth/passkeyAttemptScope"
 import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { signInDeps } from "../../identity/signInDeps"
-import { admissionRules, askRules } from "../../registration/askRules"
-import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
-import { buildWebDetectionDeps } from "../../registration/webRegistration"
+import { admissionRules, askRules } from "../../../app/askRules"
+import {
+  grantPastUser,
+  PastUserAlreadyUsedError,
+} from "@obsidion/wallet-features/flows/registration/pastUserClaim"
+import { buildPageDetectionDeps } from "@obsidion/wallet-features/flows/registration/registrationFront"
 
 /** What this build hands a signup on `page` that no platform member answers. */
 export const signupFront = (page: Session["page"]): SignupFront => ({
   askRules,
   admissionRules,
   signIn: signInDeps,
-  detectionDeps: (session, extras) => buildWebDetectionDeps(page.config, session, extras),
+  detectionDeps: (session, extras) => buildPageDetectionDeps(page, session, extras),
   grantPastUser: (verified, tag) => grantPastUser(page, verified, tag),
   pastUserUsed: (error) => error instanceof PastUserAlreadyUsedError,
   inAppHold: () => walletInAppUpFront(page.device.get(), page.config.rpId) !== undefined,

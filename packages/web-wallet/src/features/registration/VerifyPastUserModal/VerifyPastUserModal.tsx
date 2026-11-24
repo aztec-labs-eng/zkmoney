@@ -13,9 +13,9 @@ import { Modal } from "../../../ui/Modal"
 import { shortL1Addr } from "../../../ui/format"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useL1Wallet } from "../../../session/useL1Wallet"
-import type { ChosenNameClaim } from "../chooseOwnName"
+import type { ChosenNameClaim } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
 import { PastUserAddressInput } from "../PastUserAddressInput/PastUserAddressInput"
-import { usePastUserCheck } from "../pastUser"
+import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/usePastUserCheck"
 import { openVerifyPastUserFlow } from "../verifyPastUserFlow"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
@@ -69,9 +69,9 @@ export function VerifyPastUserModal(props: {
   onKeepRandom?: () => void
   onPickInstead?: () => void
 }) {
-  const { state, owner } = usePastUserCheck()
-  const wallet = useL1Wallet()
   const session = useSession()
+  const { state, owner } = usePastUserCheck(session)
+  const wallet = useL1Wallet()
   const { pastUser } = session
   const setVerifyOpen = pastUser.setOpen
   const flow = useScreenFlow({ connect: wallet.connect }, (latest) =>
