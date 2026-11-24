@@ -374,6 +374,7 @@ outside browserSupport.ts  # ZKM-1668
 outside config/endpointOverrides.ts  # ZKM-1668
 outside config/env.ts  # ZKM-1668
 outside config/features.ts  # ZKM-1668
+outside config/hostProfileUrl.ts  # ZKM-1668
 outside config/oxideTuple.ts  # ZKM-1668
 outside config/profilePolicy.ts  # ZKM-1668
 outside config/profilePrefetch.ts  # ZKM-1668
