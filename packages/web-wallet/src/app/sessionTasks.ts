@@ -81,6 +81,7 @@ import {
   type RailQuery,
   registrationCandidates,
   seedRegistrationCandidates,
+  chainFunding,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -133,12 +134,11 @@ import {
 } from "@obsidion/wallet-features/notifications/notifications"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
-import { chainFunding } from "../features/registration/registrationFunding"
 import { admissionRules, askRules } from "../features/registration/askRules"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
 import { registrationPricing } from "@obsidion/wallet-features/engine/registration/registrationPricing"
-import { registrationRecovery } from "../features/registration/registrationRecovery"
+import { registrationRecovery } from "@obsidion/wallet-features/engine/registration/registrationRecovery"
 import {
   registrationDetection,
   registrationEntry,
@@ -720,7 +720,7 @@ export function sessionFront(
     save: (identity) => saveIdentity(deps.page, identity),
     now: session.page.now,
   })
-  const recovery = registrationRecovery(registrationBroadcasts)
+  const recovery = registrationRecovery(askRules, registrationBroadcasts)
   const refunds = registrationRefunds({ ...registrationBroadcasts, recovery })
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(

@@ -1,40 +1,16 @@
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   memoryStore,
-  registrationFunding,
-  type FundingRead,
   type PendingRegistrationRecord,
   type QueryState,
   type RegistrationFunding,
-  sipaFundingTokens,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { readFundingTransfers } from "@obsidion/sdk"
-import type { PageFacts } from "../../session/pageChain"
-import { l1PublicClient } from "../../config/oxideTuple"
 import { useSession } from "../../session/session"
 
 const UNREAD = memoryStore<QueryState<RegistrationFunding | null>>({
   status: "pending",
   refreshing: false,
 }).readonly
-
-/** Reads the address's funding from every accepted token's Transfer logs. */
-export const chainFunding =
-  (page: () => PageFacts): FundingRead =>
-  async (token, sipa) => {
-    const c = page().config
-    const client = l1PublicClient(c)
-    const tokens = await sipaFundingTokens(
-      page(),
-      { address: token, symbol: WALLET_TOKEN_SYMBOL, decimals: tokenDecimalsForNetwork(c.network) },
-      "registration",
-    )
-    const perToken = await Promise.all(
-      tokens.map((t) => readFundingTransfers(client, t.address, sipa)),
-    )
-    return registrationFunding(tokens, perToken)
-  }
 
 /**
  * Who funded the SIPA, with which token and tx and how much, read from the accepted tokens'
