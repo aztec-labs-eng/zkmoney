@@ -2,20 +2,20 @@
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { BalanceView, WithdrawalQuoteState } from "@obsidion/front-core"
-import { withdrawInitial } from "../../../src/features/withdraw/WithdrawFlow/withdrawScreenFlow"
-import type { WithdrawState } from "../../../src/features/withdraw/WithdrawFlow/withdrawTransition"
+import type { BalanceView, WithdrawalQuoteState } from "@obsidion/front-core/headless"
+import { withdrawInitial } from "../../../src/engine/withdraw/withdrawScreenFlow"
+import type { WithdrawState } from "../../../src/engine/withdraw/withdrawTransition"
 import {
   bridgeOutDecimals,
   type BridgeOutChain,
   type BridgeOutPriced,
-} from "../../../src/features/withdraw/bridgeOutQuote"
+} from "../../../src/engine/withdraw/bridgeOutQuote"
 import {
   bridgeKey,
   feeRoute,
   selectWithdrawQuote,
   type WithdrawQuotes,
-} from "../../../src/features/withdraw/withdrawQuoteView"
+} from "../../../src/engine/withdraw/withdrawQuoteView"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 const L1 = 1

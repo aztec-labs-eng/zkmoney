@@ -9,7 +9,7 @@ import {
   type Chain,
   requireTupleField,
   withdrawalExecutor,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   acrossBridgeRoute,
   buildAcrossBridgeOut,
@@ -21,10 +21,10 @@ import {
 } from "@obsidion/sdk"
 import { formatUnits, type Address, type Hex } from "viem"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { usdBalance } from "@obsidion/wallet-features/format"
-import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import { usdBalance } from "../../format"
+import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
+import { runOperation } from "../../operations/operations"
+import { flowCancelled } from "../../operations/flowCancelled"
 import {
   burnContext,
   runSponsoredBurn,
@@ -32,7 +32,7 @@ import {
   type SwapRecoverer,
   type WithdrawDeps,
   type WithdrawStage,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+} from "./withdrawGateway"
 import {
   requireAcrossEscrowFactory,
   type BridgeOutChainProfile,

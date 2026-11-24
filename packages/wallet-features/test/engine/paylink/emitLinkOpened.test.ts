@@ -1,48 +1,36 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { paylinkPh } from "@obsidion/front-core"
+import { describe, expect, it, vi } from "vitest"
+import { paylinkPh } from "@obsidion/front-core/headless"
+import { encodePaylinkInline, Fr } from "@obsidion/sdk"
+import { emitLinkOpened } from "../../../src/engine/paylink/sponsoredPaylink"
 
-const FRAGMENT = "secretbearerfragment"
 const ROLLUP_ADDRESS = "0x" + "ab".repeat(20)
-const SECRET_BYTES = new Uint8Array(32).fill(7)
-// The hash is derived from the secret + network identity, on-device.
-const PH = await paylinkPh({
-  rollupAddress: ROLLUP_ADDRESS,
-  secret: { toBuffer: () => SECRET_BYTES },
+const SECRET = new Fr(7n)
+const FRAGMENT = encodePaylinkInline({
+  secret: SECRET,
+  paylinkType: "paylinkDirect",
+  classId: new Fr(2n),
+  chainId: 31337,
+  fallbackKeyHash: new Fr(3n),
+  rollupVersion: 1,
 })
-
-const firePaylinkEvent = vi.fn()
-const telemetry = { paylinkEvent: firePaylinkEvent }
-const decodePaylinkInline = vi.fn()
-
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  decodePaylinkInline: (...args: unknown[]) => decodePaylinkInline(...args),
-}))
-
-const { emitLinkOpened } = await import("../../../src/features/paylink/sponsoredPaylink")
+// The hash is derived from the secret + network identity, on-device.
+const PH = await paylinkPh({ rollupAddress: ROLLUP_ADDRESS, secret: SECRET })
 
 describe("emitLinkOpened", () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    decodePaylinkInline.mockReturnValue({
-      paylinkType: "0xsomedirecttype",
-      secret: { toBuffer: () => SECRET_BYTES },
-    })
-  })
-
   it("emits one link_opened carrying only stage/flavor/hash — never the fragment or secret", async () => {
-    emitLinkOpened(telemetry, ROLLUP_ADDRESS, FRAGMENT)
-    await vi.waitFor(() => expect(firePaylinkEvent).toHaveBeenCalledTimes(1))
+    const paylinkEvent = vi.fn()
+    emitLinkOpened({ paylinkEvent }, ROLLUP_ADDRESS, FRAGMENT)
+    await vi.waitFor(() => expect(paylinkEvent).toHaveBeenCalledTimes(1))
     // The amount lives on chain, so the funnel top carries no bucket.
-    expect(firePaylinkEvent).toHaveBeenCalledWith({
+    expect(paylinkEvent).toHaveBeenCalledWith({
       stage: "link_opened",
       flavor: "direct",
       amount_bucket: "unknown",
       paylink_ph: PH,
     })
-    // Privacy: nothing in the wire payload contains the fragment or raw secret bytes.
-    const wire = JSON.stringify(firePaylinkEvent.mock.calls)
+    // Privacy: nothing in the wire payload contains the fragment or the raw secret.
+    const wire = JSON.stringify(paylinkEvent.mock.calls)
     expect(wire).not.toContain(FRAGMENT)
-    expect(wire).not.toContain("7,7,7")
+    expect(wire).not.toContain(SECRET.toString())
   })
 })

@@ -9,8 +9,12 @@ import {
   obtainEmailClaimProof,
   type RegistrationTerms,
   type AddressScreener,
+  type Claims,
   type EmailClaimStage,
   GoogleSignInCancelled,
+  type Page,
+  type PageChainCore,
+  type ReadonlyStore,
   type Session,
   subscribeToChainSeconds,
   type WalletPlatform,
@@ -19,43 +23,43 @@ import {
   WalletError,
   paylinkWindowRevert,
   ticketSignupFunding,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { EmailMismatchError, type PaylinkL1Proof } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { fmt } from "@obsidion/wallet-features/fmt"
-import type {
-  PlannedLeg,
-  SwapCommit,
-  WithdrawStage,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
-import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
-import type { BridgeOutChoice } from "../../withdraw/bridgeOut"
-import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
-import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
-import { LINK_READ_BUDGET_MS, readBefore, seededLink, watchLink } from "../linkStatus"
+import { fmt } from "../../fmt"
+import type { PlannedLeg, SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"
+import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import type { BridgeOutChoice } from "../withdraw/bridgeOut"
+import { claimWindowRevertCopy } from "../../paylink/claimWindowRevert"
+import { claimWaitSeconds, withExpiry } from "../../paylink/claimWindow"
+import {
+  LINK_READ_BUDGET_MS,
+  readBefore,
+  seededLink,
+  watchLink,
+  type StashLinkDeps,
+  type StashPage,
+} from "./linkStatus"
 import {
   claimLinkToL1,
   claimSponsoredLink,
   emitLinkOpened,
   readyPaylinkDeps,
+  type LinkPage,
   type SponsoredPaylinkDeps,
-  type ViewLinkDeps,
-} from "../sponsoredPaylink"
+} from "./sponsoredPaylink"
 import {
   releaseLinkDeposit,
   ticketSignupContinuation,
   ticketSignupSpent,
-} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
-import { fundingRefusalCopy } from "@obsidion/wallet-features/paylink/ticketHold"
-import {
-  paylinkSignupQuote,
-  type PaylinkSignupQuote,
-} from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
-import type { CreateStage, PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import { failureCodeOf, retryableFailure } from "@obsidion/wallet-features/operations/operations"
-import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
+} from "./ticketContinuation"
+import { fundingRefusalCopy } from "../../paylink/ticketHold"
+import { paylinkSignupQuote, type PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
+import type { CreateStage, PaymentLink } from "../../paylink/types"
+import { failureCodeOf, retryableFailure } from "../../operations/operations"
+import copy from "../../paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
 
 export type ClaimStage = CreateStage | EmailClaimStage
 
@@ -82,6 +86,21 @@ export interface ClaimToL1Choice {
 
 /** What a claim's failure reads and shows through: the front's passkey policy and its errors. */
 type ClaimPlatform = Pick<WalletPlatform, "passkey" | "errors">
+
+/**
+ * The session a claim sheet runs in: the page's claims of links, its clock and this tab's stash,
+ * the account once entered, and what an email-locked claim proves with.
+ */
+export type ClaimFlowSession = Session &
+  EmailClaimOwner & {
+    claims: Claims
+    page: StashPage &
+      LinkPage &
+      Pick<Page, "platform"> & {
+        chain: Pick<PageChainCore, "resolveTag">
+        chainClock: ReadonlyStore<number | undefined>
+      }
+  }
 
 /** Home's claim sheet for one stashed link. */
 export interface ClaimState {
@@ -251,7 +270,7 @@ async function runClaim(
  * as missed, unless a claim of the link holds the reads.
  */
 export function openClaimFlow(
-  session: Session,
+  session: ClaimFlowSession,
   fragment: string,
   latest: () => ClaimInputs,
   io = CLAIM_IO,
@@ -302,14 +321,14 @@ export function openClaimFlow(
   let ticked: number | undefined
   const chainNow = () => ticked ?? latest().chainNow
 
-  const statusDeps = (): ViewLinkDeps | undefined => {
+  const statusDeps = (): StashLinkDeps | undefined => {
     const wallet = valueOf(session.wallet)
     const contractService = valueOf(session.contractService)
     return wallet && contractService
       ? { session, wallet, contractService, account: account() }
       : undefined
   }
-  let watched: ViewLinkDeps | undefined
+  let watched: StashLinkDeps | undefined
   const watch = () => {
     stopWatch?.()
     stopWatch = undefined

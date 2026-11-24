@@ -28,13 +28,16 @@ import {
   bridgeOutDecimals,
   type BridgeOutChain,
   type BridgeOutPriced,
-} from "../../features/withdraw/bridgeOutQuote"
+} from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
 import type { L1AddressActivity } from "@obsidion/front-core"
-import { ETHERFI_CONTACT_NAME, ETHERFI_PROVIDER } from "../../features/withdraw/etherfiContact"
+import {
+  ETHERFI_CONTACT_NAME,
+  ETHERFI_PROVIDER,
+} from "@obsidion/wallet-features/engine/withdraw/etherfiContact"
 import type { FreshQuote } from "@obsidion/wallet-features/engine/withdraw/freshAddressGateway"
-import type { WithdrawStep } from "../../features/withdraw/withdrawQuoteView"
-import type { WithdrawStart } from "../../features/withdraw/WithdrawFlow/withdrawStart"
-import type { WithdrawSent } from "../../features/withdraw/WithdrawFlow/withdrawTransition"
+import type { WithdrawStep } from "@obsidion/wallet-features/engine/withdraw/withdrawQuoteView"
+import type { WithdrawStart } from "@obsidion/wallet-features/engine/withdraw/withdrawStart"
+import type { WithdrawSent } from "@obsidion/wallet-features/engine/withdraw/withdrawTransition"
 import type { WithdrawStage } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE } from "../demoFixtures"

@@ -119,7 +119,7 @@ import {
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
-import type { WithdrawStart } from "../features/withdraw/WithdrawFlow/withdrawStart"
+import type { WithdrawStart } from "@obsidion/wallet-features/engine/withdraw/withdrawStart"
 import type { PayStart } from "../features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"

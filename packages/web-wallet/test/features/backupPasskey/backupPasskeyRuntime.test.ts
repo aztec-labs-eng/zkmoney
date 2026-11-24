@@ -105,7 +105,7 @@ vi.mock("../../../src/features/backupPasskey/rotationPublish", async (importOrig
   ...(await importOriginal<typeof import("../../../src/features/backupPasskey/rotationPublish")>()),
   seedRotationDeposit: fakes.seed,
 }))
-vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
+vi.mock("../../../../wallet-features/src/engine/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: fakes.recover,
   linkRefundable: fakes.linkRefundable,
   // Found by the link's secret, as the real lookup does.

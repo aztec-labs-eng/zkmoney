@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { bridgeOutChains, bridgeOutDecimals } from "../../../src/features/withdraw/bridgeOutQuote"
+import { bridgeOutChains, bridgeOutDecimals } from "../../../src/engine/withdraw/bridgeOutQuote"
 
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 const FACTORY = `0x${"fa".repeat(20)}`

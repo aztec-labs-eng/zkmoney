@@ -4,7 +4,7 @@ import {
   updateSavedL1WalletContact,
   upsertSavedL1WalletContact,
   type Contacts,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { Address } from "viem"
 
 /** Provider slug of the saved ether.fi Cash address; a real slug, so it never collapses into a manual row. */

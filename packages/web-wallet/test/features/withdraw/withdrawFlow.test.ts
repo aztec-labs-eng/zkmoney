@@ -17,20 +17,20 @@ import {
   type SentRecord,
   type WithdrawFlowDeps,
   type WithdrawInputs,
-} from "../../../src/features/withdraw/WithdrawFlow/withdrawScreenFlow"
-import type { WithdrawState } from "../../../src/features/withdraw/WithdrawFlow/withdrawTransition"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawScreenFlow"
+import type { WithdrawState } from "@obsidion/wallet-features/engine/withdraw/withdrawTransition"
 import {
   bridgeOutDecimals,
   type BridgeOutAnswer,
   type BridgeOutAsk,
   type BridgeOutChain,
-} from "../../../src/features/withdraw/bridgeOutQuote"
+} from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
 import type { WithdrawStage } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import {
   selectWithdrawQuote,
   type WithdrawPlan,
   type WithdrawQuotes,
-} from "../../../src/features/withdraw/withdrawQuoteView"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawQuoteView"
 import { openL1Wallet } from "../../../src/session/l1Wallet"
 import { testPlatform, testWagmi } from "../../support/page"
 import { testQuery } from "../../support/query"

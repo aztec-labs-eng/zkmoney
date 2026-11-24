@@ -11,30 +11,30 @@ import {
   type ReadonlyStore,
   type WalletPlatform,
   type WithdrawalRecord,
-  type Session,
   recordBurnDuration,
   type SwapQuote,
   ACTIVE_SOURCE,
   type SwapKey,
   amountBucket,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { BridgeOutToken } from "@obsidion/sdk"
-import { failureCodeOf } from "@obsidion/wallet-features/operations/operations"
-import { submitBridgeOut } from "../bridgeOut"
+import { failureCodeOf } from "../../operations/operations"
+import { submitBridgeOut } from "./bridgeOut"
 import {
   answerFloor,
   bridgeOutDecimals,
   bridgeOutSendable,
   type BridgeOutAnswer,
   type BridgeOutAsk,
-} from "../bridgeOutQuote"
-import { ETHERFI_CONTACT_NAME, ETHERFI_PROVIDER, saveEtherfiAddress } from "../etherfiContact"
-import { submitFreshAddressWithdrawal } from "@obsidion/wallet-features/engine/withdraw/freshAddressGateway"
+  type BridgeOutReads,
+} from "./bridgeOutQuote"
+import { ETHERFI_CONTACT_NAME, ETHERFI_PROVIDER, saveEtherfiAddress } from "./etherfiContact"
+import { submitFreshAddressWithdrawal } from "./freshAddressGateway"
 import {
   submitSponsoredWithdrawal,
-  type WithdrawDeps,
+  type WithdrawSession,
   type WithdrawStage,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+} from "./withdrawGateway"
 import {
   CENT,
   bridgeFee,
@@ -48,14 +48,14 @@ import {
   type WithdrawQuoteView,
   type WithdrawQuotes,
   type WithdrawStep,
-} from "../withdrawQuoteView"
-import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
-import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
-import { connectedRecipient } from "@obsidion/wallet-features/engine/withdraw/walletRecipient"
+} from "./withdrawQuoteView"
+import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
+import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import { connectedRecipient } from "./walletRecipient"
 import type { WithdrawFlowEntry, WithdrawStart } from "./withdrawStart"
 import { withdrawTransition, type WithdrawEvent, type WithdrawState } from "./withdrawTransition"
-import type { SavedL1Wallet } from "@obsidion/front-core"
-import type { L1Wallet } from "@obsidion/front-core"
+import type { SavedL1Wallet } from "@obsidion/front-core/headless"
+import type { L1Wallet } from "@obsidion/front-core/headless"
 
 /** What a submitted withdrawal's record tells the flow. */
 export type SentRecord = Pick<WithdrawalRecord, "localId" | "phase" | "rawAmount" | "tokenDecimals">
@@ -82,6 +82,15 @@ export interface WithdrawFlowDeps {
   l1Wallet: Pick<L1Wallet, "connectAnother" | "view">
   bridgeOutQuote: (ask: BridgeOutAsk) => QueryEntry<BridgeOutAnswer>
   swapQuote: (key: SwapKey) => QueryEntry<SwapQuote>
+}
+
+/** The session a withdrawal screen runs in: a withdrawal's, with its page's bridge-out reads, L1 wallet and quotes. */
+export type WithdrawScreenSession = WithdrawSession & {
+  auth: WithdrawFlowDeps["auth"]
+  page: { chain: BridgeOutReads } & Pick<
+    WithdrawFlowDeps,
+    "l1Wallet" | "bridgeOutQuote" | "swapQuote"
+  >
 }
 
 /** A send's proving report: the stage it reached, and whether it finished or the user cancelled it. */
@@ -146,13 +155,13 @@ export function withdrawInitial(
 }
 
 /** The gateway a plan's route takes. */
-export function sendPlan(session: Session) {
+export function sendPlan(session: WithdrawScreenSession) {
   return (
     plan: WithdrawPlan,
     screener: AddressScreener,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<WithdrawalRecord> => {
-    const deps: WithdrawDeps = { screener, session }
+    const deps = { screener, session }
     const { route } = plan
     const recipient = { recipient: plan.recipient, recipientAlias: plan.name }
     if (route.kind === "bridge")
@@ -189,7 +198,7 @@ export function sendPlan(session: Session) {
 
 /** The flow's services from the session it runs in. */
 export function withdrawFlowDeps(
-  session: Session,
+  session: WithdrawScreenSession,
   initial: WithdrawState,
   signing?: ReadonlyStore<boolean>,
 ): WithdrawFlowDeps {

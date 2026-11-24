@@ -29,14 +29,10 @@ import {
   signAccountDigestWithPasskey,
   WalletError,
   type WithdrawalRecord,
-  type Session,
   type L1ExitChannel,
   type L1ExitStage,
-} from "@obsidion/front-core"
-import {
-  sessionSwapRecoverer,
-  type SwapRecoverer,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+} from "@obsidion/front-core/headless"
+import { sessionSwapRecoverer, type SwapRecoverer, type WithdrawSession } from "./withdrawGateway"
 
 /**
  * The front-core calls an exit makes: front-core's own, unless a suite passes its fakes. The
@@ -61,11 +57,11 @@ export interface SwapExitOptions {
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
   /** The session whose burn this is. */
-  session: Pick<Session, "withdrawals" | "auth" | "page">
+  session: Pick<WithdrawSession, "withdrawals" | "auth" | "page">
 }
 
 /** Where an exit's L1 call goes out, from the page's platform: its helper page, else the connected wallet. */
-type ExitPage = Pick<Session["page"], "platform" | "chain" | "config">
+type ExitPage = Pick<WithdrawSession["page"], "platform" | "chain" | "config">
 
 /** The helper page's line for what a burn took. */
 const amountLine = (burn: Pick<WithdrawalRecord, "amount" | "tokenSymbol">): [string, string] => [
@@ -184,7 +180,7 @@ export async function recoverSwapWithdrawal(
  */
 export async function recoverStablecoinPayout(
   record: WithdrawalRecord,
-  opts: SwapExitOptions & { session: Session },
+  opts: SwapExitOptions & { session: WithdrawSession },
   rails: SwapExitRails = SWAP_EXIT_RAILS,
 ): Promise<Hex> {
   const target = opts.destination ?? record.recipient
@@ -224,7 +220,7 @@ export async function recoverStablecoinPayout(
 async function payoutRelease(
   record: WithdrawalRecord,
   tipRecipient: Address,
-  session: Session,
+  session: WithdrawSession,
 ): Promise<WithdrawArgs> {
   const {
     portal: portalAddress,
@@ -283,7 +279,7 @@ export async function l1ExitChannel(
 type Recoverer = SwapRecoverer & { signAccount: (account: Address, digest: Hex) => Promise<Hex> }
 
 export async function walletRecoverer(
-  session: Pick<Session, "auth" | "page">,
+  session: Pick<WithdrawSession, "auth" | "page">,
   l1: PublicClient,
   rails: Pick<SwapExitRails, "createOxideL1Reader" | "oxideAccountPasskey"> = SWAP_EXIT_RAILS,
 ): Promise<Recoverer> {

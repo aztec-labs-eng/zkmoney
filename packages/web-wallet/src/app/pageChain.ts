@@ -68,7 +68,7 @@ import {
   type BridgeOutFacts,
   type BridgeOutPriced,
   type WebBridgeOut,
-} from "../features/withdraw/bridgeOutQuote"
+} from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
 import { etherfiDeps } from "../features/withdraw/etherfiClients"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge, bridgeChainFor } from "../session/walletChains"

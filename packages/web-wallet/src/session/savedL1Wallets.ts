@@ -3,7 +3,7 @@ import type { Address } from "viem"
 import { isUserLabel } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { Contact, RecordSet, SavedL1Wallet } from "@obsidion/front-core"
-import { ETHERFI_PROVIDER } from "../features/withdraw/etherfiContact"
+import { ETHERFI_PROVIDER } from "@obsidion/wallet-features/engine/withdraw/etherfiContact"
 import { contactBook } from "./contacts"
 import { useSession } from "./session"
 

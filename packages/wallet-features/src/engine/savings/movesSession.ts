@@ -39,20 +39,17 @@ import {
   type L1Call,
   type MovePorts,
   type MoveRecord,
-  type MoveRail,
   type MovesAccount,
   type ReadonlyStore,
   type RecordSet,
   type Service,
-  type Task,
   type WithdrawalRecord,
-  type moveQuotes,
-  type openMoves,
-  type vaultSwapQuotes,
-  type Session,
+  type ChainReads,
+  type withdrawalReads,
+  type TokenServices,
   RAIL_REGISTERED,
   type ClaimSponsorDeps,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   buildBurnReleaseArgs,
   createWithdrawEventSource,
@@ -67,15 +64,11 @@ import {
   WithdrawFinalizationError,
 } from "@obsidion/sdk"
 import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
-import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import type { SavingsLine } from "@obsidion/front-core"
-import {
-  assertWithinWithdrawalLimit,
-  sharesBurnLimitProblem,
-} from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
-import { l1PublicClient, portalContract } from "@obsidion/front-core"
+import { runOperation } from "../../operations/operations"
+import { flowCancelled } from "../../operations/flowCancelled"
+import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../../limits/withdrawalLimit"
+import { l2TokenService } from "../../token/l2TokenService"
+import { l1PublicClient, portalContract } from "@obsidion/front-core/headless"
 import { l1ExitChannel, walletRecoverer, type MoveSendWatch } from "../withdraw/swapRecovery"
 import {
   noteSponsoredMine,
@@ -83,14 +76,21 @@ import {
   withdrawalOptions,
   type BurnSession,
   type RescanToken,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+  type WithdrawSession,
+} from "../withdraw/withdrawGateway"
 import { moveSummary } from "./moveSummary"
 
 const RETRY = { baseMs: 30_000, maxMs: 30_000 }
 
 export type MovesSession = BurnSession &
   ClaimSponsorDeps["session"] &
-  Pick<Session, "auth" | "account" | "token" | "contractService" | "page" | "moves">
+  Pick<WithdrawSession, "auth" | "contractService" | "moves"> & {
+    page: WithdrawSession["page"] & {
+      chain: Pick<ChainReads, "holdingPrice"> &
+        Pick<ReturnType<typeof withdrawalReads>, "executorPortalAt">
+      tokenServices: TokenServices
+    }
+  }
 
 /** The account's moves ports, once its wallet is up. A locked key fails the build, which retries. */
 export function movesPorts(
@@ -229,7 +229,7 @@ export function liveMoveRails(
 
 /** The terms of an executor a Sky portal's burn names, each read by the portal it serves. */
 const skyExecutorReads = (
-  chain: Pick<Session["page"]["chain"], "executorPortalAt" | "withdrawalExecutorAt">,
+  chain: Pick<MovesSession["page"]["chain"], "executorPortalAt" | "withdrawalExecutorAt">,
   sky: readonly SkyEscrowHolding[],
 ) =>
   skyEscrowExecutors(
@@ -245,7 +245,7 @@ const skyExecutorReads = (
  * burn from it, stamped with the deployment its finalize by hand runs on.
  */
 export async function shareRescanTokens(
-  page: Pick<Session["page"], "chain" | "tokenServices">,
+  page: Pick<MovesSession["page"], "chain" | "tokenServices">,
   account: ObsidionAccount,
 ): Promise<RescanToken[]> {
   const sky = (await page.chain.holdings.read()).holdings.filter(isSky)
@@ -463,7 +463,7 @@ function browserAccount(
 }
 
 /** The co-signer of the deployment holding `l2Token`, which a burn out of it needs. */
-async function connectSigner(session: Pick<Session, "page">, l2Token: string) {
+async function connectSigner(session: Pick<WithdrawSession, "page">, l2Token: string) {
   try {
     return await session.page.chain.teeSignerOfToken(l2Token)
   } catch (cause) {
@@ -476,7 +476,7 @@ async function connectSigner(session: Pick<Session, "page">, l2Token: string) {
  * keeps after Savings moves to a new portal, and its co-signer.
  */
 export async function moveFinalizeDeployment(
-  session: Pick<Session, "page">,
+  session: Pick<WithdrawSession, "page">,
   burn: Pick<WithdrawalRecord, "deployment">,
 ): Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }> {
   const { chain, config } = session.page
@@ -492,18 +492,3 @@ export async function moveFinalizeDeployment(
 
 /** A move's operation id: one per `add` or `withdraw`. */
 export const moveOperationId = (): string => nextOperationId("withdraw")
-
-declare module "@obsidion/front-core" {
-  interface SessionParts {
-    moveCommands: ReturnType<typeof openMoves> | null
-    moveQuote: ReturnType<typeof moveQuotes> | null
-    vaultSwapQuote: ReturnType<typeof vaultSwapQuotes> | null
-    vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>
-    recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
-    runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
-    savingsLine: ReadonlyStore<SavingsLine>
-  }
-  interface SessionTasks {
-    settleMoves: Task | null
-  }
-}

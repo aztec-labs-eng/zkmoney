@@ -7,17 +7,13 @@
  * whether the create renews it.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fixed } from "@obsidion/front-core"
+import { fixed } from "@obsidion/front-core/headless"
+import { voucherAvailable as availableFor } from "../../../src/engine/paylink/sponsoredPaylink"
 
-const { readClaimFpcAllowance } = vi.hoisted(() => ({
-  readClaimFpcAllowance: vi.fn(),
-}))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  readClaimFpcAllowance,
-}))
-
-const { voucherAvailable } = await import("../../../../src/features/paylink/sponsoredPaylink")
+/** The creator's ClaimFPC allowance on its registered rail. */
+const readClaimFpcAllowance = vi.fn()
+const voucherAvailable = (deps: Parameters<typeof availableFor>[0]) =>
+  availableFor(deps, readClaimFpcAllowance)
 
 const claimSponsorRail = async (_deps: unknown, rail: string) => ({
   sponsor: { fpcAddress: {}, fpcArtifact: {}, railId: rail === "voucher" ? 2 : 1 },

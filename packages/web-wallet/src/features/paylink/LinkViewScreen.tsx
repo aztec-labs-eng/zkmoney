@@ -18,8 +18,11 @@ import { OnboardingLayout } from "../../ui/OnboardingLayout"
 import { BootSplash } from "../../ui/PxeBoot"
 import { tabStash } from "../../platform/storage/tabStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
-import { EmailPaylinkUnsupportedError, emitLinkOpened } from "./sponsoredPaylink"
-import { seededLink, watchLink } from "./linkStatus"
+import {
+  EmailPaylinkUnsupportedError,
+  emitLinkOpened,
+} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+import { seededLink, watchLink } from "@obsidion/wallet-features/engine/paylink/linkStatus"
 import { usePolledChainSeconds } from "./chainTime"
 import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"

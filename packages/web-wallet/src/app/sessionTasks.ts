@@ -58,6 +58,7 @@ import {
   type Prover,
   type ReadonlyStore,
   type Requests,
+  type SavingsLine,
   type Task,
   type SipaBroadcastsDeps,
   type SessionDeps,
@@ -145,7 +146,7 @@ import {
   notificationSources,
 } from "@obsidion/wallet-features/notifications/notifications"
 import { claimPublishesAddress } from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
-import { TICKET_CLAIM_IO, ticketClaim } from "../features/paylink/ticketClaim"
+import { TICKET_CLAIM_IO, ticketClaim } from "@obsidion/wallet-features/engine/paylink/ticketClaim"
 import { claimVerdictNow } from "../features/actionGate"
 import { admissionRules, askRules } from "../features/registration/askRules"
 import { registrationPricing } from "@obsidion/wallet-features/engine/registration/registrationPricing"
@@ -163,7 +164,10 @@ import {
   registrationRebuildFront,
 } from "../features/registration/webRegistration"
 import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
-import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
+import {
+  movesPorts,
+  shareRescanTokens,
+} from "@obsidion/wallet-features/engine/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "@obsidion/front-core"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { upgradePricing } from "@obsidion/wallet-features/engine/migration/upgradeRunAccount"
@@ -1033,9 +1037,17 @@ declare module "@obsidion/front-core" {
     holdBroadcast: (address: string) => () => void
     registrationFront: RegistrationRebuildFront
     fasterOffer: FasterOffer
+    moveCommands: ReturnType<typeof openMoves> | null
+    moveQuote: ReturnType<typeof moveQuotes> | null
+    vaultSwapQuote: ReturnType<typeof vaultSwapQuotes> | null
+    vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>
+    recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
+    runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
+    savingsLine: ReadonlyStore<SavingsLine>
   }
   interface SessionTasks {
     sipaBroadcasts: Task
+    settleMoves: Task | null
   }
   interface SessionTasks {
     bridgeInTracker: Task

@@ -8,11 +8,11 @@ import {
   type Session,
   type TabStash,
   type WalletPlatform,
-} from "@obsidion/front-core"
-import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
-import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
+} from "@obsidion/front-core/headless"
+import { withExpiry } from "../../paylink/claimWindow"
+import { linkIdentity } from "./linkIdentity"
 import { decodeLink, viewLink, type LinkPage, type ViewLinkDeps } from "./sponsoredPaylink"
-import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import type { PaymentLink } from "../../paylink/types"
 
 const NOTE_RETRY_MS = 5_000
 const NOTE_RETRIES = 12
@@ -24,6 +24,9 @@ const READ_CACHE_PREFIX = "obsidion.link-read:"
 export type StashPage = Pick<Session["page"], "config"> & {
   platform: Pick<WalletPlatform, "storage">
 }
+
+/** A link read that keeps what it read in the tab's stash. */
+export type StashLinkDeps = ViewLinkDeps & { session: { page: StashPage } }
 
 /** What a read of the escrow note says that never changes: the amount, the window, the memo and sender, the funding tx. */
 type NoteRead = Pick<
@@ -117,7 +120,7 @@ export function seededLink(page: LinkPage & StashPage, fragment: string): Paymen
  * and its commitment). `onLink` fires per read; the returned function cancels.
  */
 export function watchLink(
-  deps: ViewLinkDeps,
+  deps: StashLinkDeps,
   fragment: string,
   onLink: (link: PaymentLink) => void,
   onError: (e: unknown) => void,
@@ -127,6 +130,7 @@ export function watchLink(
    * known, not only what this tab read before.
    */
   onSettled?: (noteRead: boolean) => void,
+  view = viewLink,
 ): () => void {
   let cancelled = false
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -134,7 +138,7 @@ export function watchLink(
   const stash = page.platform.storage.tabStash
   let known = knownRead(page, fragment)
   const read = (attempt: number) =>
-    viewLink(deps, fragment)
+    view(deps, fragment)
       .then((fresh) => {
         if (cancelled) return
         const missed = fresh.status === "unclaimed" && fresh.claimableFrom == null
@@ -155,7 +159,7 @@ export function watchLink(
         onError(e)
         onSettled?.(false)
       })
-  read(0)
+  void read(0)
   return () => {
     cancelled = true
     clearTimeout(timer)
@@ -166,7 +170,7 @@ export function watchLink(
  * The stashed link, read fresh, while it can still be claimed: a signup started with one opens on
  * the link's own signup instead. Null with none stashed, a closed link, or a failed read.
  */
-export async function openStashedLink(deps: ViewLinkDeps): Promise<string | null> {
+export async function openStashedLink(deps: StashLinkDeps): Promise<string | null> {
   const { page } = deps.session
   const fragment = peekClaimStash(page.platform.storage.tabStash)
   if (!fragment) return null

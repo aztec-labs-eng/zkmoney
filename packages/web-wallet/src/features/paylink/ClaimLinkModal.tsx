@@ -22,7 +22,7 @@ import {
   actionUpgradeTitle,
   claimUpgradeLead,
 } from "@obsidion/wallet-features/migration/upgradeCopy"
-import type { ClaimBeat } from "./ClaimLinkSheet/claimFlow"
+import type { ClaimBeat } from "@obsidion/wallet-features/engine/paylink/claimFlow"
 import copy from "./ClaimLinkModal.copy"
 
 const BEAT_LABEL: Record<ClaimBeat, string> = {

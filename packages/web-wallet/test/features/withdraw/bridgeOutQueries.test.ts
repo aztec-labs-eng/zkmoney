@@ -9,7 +9,7 @@ import {
   bridgeOutQueries,
   type BridgeOutAsk,
   type BridgeOutPriced,
-} from "../../../src/features/withdraw/bridgeOutQuote"
+} from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
 import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { defaultConfig } from "../../support/page"
 import { testQuery } from "../../support/query"

@@ -16,24 +16,16 @@ import {
   TxInFlightError,
   userFlowActive,
   within,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { decodePaylinkInline } from "@obsidion/sdk"
-import { retryableFailure } from "@obsidion/wallet-features/operations/operations"
-import {
-  CLAIM_IO,
-  claimFailureReason,
-  retryable,
-  showClaimFailure,
-} from "./ClaimLinkSheet/claimFlow"
-import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
+import { retryableFailure } from "../../operations/operations"
+import { CLAIM_IO, claimFailureReason, retryable, showClaimFailure } from "./claimFlow"
+import { claimWaitSeconds, withExpiry } from "../../paylink/claimWindow"
 import { seededLink, type StashPage } from "./linkStatus"
 import { linkClaimed, type PaylinkSession, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { LinkPage, ReadyPaylinkDeps } from "./sponsoredPaylink"
-import {
-  ticketSignupContinuation,
-  type TicketActivation,
-} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
-import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { ticketSignupContinuation, type TicketActivation } from "./ticketContinuation"
+import type { PaymentLink } from "../../paylink/types"
 
 const TICKET_CLAIM_MS = 5_000
 

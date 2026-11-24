@@ -6,7 +6,7 @@ import { isEtherfiContact } from "../../session/savedL1Wallets"
 import { useSession } from "../../session/session"
 import { networkHasSwapStack, SWAP_ROUTE_SHOWCASE } from "./freshAddressAvailability"
 import { useOxideTuple } from "./useOxideTuple"
-import type { BridgeOutChain } from "./bridgeOutQuote"
+import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
 import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 
 /** Where ether.fi Cash shows the user the address its balance is funded at. */

@@ -1,9 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
-import {
-  assertPaylinkSwapSource,
-  readPaylinkSource,
-} from "@obsidion/wallet-features/engine/paylink/paylinkSource"
-import { paylinkRowUrl, paylinkShareUrl } from "@obsidion/wallet-features/engine/shortLinks"
+import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
+import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
  * The sponsored create/claim/view orchestration lives in the
@@ -13,11 +10,10 @@ import { paylinkRowUrl, paylinkShareUrl } from "@obsidion/wallet-features/engine
  * funding-deposit redemption, and the amount/link formatting. Screens build
  * `PaylinkService` from the shared front-core contexts and call these helpers.
  */
-import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { TxHash } from "@aztec-labs/stdlib/tx"
+import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import type { Network, PaylinkL1Proof } from "@obsidion/sdk"
 import {
@@ -67,6 +63,9 @@ import {
   refundRuns,
   registrationBroadcastCalls,
   reportPaylinkClaims,
+  type Database,
+  type Page,
+  type ReadonlyStore,
   type Session,
   type SubmissionTracker,
   TimeoutError,
@@ -85,7 +84,7 @@ import {
   withTimeout,
   type Write,
   type PageChainCore,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   PaylinkService,
   type ContractService,
@@ -117,21 +116,13 @@ import {
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import {
-  registrationOffer,
-  signedSchedule,
-} from "@obsidion/wallet-features/registration/registrationAsk"
-import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
-import {
-  findHistoricTuple,
-  historicTokenContext,
-} from "@obsidion/wallet-features/engine/migration/historicTokenContext"
-import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
-import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
+import { runOperation, type OperationHandle } from "../../operations/operations"
+import { flowCancelled } from "../../operations/flowCancelled"
+import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
+import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
+import { runLinkBurn } from "./linkBurn"
+import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
   burnPayout,
   currentDeployment,
@@ -145,16 +136,19 @@ import {
   withdrawalOptions,
   type SwapCommit,
   type PlannedLeg,
+  type WithdrawAuth,
+  type WithdrawSession,
   type WithdrawStage,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+} from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
-import type { CreateStage, LinkFlavor, PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
+import type { BridgeOutReads } from "../withdraw/bridgeOutQuote"
+import type { CreateStage, LinkFlavor, PaymentLink } from "../../paylink/types"
+import { sponsorshipErrorCopy } from "../../allowance/sponsorshipError"
 import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
   type RegistrationRebuildFront,
-} from "@obsidion/wallet-features/engine/broadcasts/registrationExecutor"
+} from "../broadcasts/registrationExecutor"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
@@ -209,15 +203,26 @@ export async function readyPaylinkDeps(deps: SponsoredPaylinkDeps): Promise<Read
 }
 
 /** What a link's decode reads of the page: its network and profile, and the short-link builders. */
-export type LinkPage = Pick<Session["page"], "config"> & { platform: Pick<WalletPlatform, "links"> }
+export interface LinkPage {
+  config: Page["config"] & Parameters<typeof isRetiredLink>[1]
+  platform: Pick<WalletPlatform, "links">
+}
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
 export interface ViewLinkDeps {
-  session: Pick<Session, "page">
+  session: { page: LinkPage & { chain: Pick<PageChainCore, "resolveTag"> } }
   wallet: ObsidionWallet
   contractService: ContractService
   /** When present, `sync_note` simulates from this account instead of the placeholder. */
   account?: ObsidionAccount
+}
+
+/** Where the e2e funding helper parks the deposits a link's create redeems, in the device's keys. */
+export const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
+
+/** The device's parked funding deposits, as saved. */
+export interface PendingDepositsDevice {
+  pendingDeposits: string | null
 }
 
 interface PendingDeposit {
@@ -239,7 +244,7 @@ function service(deps: ReadyPaylinkDeps): PaylinkService {
 }
 
 /** Parked funding deposits, or [] when the key is absent or unparseable. */
-function readPendingDeposits(device: DeviceState): PendingDeposit[] {
+function readPendingDeposits(device: PendingDepositsDevice): PendingDeposit[] {
   try {
     const parsed = JSON.parse(device.pendingDeposits ?? "[]")
     return Array.isArray(parsed) ? parsed : []
@@ -254,7 +259,7 @@ function readPendingDeposits(device: DeviceState): PendingDeposit[] {
  * this way creates links fine while `assets` still reads zero — the overspend gate has to stand
  * down rather than block a create that would have worked.
  */
-export function hasPendingDeposits(device: DeviceState): boolean {
+export function hasPendingDeposits(device: PendingDepositsDevice): boolean {
   return readPendingDeposits(device).length > 0
 }
 
@@ -264,7 +269,7 @@ export function hasPendingDeposits(device: DeviceState): boolean {
  * the create tx then claims the deposit lazily.
  */
 async function redeemPendingDeposits(
-  session: Pick<Session, "database" | "device">,
+  session: Pick<PaylinkSession, "database" | "device">,
   deps: ReadyPaylinkDeps,
 ): Promise<void> {
   const pending = readPendingDeposits(session.device.get())
@@ -285,7 +290,7 @@ async function redeemPendingDeposits(
       if (!/already|dedup/i.test(msg)) remaining.push(dep)
     }
   }
-  await writeDeviceKeys(session.database, { pendingDeposits: JSON.stringify(remaining) })
+  await session.database.write(async (w) => w.put(PENDING_DEPOSITS_KEY, JSON.stringify(remaining)))
 }
 
 /** The wallet token as a link's record, and its claim's or refund's row, show it. */
@@ -364,14 +369,18 @@ function linkSummary(amount: string | number | null | undefined): string {
 }
 
 /** The stores a link's writes commit to together. */
-export type LinkStores = Pick<Session, "paylinks" | "operations" | "db">
+export type LinkStores = Pick<Session, "paylinks" | "operations" | "db"> & {
+  page: Pick<Page, "now"> & { platform: Pick<WalletPlatform, "passkey"> }
+}
+
+/** The page a link's flows run on: the front's, with the chain reads a link's burn, swap and bridge-out take. */
+export type PaylinkPage = Page & WithdrawSession["page"] & LinkPage & { chain: BridgeOutReads }
 
 /** What a paylink flow reads and writes in the session it runs in: a task's core, or a session. */
 export type PaylinkSession = Pick<
   Session,
   | "paylinks"
   | "operations"
-  | "page"
   | "db"
   | "withdrawals"
   | "owedClaims"
@@ -381,8 +390,11 @@ export type PaylinkSession = Pick<
   | "withdrawalTracker"
 > &
   Pick<Session, "wallet" | "contractService" | "account" | "token" | "teeSigner"> &
-  RegistrationBroadcastStores &
-  Pick<Session, "auth" | "database" | "device"> & {
+  RegistrationBroadcastStores & {
+    page: PaylinkPage
+    auth: WithdrawAuth
+    database: Database
+    device: ReadonlyStore<PendingDepositsDevice>
     holdBroadcast(address: string): () => void
     /** What a ticket's claim rebuilds its registration's broadcast with: the build's asks and detection deps. */
     registrationFront: RegistrationRebuildFront
@@ -470,7 +482,7 @@ async function dropCancelledLink(
   operationId: string,
   error: unknown,
 ): Promise<void> {
-  if (!isPasskeyCancelled(error)) return
+  if (!stores.page.platform.passkey.isCancelled(error)) return
   const drop = async () => {
     const link = await linkOfOperation(stores, operationId)
     if (link && !link.txHash) await writing(stores, (w) => stores.paylinks.remove(link.id, w))
@@ -522,7 +534,7 @@ export async function markLinkClaimed(
   if (!link) return
   await stores.paylinks.apply(link.id, {
     type: "claimed",
-    at: Date.now(),
+    at: stores.page.now(),
     epoch: link.reorgEpoch,
     refundInFlight: refundRuns(stores.operations, link.id),
     by: "self",
@@ -655,12 +667,13 @@ async function linkVoucher(
   deps: ReadyPaylinkDeps,
   params: ReturnType<typeof decodePaylinkInline>,
   timeoutMs = VOUCHER_CHECK_TIMEOUT_MS,
+  voucherUses = paylinkVoucherUses,
 ): Promise<ClaimSponsorContext | undefined> {
   const sponsor = await voucherSponsor(deps)
   if (!sponsor) return undefined
   let uses: number
   try {
-    const read = paylinkVoucherUses(
+    const read = voucherUses(
       { wallet: deps.wallet, contractService: deps.contractService, sponsor },
       params,
     )
@@ -678,7 +691,10 @@ async function linkVoucher(
  * none, since the read cannot say whether the create renews it. Never throws — a link without a
  * voucher is still a link.
  */
-export async function voucherAvailable(input: SponsoredPaylinkDeps): Promise<boolean> {
+export async function voucherAvailable(
+  input: SponsoredPaylinkDeps,
+  readAllowance = readClaimFpcAllowance,
+): Promise<boolean> {
   try {
     return await withTimeout(
       (async () => {
@@ -686,7 +702,7 @@ export async function voucherAvailable(input: SponsoredPaylinkDeps): Promise<boo
         // The deployment has to offer the rail at all — an older one has no voucher slot.
         await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)
         const { sponsor } = await deps.session.page.sponsors.rail(deps, RAIL_REGISTERED)
-        const allowance = await readClaimFpcAllowance(
+        const allowance = await readAllowance(
           deps.wallet,
           sponsor.fpcAddress,
           sponsor.fpcArtifact,
@@ -806,7 +822,7 @@ async function createSponsoredLinkFlow(
   const { operationId } = op
   const token = await linkToken(deps, { atomic: amount, human })
   const draft: LinkDraft = {
-    timestamp: Date.now(),
+    timestamp: deps.session.page.now(),
     operationId,
     networkId: deps.wallet.networkId.toLowerCase(),
     kind: "paylink-create",
@@ -1130,9 +1146,15 @@ export async function claimRail(
   deps: ReadyPaylinkDeps,
   params: ReturnType<typeof decodePaylinkInline>,
   fundRegistration: boolean,
+  voucherUses = paylinkVoucherUses,
 ): Promise<{ sponsor: ClaimSponsorContext; voucherRail: ClaimSponsorContext | undefined }> {
   if (fundRegistration) {
-    const voucherRail = await linkVoucher(deps, params, REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS)
+    const voucherRail = await linkVoucher(
+      deps,
+      params,
+      REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS,
+      voucherUses,
+    )
     if (!voucherRail)
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("this link's voucher is spent, so it cannot pay for the account")
@@ -1144,7 +1166,7 @@ export async function claimRail(
       voucherRail: undefined,
     }
   } catch (err) {
-    const voucherRail = await linkVoucher(deps, params, VOUCHER_CHECK_TIMEOUT_MS)
+    const voucherRail = await linkVoucher(deps, params, VOUCHER_CHECK_TIMEOUT_MS, voucherUses)
     if (!voucherRail) throw err
     return { sponsor: voucherRail, voucherRail }
   }
@@ -1163,7 +1185,7 @@ export async function registrationSlice(
   deps: ReadyPaylinkDeps,
   noteAmount: bigint | undefined,
   required: boolean,
-  nowMs: number = Date.now(),
+  nowMs: number = deps.session.page.now(),
 ): Promise<RegistrationSlice | undefined> {
   if (!required) return undefined
   const record = currentRegistration(
@@ -1370,7 +1392,7 @@ async function seedRegistrationBurn(
   const token = await deps.tokenService.fetchTokenInformation()
   const tuple = await deps.session.page.chain.oxideTuple.read()
   const localId = newWithdrawalLocalId(deps.session.page.now())
-  const startTime = Date.now()
+  const startTime = deps.session.page.now()
   await store.create({
     localId,
     operationId,
@@ -1430,7 +1452,7 @@ async function seedRegistrationBurn(
     },
     /** Mined. Nothing here may fail the claim: a record left at its hash resumes on the next boot. */
     async mined(txHash: string): Promise<void> {
-      const durationMs = Date.now() - startTime
+      const durationMs = deps.session.page.now() - startTime
       submission.stop()
       try {
         const receipt = await deps.wallet.node
@@ -1516,7 +1538,7 @@ export function claimLinkToL1(
  * commits to the session's recovery account.
  */
 export async function planLinkClaimSwap(
-  session: ChainSession & Pick<Session, "auth" | "page">,
+  session: ChainSession & Pick<PaylinkSession, "auth" | "page">,
   fragment: string,
   amount: bigint,
   recipient: Address,
@@ -1555,7 +1577,7 @@ async function claimLinkToL1Flow(
   proverTip = 0n,
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
-  const startedAt = Date.now()
+  const startedAt = input.session.page.now()
   onStage("building")
   const { config, chain } = input.session.page
   const liveDeps = await readyPaylinkDeps(input)
@@ -1646,7 +1668,7 @@ async function claimLinkToL1Flow(
       tokenSymbol: token.symbol,
       tokenDecimals: token.decimals,
       phase: "submitting",
-      startTime: Date.now(),
+      startTime: deps.session.page.now(),
       deployment: await currentDeployment(tuple, payout),
       ...(bridgeLeg
         ? bridgeLeg.record
@@ -1677,7 +1699,7 @@ async function claimLinkToL1Flow(
       .then((burns) => reportPaylinkClaims(deps.session.page, burns, deps.session.owedClaims)),
   )
   if (!result) return record
-  void recordBurnDuration(deps.session.burnDurations, Date.now() - startedAt)
+  void recordBurnDuration(deps.session.burnDurations, deps.session.page.now() - startedAt)
   // Mined and irreversible: none of this may fail the record.
   onStage("submitting")
   let mined = record
@@ -1745,13 +1767,20 @@ export async function linkRefundable(
   deps: ViewLinkDeps,
   row: Pick<PaylinkRecord, "untilClaimable" | "refundableUntil"> | null,
   fragment: string,
+  status: Pick<PaylinkService, "paylinkClaimBlock"> = statusService(deps),
 ): Promise<"now" | "later" | "spending" | "spent"> {
-  const spentAt = await statusService(deps).paylinkClaimBlock(decodePaylinkInline(fragment))
+  const spentAt = await status.paylinkClaimBlock(decodePaylinkInline(fragment))
   if (spentAt !== undefined)
     return spentAt <= (await deps.wallet.node.getBlockNumber("checkpointed")) ? "spent" : "spending"
   const now = await latestChainSeconds(deps.wallet.node)
   if (row?.untilClaimable != null && now > row.untilClaimable) return "now"
   return row?.refundableUntil != null && canCancelAt(row.refundableUntil, now) ? "now" : "later"
+}
+
+/** The retired generations' reads a refund takes: their own, unless a suite passes its fakes. */
+export const HISTORIC_READS = {
+  findHistoricTuple: ((...a) => findHistoricTuple(...a)) as typeof findHistoricTuple,
+  historicTokenContext: ((...a) => historicTokenContext(...a)) as typeof historicTokenContext,
 }
 
 /**
@@ -1763,6 +1792,7 @@ export async function linkRefundable(
 export async function refundDepsForRow(
   deps: ReadyPaylinkDeps,
   row: Pick<PaylinkRecord, "tokenAddress"> | null,
+  reads = HISTORIC_READS,
 ): Promise<{ deps: ReadyPaylinkDeps; tuple?: OxideEnvTuple }> {
   const tokenAddress = row?.tokenAddress
   const current = deps.tokenService.tokenAddressOrNull?.toString()
@@ -1770,12 +1800,12 @@ export async function refundDepsForRow(
     return { deps }
   }
   const { config, chain } = deps.session.page
-  const historic = await findHistoricTuple(config, tokenAddress)
+  const historic = await reads.findHistoricTuple(config, tokenAddress)
   if (!historic) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`The refund token ${tokenAddress} has no available deployment`)
   }
-  const context = await historicTokenContext(chain, deps.wallet, deps.account, historic)
+  const context = await reads.historicTokenContext(chain, deps.wallet, deps.account, historic)
   return { deps: { ...deps, ...context }, tuple: historic }
 }
 

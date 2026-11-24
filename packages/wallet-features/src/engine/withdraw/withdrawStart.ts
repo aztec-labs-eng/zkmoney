@@ -1,10 +1,10 @@
 /** Where the withdraw landing and its flow open, in place of their first step. */
 import type { Address } from "viem"
-import type { ReadonlyStore } from "@obsidion/front-core"
-import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
-import type { WithdrawStage } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
-import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
-import type { WithdrawStep } from "../withdrawQuoteView"
+import type { ReadonlyStore } from "@obsidion/front-core/headless"
+import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
+import type { WithdrawStage } from "./withdrawGateway"
+import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import type { WithdrawStep } from "./withdrawQuoteView"
 import type { WithdrawSent } from "./withdrawTransition"
 
 /** Where the withdraw flow opens. */

@@ -3,45 +3,31 @@
  * Whether a link's creator can take it back now, once it expires, or not at all: read from the
  * chain, as the refund itself decides.
  */
-import type { PaylinkTransaction } from "@obsidion/front-core"
-import { describe, expect, it, vi } from "vitest"
+import type { PaylinkTransaction } from "@obsidion/front-core/headless"
+import { describe, expect, it } from "vitest"
+import { linkRefundable } from "../../../src/engine/paylink/sponsoredPaylink"
+import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
 
-/** The block that spent the escrow, if any, and the newest block an L1 checkpoint holds. */
-const h = vi.hoisted(() => ({
-  spentAt: undefined as number | undefined,
-  checkpointed: 10,
-  chainNow: 0,
-}))
-
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  decodePaylinkInline: (fragment: string) => ({ fragment }),
-  PaylinkService: class {
-    async paylinkClaimBlock() {
-      return h.spentAt
-    }
-  },
-}))
-
-const { linkRefundable } = await import("../../../src/features/paylink/sponsoredPaylink")
-
-const deps = {
-  wallet: {
-    node: {
-      getBlockNumber: async (tag: string) => (tag === "checkpointed" ? h.checkpointed : 0),
-      getBlockData: async () => ({
-        header: { globalVariables: { timestamp: BigInt(h.chainNow) } },
-      }),
-    },
-  },
-  contractService: {},
-} as never
 /** Cancellable until 1500, claimable until 2000. */
 const row = { refundableUntil: 1500, untilClaimable: 2000 } as PaylinkTransaction
 
+/**
+ * The link read at `chainNow`, its escrow spent in block `spentAt` if any, while the newest block an
+ * L1 checkpoint holds is 10.
+ */
 const at = (chainNow: number, link: PaylinkTransaction | null = row, spentAt?: number) => {
-  Object.assign(h, { chainNow, spentAt })
-  return linkRefundable(deps, link, "frag")
+  const deps = {
+    wallet: {
+      node: {
+        getBlockNumber: async (tag: string) => (tag === "checkpointed" ? 10 : 0),
+        getBlockData: async () => ({
+          header: { globalVariables: { timestamp: BigInt(chainNow) } },
+        }),
+      },
+    },
+    contractService: {},
+  } as never
+  return linkRefundable(deps, link, PAYLINK_FRAGMENT, { paylinkClaimBlock: async () => spentAt })
 }
 
 describe("linkRefundable", () => {

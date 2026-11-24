@@ -5,7 +5,7 @@ import {
   type QueryEntry,
   type QueryState,
   type ReadonlyStore,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   bridgeOutSendable,
   type BridgeOutAnswer,

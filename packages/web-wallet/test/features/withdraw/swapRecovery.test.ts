@@ -89,7 +89,7 @@ const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 type Session = import("@obsidion/front-core").Session
 afterEach(closeSession)
 const { executeSwapWithdrawal, recoverStablecoinPayout, recoverSwapWithdrawal, SWAP_EXIT_RAILS } =
-  await import("../../../src/features/withdraw/swapRecovery")
+  await import("@obsidion/wallet-features/engine/withdraw/swapRecovery")
 const {
   SWAP_ESCROW_RECOVERY_DEADLINE_S,
   SWAP_STUCK_THRESHOLD_MS,

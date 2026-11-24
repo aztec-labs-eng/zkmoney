@@ -91,7 +91,7 @@ import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { markNewAccountHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
-import { openStashedLink } from "../../paylink/linkStatus"
+import { openStashedLink } from "@obsidion/wallet-features/engine/paylink/linkStatus"
 import {
   afterGate,
   type RegistrationSpeed,
@@ -101,7 +101,7 @@ import {
   claimSponsoredLink,
   viewLink,
   type SponsoredPaylinkDeps,
-} from "../../paylink/sponsoredPaylink"
+} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 import {
   ticketActivation,
   ticketSignupRegistration,

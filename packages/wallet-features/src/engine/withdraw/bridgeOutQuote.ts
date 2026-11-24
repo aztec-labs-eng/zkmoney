@@ -12,7 +12,7 @@ import {
   type QueryFactory,
   SWAP_QUOTE_REFRESH_MS,
   withdrawalExecutor,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   acrossBridgeRoute,
   fetchAcrossDepositStatus,
@@ -22,7 +22,7 @@ import {
   type BridgeOutToken,
 } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
-import { fillReader } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+import { fillReader } from "../deposit/bridgeChains"
 
 /** A token a withdrawal can land on a bridge chain. */
 export interface BridgeOutTokenProfile {

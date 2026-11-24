@@ -4,21 +4,14 @@
  * signer and tuple for a historic token.
  */
 import { describe, expect, it, vi } from "vitest"
+import { refundDepsForRow } from "../../../src/engine/paylink/sponsoredPaylink"
 
-const h = vi.hoisted(() => ({
-  findHistoricTuple: vi.fn(),
-  historicTokenContext: vi.fn(),
-}))
-vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
-  findHistoricTuple: h.findHistoricTuple,
-  historicTokenContext: h.historicTokenContext,
-}))
-
-const { refundDepsForRow } = await import("../../../src/features/paylink/sponsoredPaylink")
 type SponsoredPaylinkDeps = Parameters<typeof refundDepsForRow>[0]
+type HistoricReads = NonNullable<Parameters<typeof refundDepsForRow>[2]>
 
 const CURRENT = "0x" + "02".repeat(32)
 const HISTORIC = "0x" + "01".repeat(32)
+const DELISTED = "0x" + "03".repeat(32)
 const liveDeps = {
   wallet: {},
   account: {},
@@ -30,15 +23,20 @@ const liveDeps = {
 } as unknown as SponsoredPaylinkDeps
 const row = (tokenAddress?: string) => ({ tokenAddress } as never)
 
+/** Retired generations that list `tuple`, whose token context is `context`. */
+const generations = (tuple: unknown, context: unknown = {}) => ({
+  findHistoricTuple: vi.fn(async () => tuple),
+  historicTokenContext: vi.fn(async () => context),
+})
+
 describe("refundDepsForRow", () => {
   it("swaps in the retired generation's token service, signer, and tuple for a historic token", async () => {
     const tuple = { l2Token: HISTORIC, portal: "0xportal" }
     const context = { tokenService: { historic: true }, teeSigner: { historic: true } }
-    h.findHistoricTuple.mockResolvedValueOnce(tuple)
-    h.historicTokenContext.mockResolvedValueOnce(context)
-    const out = await refundDepsForRow(liveDeps, row(HISTORIC))
-    expect(h.findHistoricTuple).toHaveBeenCalledWith({}, HISTORIC)
-    expect(h.historicTokenContext).toHaveBeenCalledWith(
+    const reads = generations(tuple, context)
+    const out = await refundDepsForRow(liveDeps, row(HISTORIC), reads as unknown as HistoricReads)
+    expect(reads.findHistoricTuple).toHaveBeenCalledWith({}, HISTORIC)
+    expect(reads.historicTokenContext).toHaveBeenCalledWith(
       liveDeps.session.page.chain,
       liveDeps.wallet,
       liveDeps.account,
@@ -49,9 +47,7 @@ describe("refundDepsForRow", () => {
   })
 
   it("refuses a token that is not a listed deployment", async () => {
-    h.findHistoricTuple.mockResolvedValueOnce(null)
-    await expect(refundDepsForRow(liveDeps, row("0x" + "03".repeat(32)))).rejects.toThrow(
-      "no available deployment",
-    )
+    const reads = generations(null) as unknown as HistoricReads
+    await expect(refundDepsForRow(liveDeps, row(DELISTED), reads)).rejects.toThrow(DELISTED)
   })
 })
