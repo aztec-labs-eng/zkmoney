@@ -44,7 +44,7 @@ cycle features/withdraw -> features/deposit  # ZKM-1881
 cycle features/withdraw -> features/migration  # ZKM-1881
 cycle features/withdraw -> features/operations  # ZKM-1881
 dev BootGate.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
-dev features/receive/useReceiveCode.ts -> dev/demoReceiveCode.ts  # ZKM-1881
+dev features/receive/ReceiveScreen.tsx -> dev/demoReceiveCode.ts  # ZKM-1881
 dev features/withdraw/WithdrawalExitModal.tsx -> dev/demoFinalization.ts  # ZKM-1881
 dev ui/BootErrorScreen.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
 dev ui/screens/SettingsScreen.tsx -> dev/ConfigProfileModal.tsx  # ZKM-1881

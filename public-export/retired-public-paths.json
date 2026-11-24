@@ -559,6 +559,8 @@
   "packages/web-wallet/src/features/receive/RequestContactPicker/RequestContactPicker.copy.ts",
   "packages/web-wallet/src/features/receive/receiveCode.ts",
   "packages/web-wallet/src/features/receive/receiveView.ts",
+  "packages/web-wallet/src/features/receive/useCodeForm.ts",
+  "packages/web-wallet/src/features/receive/useReceiveCode.ts",
   "packages/web-wallet/src/features/registration/PastUserAddressInput/PastUserAddressInput.copy.ts",
   "packages/web-wallet/src/features/registration/RegistrationAskLine/RegistrationAskLine.copy.ts",
   "packages/web-wallet/src/features/registration/TagAvailabilityNotes/TagAvailabilityNotes.copy.ts",

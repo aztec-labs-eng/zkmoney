@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react"
-import { amountError, decimalInput } from "../../ui/format"
 import { useLookup } from "@obsidion/front-core/react"
-import { parseRequestAmount, type ReceiveCode } from "@obsidion/front-core"
-import { useSession } from "../../session/session"
-import type { CodeForm } from "@obsidion/wallet-features/receive/receiveCode"
+import {
+  normalizeAmountInput,
+  parseRequestAmount,
+  type Page,
+  type ReceiveCode,
+} from "@obsidion/front-core/headless"
+import type { CodeForm } from "../../receive/receiveCode"
 
 /** Typing settles for this long before the code is minted again. */
 const SETTLE_MS = 800
@@ -15,12 +18,16 @@ export interface CodeFormState {
   note: string
   setAmount: (value: string) => void
   setNote: (value: string) => void
-  amountError?: string
-  error?: string
+  /** The code didn't take the form's last amount and note. */
+  failed: boolean
 }
 
-/** The amount and note typed on the Receive code. Empty is any amount; the code follows the form. */
+/**
+ * The amount and note typed on the Receive code. Empty is any amount; the code follows the form.
+ * The view checks the typed amount and words the failure.
+ */
 export function useCodeForm(
+  { page }: { page: Pick<Page, "query"> },
   code: ReceiveCode | undefined,
   onSubmit: (form: CodeForm) => Promise<void>,
 ): CodeFormState {
@@ -46,7 +53,7 @@ export function useCodeForm(
   const latest = useRef({ parsed, note, onSubmit })
   latest.current = { parsed, note, onSubmit }
   // A form's code: minted again each time the form settles on it.
-  const { query } = useSession().page
+  const { query } = page
   const [mints] = useState(() =>
     query<[string], void>("receiveCodeMint", {
       load: (key) => {
@@ -75,11 +82,8 @@ export function useCodeForm(
   return {
     amount,
     note,
-    setAmount: (value) => setAmount(decimalInput(value)),
+    setAmount: (value) => setAmount(normalizeAmountInput(value)),
     setNote,
-    amountError: amountError(amount.trim()),
-    error: failed
-      ? "Your pay QR code didn't update. Edit the amount or note to try again."
-      : undefined,
+    failed,
   }
 }
