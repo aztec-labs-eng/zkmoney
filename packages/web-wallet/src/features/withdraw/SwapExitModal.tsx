@@ -55,7 +55,7 @@ import {
   recoverStablecoinPayout,
   recoverSwapWithdrawal,
   type MoveSendWatch,
-} from "./swapRecovery"
+} from "@obsidion/wallet-features/engine/withdraw/swapRecovery"
 import type { SwapExitReason } from "@obsidion/front-core"
 import {
   escrowHeldSymbol,
@@ -199,7 +199,6 @@ export function SwapExitModal({
     const elapsed = lapTimer()
     let request: WalletPromptToken | undefined
     const opts = {
-      wagmi: l1.wagmi,
       destination: target ?? undefined,
       from: l1.account ?? undefined,
       linkFragment,

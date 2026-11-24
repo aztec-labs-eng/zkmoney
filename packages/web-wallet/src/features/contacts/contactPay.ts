@@ -30,7 +30,7 @@ import {
   getXmtpUiState,
   xmtpUnavailableCode,
 } from "../../platform/xmtp/xmtpLifecycle"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import {
   resolveTagForCommit,
   resolveTagViaRegistry,

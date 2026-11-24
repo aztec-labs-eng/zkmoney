@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { statusBadgeStyle } from "@obsidion/web-ds"
-import { recoveryCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import { recoveryCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import copy from "../../../src/ui/activity/ActivityRow.copy"
 
 describe("feed row badges", () => {

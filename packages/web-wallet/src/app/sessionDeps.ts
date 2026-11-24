@@ -55,18 +55,21 @@ import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
 import { l1ChainFor, l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
-import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
+import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccount"
 import { registrationCustody } from "@obsidion/wallet-features/engine/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
-import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
+import type { OnboardingMock } from "@obsidion/wallet-features/engine/onboarding/signupFlow"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
 import { landingRate, type LandingRate } from "@obsidion/front-core"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
-import { createPreparedTicket, type PreparedTicket } from "../features/onboarding/goldenTicket"
+import {
+  createPreparedTicket,
+  type PreparedTicket,
+} from "@obsidion/wallet-features/engine/onboarding/goldenTicket"
 import { pageTicketOffer, type PageTicketOffer } from "@obsidion/front-core"
 import {
   rollupMigrationStores,
@@ -115,7 +118,7 @@ import {
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
-import type { WithdrawStart } from "../features/withdraw/WithdrawFlow/withdrawStart"
+import type { WithdrawStart } from "@obsidion/wallet-features/engine/withdraw/withdrawStart"
 import type { PayStart } from "../features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"

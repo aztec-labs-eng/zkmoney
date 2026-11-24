@@ -11,7 +11,7 @@ import {
   loadRegistrationTerms,
   registrationRecordForSipa,
 } from "@obsidion/front-core"
-import { claimWith, type ClaimRequest } from "../../../src/features/onboarding/oxideOnboarding"
+import { claimWith, type ClaimRequest } from "@obsidion/wallet-features/engine/onboarding/tagClaim"
 import { hasDepositAdmission } from "@obsidion/wallet-features/registration/admission"
 import { admissionRules } from "../../../src/features/registration/askRules"
 import { setIdentity } from "../../support/identity"

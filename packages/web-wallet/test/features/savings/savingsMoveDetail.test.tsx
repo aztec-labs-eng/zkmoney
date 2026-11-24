@@ -42,8 +42,8 @@ vi.mock("../../../src/ui/Modal", () => ({
 }))
 vi.mock("../../../src/features/operations/TabLine", () => ({ TabLine: () => null }))
 const sources = vi.hoisted(() => ({ list: [] as { savings: boolean }[] }))
-vi.mock("../../../src/features/migration/oldVersionWithdraw", () => ({
-  useWithdrawableSources: () => sources.list,
+vi.mock("../../../../wallet-features/src/engine/migration/oldVersionWithdraw", () => ({
+  withdrawableSources: { subscribe: () => () => {}, get: () => sources.list },
 }))
 import { SavingsMoveDetailModal } from "../../../src/features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
 import { closeSession } from "../../../src/session/session"

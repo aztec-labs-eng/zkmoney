@@ -93,12 +93,6 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   features: [DEMO_ACROSS_EXIT],
 }
 
-/** The demo's Across exit: its feature, in the deployment that holds the demo bridge. */
-export const demoAcrossExit = () => ({
-  feature: DEMO_ACROSS_EXIT,
-  pinnedBridges: new Set([DEMO_ACROSS_EXIT.bridges.dai!]),
-})
-
 /** The demo's deployment: one bridge, {@link DEMO_OXIDE_TUPLE}'s. */
 export const DEMO_OXIDE_DEPLOYMENT: PinnedOxideDeployment = (() => {
   const deployment = deploymentOfTuples([DEMO_OXIDE_TUPLE])

@@ -21,17 +21,17 @@ import {
 import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { claimNote } from "../../../../src/features/paylink/sponsoredPaylink"
+import { claimNote } from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import {
   claimLinkId,
   claimRefused,
-  TICKET_CLAIM_IO,
   ticketClaim,
+  type TicketClaimIo,
   ticketClaimGate,
   ticketClaimView,
-} from "../../../../src/features/paylink/ticketClaim"
+} from "@obsidion/wallet-features/engine/paylink/ticketClaim"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
@@ -186,7 +186,7 @@ async function failedClaim(code: ErrorCode) {
 
 /** The task over the test session, a stashed link this tab read, and a signup ready for it. */
 async function harness(
-  io: Partial<typeof TICKET_CLAIM_IO> = {},
+  io: Partial<TicketClaimIo> = {},
   read: Partial<PaymentLink> = {},
   withdrawals: Pick<Withdrawals, "ready" | "list"> = openTestSession().withdrawals,
 ) {

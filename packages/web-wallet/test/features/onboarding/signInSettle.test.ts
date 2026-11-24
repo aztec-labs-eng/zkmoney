@@ -7,16 +7,20 @@ import {
   StoredAddressMismatchError,
 } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
-import { BY_TAG_FAILURE_CODES } from "../../../src/features/onboarding/findPasskeyByTag"
+import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/engine/onboarding/findPasskeyByTag"
 import { PasskeyMismatchError } from "../../../src/features/identity/passkeyMismatch"
-import { PasskeySetUnreadError } from "../../../src/features/onboarding/oxideOnboarding"
+import { PasskeySetUnreadError } from "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
 import {
   classifyEntryFailure,
   pinnedMiss,
   walletPath,
   type SignInKind,
-} from "../../../src/features/onboarding/EnterAppScreen/signInSettle"
+} from "@obsidion/wallet-features/engine/onboarding/signInSettle"
 import type { FailureCode } from "../../../src/lib/analytics"
+import { browserHost } from "../../../src/app/browserHost"
+import { browserAuthErrors } from "../../../src/platform/browserPlatform"
+
+const platform = { ...browserHost(), authErrors: browserAuthErrors }
 
 const L2 = `0x${"ac".repeat(32)}`
 const OTHER = `0x${"bd".repeat(32)}`
@@ -99,7 +103,7 @@ describe("classifyEntryFailure", () => {
       { code: undefined, reported: true, refusal: { name: "error" } },
     ],
   ])("%s", (_l, error, kind, expected) => {
-    const { refusal, code, reported } = classifyEntryFailure(error(), kind, "alice")
+    const { refusal, code, reported } = classifyEntryFailure(platform, error(), kind, "alice")
     expect({ refusal, code, reported }).toMatchObject(expected)
   })
 })
@@ -158,15 +162,15 @@ describe("pinnedMiss", () => {
       },
     ],
   ])("%s", (_l, result, moreKeys, expected) => {
-    expect(pinnedMiss(miss(result), { tag: "alice", l2Address: L2, moreKeys })).toMatchObject(
-      expected,
-    )
+    expect(
+      pinnedMiss(platform, miss(result), { tag: "alice", l2Address: L2, moreKeys }),
+    ).toMatchObject(expected)
   })
 
   it("on a Mac, suggests an update for this computer's answer, not another device's", () => {
     Object.defineProperty(navigator, "userAgent", { value: MAC, configurable: true })
     const read = (attachment: string) =>
-      pinnedMiss(miss({ observed: { ...LOCAL, attachment } }), {
+      pinnedMiss(platform, miss({ observed: { ...LOCAL, attachment } }), {
         tag: "alice",
         l2Address: L2,
         moreKeys: true,
@@ -178,7 +182,9 @@ describe("pinnedMiss", () => {
   it("on a Mac, this computer's wrong key leads with the phone", () => {
     Object.defineProperty(navigator, "userAgent", { value: MAC, configurable: true })
     const result = miss({ addresses: [OTHER, `0x${"ce".repeat(32)}`], observed: LOCAL })
-    expect(pinnedMiss(result, { tag: "alice", l2Address: L2, moreKeys: false })).toMatchObject({
+    expect(
+      pinnedMiss(platform, result, { tag: "alice", l2Address: L2, moreKeys: false }),
+    ).toMatchObject({
       refusal: { verdict: "wrong-key", macPhone: true, macUpdate: true },
     })
   })

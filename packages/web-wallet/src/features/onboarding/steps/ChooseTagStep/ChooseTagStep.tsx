@@ -13,7 +13,7 @@ import {
   ticketIntroShows,
 } from "../GoldenTicketHead"
 import { SignupStepper } from "../SignupStepper"
-import copy from "./ChooseTagStep.copy"
+import copy from "@obsidion/wallet-features/onboarding/steps/ChooseTagStep/ChooseTagStep.copy"
 import styles from "./ChooseTagStep.module.css"
 import {
   TagAvailabilityNotes,
