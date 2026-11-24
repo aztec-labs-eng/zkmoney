@@ -7,6 +7,7 @@ import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
 import {
   AmbiguousPasskeyError,
   currentDevicePosture,
+  passkeysSupported,
   currentMacCopyMayBeWrong,
   currentUserAgentInfoSync,
   inAppBrowserRefusal,
@@ -121,6 +122,8 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       ambiguousPasskey: () => new AmbiguousPasskeyError(),
       noWalletForPasskey: () => new NoWalletForPasskeyError(),
       noCredential: (error) => isNoCredentialError(error),
+      onPhone: () => currentDevicePosture() === "phone",
+      supported: () => passkeysSupported(),
     },
     session: {
       activeNamespace,

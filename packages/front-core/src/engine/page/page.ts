@@ -4,6 +4,8 @@
  */
 import type { Pace } from "@obsidion/core/cadence"
 import type {
+  PasskeyChoice,
+  PasskeyCreation,
   PasskeyReach,
   PasskeyTypes,
   SignInRoute,
@@ -180,6 +182,10 @@ export interface PasskeyPolicy<
   noWalletForPasskey(): Error
   /** The device holds no passkey the request named, so it offered none: nothing was signed. */
   noCredential(error: unknown): boolean
+  /** This device signs up as a phone: its own passkey manager makes the passkey. */
+  onPhone(): boolean
+  /** This browser can make and use passkeys. */
+  supported(): boolean
 }
 
 /** The front's session holder, and its storage of the session a sign-out ends. */
@@ -621,6 +627,14 @@ export interface SignInAuth extends AlphaAuthService {
   markRecordsStale(): void
   sessionAddress(): Promise<string | undefined>
   sessionHeld(generation: number): boolean
+}
+
+/** What a passkey signup asks of the front's auth service beyond `AlphaAuthService`. */
+export interface SignupAuth extends AlphaAuthService {
+  /** The snapshot the creation sheet decided from and the option picked, for the creation that follows at once. */
+  useLaptopCreation(creation: PasskeyCreation, choice?: PasskeyChoice): void
+  /** The credential this origin opens `l2Address`'s wallet with, if one was recorded. */
+  rootCredentialId(l2Address?: string): Promise<string | undefined>
 }
 
 /** What the front's auth service puts on the errors a sign-in ends in. */

@@ -18,6 +18,7 @@ import {
   type Observation,
   type RecoverResult,
   type SignInAuth,
+  type SignupAuth,
   type UnsettledRecovery,
   type WebAuthnData,
   type Write,
@@ -283,7 +284,7 @@ export type WebAlphaAuthServiceOptions = {
  * `undefined` means "locked".
  * Sign-out removes the cache with the pointers.
  */
-export class WebAlphaAuthService implements SignInAuth {
+export class WebAlphaAuthService implements SignInAuth, SignupAuth {
   private readonly ceremony: PasskeyCeremony
   private readonly signing: SigningReport | undefined
   private readonly identityMap: WebPasskeyIdentityMap
