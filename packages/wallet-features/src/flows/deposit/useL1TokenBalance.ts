@@ -1,3 +1,4 @@
+import { useState } from "react"
 import {
   memoryStore,
   type QueryState,
@@ -7,12 +8,6 @@ import {
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
-
-/** No wallet connected: nothing to read. */
-const UNREAD: ReadonlyStore<QueryState<never>> = memoryStore({
-  status: "pending",
-  refreshing: false,
-} as const).readonly
 
 const answer = (s: QueryState<L1TokenBalance>) => (s.status === "ready" ? s.value : undefined)
 
@@ -28,5 +23,9 @@ export function useL1TokenBalance(
   },
 ): L1TokenBalance | undefined {
   const { account, token } = opts
-  return useStore(account ? page.l1Balance(account, token) : UNREAD, answer)
+  // No wallet connected: nothing to read.
+  const [unread] = useState<ReadonlyStore<QueryState<never>>>(
+    () => memoryStore({ status: "pending", refreshing: false } as const).readonly,
+  )
+  return useStore(account ? page.l1Balance(account, token) : unread, answer)
 }

@@ -1,4 +1,5 @@
 /** The hook the deposit sheets read the processing observer through. */
+import { useState } from "react"
 import {
   memoryStore,
   sipaReasonShown,
@@ -8,8 +9,6 @@ import {
   type Session,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-
-const NOTHING_WAITS = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map()).readonly
 
 /**
  * One deposit's live processing state. `state` gates the manual sweep; `shown` is what a sheet states, by the shared
@@ -28,8 +27,11 @@ export function useSipaProcessing(
   shown?: SipaProcessingState
   capacityKey?: SipaCapacityKey
 } {
+  const [nothingWaits] = useState(
+    () => memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map()).readonly,
+  )
   // Watching the states runs the observer's reads; a portal lookup also changes them.
-  useStore(observer?.states ?? NOTHING_WAITS)
+  useStore(observer?.states ?? nothingWaits)
   const id = sipaAddress?.toLowerCase()
   const record = useStore(sipaDeposits.view, ({ records }) =>
     records.find((r) => r.sipaAddress.toLowerCase() === id),

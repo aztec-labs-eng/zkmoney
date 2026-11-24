@@ -1,8 +1,7 @@
 import type { ReactNode } from "react"
-import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { NO_CLOCK } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
+import { useSecondsSince } from "@obsidion/wallet-features/flows/deposit/useSecondsSince"
 import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
 import copy from "@obsidion/wallet-features/deposit/WaitingBlock/WaitingBlock.copy"
 
@@ -36,10 +35,7 @@ export function WaitingBlock({
   card?: boolean
 }) {
   // "Last checked 8s ago" ticks once a second.
-  const { seconds } = useSession().page
-  const now = useStore(lastReadAt === undefined ? NO_CLOCK : seconds)
-  const sinceRead =
-    lastReadAt === undefined ? undefined : Math.max(0, Math.floor((now - lastReadAt) / 1000))
+  const sinceRead = useSecondsSince(useSession(), lastReadAt)
   const pill = onCheck && (
     <CheckAgainPill checking={checking} onClick={onCheck} testId="deposit-check-again" />
   )
