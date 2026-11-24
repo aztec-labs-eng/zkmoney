@@ -4,13 +4,10 @@ import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
 import type { BusyWork, EngineFailure, EnginePayment, PaymentRunningStep } from "../protocol"
 
 /**
- * Where a transaction the node took ended up once the page stopped waiting for a block. `reverted`
- * is in a block but changed nothing.
+ * How a transaction the node took ended, as front-core's receipt pass ended its operation: in a
+ * block, or `dropped`, which the pass also calls one that reverted in its block and changed nothing.
  */
-export type Inclusion = "mined" | "reverted" | "dropped" | "unknown"
-
-/** How a transaction the node took ended: in a block, reverted in one, or dropped. */
-export type Ending = Exclude<Inclusion, "unknown">
+export type Inclusion = "mined" | "dropped"
 
 /** What the page learns about a payment, in the order it runs. */
 export type PaymentEvent =
@@ -25,10 +22,7 @@ export type PaymentEvent =
   | { kind: "sent"; txHash: string }
   /** The sdk holds the payment for the last send's block, or stops holding it. */
   | { kind: "lastSend"; waiting: boolean }
-  /**
-   * How `txHash` ended, or `unknown` once five minutes passed with no word. The page then goes
-   * on watching it, and hears how it ended.
-   */
+  /** How `txHash` ended. */
   | { kind: "included"; txHash: string; inclusion: Inclusion }
   | { kind: "failed"; failure: EngineFailure }
   /**
@@ -46,10 +40,14 @@ const BOUNDARY = {
   proved: ["proving", "sending"],
 } as const
 
-const UNDONE: Partial<Record<Inclusion, EngineFailure>> = {
-  dropped: { code: "tx.failed", detail: "the node dropped the transaction" },
-  reverted: { code: "tx.failed", detail: "the transaction reverted in its block" },
+const DROPPED: EngineFailure = {
+  code: "tx.failed",
+  detail: "the node dropped the transaction, or it reverted in its block",
 }
+
+/** The payment runs, or waits for its block: the page takes no other payment meanwhile. */
+export const paying = (payment: EnginePayment | undefined): boolean =>
+  !!payment && (RUNNING.includes(payment.step) || payment.step === "sent")
 
 /** What the payment is, apart from where it stands. */
 const about = ({ kind, amount, tag }: EnginePayment) => ({ kind, amount, ...(tag && { tag }) })
@@ -67,7 +65,7 @@ export function paymentTransition(
   const running = current && RUNNING.includes(current.step) ? current : undefined
   switch (event.kind) {
     case "begin": {
-      if (running || current?.step === "sent") return current
+      if (paying(current)) return current
       const { work, amount, tag } = event
       return { kind: work, amount, ...(tag && { tag }), step: "preparing", since: at }
     }
@@ -91,24 +89,11 @@ export function paymentTransition(
         ? { ...about(running), step: "sent", since: at, txHash: event.txHash }
         : current
     case "included": {
-      // Past five minutes with no word, the page goes on watching the transaction it gave up on.
-      const watched =
-        current?.step === "sent" ||
-        (current?.step === "settled" && !current.inBlock && event.inclusion !== "unknown")
-          ? current
-          : undefined
-      if (!watched || watched.txHash !== event.txHash) return current
-      const { txHash } = watched
-      const failure = UNDONE[event.inclusion]
-      return failure
-        ? { ...about(watched), step: "failed", since: at, during: "sent", failure, txHash }
-        : {
-            ...about(watched),
-            step: "settled",
-            since: at,
-            txHash,
-            inBlock: event.inclusion === "mined",
-          }
+      if (current?.step !== "sent" || current.txHash !== event.txHash) return current
+      const { txHash } = current
+      return event.inclusion === "dropped"
+        ? { ...about(current), step: "failed", since: at, during: "sent", failure: DROPPED, txHash }
+        : { ...about(current), step: "settled", since: at, txHash, inBlock: true }
     }
     case "aborted":
     case "failed": {

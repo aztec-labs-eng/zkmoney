@@ -28,7 +28,6 @@ import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
-import { heardTurns } from "./sendTurns"
 
 /**
  * For reads the boot or a sign-in waits on. The identity read is two requests in a row, each
@@ -122,7 +121,7 @@ export async function bootWallet(
         chainInfo: { l1ChainId: identity.l1ChainId, rollupVersion: Number(identity.rollupVersion) },
         networkId: identity.rollupAddress,
         contractService,
-        prover: heardTurns(page.payment, page.now),
+        prover: page.prover,
       },
     )
     const accounts = openAccounts(
@@ -147,6 +146,7 @@ export async function bootWallet(
       store: kind,
       rollupAddress: identity.rollupAddress,
       identity: unverified ? "node" : "l1",
+      node,
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),

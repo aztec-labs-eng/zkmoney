@@ -1,3 +1,4 @@
+import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { bestEffort, bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import {
   createCatchUp,
@@ -14,9 +15,13 @@ import {
   valueOf,
   within,
   type Backoff,
+  type Operations,
+  type Prover,
   type QueryFactory,
   type ReadonlyStore,
+  type Runtime,
   type RuntimeDeps,
+  type Withdrawals,
 } from "@obsidion/front-core/headless"
 import {
   PasskeyPolicyError,
@@ -26,6 +31,13 @@ import {
   type PasskeyCeremony,
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
+import { nextOperationId } from "@obsidion/sdk"
+import {
+  interruptedSweep,
+  operationsSettle,
+  provingMarks,
+} from "@obsidion/wallet-features/engine/operations/operationsTasks"
+import { runOperation, type OperationFlow } from "@obsidion/wallet-features/operations/operations"
 import { recordedCeremony } from "../platform/passkeyCeremony"
 import type {
   AppEvent,
@@ -44,8 +56,8 @@ import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
-import type { PaymentStage } from "./paymentStage"
-import type { Paid, Payments } from "./payments"
+import { paying, type Inclusion, type PaymentStage } from "./paymentStage"
+import type { PaymentOperation, Payments } from "./payments"
 import { unreachable } from "./reach"
 
 /** How a pass over an account's deposits ended. */
@@ -75,6 +87,10 @@ export interface OpenedAccount extends Payments {
   balance(): Promise<AccountBalance>
   activity: AccountActivity
   contacts: AccountContacts
+  /** The account's operations: each payment is one, from its request until the chain ends it. */
+  operations: Operations
+  /** The account's withdrawals, which front-core's sweep of interrupted operations reads too. */
+  withdrawals: Withdrawals
 }
 
 /** The account a passkey's answer opens, before it joins the PXE. */
@@ -92,6 +108,8 @@ export interface FoundAccount {
 /** What the engine needs of the wallet once it has booted. */
 export interface BootedWallet
   extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
+  /** The node, whose receipts end the account's sent operations. */
+  node: Pick<AztecNode, "getTxReceipt">
   blockNumber(): Promise<number>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
@@ -123,6 +141,11 @@ export interface EngineDeps {
   prefs: { read(): EnginePrefs; write(prefs: EnginePrefs): void }
   /** Where the account's payment stands. The account's signer and the app's prover move it too. */
   payment: PaymentStage
+  /**
+   * The page's one prover. The wallet's sends take its turns, each payment runs as one of its user
+   * flows, and its stages mark the payment's operation.
+   */
+  pageProver: Prover
 }
 
 /** The page's wallet, as the app sees it. */
@@ -152,6 +175,33 @@ const BALANCE_RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
 /** A link's claim is someone else's transaction, which only a pass over the links finds. */
 const LINKS_MS = 60_000
 const LINKS_BACKOFF: Backoff = { baseMs: 15_000, maxMs: 300_000 }
+
+/** The flow each payment's operation names. */
+const FLOWS = { send: "send", createPaylink: "paylink-create" } as const satisfies Record<
+  BusyWork,
+  OperationFlow
+>
+
+/** A closed passkey sheet sent nothing, so its payment's operation goes. */
+const cancelled = (e: unknown) => toFailure(e).code === "aborted"
+
+/**
+ * How the operation `operationId` ended, once front-core's receipt pass ended it: in a block, or
+ * dropped, which the pass also calls a transaction that reverted in its block.
+ */
+function endOf(operations: Pick<Operations, "view">, operationId: string): Promise<Inclusion> {
+  return new Promise((resolve) => {
+    let stop = () => {}
+    const check = () => {
+      const state = operations.view.get().records.find((r) => r.operationId === operationId)?.state
+      if (state !== "settled" && state !== "failed") return
+      stop()
+      resolve(state === "settled" ? "mined" : "dropped")
+    }
+    stop = operations.view.subscribe(check)
+    check()
+  })
+}
 
 type Handlers = {
   [M in EngineMethod]: (params: EngineRequests[M]["params"]) => Promise<EngineRequests[M]["result"]>
@@ -236,6 +286,26 @@ export function createEngine(deps: EngineDeps): Engine {
     sinceLoad: deps.runtime.sinceLoad,
   })
   const runtime = startRuntime([deposits, transfers, links], { ...deps.runtime, milestones })
+  /** The page starts no payment before this, so an operation one started earlier ended with it. */
+  const startedAt = deps.runtime.now()
+  /** The signed-in account's operation tasks, from its sign-in until the page closes. */
+  let operating: Runtime | undefined
+  const operate = ({ operations, withdrawals }: OpenedAccount) => {
+    operating = startRuntime(
+      [
+        provingMarks(deps.pageProver.progress, operations),
+        operationsSettle({ wallet, operations }),
+        interruptedSweep({
+          wallet,
+          withdrawals,
+          operations,
+          activeSince: () => startedAt,
+          now: deps.runtime.now,
+        }),
+      ],
+      { ...deps.runtime, milestones },
+    )
+  }
 
   /** A list of the signed-in account's, from its sign-in on. */
   const listOf = <T>(pick: (held: OpenedAccount) => ReadonlyStore<T>) =>
@@ -343,46 +413,50 @@ export function createEngine(deps: EngineDeps): Engine {
     return null
   }
   /**
-   * From a payment's request until its transaction is in a block, reverted in one or dropped, also
-   * past the five minutes after which the page tells the app no block has it yet. The sdk holds a
-   * send until the one before it is in a block, and the app allows a signature for two minutes
-   * from its request (docs/mobile/README.md, "Signing a payment"), so the next payment waits here.
-   */
-  let paying = false
-  /**
-   * The app holds background time while the payment proves and the node takes it: once the node
-   * has it, the chain needs nothing more of the page. The payment's stage follows it to its block.
+   * Runs a payment as one of the account's operations, from its request until front-core's receipt
+   * pass ends its transaction. The page takes no other payment meanwhile, as the payment's stage
+   * says: the sdk holds a send until the one before it is in a block, and the app allows a signature
+   * for two minutes from its request (docs/mobile/README.md, "Signing a payment"). The app holds
+   * background time while the payment proves and the node takes it: once the node has it, the chain
+   * needs nothing more of the page. The payment's stage follows its operation to its block.
    */
   const pay = async <T extends { txHash: string }>(
     reason: BusyWork,
     { amount, tag }: { amount: string; tag?: string },
-    run: (held: OpenedAccount) => Promise<Paid<T>>,
+    run: (held: OpenedAccount, op: PaymentOperation) => Promise<T>,
   ): Promise<T> => {
     const held = signedIn()
-    if (paying) throw new WalletError("operation.running")
+    if (paying(deps.payment.payment.get())) throw new WalletError("operation.running")
     const payee = typeof tag === "string" ? normalizeTag(tag) : null
-    paying = true
     deps.payment.hear({ kind: "begin", work: reason, amount, ...(payee && { tag: payee }) })
+    const flow = FLOWS[reason]
+    const operationId = nextOperationId(flow)
+    const session = {
+      operations: held.operations,
+      page: { prover: deps.pageProver, now: deps.runtime.now },
+    }
+    const summary = payee ? `${amount} to @${payee}` : `Paylink for ${amount}`
     try {
-      const { included, ...made } = await deps.lifecycle.backgroundWork(reason, () => run(held))
+      const made = await deps.lifecycle.backgroundWork(reason, () =>
+        runOperation(session, cancelled, { operationId, flow, summary }, async (op) => {
+          const made = await run(held, op)
+          // The node has the transaction, so front-core's receipt pass ends the operation.
+          op.leaveToChain(made.txHash)
+          return made
+        }),
+      )
       deps.payment.hear({ kind: "sent", txHash: made.txHash })
-      void included.then(async (first) => {
-        // Past five minutes, Wallet says no block has it yet, and the page watches it until it ends.
-        if (first === "unknown")
-          deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion: first })
-        const inclusion = first === "unknown" ? await held.watch(made.txHash) : first
+      void endOf(held.operations, operationId).then(async (inclusion) => {
         // The figure and the activity move only now. The app hears the block with the figure
         // after it, or without it once that read fails or runs past a poll.
         balance().refresh()
         void runtime.wake(transfers)
         void runtime.wake(links)
         await bestEffort("balance.unread", within(balance().read(), "balance", { ms: BALANCE_MS }))
-        paying = false
         deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion })
       })
-      return made as unknown as T
+      return made
     } catch (e) {
-      paying = false
       const failure = failureOf(e)
       deps.payment.hear({ kind: failure.code === "aborted" ? "aborted" : "failed", failure })
       throw e
@@ -428,6 +502,7 @@ export function createEngine(deps: EngineDeps): Engine {
         const held = await found.open(tag)
         openedAt.set(deps.runtime.now())
         opened.set(held)
+        operate(held)
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
       } catch (e) {
         entered = false
@@ -457,6 +532,7 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     async signOut() {
       runtime.stop()
+      operating?.stop()
       try {
         await wipe()
       } finally {
@@ -475,9 +551,9 @@ export function createEngine(deps: EngineDeps): Engine {
     addContact: async (contact) => signedIn().contacts.addContact(contact),
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
-    send: (payment) => pay("send", payment, (held) => held.send(payment)),
+    send: (payment) => pay("send", payment, (held, op) => held.send(payment, op)),
     createPaylink: (payment) =>
-      pay("createPaylink", payment, (held) => held.createPaylink(payment)),
+      pay("createPaylink", payment, (held, op) => held.createPaylink(payment, op)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async savePrefs(changes) {
       const next = { ...prefs.get(), ...changes }
@@ -504,6 +580,7 @@ export function createEngine(deps: EngineDeps): Engine {
     lifecycle: deps.lifecycle.hear,
     close() {
       runtime.stop()
+      operating?.stop()
       milestones.stop()
       account.close()
       wallet.close()

@@ -3,12 +3,11 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
-import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
-import type { Pace } from "@obsidion/core/cadence"
 import { FEE_MULTIPLIER, Network, PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  buildTokenInTxService,
   mintRequestLink,
   normalizeTag,
   paylinkWindows,
@@ -29,18 +28,13 @@ import {
   type PaylinkService,
   type TokenService,
 } from "@obsidion/sdk"
+import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { CODE_LIFETIME_MS } from "@obsidion/wallet-features/receive/receiveCode"
 import { parseUnits } from "viem"
 import type { FoundTag, Payment, Sent, TagQuery } from "../protocol"
-import type { Ending, Inclusion } from "./paymentStage"
 
 /** How long a paylink can be claimed, as the web wallet's links. */
 const CLAIM_WINDOW_SECONDS = 30n * 86_400n
-const INCLUDED_POLL_MS = 2_000
-/** As long as the sdk holds a send for the one before it. */
-const INCLUDED_WAIT_MS = 5 * 60_000
-/** A node can call a transaction dropped in the moment after it took it. */
-const DROPPED_AFTER_MS = 10_000
 
 export interface PaymentsDeps {
   node: AztecNode
@@ -56,8 +50,6 @@ export interface PaymentsDeps {
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** The account's contact book, which a payment adds its payee to. */
   contacts: Pick<Contacts, "all" | "addOrMergeContact" | "addEntry">
-  /** What the page's polls wait on. */
-  pace: Pick<Pace, "wait">
   msk: Fr
   /** The account's name, which a payment carries and a request link asks for. */
   tag?: string
@@ -70,21 +62,17 @@ export interface PaymentsDeps {
 }
 
 /**
- * What the node took. `included` settles once its transaction is in a block, reverted in one, the
- * node has dropped it, or five minutes passed with none of those, and says which. It never rejects.
+ * The operation a payment runs as (wallet-features' `runOperation`). It saves the transaction's
+ * hash before the node takes it, so a page killed past that point leaves the chain to end it.
  */
-export type Paid<T> = T & { included: Promise<Inclusion> }
+export type PaymentOperation = Pick<OperationHandle, "operationId" | "transfer" | "sent">
 
+/** Each payment replies once the node has its transaction. */
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
-  send(payment: Payment & TagQuery): Promise<Paid<Sent>>
-  createPaylink(payment: Payment): Promise<Paid<Sent & { url: string }>>
+  send(payment: Payment & TagQuery, op: PaymentOperation): Promise<Sent>
+  createPaylink(payment: Payment, op: PaymentOperation): Promise<Sent & { url: string }>
   createRequestLink(request: Payment): Promise<{ url: string }>
-  /**
-   * Reads `txHash`'s receipt on the page's cadence, with no time limit, until it says how the
-   * transaction ended. An expired transaction leaves the node's pool, which reads as dropped.
-   */
-  watch(txHash: string): Promise<Ending>
 }
 
 /** A link's address: the short form when the create announced it, else the whole link. */
@@ -96,30 +84,6 @@ export const paylinkUrl = (origin: string, link: PaylinkParams) =>
 export function openPayments(deps: PaymentsDeps): Payments {
   const { node, account, token } = deps
   const from = account.getAddress()
-
-  /** Reads how `txHash` ended, or nothing while the node's receipt says it has not. */
-  const receiptOf = (txHash: string) => {
-    const hash = TxHash.fromString(txHash)
-    const started = deps.now()
-    return async (): Promise<Ending | undefined> => {
-      const receipt = await bestEffort("unknown", node.getTxReceipt(hash))
-      if (receipt?.isMined()) return receipt.hasExecutionReverted() ? "reverted" : "mined"
-      if (receipt?.isDropped() && deps.now() - started > DROPPED_AFTER_MS) return "dropped"
-      return undefined
-    }
-  }
-
-  const included = async (txHash: string): Promise<Inclusion> => {
-    const started = deps.now()
-    const ended = receiptOf(txHash)
-    while (deps.now() - started < INCLUDED_WAIT_MS) {
-      const inclusion = await ended()
-      if (inclusion) return inclusion
-      await deps.pace.wait(INCLUDED_POLL_MS)
-    }
-    // A page suspended through the wait wakes past it with no read since.
-    return (await ended()) ?? "unknown"
-  }
 
   /** The SponsorFPC pays for any account, but mainnet's holds no funds to pay with. */
   const offMainnet = () => {
@@ -182,11 +146,12 @@ export function openPayments(deps: PaymentsDeps): Payments {
       }
     },
 
-    async send({ amount, tag, note }) {
+    async send({ amount, tag, note }, op) {
       offMainnet()
-      const [payee, units, resolveSpendMetadata, paymentMethod] = await Promise.all([
+      const [payee, units, info, resolveSpendMetadata, paymentMethod] = await Promise.all([
         lookUp(tag),
         atomic(amount),
+        token.fetchTokenInformation(),
         account.makeSpendMetadataResolver(),
         fee(),
         deps.prepare(),
@@ -194,27 +159,42 @@ export function openPayments(deps: PaymentsDeps): Payments {
       if (!payee.address)
         throw new WalletError("contact.unregistered", `${payee.tag} names no account here`)
       const addPayee = await bestEffort("unknown", filePayee(payee.tag, payee.address))
+      const amountAtomic = units.toString()
+      // The operation is the send's record, and Activity lists it from here.
+      await op.transfer({
+        kind: "send",
+        payload: {
+          networkId: deps.networkId.toLowerCase(),
+          token: buildTokenInTxService({ ...info, rawAmount: amountAtomic }),
+          amountAtomic,
+          to: payee.address,
+          toTag: payee.tag,
+          ...(note && { memo: note }),
+        },
+      })
       const sent = await token.sendToken(
         AztecAddress.fromStringUnsafe(payee.address),
-        units.toString(),
+        amountAtomic,
         {
           useRawAmount: true,
           resolveSpendMetadata,
           recipientTag: payee.tag,
           ...(deps.tag && { senderTag: deps.tag }),
           ...(note && { memo: note }),
+          operationId: op.operationId,
+          onTxHash: op.sent,
           sendOptions: { from, fee: { paymentMethod } },
           silent: true,
         },
       )
-      // `included` reports the block; this promise only needs its rejection heard.
+      // Front-core's receipt pass ends the operation; this promise only needs its rejection heard.
       void bestEffort("tx.failed", sent.txPromise)
       const txHash = await sent.txHash
       if (addPayee) void bestEffort("unknown", addPayee())
-      return { txHash, included: included(txHash) }
+      return { txHash }
     },
 
-    async createPaylink({ amount, note }) {
+    async createPaylink({ amount, note }, op) {
       offMainnet()
       const [service, units, block, resolveSpendMetadata, paymentMethod] = await Promise.all([
         deps.paylinks(),
@@ -240,13 +220,14 @@ export function openPayments(deps: PaymentsDeps): Payments {
           ...(deps.tag && { senderTag: deps.tag }),
         },
         kind,
-        { resolveSpendMetadata, sendOptions: { from, fee: { paymentMethod } } },
+        {
+          resolveSpendMetadata,
+          operationId: op.operationId,
+          onTxHash: op.sent,
+          sendOptions: { from, fee: { paymentMethod } },
+        },
       )
-      return {
-        txHash: created.txHash,
-        url: paylinkUrl(deps.linkOrigin, created),
-        included: included(created.txHash),
-      }
+      return { txHash: created.txHash, url: paylinkUrl(deps.linkOrigin, created) }
     },
 
     async createRequestLink({ amount, note }) {
@@ -276,15 +257,6 @@ export function openPayments(deps: PaymentsDeps): Payments {
         if (e instanceof RequestLinkMintError)
           throw new WalletError("invariant", e.message, { cause: e })
         throw e
-      }
-    },
-
-    async watch(txHash) {
-      const ended = receiptOf(txHash)
-      for (;;) {
-        const ending = await ended()
-        if (ending) return ending
-        await deps.pace.wait(INCLUDED_POLL_MS)
       }
     },
   }

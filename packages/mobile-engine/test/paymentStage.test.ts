@@ -1,6 +1,11 @@
 // The payment's one Transition: each boundary moves it only from its own step.
 import { describe, expect, it } from "vitest"
-import { createPaymentStage, paymentTransition, type PaymentEvent } from "../src/app/paymentStage"
+import {
+  createPaymentStage,
+  paying,
+  paymentTransition,
+  type PaymentEvent,
+} from "../src/app/paymentStage"
 import type { EnginePayment } from "../src/protocol"
 
 const AT = 1_800_000_000_000
@@ -73,14 +78,9 @@ describe("payment transition", () => {
       event: { kind: "included", txHash: HASH, inclusion: "dropped" },
     },
     {
-      name: "a second give-up",
-      from: at("settled", { txHash: HASH, inBlock: false }),
-      event: { kind: "included", txHash: HASH, inclusion: "unknown" },
-    },
-    {
-      name: "another transaction's block once it gave up",
-      from: at("settled", { txHash: HASH, inBlock: false }),
-      event: { kind: "included", txHash: "0x02", inclusion: "mined" },
+      name: "a block once the payment failed",
+      from: at("failed", { txHash: HASH, during: "sent", failure: { code: "tx.failed" } }),
+      event: { kind: "included", txHash: HASH, inclusion: "mined" },
     },
   ] as { name: string; from?: EnginePayment; event: PaymentEvent }[])(
     "ignores $name",
@@ -120,31 +120,11 @@ describe("payment transition", () => {
     expect(paymentTransition(proving, { kind: "lastSend", waiting: true }, AT)).toBe(proving)
   })
 
-  it("fails a payment whose transaction reverted in its block, as a dropped one", () => {
-    const reverted = { kind: "included", txHash: HASH, inclusion: "reverted" } as const
-    expect(paymentTransition(at("sent", { txHash: HASH }), reverted, AT)).toEqual({
-      ...SEND,
-      step: "failed",
-      since: AT,
-      during: "sent",
-      failure: { code: "tx.failed", detail: expect.stringContaining("reverted") },
-      txHash: HASH,
-    })
-  })
-
   it.each([
     { inclusion: "mined", ends: { step: "settled", txHash: HASH, inBlock: true } },
     {
+      // Front-core's receipt pass ends a transaction that reverted in its block as dropped too.
       inclusion: "dropped",
-      ends: {
-        step: "failed",
-        during: "sent",
-        failure: { code: "tx.failed", detail: expect.stringContaining("dropped") },
-        txHash: HASH,
-      },
-    },
-    {
-      inclusion: "reverted",
       ends: {
         step: "failed",
         during: "sent",
@@ -152,14 +132,30 @@ describe("payment transition", () => {
         txHash: HASH,
       },
     },
-  ] as const)(
-    "takes a transaction it gave up on as $inclusion, once it ends",
-    ({ inclusion, ends }) => {
-      const gaveUp = at("settled", { txHash: HASH, inBlock: false })
-      const event = { kind: "included", txHash: HASH, inclusion } as const
-      expect(paymentTransition(gaveUp, event, AT)).toEqual({ ...SEND, since: AT, ...ends })
-    },
-  )
+  ] as const)("ends a sent payment as its transaction ended: $inclusion", ({ inclusion, ends }) => {
+    const event = { kind: "included", txHash: HASH, inclusion } as const
+    expect(paymentTransition(at("sent", { txHash: HASH }), event, AT)).toEqual({
+      ...SEND,
+      since: AT,
+      ...ends,
+    })
+  })
+
+  it.each([
+    { step: "preparing", paying: true },
+    { step: "passkey", paying: true },
+    { step: "proving", paying: true },
+    { step: "sending", paying: true },
+    { step: "sent", paying: true },
+    { step: "settled", paying: false },
+    { step: "failed", paying: false },
+  ] as const)("says a $step payment holds the next one: $paying", ({ step, paying: holds }) => {
+    expect(paying(at(step))).toBe(holds)
+  })
+
+  it("says no payment holds the next one", () => {
+    expect(paying(undefined)).toBe(false)
+  })
 
   it.each(["preparing", "passkey"] as const)(
     "leaves no payment when the sheet closes during %s",

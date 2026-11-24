@@ -16,8 +16,9 @@ import {
   isNativeEth,
   isZeroAddress,
   l2ExplorerTxEffectsBase,
-  memoryStore,
+  mergedRows,
   normalizeTag,
+  operationRows,
   rebuildPaylinks,
   selectContactDirectory,
   selectFeed,
@@ -28,7 +29,7 @@ import {
   type Database,
   type FeedItem,
   type FeedSources,
-  type OperationRecord,
+  type Operations,
   type ReadonlyStore,
   type RecordSet,
   type RegistryTagResolution,
@@ -52,9 +53,11 @@ import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
 /** Link statuses turn on wall time, such as a claim window's end. */
 const CLOCK_MS = 60_000
 
-/** The sources the page has none of: it keeps no operations, requests, withdrawals or moves. */
-const none = (): Omit<FeedSources, "rows" | "links" | "deposits" | "catchingUp" | "now"> => ({
-  operations: { records: [], loaded: true, failed: false },
+/** The sources the page has none of: it keeps no requests, withdrawals or moves. */
+const none = (): Omit<
+  FeedSources,
+  "rows" | "links" | "deposits" | "operations" | "catchingUp" | "now"
+> => ({
   requests: [],
   requestsLoaded: true,
   withdrawals: { records: [], hydrated: true },
@@ -78,6 +81,8 @@ export interface ActivityDeps {
   info: { address: string; symbol: string; decimals: number }
   contracts: ContractService
   deposits: Pick<SipaDeposits, "view">
+  /** The account's operations: each send's is its row until the chain's copy lands, and after. */
+  operations: Pick<Operations, "view">
   /** Re-derives each link's creator-only refund material. */
   masterSecret: Fr
   tag?: string
@@ -124,24 +129,26 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const paylinks = new PaylinkService(wallet, account, token, contracts)
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
   const empty = none()
-  const noOperations = {
-    view: memoryStore<RecordSet<OperationRecord>>(empty.operations).readonly,
-  }
+  const { operations } = deps
 
   const transactions = transfers.where("time", { reverse: true })
+  // A send's operation is its row, over the chain's copy of it, which carries the same id.
+  const rows = mergedRows([transactions, derived([operations.view], (ops) => operationRows(ops))])
   const sources = derived(
     [
-      transactions,
+      rows,
       links.view,
       deps.deposits.view,
+      operations.view,
       catchUp.status,
       createClock(CLOCK_MS, deps.now),
     ] as const,
-    (rows, links, deposits, catchingUp, now): FeedSources => ({
+    (rows, links, deposits, ops, catchingUp, now): FeedSources => ({
       ...empty,
       rows,
       links,
       deposits,
+      operations: ops,
       catchingUp,
       now,
     }),
@@ -194,7 +201,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         {
           checkSpent: checkSpentViaPaylinkService(paylinks),
           links,
-          operations: noOperations,
+          operations,
           transfers,
         },
         wallet.networkId,

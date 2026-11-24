@@ -9,8 +9,10 @@ import {
   createChainFacts,
   createContacts,
   createOxideL1Reader,
+  createOperations,
   createOxideTeeSignerSource,
   createSipaDeposits,
+  createWithdrawals,
   deploymentScanRange,
   deploymentScans,
   deriveBootstrapKey,
@@ -26,6 +28,7 @@ import {
   sipaRows,
   within,
   type Database,
+  type Prover,
   type QueryFactory,
   type SipaRow,
 } from "@obsidion/front-core/headless"
@@ -77,6 +80,8 @@ export interface PageDeps {
   sign?: NativeSign
   /** Hears the account's signer, which moves the payment's stage. */
   payment: Pick<PaymentStage, "hear">
+  /** The page's one prover, whose turns the wallet's sends take. */
+  prover: Prover
 }
 
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
@@ -226,6 +231,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
     const accountDb = ctx.saved.scoped(`activity/${recipient.toString()}/`)
     const book = createContacts({ db: accountDb, now: page.now })
+    // Each payment is one of the account's operations, from its request until the chain ends it.
+    const operations = createOperations({ db: accountDb, now: page.now })
     const payments = openPayments({
       node: wallet.node,
       account,
@@ -233,7 +240,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       prepare: async () => main.setTeeSigner(await connected()),
       sponsor: () => sponsor().ready(),
       paylinks: () => paylinks().ready(),
-      pace: wallet.pace,
       resolveTag,
       contacts: book,
       msk: found.msk,
@@ -253,6 +259,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       info: { address: mainAddress, symbol, decimals },
       contracts,
       deposits: store,
+      operations,
       masterSecret: found.msk,
       tag,
       network,
@@ -272,6 +279,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...payments,
       activity,
       contacts,
+      operations,
+      // The page makes no withdrawals, so the store front-core's sweep of interrupted operations
+      // reads beside them stays empty.
+      withdrawals: createWithdrawals({ db: accountDb, now: page.now }),
       address: recipient.toString(),
       tag,
       async replayDeposits(signal, reread) {
