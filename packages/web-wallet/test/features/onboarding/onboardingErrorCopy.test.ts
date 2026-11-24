@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { AccountServiceError } from "@obsidion/front-core"
 import { claimErrorMessage } from "../../../src/features/onboarding/onboardingErrorCopy"
-import { NameTakenError } from "../../../src/features/onboarding/oxideOnboarding"
+import { NameTakenError } from "@obsidion/wallet-features/engine/onboarding/tagClaim"
 
 const SERVER_MESSAGE = "a still-live NameClaim binds this device/name to another address"
 const conflict = new AccountServiceError(409, SERVER_MESSAGE, {

@@ -67,7 +67,10 @@ import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
 import { landingRate, type LandingRate } from "@obsidion/front-core"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
-import { createPreparedTicket, type PreparedTicket } from "../features/onboarding/goldenTicket"
+import {
+  createPreparedTicket,
+  type PreparedTicket,
+} from "@obsidion/wallet-features/engine/onboarding/goldenTicket"
 import { pageTicketOffer, type PageTicketOffer } from "@obsidion/front-core"
 import {
   rollupMigrationStores,

@@ -13,11 +13,12 @@ export default {
   },
   pay: {
     walletHolding: "Your wallet still holds this payment. Approve or reject it there.",
-    lowBalance:
-      "This wallet holds {held}, and this payment needs {needed} {symbol}. Add {symbol} to it, or send from another wallet to the address above.",
+    lowBalance: (held: string, needed: string, symbol: string) =>
+      `This wallet holds ${held}, and this payment needs ${needed} ${symbol}. Add ${symbol} to it, or send from another wallet to the address above.`,
     disconnectedTitle: "Wallet disconnected",
     disconnectedMessage: "Your wallet disconnected during the payment. Connect it again to pay.",
-    wrongNetwork: "Your wallet is on another network. Switch it to {network} and try again.",
+    wrongNetwork: (network: string) =>
+      `Your wallet is on another network. Switch it to ${network} and try again.`,
     title: {
       sent: "Payment sent",
       checking: "Checking network capacity…",

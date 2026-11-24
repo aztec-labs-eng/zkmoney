@@ -37,28 +37,34 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => h.navigate,
 }))
-vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
+vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => ({
+  enterWithPasskey: h.enterWithPasskey,
+  // The class the screen matches by instanceof; the real one drags the Aztec stack in.
+  PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
+    name = "PasskeySetUnreadError"
+  },
+}))
+vi.mock("../../../../wallet-features/src/engine/onboarding/tagClaim", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
-    enterWithPasskey: h.enterWithPasskey,
     confirmTag: h.confirmTag,
     // The real matching, without the module that drags the Aztec stack in.
     reservedTagMatch: (hashes: `0x${string}`[], ensDomain: string, handle: string) =>
       hashes.map((hash) => matchWireNameHash(handle, ensDomain, hash)).find(Boolean) ?? null,
-    // The class the screen matches by instanceof; the real one drags the Aztec stack in.
-    PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
-      name = "PasskeySetUnreadError"
-    },
   }
 })
 vi.mock("../../../src/features/onboarding/findPasskeyByTag", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/onboarding/findPasskeyByTag")>()),
   lookupPasskeyByTag: h.lookup,
 }))
-vi.mock("../../../src/features/onboarding/recoveryProbes", () => ({
-  reservedNameHashes: h.reservedNameHashes,
-  boundNameGrantOwner: h.boundNameGrantOwner,
-}))
+vi.mock(
+  "../../../../front-core/src/engine/registration/recoveryProbes",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    reservedNameHashes: h.reservedNameHashes,
+    boundNameGrantOwner: h.boundNameGrantOwner,
+  }),
+)
 vi.mock("../../../src/session/account", async (importOriginal) => ({
   // The session's own identity view.
   ...(await importOriginal<typeof import("../../../src/session/account")>()),

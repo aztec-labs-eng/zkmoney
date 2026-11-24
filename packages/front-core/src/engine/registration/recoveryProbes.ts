@@ -1,19 +1,16 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
-import {
-  AccountServiceClient,
-  deriveBootstrapKey,
-  registryCandidateProbe,
-  type AnchorTier,
-  type CandidateProbe,
-  type L2AddressOn,
-  type OxideIdentityDeps,
-  type ResolvedMsk,
-} from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
-import { AmbiguousPasskeyError, NoWalletForPasskeyError } from "@obsidion/passkey-web"
-import { bootstrapKeyProvider } from "../registration/registrationDeps"
+import type { AnchorTier, CandidateProbe } from "../../core/services/resolveRecoveredMsk"
+import { AccountServiceClient } from "../../oxide/accountServiceClient"
+import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
+import type { L2AddressOn, OxideIdentityDeps } from "../../oxide/oxideIdentityGeneration"
+import { registryCandidateProbe } from "../../oxide/registryCandidateProbe"
+import { bootstrapKeyProvider } from "./registrationAdapters"
+import type { RegistrationConfig } from "./registrationFacts"
+
+/** What the probes read of the config: the account-service, and whether it runs without its gate. */
+type ProbeConfig = Pick<RegistrationConfig, "accountServiceUrl" | "accountServiceTestMode">
 
 /**
  * The on-chain anchor a browser that has never held an account can ask: the L1 Registry record
@@ -36,7 +33,7 @@ function registryTier(
  * that cannot answer only ever reaches the keys it has never seen registered.
  */
 export function anchorTiers(
-  config: WebWalletConfig,
+  config: ProbeConfig,
   generations: OxideIdentityDeps,
   addressesFor?: (msk: Fr, l2Address: string) => L2AddressOn,
 ): AnchorTier[] {
@@ -53,7 +50,7 @@ const RESERVATION_TIMEOUT_MS = 15_000
 /** The name hashes account-service has claimed under `bootstrap`, asked fresh; any non-answer throws. */
 export function reservedNameHashes(
   bootstrap: PrivateKeyAccount,
-  config: WebWalletConfig,
+  config: ProbeConfig,
 ): Promise<Hex[]> {
   return new AccountServiceClient(config.accountServiceUrl, {
     bootstrapProvider: bootstrapKeyProvider(bootstrap),
@@ -67,7 +64,7 @@ export function reservedNameHashes(
  * web claim shares one keyId and both candidates would look like its holder.
  */
 export function reservationCandidateProbe(
-  config: WebWalletConfig,
+  config: ProbeConfig,
   lookup = reservedNameHashes,
 ): CandidateProbe {
   return async (msk) =>
@@ -79,7 +76,7 @@ export async function boundNameGrantOwner(
   nameHash: Hex,
   token: string,
   bootstrap: PrivateKeyAccount,
-  config: WebWalletConfig,
+  config: ProbeConfig,
 ): Promise<boolean> {
   const details = await new AccountServiceClient(config.accountServiceUrl, {
     readOnly: true,
@@ -89,7 +86,7 @@ export async function boundNameGrantOwner(
 }
 
 export function boundGrantCandidateProbe(
-  config: WebWalletConfig,
+  config: ProbeConfig,
   nameHash: Hex,
   token: string,
   lookup = boundNameGrantOwner,
@@ -100,7 +97,7 @@ export function boundGrantCandidateProbe(
 
 /** A sign-in's outside anchors, with a presented bound grant before the claim ledger. */
 export function enterTiers(
-  config: WebWalletConfig,
+  config: ProbeConfig,
   generations: OxideIdentityDeps,
   grant?: { nameHash: Hex; token: string },
   addressesFor?: (msk: Fr, l2Address: string) => L2AddressOn,
@@ -112,11 +109,4 @@ export function enterTiers(
       probes: [boundGrantCandidateProbe(config, grant.nameHash, grant.token)],
     })
   return tiers
-}
-
-/** The resolver's non-answers as the errors the screens show. */
-export function requireResolved(result: ResolvedMsk): Extract<ResolvedMsk, { kind: "resolved" }> {
-  if (result.kind === "unknown") throw new NoWalletForPasskeyError()
-  if (result.kind === "ambiguous") throw new AmbiguousPasskeyError()
-  return result
 }

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest"
-import {
-  activationSteps,
-  activationStepsLeft,
-} from "../../../src/features/onboarding/activationSteps"
+import { activationSteps, activationStepsLeft } from "../../src/onboarding/activationSteps"
 
 describe("activationSteps", () => {
   it("asks for the passkey before the deposit", () => {

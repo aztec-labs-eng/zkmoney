@@ -1,10 +1,31 @@
 // @vitest-environment node
 // What the registration deposit's detail offers, over the record and what reached the address.
 import { describe, expect, it } from "vitest"
-import type { PendingRegistrationRecord, RegistrationStage } from "@obsidion/front-core"
-import { registrationDepositState } from "../../../../src/features/onboarding/RegistrationDepositDetailModal/registrationDepositState"
-import { pendingRecord } from "../../../support/registrationFixtures"
-import { RANDOM } from "../../../support/registrationPrices"
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import type { RegistrationStage } from "../../../src/core/services/registration/registrationStage"
+import { registrationDepositState } from "../../../src/engine/registration/registrationDepositState"
+import type { PendingRegistrationRecord } from "../../../src/engine/registration/registrationRecord"
+
+const RANDOM = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag
+
+const pendingRecord = (
+  over: Partial<PendingRegistrationRecord> = {},
+): PendingRegistrationRecord => ({
+  account: "0x00000000000000000000000000000000000000f1",
+  tag: "taga",
+  nameHash: `0x${"11".repeat(32)}`,
+  l2Address: `0x${"22".repeat(32)}`,
+  l1ChainId: 11155111,
+  sipaAddress: "0x00000000000000000000000000000000000000c3",
+  fee: String(RANDOM.fee),
+  beneficiary: "0x00000000000000000000000000000000000000b5",
+  depositToken: "0x00000000000000000000000000000000000000d4",
+  broadcast: true,
+  phase: "awaiting_deposit",
+  retries: 0,
+  startTime: 0,
+  ...over,
+})
 
 const record = pendingRecord({ broadcast: false })
 const nothing = { depositAdmitted: false, refunded: false, seen: 0n }

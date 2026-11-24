@@ -39,7 +39,7 @@ import {
   type UnknownDiagnosis,
 } from "../findPasskeyByTag"
 import { PasskeySetUnreadError, type EnterResult } from "../oxideOnboarding"
-import copy from "./EnterAppScreen.copy"
+import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 
 /**
  * `committed` marks a refusal raised after an account was committed and its signup may hold a tag,

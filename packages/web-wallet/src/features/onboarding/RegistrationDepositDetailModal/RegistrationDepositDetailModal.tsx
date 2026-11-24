@@ -17,6 +17,7 @@ import {
   reservedUntil,
   type RegistrationFunding,
   type L1ExitStage,
+  registrationOverLimit,
 } from "@obsidion/front-core"
 import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
@@ -49,8 +50,7 @@ import { signInDeps } from "../../identity/signInDeps"
 import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { failureCode, fireEvent } from "../../../lib/analytics"
-import { canManualRegistrationSweep } from "@obsidion/front-core"
-import { registrationDepositState } from "./registrationDepositState"
+import { canManualRegistrationSweep, registrationDepositState } from "@obsidion/front-core"
 import { manualRegistrationSweep } from "@obsidion/wallet-features/engine/registration/registrationSweep"
 import { askRules } from "../../registration/askRules"
 import type { RegistrationTerms } from "@obsidion/front-core"
@@ -62,7 +62,6 @@ import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/Broadcas
 import {
   DepositAddressRow,
   DepositPayBlock,
-  registrationOverLimit,
   useRegistrationFunding,
 } from "../steps/DepositAddress/DepositAddress"
 import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
@@ -76,7 +75,7 @@ import {
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { useSession } from "../../../session/session"
-import copy from "./RegistrationDepositDetailModal.copy"
+import copy from "@obsidion/wallet-features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 import { useDepositTokens } from "../../sipa/useDepositTokens"
 import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"

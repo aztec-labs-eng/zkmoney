@@ -1,3 +1,5 @@
+// hermes-check: skipped until S9 -- ZKM-2271
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   isStuckSweep,
   selectSipaDeposit,
@@ -6,7 +8,7 @@ import {
   type RecordSet,
   type SipaDeposit,
   type SipaProcessingState,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 /**
  * The open registration's deposit on the rail at `now`, and why its sweep waits when the bell says

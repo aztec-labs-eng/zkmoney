@@ -1,6 +1,7 @@
 /** The sign-in screen's flow: its state, its commands, and the arrival that runs once it shows. */
 import type { NavigateFunction } from "react-router-dom"
 import {
+  boundNameGrantOwner,
   composeWireNameHash,
   isTicketSignupCreating,
   latestRegistration,
@@ -10,6 +11,7 @@ import {
   normalizeTag,
   peekClaimStash,
   probeNameAvailability,
+  reservedNameHashes,
   type Session,
   valueOf,
   WalletError,
@@ -54,15 +56,12 @@ import { resolveSignInTag } from "@obsidion/wallet-features/engine/contacts/regi
 import { tabStash } from "../../../platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { BY_TAG_FAILURE_CODES, diagnoseMiss, lookupPasskeyByTag } from "../findPasskeyByTag"
+import { claimTag, enterWithPasskey, type EnterResult } from "../oxideOnboarding"
 import {
-  claimTag,
   confirmTag,
-  enterWithPasskey,
   reservedTagMatch,
   type EnteredClaim,
-  type EnterResult,
-} from "../oxideOnboarding"
-import { boundNameGrantOwner, reservedNameHashes } from "../recoveryProbes"
+} from "@obsidion/wallet-features/engine/onboarding/tagClaim"
 import {
   keyOptions,
   oneRowPerWallet,
@@ -70,7 +69,7 @@ import {
   type AccountFound,
   type Found,
 } from "../rowKeys"
-import copy from "./EnterAppScreen.copy"
+import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import {
   classifyEntryFailure,
   enterOutcome,

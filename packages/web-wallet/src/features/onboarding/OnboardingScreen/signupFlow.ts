@@ -120,17 +120,17 @@ import { wireTermsFundTicket } from "@obsidion/wallet-features/registration/regi
 import { abandonPendingRegistration } from "@obsidion/wallet-features/engine/registration/abandonRegistration"
 import { buildWebDetectionDeps } from "../../registration/webRegistration"
 import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
+import { claimTag } from "../oxideOnboarding"
 import {
-  claimTag,
   getClaimStatus,
   isRegistrationStage,
   NameTakenError,
   type ClaimTagOutcome,
   type LinkDeposit,
-} from "../oxideOnboarding"
-import { prewarmGoldenTicket } from "../goldenTicket"
+} from "@obsidion/wallet-features/engine/onboarding/tagClaim"
+import { prewarmGoldenTicket } from "@obsidion/wallet-features/engine/onboarding/goldenTicket"
 import { classifyCreateFailure, type CreateAttempt } from "./createFailure"
-import copy from "./OnboardingScreen.copy"
+import copy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
 import {
   signupTransition,
   type InviteNote,

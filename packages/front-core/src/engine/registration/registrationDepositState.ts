@@ -1,13 +1,15 @@
 import {
   depositOwed,
   fundsIn,
-  isTerminalRegistrationPhase,
-  registrationNeedsRefund,
-  type PendingRegistrationRecord,
   type RegistrationStage,
+} from "../../core/services/registration/registrationStage"
+import { registrationNeedsRefund } from "../../oxide/registrationRefunds"
+import {
+  isTerminalRegistrationPhase,
+  type PendingRegistrationRecord,
   type RegistrationTerms,
-  registrationAddressPublished,
-} from "@obsidion/front-core"
+} from "./registrationRecord"
+import { registrationAddressPublished } from "./registrationReads"
 
 /** What the registration deposit's detail offers: a refund, the publishing row, the pay block. */
 export function registrationDepositState(
