@@ -157,11 +157,12 @@ const FLOOR_PROBE = 100n * 10n ** BigInt(DEFAULT_DECIMALS)
 /** The key a bridge answer is kept under: its chain, token and amount, whatever the tip. */
 export const bridgeKey = (ask: Pick<BridgeOutAsk, "chainId" | "token" | "amount">) =>
   `${ask.chainId}:${ask.token}:${ask.amount}`
-/** The key a bridge floor is kept under: its chain, token and tip. */
-export const floorRoute = (chainId: number, token: string, proverTip: bigint) =>
-  `${chainId}:${token}:${proverTip}`
-/** The key a route's last fee is kept under. */
-export const feeRoute = (chainId: number, coin: string) => `${chainId}:${coin}`
+/**
+ * The key a route's last fee and a bridge's floor are kept under: its chain, coin and tip, so a
+ * fee priced at one speed never stands in for the other's.
+ */
+export const feeRoute = (chainId: number, coin: string, proverTip: bigint) =>
+  `${chainId}:${coin}:${proverTip}`
 
 /** What lands, in DAI units. */
 export const bridgeLanded = (quote: Pick<BridgeOutPriced, "minReceived">, decimals: number) =>
@@ -294,19 +295,18 @@ export function withdrawAsks(
 export type WithdrawAsks = ReturnType<typeof withdrawAsks>
 
 /**
- * The bridge ask for From; under the bridge's fixed fees (the main quote's floor) no amount can
- * bridge, so a probe above them prices the escrow tip instead.
+ * The bridge ask for From, over the balance too, so its fee shows beside the shortfall; under the
+ * bridge's fixed fees (the main quote's floor) no amount can bridge, so a probe above them prices
+ * the escrow tip instead.
  */
 export function bridgeAsk(
   asks: WithdrawAsks,
   fixedFee: bigint | undefined,
-  wallet: BalanceView,
 ): (BridgeOutAsk & { probe: boolean }) | undefined {
   const { onL1, route, fundsAtomic, coin, pricedTip } = asks
   if (onL1 || !route || !fundsAtomic) return undefined
   const probe = fixedFee !== undefined && fundsAtomic <= fixedFee
   const amount = probe ? fixedFee + FLOOR_PROBE : fundsAtomic
-  if (!probe && exceedsBalance(wallet, amount)) return undefined
   return {
     provider: route.provider,
     l2Token: route.l2Token,
@@ -351,17 +351,17 @@ export function selectWithdrawQuote(
   // Off Ethereum the main quote is direct DAI: its floor is the executor fee, the relayer tip and
   // the speed tip, all of which a bridge takes out of the amount before its own fees.
   const fixedBridgeFee = onL1 ? undefined : quote.fee?.floorAtomic
-  const ask = bridgeAsk(asks, fixedBridgeFee, wallet)
+  const ask = bridgeAsk(asks, fixedBridgeFee)
   const underFixed = !!ask?.probe
   const key = ask && bridgeKey(ask)
-  const tipRoute = floorRoute(asks.chainId, coin, pricedTip)
+  const routeKey = feeRoute(asks.chainId, coin, pricedTip)
   // A new tip re-prices the same bridge, so its last quote stays up meanwhile. A probe's quote
   // only names the floor.
   const bridgeAnswer = key && state.bridge?.key === key ? state.bridge.answer : undefined
   const bridgeFailed = !!key && quotes.bridge.status === "failed"
   const bridgeQuote = underFixed || bridgeFailed ? undefined : bridgeAnswer?.quote
   const bridgeBelow = underFixed || (!bridgeFailed && !!bridgeAnswer?.below)
-  const bridgeFloorAtomic = state.floor?.route === tipRoute ? state.floor.floor : undefined
+  const bridgeFloorAtomic = state.floor?.route === routeKey ? state.floor.floor : undefined
   const bridgeQuoting =
     !!key &&
     !bridgeFailed &&
@@ -374,15 +374,12 @@ export function selectWithdrawQuote(
     : fundsAtomic !== undefined && bridgeQuote
     ? bridgeFee(fundsAtomic, bridgeQuote, toDecimals)
     : undefined
-  const routeKey = feeRoute(asks.chainId, coin)
   // A new amount or tip is being priced on this route.
   const pricing = onL1
     ? quote.status === "loading" || gaslessQuote.status === "loading"
     : bridgeQuoting
-  const staleFeeAtomic =
-    pricing && feeAtomic === undefined && state.lastFee?.route === routeKey
-      ? state.lastFee.fee
-      : undefined
+  const lastFeeAtomic = state.lastFee?.route === routeKey ? state.lastFee.fee : undefined
+  const staleFeeAtomic = pricing && feeAtomic === undefined ? lastFeeAtomic : undefined
   // From at or below the fee: nothing reaches the recipient.
   const belowFee =
     fundsAtomic !== undefined &&
@@ -394,7 +391,7 @@ export function selectWithdrawQuote(
   // The fee a moved quote is checked against on the review: the burn's own quote's on Ethereum.
   const reviewFeeAtomic = onL1 ? quote.fee?.floorAtomic : feeAtomic
   // To, in the coin's units: DAI is From less the fee exactly; a swap's is the no-gas quote's
-  // output, since the main quote's lands the gas share too.
+  // output, since the main quote's lands the gas share too; a bridge's is a quote's at this speed.
   const receivedAtomic = belowFee
     ? 0n
     : onL1
@@ -405,7 +402,9 @@ export function selectWithdrawQuote(
       : gaslessQuote.status === "ready"
       ? gaslessQuote.estimate?.amountOut
       : undefined
-    : bridgeQuote?.minReceived
+    : bridgeQuote?.proverTip === pricedTip
+    ? bridgeQuote.minReceived
+    : undefined
   // The burn's quote, landing what the review shows: the burn adds the gas share and its fee on top
   // of the quoted From, so the main quote's own output falls short of it by that fee.
   const committed: FreshQuote | undefined =
@@ -419,9 +418,9 @@ export function selectWithdrawQuote(
         }
       : undefined
 
-  /** The From a typed To starts at: its value in DAI plus the fee last quoted. */
+  /** The From a typed To starts at: its value in DAI plus the fee last quoted at this speed. */
   const guessFrom = (toAtomic: bigint): bigint => {
-    const fee = feeAtomic ?? fixedBridgeFee ?? 0n
+    const fee = feeAtomic ?? lastFeeAtomic ?? fixedBridgeFee ?? 0n
     if (coin !== "ETH") return toAtomic * 10n ** BigInt(DEFAULT_DECIMALS - toDecimals) + fee
     // With no rate yet, the balance prices one and the solve scales from there.
     if (!receivedAtomic || fundsAtomic === undefined || feeAtomic === undefined)

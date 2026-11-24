@@ -33,7 +33,7 @@ vi.mock("../../../wallet-features/src/engine/withdraw/withdrawGateway", () => ({
 vi.mock("../../src/features/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ records: [], hydrated: true, checkAgain: vi.fn() }),
 }))
-vi.mock("../../src/features/contacts/contactPay", () => ({
+vi.mock("../../../wallet-features/src/engine/contacts/contactPay", () => ({
   runContactPay: vi.fn(),
   recipientUpgraded: async () => true,
   RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},
@@ -52,7 +52,6 @@ vi.mock("../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   failureCode: () => "x",
   lapTimer: () => () => 0,
-  requestAmountBucket: () => "under_50",
 }))
 vi.mock("../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the CTA gate.

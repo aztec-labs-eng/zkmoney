@@ -3,6 +3,7 @@ import {
   requestAmountLabel,
   toCents,
   tokenFigure,
+  usd,
   usdAtomicFloor,
   usdBalance,
   usdFigure,
@@ -89,15 +90,11 @@ export {
   requestAmountLabel,
   toCents,
   tokenFigure,
+  usd,
   usdAtomicFloor,
   usdBalance,
   usdFigure,
   usdFromCents,
-}
-
-/** `$12.34` — two-decimal dollars for a whole-token (USD-pegged) display amount. */
-export function usd(amount: number): string {
-  return `$${amount.toFixed(2)}`
 }
 
 export function tokenAtomicFloor(atomic: bigint, symbol: string, decimals = DEFAULT_DECIMALS) {

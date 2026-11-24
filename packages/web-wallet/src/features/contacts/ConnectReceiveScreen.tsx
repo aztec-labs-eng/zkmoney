@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Navigate, useNavigate } from "react-router-dom"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
-import { decodeInline, type Contact } from "@obsidion/front-core"
+import { accountContacts, decodeInline, type Contact } from "@obsidion/front-core"
 import {
   GradientInitialAvatar,
   GradientText,
@@ -12,7 +12,6 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { Modal } from "../../ui/Modal"
 import { getXmtpSender } from "../../platform/xmtp/xmtpLifecycle"
-import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import { ContactsScreen } from "./ContactsScreen/ContactsScreen"
 import {
