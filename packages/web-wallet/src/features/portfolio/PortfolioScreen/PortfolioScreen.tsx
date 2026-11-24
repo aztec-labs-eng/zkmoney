@@ -13,7 +13,8 @@ import {
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { useActionGuard } from "../../actionGate"
-import { inviteLink, useInvite } from "../../invite/useInvite"
+import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
+import { useInvite } from "../../invite/useInvite"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { BackupNudge } from "../../backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
@@ -26,7 +27,7 @@ import { useNameClaimPending } from "../../registration/openRegistration"
 import { useAccountTotals } from "../accountTotals"
 import { apyPercent } from "../../savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
-import { selectSavingsRate } from "../../savings/savingsLine"
+import { selectSavingsRate } from "@obsidion/front-core"
 import { useSavings } from "../../savings/useSavings"
 import { useFreshAddressAvailable } from "../../withdraw/freshAddressAvailability"
 import { useWithdrawChains } from "../../withdraw/useWithdrawChains"
@@ -77,7 +78,7 @@ function Portfolio() {
   const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
   const phone = usePhoneLayout()
   const { code: inviteCode } = useInvite()
-  const inviteUrl = inviteCode && `https://${inviteLink(inviteCode)}`
+  const inviteUrl = inviteCode && `https://${inviteLink(inviteCode, location.hostname)}`
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
   const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, copy.invite.title)
