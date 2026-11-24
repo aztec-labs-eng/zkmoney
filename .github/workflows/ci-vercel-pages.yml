@@ -80,6 +80,8 @@ jobs:
           XCARD_PR_NUMBER: ${{ github.event.pull_request.number }}
           # The card's ?demo=1 and ?fixture= states on PR previews only (src/xcard/main.ts).
           VITE_XCARD_FIXTURES: "true"
+          # A demo share page at /xcard/post/ whose Donate opens this donation link (vite.config.ts).
+          XCARD_PREVIEW_CODE: AyDx3Izd0EwYQHl2v2ubXlQ
         run: pnpm --filter "${{ matrix.pkg }}" build
 
       - name: Upload bundle

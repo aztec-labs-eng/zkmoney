@@ -2,6 +2,7 @@ import react from "@vitejs/plugin-react-swc"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { defaultClientConditions, defineConfig, type Plugin } from "vite"
+import { donationPage } from "./api/donation-card"
 import { walletOrigin } from "./src/xcard/cardConfig"
 import { prerender } from "./src/prerenderPlugin"
 import { findReviewComments, reviewGuardApplies, reviewGuardMessage } from "./src/reviewComments"
@@ -27,8 +28,31 @@ function reviewCommentGuard(): Plugin {
   }
 }
 
+/**
+ * On a PR preview with the card's demo states on, /xcard/post/ is a share page for the demo card, so
+ * the card can be posted on X before /d/<code> deploys: a preview takes vercel.json and api/ from
+ * the PR's base. `?d` is the real link Donate opens in the PR's wallet preview.
+ */
+function xcardPreviewPost(): Plugin {
+  return {
+    name: "xcard-preview-post",
+    apply: "build",
+    generateBundle() {
+      const pr = process.env.XCARD_PR_NUMBER
+      const code = process.env.XCARD_PREVIEW_CODE
+      if (process.env.VITE_XCARD_FIXTURES !== "true" || !pr || !code) return
+      const origin = `https://desktop-download-web-pr-${pr}-zkpassport.vercel.app`
+      const page = donationPage(origin, walletOrigin(process.env), code).replaceAll(
+        `/xcard/donate/?d=${code}`,
+        `/xcard/donate/?demo=1&d=${code}`,
+      )
+      this.emitFile({ type: "asset", fileName: "xcard/post/index.html", source: page })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), reviewCommentGuard(), prerender()],
+  plugins: [react(), reviewCommentGuard(), prerender(), xcardPreviewPost()],
   define: {
     // The network the enclave-images table reads (src/enclaveImages.ts). Same signal as the review
     // guard: only the production slot's `vercel build --target=production` reads mainnet.
