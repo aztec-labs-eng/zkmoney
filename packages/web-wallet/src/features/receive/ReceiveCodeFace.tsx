@@ -9,7 +9,7 @@ import coinLogo from "../../assets/receive/coin.webp"
 import { requestAmountLabel } from "../../ui/format"
 import { StyledQr } from "../../ui/StyledQr"
 import type { ReceiveCode } from "@obsidion/front-core"
-import type { CodePayment } from "./watchRequestPayment"
+import type { CodePayment } from "@obsidion/wallet-features/engine/receive/watchRequestPayment"
 
 export const CODE_LOGO = coinLogo
 

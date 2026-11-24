@@ -9,9 +9,9 @@ import {
   openDatabase,
   type StoredRequest,
   type TokenTransaction,
-} from "@obsidion/front-core"
-import { watchRequestPayment } from "../../../src/features/receive/watchRequestPayment"
-import type { ReceiveCode } from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
+import { watchRequestPayment } from "../../../src/engine/receive/watchRequestPayment"
+import type { ReceiveCode } from "@obsidion/front-core/headless"
 
 const TOKEN = "0x" + "aa".repeat(32)
 const TX = "0x" + "ab".repeat(32)

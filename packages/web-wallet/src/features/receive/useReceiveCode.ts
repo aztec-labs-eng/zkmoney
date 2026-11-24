@@ -21,8 +21,12 @@ import {
   type CodeDeps,
   type CodeForm,
 } from "@obsidion/wallet-features/receive/receiveCode"
-import { watchRequestPayment, type CodePayment, type PaidCode } from "./watchRequestPayment"
-import { walletCodeDeps } from "./walletCodeDeps"
+import {
+  watchRequestPayment,
+  type CodePayment,
+  type PaidCode,
+} from "@obsidion/wallet-features/engine/receive/watchRequestPayment"
+import { walletCodeDeps } from "@obsidion/wallet-features/engine/receive/walletCodeDeps"
 
 /** How often a failed or address-less code is retried. */
 const POLL_MS = 10_000

@@ -6,7 +6,7 @@ import {
   type ReceiveCode,
   type Requests,
   type Session,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 export interface CodePayment {
   amount: number

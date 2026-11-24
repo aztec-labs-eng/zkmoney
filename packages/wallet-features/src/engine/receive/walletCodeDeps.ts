@@ -4,13 +4,9 @@ import {
   type Page,
   type Requests,
   type Session,
-} from "@obsidion/front-core"
-import { createAndStoreRequestLink } from "@obsidion/wallet-features/engine/requests/requestLinkCreation"
-import {
-  CODE_ADDRESS_MAX_AGE_MS,
-  receiveCodeId,
-  type CodeDeps,
-} from "@obsidion/wallet-features/receive/receiveCode"
+} from "@obsidion/front-core/headless"
+import { createAndStoreRequestLink } from "../requests/requestLinkCreation"
+import { CODE_ADDRESS_MAX_AGE_MS, receiveCodeId, type CodeDeps } from "../../receive/receiveCode"
 
 /**
  * What Receive's live code reads and writes in the wallet: its saved code, the next ready address,
