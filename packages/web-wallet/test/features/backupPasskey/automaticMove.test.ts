@@ -8,7 +8,7 @@ import {
   selectBackupScreen,
   type BackupScreen,
 } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
-import { sent, signedRecord, word } from "../../support/backupAdd"
+import { BACKUP_PASSKEY, sent, signedRecord, word } from "../../support/backupAdd"
 
 const PREAUTH: MovePreauth = {
   funding: "attempt-1",
@@ -33,6 +33,7 @@ const screenOf = (record: BackupRotationRecord, wait?: "approval"): BackupScreen
     saved: record,
     drive: { record, resume: wait ? { wait } : {}, approving: false },
     deps: "ready",
+    passkey: BACKUP_PASSKEY,
     addable: true,
     laptop: false,
     busy: false,
