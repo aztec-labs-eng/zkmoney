@@ -1,10 +1,27 @@
-import type { ScanDestination, ScanResult } from "./scanPayload"
+export type ScanDestination = { to: string; state?: { searchTag: string } }
+export type ScanErrorCode =
+  | "empty"
+  | "ownCode"
+  | "connectInvalid"
+  | "connectLinkInvalid"
+  | "payLinkInvalid"
+  | "ownTag"
+  | "addressInvalid"
+  | "ownAddress"
+  | "addressUnsaved"
+  | "unsupported"
+  | "unreadable"
+  | "locked"
+  | "closed"
+export type ScanResult =
+  | { kind: "destination"; destination: ScanDestination }
+  | { kind: "error"; code: ScanErrorCode }
 
 interface HandoffOptions {
   resolve: (text: string) => Promise<ScanResult>
   stopCamera: () => void
   onDestination: (destination: ScanDestination) => void
-  onError: (message: string) => void
+  onError: (code: ScanErrorCode) => void
   onBusy: (busy: boolean) => void
 }
 
@@ -23,16 +40,13 @@ export function createScanHandoff(options: HandoffOptions) {
       try {
         result = await options.resolve(text)
       } catch {
-        result = {
-          kind: "error",
-          message: "Couldn't read this code. Try again or paste another code.",
-        }
+        result = { kind: "error", code: "unreadable" }
       }
       if (disposed) return
       busy = false
       if (result.kind === "destination") handedOff = true
       options.onBusy(false)
-      if (result.kind === "error") options.onError(result.message)
+      if (result.kind === "error") options.onError(result.code)
       else options.onDestination(result.destination)
     },
     dispose() {

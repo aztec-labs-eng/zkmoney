@@ -30,7 +30,7 @@ import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { nextTheme, type Theme } from "../../platform/storage/theme"
 import { ScannerModal } from "../../features/scan/ScannerModal"
-import { scanPayload } from "../../features/scan/scanPayload"
+import { scanPayload } from "@obsidion/wallet-features/engine/scan/scanPayload"
 import { useScanNavigation } from "../../features/scan/ScanNavigation"
 import { useScanShare } from "../../features/scan/useScanShare"
 import { BrandLockup } from "../BrandLockup"
@@ -205,7 +205,7 @@ export function SidebarLayout({
         currentIdentity.handle !== identity.handle ||
         !(await session.auth.getSecretKey())
       ) {
-        return { kind: "error", message: copy.scanLocked }
+        return { kind: "error", code: "locked" }
       }
       return scanPayload(payload, {
         ownTag: currentIdentity.handle,

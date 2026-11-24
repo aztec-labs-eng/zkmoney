@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import { decodePaylinkInline } from "@obsidion/sdk"
-import type { Contact } from "@obsidion/front-core"
-import { scanPayload } from "../../../src/features/scan/scanPayload"
+import type { Contact } from "@obsidion/front-core/headless"
+import { scanPayload } from "../../../src/engine/scan/scanPayload"
 import {
   CONNECT_LINK,
   CONNECT_FRAGMENT,
@@ -35,7 +35,7 @@ describe("scanPayload", () => {
   ])("does not downgrade malformed connect input: %s", async (payload) => {
     expect(await scanPayload(payload, identity)).toMatchObject({
       kind: "error",
-      message: expect.stringMatching(/connect code|connect link/),
+      code: expect.stringMatching(/^connect(Link)?Invalid$/),
     })
   })
   it.each([
@@ -75,7 +75,7 @@ describe("scanPayload", () => {
   ])("refuses a malformed pay link: %s", async (payload) => {
     expect(await scanPayload(payload, identity)).toMatchObject({
       kind: "error",
-      message: expect.stringContaining("pay link"),
+      code: "payLinkInvalid",
     })
   })
   it.each(["@ALICE", "alice.zk.money", "zkmoney/pay/me/alice"])(
@@ -98,7 +98,7 @@ describe("scanPayload", () => {
     async (payload) => {
       expect(await scanPayload(payload, identity)).toMatchObject({
         kind: "error",
-        message: expect.stringContaining("not a saved contact"),
+        code: "addressUnsaved",
       })
     },
   )
@@ -145,7 +145,7 @@ describe("scanPayload", () => {
         ...identity,
         ...(payload === CONNECT_LINK ? { ownL2Address: PEER_L2 } : {}),
       }),
-    ).toMatchObject({ kind: "error", message: expect.stringContaining("your own") })
+    ).toMatchObject({ kind: "error", code: expect.stringMatching(/^own(Code|Tag|Address)$/) })
   })
   it.each([
     "",

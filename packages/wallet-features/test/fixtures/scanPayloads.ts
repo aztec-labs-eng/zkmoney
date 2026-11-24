@@ -7,7 +7,7 @@ import {
   buildHandshakeLink,
   encodeInline,
   encodeRequestInline,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { encodePaylinkInline } from "@obsidion/sdk"
 
 export const PEER_L2 = `0x${"12".repeat(32)}` as const

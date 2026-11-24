@@ -19,7 +19,7 @@ import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdent
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import { SIPA, pendingRecord } from "../../../support/registrationFixtures"
-import { PAYLINK_FRAGMENT } from "../../../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../../../wallet-features/test/fixtures/scanPayloads"
 import { defaultConfig } from "../../../support/page"
 
 const NOW = 1_700_000_000_000

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { createScanHandoff } from "../../../src/features/scan/scanHandoff"
-import type { ScanResult } from "../../../src/features/scan/scanPayload"
+import { createScanHandoff, type ScanResult } from "../../src/scan/scanHandoff"
 
 function fixture() {
   let complete!: (result: ScanResult) => void
@@ -53,9 +52,9 @@ describe("scanner handoff", () => {
   it("allows retry after invalid input", async () => {
     const f = fixture()
     const first = f.handoff.submit("invalid")
-    f.complete({ kind: "error", message: "Invalid code" })
+    f.complete({ kind: "error", code: "unsupported" })
     await first
-    expect(f.options.onError).toHaveBeenCalledWith("Invalid code")
+    expect(f.options.onError).toHaveBeenCalledWith("unsupported")
     const retry = f.handoff.submit("@alice")
     f.complete(valid)
     await retry

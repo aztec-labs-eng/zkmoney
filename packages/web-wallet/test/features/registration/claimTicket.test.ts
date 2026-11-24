@@ -21,7 +21,7 @@ import { seedDeviceKeys } from "../../support/page"
 import { DAI, accountRecords, earnedTerms, nameClaim } from "../../support/registrationFixtures"
 import { PAID, RANDOM } from "../../support/registrationPrices"
 import { HASH, L2, NEW, OWNER, claimHarness, keys } from "../../support/claimHarness"
-import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
 
 const tab = new Map<string, string>()
 vi.stubGlobal("sessionStorage", {
