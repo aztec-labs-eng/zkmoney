@@ -100,6 +100,11 @@ test("one constant picks the entry: a hold of 2 seconds on the way-in sheet's ti
   )
   assert.match(sheet, /DEMO_ENTRY\.kind === "hold"/)
   assert.match(sheet, /DEMO_ENTRY\.kind === "link"/)
+  // The phone taps once when the hold registers, before the finger lifts.
+  assert.match(
+    sheet,
+    /onLongPress=\{\(\) => \{\s*held\.current = true\s*void Haptics\.impactAsync\(/,
+  )
   const opening = [...files].filter(([, source]) => /\bonDemo\b/.test(source)).map(([path]) => path)
   assert.deepEqual(opening.sort(), [join("Root", "Root.tsx"), join("WayInSheet", "WayInSheet.tsx")])
 })

@@ -1,5 +1,6 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useRef, type ReactNode } from "react"
+import * as Haptics from "expo-haptics"
 import { Alert, Linking, Pressable, StyleSheet, View } from "react-native"
 import {
   Announced,
@@ -160,13 +161,17 @@ export function WayInSheet({
   return (
     <Sheet>
       {onDemo && DEMO_ENTRY.kind === "hold" ? (
-        // Nothing shows the hold: the App Review notes describe it. The demo opens as the finger
-        // lifts: a sheet taken down under a touch leaves iOS to drop the next tap.
+        // Nothing shows the hold: the App Review notes describe it. The phone taps once when the
+        // hold registers, and the demo opens as the finger lifts: a sheet taken down under a touch
+        // leaves iOS to drop the next tap.
         <Pressable
           accessible={false}
           delayLongPress={DEMO_ENTRY.ms}
           onPressIn={() => (held.current = false)}
-          onLongPress={() => (held.current = true)}
+          onLongPress={() => {
+            held.current = true
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+          }}
           onPressOut={() => held.current && onDemo()}
         >
           {head}
