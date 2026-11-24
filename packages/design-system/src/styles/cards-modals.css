@@ -1577,8 +1577,8 @@
   border-radius: var(--radius-12);
   background: var(--surface-card);
   box-shadow: inset 0 0 0 1px var(--border-panel);
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 .zkm-top-nav-icon__overlay {
   position: absolute;
@@ -1908,8 +1908,8 @@
   border: none;
   background: none;
   box-shadow: none;
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* ---- QrShareCard ---- */
@@ -2363,8 +2363,8 @@
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-full);
   background: var(--surface-card);
-  backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   font-family: var(--font-body);
   font-size: var(--font-size-12);
   font-weight: 600;

@@ -96,8 +96,8 @@
   padding: 16px 20px calc(16px + var(--ww-safe-area-bottom, 0px));
   border-top: 1px solid rgba(var(--ink-rgb), 0.08);
   background: rgba(var(--canvas-rgb), 0.7);
-  backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
 
 /* Account pill */
