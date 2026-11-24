@@ -274,6 +274,8 @@ export interface Device extends ReadonlyStore<DeviceState> {
    * and a later one lands over it. The page awaits it once the wallet database opens.
    */
   load(): Promise<void>
+  /** Saves the funding deposits still parked for a link's create to redeem, as their JSON. */
+  setPendingDeposits(raw: string): Promise<void>
 }
 
 /** `durable`: whether `db` outlives the page; only then does `load` drop what it carried. */
@@ -299,6 +301,7 @@ export function deviceState(db: Database, durable = walletStoreIsPersistent): De
   })
   return {
     ...state.readonly,
+    setPendingDeposits: (raw) => writeDeviceKeys(db, { pendingDeposits: raw }),
     async load() {
       const older = olderPayments(DEVICE_KEYS.unresolvedPayments)
       let carried = false
