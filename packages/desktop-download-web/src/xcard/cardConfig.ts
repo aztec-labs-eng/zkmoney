@@ -15,7 +15,17 @@ export function profileUrl(env: Env): string {
  * answers browsers from any origin and serves the whole range.
  */
 export function l1RpcUrl(env: Env): string {
-  return env.VITE_XCARD_L1_RPC_URL || "https://mainnet.gateway.tenderly.co"
+  return env.VITE_XCARD_L1_RPC_URL || DEFAULT_L1_RPC
+}
+
+const DEFAULT_L1_RPC = "https://mainnet.gateway.tenderly.co"
+
+/**
+ * Blocks per log read: the default gateway answers a million at once, so the first total is two
+ * calls; any other RPC gets the SDK's window, which the profile's own RPC accepts.
+ */
+export function l1LogWindow(env: Env): bigint | undefined {
+  return env.VITE_XCARD_L1_RPC_URL ? undefined : 1_000_000n
 }
 
 /** The wallet that confirms a donation: a PR's own preview, else the given or the production one. */

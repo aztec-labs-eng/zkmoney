@@ -6,13 +6,12 @@ import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 import { createPublicClient, erc20Abi, http, isAddress, type Address } from "viem"
-import { l1RpcUrl, profileUrl } from "./cardConfig"
+import { l1LogWindow, l1RpcUrl, profileUrl } from "./cardConfig"
 import {
-  createNode,
   decodeLinkFragment,
   donationTotal,
   LinkKind,
-  resolveShortDonation,
+  lookUpDonation,
   type DonationLink,
 } from "./donationSdk"
 
@@ -41,6 +40,10 @@ export async function cardSource(env: Env, code: string): Promise<CardSource> {
   if (decoded?.kind !== LinkKind.Donation) return NO_LINK
   const { seed } = decoded
   const { version } = resolveVersion(await fetchConfigProfile(profileUrl(env)))
+  const node = { url: version.nodeUrl, apiKey: env.VITE_XCARD_NODE_API_KEY || undefined }
+  // The first lookup needs only the node, so it runs while the manifest loads; a later one reads again.
+  let first: Promise<DonationLink | undefined> | undefined = lookUpDonation(node, seed)
+  first.catch(() => {})
   const tuple = await loadOxideManifestTuple({
     manifestUrl: version.oxide.manifestUrl,
     portal: version.oxide.portal,
@@ -48,7 +51,6 @@ export async function cardSource(env: Env, code: string): Promise<CardSource> {
     expectedGitSha: version.oxide.expectedGitSha,
   })
   const l1 = createPublicClient({ transport: http(l1RpcUrl(env)) })
-  const node = createNode(version.nodeUrl, env.VITE_XCARD_NODE_API_KEY || undefined)
   const token = tuple.token as Address
   const portal = tuple.portal as Address
   const payers = [tuple.plainWithdrawalExecutor, tuple.stablecoinWithdrawalExecutor].filter(
@@ -65,7 +67,9 @@ export async function cardSource(env: Env, code: string): Promise<CardSource> {
   }
   return {
     async donation() {
-      const link = await resolveShortDonation({ node }, seed)
+      const lookup = first ?? lookUpDonation(node, seed)
+      first = undefined
+      const link = await lookup
       return link && { link, decimals }
     },
     async total({ link }) {
@@ -78,6 +82,7 @@ export async function cardSource(env: Env, code: string): Promise<CardSource> {
         portal,
         fromBlock: read.from,
         toBlock: head,
+        window: l1LogWindow(env),
       })
       read = { from: head + 1n, total: read.total + added.total, count: read.count + added.count }
       return { total: read.total, count: read.count }

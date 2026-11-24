@@ -29,9 +29,9 @@ function reviewCommentGuard(): Plugin {
 }
 
 /**
- * On a PR preview with the card's demo states on, /xcard/post/ is a share page for the demo card, so
- * the card can be posted on X before /d/<code> deploys: a preview takes vercel.json and api/ from
- * the PR's base. `?d` is the real link Donate opens in the PR's wallet preview.
+ * On a PR preview with the card's demo states on, /xcard/post/ is the share page for one real link,
+ * so the card can be posted on X before /d/<code> deploys: a preview takes vercel.json and api/
+ * from the PR's base.
  */
 function xcardPreviewPost(): Plugin {
   return {
@@ -42,11 +42,8 @@ function xcardPreviewPost(): Plugin {
       const code = process.env.XCARD_PREVIEW_CODE
       if (process.env.VITE_XCARD_FIXTURES !== "true" || !pr || !code) return
       const origin = `https://desktop-download-web-pr-${pr}-zkpassport.vercel.app`
-      const page = donationPage(origin, walletOrigin(process.env), code).replaceAll(
-        `/xcard/donate/?d=${code}`,
-        `/xcard/donate/?demo=1&d=${code}`,
-      )
-      this.emitFile({ type: "asset", fileName: "xcard/post/index.html", source: page })
+      const source = donationPage(origin, walletOrigin(process.env), code)
+      this.emitFile({ type: "asset", fileName: "xcard/post/index.html", source })
     },
   }
 }

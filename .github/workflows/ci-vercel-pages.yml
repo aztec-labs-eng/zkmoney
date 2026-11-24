@@ -17,6 +17,10 @@ on:
       - "packages/desktop-download-web/**"
       # The page bundles the design-system CSS (and Sen) through relative imports.
       - "packages/design-system/**"
+      # The donation card bundles these packages' sources (src/xcard/donationSdk.ts, cardSource.ts).
+      - "packages/sdk/**"
+      - "packages/config-client/**"
+      - "packages/core/**"
       # desktop-download-web/src/docs.ts bundles the desktop user docs verbatim.
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -80,8 +84,13 @@ jobs:
           XCARD_PR_NUMBER: ${{ github.event.pull_request.number }}
           # The card's ?demo=1 and ?fixture= states on PR previews only (src/xcard/main.ts).
           VITE_XCARD_FIXTURES: "true"
-          # A demo share page at /xcard/post/ whose Donate opens this donation link (vite.config.ts).
+          # A share page at /xcard/post/ for this donation link, to post on X (vite.config.ts).
           XCARD_PREVIEW_CODE: AyDx3Izd0EwYQHl2v2ubXlQ
+          # The one exception to "no secrets": the mainnet node key the wallet already ships in its
+          # public bundle, so a same-repo PR's card can read real links. Fork PRs get none.
+          VITE_XCARD_NODE_API_KEY:
+            ${{ github.event.pull_request.head.repo.full_name == github.repository &&
+            secrets.WEB_WALLET_NODE_API_KEY || '' }}
         run: pnpm --filter "${{ matrix.pkg }}" build
 
       - name: Upload bundle

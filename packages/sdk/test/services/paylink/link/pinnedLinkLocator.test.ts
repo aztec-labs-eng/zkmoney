@@ -24,7 +24,7 @@ describe("the pinned LinkLocator", () => {
     const root = await import("../../../../src/services/paylink/link/linkLocator.js")
     expect(donation.decodeLinkFragment).toBe(root.decodeLinkFragment)
     expect(donation.LinkKind.Donation).toBe(3)
-    expect(typeof donation.resolveShortDonation).toBe("function")
+    expect(typeof donation.lookUpDonation).toBe("function")
     expect(typeof donation.donationTotal).toBe("function")
   })
 })
