@@ -2,7 +2,7 @@
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { ResidualItem } from "@obsidion/front-core"
-import { usd } from "../../ui/format"
+import { usd } from "@obsidion/wallet-features/format"
 
 // Dust under a cent still counts: never show it as nothing.
 export function money(amount: bigint): string {
