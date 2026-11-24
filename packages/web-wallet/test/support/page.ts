@@ -65,6 +65,7 @@ import { testPageChain } from "./pageChain"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
+import { webStorage } from "../../src/platform/storage/WebStorageAdapter"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { chainClock } from "@obsidion/front-core"
 import { SAVINGS_ESTIMATE_TICK_MS } from "@obsidion/front-core"
@@ -197,7 +198,7 @@ export function testPage(
     }),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
-    rollup: rollupMigrationStores(),
+    rollup: rollupMigrationStores(webStorage),
     prover: createProver({ now: () => Date.now() }),
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),

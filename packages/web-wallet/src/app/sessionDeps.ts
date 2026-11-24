@@ -285,7 +285,7 @@ export function openPage(
     pastUser: createPastUser(tabStash, wagmi, auth, config, platform.errors),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
-    rollup: rollupMigrationStores(),
+    rollup: rollupMigrationStores(platform.storage.account),
     walletPrompt: createWalletPrompt(),
     landingRate: landingRate(query, { config, chain }),
     preBoot: createPreBoot(),

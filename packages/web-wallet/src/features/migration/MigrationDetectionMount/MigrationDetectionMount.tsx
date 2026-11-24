@@ -99,7 +99,8 @@ import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "../UpgradeIntro"
-import { beforeApproval, grantApproval, resetApprovals, useApprovalAsk } from "../approvalGate"
+import { beforeApproval, grantApproval, resetApprovals } from "../approvalGate"
+import { useApprovalAsk } from "../useApprovalAsk"
 import {
   UpgradeChoose,
   UpgradeDone,
