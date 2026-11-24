@@ -18,14 +18,18 @@ import {
   type UsdValuation,
   type DepositTokenOption,
 } from "@obsidion/front-core"
-import { fundDeposit, type FundDepositDeps } from "../../../src/features/deposit/fundDeposit"
-import { openFundFlow } from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletFlow"
+import {
+  fundDeposit,
+  type FundDepositDeps,
+} from "@obsidion/wallet-features/engine/deposit/fundDeposit"
+import { openFundFlow } from "@obsidion/wallet-features/engine/deposit/fundFromWalletFlow"
 import { openBridgeInFlow } from "../../../src/features/deposit/BridgeInModal/bridgeInFlow"
 import { bridgeInStart } from "../../../src/features/deposit/BridgeInModal/bridgeInTransition"
 import { FAKE_ACTIVE_KEY, fakeCapacityStore } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
 import { createWalletPrompt } from "@obsidion/front-core"
 import type { L1WalletView } from "@obsidion/front-core"
+import { testPlatform } from "../../support/page"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const ADDRESS = `0x${"5e".repeat(20)}` as Address
@@ -115,7 +119,10 @@ async function sendFromEthereum(ask: Ask) {
         },
       },
     }),
-    desktop: { active: () => false, submit: async () => `0x${"0f".repeat(32)}` as Hex },
+    desktop: {
+      viaHelperPage: () => false,
+      helperPageTransfer: async () => `0x${"0f".repeat(32)}` as Hex,
+    },
   } as unknown as FundDepositDeps
   const admission = admitted(ask, "ethereum")
   const view = memoryStore<L1WalletView>({
@@ -129,6 +136,7 @@ async function sendFromEthereum(ask: Ask) {
   const flow = openFundFlow(
     {
       l1Wallet: { view: view.readonly, switchNetwork: async () => true },
+      platform: testPlatform(),
       walletPrompt: createWalletPrompt(),
       pace: createPace({ signalled: true }),
       now: () => 0,

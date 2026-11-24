@@ -3,6 +3,9 @@ import type { Hex } from "viem"
 import type { ReadonlyStore } from "../store/store"
 import type { L1Clients } from "./page"
 
+/** A live L1 receipt wait's interval. viem keeps its own timer, which no pace wake reaches. */
+export const L1_RECEIPT_POLL_MS = 4_000
+
 /** What the page knows of the connected L1 wallet. */
 export interface L1WalletView {
   /** The account deposits send from: the app's pick, not the wallet's. */

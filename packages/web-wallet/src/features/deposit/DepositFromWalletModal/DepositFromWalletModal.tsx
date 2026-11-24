@@ -52,7 +52,10 @@ import { useScreenFlow } from "../../../ui/useScreenFlow"
 import type { FundStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { CarriedAmount } from "@obsidion/wallet-features/engine/deposit/depositScreenTransition"
 import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
-import { openFundFlow, type FundInputs } from "./fundFromWalletFlow"
+import {
+  openFundFlow,
+  type FundInputs,
+} from "@obsidion/wallet-features/engine/deposit/fundFromWalletFlow"
 import type { FundNote } from "@obsidion/wallet-features/engine/deposit/fundFromWalletTransition"
 import {
   selectFeeChanged,
@@ -208,6 +211,7 @@ export function DepositFromWalletModal({
     openFundFlow(
       {
         l1Wallet: page.l1Wallet,
+        platform: page.platform,
         walletPrompt: page.walletPrompt,
         pace: page.pace,
         now: page.now,

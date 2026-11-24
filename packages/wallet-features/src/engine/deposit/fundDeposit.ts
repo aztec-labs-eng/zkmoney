@@ -23,17 +23,16 @@ import {
   type DepositTokenOption,
   InsufficientL1BalanceError,
   type L1TokenBalance,
-} from "@obsidion/front-core"
-import { l1ChainFor, type WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "../../config/oxideTuple"
-import {
-  DesktopSendUnresolvedError,
-  type submitViaDesktopBridge,
-} from "../../platform/desktopBridge"
-import { isWalletRejection, type getL1Clients } from "../../session/l1Wallet"
-import { L1_RECEIPT_POLL_MS } from "../sipa/l1ExitChannels"
-import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
-import type { DepositStage } from "@obsidion/wallet-features/deposit/depositStart"
+  L1_RECEIPT_POLL_MS,
+  requireTupleField,
+  type L1Clients,
+  type L1Exits,
+  type PageChainConfig,
+  type WalletPlatform,
+} from "@obsidion/front-core/headless"
+import type { DepositAddress } from "../../sipa/depositTarget"
+import type { DepositStage } from "../../deposit/depositStart"
+import copy from "../../deposit/fundDeposit.copy"
 
 /** The sandbox token's open mint (faucet convenience; a real sender already holds funds). */
 const SANDBOX_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -125,9 +124,13 @@ export const browserSubmission = () => `${BROWSER}${crypto.randomUUID()}`
  * helper's send stayed unresolved; a browser wallet's only on the wallet's refusal, since any other
  * failure may follow its broadcast.
  */
-export function holdEnds(submission: string, e: unknown): boolean {
-  if (submission.startsWith(BROWSER)) return isWalletRejection(e)
-  return !(e instanceof DesktopSendUnresolvedError)
+export function holdEnds(
+  submission: string,
+  e: unknown,
+  platform: Pick<WalletPlatform, "l1" | "l1Wallet">,
+): boolean {
+  if (submission.startsWith(BROWSER)) return platform.l1Wallet.isRejection(e)
+  return !platform.l1.isTransferUnresolved(e)
 }
 
 /** What a funding transfer reads and drives: the pinned deployment, L1 and the desktop bridge. */
@@ -139,12 +142,13 @@ export interface FundDepositDeps {
   publicClient: Pick<PublicClient, "waitForTransactionReceipt">
   /** The page's: a receipt wait polls at its interval. */
   pace: Pick<Pace, "foreignMs">
-  config: WebWalletConfig
+  config: Pick<PageChainConfig, "l1ChainId" | "l1Chain">
   tokenMetadata(token: Address): Promise<{ symbol: string; decimals: number }>
   displayFacts(token?: Pick<DepositTokenOption, "settlesIn">): Promise<DepositDisplayFacts>
   balance(account: Address, token: Address): Promise<L1TokenBalance>
-  l1Clients: (chainId: number, from?: Hex) => ReturnType<typeof getL1Clients>
-  desktop: { active(): boolean; submit: typeof submitViaDesktopBridge }
+  l1Clients: (chainId: number, from?: Hex) => Promise<L1Clients>
+  /** The front's helper page, which sends in place of a wallet the front cannot reach. */
+  desktop: Pick<L1Exits, "viaHelperPage" | "helperPageTransfer">
 }
 
 /**
@@ -207,11 +211,11 @@ export async function fundDeposit(
   // Desktop launcher: no injected wallet exists in the dedicated Chrome profile, so the prepared
   // transfer is handed to a helper page in the user's default browser (where their wallet lives)
   // and we wait for the reported hash. Receipt-watching runs over our own RPC client.
-  if (deps.desktop.active()) {
+  if (deps.desktop.viaHelperPage()) {
     if (params.mint) throw new WalletError("deposit.mintUnavailable")
     await params.preflight({ feeDisplay })
     onStage("awaiting-browser")
-    const txHash = await deps.desktop.submit({
+    const txHash = await deps.desktop.helperPageTransfer({
       onHelperOpened: params.onBrowserSubmit,
       // The helper page can stay open for minutes, so capacity is read again when it is about to send.
       recheck: () => params.preflight({ feeDisplay }),
@@ -226,16 +230,13 @@ export async function fundDeposit(
         chainId: config.l1ChainId,
       },
       display: {
-        title: "Fund your zk.money deposit",
+        title: copy.title,
         lines: [
-          ["Amount", `${params.amountDisplay} ${params.tokenSymbol ?? meta.symbol}`],
-          ["Deposit address", address],
-          ["Token contract", token],
-          ["Network", l1ChainFor(config.l1ChainId).name],
-          [
-            "Network capacity",
-            "Checked again when you click send. A check doesn't reserve capacity, so processing can still wait.",
-          ],
+          [copy.amount, `${params.amountDisplay} ${params.tokenSymbol ?? meta.symbol}`],
+          [copy.depositAddress, address],
+          [copy.tokenContract, token],
+          [copy.network, config.l1Chain.name],
+          [copy.capacity, copy.capacityNote],
         ],
       },
     })

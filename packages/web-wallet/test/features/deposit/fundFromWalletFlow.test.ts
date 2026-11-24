@@ -21,7 +21,7 @@ import {
   SWITCH_WAIT_MS,
   openFundFlow,
   type FundInputs,
-} from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletFlow"
+} from "@obsidion/wallet-features/engine/deposit/fundFromWalletFlow"
 import {
   fundStart,
   fundTransition,
@@ -31,9 +31,10 @@ import {
   selectShortfall,
 } from "@obsidion/wallet-features/deposit/fundFromWalletView"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
-import type { FundDepositParams } from "../../../src/features/deposit/fundDeposit"
+import type { FundDepositParams } from "@obsidion/wallet-features/engine/deposit/fundDeposit"
 import { createWalletPrompt } from "@obsidion/front-core"
 import type { L1WalletView } from "@obsidion/front-core"
+import { testPlatform } from "../../support/page"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
 const TOKEN = `0x${"da".repeat(20)}` as Hex
@@ -98,6 +99,7 @@ function world(
   const flow = openFundFlow(
     {
       l1Wallet: { view: view.readonly, switchNetwork },
+      platform: testPlatform(),
       walletPrompt: createWalletPrompt(),
       pace,
       now: () => clock,

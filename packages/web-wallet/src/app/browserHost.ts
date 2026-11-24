@@ -162,7 +162,7 @@ export function browserL1Exits(
     helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace }),
     helperPageTransfer: (transfer) => submitViaDesktopBridge(transfer),
     isTransferUnresolved: (error) => error instanceof DesktopSendUnresolvedError,
-    isTransferRefused: (error) =>
+    isTransferRefused: (error): error is Error =>
       error instanceof DesktopRecheckTimeoutError ||
       error instanceof DesktopBridgeUpdateRequiredError ||
       error instanceof DesktopSendOpenError,

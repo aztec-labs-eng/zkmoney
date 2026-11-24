@@ -24,10 +24,9 @@ import {
   createSipaAddresses,
   type SipaAddresses,
 } from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
-import { defaultConfig } from "../../support/page"
+import { defaultConfig, testPlatform } from "../../support/page"
 import { answered } from "../../support/query"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
-import { browserHost } from "../../../src/app/browserHost"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
 const ADDRESS = "0x00000000000000000000000000000000000000c1" as Address
@@ -74,10 +73,7 @@ const publishing = (n: number, state: "queued" | "landed" = "queued") =>
 function open(source: Source, held: SipaDeposit[] = [], sheetOpen = false) {
   const records = memoryStore({ records: held })
   const live = () => ({ handle: "alice", account: ACCOUNT, addresses: source, sheetOpen })
-  const flow = openDepositHandOutFlow(live, records.readonly, String, {
-    ...browserHost(),
-    now: () => Date.now(),
-  })
+  const flow = openDepositHandOutFlow(live, records.readonly, String, testPlatform())
   const screen = new AbortController()
   flow.start(screen.signal)
   return { flow, screen, records }

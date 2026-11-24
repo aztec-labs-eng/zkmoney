@@ -375,7 +375,7 @@ export interface L1Exits {
   /** An approved helper page send reported no hash: its wallet may still send it. */
   isTransferUnresolved(error: unknown): boolean
   /** The helper page refused the transfer before anything was sent, in words a sheet shows. */
-  isTransferRefused(error: unknown): boolean
+  isTransferRefused(error: unknown): error is Error
 }
 
 /** What a front gives the engine: each field is a capability of its host. */

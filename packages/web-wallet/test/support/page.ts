@@ -135,6 +135,14 @@ function lazy<T extends object>(build: () => T): T {
   })
 }
 
+/** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
+export const testPlatform = () => ({
+  ...browserHost(),
+  now: () => Date.now(),
+  l1Wallet: browserL1Wallet(testWagmi),
+  l1: browserL1Exits(defaultConfig, testWagmi, createPace()),
+})
+
 /**
  * A visible page over the test's wallet database, with `auth` and `config` in place of its own, its
  * reads `primed`.

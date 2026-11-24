@@ -500,7 +500,7 @@ describe("sweepChannel", () => {
         })),
         helperPageTransfer: vi.fn(),
         isTransferUnresolved: () => false,
-        isTransferRefused: () => false,
+        isTransferRefused: (_error: unknown): _error is Error => false,
       },
     }
   }

@@ -120,7 +120,10 @@ import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecut
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { movedAccountCatchUp } from "@obsidion/wallet-features/engine/identity/movedAccountCatchUp"
-import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
+import {
+  fundDeposit,
+  type FundDepositParams,
+} from "@obsidion/wallet-features/engine/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
 import { createSipaAddresses } from "@obsidion/wallet-features/engine/deposit/sipaAddresses"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
@@ -161,7 +164,6 @@ import {
   withdrawalRescan,
   type RescanDeps,
 } from "../features/withdraw/withdrawGateway"
-import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "@obsidion/wallet-features/engine/contacts/inboxPorts"
 import { saveIdentity } from "../session/account"
 import { signedInAccount } from "../session/session"
@@ -929,7 +931,7 @@ export function sessionFront(
           displayFacts: (token) => loadDepositDisplayFacts(session.page, token),
           balance: (account, token) => readL1DepositTokenBalance(account, token, session.page),
           l1Clients: (chainId, from) => getL1Clients(page.wagmi, chainId, from),
-          desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
+          desktop: page.platform.l1,
         })
       },
       /** The faster withdrawal's tip. */
