@@ -11,6 +11,7 @@ import {
   type KeyedSession,
   type MetadataMigrationSessionOptions,
   type Page,
+  type OpenSourceChain,
   type ReadonlyStore,
   type SipaDeposits,
 } from "@obsidion/front-core/headless"
@@ -29,7 +30,7 @@ import type { Address } from "viem"
 import { historicTokenContext, type TeeSigners } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows, type LinkSession } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
-import { sourceSweptDeposits, type OpenSourceChain } from "./sourceSipaSources"
+import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
 import type { UpgradeLockPage } from "./upgradeLock"
 import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"

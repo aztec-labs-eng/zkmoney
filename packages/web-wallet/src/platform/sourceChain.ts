@@ -3,10 +3,7 @@
  * another generation's session when that node runs another Aztec generation.
  */
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type {
-  OpenSourceChain,
-  SourceChain,
-} from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
+import type { OpenSourceChain, SourceChain } from "@obsidion/front-core"
 import type { RootSignerAuth } from "./rootSigner"
 import { openSourceGenerationSession, type SourcePage } from "./sourceGeneration"
 import { openSourceRollupWallet, type SourceRollupWallet } from "./sourceRollupWallet"

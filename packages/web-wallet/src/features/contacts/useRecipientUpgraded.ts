@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useSession } from "../../session/session"
-import { recipientUpgraded } from "./contactPay"
+import { recipientUpgraded } from "@obsidion/wallet-features/engine/contacts/contactPay"
 
 /** {@link recipientUpgraded} for a page: `undefined` while it reads, and `true` without a tag. */
 export function useRecipientUpgraded(tag: string | undefined): boolean | undefined {
