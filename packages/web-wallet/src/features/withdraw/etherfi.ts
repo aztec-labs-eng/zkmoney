@@ -3,7 +3,7 @@ import { isEtherfiContact, type Contact, type RecordSet } from "@obsidion/front-
 import type { Address } from "viem"
 import { contactBook } from "../../session/contacts"
 import { useSession } from "../../session/session"
-import { networkHasSwapStack, SWAP_ROUTE_SHOWCASE } from "./freshAddressAvailability"
+import { networkHasSwapStack } from "./freshAddressAvailability"
 import { useOxideTuple } from "./useOxideTuple"
 import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
 import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
@@ -31,10 +31,12 @@ export const etherfiRoutes = (routes: readonly BridgeOutChain[]): BridgeOutChain
  * `undefined` until the manifest answers; one that cannot be read fails closed.
  */
 export function useEtherfiAvailable(enabled = true): boolean | undefined {
-  const swapStack = networkHasSwapStack(useSession().page.config.network)
-  const tuple = useOxideTuple(enabled && !SWAP_ROUTE_SHOWCASE && swapStack)
+  const { config } = useSession().page
+  const showcase = !!config.swapRouteShowcase
+  const swapStack = networkHasSwapStack(config.network)
+  const tuple = useOxideTuple(enabled && !showcase && swapStack)
   if (!enabled) return false
-  if (SWAP_ROUTE_SHOWCASE) return true
+  if (showcase) return true
   if (!swapStack) return false
   if (tuple === undefined) return undefined
   return !!tuple?.swapEscrowFactoryV2?.trim() && !!tuple?.operationExecutor?.trim()

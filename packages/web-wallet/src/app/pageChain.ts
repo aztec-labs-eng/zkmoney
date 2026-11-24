@@ -340,7 +340,7 @@ export function createPageReads(
           load: loaders.etherfiVerdict,
           stale: 0,
         })
-      : etherfiVerdicts(query, () => etherfiDeps(config)),
+      : etherfiVerdicts(query, () => etherfiDeps(config, () => chain.l1Client())),
     /** The swap simulations a withdrawal prices its route with, keyed by its inputs. */
     swapQuote: swapQuotes(query, {
       active: (signal) => chain.oxideTuple.read(signal),

@@ -2,33 +2,43 @@
 import { createPublicClient, http } from "viem"
 import { mainnet, optimism } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
-import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
-import type { EtherfiCheckDeps, EtherfiReader } from "@obsidion/front-core"
+import type { EtherfiCheckDeps, EtherfiReader, PageChainConfig } from "@obsidion/front-core"
+
+/** What the clients are built from: the page's network, and the two RPCs a build may name. */
+export type EtherfiClientsConfig = Pick<
+  PageChainConfig,
+  "network" | "ethereumMainnetRpcUrl" | "optimismRpcUrl"
+>
 
 /** Open RPCs that serve browsers from any origin, for builds that name none of their own. */
 export const PUBLIC_MAINNET_RPC_URL = "https://ethereum-rpc.publicnode.com"
 export const PUBLIC_OPTIMISM_RPC_URL = "https://optimism-rpc.publicnode.com"
 
 /**
- * The mainnet client to ask: the wallet's own L1 client on mainnet, else a mainnet RPC of its own,
- * since a testnet or sandbox build's L1 client points at another chain.
- * `VITE_ETHEREUM_MAINNET_RPC_URL` names that RPC; the public one stands in otherwise.
+ * The mainnet client to ask: the page's own L1 client, `l1Client`, on mainnet, else a mainnet RPC
+ * of its own, since a testnet or sandbox build's L1 client points at another chain.
+ * `ethereumMainnetRpcUrl` names that RPC; the public one stands in otherwise.
  */
-export function etherfiFactoryClient(config: WebWalletConfig): EtherfiReader {
-  if (config.network === Network.MAINNET) return l1PublicClient(config)
-  const url = import.meta.env.VITE_ETHEREUM_MAINNET_RPC_URL || PUBLIC_MAINNET_RPC_URL
+export function etherfiFactoryClient(
+  config: EtherfiClientsConfig,
+  l1Client: () => EtherfiReader,
+): EtherfiReader {
+  if (config.network === Network.MAINNET) return l1Client()
+  const url = config.ethereumMainnetRpcUrl || PUBLIC_MAINNET_RPC_URL
   return createPublicClient({ chain: mainnet, transport: http(url, { timeout: 15_000 }) })
 }
 
-/** `VITE_OPTIMISM_RPC_URL` names the Optimism RPC; the public one stands in otherwise. */
-export function etherfiOptimismClient(): EtherfiReader {
-  const url = import.meta.env.VITE_OPTIMISM_RPC_URL || PUBLIC_OPTIMISM_RPC_URL
+/** `optimismRpcUrl` names the Optimism RPC; the public one stands in otherwise. */
+export function etherfiOptimismClient(config: EtherfiClientsConfig): EtherfiReader {
+  const url = config.optimismRpcUrl || PUBLIC_OPTIMISM_RPC_URL
   return createPublicClient({ chain: optimism, transport: http(url, { timeout: 15_000 }) })
 }
 
-/** The live clients a check reads, built for each read. */
-export const etherfiDeps = (config: WebWalletConfig): EtherfiCheckDeps => ({
-  mainnet: etherfiFactoryClient(config),
-  optimism: etherfiOptimismClient(),
+/** The live clients a check reads, built for each read, over the page's L1 client `l1Client`. */
+export const etherfiDeps = (
+  config: EtherfiClientsConfig,
+  l1Client: () => EtherfiReader,
+): EtherfiCheckDeps => ({
+  mainnet: etherfiFactoryClient(config, l1Client),
+  optimism: etherfiOptimismClient(config),
 })

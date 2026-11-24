@@ -8,12 +8,6 @@ import { useOxideTuple } from "./useOxideTuple"
 export const networkHasSwapStack = (network: Network) =>
   network === Network.MAINNET || network === Network.SANDBOX
 
-/**
- * Preview builds set this so the swap-backed withdrawal screens can be viewed on a network without
- * a swap stack. Their quotes stay unavailable there, so nothing can be confirmed.
- */
-export const SWAP_ROUTE_SHOWCASE = import.meta.env.VITE_FRESH_ADDRESS_SHOWCASE === "true"
-
 /** The optional manifest fields a swap escrow's quote or burn reads. */
 const SWAP_ESCROW_FIELDS = [
   "swapEscrowFactoryV2",
@@ -29,9 +23,11 @@ const SWAP_ESCROW_FIELDS = [
  * `undefined` until the manifest answers; one that cannot be read fails closed.
  */
 export function useSwapEscrowAvailable(): boolean | undefined {
-  const swapStack = networkHasSwapStack(useSession().page.config.network)
-  const tuple = useOxideTuple(!SWAP_ROUTE_SHOWCASE && swapStack)
-  if (SWAP_ROUTE_SHOWCASE) return true
+  const { config } = useSession().page
+  const showcase = !!config.swapRouteShowcase
+  const swapStack = networkHasSwapStack(config.network)
+  const tuple = useOxideTuple(!showcase && swapStack)
+  if (showcase) return true
   if (!swapStack) return false
   return tuple === undefined
     ? undefined
@@ -44,8 +40,9 @@ export function useSwapEscrowAvailable(): boolean | undefined {
  * manifest answers; one that cannot be read fails closed.
  */
 export function useFreshAddressAvailable(): boolean | undefined {
-  const tuple = useOxideTuple(!SWAP_ROUTE_SHOWCASE)
-  if (SWAP_ROUTE_SHOWCASE) return true
+  const showcase = !!useSession().page.config.swapRouteShowcase
+  const tuple = useOxideTuple(!showcase)
+  if (showcase) return true
   if (tuple === undefined) return undefined
   return !!tuple && stablecoinSwapsOffered(tuple) && !!tuple.stablecoinWithdrawalSubsidy
 }
