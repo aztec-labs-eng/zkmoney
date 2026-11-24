@@ -102,7 +102,6 @@ import {
   type SignupInputs,
 } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import type { BrowserPasskey } from "../../../platform/browserPlatform"
-import { signupFront } from "./signupFront"
 import type { InviteNote } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
@@ -245,7 +244,7 @@ export function OnboardingScreen({
     openSignupFlow(
       {
         session: rendered,
-        front: signupFront(rendered.page),
+        front: rendered.page.signupFront(rendered.page),
         mock: rendered.onboardingMock?.(),
       },
       latest,

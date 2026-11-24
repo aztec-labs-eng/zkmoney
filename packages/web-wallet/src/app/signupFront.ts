@@ -1,9 +1,9 @@
 import type { Session } from "@obsidion/front-core"
 import type { SignupFront } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
-import { statusForAttempt } from "../../../platform/auth/passkeyAttemptScope"
-import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
-import { signInDeps } from "../../identity/signInDeps"
-import { admissionRules, askRules } from "../../../app/askRules"
+import { statusForAttempt } from "../platform/auth/passkeyAttemptScope"
+import { walletInAppUpFront } from "../platform/auth/inAppUpFront"
+import { signInDeps } from "./signInDeps"
+import { admissionRules, askRules } from "./askRules"
 import {
   grantPastUser,
   PastUserAlreadyUsedError,

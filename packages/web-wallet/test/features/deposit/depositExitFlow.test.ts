@@ -24,7 +24,7 @@ import {
   type DepositExitInputs,
   type ExitAction,
 } from "@obsidion/wallet-features/flows/deposit/depositExitFlow"
-import { signInDeps } from "../../../src/features/identity/signInDeps"
+import { signInDeps } from "../../../src/app/signInDeps"
 import { askRules } from "../../../src/app/askRules"
 import { GateCancelledError } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { closeSession } from "../../../src/session/session"

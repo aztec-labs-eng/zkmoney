@@ -62,7 +62,6 @@ import {
   refusedNote,
   type ExitAction,
 } from "@obsidion/wallet-features/flows/deposit/depositExitFlow"
-import { signInDeps } from "../../identity/signInDeps"
 import { askRules } from "../../../app/askRules"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
@@ -165,7 +164,7 @@ export function DepositExitModal({
           action: offered ? "sweep" : "recover",
           exits: depositExits,
           rules: askRules,
-          signInDeps,
+          signInDeps: session.page.signInDeps,
         },
         latest,
       ),

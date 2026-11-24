@@ -1,10 +1,5 @@
 import type { Session } from "@obsidion/front-core"
-import {
-  commitSecret,
-  handOffAccount,
-  signedInAccount,
-  type CommitScope,
-} from "../../session/session"
+import { commitSecret, handOffAccount, signedInAccount, type CommitScope } from "../session/session"
 import type { SignInDeps } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 
 /** The session a sign-in starts in on this page: its auth, device keys and page. */

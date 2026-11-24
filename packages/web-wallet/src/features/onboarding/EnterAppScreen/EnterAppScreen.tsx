@@ -7,7 +7,6 @@ import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useSession } from "../../../session/session"
-import { signInDeps } from "../../identity/signInDeps"
 import { EndpointsModal } from "../../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
@@ -88,7 +87,7 @@ export function EnterAppScreen() {
       openSignInFlow(
         {
           session: opened,
-          signIn: signInDeps(opened),
+          signIn: opened.page.signInDeps(opened),
           origin: location.origin,
           rules: askRules,
           dev: import.meta.env.DEV,

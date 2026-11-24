@@ -49,7 +49,6 @@ import { isPasskeyPolicyError } from "@obsidion/passkey-web"
 import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { GateStep } from "../../identity/PhoneSteps"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
-import { signInDeps } from "../../identity/signInDeps"
 import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { failureCode, fireEvent } from "../../../lib/analytics"
@@ -455,7 +454,7 @@ export function ManualSweepAction({
       const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
           obsidionWallet,
-          signInDeps(session),
+          session.page.signInDeps(session),
           record.l2Address,
           undefined,
           gate,
