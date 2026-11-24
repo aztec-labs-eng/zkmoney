@@ -15,7 +15,7 @@ import {
   type SpeedOutcome,
 } from "../../../withdraw/speedChoice"
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
-import { addCost, feeSplit } from "../../backupCost"
+import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { reportPaySubmitted } from "../../backupFunnel"
 import { costCopy, holdCopy } from "../../backupPasskeyCopy"
 import type { BackupPayFacts, BackupScreenProps } from "../../backupScreen"

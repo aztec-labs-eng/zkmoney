@@ -5,6 +5,7 @@ import {
   backupLinks,
   FUNDING_STATUS,
   fundingFits,
+  getOxideToken,
   isMoveSettled,
   operationIndex,
   unreadDeposits,
@@ -39,7 +40,12 @@ import { useOldVersionHoldings } from "../migration/useOldVersionHoldings"
 import { useUpgradeLock } from "../migration/useUpgradeLock"
 import { gatedLinks } from "@obsidion/wallet-features/backupPasskey/backupEntryGate"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
-import { moveCount, readMoveBalances, spendShapes, type MoveBalance } from "./backupMoveTokens"
+import {
+  moveCount,
+  readMoveBalances,
+  spendShapes,
+  type MoveBalance,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupMoveTokens"
 
 /** What the entry reads off the chain before it can be pressed. */
 export interface ChainFacts {
@@ -123,7 +129,12 @@ export async function readChainReads(
         throw err
       }),
     ),
-    readMoveBalances(chain, spendShapes(wallet, contractService, keys.account.getAddress())),
+    readMoveBalances(
+      chain,
+      spendShapes(wallet, keys.account.getAddress(), (token) =>
+        getOxideToken(wallet, contractService, token),
+      ),
+    ),
   ])
   return { funding, ...main!, others }
 }

@@ -102,7 +102,7 @@ import {
   moveCount,
   readMoveBalances,
   spendShapes,
-} from "./backupMoveTokens"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
 import { fundingSummary } from "./backupPasskeyCopy"
 import {
@@ -651,7 +651,12 @@ export async function buildBackupFlowDeps(input: {
         }),
         liveFunding(0n),
         readBackupAddTakesMs(session.burnDurations, session.page, wallet.node),
-        readMoveBalances(chain, spendShapes(wallet, contractService, keys.account.getAddress())),
+        readMoveBalances(
+          chain,
+          spendShapes(wallet, keys.account.getAddress(), (token) =>
+            getOxideToken(wallet, contractService, token),
+          ),
+        ),
         client.getBlockNumber(),
         linksOf(keys.account.getAddress().toString()).then(({ open }) => open),
       ])

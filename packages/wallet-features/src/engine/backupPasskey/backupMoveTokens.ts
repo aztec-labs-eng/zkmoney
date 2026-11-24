@@ -1,16 +1,15 @@
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import {
-  getOxideToken,
   planMove,
   requireTupleField,
   unreadDeposits,
   type ChainFacts,
   type ChainReads,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   readSpendShape,
-  type ContractService,
   type ObsidionWallet,
+  type OxideTokenContract,
   type SpendShape,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
@@ -45,13 +44,15 @@ export interface MoveBalance {
   cap: bigint
 }
 
-/** How `owner` holds each token, read off its notes in `wallet`. */
+/** How `owner` holds each token, read off its notes in `wallet` through the contract `tokenOf` gives. */
 export const spendShapes =
-  (wallet: ObsidionWallet, contractService: ContractService, owner: AztecAddress) =>
+  (
+    wallet: ObsidionWallet,
+    owner: AztecAddress,
+    tokenOf: (token: string) => Promise<OxideTokenContract>,
+  ) =>
   (token: string): Promise<SpendShape> =>
-    getOxideToken(wallet, contractService, token).then((oxide) =>
-      readSpendShape(wallet, oxide, owner),
-    )
+    tokenOf(token).then((oxide) => readSpendShape(wallet, oxide, owner))
 
 /** Each balance a backup add moves, as `shapeOf` reads it, Main Account's first. */
 export async function readMoveBalances(

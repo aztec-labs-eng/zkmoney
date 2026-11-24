@@ -39,7 +39,10 @@ import {
 } from "@obsidion/sdk"
 import { usdAtomicFloor } from "../../ui/format"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
-import { backupMoveTokens, moveCap } from "./backupMoveTokens"
+import {
+  backupMoveTokens,
+  moveCap,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupMoveTokens"
 import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
 
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */

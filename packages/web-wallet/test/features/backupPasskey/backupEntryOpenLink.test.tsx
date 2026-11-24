@@ -41,9 +41,9 @@ vi.mock("../../../src/config/oxideTuple", () => ({
 let moving = [{ token: "0xmain", cap: 5n * DAI }]
 /** What each balance the add moves holds on chain. */
 let held = 3n * DAI
-vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOriginal) => ({
+vi.mock("../../../../wallet-features/src/engine/backupPasskey/backupMoveTokens", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("../../../src/features/backupPasskey/backupMoveTokens")
+    typeof import("../../../../wallet-features/src/engine/backupPasskey/backupMoveTokens")
   >()),
   readMoveBalances: async () =>
     moving.map(({ token, cap }) => ({

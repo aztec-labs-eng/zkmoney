@@ -49,7 +49,7 @@ const h = vi.hoisted(() => {
 })
 
 const fakeAuth = () => h.auth
-vi.mock("../../../src/features/backupPasskey/backupMoveTokens", () => ({
+vi.mock("../../../../wallet-features/src/engine/backupPasskey/backupMoveTokens", () => ({
   backupMoveTokens: async () => (h.savingsTuple ? [MAIN_L2, SAVINGS_L2] : [MAIN_L2]),
   moveCap: async (_reads: unknown, token: string) =>
     h.caps[token === SAVINGS_L2 ? SAVINGS_PORTAL : h.feeTuple.portal!] ?? 10n ** 19n,

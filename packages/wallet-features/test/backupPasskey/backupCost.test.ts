@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { addCost, feeSplit } from "../../../src/features/backupPasskey/backupCost"
+import { addCost, feeSplit } from "../../src/backupPasskey/backupCost"
 
 const DAI = 10n ** 18n
 /** Base units from hundredths of a cent, so a test can name a figure that rounds. */

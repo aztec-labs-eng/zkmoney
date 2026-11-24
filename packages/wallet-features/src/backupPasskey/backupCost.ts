@@ -1,6 +1,6 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import type { BackupFundingSplit } from "@obsidion/front-core"
-import { toCents } from "../../ui/format"
+import type { BackupFundingSplit } from "@obsidion/front-core/headless"
+import { toCents } from "../format"
 
 /** What the add takes from the balance, in whole cents. */
 export interface AddCost {
