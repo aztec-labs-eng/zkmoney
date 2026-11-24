@@ -155,7 +155,10 @@ import {
   registrationRederive,
   registrationRefunds,
 } from "@obsidion/wallet-features/engine/registration/registrationTasks"
-import { buildWebDetectionDeps } from "../features/registration/webRegistration"
+import {
+  buildWebDetectionDeps,
+  registrationRebuildFront,
+} from "../features/registration/webRegistration"
 import { runDetectionTick } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "@obsidion/front-core"
@@ -763,7 +766,7 @@ export function sessionFront(
       slot: slotExecutor(wallet, { ...session, sipaKeys, sipaDiscovery }),
       registration: registrationExecutor(
         wallet,
-        session.page.config,
+        registrationRebuildFront(session.page.config, registrationBroadcasts),
         registrationBroadcasts,
         contractService,
       ),
@@ -1009,6 +1012,12 @@ declare module "@obsidion/front-core" {
   interface SessionParts {
     requests: Requests
     demoDepositAddress: ((tag: string) => ShownAddress) | undefined
+    registrationPayloads: RegistrationPayloads
+    oweRegistrationBroadcast: NonNullable<OxideResumeDeps["oweBroadcast"]>
+    holdBroadcast: (address: string) => () => void
+  }
+  interface SessionTasks {
+    sipaBroadcasts: Task
   }
   interface SessionTasks {
     bridgeInTracker: Task

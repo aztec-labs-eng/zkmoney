@@ -155,6 +155,7 @@ import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
 } from "../broadcasts/registrationExecutor"
+import { registrationRebuildFront } from "../registration/webRegistration"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
@@ -1275,7 +1276,12 @@ async function registrationPublish(
   }
   let built: Awaited<ReturnType<typeof registrationBroadcastPayload>>
   try {
-    built = await registrationBroadcastPayload(deps.wallet, config, record, deps.session)
+    built = await registrationBroadcastPayload(
+      deps.wallet,
+      registrationRebuildFront(config, deps.session),
+      record,
+      deps.session,
+    )
   } catch (err) {
     throw new RegistrationFundingError(
       "unpublished",

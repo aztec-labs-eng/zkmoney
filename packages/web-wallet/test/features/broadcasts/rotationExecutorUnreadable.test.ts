@@ -24,6 +24,7 @@ describe("the rotation executor over records that do not read", () => {
       {} as ObsidionWallet,
       {
         backupRotations: testRotations(backend),
+        page: { now: () => Date.now() },
       } as ExecutorSession,
     )
     const attempt = { onTxHash: async () => {} }
