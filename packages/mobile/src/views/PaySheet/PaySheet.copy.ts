@@ -72,4 +72,20 @@ export const copy = {
       leave: "Leave",
     },
   },
+  /** The demo's words: its payments run on sample funds, and nothing is sent. */
+  demo: {
+    /** Over the title. */
+    pill: "Demo",
+    /** Under the button, in place of the paylink's note. */
+    note: "This is a demo. Nothing is sent, and no funds move.",
+    /** The passkey step, which the demo simulates. */
+    passkey: {
+      title: "Simulated passkey approval",
+      line: "In the real app, your passkey approves this.",
+    },
+    ready: {
+      note: "This is a demo paylink. It opens nothing, and nobody can claim it.",
+      shareText: "A zk.money demo paylink for {amount}. It opens nothing.",
+    },
+  },
 }

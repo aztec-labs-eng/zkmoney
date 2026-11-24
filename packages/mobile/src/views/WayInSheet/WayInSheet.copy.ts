@@ -50,6 +50,8 @@ export const copy = {
     cancel: "Cancel",
     wrong: "That isn't this account's @tag.",
   },
+  /** The demo's link, when the way in offers one in place of the hold on the title. */
+  demo: "Try the demo",
   /** After a sign-out whose delete failed. */
   dataStayed: "You're logged out, but the app couldn't remove the account's data from this phone.",
 }
