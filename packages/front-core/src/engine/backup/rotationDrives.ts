@@ -1,4 +1,5 @@
-import type { BackupRotationRecord, RotationDrive } from "@obsidion/front-core"
+import type { RotationDrive } from "../../core/rotation/rotationDriver"
+import type { BackupRotationRecord } from "./backupRotations"
 
 /**
  * Whether the record changes the account at `address`: the one-key account its change was built
