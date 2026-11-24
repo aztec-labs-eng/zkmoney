@@ -84,12 +84,12 @@ import type { BridgeOutChain } from "../bridgeOutQuote"
 import { verdictFromFacts } from "@obsidion/wallet-features/withdraw/addressFacts"
 import { useAddressFacts } from "../useAddressFacts"
 import {
-  ETHERFI_CONTACT_NAME,
   ETHERFI_RECEIVE_ASSETS,
   etherfiRoutes,
   ETHERFI_SHARE_ADDRESS_URL,
   useSavedEtherfiAddress,
 } from "../etherfi"
+import { ETHERFI_CONTACT_NAME } from "../etherfiContact"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { useEtherfiAddressVerdict } from "../useEtherfiAddressVerdict"
 import {
@@ -106,7 +106,7 @@ import { useWithdrawals } from "../useWithdrawals"
 import { ratePrivacy } from "../useWalletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { isEtherfiContact, useSavedL1Wallets } from "../../../session/savedL1Wallets"
-import type { WithdrawFlowEntry } from "../../../session/routeStates"
+import type { WithdrawFlowEntry } from "./withdrawStart"
 import { FEE_UNAVAILABLE_COPY, useSwapSimulation } from "../withdrawQuote"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { mainTransferAsset, receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"

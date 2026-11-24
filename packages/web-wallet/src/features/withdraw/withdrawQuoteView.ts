@@ -6,7 +6,9 @@ import type { Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   NOMINAL_USD_VALUATION,
+  decimalPlaces,
   exceedsBalance,
+  isDecimalAmount,
   withdrawalMaxNet,
   type BalanceView,
   fasterIsWorthIt,
@@ -16,7 +18,6 @@ import {
 } from "@obsidion/front-core"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { parseUnits } from "viem"
-import { amountError, chargedAmount } from "../../ui/format"
 import { withdrawalLimitProblem } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import type { BridgeOutChoice } from "./bridgeOut"
 import {
@@ -184,12 +185,9 @@ function decimalsOf(onL1: boolean, coin: WithdrawalReceiveAsset, chainId: number
   return coin === "USDC" || coin === "USDT" ? STABLE_DECIMALS : DEFAULT_DECIMALS
 }
 
-const parsed = (text: string, decimals: number): bigint | undefined => {
-  const charged = chargedAmount(text, "0", decimals)
-  return charged !== undefined && !amountError(text, decimals)
-    ? parseUnits(charged, decimals)
-    : undefined
-}
+/** Typed text in base units; undefined unless it is a number within `decimals` places. */
+const parsed = (text: string, decimals: number): bigint | undefined =>
+  isDecimalAmount(text) && decimalPlaces(text) <= decimals ? parseUnits(text, decimals) : undefined
 
 /** What the burn asks of the quotes: the route, its units, From and the gas share. */
 export function withdrawAsks(

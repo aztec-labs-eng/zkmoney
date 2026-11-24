@@ -32,7 +32,7 @@ import {
   type WithdrawQuotes,
 } from "../../../src/features/withdraw/withdrawQuoteView"
 import { openL1Wallet } from "../../../src/session/l1Wallet"
-import { testWagmi } from "../../support/page"
+import { testPlatform, testWagmi } from "../../support/page"
 import { testQuery } from "../../support/query"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
@@ -166,6 +166,7 @@ function harness(initial: WithdrawState, over: Partial<WithdrawFlowDeps> = {}) {
     send: fakeGateway().send,
     auth,
     passkey: { isCancelled: isPasskeyCancelled },
+    platform: testPlatform(),
     saveRecipient: async (plan) => void saved.push(plan),
     recordBurn: async () => {},
     l1Wallet: openL1Wallet({ wagmi: testWagmi }),

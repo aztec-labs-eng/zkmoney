@@ -30,8 +30,7 @@ import {
   type BridgeOutPriced,
 } from "../../features/withdraw/bridgeOutQuote"
 import type { L1AddressActivity } from "@obsidion/front-core"
-import { ETHERFI_CONTACT_NAME } from "../../features/withdraw/etherfi"
-import { ETHERFI_PROVIDER } from "../../session/savedL1Wallets"
+import { ETHERFI_CONTACT_NAME, ETHERFI_PROVIDER } from "../../features/withdraw/etherfiContact"
 import type { FreshQuote } from "@obsidion/wallet-features/engine/withdraw/freshAddressGateway"
 import type { WithdrawStep } from "../../features/withdraw/withdrawQuoteView"
 import type { WithdrawStart } from "../../features/withdraw/WithdrawFlow/withdrawStart"
