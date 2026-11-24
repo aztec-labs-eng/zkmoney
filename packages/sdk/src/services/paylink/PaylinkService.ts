@@ -898,6 +898,7 @@ export class PaylinkService extends ServiceBase {
         // sign/prove/submit until the UI resolves it. Already on
         // `BaseServiceMethodOptions`; behavior-neutral when absent.
         confirmGate: options?.confirmGate,
+        onTxHash: options?.onTxHash,
       },
     )
 
