@@ -34,7 +34,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   },
 }))
 
-const { viewLink } = await import("../../../src/features/paylink/sponsoredPaylink")
+const { viewLink } = await import("@obsidion/wallet-features/engine/paylink/sponsoredPaylink")
 const { browserHost } = await import("../../../src/app/browserHost")
 const page = {
   config,

@@ -1,3 +1,5 @@
+import type { MetadataMigrationPhase } from "@obsidion/front-core/headless"
+
 /**
  * - `checking`: what the account holds on old versions, or whether it must upgrade, is not known yet.
  * - `offered`: there is something to move, or the account's registration to update, and no run.
@@ -13,3 +15,12 @@ export type UpgradeState =
   | "running"
   | "stopped"
   | "failed"
+
+/** Where the account's upgrade stands, as the mount derives it. */
+export interface UpgradeStatus {
+  state: UpgradeState
+  /** Where a running or stopped run stands. */
+  phase?: MetadataMigrationPhase
+  /** The upgrade also updates the account's registration for this version. */
+  registration: boolean
+}

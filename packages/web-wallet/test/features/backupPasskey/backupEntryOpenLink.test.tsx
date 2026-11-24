@@ -33,17 +33,13 @@ vi.mock("../../../src/features/migration/useUpgradeLock", () => ({
   useUpgradeLock: () => ({ state: "released" }),
 }))
 const DAI = 10n ** 18n
-vi.mock("../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({}),
-  requireTupleField: () => "0x",
-}))
 /** What the add moves, as each test sets it: Main Account's token, and Savings' shares. */
 let moving = [{ token: "0xmain", cap: 5n * DAI }]
 /** What each balance the add moves holds on chain. */
 let held = 3n * DAI
-vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOriginal) => ({
+vi.mock("../../../../wallet-features/src/engine/backupPasskey/backupMoveTokens", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("../../../src/features/backupPasskey/backupMoveTokens")
+    typeof import("../../../../wallet-features/src/engine/backupPasskey/backupMoveTokens")
   >()),
   readMoveBalances: async () =>
     moving.map(({ token, cap }) => ({
@@ -64,7 +60,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { useBackupEntryFacts } = await import(
-  "../../../src/features/backupPasskey/backupPasskeyFacts"
+  "../../../src/features/backupPasskey/useBackupEntryFacts"
 )
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
@@ -130,7 +126,7 @@ beforeEach(async () => {
   )
   assignReads(open.page.chain, {
     currentTxAmountCap: async () => 5n * DAI,
-    feeTokenBridgeTuple: async () => ({}),
+    feeTokenBridgeTuple: async () => ({ plainWithdrawalExecutor: "0x" }),
   })
   Object.assign(open, {
     wallet: fixed("wallet", {

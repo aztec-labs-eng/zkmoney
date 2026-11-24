@@ -61,8 +61,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   createOxideL1Reader: () => ({ readAuthKeysCounted: h.readAuthKeysCounted }),
-  resolveOxideIdentity: h.resolveOxideIdentity,
-  deriveBootstrapKey: () => ({ address: `0x${"b0".repeat(20)}` }),
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys })
@@ -100,6 +98,10 @@ const chain = () => ({
   wallet: h.obsidionWallet,
   contractService: {},
   oxideGenerations: async () => ({ kind: "generations" } as never),
+  keyReads: {
+    resolveOxideIdentity: h.resolveOxideIdentity,
+    deriveBootstrapKey: () => ({ address: `0x${"b0".repeat(20)}` as const }),
+  },
 })
 
 const flush = async (rounds = 1) => {

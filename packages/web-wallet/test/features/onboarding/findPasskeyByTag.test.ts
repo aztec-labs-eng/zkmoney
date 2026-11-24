@@ -6,12 +6,12 @@
  * lands, and an `unknown` the glue can tell apart. Plus the lookup glue over the L1 reader.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
+import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WebSignIn } from "../../../src/features/identity/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
-import { testPage, pageOver, testCore } from "../../support/page"
+import { testPage, pageOver, testCore, testPlatform } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { closeSession, commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
@@ -25,13 +25,11 @@ import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
 import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
-import { backupPasskeyOutcomeFor } from "../../../src/lib/backupPasskeyTelemetry"
 
 const h = vi.hoisted(() => ({
   service: undefined as unknown,
   addWebauthnAccount: vi.fn(),
   readNameOf: vi.fn(),
-  readAuthKeys: vi.fn(),
   readAuthKeysCounted: vi.fn(),
   getCode: vi.fn(),
   resolveSignInTagForCommit: vi.fn(),
@@ -69,10 +67,6 @@ const loadOxideGenerations = vi.fn(async () => ({
     },
   ],
 }))
-vi.mock("../../../src/config/oxideTuple", () => ({
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
-  l1PublicClient: () => ({}),
-}))
 vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) => {
   const original = await importOriginal<
     typeof import("../../../src/platform/storage/activeStorage")
@@ -80,39 +74,50 @@ vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) =>
   h.storageIdFromSecret.mockImplementation(original.storageIdFromSecret)
   return { ...original, storageIdFromSecret: h.storageIdFromSecret }
 })
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  createOxideL1Reader: () => ({
-    readNameOf: h.readNameOf,
-    readAuthKeys: h.readAuthKeys,
-    readAuthKeysCounted: h.readAuthKeysCounted,
-    getCode: h.getCode,
-  }),
-}))
 
-const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
+const { enterWithPasskey } = await import(
+  "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
+)
 const { isCommittedFailure } = await import(
   "@obsidion/wallet-features/engine/identity/passkeyAccount"
 )
 const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
 const { collectOnboardingKeys } = await import("../../../src/session/account")
-const byTag = await import("../../../src/features/onboarding/findPasskeyByTag")
+const byTag = await import("@obsidion/wallet-features/engine/onboarding/findPasskeyByTag")
 const { diagnoseUnknown } = byTag
-/** A page whose Registry answers with the suite's sign-in resolution. */
-const registryPage = {
-  config: {},
-  chain: { resolveTag: (tag: string) => h.resolveSignInTagForCommit(tag) },
-} as never
-const lookup = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: registryPage })
-const miss = (e: object, t: string) => byTag.diagnoseMiss(e as never, t, registryPage)
 const {
   composeWireNameHash,
   credentialIdHash,
   credentialIdToMetadata,
   deriveBootstrapKey,
+  MAX_PASSKEY_CANDIDATES,
   parseKeyMetadata,
+  readInstalledPasskeyKey,
   sealMasterKey,
 } = await import("@obsidion/front-core")
+/** The page's L1 reads: an account's installed keys, and the installed-key read over them. */
+const l1Reads = {
+  readAuthKeys: (account: string) => h.readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
+  readInstalledPasskeyKey: (
+    ...[masterKeys, pubkeyCandidates, deps]: Parameters<Page["readInstalledPasskeyKey"]>
+  ) =>
+    readInstalledPasskeyKey(masterKeys, pubkeyCandidates, {
+      ...deps,
+      reader: {
+        readNameOf: h.readNameOf,
+        readAuthKeysCounted: h.readAuthKeysCounted,
+        getCode: h.getCode,
+      },
+    }),
+}
+/** A page whose Registry answers with the suite's sign-in resolution. */
+const registryPage = {
+  config: {},
+  chain: { resolveTag: (tag: string) => h.resolveSignInTagForCommit(tag) },
+  ...l1Reads,
+} as never
+const lookup = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: registryPage })
+const miss = (e: object, t: string) => byTag.diagnoseMiss(e as never, t, registryPage)
 const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
 
 const ADDR = `0x${"aa".repeat(32)}`
@@ -125,7 +130,8 @@ const page = {
   config: { rpId: "localhost" },
   chain,
   oxideGenerations: loadOxideGenerations,
-  platform: { passkey: { backupPasskeyOutcomeFor } },
+  platform: testPlatform(),
+  ...l1Reads,
 } as never
 const account = {
   getAddress: () => ({ toString: () => ADDR }),

@@ -5,23 +5,44 @@
 import type { Pace } from "@obsidion/core/cadence"
 import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
 import {
+  AmbiguousPasskeyError,
+  currentDevicePosture,
+  passkeysSupported,
+  currentMacCopyMayBeWrong,
+  currentUserAgentInfoSync,
+  inAppBrowserRefusal,
+  isBlockedPromptError,
   isPasskeyCancelled,
   isPasskeyPolicyError,
+  isPhysicalOnly,
+  LaptopPasskeyRefusedError,
   mayStartLaptopCeremony,
+  NoPrfError,
+  NoWalletForPasskeyError,
+  isNoCredentialError,
+  passkeyExtensionFor,
+  passkeyWritten,
   PhoneUnreachableError,
+  providerNameFor,
   routeForChoice,
+  signInKeyChoices,
 } from "@obsidion/passkey-web"
 import { requestLinkOrigin } from "@obsidion/wallet-features/engine/requests/requestLinkCreation"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"
-import { zkMoneyLinkHostEnabled } from "../config/features"
+import {
+  e2ePaylinkGraceSeconds,
+  emailLockedLinksEnabled,
+  zkMoneyLinkHostEnabled,
+} from "../config/features"
 import { errorCopy, errorMessage } from "../errors/catalog"
 import { showErrorModal, showReportableError } from "../errors/errorModal"
 import { noteBackupSignIn, type BackupSignInFacts } from "../features/identity/backupSignIn"
 import { PasskeyMismatchError } from "../features/identity/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../features/identity/signUpSheetOptions"
 import { desktopBridgeChannel, injectedWalletChannel } from "../features/sipa/l1ExitChannels"
+import { backupRefusal } from "../platform/auth/backupCreation"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import {
   DesktopBridgeUpdateRequiredError,
@@ -46,7 +67,7 @@ import {
   reportLanding,
 } from "../lib/analytics"
 import { backupPasskeyOutcomeFor } from "../lib/backupPasskeyTelemetry"
-import { passkeyTelemetry } from "../lib/passkeyTelemetry"
+import { holdSigningFlow, passkeyTelemetry } from "../lib/passkeyTelemetry"
 import { firstInTab } from "../lib/trafficSource"
 import { enteredIdentity, saveIdentity } from "../session/account"
 import {
@@ -84,6 +105,25 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       isRefusal: (error): error is Error => isPasskeyPolicyError(error),
       passkeyTelemetry: { begin: (context) => passkeyTelemetry.begin(context) },
       backupPasskeyOutcomeFor: (error) => backupPasskeyOutcomeFor(error),
+      written: (error) => passkeyWritten(error),
+      backupRefusal: (error) => backupRefusal(error),
+      providerName: (aaguid) => providerNameFor(aaguid),
+      isPhysicalOnly: (transports) => isPhysicalOnly(transports),
+      onLaptop: () => currentDevicePosture() === "laptop",
+      onWindows: () => currentUserAgentInfoSync().osFamily === "windows",
+      extension: () => passkeyExtensionFor(),
+      macCopyMayBeWrong: (answer) => currentMacCopyMayBeWrong(answer),
+      inAppRefusal: (error) => inAppBrowserRefusal(error),
+      blockedPrompt: (error) => isBlockedPromptError(error),
+      noPrfManager: (error) => (error instanceof NoPrfError ? error.manager : undefined),
+      appleRefusedHere: (error) =>
+        error instanceof LaptopPasskeyRefusedError && error.appleRefusedHere,
+      keyChoices: (keys) => signInKeyChoices(keys),
+      ambiguousPasskey: () => new AmbiguousPasskeyError(),
+      noWalletForPasskey: () => new NoWalletForPasskeyError(),
+      noCredential: (error) => isNoCredentialError(error),
+      onPhone: () => currentDevicePosture() === "phone",
+      supported: () => passkeysSupported(),
     },
     session: {
       activeNamespace,
@@ -134,6 +174,8 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       failureCode: (error) => failureCode(error),
       firstInTab: (name) => firstInTab(name),
       lapTimer: () => lapTimer(),
+      signingFlow: (flow) => holdSigningFlow(flow),
+      backupSignIn: (outcome, facts) => noteBackupSignIn(outcome, facts),
     },
     links: {
       // Read when a link is built: a suite that stubs `location` does so after the page opens.
@@ -141,6 +183,8 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
         return location.origin
       },
       linkHost: zkMoneyLinkHostEnabled,
+      emailLocked: emailLockedLinksEnabled,
+      ...(e2ePaylinkGraceSeconds ? { claimGraceSeconds: BigInt(e2ePaylinkGraceSeconds) } : {}),
       requestOrigin: (network) => requestLinkOrigin(location.origin, network),
     },
   }

@@ -3,10 +3,15 @@
  * another generation's session when that node runs another Aztec generation.
  */
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { SourceChain } from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
+import type {
+  OpenSourceChain,
+  SourceChain,
+} from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
 import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
 import { openSourceGenerationSession, type SourcePage } from "./sourceGeneration"
 import { openSourceRollupWallet, type SourceRollupWallet } from "./sourceRollupWallet"
+
+type SourceAuth = Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">
 
 /** The account on a retired tuple's rollup; the active wallet when the tuple is on this rollup. */
 export async function sourceChain(
@@ -14,7 +19,7 @@ export async function sourceChain(
   active: SourceRollupWallet,
   current: OxideEnvTuple,
   historic: OxideEnvTuple,
-  auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">,
+  auth: SourceAuth,
 ): Promise<SourceChain> {
   if (historic.rollupVersion === current.rollupVersion) return { kind: "pxe", ...active }
   const { config } = page
@@ -29,3 +34,9 @@ export async function sourceChain(
     }
   return { kind: "pxe", ...(await openSourceRollupWallet(config, nodeUrl, active, auth)) }
 }
+
+/** {@link sourceChain} on `page` with `auth`, as the migration's readers take it from their caller. */
+export const sourceChainOpener =
+  (page: SourcePage, auth: SourceAuth): OpenSourceChain =>
+  (active, current, historic) =>
+    sourceChain(page, active, current, historic, auth)

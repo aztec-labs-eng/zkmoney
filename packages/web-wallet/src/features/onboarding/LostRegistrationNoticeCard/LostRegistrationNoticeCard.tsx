@@ -5,7 +5,7 @@ import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useSession } from "../../../session/session"
 import { acknowledgeLostRegistration, lostRegistrationNotice } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
-import copy from "./LostRegistrationNoticeCard.copy"
+import copy from "@obsidion/wallet-features/onboarding/LostRegistrationNoticeCard/LostRegistrationNoticeCard.copy"
 
 const COPY = {
   taken: { ...copy.taken, to: "/claim" },

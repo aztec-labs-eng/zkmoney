@@ -25,7 +25,7 @@ import { ContractAddressesModal } from "../ContractAddressesModal"
 import { PasskeysSheet } from "../PasskeysSheet/PasskeysSheet"
 import protectionCopy from "../../features/backupPasskey/AccountProtection/AccountProtection.copy"
 import { useBackupRotation } from "../../features/backupPasskey/backupRotations"
-import { selectAddBadge } from "../../features/backupPasskey/backupScreen"
+import { selectAddBadge } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { useProtection } from "../../features/backupPasskey/useProtection"
 import { fmt } from "../../lib/fmt"
 import { allowanceRowValue } from "@obsidion/wallet-features/allowance/allowanceView"
@@ -43,14 +43,18 @@ import {
 } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
-import { claimChosenName } from "../../features/onboarding/oxideOnboarding"
-import { selectHistoryRow } from "../../features/backupPasskey/accountHistory"
+import { claimChosenName } from "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
+import { askRules } from "../../features/registration/askRules"
+import { selectHistoryRow } from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
 import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
-import historyCopy from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
+import historyCopy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import usageDataCopy from "../usageData.copy"
 import copy from "./SettingsScreen.copy"
 
 // ponytail: hoist to config once a FAQ page exists.
+/** The chosen-name claim under this build's asks. */
+const claimName = claimChosenName(askRules)
+
 const FAQ_URL = "https://docs.zk.money/docs/faq"
 const X_URL = "https://x.com/zk_money"
 
@@ -410,7 +414,7 @@ export function SettingsScreen() {
       {modal === "name" && identity?.handle && (
         <ChooseNameSheet
           tag={identity.handle}
-          claim={claimChosenName}
+          claim={claimName}
           onClose={() => setModal(undefined)}
         />
       )}
