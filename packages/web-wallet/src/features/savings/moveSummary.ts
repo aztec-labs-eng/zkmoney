@@ -1,6 +1,6 @@
 import { holdingUsd, type HoldingPrice, type MoveDirection } from "@obsidion/front-core"
-import { fmt } from "../../lib/fmt"
-import { usdAtomicFloor } from "../../ui/format"
+import { fmt } from "@obsidion/wallet-features/fmt"
+import { usdAtomicFloor } from "@obsidion/wallet-features/format"
 import copy from "@obsidion/wallet-features/savings/moveSummary.copy"
 
 /**

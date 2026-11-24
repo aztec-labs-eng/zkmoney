@@ -67,7 +67,6 @@ import {
   WithdrawFinalizationError,
 } from "@obsidion/sdk"
 import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
-import { l1PublicClient } from "../../config/oxideTuple"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import type { SavingsLine } from "@obsidion/front-core"
@@ -76,7 +75,7 @@ import {
   sharesBurnLimitProblem,
 } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
-import { portalContract } from "@obsidion/front-core"
+import { l1PublicClient, portalContract } from "@obsidion/front-core"
 import { l1ExitChannel, walletRecoverer, type MoveSendWatch } from "../withdraw/swapRecovery"
 import {
   noteSponsoredMine,
