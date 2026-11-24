@@ -29,3 +29,9 @@ export function useMediaQuery(query: string): boolean {
 export function usePhoneLayout(): boolean {
   return useMediaQuery(atOrBelow("phone"))
 }
+
+/** At or below --breakpoint-compact: beside the narrow side navigation, a row too wide for the
+    column takes its phone layout. Phone behavior, such as a native share, stays on usePhoneLayout. */
+export function useCompactLayout(): boolean {
+  return useMediaQuery(atOrBelow("compact"))
+}

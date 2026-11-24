@@ -261,7 +261,9 @@ button.zkm-privacy-rating:focus-visible {
   color: var(--text-secondary);
   white-space: nowrap;
 }
-@media (max-width: 640px) {
+/* At or below --breakpoint-compact (960px) a stacked row takes its phone layout (Figma 2637:51110):
+   the title and its badge on top, the value and the control on a line under them. */
+@media (max-width: 960px) {
   .zkm-menu-row--stack {
     flex-wrap: wrap;
     row-gap: var(--space-12);
@@ -275,10 +277,12 @@ button.zkm-privacy-rating:focus-visible {
 }
 
 /* PillButton: the brand-gradient tone, and its disabled state. */
+/* The gradient spans the border box: from the padding box it repeats into the transparent 1px
+   border, a sliver of its far end at each side. */
 .zkm-shell-pill--brand {
   --zkm-hover-base: var(--gradient-brand);
   border-color: transparent;
-  background: var(--gradient-brand);
+  background: var(--gradient-brand) border-box;
   backdrop-filter: none;
 }
 .zkm-shell-pill:disabled {

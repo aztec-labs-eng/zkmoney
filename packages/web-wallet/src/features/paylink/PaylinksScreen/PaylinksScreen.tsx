@@ -16,7 +16,7 @@ import {
 import rowCopy from "../../../ui/activity/ActivityRow.copy"
 import entryCopy from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
 import { rowTimestamp } from "../../../ui/format"
-import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+import { useCompactLayout } from "../../../ui/usePhoneLayout"
 import { rowView, type RowItem } from "../../../ui/screens/activityView"
 import { isOutstandingLink } from "../unclaimedLink"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
@@ -37,7 +37,7 @@ export function PaylinksScreen() {
 function Paylinks() {
   const navigate = useNavigate()
   const host = useActivityHost()
-  const phone = usePhoneLayout()
+  const compact = useCompactLayout()
   const { feed } = host
   const links = feed.items.filter(isOutstandingLink) as RowItem[]
 
@@ -61,7 +61,7 @@ function Paylinks() {
       {feed.hydrated && links.length > 0 && (
         <div className={styles.list} aria-label={copy.label}>
           {links.map((item) => (
-            <PaylinkEntry key={item.id} item={item} host={host} phone={phone} />
+            <PaylinkEntry key={item.id} item={item} host={host} phone={compact} />
           ))}
         </div>
       )}
@@ -80,6 +80,7 @@ export function PaylinkEntry({
     ActivityHost,
     "linkRecovery" | "copyLink" | "copiedLinkId" | "links" | "network" | "open"
   >
+  /** The phone layout, which the compact width takes too: the actions sit under the row. */
   phone: boolean
 }) {
   const row = rowView(item)

@@ -43,10 +43,10 @@
   font-weight: 600;
   color: var(--text-primary);
 }
-/* The thread reaches the window's right edge, so its scrollbar sits there, outside the messages,
-   which keep the page's gutter (Figma 2643:55394). */
+/* The thread reaches past the messages into the gutter, so its scrollbar sits just outside them:
+   14px clear of them on a desktop (Figma 2643:54663), at the window's edge on a phone (2643:55394). */
 .thread {
-  --thread-out: var(--ww-column-inset);
+  --thread-out: var(--space-20);
   display: flex;
   flex: 1;
   flex-direction: column;

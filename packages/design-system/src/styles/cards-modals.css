@@ -1843,8 +1843,9 @@
 .zkm-page-header--back .zkm-page-header__title {
   font-size: var(--font-size-20);
 }
-/* On a phone a subpage's trailing control takes its own line under the title. */
-@media (max-width: 640px) {
+/* At or below --breakpoint-compact (960px) a subpage's trailing control takes its own line under
+   the title, so a long title is never cut short beside it. */
+@media (max-width: 960px) {
   .zkm-page-header--back:has(.zkm-page-header__trailing) {
     flex-wrap: wrap;
   }
