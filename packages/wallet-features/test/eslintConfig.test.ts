@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from "vitest"
 // src/flows/demo/. The project service gives them the package's tsconfig, as it does the files on
 // disk.
 const root = path.resolve(import.meta.dirname, "..")
-const FIXTURES = ["src/demo/*.ts", "src/demo/*.tsx", "src/flows/demo/*.ts"]
+const FIXTURES = ["src/demo/*.ts", "src/demo/*.tsx", "src/flows/demo/*.ts", "src/flows/demo/*.tsx"]
 const eslint = new ESLint({
   cwd: root,
   overrideConfig: {
@@ -137,6 +137,53 @@ describe("wallet-features lint", () => {
     const code =
       'import { memoryStore } from "@obsidion/front-core"\n\nexport const store = memoryStore\n'
     expect(await rulesFor("src/flows/demo/demoTask.ts", code)).toContain(IMPORT)
+  })
+
+  it("accepts a hook over react and front-core's ./react in src/flows/", async () => {
+    const code = [
+      'import { useSession, useStore } from "@obsidion/front-core/react"',
+      'import { useMemo } from "react"',
+      "",
+      "export function useDemo(): number {",
+      "  const { page } = useSession()",
+      "  const now = useStore(page.savingsEstimateClock)",
+      "  return useMemo(() => now + 1, [now])",
+      "}",
+      "",
+    ].join("\n")
+    expect(await rulesFor("src/flows/demo/useDemo.ts", code)).toEqual([])
+  })
+
+  it.each([
+    [
+      "react-dom",
+      'import { createRoot } from "react-dom/client"\n\nexport const root = createRoot\n',
+    ],
+    ["react-native", 'import { Platform } from "react-native"\n\nexport const os = Platform.OS\n'],
+    [
+      "the web design system",
+      'import { Button } from "@obsidion/web-ds"\n\nexport const button = Button\n',
+    ],
+    [
+      "front-core's ./assets",
+      'import * as assets from "@obsidion/front-core/assets"\n\nexport const all = assets\n',
+    ],
+  ])("rejects an import of %s in src/flows/", async (_, code) => {
+    expect(await rulesFor("src/flows/demo/useDemo.ts", code)).toContain(IMPORT)
+  })
+
+  it("rejects JSX and a browser global in src/flows/", async () => {
+    expect(
+      await rulesFor("src/flows/demo/Demo.tsx", "export const Demo = () => <div />\n"),
+    ).toContain("features/no-jsx")
+    const global = "export const useWidth = () => window.innerWidth\n"
+    expect(await rulesFor("src/flows/demo/useWidth.ts", global)).toContain(GLOBAL)
+  })
+
+  it("rejects a Selector that runs a hook from src/flows/", async () => {
+    const code =
+      'import { useDemo } from "../flows/demo/useDemo"\n\nexport const selectDemo = () => useDemo\n'
+    expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(IMPORT)
   })
 
   it.each([
