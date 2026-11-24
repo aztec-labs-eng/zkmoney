@@ -59,7 +59,7 @@ import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAcc
 import {
   pageBackupReminder,
   type BackupReminder,
-} from "../features/backupPasskey/backupReminderState"
+} from "@obsidion/wallet-features/engine/backupPasskey/backupReminderState"
 import { registrationCustody } from "@obsidion/wallet-features/engine/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "@obsidion/front-core"

@@ -1,6 +1,6 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import type { StoredRecoveryMetadata } from "@obsidion/front-core"
-import type { AddStep } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import type { StoredRecoveryMetadata } from "@obsidion/front-core/headless"
+import type { AddStep } from "../engine/backupPasskey/backupScreen"
 
 /** What the device's identity map recorded for the session's passkey, as the nudges read it. */
 type PasskeyRecord = Pick<

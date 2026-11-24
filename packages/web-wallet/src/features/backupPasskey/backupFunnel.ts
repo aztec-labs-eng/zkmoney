@@ -31,7 +31,7 @@ import type {
   EntryAction,
   EntryCondition,
 } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import type { HomeNudge } from "./backupReminder"
+import type { HomeNudge } from "@obsidion/wallet-features/backupPasskey/backupReminder"
 import {
   blockedScreen,
   type BackupAddState,

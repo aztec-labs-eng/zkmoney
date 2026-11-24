@@ -17,7 +17,7 @@ import {
   type BackupNudge,
   type BackupNudgeFacts,
   type HomeNudge,
-} from "./backupReminder"
+} from "@obsidion/wallet-features/backupPasskey/backupReminder"
 import { useBackupRotation } from "./backupRotations"
 import {
   selectAddStep,

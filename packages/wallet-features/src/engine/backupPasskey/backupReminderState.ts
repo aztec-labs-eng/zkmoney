@@ -1,4 +1,4 @@
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore } from "@obsidion/front-core/headless"
 
 /** The page's reminder state. */
 export const pageBackupReminder = () => ({
