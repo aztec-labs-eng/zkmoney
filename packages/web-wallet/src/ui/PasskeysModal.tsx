@@ -242,7 +242,9 @@ export function PasskeysModal({
               </button>
             </p>
           )}
-          {list && <AccountProtection passkeys={typeof keys === "object" ? keys.authKeyCount : 1} />}
+          {list && (
+            <AccountProtection passkeys={typeof keys === "object" ? keys.authKeyCount : 1} />
+          )}
           {keys === "unverified" && list && <p className="ww-sheet__note">{copy.unregistered}</p>}
           {typeof keys === "object" && list && (
             <section className="ww-contacts__section">
