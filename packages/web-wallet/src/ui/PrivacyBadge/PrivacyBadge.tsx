@@ -1,62 +1,40 @@
-import { Icon, PrimaryGradientButton, RowChevron } from "@obsidion/web-ds"
-import { fmt } from "../../../lib/fmt"
-import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
-import { Modal } from "../../../ui/Modal"
+import {
+  Icon,
+  PrimaryGradientButton,
+  PrivacyRing,
+  RowChevron,
+  SheetActions,
+} from "@obsidion/web-ds"
+import { fmt } from "../../lib/fmt"
+import { CornerButton } from "../flow/CornerButton/CornerButton"
+import { Modal } from "../Modal"
 import {
   privacyHeadline,
   type PrivacyLevel,
-  type PrivacyRing,
+  type PrivacyRing as PrivacyRingAnswers,
   type RingTone,
-} from "@obsidion/wallet-features/withdraw/privacyRing"
-import type { WalletPrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
-import copy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
+} from "@obsidion/wallet-features/privacyRing"
+import type { WalletPrivacy } from "@obsidion/wallet-features/walletPrivacy"
+import copy from "@obsidion/wallet-features/PrivacyBadge.copy"
 import styles from "./PrivacyBadge.module.css"
 
-const TONE_COLOR: Record<RingTone, string> = {
-  clear: "var(--accent-green)",
-  weak: "rgb(var(--ww-privacy-weak-rgb))",
-  direct: "var(--accent-pink)",
-  unknown: "#6b6f80",
-}
-
-/** The ring's segment `i`, clockwise from the top. */
-const arc = (i: number) => {
-  const r = 7
-  const point = (deg: number) => {
-    const rad = ((deg - 90) * Math.PI) / 180
-    return `${9 + r * Math.cos(rad)} ${9 + r * Math.sin(rad)}`
-  }
-  return `M ${point(i * 120 + 8)} A ${r} ${r} 0 0 1 ${point(i * 120 + 112)}`
-}
-
-function Ring({ colors, size }: { colors: string[]; size: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" aria-hidden>
-      {colors.map((color, i) => (
-        <path key={i} d={arc(i)} style={{ stroke: color }} strokeWidth={3} strokeLinecap="round" />
-      ))}
-    </svg>
-  )
-}
-
 /** Three arcs clockwise from the top: linked to you, onchain activity, public identity. */
-export function PrivacyRingIcon({ ring, size = 18 }: { ring: PrivacyRing; size?: number }) {
-  const tones = [ring.linked, ring.activity, ring.identity]
-  return <Ring colors={tones.map((tone) => TONE_COLOR[tone])} size={size} />
+export function PrivacyRingIcon({ ring, size = 18 }: { ring: PrivacyRingAnswers; size?: number }) {
+  return <PrivacyRing tones={[ring.linked, ring.activity, ring.identity]} size={size} />
 }
 
 /** The ring with one segment marked: the question that segment answers. */
 function SegmentGlyph({
   segment,
   size,
-  color = "var(--text-primary)",
+  tone = "mark",
 }: {
   segment: number
   size: number
-  color?: string
+  tone?: RingTone | "mark"
 }) {
-  const colors = [0, 1, 2].map((i) => (i === segment ? color : TONE_COLOR.unknown))
-  return <Ring colors={colors} size={size} />
+  const at = (i: number) => (i === segment ? tone : "unknown")
+  return <PrivacyRing tones={[at(0), at(1), at(2)]} size={size} />
 }
 
 const QUESTIONS = (["used", "transactions", "named"] as const).map(
@@ -123,7 +101,7 @@ export function PrivacyPopover({
       <span className="ww-privacy__rows">
         {QUESTIONS.map(([question, , field], i) => (
           <span key={field} className="ww-privacy__row">
-            <SegmentGlyph segment={i} size={14} color={TONE_COLOR[tones[i]!]} />
+            <SegmentGlyph segment={i} size={14} tone={tones[i]} />
             {question}
             <small data-tone={tones[i] === "direct" ? "direct" : undefined}>{rows[i]}</small>
           </span>
@@ -144,16 +122,16 @@ export function PrivacyPopover({
   )
 }
 
-const CLEAR: PrivacyRing = { linked: "clear", activity: "clear", identity: "clear" }
+const CLEAR: PrivacyRingAnswers = { linked: "clear", activity: "clear", identity: "clear" }
 /** A ring for each level, as the sheet shows it. */
-const LEVEL_RINGS: [PrivacyLevel, PrivacyRing][] = [
+const LEVEL_RINGS: [PrivacyLevel, PrivacyRingAnswers][] = [
   ["High", CLEAR],
   ["Medium", { ...CLEAR, activity: "weak" }],
   ["Low", { linked: "direct", activity: "weak", identity: "clear" }],
 ]
 
 /** What the ring's segments ask, and how their answers add up to a level. */
-export function PrivacyRatedModal({ onClose }: { onClose: () => void }) {
+export function PrivacyRatedModal({ note, onClose }: { note?: string; onClose: () => void }) {
   return (
     <Modal
       variant="bare"
@@ -168,6 +146,7 @@ export function PrivacyRatedModal({ onClose }: { onClose: () => void }) {
         <PrivacyRingIcon ring={CLEAR} size={56} />
         <h2>{copy.rated}</h2>
         <p>{copy.ratedBody}</p>
+        {note && <p className={styles.lead}>{note}</p>}
       </div>
       <span className={styles.legend}>
         <span data-tone="clear">{copy.legend.clear}</span>
@@ -193,12 +172,15 @@ export function PrivacyRatedModal({ onClose }: { onClose: () => void }) {
             <small>{copy.rule[level]}</small>
           </span>
         ))}
+        <p className={styles.note}>{copy.levelsNote}</p>
       </div>
-      <PrimaryGradientButton
-        title={copy.gotIt}
-        onClick={onClose}
-        className="ww-deposit-sheet__cta"
-      />
+      <SheetActions className={styles.actions}>
+        <PrimaryGradientButton
+          title={copy.gotIt}
+          onClick={onClose}
+          className="ww-deposit-sheet__cta"
+        />
+      </SheetActions>
     </Modal>
   )
 }

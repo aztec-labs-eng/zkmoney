@@ -2,6 +2,7 @@ import { getAddress } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import {
+  ETHERFI_CONTACT_NAME,
   memoryStore,
   upsertSavedL1WalletContact,
   type AddressScreener,
@@ -31,7 +32,7 @@ import {
   type BridgeOutAsk,
   type BridgeOutReads,
 } from "./bridgeOutQuote"
-import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "./etherfiContact"
+import { saveEtherfiAddress } from "./etherfiContact"
 import { submitFreshAddressWithdrawal } from "./freshAddressGateway"
 import {
   submitSponsoredWithdrawal,

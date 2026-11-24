@@ -46,3 +46,14 @@ export const FiltersWithCount: Story = {
     onClick: () => {},
   },
 }
+
+/** The brand tone beside a neutral pill, as a request row's View and Decline. */
+export const Brand: Story = {
+  args: { label: "View", size: "md", tone: "brand", onClick: () => {} },
+  render: (args) => (
+    <div style={{ display: "flex", gap: 8 }}>
+      <PillButton label="Decline" size="md" onClick={() => {}} />
+      <PillButton {...args} />
+    </div>
+  ),
+}

@@ -20,7 +20,6 @@
   --ww-surface-positive: #29312d; /* privacy and invite notices */
   --ww-surface-chip: #373737;
   --ww-warning-rgb: 255, 224, 113; /* warning notes, and the dot of waiting ones */
-  --ww-privacy-weak-rgb: 245, 197, 66; /* the weak ring tone: Medium, or an unanswered read */
   --ww-hint: rgba(var(--ink-rgb), 0.45); /* picker search hints and the search's clear button */
   --ww-hint-strong: rgba(var(--ink-rgb), 0.75); /* the clear button on hover */
   --ww-text-faint: color-mix(in srgb, var(--text-primary) 50%, transparent); /* card small print */
@@ -37,7 +36,6 @@
   --ww-surface-positive: #e4f3ea;
   --ww-surface-chip: var(--surface-track);
   --ww-warning-rgb: 128, 89, 0; /* darker than --accent-gold, so text holds over its own tint */
-  --ww-privacy-weak-rgb: var(--accent-gold-rgb);
   --ww-hint: var(--text-secondary);
   --ww-hint-strong: var(--text-primary);
   --ww-text-faint: rgba(var(--ink-rgb), 0.65);

@@ -9,17 +9,28 @@ export default {
   },
   actions: {
     decline: "Decline",
+    pay: "Pay {amount}",
     send: "Send",
     cancel: "Cancel",
-    receive: "Receive",
     request: "Request",
     requesting: "Requesting…",
+    deposit: "Deposit",
+    withdraw: "Withdraw",
+    withdrawTo: "Withdraw to {name}",
   },
   back: "Back",
   contact: "Contact",
-  me: "me",
-  rename: "Rename contact",
-  remove: "Delete contact",
+  rename: "Edit name",
+  menu: {
+    more: "More options",
+    editName: "Edit name",
+    delete: "Delete contact",
+  },
+  kind: { friend: "zk.money friend", wallet: "External wallet", app: "App" },
+  kindShort: { friend: "Friend", wallet: "External", app: "App" },
+  privacy: "{level}. {rated}",
+  // Proposed copy, pending review.
+  privacyFriend: "Paid privately on zk.money: no sender, recipient or amount is public.",
   unsaved: {
     title: "Not in your contacts",
     adding: "Adding…",
@@ -29,8 +40,12 @@ export default {
   empty: {
     title: "No transactions yet",
     payable: "Send or request funds",
-    l1: "Send or receive funds",
+    l1: "Deposit or withdraw funds",
     none: "No activity yet",
+    // Proposed copy, pending review.
+    added: "You added @{handle}",
+    // Proposed copy, pending review.
+    addedBody: "Send or request funds to start.",
   },
   requestForm: {
     amount: "Request amount",

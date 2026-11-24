@@ -92,25 +92,25 @@ import type {
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import { bridgeOutDecimals } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { verdictFromFacts } from "@obsidion/wallet-features/withdraw/addressFacts"
-import { useAddressFacts } from "@obsidion/wallet-features/flows/withdraw/useAddressFacts"
+import { verdictFromFacts } from "@obsidion/wallet-features/addressFacts"
+import { useAddressFacts } from "@obsidion/wallet-features/flows/useAddressFacts"
 import {
   ETHERFI_RECEIVE_ASSETS,
   etherfiRoutes,
   ETHERFI_SHARE_ADDRESS_URL,
 } from "@obsidion/wallet-features/withdraw/etherfi"
 import { useSavedEtherfiAddress } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
-import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/flows/withdraw/etherfiContact"
+import { ETHERFI_CONTACT_NAME } from "@obsidion/front-core"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
-import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
+import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/useEtherfiAddressVerdict"
 import { networkHasSwapStack } from "@obsidion/front-core"
 import {
   useFreshAddressAvailable,
   useSwapEscrowAvailable,
 } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
-import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
-import privacyCopy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
-import type { PrivacyRing } from "@obsidion/wallet-features/withdraw/privacyRing"
+import { PrivacyRingIcon } from "../../../ui/PrivacyBadge/PrivacyBadge"
+import privacyCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
+import type { PrivacyRing } from "@obsidion/wallet-features/privacyRing"
 import { FASTER_BLOCKED_COPY } from "../speedChoice"
 import type {
   SpeedChoice,
@@ -118,7 +118,7 @@ import type {
 } from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import { useFasterWithdrawal } from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
 import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
-import { ratePrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
+import { ratePrivacy } from "@obsidion/wallet-features/walletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"

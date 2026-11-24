@@ -17,7 +17,9 @@ function Controlled(props: Omit<TextFieldProps, "value" | "onChange">) {
 
 export const Email: Story = {
   args: { value: "", onChange: () => {} },
-  render: () => <Controlled label="Email" placeholder="example@email.com" type="email" inputMode="email" />,
+  render: () => (
+    <Controlled label="Email" placeholder="example@email.com" type="email" inputMode="email" />
+  ),
 }
 
 export const WithTrailingChip: Story = {
@@ -52,5 +54,27 @@ export const ErrorState: Story = {
     label: "Email",
     error: "That doesn't look like an email address.",
     style: { width: 340 },
+  },
+}
+
+export const TagWithSuffix: Story = {
+  args: { value: "", onChange: () => {} },
+  render: () => <Controlled label="@tag" placeholder="tag" suffix=".zk.money" />,
+}
+
+export const ValidAddress: Story = {
+  args: { value: "", onChange: () => {} },
+  render: function Render() {
+    const [value, setValue] = useState("0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0")
+    return (
+      <TextField
+        label="Paste the address"
+        value={value}
+        onChange={setValue}
+        onClear={() => setValue("")}
+        valid={value.length === 42}
+        style={{ width: 372 }}
+      />
+    )
   },
 }

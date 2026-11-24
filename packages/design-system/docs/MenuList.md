@@ -35,6 +35,10 @@ before the value and the chevron, in place of 16px. Other lists keep the default
 `wrap` lets the title and subtitle run onto more lines, for a row whose subtitle is a sentence that
 must be read whole, as the Contacts entry for requests from people not in your contacts.
 
+`titleBadge` puts a small chip beside the title, as "Not in your contacts". `stack` moves the value and
+control under the labels on a phone, across the row's full width, as a request's amount with its
+Decline and View.
+
 Use it for Portfolio's accounts, Payments' verbs, the Contacts lists and the Settings sections.
 Without `wrap`, on a phone the title and subtitle end in an ellipsis rather than wrapping. For a
 list of holdings with yields use `HoldingRow`.

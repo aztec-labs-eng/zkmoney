@@ -1,5 +1,6 @@
 /* "How privacy is rated": the header, the color key, then the questions and levels cards. */
 .sheet.sheet.sheet {
+  --sheet-actions-inset: 40px;
   gap: 24px;
   padding: 40px;
   border-radius: 24px;
@@ -24,6 +25,9 @@
   font-size: 14px;
   color: var(--text-secondary);
 }
+.head p.lead {
+  color: var(--text-primary);
+}
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -42,7 +46,7 @@
   background: var(--accent-green);
 }
 .legend [data-tone="weak"]::before {
-  background: rgb(var(--ww-privacy-weak-rgb));
+  background: rgb(var(--privacy-weak-rgb));
 }
 .legend [data-tone="direct"]::before {
   background: var(--accent-pink);
@@ -93,6 +97,14 @@
 .level small {
   margin-left: auto;
   font-size: 13px;
+}
+.note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.actions {
+  align-self: stretch;
 }
 .sheet :global(.ww-deposit-sheet__cta) {
   width: 100%;

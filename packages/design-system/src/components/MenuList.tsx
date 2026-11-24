@@ -28,6 +28,8 @@ export interface MenuListRowProps {
   /** In place of the icon disc, such as an avatar or a coin. */
   leading?: ReactNode
   title: string
+  /** A small chip beside the title, as "Not in your contacts". */
+  titleBadge?: string
   subtitle?: ReactNode
   /** Leads the subtitle line, such as a "New" `ComingSoonPill`. */
   badge?: ReactNode
@@ -57,6 +59,8 @@ export interface MenuListRowProps {
   /** A balance still being read: the `value` shimmers and is marked busy; without a `value`, a
    * shimmering placeholder stands in for it. */
   valueBusy?: boolean
+  /** On a phone the value and control move under the labels, across the row's full width. */
+  stack?: boolean
   /** "brand" puts the glyph on the brand gradient tile, as the Portfolio account rows do. */
   iconTone?: "neutral" | "brand"
   /** A section not open yet: this label on a neutral pill at the end, no chevron, not interactive. */
@@ -68,6 +72,7 @@ export function MenuListRow({
   icon,
   leading,
   title,
+  titleBadge,
   subtitle,
   badge,
   subtitleTone = "default",
@@ -86,6 +91,7 @@ export function MenuListRow({
   valueBusy,
   iconTone = "neutral",
   comingSoon,
+  stack,
 }: MenuListRowProps) {
   const interactive = !!onClick && !dimmed && !comingSoon && control === undefined
   const subtitleLine = subtitle !== undefined && (
@@ -118,7 +124,14 @@ export function MenuListRow({
             </span>
           )))}
       <span className="zkm-menu-row__labels">
-        <span className="zkm-menu-row__title">{title}</span>
+        {titleBadge ? (
+          <span className="zkm-menu-row__head">
+            <span className="zkm-menu-row__title">{title}</span>
+            <span className="zkm-menu-row__badge">{titleBadge}</span>
+          </span>
+        ) : (
+          <span className="zkm-menu-row__title">{title}</span>
+        )}
         {badge !== undefined ? (
           <span className="zkm-menu-row__subline">
             {badge}
@@ -165,6 +178,7 @@ export function MenuListRow({
     wrap && "zkm-menu-row--wrap",
     tight && "zkm-menu-row--tight",
     footer !== undefined && "zkm-menu-row--footer",
+    stack && "zkm-menu-row--stack",
   ]
     .filter(Boolean)
     .join(" ")

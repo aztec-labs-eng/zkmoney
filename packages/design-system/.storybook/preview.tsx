@@ -3,6 +3,7 @@ import { ZkMoneyRoot } from "@obsidion/web-ds"
 
 import "../src/styles/styles.css"
 import "../src/styles/cards-modals.css"
+import "../src/styles/contacts.css"
 import "../fonts/fonts.css"
 
 const preview: Preview = {

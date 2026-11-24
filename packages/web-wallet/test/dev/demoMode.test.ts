@@ -486,7 +486,7 @@ describe("activity scenario", () => {
     })
     expect((await withdrawalStore()).list.get().records.length).toBeGreaterThan(0)
     expect((await depositRecords()).length).toBeGreaterThan(0)
-    expect(await seededSession().contacts?.all()).toHaveLength(6)
+    expect(await seededSession().contacts?.all()).toHaveLength(7)
 
     const requests = seededSession().requests.view.get()
     expect(
