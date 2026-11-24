@@ -52,7 +52,7 @@ vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (im
   )
 })
 
-vi.mock("../../../../src/features/token/useTxAmountCap", () => ({
+vi.mock("../../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 10_000n * 10n ** 18n,
   useRowTxAmountCap: () => 10_000n * 10n ** 18n,
 }))

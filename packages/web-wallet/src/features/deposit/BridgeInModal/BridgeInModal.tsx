@@ -61,7 +61,7 @@ import {
   bridgeInFees,
   selectQuote,
 } from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
-import { useRowTxAmountCap } from "../../token/useTxAmountCap"
+import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { useFundingCapacity } from "@obsidion/wallet-features/flows/deposit/useFundingCapacity"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
 import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
@@ -320,7 +320,7 @@ export function BridgeInModal({
   const landed = sweepFee && lands ? sweepFee.arriving(lands) : undefined
   // The portal's say on the quote: what most lands against the cap and capacity, what is sent
   // against the published limit at the quote's own rate.
-  const txAmountCap = useRowTxAmountCap(landing?.settlesIn)
+  const txAmountCap = useRowTxAmountCap(session, landing?.settlesIn)
   const minimumAtomic = fixed || !landing ? 0n : parseUnits("1", landing.decimals)
   const landingValuation =
     landing &&

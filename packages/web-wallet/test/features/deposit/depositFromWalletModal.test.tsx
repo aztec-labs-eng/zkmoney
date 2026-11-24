@@ -54,9 +54,9 @@ const deposit = vi.fn(async (_params: DepositParams) => ({
 const useL1TokenBalance = vi.hoisted(() => vi.fn())
 const TX_AMOUNT_CAP = vi.hoisted(() => 5166n * 10n ** 18n)
 const rowCap = vi.hoisted(() => ({ asked: [] as (string | undefined)[], twoRows: false }))
-vi.mock("../../../src/features/token/useTxAmountCap", () => ({
+vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
   useTxAmountCap: () => TX_AMOUNT_CAP,
-  useRowTxAmountCap: (rowToken?: string) => {
+  useRowTxAmountCap: (_session: unknown, rowToken?: string) => {
     rowCap.asked.push(rowToken)
     return TX_AMOUNT_CAP
   },

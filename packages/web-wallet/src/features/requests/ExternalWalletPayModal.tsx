@@ -70,7 +70,7 @@ import {
   holdPayment,
   paymentHeld,
 } from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
-import { useRowTxAmountCap } from "../token/useTxAmountCap"
+import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { openPayFlow } from "@obsidion/wallet-features/flows/requests/payFlow"
 import { payFixedAmounts } from "@obsidion/wallet-features/flows/requests/payTransition"
@@ -112,7 +112,7 @@ export function ExternalWalletPayModal({
   const depositTokens = useDepositTokens(session)
   // The request names the token it is paid in: the cap and bucket of the row that token settles on apply.
   const rowToken = settlementToken(depositTokens, result.token) ?? result.token
-  const txAmountCap = useRowTxAmountCap(rowToken)
+  const txAmountCap = useRowTxAmountCap(session, rowToken)
   const { page } = session
   const { config } = page
   const { copied, copy } = useCopy()

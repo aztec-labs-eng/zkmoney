@@ -76,7 +76,7 @@ import { useCurrentOperation, useUserFlowActive } from "../../operations/useOper
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
-import { useTxAmountCap } from "../../token/useTxAmountCap"
+import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import {
   bridgeAsk,
   GAS_CHIPS,
@@ -240,7 +240,7 @@ export function WithdrawFlow({
     useStore(session.contractService, serviceStatus),
   ]
   const wallet = useStore(session.balances.view)
-  const txAmountCap = useTxAmountCap()
+  const txAmountCap = useTxAmountCap(session)
   const saved = useSavedL1Wallets(Infinity)
   const swapReady = useSwapEscrowAvailable(session) === true
   const gasReady = useFreshAddressAvailable(session) === true
