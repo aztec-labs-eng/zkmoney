@@ -10,9 +10,9 @@ import {
   type Registrations,
   type Transaction,
   type Session,
+  rotationView,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { rotationView } from "../../features/backupPasskey/backupRotations"
 import { selectBackupShares } from "@obsidion/front-core"
 import { useHoldingPrices, useSavingsTokens } from "../../features/savings/useSavings"
 // eslint-disable-next-line local/ui-session -- ZKM-1668

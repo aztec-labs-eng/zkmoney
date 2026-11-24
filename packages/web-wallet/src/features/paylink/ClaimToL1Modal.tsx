@@ -5,7 +5,6 @@ import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
-  type AddressScreener,
   type EmailClaimStage,
   emailL1Caller,
   type FasterWithdrawal,
@@ -70,35 +69,22 @@ import { useTxAmountCap } from "../token/useTxAmountCap"
 import { ChainIcon } from "../../ui/ChainIcon/ChainIcon"
 import { PickerList } from "../../ui/PickerList/PickerList"
 import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
+import type { ClaimToL1Choice } from "@obsidion/wallet-features/engine/paylink/claimFlow"
 import claimCopy from "./ClaimToL1Modal.copy"
 import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"
-import type { BridgeOutChoice } from "../withdraw/bridgeOut"
-import type { BridgeOutChain } from "../withdraw/bridgeOutQuote"
-import { openClaimRouteFlow } from "./claimRouteFlow"
-import { claimBridgeChoice, claimBridgeCovers, selectClaimBridge } from "./claimBridgeView"
+import type { BridgeOutChoice } from "@obsidion/wallet-features/engine/withdraw/bridgeOut"
+import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
+import { openClaimRouteFlow } from "@obsidion/wallet-features/engine/paylink/claimRouteFlow"
+import {
+  claimBridgeChoice,
+  claimBridgeCovers,
+  selectClaimBridge,
+} from "@obsidion/wallet-features/engine/paylink/claimBridgeView"
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
 const UNREAD = memoryStore<undefined>(undefined).readonly
-
-/** What the caller needs to run `claimLinkToL1` once the user confirms. */
-export interface ClaimToL1Choice {
-  recipient: Address
-  screener: AddressScreener
-  walletName?: string
-  /** DAI, USDC and USDT pay through the stablecoin withdrawal executor; ETH through an escrow. */
-  receiveAsset: WithdrawalReceiveAsset
-  /** Confirm-time swap quote, persisted for the detail sheet; absent on the direct route. */
-  quote?: SwapCommit
-  zkProof?: PaylinkL1Proof
-  /** Email swap route: the leg the proof was bound to, planned before verification. */
-  swap?: PlannedLeg
-  /** Another chain: the burn pays an Across escrow for the recipient there. */
-  bridge?: BridgeOutChoice
-  /** Paid to the first prover of the burn's checkpoint, out of the burn. */
-  proverTip: bigint
-}
 
 /**
  * Claim a paylink straight to an external Ethereum wallet: the address form (connected wallet,

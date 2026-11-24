@@ -7,23 +7,12 @@ import { KeyCards } from "../../../identity/KeyCards"
 import { OnboardingCard } from "../../OnboardingCard"
 import { tagError } from "@obsidion/wallet-features/registration/tagError"
 import { fmt, fmtNodes } from "../../../../lib/fmt"
-import copy from "./ConfirmTagModal.copy"
+import copy from "@obsidion/wallet-features/onboarding/steps/ConfirmTagModal/ConfirmTagModal.copy"
+import {
+  noticeText,
+  type ByTagNotice,
+} from "@obsidion/wallet-features/onboarding/steps/ConfirmTagModal/byTagNotice"
 import styles from "./ConfirmTagModal.module.css"
-
-/** What a typed tag came to, shown under the field: a row it duplicates, or what the L1 read said. */
-export type ByTagNotice =
-  | { kind: "listed"; tag: string }
-  | { kind: "notFound"; tag: string }
-  | { kind: "reserved"; tag: string }
-  | { kind: "staleRollup"; tag: string }
-  | { kind: "noKeyInstalled"; tag: string }
-  | { kind: "unreadable"; tag: string }
-  | { kind: "inconclusive"; tag: string }
-  | { kind: "lookupFailed"; tag: string }
-
-export function noticeText(notice: ByTagNotice): string {
-  return fmt(copy.notice[notice.kind], { tag: notice.tag })
-}
 
 /** A selected row's keys, shown in place of Login: read from L1 when this browser lacks a record for one. */
 export type RowKeys = {

@@ -2,7 +2,7 @@ import type { BackupRotationPhase } from "@obsidion/front-core"
 import { SheetShell } from "@obsidion/web-ds"
 import { Modal } from "../../../../ui/Modal"
 import { reportLeavePrompted } from "../../backupFunnel"
-import copy from "./LeaveSheet.copy"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/LeaveSheet/LeaveSheet.copy"
 
 /** Asks before a saved add's sheet closes (`leave`) or drops the attempt (`cancel`). */
 export function LeaveSheet({

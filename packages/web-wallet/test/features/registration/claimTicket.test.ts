@@ -7,7 +7,7 @@ import {
   NameTakenError,
   claimWith,
   type ClaimRequest,
-} from "../../../src/features/onboarding/oxideOnboarding"
+} from "@obsidion/wallet-features/engine/onboarding/tagClaim"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import {
