@@ -14,12 +14,9 @@ const boot = vi.hoisted(() => ({
 }))
 
 vi.mock("../../../src/ui/PxeBoot", () => ({ usePxeBoot: () => ({ bootStatus: boot.status }) }))
-vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
-  buildBackupFlowDeps: vi.fn(async () => boot.made.deps),
-}))
 
+import type { BackupFlowInput } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { BackupRotationMount } from "../../../src/features/backupPasskey/BackupRotationMount"
-import { buildBackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import {
   OWNER,
@@ -30,6 +27,9 @@ import {
   signedRecord,
   word,
 } from "../../support/backupAdd"
+
+/** The session's rotation flow deps: the test's fake flow. */
+const flowDeps = vi.fn(async (_input: Omit<BackupFlowInput, "front">) => boot.made.deps)
 
 /** The one-key account the test records' change was built over. */
 const ONE_KEY = word(10)
@@ -61,7 +61,11 @@ beforeEach(async () => {
   boot.status = "booting"
   await setIdentity({ address: ONE_KEY })
   boot.made = makeFlowDeps()
-  openTestSession({ wallet: { tag: "wallet" }, backupRotations: boot.made.store })
+  openTestSession({
+    wallet: { tag: "wallet" },
+    backupRotations: boot.made.store,
+    backupPasskeyDeps: { flow: flowDeps },
+  })
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -86,7 +90,7 @@ describe("BackupRotationMount", () => {
     boot.status = "ready"
     await render()
     await flush(3)
-    expect(buildBackupFlowDeps).toHaveBeenCalledWith({
+    expect(flowDeps).toHaveBeenCalledWith({
       session: expect.objectContaining({ backupRotations: boot.made.store }),
       owner: OWNER,
       switchAccount: expect.any(Function),
@@ -111,7 +115,7 @@ describe("BackupRotationMount", () => {
     // Its re-root commits its two-key account, then hands it to the page's committed session.
     const reRooted = { tag: "two-key" } as never
     await writeDeviceKeys(testPage().database, { storageId: "two-key" })
-    vi.mocked(buildBackupFlowDeps).mock.calls[0][0].switchAccount!(reRooted)
+    flowDeps.mock.calls[0][0].switchAccount!(reRooted)
     const committed = openTestSession()
     expect(committed.namespace.id).toBe("two-key")
     expect(committed.account!.get()).toEqual({ status: "ready", value: reRooted })

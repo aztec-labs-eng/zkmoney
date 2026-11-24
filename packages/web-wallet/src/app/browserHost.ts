@@ -6,6 +6,7 @@ import type { Pace } from "@obsidion/core/cadence"
 import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
 import {
   AmbiguousPasskeyError,
+  bytesToBase64Url,
   currentDevicePosture,
   passkeysSupported,
   currentMacCopyMayBeWrong,
@@ -117,6 +118,7 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       written: (error) => passkeyWritten(error),
       backupRefusal: (error) => backupRefusal(error),
       securityKeyWithoutPrf: (error) => securityKeyWithoutPrf(error),
+      base64Url: (bytes) => bytesToBase64Url(bytes),
       providerName: (aaguid) => providerNameFor(aaguid),
       isPhysicalOnly: (transports) => isPhysicalOnly(transports),
       onLaptop: () => currentDevicePosture() === "laptop",

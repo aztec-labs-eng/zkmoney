@@ -192,6 +192,7 @@ import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
 import { activityReads, contactActivity, feedBase, feedSources } from "../ui/activity/feedSources"
 import { backupReports } from "./backupReports"
+import { buildBackupAddDeps, buildBackupFlowDeps } from "./backupPasskeyRuntime"
 import { walletOpenedReport } from "./walletOpenedReport"
 import { withdrawReports } from "./withdrawReports"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
@@ -979,6 +980,8 @@ export function sessionFront(
       fasterOffer,
       /** When a backup add's funding is released, by its landing. */
       backupAddRelease,
+      /** The backup passkey's add and rotation deps, over the web's passkey and links. */
+      backupPasskeyDeps: { add: buildBackupAddDeps, flow: buildBackupFlowDeps },
       /** The moves' commands; null for a visitor. */
       moveCommands: work?.moves ?? null,
       /** What a move costs and lands; null for a visitor. */

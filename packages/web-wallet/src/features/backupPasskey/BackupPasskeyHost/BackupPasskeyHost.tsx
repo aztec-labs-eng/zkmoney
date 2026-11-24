@@ -47,10 +47,9 @@ import {
   reportStepFailed,
   type SheetFrom,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-import { startBackupAdd } from "../backupPasskeyAdd"
+import { startBackupAdd } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import { useBackupEntryFacts } from "../useBackupEntryFacts"
-import { buildBackupAddDeps, buildBackupFlowDeps } from "../backupPasskeyRuntime"
 import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { useBackupRotation } from "../backupRotations"
 import {
@@ -312,7 +311,7 @@ export function BackupPasskeyScreens({
       if (typeof keys !== "object" || !owner || !walletBuilt) return
       const attempt = ++adds.current
       void run("add", async () => {
-        const deps = await buildBackupAddDeps({
+        const deps = await session.backupPasskeyDeps.add({
           session,
           owner,
           attempt,
@@ -469,19 +468,21 @@ function useFlowDeps(record: BackupRotationRecord | null, walletBuilt: boolean):
     setFailed(false)
     // In the record's casing, which the flow keeps.
     const owner = record.owner
-    buildBackupFlowDeps({
-      session,
-      owner: owner as Address,
-      switchAccount: (account) => handOffAccount(session, account),
-    }).then(
-      (flow) => {
-        if (!stale) setBuilt({ owner, flow })
-      },
-      (err: unknown) => {
-        warnFailure("dependencies failed", err)
-        if (!stale) setFailed(true)
-      },
-    )
+    session.backupPasskeyDeps
+      .flow({
+        session,
+        owner: owner as Address,
+        switchAccount: (account) => handOffAccount(session, account),
+      })
+      .then(
+        (flow) => {
+          if (!stale) setBuilt({ owner, flow })
+        },
+        (err: unknown) => {
+          warnFailure("dependencies failed", err)
+          if (!stale) setFailed(true)
+        },
+      )
     return () => {
       stale = true
     }

@@ -64,13 +64,14 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys })
-vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
-  buildBackupAddDeps: h.buildBackupAddDeps,
-  buildBackupFlowDeps: async () => {
+/** The session's backup deps: the add's are counted, and the flow's are the test's. */
+const backupPasskeyDeps = {
+  add: h.buildBackupAddDeps,
+  flow: async () => {
     h.depsBuilt++
     return h.flowDeps
   },
-}))
+}
 
 import { memoryBackend, RootPasskeyRequiredError, type BackupRotations } from "@obsidion/front-core"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
@@ -126,7 +127,7 @@ const rename = () => byTestId("passkey-rename")
 
 beforeEach(() => {
   rotations = testRotations()
-  openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations })
+  openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations, backupPasskeyDeps })
   localStorage.clear()
   h.depsBuilt = 0
   h.resolveOxideIdentity.mockResolvedValue({
@@ -206,7 +207,7 @@ describe("the Passkeys modal with the backup flag off", () => {
       JSON.stringify({ ...FUNDED(), phase: "typo" }),
     )
     rotations = testRotations(backend)
-    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations })
+    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations, backupPasskeyDeps })
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).toBeNull()
     expect(entry()).toBeNull()

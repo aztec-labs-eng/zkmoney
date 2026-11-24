@@ -9,7 +9,6 @@ import type { Address } from "viem"
 import { handOffAccount, useSession } from "../../session/session"
 import { usePxeBoot } from "../../ui/PxeBoot"
 import { warnFailure } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
-import { buildBackupFlowDeps } from "./backupPasskeyRuntime"
 import { getRotationDriver } from "./rotationDrive"
 
 const AFTER: After = { firstBalance: true }
@@ -26,7 +25,7 @@ export function BackupRotationMount(): null {
     driver.start({
       store: backupRotations,
       deps: (owner) =>
-        buildBackupFlowDeps({
+        session.backupPasskeyDeps.flow({
           session,
           owner: owner as Address,
           switchAccount: (account) => handOffAccount(session, account),

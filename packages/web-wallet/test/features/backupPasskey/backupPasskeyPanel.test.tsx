@@ -69,7 +69,7 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
 }))
 
 import { BackupPasskeyScreens } from "../../../src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
-import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
+import { startBackupAdd } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import {
   holdCopy,
   panelCopy,

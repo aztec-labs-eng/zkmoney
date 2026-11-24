@@ -75,12 +75,13 @@ vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOrigina
   authenticatorFor: (_map: string | null, pubkeyHex: string) => h.authenticators[pubkeyHex],
 }))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys, probePhoneReach: h.probePhoneReach })
-vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
-  buildBackupAddDeps: async (input: unknown) => {
+/** The session's backup deps: the add's record their input, and the flow's fail `depsFailures` times first. */
+const backupPasskeyDeps = {
+  add: async (input: unknown) => {
     h.addInputs.push(input)
     return h.deps
   },
-  buildBackupFlowDeps: async () => {
+  flow: async () => {
     h.depsBuilt++
     if (h.depsFailures > 0) {
       h.depsFailures--
@@ -88,7 +89,7 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
     }
     return h.flowDeps
   },
-}))
+}
 vi.mock("../../../src/features/backupPasskey/useBackupEntryFacts", () => ({
   useBackupEntryFacts: () => ({ facts: h.facts, refresh: h.factsRefresh }),
 }))
@@ -296,6 +297,7 @@ beforeEach(async () => {
     railPending: rail.readonly,
     sponsoredAllowance: { snapshot: allowance.readonly, refresh: h.refresh },
     backupAddRelease: () => release.readonly,
+    backupPasskeyDeps,
   })
   localStorage.clear()
   page.extension = "none"
@@ -596,7 +598,7 @@ describe("the Passkeys modal's add entry", () => {
       JSON.stringify({ owner: OWNER, phase: "typo" }),
     )
     rotations = testRotations(backend)
-    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations })
+    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations, backupPasskeyDeps })
     h.deps = makeBackupAddDeps({ store: rotations }).deps
     await mount()
     await flush(2)

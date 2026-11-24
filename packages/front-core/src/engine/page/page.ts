@@ -158,6 +158,8 @@ export interface PasskeyPolicy<
   backupRefusal(error: unknown): BackupPasskeyRefusal | undefined
   /** A security key refused the backup passkey for want of PRF, which a phone's passkey has. */
   securityKeyWithoutPrf(error: unknown): boolean
+  /** A passkey's bytes as base64url, the form its records keep its id and handle in. */
+  base64Url(bytes: Uint8Array): string
   /** The manager a passkey made with this AAGUID is saved in; undefined where naming one would be a guess. */
   providerName(aaguid: string | undefined): string | undefined
   /** A non-empty list naming only physical transports: the shape a hardware key's creation reports. */
