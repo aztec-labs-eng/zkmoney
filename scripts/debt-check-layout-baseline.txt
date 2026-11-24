@@ -432,11 +432,10 @@ rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/withdraw
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> packages/wallet-features/src/migration/migrationErrors.ts  # ZKM-1881
 rank features/deposit/recovery/frozenDepositRefund.ts -> features/migration/createWebMetadataMigration.ts  # ZKM-1881
 rank features/deposit/recovery/frozenDepositRefund.ts -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
-rank features/deposit/recovery/frozenDepositRefund.ts -> features/migration/sourceSipaSources.ts  # ZKM-1881
 rank features/deposit/recovery/frozenDepositRefund.ts -> features/withdraw/frozenExitRun.ts  # ZKM-1881
-rank features/deposit/recovery/previousVersionSipa.ts -> features/migration/historicTokenContext.ts  # ZKM-1881
-rank features/deposit/recovery/previousVersionSipa.ts -> features/migration/sourceHistoryReplay.ts  # ZKM-1881
-rank features/deposit/recovery/previousVersionSipa.ts -> features/migration/sourceSipaSources.ts  # ZKM-1881
+rank features/deposit/recovery/frozenDepositRefund.ts -> packages/wallet-features/src/engine/migration/sourceSipaSources.ts  # ZKM-1881
+rank features/deposit/recovery/previousVersionSipa.ts -> packages/wallet-features/src/engine/migration/sourceHistoryReplay.ts  # ZKM-1881
+rank features/deposit/recovery/previousVersionSipa.ts -> packages/wallet-features/src/engine/migration/sourceSipaSources.ts  # ZKM-1881
 rank features/identity/OpenInBrowser/OpenInBrowser.tsx -> features/contacts/connectReceive.ts  # ZKM-1881
 rank features/identity/OpenInBrowser/OpenInBrowser.tsx -> features/paylink/claimStash.ts  # ZKM-1881
 rank features/limits/aboutLimitsFacts.ts -> features/deposit/fundingCapacity.ts  # ZKM-1881
