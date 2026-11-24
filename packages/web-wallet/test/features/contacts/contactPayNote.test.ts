@@ -65,18 +65,22 @@ vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({
   getXmtpUiState: () => ({}),
   xmtpUnavailableCode: () => "messaging.starting",
 }))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagForCommit: async (_page: unknown, tag: string) =>
-    tag === "stale"
-      ? { status: "staleRollup" }
-      : { status: "resolved", l2Address: "0xabc", xmtpAddress: "0xxmtp" },
-  resolveTagViaRegistry: async () => ({ status: "resolved" }),
-}))
 const { runContactPay, RecipientNotUpgradedError } = await import(
   "../../../src/features/contacts/contactPay"
 )
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
+const { assignReads } = await import("../../support/fakeReads")
+
+/** The Registry's answers: a fresh read finds "stale" on another rollup. */
+const registry = {
+  resolveTag: async (tag: string, { fresh }: { fresh: boolean }) =>
+    !fresh
+      ? { status: "resolved" }
+      : tag === "stale"
+      ? { status: "staleRollup" }
+      : { status: "resolved", l2Address: "0xabc", xmtpAddress: "0xxmtp" },
+}
 
 let session: Session
 beforeEach(() => {
@@ -88,6 +92,7 @@ beforeEach(() => {
     contacts,
     sponsors: { context: async () => ({ subscribe: false, fpcAddress: "0xfpc" } as never) },
   })
+  assignReads(session.page.chain, registry)
   h.requestAdd = vi.spyOn(session.requests, "add")
 })
 afterEach(() => {

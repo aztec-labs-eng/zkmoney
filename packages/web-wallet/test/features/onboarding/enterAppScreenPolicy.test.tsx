@@ -56,10 +56,6 @@ vi.mock("../../../src/features/onboarding/findPasskeyByTag", async (importOrigin
   ...(await importOriginal<typeof import("../../../src/features/onboarding/findPasskeyByTag")>()),
   lookupPasskeyByTag: h.lookup,
 }))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveSignInTag: vi.fn(),
-  resolveSignInTagForCommit: vi.fn(),
-}))
 vi.mock("../../../src/features/onboarding/recoveryProbes", () => ({
   reservedNameHashes: h.reservedNameHashes,
   boundNameGrantOwner: h.boundNameGrantOwner,
@@ -236,7 +232,7 @@ async function openPage() {
   page.openWallet(pxeBoot({} as never, target, async () => ({ wallet: true, node: {} } as never)))
   page.wantWallet()
   await vi.waitFor(() => expect(page.wallet.get().status).toBe("ready"))
-  assignReads(page.chain, { oxideTuple: h.getOxideTuple })
+  assignReads(page.chain, { oxideTuple: h.getOxideTuple, resolveTag: vi.fn() })
   const deps = pageSessionDeps(page)
   switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
     ...deps(namespace),

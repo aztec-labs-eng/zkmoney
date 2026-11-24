@@ -3,6 +3,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { setIdentity } from "../../support/identity"
+import { assignReads } from "../../support/fakeReads"
 import type { RegistryTagResolution } from "@obsidion/front-core"
 
 const mocks = vi.hoisted(() => ({
@@ -12,10 +13,6 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock("../../../src/features/registration/nameAvailability", () => ({
   probeNameAvailability: mocks.probe,
-}))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagViaRegistry: mocks.resolve,
-  resolveTagForCommit: mocks.fresh,
 }))
 import { useInlineContactSearch } from "../../../src/features/contacts/useInlineContactSearch"
 
@@ -54,7 +51,10 @@ let add: MockInstance
 beforeEach(async () => {
   const contacts = testContacts()
   add = vi.spyOn(contacts, "addEntry")
-  openTestSession({ contacts })
+  assignReads(openTestSession({ contacts }).page.chain, {
+    resolveTag: (tag: string, { fresh }: { fresh: boolean }) =>
+      (fresh ? mocks.fresh : mocks.resolve)(tag),
+  })
   await setIdentity({ handle: "me" })
 })
 afterEach(closeSession)

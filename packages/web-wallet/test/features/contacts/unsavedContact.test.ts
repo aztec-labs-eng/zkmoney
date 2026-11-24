@@ -1,15 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
+import { assignReads } from "../../support/fakeReads"
 import type { OnNetwork, Transaction, Session } from "@obsidion/front-core"
 
 const m = vi.hoisted(() => ({
   typeAhead: vi.fn(),
   commit: vi.fn(),
-}))
-
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagViaRegistry: m.typeAhead,
-  resolveTagForCommit: m.commit,
 }))
 
 const { TagValidationError, createContacts, memoryBackend, openDatabase } = await import(
@@ -30,7 +26,12 @@ const resolved = (l2Address = ADDRESS) => ({ status: "resolved", l2Address })
 let session: Session
 beforeEach(() => {
   vi.clearAllMocks()
-  session = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+  const page = testPage()
+  assignReads(page.chain, {
+    resolveTag: (tag: string, { fresh }: { fresh: boolean }) =>
+      (fresh ? m.commit : m.typeAhead)(tag),
+  })
+  session = switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
 afterEach(closeSession)
 

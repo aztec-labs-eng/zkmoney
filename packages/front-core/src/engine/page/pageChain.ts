@@ -31,7 +31,9 @@ import {
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
 } from "../../oxide/oxideRegistrationDeps"
+import { resolveTagViaRegistry } from "../../oxide/registryTagResolution"
 import { deploymentScans } from "../../oxide/resolverOperatorRecords"
+import type { RegistryTagResolution } from "../../core/services/RegistryTagResolver"
 import type { QueryEntry, QueryFactory } from "../runtime/query"
 import type { Database } from "../store/database"
 import {
@@ -139,6 +141,15 @@ export function oxideEnvOf(
   return { tuple, env, publicClient, resolver }
 }
 
+/**
+ * A Registry read of `tag`, over the page's cached manifest tuple or, when `fresh`, a refetched
+ * one. `signIn` also resolves a tag one of the profile's retired rollups still holds.
+ */
+export type TagResolver = (
+  tag: string,
+  read: { fresh: boolean; signIn: boolean },
+) => Promise<RegistryTagResolution>
+
 /** The page's chain core: what every front's chain reads are built over. */
 export interface PageChainCore
   extends ChainFacts,
@@ -151,6 +162,8 @@ export interface PageChainCore
   nodeGenerations: NodeGenerations
   /** The oxide env every onboarding rail builds. */
   oxideEnv: QueryEntry<OxideEnv>
+  /** `tag`'s Registry resolution, read again on every call. */
+  resolveTag: TagResolver
 }
 
 /**
@@ -193,5 +206,18 @@ export function openPageChain(
       },
       stale: RESOLVER_OPERATOR_REUSE_MS,
     })(),
+    resolveTag: async (tag, { fresh, signIn }) =>
+      resolveTagViaRegistry(tag, {
+        publicClient: client(),
+        manifestUrl: config.oxideProfile.manifestUrl,
+        portal: config.oxideProfile.portal,
+        network: config.network,
+        expectedGitSha: config.oxideProfile.expectedGitSha,
+        tuple: fresh ? undefined : await facts.oxideTuple.read(),
+        retiredRollupVersions: signIn
+          ? async () =>
+              (await facts.retiredRollupSources.read()).map((source) => source.rollupVersion)
+          : undefined,
+      }),
   }
 }

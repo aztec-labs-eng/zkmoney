@@ -22,6 +22,7 @@ import {
   type QueryEntry,
   type QueryFactory,
   type RegistryTagResolution,
+  type TagResolver,
   type DepositTokens,
   loadDepositDisplayFacts,
   loadDepositTokens,
@@ -125,7 +126,7 @@ export function createPageChain(
   const { bridgeChainClient } = chainReads
   const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
   const tagResolutions = query<[string], RegistryTagResolution>("tagResolution", {
-    load: (tag) => resolveTagViaRegistry({ config, chain: reads }, tag),
+    load: (tag) => resolveTagViaRegistry({ chain: reads }, tag),
     stale: 0,
   })
 
@@ -234,6 +235,8 @@ export interface PageLoaders {
   ethUsd: () => Promise<bigint>
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
+  /** A tag's Registry resolution. */
+  resolveTag: TagResolver
 }
 
 /** The page's bridge and L1-address Services and Queries, each built once. */

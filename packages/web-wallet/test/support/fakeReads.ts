@@ -30,6 +30,7 @@ const PLAIN = new Set([
   "ensClient",
   "ensName",
   "teeSignerOfToken",
+  "resolveTag",
 ])
 
 /** Members that are services: each ask builds one over its fake. */
