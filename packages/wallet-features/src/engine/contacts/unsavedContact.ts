@@ -6,12 +6,12 @@ import {
   type Contact,
   type Contacts,
   type Transaction,
+  type Page,
+  type ReadonlyStore,
+  type RecordSet,
   type Session,
-} from "@obsidion/front-core"
-import {
-  resolveTagForCommit,
-  resolveTagViaRegistry,
-} from "@obsidion/wallet-features/engine/contacts/registryResolution"
+} from "@obsidion/front-core/headless"
+import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
 /**
  * A registered tag opened from search but not saved. The contact page and its Send and Request
@@ -41,7 +41,10 @@ export function pastAddressOf(
  * still on an older zk.money opens at the address its past transfers used, so its history shows.
  */
 export async function lookUpUnsavedContact(
-  session: Pick<Session, "transfers" | "reads" | "page">,
+  session: Pick<Session, "transfers"> & {
+    page: Page
+    reads: { transfers: ReadonlyStore<RecordSet<Transaction>> }
+  },
   idOrTag: string,
   self: string | undefined,
 ): Promise<Contact | null> {
@@ -87,7 +90,7 @@ export async function addContact(
  * confirms. "changed" means the registry moved on since the page resolved it.
  */
 export async function saveUnsavedContact(
-  session: Pick<Session, "page">,
+  session: { page: Page },
   contacts: Pick<Contacts, "all" | "addEntry">,
   contact: Contact,
 ): Promise<"added" | "changed"> {

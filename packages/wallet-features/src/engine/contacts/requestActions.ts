@@ -4,22 +4,25 @@
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { requestAmountBucket, valueOf, type Session } from "@obsidion/front-core"
-import { tokenDecimalsForNetwork } from "@obsidion/sdk"
-import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import {
-  announceOutgoingRequest,
-  declineIncomingRequest,
-} from "@obsidion/wallet-features/engine/contacts/requestFlow"
+  requestAmountBucket,
+  valueOf,
+  type Page,
+  type Requests,
+  type Session,
+} from "@obsidion/front-core/headless"
+import { tokenDecimalsForNetwork } from "@obsidion/sdk"
+import { verifyTag } from "./registryResolution"
+import { announceOutgoingRequest, declineIncomingRequest } from "./requestFlow"
 
 export async function resolveXmtpAddress(
-  session: Pick<Session, "page">,
+  session: { page: Page },
   tag: string,
 ): Promise<string | null> {
   return (await verifyTag(session.page, tag))?.xmtpAddress ?? null
 }
 
-type RequestSession = Pick<Session, "requests" | "wallet" | "network" | "page">
+type RequestSession = Pick<Session, "wallet" | "network"> & { page: Page; requests: Requests }
 
 export async function declineRequestById(session: RequestSession, id: string): Promise<boolean> {
   const { requests, wallet } = session

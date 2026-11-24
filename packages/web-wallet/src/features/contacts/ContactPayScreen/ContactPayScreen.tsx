@@ -27,13 +27,17 @@ import { fireRequestOpened } from "@obsidion/wallet-features/engine/requestOpene
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
 import { OperationHandOff } from "../../operations/OperationHandOff"
-import { RecipientNotUpgradedError, runContactPay, type PayStage } from "../contactPay"
+import {
+  RecipientNotUpgradedError,
+  runContactPay,
+  type PayStage,
+} from "@obsidion/wallet-features/engine/contacts/contactPay"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useUserFlowActive } from "../../operations/useOperations"
 import { useActionVerdict } from "../../actionGate"
 import { findContactEntry } from "@obsidion/wallet-features/contacts/contactsView"
-import { lookUpUnsavedContact } from "../unsavedContact"
+import { lookUpUnsavedContact } from "@obsidion/wallet-features/engine/contacts/unsavedContact"
 import { PayAmountForm } from "../PayAmountForm"
 import { PayConfirmForm } from "../PayConfirmForm"
 import { PayWorking } from "../PayWorking"

@@ -50,7 +50,7 @@ vi.mock("@obsidion/core/constants", async (original) => ({
     CANCELLED: "cancelled",
   },
 }))
-const contactPay = await import("../../../src/features/contacts/contactPay")
+const contactPay = await import("@obsidion/wallet-features/engine/contacts/contactPay")
 const { RecipientNotUpgradedError } = contactPay
 const { setXmtpSender } = await import("../../../src/platform/xmtp/xmtpLifecycle")
 const { closeSession } = await import("../../../src/session/session")

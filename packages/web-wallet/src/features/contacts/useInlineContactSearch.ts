@@ -12,7 +12,7 @@ import {
   shouldResolveInline,
 } from "@obsidion/wallet-features/contacts/contactsView"
 import { probeNameAvailability } from "../registration/nameAvailability"
-import { addContact } from "./unsavedContact"
+import { addContact } from "@obsidion/wallet-features/engine/contacts/unsavedContact"
 
 /**
  * Registry type-ahead behind any contact search field: debounced resolution of a typed @tag with no

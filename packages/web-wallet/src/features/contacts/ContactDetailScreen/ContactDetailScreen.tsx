@@ -69,7 +69,10 @@ import {
   l2ContactLabel,
   removeIdentityOf,
 } from "@obsidion/wallet-features/contacts/contactsView"
-import { declineRequestById, resolveXmtpAddress } from "../requestActions"
+import {
+  declineRequestById,
+  resolveXmtpAddress,
+} from "@obsidion/wallet-features/engine/contacts/requestActions"
 import { REMIND_TITLE, useRemind } from "../useRemind"
 import {
   announceOutgoingRequest,
@@ -78,7 +81,10 @@ import {
 import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
-import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
+import {
+  lookUpUnsavedContact,
+  saveUnsavedContact,
+} from "@obsidion/wallet-features/engine/contacts/unsavedContact"
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactDetailScreen/ContactDetailScreen.copy"

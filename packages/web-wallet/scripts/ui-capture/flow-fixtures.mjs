@@ -7,7 +7,7 @@ export function flowFixturePlugin(walletDir) {
     [
       ["dev/seedDemo.ts", "seed.ts"],
       ["dev/demoDeposit.ts", "demo-deposit.ts"],
-      ["features/contacts/contactPay.ts", "contact-pay.ts"],
+      ["../../wallet-features/src/engine/contacts/contactPay.ts", "contact-pay.ts"],
       ["../../wallet-features/src/engine/paylink/sponsoredPaylink.ts", "paylinks.ts"],
       ["../../wallet-features/src/engine/paylink/paylinkExit.ts", "paylink-exit.ts"],
       ["../../wallet-features/src/engine/withdraw/withdrawGateway.ts", "withdraw.ts"],

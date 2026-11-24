@@ -33,7 +33,7 @@ vi.mock("../../../wallet-features/src/engine/withdraw/withdrawGateway", () => ({
 vi.mock("../../src/features/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ records: [], hydrated: true, checkAgain: vi.fn() }),
 }))
-vi.mock("../../src/features/contacts/contactPay", () => ({
+vi.mock("../../../wallet-features/src/engine/contacts/contactPay", () => ({
   runContactPay: vi.fn(),
   recipientUpgraded: async () => true,
   RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},

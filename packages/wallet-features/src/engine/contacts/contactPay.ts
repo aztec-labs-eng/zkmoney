@@ -16,22 +16,25 @@ import {
   type Contacts,
   accountKitOf,
   type AccountKit,
+  type Page,
+  type Requests,
   type Session,
+  type SponsorParts,
   RAIL_REGISTERED,
   noteSubscribed,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { parseUnits } from "viem"
-import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import {
-  resolveTagForCommit,
-  resolveTagViaRegistry,
-} from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import { runOperation, type OperationHandle } from "../../operations/operations"
+import { flowCancelled } from "../../operations/flowCancelled"
+import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
+import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
-type ContactPayKit = AccountKit & { session: Session; contacts: Contacts }
+/** The session a contact pay runs in: its sponsor's parts, the front's page and the account's requests. */
+export type ContactSession = Session & SponsorParts & { page: Page; requests: Requests }
+
+type ContactPayKit = AccountKit & { session: ContactSession; contacts: Contacts }
 
 /** The wallet token's logo and price, which a send's row keeps. */
 export type WalletAsset = { logo: string; price: number }
@@ -57,7 +60,7 @@ export class RecipientNotUpgradedError extends Error {
  * failed read answers true: the commit-time resolution is the guard.
  */
 export async function recipientUpgraded(
-  session: Pick<Session, "page">,
+  session: Pick<ContactSession, "page">,
   tag: string,
 ): Promise<boolean> {
   try {
@@ -67,7 +70,7 @@ export async function recipientUpgraded(
   }
 }
 
-async function resolveContact(session: Pick<Session, "page">, tag: string) {
+async function resolveContact(session: Pick<ContactSession, "page">, tag: string) {
   const resolved = await resolveTagForCommit(session.page, tag)
   if (resolved.status === "staleRollup") throw new RecipientNotUpgradedError(tag)
   if (resolved.status !== "resolved")
@@ -86,7 +89,7 @@ async function resolveContact(session: Pick<Session, "page">, tag: string) {
  * settled. The chat draws them as a spinner, one tick, two ticks.
  */
 export function sendToContact(
-  session: Session,
+  session: ContactSession,
   args: {
     tag: string
     senderTag: string
@@ -120,7 +123,7 @@ export function sendToContact(
 
 async function sendToContactFlow(
   op: OperationHandle,
-  session: Session,
+  session: ContactSession,
   args: {
     tag: string
     senderTag: string
@@ -242,7 +245,7 @@ async function sendResolved(
 
 /** Announce a payment request over XMTP and persist the outgoing row on delivery. */
 export async function requestFromContact(
-  session: Session,
+  session: ContactSession,
   args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
 ): Promise<void> {
   const { messaging } = session.page.platform
@@ -298,7 +301,7 @@ export type ContactPayRequest = {
 type RunContactPayArgs =
   | {
       mode: "send"
-      session: Session
+      session: ContactSession
       tag: string
       senderTag: string
       amountDisplay: string
@@ -309,7 +312,7 @@ type RunContactPayArgs =
     }
   | {
       mode: "request"
-      session: Session
+      session: ContactSession
       tag: string
       senderTag: string
       amountDisplay: string
