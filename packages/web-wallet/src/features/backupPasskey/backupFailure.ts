@@ -12,10 +12,27 @@ import {
   BackupSetConflictError,
   RotationRouteNotLiveError,
 } from "@obsidion/sdk"
-import { errorMessage } from "../../errors/catalog"
 import { DepositReadError } from "@obsidion/wallet-features/deposit/depositReadErrors"
-import { BackupStepError, LeftoverPasskeyError, passkeyDeclined } from "./backupPasskeyAdd"
 import { panelCopy } from "./backupPasskeyCopy"
+
+/** The store already holds an attempt for the account. The console shows the code, never the message. */
+export class BackupStepError extends Error {
+  constructor(readonly code: "pending", message: string) {
+    super(`backup add: ${message}`)
+    this.name = "BackupStepError"
+  }
+}
+
+/**
+ * The add failed after the passkey was created, so a passkey the account never lists stays on the
+ * device. `cause` is what failed.
+ */
+export class LeftoverPasskeyError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause })
+    this.name = "LeftoverPasskeyError"
+  }
+}
 
 /** What went wrong, in the terms the screens word it in. */
 export type BackupFailureKind =
@@ -93,8 +110,8 @@ const SCREENS: Record<BackupFailureKind, (step: BackupStep, charged: Charged) =>
 export const charged = (record: BackupRotationRecord | undefined): Charged =>
   record?.fundings.some((f) => fundingLanding(f) || f.outcome === "swept") ? "funding" : "nothing"
 
-function kindOf(error: unknown): BackupFailureKind {
-  if (error instanceof LeftoverPasskeyError) return kindOf(error.cause)
+function kindOf(error: unknown, declined: (error: unknown) => boolean): BackupFailureKind {
+  if (error instanceof LeftoverPasskeyError) return kindOf(error.cause, declined)
   if (error instanceof DepositReadError) return "deposit-read"
   if (error instanceof RotationRouteNotLiveError) return "route-not-live"
   if (error instanceof BackupCredentialIdLengthError) return "credential-too-long"
@@ -105,7 +122,7 @@ function kindOf(error: unknown): BackupFailureKind {
   if (error instanceof RotationFlowError && error.code === "funding-open") return "funding-open"
   if (error instanceof RotationFlowError && error.code === "not-cancellable")
     return "not-cancellable"
-  return passkeyDeclined(error) ? "declined" : "unknown"
+  return declined(error) ? "declined" : "unknown"
 }
 
 function written(error: unknown): boolean {
@@ -117,13 +134,23 @@ function written(error: unknown): boolean {
   }
 }
 
-/** A step's failure, classified, over the record it ran on. */
+/**
+ * A step's failure, classified, over the record it ran on. `declined` is the front's test of a
+ * closed or timed-out passkey prompt.
+ */
 export function backupFailure(
   error: unknown,
   step: BackupStep,
+  declined: (error: unknown) => boolean,
   record?: BackupRotationRecord,
 ): BackupFailure {
-  return { kind: kindOf(error), step, charged: charged(record), leftover: written(error), error }
+  return {
+    kind: kindOf(error, declined),
+    step,
+    charged: charged(record),
+    leftover: written(error),
+    error,
+  }
 }
 
 /** A failure the record's state is: a conflict, a parked route, a damaged record. */
@@ -172,9 +199,7 @@ export function failureLine(failure: BackupFailure): string {
   const cause = error instanceof LeftoverPasskeyError ? error.cause : error
   // A refusal's and a deposit read's own words are written for the user.
   const line =
-    cause instanceof BackupPasskeyRefusedError
-      ? errorMessage(cause)
-      : cause instanceof DepositReadError
+    cause instanceof BackupPasskeyRefusedError || cause instanceof DepositReadError
       ? cause.message
       : LINES[failure.kind] ?? panelCopy.unverifiable
   if (!failure.leftover || (cause instanceof BackupPasskeyRefusedError && cause.removalAdvice))

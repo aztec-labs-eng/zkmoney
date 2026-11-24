@@ -13,6 +13,7 @@ import {
   keyPubkey,
   type FixtureKeys,
 } from "../../scripts/ui-capture/fixtures/backup-passkey"
+import { passkeyDeclined } from "../../src/features/backupPasskey/backupPasskeyAdd"
 
 const SESSION = "5e".repeat(64)
 const SCREENS: Record<BackupScreenId, true> = {
@@ -56,6 +57,7 @@ function keysRead(keys: FixtureKeys): KeysRead {
 const HOST: Omit<BackupScreenInput, "keys"> = {
   saved: null,
   deps: "building",
+  declined: passkeyDeclined,
   addable: false,
   laptop: false,
   busy: false,

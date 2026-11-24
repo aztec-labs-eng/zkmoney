@@ -42,7 +42,7 @@ import {
   reportStepFailed,
   type SheetFrom,
 } from "../backupFunnel"
-import { startBackupAdd } from "../backupPasskeyAdd"
+import { passkeyDeclined, startBackupAdd } from "../backupPasskeyAdd"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import { useBackupEntryFacts } from "../backupPasskeyFacts"
 import {
@@ -264,7 +264,7 @@ export function BackupPasskeyScreens({
     } catch (err) {
       if (open.current?.signal.aborted || recordMoved(err)) return
       warnFailure(step === "add" ? "add failed" : "step failed", err)
-      reportStepFailed(backupFailure(err, step, record), record)
+      reportStepFailed(backupFailure(err, step, passkeyDeclined, record), record)
       setFailure({ step, error: err, ...(record && { attemptId: record.attemptId }) })
     } finally {
       release?.()
@@ -373,6 +373,7 @@ export function BackupPasskeyScreens({
     ...(funding && { funding }),
     ...(release && { release }),
     ...(offer && { offer }),
+    declined: passkeyDeclined,
     addable: backupPasskeySettingsEnabled,
     laptop,
     ...(start && { start }),

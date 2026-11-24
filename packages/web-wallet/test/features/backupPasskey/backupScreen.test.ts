@@ -32,6 +32,7 @@ import {
   type MoveTokens,
 } from "../../../src/features/backupPasskey/backupScreen"
 import { createdRecord, PLAN, sent, signedRecord, SIPA, word } from "../../support/backupAdd"
+import { passkeyDeclined } from "../../../src/features/backupPasskey/backupPasskeyAdd"
 
 const DAI = 10n ** 18n
 const MIN = 60_000
@@ -93,6 +94,7 @@ const select = (over: Partial<BackupScreenInput> = {}): BackupScreen =>
     keys: KEYS,
     saved: null,
     deps: "ready",
+    declined: passkeyDeclined,
     addable: true,
     laptop: false,
     busy: false,

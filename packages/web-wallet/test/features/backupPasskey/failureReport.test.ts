@@ -5,8 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 // Before the report's endpoint is read.
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 
-import { backupFailure } from "../../../src/features/backupPasskey/backupFailure"
-import { LeftoverPasskeyError } from "../../../src/features/backupPasskey/backupPasskeyAdd"
+import {
+  backupFailure,
+  LeftoverPasskeyError,
+} from "../../../src/features/backupPasskey/backupFailure"
+import { passkeyDeclined } from "../../../src/features/backupPasskey/backupPasskeyAdd"
 import {
   failureId,
   sendFailureReport,
@@ -19,13 +22,13 @@ afterEach(() => vi.unstubAllGlobals())
 describe("a backup bug report", () => {
   it("names the step, the kind and the error, through the leftover wrapper", () => {
     const error = new RotationFlowError("not-cancellable", SECRET)
-    expect(failureId(backupFailure(new LeftoverPasskeyError(error), "cancel"))).toBe(
-      failureId(backupFailure(error, "cancel")),
-    )
-    expect(failureId(backupFailure(error, "cancel"))).toBe(
+    expect(
+      failureId(backupFailure(new LeftoverPasskeyError(error), "cancel", passkeyDeclined)),
+    ).toBe(failureId(backupFailure(error, "cancel", passkeyDeclined)))
+    expect(failureId(backupFailure(error, "cancel", passkeyDeclined))).toBe(
       "cancel/not-cancellable/RotationFlowError:not-cancellable",
     )
-    expect(failureId(backupFailure("thrown", "add"))).toBe("add/unknown/string")
+    expect(failureId(backupFailure("thrown", "add", passkeyDeclined))).toBe("add/unknown/string")
   })
 
   it("sends the failure's id and none of the error's words", async () => {
@@ -37,7 +40,11 @@ describe("a backup bug report", () => {
         return new Response(null, { status: 201 })
       }),
     )
-    const failure = backupFailure(new Error(`approve failed for ${SECRET}`), "approve")
+    const failure = backupFailure(
+      new Error(`approve failed for ${SECRET}`),
+      "approve",
+      passkeyDeclined,
+    )
     expect(await sendFailureReport(failure)).toBe(true)
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).not.toContain(SECRET)

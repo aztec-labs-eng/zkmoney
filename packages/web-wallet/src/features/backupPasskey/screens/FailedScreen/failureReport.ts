@@ -2,8 +2,7 @@ import { WalletError } from "@obsidion/core/errors"
 import { RotationFlowError } from "@obsidion/front-core"
 import { reportEnv } from "../../../../errors/errorModal"
 import { sendErrorReport } from "../../../../errors/shareErrorReport"
-import type { BackupFailure } from "../../backupFailure"
-import { BackupStepError, LeftoverPasskeyError } from "../../backupPasskeyAdd"
+import { BackupStepError, LeftoverPasskeyError, type BackupFailure } from "../../backupFailure"
 
 /**
  * What names a failure in a bug report: its step and kind, the error's name, and the code of the
