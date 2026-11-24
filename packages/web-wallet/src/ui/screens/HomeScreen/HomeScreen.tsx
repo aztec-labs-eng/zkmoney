@@ -43,12 +43,9 @@ import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCard
 import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
 import { useSavings, useSavingsAvailable } from "../../../features/savings/useSavings"
 import { useAccountTotals } from "../../../features/portfolio/accountTotals"
-import {
-  ESTIMATE_TITLE,
-  splitTicking,
-  useSavingsEstimate,
-  type SavingsEstimate,
-} from "../../../features/savings/savingsEstimate"
+import type { SavingsEstimate } from "@obsidion/front-core"
+import { ESTIMATE_TITLE, splitTicking } from "@obsidion/wallet-features/savings/tickingFigure"
+import { useSavingsEstimate } from "../../../features/savings/useSavingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
