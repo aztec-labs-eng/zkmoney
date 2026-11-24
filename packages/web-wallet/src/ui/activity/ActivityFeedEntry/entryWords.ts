@@ -17,10 +17,10 @@ import {
   type SavingsAccount,
 } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
-import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
-import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
+import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { upgradeRunAccount } from "@obsidion/wallet-features/engine/migration/upgradeRunAccount"
 import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
-import { withdrawalSent } from "../../../features/withdraw/oldVersionWithdrawals"
+import { withdrawalSent } from "@obsidion/wallet-features/engine/withdraw/oldVersionWithdrawals"
 import { savingsEtaCopy } from "../../../features/savings/savingsMoveTiming"
 import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
 import moveRowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"

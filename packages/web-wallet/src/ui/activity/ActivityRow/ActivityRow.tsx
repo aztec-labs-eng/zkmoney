@@ -532,7 +532,9 @@ function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> })
     <ActivityListRow
       counterparty={shortL1Addr(record.to)}
       counterpartyBadge={copy.badge.oldVersion}
-      timestamp={oldVersionRefundOffer(record, page.now()) ? copy.stuck : rowTimestamp(record.startTime)}
+      timestamp={
+        oldVersionRefundOffer(record, page.now()) ? copy.stuck : rowTimestamp(record.startTime)
+      }
       amount={`-${usdFigure(formatUnits(withdrawalSent(record), DEFAULT_DECIMALS))}`}
       statusLabel={record.phase === "done" ? undefined : copy.status.releasing}
       avatar={<EthereumAvatar />}
