@@ -102,7 +102,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
     getBlock: async () => ({ timestamp: CHAIN_NOW }),
   }),
 }))
-vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
+vi.mock("../../../../wallet-features/src/engine/withdraw/withdrawGateway", () => ({
   sessionSwapRecoverer: h.sessionSwapRecoverer,
 }))
 

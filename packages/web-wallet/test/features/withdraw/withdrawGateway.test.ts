@@ -108,7 +108,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const D120 = parseUnits("120", 18)
 const { burnContext, planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
-  "../../../src/features/withdraw/withdrawGateway"
+  "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 )
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"

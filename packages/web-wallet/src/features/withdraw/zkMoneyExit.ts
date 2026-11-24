@@ -15,7 +15,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { Pace } from "@obsidion/core/cadence"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
-import type { FrozenExitRead } from "./frozenExitRun"
+import type { FrozenExitRead } from "@obsidion/wallet-features/engine/withdraw/frozenExitRun"
 import {
   getOldVersionWithdrawalStore,
   pendingRefundIds,

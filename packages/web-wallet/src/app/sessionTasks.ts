@@ -172,7 +172,7 @@ import {
   rescanWithdrawals,
   withdrawalRescan,
   type RescanDeps,
-} from "../features/withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import { createContactsByL2 } from "@obsidion/wallet-features/engine/contacts/inboxPorts"
 import { saveIdentity } from "../session/account"
 import { signedInAccount } from "../session/session"

@@ -26,7 +26,10 @@ import {
   type BridgeOutChain,
   type BridgeOutPriced,
 } from "./bridgeOutQuote"
-import { freshDaiForGas, type FreshQuote } from "./freshAddressGateway"
+import {
+  freshDaiForGas,
+  type FreshQuote,
+} from "@obsidion/wallet-features/engine/withdraw/freshAddressGateway"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import {
   withdrawalReceiveAsset,

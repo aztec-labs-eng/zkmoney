@@ -9,11 +9,18 @@ import {
   type RefundedDeposit,
 } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
-import type { L1ExitChannel, RefundedMoves } from "@obsidion/front-core"
+import type { L1ExitChannel, RefundedMoves } from "@obsidion/front-core/headless"
 
 export type FrozenExitRuntime = Pick<FrozenMigrationRuntime, "candidates" | "build">
 
 export type FrozenExitRead = Awaited<ReturnType<FrozenExitRuntime["candidates"]>>
+
+/** Why a run is refused while another is in flight. */
+export const FROZEN_EXIT_RUNNING = "A withdrawal is already running. Wait for it to finish."
+
+/** Why a run stops at a batch whose refund it already sent, until the portal stops listing it. */
+export const FROZEN_EXIT_UNCONFIRMED =
+  "A refund already sent is still unconfirmed. Wait a minute and try again."
 
 /** What the frozen portal refunds now, the part of it in payment links, and what waits. */
 export function frozenExitSummary({ candidates, waiting, maxBatchAmount }: FrozenExitRead) {
@@ -78,7 +85,7 @@ export async function runFrozenExit(
   recipient: Address = channel.target,
 ) {
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (running) throw new Error("A withdrawal is already running. Wait for it to finish.")
+  if (running) throw new Error(FROZEN_EXIT_RUNNING)
   running = true
   try {
     if (pending) {
@@ -108,7 +115,7 @@ async function refundAll(
     const { ids, amount, to, data } = next.refund
     if (ids.some((id) => sent.has(id)))
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error("A refund already sent is still unconfirmed. Wait a minute and try again.")
+      throw new Error(FROZEN_EXIT_UNCONFIRMED)
     const hash = await channel.sendTransaction(to, data)
     pending = { hash, deposits: next.refund.deposits, to: recipient }
     const ok = await channel.waitForReceipt(hash)

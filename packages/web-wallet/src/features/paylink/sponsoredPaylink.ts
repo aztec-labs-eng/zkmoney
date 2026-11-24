@@ -147,7 +147,7 @@ import {
   type SwapCommit,
   type PlannedLeg,
   type WithdrawStage,
-} from "../withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { CreateStage, LinkFlavor, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
@@ -1224,7 +1224,7 @@ export async function registrationSlice(
   }
   let withdrawal: WithdrawalOptions
   try {
-    withdrawal = payoutOptions(deps.session.page.config, tuple)
+    withdrawal = payoutOptions(deps.session.page.chain.l1Client(), tuple)
   } catch (err) {
     throw unpriced("withdrawal state", err)
   }
@@ -1613,8 +1613,8 @@ async function claimLinkToL1Flow(
   const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
-    : payoutOptions(config, tuple, swap, stablecoin)
+    ? { ...withdrawalOptions(chain.l1Client(), tuple), escrow: bridgeLeg.escrow }
+    : payoutOptions(chain.l1Client(), tuple, swap, stablecoin)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)

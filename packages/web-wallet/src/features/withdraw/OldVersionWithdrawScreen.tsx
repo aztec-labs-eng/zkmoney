@@ -43,7 +43,7 @@ import {
   type FrozenExitSent,
   type FrozenFunds,
   type FrozenSourceFunds,
-} from "./frozenExitRun"
+} from "@obsidion/wallet-features/engine/withdraw/frozenExitRun"
 import {
   reviewCopy,
   withdrawDoneCopy,

@@ -37,7 +37,7 @@ import {
   type L1ExitChannel,
   type L1ExitStage,
   type PageChainConfig,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { WithdrawSession } from "./withdrawGateway"
 
 /** Said whenever the withdrawal turns out to be released already, from either check. */

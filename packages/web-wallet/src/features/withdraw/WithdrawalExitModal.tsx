@@ -24,7 +24,11 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { isDemoMode } from "../../dev/demoFlag"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { ManualExitSheet } from "./ManualExitSheet"
-import { finalizeWalletFor, selfFinalize, type FinalizationBuilder } from "./selfFinalize"
+import {
+  finalizeWalletFor,
+  selfFinalize,
+  type FinalizationBuilder,
+} from "@obsidion/wallet-features/engine/withdraw/selfFinalize"
 import { useSession } from "../../session/session"
 
 const WALLET_LEAD = "This withdrawal has already been deducted from your Aztec balance. "

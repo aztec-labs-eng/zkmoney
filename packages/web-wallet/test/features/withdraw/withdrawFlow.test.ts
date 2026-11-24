@@ -25,7 +25,7 @@ import {
   type BridgeOutAsk,
   type BridgeOutChain,
 } from "../../../src/features/withdraw/bridgeOutQuote"
-import type { WithdrawStage } from "../../../src/features/withdraw/withdrawGateway"
+import type { WithdrawStage } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import {
   selectWithdrawQuote,
   type WithdrawPlan,

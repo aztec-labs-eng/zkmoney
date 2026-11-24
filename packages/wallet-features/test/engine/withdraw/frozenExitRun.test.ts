@@ -8,15 +8,31 @@ import {
   openDatabase,
   type MoveRecord,
   type MoveStore,
-} from "@obsidion/front-core"
-import { moveRecord } from "../../support/moves"
+} from "@obsidion/front-core/headless"
 
-const { frozenExitSummary, runFrozenExit } = await import(
-  "../../../src/features/withdraw/frozenExitRun"
-)
-const { refundedMoves } = await import("@obsidion/front-core")
+const { FROZEN_EXIT_RUNNING, FROZEN_EXIT_UNCONFIRMED, frozenExitSummary, runFrozenExit } =
+  await import("../../../src/engine/withdraw/frozenExitRun")
+const { refundedMoves } = await import("@obsidion/front-core/headless")
 
 const USER = `0x${"44".repeat(20)}` as Address
+
+/** A Sky escrow move into Savings, its burn mined; `over` sets any field. */
+const moveRecord = (over: Partial<MoveRecord> = {}): MoveRecord =>
+  ({
+    id: "m1",
+    holdingId: "fea-sky",
+    rail: "skyEscrow",
+    escrow: { factory: `0x${"fa".repeat(20)}`, address: `0x${"e1".repeat(20)}`, tip: 0n },
+    direction: "in",
+    amount: 10n ** 18n,
+    withdrawalLocalId: "w1",
+    nonce: "0x02",
+    recipientCommitment: "0x03",
+    scanFrom: 0n,
+    phase: "burned",
+    startTime: 0,
+    ...over,
+  } as MoveRecord)
 const NOW = 9_000
 const marks = (moves: MoveStore) => refundedMoves({ moves, page: { now: () => NOW } })
 const moves = marks(createMoveStore(openDatabase(memoryBackend())))
@@ -82,8 +98,9 @@ describe("the frozen-portal exit", () => {
       // Another rollup's Inbox can hold the same leaf index.
       const { runtime, channel } = frozenPortal({ a: 1n }, "frozen-deposit", "5")
       if (timeout) {
-        channel.waitForReceipt.mockRejectedValueOnce(new Error("timed out"))
-        await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toThrow(/timed out/)
+        const timedOut = new Error("timed out")
+        channel.waitForReceipt.mockRejectedValueOnce(timedOut)
+        await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toBe(timedOut)
         expect((await store.get("a"))?.phase).toBe("migrated")
       }
       await runFrozenExit(moves, runtime as never, channel)
@@ -146,8 +163,9 @@ describe("the frozen-portal exit", () => {
 
   it("waits for a refund whose receipt timed out before sending again", async () => {
     const { runtime, channel } = frozenPortal({ a: 1n })
-    channel.waitForReceipt.mockRejectedValueOnce(new Error("timed out"))
-    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toThrow(/timed out/)
+    const timedOut = new Error("timed out")
+    channel.waitForReceipt.mockRejectedValueOnce(timedOut)
+    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toBe(timedOut)
     await runFrozenExit(moves, runtime as never, channel)
     expect(channel.sendTransaction).toHaveBeenCalledTimes(1)
   })
@@ -155,14 +173,18 @@ describe("the frozen-portal exit", () => {
   it("refuses a second run while one is in flight", async () => {
     const { runtime, channel } = frozenPortal({ a: 1n })
     const first = runFrozenExit(moves, runtime as never, channel)
-    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toThrow(/already running/)
+    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toThrow(
+      FROZEN_EXIT_RUNNING,
+    )
     await expect(first).resolves.toMatchObject({ refunded: 1n })
   })
 
   it("never sends a batch again while the portal still lists it", async () => {
     const { runtime, channel } = frozenPortal({ a: 1n })
     channel.waitForReceipt.mockResolvedValue(true)
-    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toThrow(/already sent/)
+    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toThrow(
+      FROZEN_EXIT_UNCONFIRMED,
+    )
     expect(channel.sendTransaction).toHaveBeenCalledTimes(1)
   })
 })

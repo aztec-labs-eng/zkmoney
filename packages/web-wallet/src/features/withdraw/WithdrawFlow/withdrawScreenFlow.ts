@@ -33,12 +33,12 @@ import {
   type BridgeOutAsk,
 } from "../bridgeOutQuote"
 import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "../etherfi"
-import { submitFreshAddressWithdrawal } from "../freshAddressGateway"
+import { submitFreshAddressWithdrawal } from "@obsidion/wallet-features/engine/withdraw/freshAddressGateway"
 import {
   submitSponsoredWithdrawal,
   type WithdrawDeps,
   type WithdrawStage,
-} from "../withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import {
   CENT,
   bridgeFee,

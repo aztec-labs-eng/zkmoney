@@ -86,10 +86,15 @@ const { planPayoutLeg, linkSecret } = vi.hoisted(() => ({
   ),
   linkSecret: { toString: () => "test-secret" },
 }))
-vi.mock("../../../../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/withdraw/withdrawGateway")>()),
-  planPayoutLeg,
-}))
+vi.mock(
+  "../../../../../wallet-features/src/engine/withdraw/withdrawGateway",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@obsidion/wallet-features/engine/withdraw/withdrawGateway")
+    >()),
+    planPayoutLeg,
+  }),
+)
 
 const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi.hoisted(() => ({
   exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({

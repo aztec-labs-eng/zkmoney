@@ -13,7 +13,7 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Address, Hex } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
@@ -57,16 +57,15 @@ import {
   type AccountKit,
   type ExecutorReads,
   type Page,
-  type PageChainConfig,
   type Session,
-  l1PublicClient,
+  type SponsorParts,
   requireTupleField,
   tokenMetadata,
   RAIL_REGISTERED,
   noteSubscribed,
   withdrawalExecutorFee,
   type WithdrawalPayout,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type {
   Task,
   WithdrawalDeployment,
@@ -76,14 +75,14 @@ import type {
   WithdrawalRecord,
   Withdrawals,
   Service,
-} from "@obsidion/front-core"
-import { portalDomainOfToken } from "@obsidion/front-core"
-import { usdBalance } from "@obsidion/wallet-features/format"
-import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
-import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
+} from "@obsidion/front-core/headless"
+import { portalDomainOfToken } from "@obsidion/front-core/headless"
+import { usdBalance } from "../../format"
+import { runOperation, type OperationHandle } from "../../operations/operations"
+import { flowCancelled } from "../../operations/flowCancelled"
+import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
+import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import { sponsorshipErrorCopy } from "../../allowance/sponsorshipError"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 
@@ -287,11 +286,12 @@ export interface WithdrawAuth {
   sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined>
 }
 
-/** The session a withdrawal runs in: its page's prover, sponsors and chain reads, and its passkey. */
-export type WithdrawSession = Session & {
-  page: Pick<Page, "platform" | "prover" | "sponsors" | "config"> & { chain: WithdrawChain }
-  auth: WithdrawAuth
-}
+/** The session a withdrawal runs in: its sponsorship parts, its page's prover and chain reads, and its passkey. */
+export type WithdrawSession = Session &
+  SponsorParts & {
+    page: Pick<Page, "platform" | "prover" | "config"> & { chain: WithdrawChain }
+    auth: WithdrawAuth
+  }
 
 export interface WithdrawDeps {
   screener: AddressScreener
@@ -537,13 +537,12 @@ export async function planSwapLeg(
   }
 }
 
-/** How a burn from `tuple` settles: the deployment, and the swap leg the burn pays. */
+/** How a burn from `tuple` settles over the page chain's `l1` client: the deployment, and the swap leg the burn pays. */
 export function withdrawalOptions(
-  config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">,
+  l1: PublicClient,
   tuple: OxideEnvTuple,
   swap?: SwapLeg,
 ): WithdrawalOptions {
-  const l1 = l1PublicClient(config)
   return { tuple, l1, ...(swap ? { swap: swap.plan } : {}) }
 }
 
@@ -552,14 +551,14 @@ export function withdrawalOptions(
  * escrow, which the plain executor pays.
  */
 export function payoutOptions(
-  config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">,
+  l1: PublicClient,
   tuple: OxideEnvTuple,
   swap?: SwapLeg,
   stablecoin?: StablecoinLeg,
 ): WithdrawalOptions {
   return swap
-    ? withdrawalOptions(config, tuple, swap)
-    : { ...withdrawalOptions(config, tuple), stablecoin: stablecoin?.payout ?? { route: "DAI" } }
+    ? withdrawalOptions(l1, tuple, swap)
+    : { ...withdrawalOptions(l1, tuple), stablecoin: stablecoin?.payout ?? { route: "DAI" } }
 }
 
 /** A swapped payout's terms, fixed before the burn signs: the record and an email proof take them as planned. */
@@ -759,16 +758,12 @@ export interface SponsoredBurnInput {
 }
 
 /** What a sponsored burn hands the sdk, off the fields its record is seeded with. */
-async function sponsoredExit(
-  config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">,
-  tuple: OxideEnvTuple,
-  input: SponsoredBurnInput,
-) {
+async function sponsoredExit(l1: PublicClient, tuple: OxideEnvTuple, input: SponsoredBurnInput) {
   const { recipient, amount, swap } = input
   const seed = { recipient, ...swapRecordFields(swap), ...input.record }
   const settles = input.options?.escrow
-    ? withdrawalOptions(config, tuple)
-    : payoutOptions(config, tuple, swap, input.stablecoin)
+    ? withdrawalOptions(l1, tuple)
+    : payoutOptions(l1, tuple, swap, input.stablecoin)
   return {
     l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
     amount: seed.rawAmount ?? amount.toString(),
@@ -791,7 +786,7 @@ export async function runSponsoredBurn(
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
   const payout = burnPayout({ swap, escrow: input.options?.escrow })
   const [exit, withdrawalFee, deployment] = await Promise.all([
-    sponsoredExit(deps.session.page.config, tuple, input),
+    sponsoredExit(deps.session.page.chain.l1Client(), tuple, input),
     withdrawalExecutorFee(deps.session.page.chain, tuple, payout),
     currentDeployment(tuple, payout),
   ])
@@ -811,7 +806,7 @@ export async function runSponsoredBurn(
       tokenSymbol,
       tokenDecimals,
       phase: "submitting",
-      startTime: Date.now(),
+      startTime: deps.session.page.now(),
       deployment,
       ...swapRecordFields(swap, swapCommit),
       ...stablecoinRecordFields(input.stablecoin),

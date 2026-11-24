@@ -7,15 +7,15 @@
  */
 import { WalletError } from "@obsidion/core/errors"
 import { nextOperationId } from "@obsidion/sdk"
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core/headless"
 import type { Address } from "viem"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { usdBalance } from "@obsidion/wallet-features/format"
-import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
+import { runOperation } from "../../operations/operations"
+import { flowCancelled } from "../../operations/flowCancelled"
+import { usdBalance } from "../../format"
+import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
   burnContext,
   sessionSwapRecoverer,
@@ -26,7 +26,7 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
-import { accountKitOf } from "@obsidion/front-core"
+import { accountKitOf } from "@obsidion/front-core/headless"
 
 /** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
 export interface FreshQuote extends SwapCommit {

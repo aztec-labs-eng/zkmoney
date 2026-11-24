@@ -54,7 +54,7 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
 
 const { WithdrawFinalizationError } = await import("@obsidion/sdk")
 const { finalizeChannel, finalizeWalletFor, selfFinalize, selfFinalizeWithdrawal } = await import(
-  "../../../src/features/withdraw/selfFinalize"
+  "@obsidion/wallet-features/engine/withdraw/selfFinalize"
 )
 
 const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({

@@ -90,7 +90,7 @@ import {
   noteSponsoredMine,
   runBurn,
   withdrawalOptions,
-} from "../withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import { readBackupAddTakesMs } from "./backupAddTime"
 import {
   backupMoveTokens,
@@ -779,7 +779,7 @@ export async function buildBackupFlowDeps(input: {
                 {
                   userAccount: keys.account,
                   useRawAmount: true,
-                  withdrawal: withdrawalOptions(config, envTuple),
+                  withdrawal: withdrawalOptions(chain.l1Client(), envTuple),
                   proverTip,
                   operationId: op.operationId,
                   onTxHash,

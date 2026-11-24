@@ -20,7 +20,7 @@ import {
   runFrozenExit,
   type FrozenExitProgress,
   type FrozenExitRuntime,
-} from "../../withdraw/frozenExitRun"
+} from "@obsidion/wallet-features/engine/withdraw/frozenExitRun"
 import copy from "@obsidion/wallet-features/deposit/recovery/sipaRecovery.copy"
 import { tokenMetadata } from "@obsidion/front-core"
 

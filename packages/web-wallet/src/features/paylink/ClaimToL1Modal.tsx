@@ -42,7 +42,7 @@ import {
   type PlannedLeg,
   type SwapCommit,
   type WithdrawStage,
-} from "../withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import {
   FEE_UNAVAILABLE_COPY,
   useSwapSimulation,

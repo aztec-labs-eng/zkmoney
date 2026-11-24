@@ -27,7 +27,7 @@ vi.mock("../../src/features/paylink/sponsoredPaylink", () => ({
   createSponsoredLink: vi.fn(),
   hasPendingDeposits: () => pendingDeposits,
 }))
-vi.mock("../../src/features/withdraw/withdrawGateway", () => ({
+vi.mock("../../../wallet-features/src/engine/withdraw/withdrawGateway", () => ({
   submitSponsoredWithdrawal: vi.fn(),
 }))
 vi.mock("../../src/features/withdraw/useWithdrawals", () => ({

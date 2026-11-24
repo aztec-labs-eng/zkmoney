@@ -11,7 +11,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { FrozenMetadataMigrationSource } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import type { FrozenExitRuntime } from "../withdraw/frozenExitRun"
+import type { FrozenExitRuntime } from "@obsidion/wallet-features/engine/withdraw/frozenExitRun"
 import type { createWebMetadataMigration } from "./createWebMetadataMigration"
 
 /** A frozen old version with refundable funds. */
