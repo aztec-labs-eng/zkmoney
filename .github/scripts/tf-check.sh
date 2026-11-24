@@ -28,6 +28,6 @@ for root in \
   iac/zkmoney-app iac/apex iac/static-sites \
   iac/playground/app iac/playground/shared \
   iac/accounts/dev iac/accounts/staging \
-  iac/l1-apps/base; do
+  iac/oxide-periphery/base; do
   (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done

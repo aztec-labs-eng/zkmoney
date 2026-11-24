@@ -26,7 +26,7 @@ output "feature_config_publish_role_arn" {
   value       = module.feature_config_publish.role_arn
 }
 
-output "l1_apps_deploy_role_arns" {
-  description = "Set each as the AWS_DEPLOYMENT_ROLE_ARN variable in its GitHub environment (l1-v6-dev, l1-devnext)."
-  value       = { for environment, role in module.l1_apps_deploy : environment => role.role_arn }
+output "oxide_periphery_deploy_role_arns" {
+  description = "Set each as the AWS_DEPLOYMENT_ROLE_ARN variable in its GitHub environment (oxide-periphery-v6-dev, oxide-periphery-devnext)."
+  value       = { for environment, role in module.oxide_periphery_deploy : environment => role.role_arn }
 }

@@ -1,15 +1,15 @@
-# zk.money's L1 apps pipeline, one role per Oxide environment in this account. Each trusts only its own
+# The Oxide periphery's pipeline, one role per Oxide environment in this account. Each trusts only its own
 # GitHub environment, whose required reviewers hold every run until that environment's switch-over.
 # AdministratorAccess like the app deploy role: the pipeline also applies the services' Terraform roots.
-module "l1_apps_deploy" {
+module "oxide_periphery_deploy" {
   source   = "../../modules/lib/github-oidc-role"
-  for_each = toset(["v6-prod"])
+  for_each = toset(["v6-staging"])
 
-  env       = "l1-${each.key}"
-  role_name = "github-actions-l1-apps-${each.key}"
+  env       = "oxide-periphery-${each.key}"
+  role_name = "github-actions-oxide-periphery-${each.key}"
   repo      = var.github_repo
 
-  allowed_refs = ["environment:l1-${each.key}"]
+  allowed_refs = ["environment:oxide-periphery-${each.key}"]
 
   max_session_duration = 7200
 

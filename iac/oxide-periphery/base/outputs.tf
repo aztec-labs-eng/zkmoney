@@ -10,6 +10,6 @@ output "etherplan_backend" {
 }
 
 output "records_bucket" {
-  description = "Private bucket for the records the L1 apps deployer publishes."
+  description = "Private bucket for the records the Oxide periphery's deployer publishes."
   value       = aws_s3_bucket.this["records"].id
 }

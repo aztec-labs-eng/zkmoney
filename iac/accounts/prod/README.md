@@ -20,7 +20,7 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 | `github-actions-marketing-web-prod` | Publish the apex site, invalidate prod distributions, read apex facts | `environment:marketing-production` | Variable `AWS_MARKETING_ROLE_ARN` in env `marketing-production` |
 | `github-actions-maintenance-prod` | Swap wallet pages, read two hosting facts, invalidate prod distributions | `environment:maintenance-production` | `AWS_MAINTENANCE_ROLE_ARN` variable in `maintenance-production` |
 | `github-actions-feature-config-prod` | Publish `features/v6/current.json`, read two config-store facts, invalidate prod distributions | `environment:cdn-production` | `AWS_ROLE_ARN` secret in `cdn-production` |
-| `github-actions-l1-apps-v6-prod` | AdministratorAccess, 2 h sessions | `environment:l1-v6-prod` | `AWS_DEPLOYMENT_ROLE_ARN` variable in `l1-v6-prod` ([L1 apps base](../../l1-apps/base/README.md#set-up-the-github-environment)) |
+| `github-actions-oxide-periphery-v6-prod` | AdministratorAccess, 2 h sessions | `environment:oxide-periphery-v6-prod` | `AWS_DEPLOYMENT_ROLE_ARN` variable in `oxide-periphery-v6-prod` ([Oxide periphery base](../../oxide-periphery/base/README.md#set-up-the-github-environment)) |
 | `obsidion-prod-slack-alerts` | CloudWatch read, for Amazon Q in Slack | `chatbot.amazonaws.com` | Slack channel configuration |
 
 ## Records in `dns.tf`
@@ -68,7 +68,7 @@ For the marketing-role handoff, apply the import here, then the state removal in
 | `marketing_role_arn` | Variable `AWS_MARKETING_ROLE_ARN` in GitHub environment `marketing-production` |
 | `maintenance_role_arn` | Set variable `AWS_MAINTENANCE_ROLE_ARN` in GitHub environment `maintenance-production` |
 | `feature_config_publish_role_arn` | Secret `AWS_ROLE_ARN` in GitHub environment `cdn-production` |
-| `l1_apps_deploy_role_arns` | Variable `AWS_DEPLOYMENT_ROLE_ARN` in GitHub environment `l1-v6-prod` |
+| `oxide_periphery_deploy_role_arns` | Variable `AWS_DEPLOYMENT_ROLE_ARN` in GitHub environment `oxide-periphery-v6-prod` |
 
 ## Delegate a subzone
 

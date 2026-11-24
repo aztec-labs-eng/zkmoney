@@ -14,6 +14,6 @@ variable "aws_region" {
 
   validation {
     condition     = var.aws_region == "eu-west-2"
-    error_message = "zk.money's L1 apps run in eu-west-2, the wallet's region."
+    error_message = "The Oxide periphery runs in eu-west-2, the wallet's region."
   }
 }

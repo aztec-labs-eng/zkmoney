@@ -4,7 +4,7 @@
 locals {
   buckets = {
     etherplan = "zkmoney-etherplan-${var.environment}-${local.account_id}"
-    records   = "zkmoney-l1-records-${var.environment}-${local.account_id}"
+    records   = "zkmoney-periphery-records-${var.environment}-${local.account_id}"
   }
 }
 

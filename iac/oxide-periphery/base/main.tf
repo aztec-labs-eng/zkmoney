@@ -25,10 +25,10 @@ provider "aws" {
 
   default_tags {
     tags = {
-      env           = local.tier
-      l1Environment = var.environment
-      project       = "obsidion-wallet"
-      managedBy     = "terraform"
+      env              = local.tier
+      oxideEnvironment = var.environment
+      project          = "obsidion-wallet"
+      managedBy        = "terraform"
     }
   }
 }
