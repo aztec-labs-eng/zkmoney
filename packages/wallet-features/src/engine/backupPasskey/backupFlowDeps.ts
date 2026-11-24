@@ -2,7 +2,7 @@ import { bestEffort } from "@obsidion/core/errors"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { AuthWitness } from "@aztec-labs/aztec.js/authorization"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import {

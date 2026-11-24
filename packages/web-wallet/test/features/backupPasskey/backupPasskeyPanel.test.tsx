@@ -76,7 +76,7 @@ import {
   recoveryCopy,
 } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
-import moveCopy from "../../../src/features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
+import moveCopy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
 import type { BackupActions } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/features/withdraw/speedChoice"

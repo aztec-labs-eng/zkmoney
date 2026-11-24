@@ -5,7 +5,7 @@ import { useDomLayoutEffect } from "../../../../ui/useDomEffect"
 import type { BackupScreenProps } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { AddTracker, retryAction, stepCounter } from "../AddTracker/AddTracker"
 import { MoveFundsSheet } from "../MoveFundsScreen/MoveFundsScreen"
-import moveCopy from "../MoveFundsScreen/MoveFundsScreen.copy"
+import moveCopy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 
