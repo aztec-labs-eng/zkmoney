@@ -8,7 +8,7 @@ import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
 import { moveNowEta, selectHoldingRows, selectVaultSwappable } from "@obsidion/front-core"
 import type { HoldingWords } from "../../../config/env"
 import { etaPhrase } from "@obsidion/wallet-features/savings/savingsEta"
-import { useSavingsMoveTiming } from "../useSavingsMoveTiming"
+import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
 import copy from "@obsidion/wallet-features/savings/VaultDetails/VaultDetails.copy"
 import styles from "./VaultDetails.module.css"
 

@@ -1,13 +1,19 @@
-import { memoryStore, type HoldingPrice, type After, type QueryState } from "@obsidion/front-core"
-import { useAfter, useStore } from "@obsidion/front-core/react"
+import {
+  memoryStore,
+  type HoldingPrice,
+  type After,
+  type openMoves,
+  type QueryState,
+  type ReadonlyStore,
+} from "@obsidion/front-core/headless"
+import { useAfter, useSession, useStore } from "@obsidion/front-core/react"
 import { useMemo } from "react"
-import { useSession } from "../../session/session"
 import {
   selectHoldingPrices,
   selectSavingsListed,
   selectSavingsTokens,
   type SavingsLine,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 /** The Savings surfaces show after the first balance. */
 const SHOWN_AFTER: After = { firstBalance: true }
@@ -53,4 +59,11 @@ export function useHoldingPrices(): ReadonlyMap<string, HoldingPrice> {
   const holdings = useStore(moveCommands ? page.chain.holdings : NO_HOLDINGS)
   const prices = useStore(moveCommands ? page.chain.savingsPrices : NO_HOLDINGS)
   return useMemo(() => selectHoldingPrices(holdings, prices), [holdings, prices])
+}
+
+declare module "@obsidion/front-core/headless" {
+  interface SessionParts {
+    moveCommands: ReturnType<typeof openMoves> | null
+    savingsLine: ReadonlyStore<SavingsLine>
+  }
 }

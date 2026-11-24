@@ -60,7 +60,6 @@ import {
   type Prover,
   type ReadonlyStore,
   type Requests,
-  type SavingsLine,
   type Task,
   type SipaBroadcastsDeps,
   type SessionDeps,
@@ -1046,13 +1045,11 @@ declare module "@obsidion/front-core" {
     holdBroadcast: (address: string) => () => void
     registrationFront: RegistrationRebuildFront
     fasterOffer: FasterOffer
-    moveCommands: ReturnType<typeof openMoves> | null
     moveQuote: ReturnType<typeof moveQuotes> | null
     vaultSwapQuote: ReturnType<typeof vaultSwapQuotes> | null
     vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>
     recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
-    savingsLine: ReadonlyStore<SavingsLine>
     sponsoredAllowance: SponsoredAllowance | null
   }
   interface SessionTasks {

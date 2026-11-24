@@ -14,7 +14,10 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { selectBackupShares } from "@obsidion/front-core"
-import { useHoldingPrices, useSavingsTokens } from "../../features/savings/useSavings"
+import {
+  useHoldingPrices,
+  useSavingsTokens,
+} from "@obsidion/wallet-features/flows/savings/useSavings"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/useOldVersionHoldings"

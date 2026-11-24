@@ -4,9 +4,8 @@ import {
   selectSavingsEstimate,
   type SavingsEstimate,
   type SavingsLine,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+} from "@obsidion/front-core/headless"
+import { useSession, useStore } from "@obsidion/front-core/react"
 
 const STILL = memoryStore(0).readonly
 
