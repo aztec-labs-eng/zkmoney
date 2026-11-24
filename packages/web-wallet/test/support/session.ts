@@ -3,7 +3,7 @@ import {
   accountKeys,
   readKeysOnDone,
   type AccountKeyReads,
-} from "../../src/features/backupPasskey/accountKeys"
+} from "@obsidion/wallet-features/engine/backupPasskey/accountKeys"
 import { activeNamespace, switchSession } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"

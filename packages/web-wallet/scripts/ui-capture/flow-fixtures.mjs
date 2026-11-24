@@ -34,7 +34,7 @@ export function flowFixturePlugin(walletDir) {
       ["../../front-core/src/engine/registration/nameAvailability.ts", "name-availability.ts"],
       ["features/invite/useInvite.ts", "invite.ts"],
       ["../../wallet-features/src/engine/backupPasskey/backupScreen.ts", "backup-screen.ts"],
-      ["features/backupPasskey/accountKeys.ts", "account-keys.ts"],
+      ["../../wallet-features/src/engine/backupPasskey/accountKeys.ts", "account-keys.ts"],
       ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
       ["config/features.ts", "features.ts"],
       ["../../front-core/src/engine/balances/savingsLine.ts", "savings.ts"],
@@ -86,8 +86,8 @@ export function flowFixturePlugin(walletDir) {
       }
       // The Passkeys sheet reads its keys through the backup fixture.
       if (
-        source === "@obsidion/front-core" &&
-        owner === path.join(walletDir, "src/features/backupPasskey/accountKeys.ts")
+        source === "@obsidion/front-core/headless" &&
+        owner === path.join(walletDir, "../wallet-features/src/engine/backupPasskey/accountKeys.ts")
       ) {
         return path.join(fixtures, "passkey-keys.ts")
       }

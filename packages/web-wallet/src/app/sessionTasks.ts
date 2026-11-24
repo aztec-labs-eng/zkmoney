@@ -109,7 +109,10 @@ import {
   type AccountHistory,
 } from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
 import { backupAddReleases } from "@obsidion/wallet-features/engine/backupPasskey/backupAddTime"
-import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
+import {
+  accountKeys,
+  readKeysOnDone,
+} from "@obsidion/wallet-features/engine/backupPasskey/accountKeys"
 import { webAccountRecordState } from "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"
 import {
   metadataRecordStates,

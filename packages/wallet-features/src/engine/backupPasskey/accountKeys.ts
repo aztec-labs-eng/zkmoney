@@ -8,18 +8,22 @@ import {
   type BackupNudges,
   type AuthenticatorRecord,
   type BackupRotationRecord,
+  type KeyedSession,
+  type Page,
   type ParsedKeyMetadata,
   type PasskeyPolicy,
   type Query,
   type QueryFactory,
   type ReadonlyStore,
   type RecordSet,
+  type RegistrationPage,
   type Session,
+  type WalletPlatform,
   generationAddresses,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { Address } from "viem"
-import type { AccountHistory } from "@obsidion/wallet-features/engine/backupPasskey/accountHistory"
-import type { backupAddReleases } from "@obsidion/wallet-features/engine/backupPasskey/backupAddTime"
+import type { AccountHistory } from "./accountHistory"
+import type { backupAddReleases } from "./backupAddTime"
 
 export type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
 
@@ -40,7 +44,15 @@ export type AccountKeys = {
   session: string
 }
 
-type AccountKeysParts = Pick<Session, "page" | "auth" | "device" | "wallet" | "contractService">
+/** What the key read reads of its session; a front passes its own, with more. */
+export interface AccountKeysParts extends Pick<Session, "wallet" | "contractService"> {
+  auth: KeyedSession["auth"]
+  device: ReadonlyStore<{ passkeyMap: string | null }>
+  page: RegistrationPage &
+    Pick<Page, "oxideGenerations" | "readAuthKeys"> & {
+      platform: Pick<WalletPlatform, "passkey" | "identityMap">
+    }
+}
 
 /** The front-core reads the key list makes, which its tests replace. */
 export interface AccountKeyReads {
@@ -160,7 +172,7 @@ export function readKeysOnDone(
   })
 }
 
-declare module "@obsidion/front-core" {
+declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     accountKeys: ReturnType<typeof accountKeys>
     backupAddRelease: ReturnType<typeof backupAddReleases>

@@ -10,7 +10,7 @@ import {
 import { UNREAD, serviceStatus, type QueryState } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { backupPasskeySettingsEnabled } from "../config/features"
-import type { AccountKeys, Row } from "../features/backupPasskey/accountKeys"
+import type { AccountKeys, Row } from "@obsidion/wallet-features/engine/backupPasskey/accountKeys"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import type { SheetFrom } from "../features/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
