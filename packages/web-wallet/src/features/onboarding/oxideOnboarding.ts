@@ -115,7 +115,7 @@ import { type BackupSignInFacts, noteBackupSignIn } from "../identity/backupSign
 import { enterTiers } from "./recoveryProbes"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
-import { attributeInboundInvite } from "../invite/inboundInvite"
+import { attributeInboundInvite } from "@obsidion/wallet-features/engine/invite/inboundInvite"
 import type { TicketDevice } from "../paylink/ticketSignupAccount"
 
 export type ClaimStatus = "reserved" | "claimed"
@@ -574,7 +574,11 @@ export function claimTag(
     payloads: session.registrationPayloads,
     sessionDeps: async (stage) => {
       // Settled before anything registers: account-service refuses an invitee who already is.
-      await attributeInboundInvite(accountServiceFor(config, keys))
+      await attributeInboundInvite(
+        session.page.platform.storage.deviceStash,
+        accountServiceFor(config, keys),
+        session.page.now(),
+      )
       return registrationSessionDeps(handle, keys, session.page, wallet.networkId, session, stage)
     },
     redeemTicket: (onProving) =>

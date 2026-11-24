@@ -15,7 +15,8 @@ import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNo
 import { PhoneIcon } from "../../PhoneIcon"
 import { usePhoneLayout } from "../../usePhoneLayout"
 import { LostRegistrationNoticeCard } from "../../../features/onboarding/LostRegistrationNoticeCard/LostRegistrationNoticeCard"
-import { inviteLink, useInvite } from "../../../features/invite/useInvite"
+import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
+import { useInvite } from "../../../features/invite/useInvite"
 import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard"
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
@@ -272,7 +273,7 @@ function Home() {
   const phone = usePhoneLayout()
   const [inviteOpen, setInviteOpen] = useState(true)
   const { code: inviteCode } = useInvite()
-  const inviteText = inviteCode && inviteLink(inviteCode)
+  const inviteText = inviteCode && inviteLink(inviteCode, location.hostname)
   const inviteUrl = inviteText && `https://${inviteText}`
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
