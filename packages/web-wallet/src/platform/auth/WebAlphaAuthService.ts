@@ -143,8 +143,6 @@ export type RecoverPasskeyRequest = {
   unlock?: boolean
 }
 
-export type { MismatchVerdict, Observation }
-
 /** An unlock ceremony in flight, with the signal that decides who may join it. */
 type UnlockFlight = { promise: Promise<void>; signal?: AbortSignal }
 

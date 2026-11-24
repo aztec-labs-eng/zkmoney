@@ -14,7 +14,6 @@ import {
   macUpdateAdviceFor,
   PHONE_STEPS_COPY,
   type RefusalRow,
-  type RefusalState,
   refusalFor as sharedRefusalFor,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
@@ -33,16 +32,14 @@ import {
   INCONCLUSIVE,
   BACKUP_ENVELOPE,
   SET_UNREAD,
+  type MismatchVerdict,
   type RouteRefusal,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { showReportableError } from "../../errors/errorModal"
 import { PASSKEYS_DOCS_URL } from "../../lib/links"
-import type { MismatchVerdict } from "../../platform/auth/WebAlphaAuthService"
 import { inAppCardScreen } from "./inAppCardTelemetry"
 import { OpenInBrowser } from "./OpenInBrowser/OpenInBrowser"
-
-export type { RefusalState }
 
 /** The update line, worded by the macOS version Client Hints report; a late answer still counts. */
 function MacUpdateLine() {
