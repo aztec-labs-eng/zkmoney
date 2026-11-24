@@ -9,6 +9,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { nextOperationId } from "@obsidion/sdk"
 import {
+  accountContacts,
   RequestBroadcaster,
   trackSubmission,
   TxInFlightError,
@@ -24,7 +25,6 @@ import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { accountContacts } from "../../session/contacts"
 import {
   getXmtpSender,
   getXmtpUiState,

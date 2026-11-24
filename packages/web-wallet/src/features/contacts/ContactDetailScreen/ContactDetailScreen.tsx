@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom"
 import type { Address } from "viem"
 import { useActionGuard } from "../../actionGate"
 import {
+  accountContacts,
   WalletError,
   contactRowFromEntry,
   isPaymentContactEntry,
@@ -32,7 +33,7 @@ import { fireEvent, requestAmountBucket } from "../../../lib/analytics"
 import { useBack } from "../../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { accountContacts, contactBook } from "../../../session/contacts"
+import { contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import {
   ActivityDetailHost,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { accountContacts } from "../../session/contacts"
+import { accountContacts } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 
 /**

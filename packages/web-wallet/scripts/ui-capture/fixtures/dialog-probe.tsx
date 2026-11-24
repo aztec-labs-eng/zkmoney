@@ -2,7 +2,7 @@
 import { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { Modal } from "../../../src/ui/Modal"
-import { accountContacts } from "../../../src/session/contacts"
+import { accountContacts } from "@obsidion/front-core"
 import { captureSession } from "./control"
 
 function Probe() {

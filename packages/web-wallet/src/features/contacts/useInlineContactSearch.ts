@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { normalizeTag, type ContactRow, type Contacts } from "@obsidion/front-core"
+import { accountContacts, normalizeTag, type ContactRow, type Contacts } from "@obsidion/front-core"
 import { useInlineAddContact, useStore, type InlineAddedContact } from "@obsidion/front-core/react"
-import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import {
   resolveTagForCommit,

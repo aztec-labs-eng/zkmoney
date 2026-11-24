@@ -6,6 +6,7 @@ import { Modal } from "../../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
+  accountContacts,
   exceedsBalance,
   TxInFlightError,
   type Contact,
@@ -35,7 +36,6 @@ import { PayAmountForm } from "../PayAmountForm"
 import { PayConfirmForm } from "../PayConfirmForm"
 import { PayWorking } from "../PayWorking"
 import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { accountContacts } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
