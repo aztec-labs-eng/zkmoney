@@ -3,20 +3,21 @@ import {
   UNREAD,
   type BackupAddRelease,
   type BackupRotationRecord,
+  type Session,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
 
 /**
  * The release for the funding that landed in `landedBlock`, or for one landing now, while a screen
  * `shows` the add's time and the wallet is up; undefined while it loads or where a read failed.
  */
 export function useBackupAddRelease(
+  session: Pick<Session, "backupAddRelease" | "wallet">,
   shows: boolean,
   landedBlock: number | undefined,
 ): BackupAddRelease | undefined {
-  const { backupAddRelease, wallet } = useSession()
+  const { backupAddRelease, wallet } = session
   const up = useStore(wallet, serviceStatus) === "ready"
   const state = useStore(shows && up ? backupAddRelease(landedBlock) : UNREAD)
   if (state.status !== "ready") return undefined
@@ -25,8 +26,10 @@ export function useBackupAddRelease(
 }
 
 /** The attempt's funding as the withdrawal tracker has it; each send writes the same row. */
-export function useFundingRow(record: BackupRotationRecord | null): WithdrawalRecord | undefined {
-  const session = useSession()
+export function useFundingRow(
+  session: Pick<Session, "withdrawals">,
+  record: BackupRotationRecord | null,
+): WithdrawalRecord | undefined {
   const { records } = useStore(session.withdrawals.list)
   const localId = record?.fundings.at(-1)?.localId
   return localId === undefined ? undefined : records.find((row) => row.localId === localId)

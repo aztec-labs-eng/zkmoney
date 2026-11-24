@@ -3,15 +3,16 @@ import {
   serviceStatus,
   type After,
   type BackupLinkHold,
+  type Page,
   type PaylinkRecord,
-} from "@obsidion/front-core"
+  type ReadonlyStore,
+  type RecordSet,
+  type Session,
+} from "@obsidion/front-core/headless"
 import { useAfter, useStore } from "@obsidion/front-core/react"
-import { gatedLinks } from "@obsidion/wallet-features/backupPasskey/backupEntryGate"
-import { useSession } from "../../session/session"
-import { useOldVersionHoldings } from "../migration/useOldVersionHoldings"
-import { upgradeMovedFunds } from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
-import { useUpgradeLock } from "../migration/useUpgradeLock"
-import { useWithdrawals } from "../withdraw/useWithdrawals"
+import { gatedLinks } from "../../backupPasskey/backupEntryGate"
+import { upgradeMovedFunds, type oldVersionHoldings } from "../migration/oldVersionBalance"
+import type { CheckedLock, UpgradeLockPage } from "../migration/upgradeLock"
 import {
   chainFacts,
   readChainReads,
@@ -21,19 +22,25 @@ import {
   withdrawalInFlight,
   type ChainReads,
   type EntryFacts,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
+} from "./backupPasskeyFacts"
+
+type LinksSession = Pick<Session, "paylinkSweep" | "operations"> & {
+  page: Pick<Page, "networkId" | "wallClock">
+  reads: { open: ReadonlyStore<RecordSet<PaylinkRecord>> }
+}
 
 function useBackupLinks(
+  session: LinksSession,
   account: string | undefined,
   token: string | undefined,
 ): { open: PaylinkRecord[]; hold?: BackupLinkHold } | "unreadable" | undefined {
-  const rescanned = useStore(useSession().paylinkSweep.rescanned)
-  const network = useStore(useSession().page.networkId)
+  const rescanned = useStore(session.paylinkSweep.rescanned)
+  const network = useStore(session.page.networkId)
   // The links still in escrow, once loaded: a link not yet read is not "none".
-  const links = useStore(useSession().reads.open)
-  const ops = useStore(useSession().operations.view)
+  const links = useStore(session.reads.open)
+  const ops = useStore(session.operations.view)
   // Ticks, so an expiry or a closing cancel window changes the hold while the sheet stays open.
-  const { wallClock } = useSession().page
+  const { wallClock } = session.page
   const nowSec = Math.floor(useStore(wallClock) / 1000)
   return useMemo(
     () => selectBackupLinks(rescanned, links, ops, { account, network, token, nowSec }),
@@ -48,9 +55,34 @@ const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
  * The entry's facts for the signed-in account: the chain's read once the device has synced,
  * whenever Main's balance changes and on `refresh`; the rest kept current and gated by
  * `gatedLinks`. `refresh` also starts a paylink rescan. Saved Savings moves that do not read stay
- * unreadable until the page reloads.
+ * unreadable until the page reloads. The caller reads what the old versions hold and the upgrade
+ * lock's state.
  */
-export function useBackupEntryFacts(active: boolean): {
+export function useBackupEntryFacts(
+  session: Parameters<typeof readChainReads>[0] &
+    LinksSession &
+    Pick<
+      Session,
+      | "wallet"
+      | "contractService"
+      | "identity"
+      | "milestones"
+      | "moves"
+      | "balances"
+      | "withdrawals"
+    > & { page: UpgradeLockPage },
+  active: boolean,
+  {
+    holdings,
+    upgrade,
+  }: {
+    holdings: Pick<
+      ReturnType<typeof oldVersionHoldings>,
+      "pending" | "total" | "recordedMain" | "recordedSavings"
+    >
+    upgrade: CheckedLock["state"]
+  },
+): {
   facts: "checking" | "unreadable" | EntryFacts
   refresh: () => void
 } {
@@ -58,19 +90,20 @@ export function useBackupEntryFacts(active: boolean): {
     "checking",
   )
   const [run, setRun] = useState(0)
-  const withdrawals = useWithdrawals()
-  const holdings = useOldVersionHoldings()
-  const session = useSession()
+  const withdrawals = useStore(session.withdrawals.list)
   const wallet = useStore(session.wallet, serviceStatus)
   const contracts = useStore(session.contractService, serviceStatus)
   const built = wallet === "ready" && contracts === "ready"
-  const identity = useStore(useSession().identity, (s) => s.value?.address)
-  const upgrade = useUpgradeLock(identity).state
-  const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
-  const synced = useAfter(useSession().milestones, READ_AFTER)
-  const moves = useStore(useSession().moves.view)
+  const identity = useStore(session.identity, (s) => s.value?.address)
+  const links = useBackupLinks(
+    session,
+    identity,
+    typeof chain === "string" ? undefined : chain.token,
+  )
+  const synced = useAfter(session.milestones, READ_AFTER)
+  const moves = useStore(session.moves.view)
   // A deposit landing while Passkeys is open changes the spend shape, so the chain is read again.
-  const balance = useStore(useSession().balances.view, (view) => view.main?.atomic)
+  const balance = useStore(session.balances.view, (view) => view.main?.atomic)
   // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (!active || !built || !synced) return
@@ -89,7 +122,7 @@ export function useBackupEntryFacts(active: boolean): {
       stale = true
     }
   }, [active, session, built, synced, run, balance])
-  const sweep = useSession().paylinkSweep
+  const sweep = session.paylinkSweep
   const refresh = useCallback(() => {
     setRun((n) => n + 1)
     sweep.recheck()

@@ -11,10 +11,13 @@ import {
   type NudgeSurface,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import type { HomeNudge } from "@obsidion/wallet-features/backupPasskey/backupReminder"
-import { useBackupRotation } from "../backupRotations"
+import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import { selectAddBadge } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { minutes } from "../screens/AddTracker/AddTracker"
-import { useBackupNudge, useHomeNudge } from "../useBackupNudge"
+import {
+  useBackupNudge,
+  useHomeNudge,
+} from "@obsidion/wallet-features/flows/backupPasskey/useBackupNudge"
 import copy from "@obsidion/wallet-features/backupPasskey/BackupNudge/BackupNudge.copy"
 import styles from "./BackupNudge.module.css"
 
@@ -102,7 +105,7 @@ function Card({
  * shows the add's current step.
  */
 export function BackupNudge() {
-  const { nudge, dismiss } = useHomeNudge()
+  const { nudge, dismiss } = useHomeNudge(useSession())
   const [sheet, setSheet] = useState<"passkeys" | "history">()
   return (
     <>
@@ -125,7 +128,7 @@ export function BackupNudge() {
 
 /** Settings' card under the avatar, while the account's only passkey lives on one device. */
 export function SettingsBackupNudge({ onAdd }: { onAdd: () => void }) {
-  const nudge = useBackupNudge()
+  const nudge = useBackupNudge(useSession())
   if (nudge !== "oneDevice") return null
   return (
     <Card nudge={{ kind: nudge }} surface="settings" className={styles.settings} onOpen={onAdd} />
@@ -134,12 +137,12 @@ export function SettingsBackupNudge({ onAdd }: { onAdd: () => void }) {
 
 /** Settings' Passkeys row while an add is saved: "Finish setup" while it is on its tracker. */
 export function BackupAddBadge() {
-  const badge = selectAddBadge(useBackupRotation())
+  const badge = selectAddBadge(useBackupRotation(useSession()))
   return badge ? <StatusBadge label={copy[badge]} badgeStyle="pending" /> : null
 }
 
 /** The "!" on Settings and its Passkeys row while the account's only passkey lives on one device. */
 export function BackupNudgeBadge({ className }: { className?: string }) {
-  if (useBackupNudge() !== "oneDevice") return null
+  if (useBackupNudge(useSession()) !== "oneDevice") return null
   return <AlertBadge label={copy.badge} className={className} />
 }

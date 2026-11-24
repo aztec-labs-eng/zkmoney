@@ -91,6 +91,7 @@ import {
   loadFasterWithdrawal,
   rotationView,
   savedRotations,
+  RotationDriver,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -982,6 +983,8 @@ export function sessionFront(
       backupAddRelease,
       /** The backup passkey's add and rotation deps, over the web's passkey and links. */
       backupPasskeyDeps: { add: buildBackupAddDeps, flow: buildBackupFlowDeps },
+      /** The session's driver of its saved rotations, which `BackupRotationMount` starts. */
+      rotationDriver: new RotationDriver(),
       /** The moves' commands; null for a visitor. */
       moveCommands: work?.moves ?? null,
       /** What a move costs and lands; null for a visitor. */

@@ -536,6 +536,13 @@ export interface IdentityMap<K = unknown> {
   walletKeysFor(map: string | null, rpId: string, credentialId: string): WalletKey<K>[] | undefined
   /** The authenticator the device recorded for the passkey holding `pubkeyHex`. */
   authenticatorFor(map: string | null, pubkeyHex: string): AuthenticatorRecord | undefined
+  /** What the device's record for `credentialId` says of its passkey's backups. No RP. */
+  backupRecordFor(
+    map: string | null,
+    credentialId: string,
+  ):
+    | Pick<StoredRecoveryMetadata, "backupEligible" | "securityKey" | "backup" | "passkeySet">
+    | undefined
   /** Whether any passkey on the device opened a wallet under `rpId`. */
   hasOpeningBreadcrumb(map: string | null, rpId: string): boolean
 }

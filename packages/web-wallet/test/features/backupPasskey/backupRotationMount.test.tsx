@@ -17,7 +17,6 @@ vi.mock("../../../src/ui/PxeBoot", () => ({ usePxeBoot: () => ({ bootStatus: boo
 
 import type { BackupFlowInput } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { BackupRotationMount } from "../../../src/features/backupPasskey/BackupRotationMount"
-import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import {
   OWNER,
   SIPA,
@@ -33,10 +32,12 @@ const flowDeps = vi.fn(async (_input: Omit<BackupFlowInput, "front">) => boot.ma
 
 /** The one-key account the test records' change was built over. */
 const ONE_KEY = word(10)
-const { closeSession } = await import("../../../src/session/session")
+const { closeSession, openedSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(() => openTestSession({ wallet: { tag: "wallet" } }).milestones.mark("firstBalance"))
 afterEach(closeSession)
+/** The open session's rotation driver, which the wallet's mount starts. */
+const sessionDriver = () => openedSession.get()!.rotationDriver
 
 let root: Root
 let container: HTMLDivElement
@@ -74,7 +75,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
-  getRotationDriver().stop()
+  openedSession.get()?.rotationDriver.stop()
   vi.clearAllMocks()
 })
 
@@ -95,7 +96,7 @@ describe("BackupRotationMount", () => {
       owner: OWNER,
       switchAccount: expect.any(Function),
     })
-    expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "sweep" })
+    expect(sessionDriver().drive(OWNER)?.resume).toEqual({ wait: "sweep" })
 
     world.receipts.set(word(0x101), receipt(TxStatus.FINALIZED))
     world.sweep = { index: "1", blockNumber: 90, blockHash: word(0x90), credited: 1400n }
@@ -106,11 +107,11 @@ describe("BackupRotationMount", () => {
       startTime: 5,
       recipient: SIPA,
     })
-    getRotationDriver().check(OWNER)
+    sessionDriver().check(OWNER)
     await untilPhase("rerooted")
     expect(deps.reroot).toHaveBeenCalledTimes(1)
     await flush(5)
-    expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "approval", watch: true })
+    expect(sessionDriver().drive(OWNER)?.resume).toEqual({ wait: "approval", watch: true })
     expect(deps.move.send).not.toHaveBeenCalled()
     // Its re-root commits its two-key account, then hands it to the page's committed session.
     const reRooted = { tag: "two-key" } as never
@@ -144,6 +145,6 @@ describe("BackupRotationMount", () => {
     await render()
     await flush(5)
     expect(boot.made.deps.verify).not.toHaveBeenCalled()
-    expect(getRotationDriver().getSnapshot().size).toBe(0)
+    expect(sessionDriver().getSnapshot().size).toBe(0)
   })
 })

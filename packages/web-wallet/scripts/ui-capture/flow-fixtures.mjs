@@ -67,8 +67,8 @@ export function flowFixturePlugin(walletDir) {
     ].map((file) => path.join(walletDir, "src", file)),
   )
   const rotationReaders = new Set(
-    ["ui/PasskeysModal.tsx", "features/backupPasskey/useBackupNudge.ts"].map((file) =>
-      path.join(walletDir, "src", file),
+    ["ui/PasskeysModal.tsx", "../../wallet-features/src/flows/backupPasskey/useBackupNudge.ts"].map(
+      (file) => path.join(walletDir, "src", file),
     ),
   )
   return {
@@ -120,7 +120,8 @@ export function flowFixturePlugin(walletDir) {
       // The Passkeys sheet and Home's card read the backup fixture's saved attempt.
       if (
         rotationReaders.has(owner) &&
-        resolved?.id === path.join(walletDir, "src/features/backupPasskey/backupRotations.ts")
+        resolved?.id ===
+          path.join(walletDir, "../wallet-features/src/flows/backupPasskey/useBackupRotations.ts")
       ) {
         return path.join(fixtures, "backup-rotations.ts")
       }

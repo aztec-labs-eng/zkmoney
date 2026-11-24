@@ -26,6 +26,7 @@ import { HintedKeyMismatchError, mismatchVerdictOf, observedOf } from "./auth/We
 import { SignerKeyMismatchError } from "./auth/webauthnSigning"
 import {
   authenticatorFor,
+  backupRecordFor,
   hasOpeningBreadcrumb,
   listRetiredUsertagCandidates,
   listUsertagCandidates,
@@ -111,6 +112,7 @@ export const browserIdentityMap: IdentityMap<AccountKey> = {
   usertagFor,
   walletKeysFor,
   authenticatorFor,
+  backupRecordFor,
   hasOpeningBreadcrumb,
 }
 

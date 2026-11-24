@@ -90,7 +90,7 @@ const backupPasskeyDeps = {
     return h.flowDeps
   },
 }
-vi.mock("../../../src/features/backupPasskey/useBackupEntryFacts", () => ({
+vi.mock("../../../../wallet-features/src/flows/backupPasskey/useBackupEntryFacts", () => ({
   useBackupEntryFacts: () => ({ facts: h.facts, refresh: h.factsRefresh }),
 }))
 

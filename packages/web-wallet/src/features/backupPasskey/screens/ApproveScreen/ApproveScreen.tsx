@@ -22,7 +22,7 @@ import type {
   BackupPayFacts,
   BackupScreenProps,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { mainBalance } from "../../useBackupNudge"
+import { mainBalance } from "@obsidion/wallet-features/backupPasskey/backupReminder"
 import { AddTracker, approverOf, minutes, retryAction } from "../AddTracker/AddTracker"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 

@@ -56,7 +56,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "../../../features/actionGate"
 import type { LinkOrigins } from "@obsidion/front-core"
-import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
+import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
 import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useRemind, type RemindState } from "../../../features/contacts/useRemind"
@@ -265,8 +265,8 @@ export function ActivityDetailHost({
 }) {
   const navigate = useNavigate()
   const guard = useActionGuard()
-  const pauseForMove = useBalanceMovingPause()
   const session = useSession()
+  const pauseForMove = useBalanceMovingPause(session)
   const tokenAddress = useStore(session.mainToken)?.address
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const accountAddress = useStore(session.identity, (i) => i.value?.address)

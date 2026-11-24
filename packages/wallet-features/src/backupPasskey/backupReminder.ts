@@ -1,5 +1,5 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import type { StoredRecoveryMetadata } from "@obsidion/front-core/headless"
+import type { BalanceView, StoredRecoveryMetadata } from "@obsidion/front-core/headless"
 import type { AddStep } from "../flows/backupPasskey/backupScreen"
 
 /** What the device's identity map recorded for the session's passkey, as the nudges read it. */
@@ -35,6 +35,10 @@ export function balanceThreshold(main: bigint): bigint | undefined {
   while (main >= threshold * 10n) threshold *= 10n
   return threshold
 }
+
+/** Main Account's balance once the session knows it. */
+export const mainBalance = ({ known, main }: BalanceView) =>
+  known ? main?.atomic ?? 0n : undefined
 
 export type BackupNudgeFacts = {
   /** The session has the add: the build offers it, to an account. */
