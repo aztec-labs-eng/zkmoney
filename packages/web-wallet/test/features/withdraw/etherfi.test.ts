@@ -42,7 +42,7 @@ describe("etherfiRoutes", () => {
   const route = (chainId: number, name: string): BridgeOutChain => ({
     provider: "across",
     l2Token: `0x${"0b".repeat(32)}`,
-    chain: { chainId, name, etaMinutes: 3, rpcUrl: `https://${name}.example`, in: [] },
+    chain: { chainId, name, etaMinutes: 3 },
     tokens: [{ symbol: "USDC", address: getAddress(`0x${"22".repeat(20)}`) }],
   })
 

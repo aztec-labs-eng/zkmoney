@@ -38,7 +38,7 @@ import type { WithdrawStart } from "../../features/withdraw/WithdrawFlow/withdra
 import type { WithdrawSent } from "../../features/withdraw/WithdrawFlow/withdrawTransition"
 import type { WithdrawStage } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
-import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE, demoAcrossExit } from "../demoFixtures"
+import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE } from "../demoFixtures"
 import { playJourney, savedWallet, seedSavedWallets, type DemoMock } from "../demoMock"
 import type { WithdrawMockName } from "../../app/devRoutes"
 
@@ -644,7 +644,9 @@ const never = <T>() => new Promise<T>(() => {})
 export function withdrawMock(name: string, config: WebWalletConfig): DemoMock | undefined {
   const def = WITHDRAW_MOCKS[name as WithdrawMockName]
   if (!def) return undefined
-  const routes = def.noBridge ? [] : bridgeOutChains(config, demoAcrossExit(), DEMO_OXIDE_TUPLE)
+  const routes = def.noBridge
+    ? []
+    : bridgeOutChains(config, DEMO_OXIDE_TUPLE.acrossBridgeEscrowFactory, DEMO_OXIDE_TUPLE)
   const reads = readsOf(def)
   const loaders: Partial<PageLoaders> = {
     bridgeOutRoutes: async () => routes,

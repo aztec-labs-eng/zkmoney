@@ -23,30 +23,20 @@ const cfg = (chains = [chain(8453, "Base")]) =>
       across: { apiUrl: "https://across.example", chains, oxide: { exit: "fea-across-v6" } },
     },
   } as never)
-const exit = () => ({
-  feature: {
-    id: "fea-across-v6",
-    project: "across",
-    bridges: { dai: DAI_BRIDGE },
-    contracts: { acrossBridgeEscrowFactory: FACTORY },
-    variables: {},
-  },
-  pinnedBridges: new Set([DAI_BRIDGE]),
-})
 const burn = (bridgeId: string) => ({ bridgeId, l2Token: L2_TOKEN })
 
 describe("bridgeOutChains", () => {
-  it.each<[string, ReturnType<typeof exit> | undefined, number]>([
-    ["lists routes for a burn its exit has an escrow for", exit(), 1],
-    ["lists none without an exit", undefined, 0],
-  ])("%s", (_, binding, routes) => {
-    expect(bridgeOutChains(cfg(), binding, burn(DAI_BRIDGE))).toHaveLength(routes)
+  it.each<[string, string | undefined, number]>([
+    ["lists routes for a burn with an escrow factory", FACTORY, 1],
+    ["lists none without one", undefined, 0],
+  ])("%s", (_, factory, routes) => {
+    expect(bridgeOutChains(cfg(), factory, burn(DAI_BRIDGE))).toHaveLength(routes)
   })
 
   it("keeps the tokens oxide's Across table delivers there, and drops chains it reaches none on", () => {
     const routes = bridgeOutChains(
       cfg([chain(8453, "Base"), chain(424242, "Nowhere")]),
-      exit(),
+      FACTORY,
       burn(DAI_BRIDGE),
     )
     expect(routes.map((r) => [r.provider, r.l2Token, r.chain.name])).toEqual([

@@ -55,7 +55,7 @@ const WALLET: BalanceView = {
 const ROUTE: BridgeOutChain = {
   provider: "across",
   l2Token: `0x${"0b".repeat(32)}`,
-  chain: { chainId: BASE, name: "Base", etaMinutes: 3, rpcUrl: "https://base.example", in: [] },
+  chain: { chainId: BASE, name: "Base", etaMinutes: 3 },
   tokens: [{ symbol: "USDC", address: getAddress(`0x${"22".repeat(20)}`) }],
 }
 const DIRECT: WithdrawalQuoteState = {

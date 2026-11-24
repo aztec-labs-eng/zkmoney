@@ -1,16 +1,14 @@
-import {
-  acrossEscrowFactory,
-  acrossExit,
-  type AcrossChain,
-  type AcrossExit,
-} from "@obsidion/config-client"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   ACROSS_INPUT_DECIMALS,
   acrossFills,
+  l1PublicClient,
+  requireTupleField,
   WalletError,
   type BridgeOutProvider,
+  type ExecutorReads,
+  type PageChainConfig,
   type QueryFactory,
   SWAP_QUOTE_REFRESH_MS,
   withdrawalExecutor,
@@ -24,56 +22,84 @@ import {
   type BridgeOutToken,
 } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
-import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { acrossBridge } from "../../session/walletChains"
-import type { PageFacts } from "../../session/pageChain"
 import { fillReader } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
 
-type BridgeConfig = Pick<WebWalletConfig, "features">
+/** A token a withdrawal can land on a bridge chain. */
+export interface BridgeOutTokenProfile {
+  symbol: BridgeOutToken
+  address: string
+}
+
+/** A chain the profile's bridge lands withdrawals on, as the bridge-out reads it. */
+export interface BridgeOutChainProfile {
+  chainId: number
+  name: string
+  etaMinutes: number
+  /** The tokens a withdrawal can land there. */
+  out?: readonly BridgeOutTokenProfile[]
+  /** Across's SpokePool and periphery there: the contracts its fills come from. */
+  contracts?: readonly string[]
+}
+
+/** The profile's bridge, as the bridge-out reads it: the provider's API and the chains it lands on. */
+export interface BridgeOutProfile {
+  apiUrl: string
+  chains: readonly BridgeOutChainProfile[]
+}
+
+/** The page's config, as far as a bridge-out reads it: its L1 and the profile's bridge, where it names one. */
+export type BridgeOutConfig = Pick<PageChainConfig, "l1Chain" | "l1RpcUrl"> & {
+  features: { across?: BridgeOutProfile }
+}
+
+/** The page's reads a bridge-out makes: the executors' terms and the escrow factory a burn pays. */
+export interface BridgeOutReads extends ExecutorReads {
+  /**
+   * The Across escrow factory a burn from `tuple`'s deployment pays; undefined where the page has
+   * no Across exit for it.
+   */
+  acrossEscrowFactory(tuple: OxideEnvTuple): Promise<string | undefined>
+}
+
+/** What a page-wide bridge-out read takes: the page's config and its reads. */
+export interface BridgeOutFacts {
+  config: BridgeOutConfig
+  chain: BridgeOutReads
+}
 
 /** A chain a withdrawal of L2 `l2Token` can land on, the bridge that carries it, and the tokens it delivers there. */
 export interface BridgeOutChain {
   provider: BridgeOutProviderId
   l2Token: string
-  chain: AcrossChain
+  chain: BridgeOutChainProfile
   tokens: { symbol: BridgeOutToken; address: Address }[]
 }
 
 /** The bridge-out providers a page can build, in the order their routes list. */
 export const BRIDGE_OUT_PROVIDERS: readonly BridgeOutProviderId[] = ["across"]
 
-/** The page's Across exit: `across`'s `exit` role in the pinned deployment. */
-export async function readAcrossExit({
-  config,
-  chain,
-}: PageFacts): Promise<AcrossExit | undefined> {
-  const across = acrossBridge(config)
-  if (!across?.oxide.exit) return undefined
-  return acrossExit(across, (await chain.oxideDeployment.read()).deployment)
-}
-
-export const requireAcrossEscrowFactory = (
-  exit: AcrossExit | undefined,
+/** The escrow factory a burn from `tuple` pays to bridge out; a page with none for it refuses. */
+export async function requireAcrossEscrowFactory(
+  chain: Pick<BridgeOutReads, "acrossEscrowFactory">,
   tuple: OxideEnvTuple,
-): Address => {
-  const factory = acrossEscrowFactory(exit, tuple) as Address | undefined
+): Promise<Address> {
+  const factory = (await chain.acrossEscrowFactory(tuple)) as Address | undefined
   if (!factory)
     throw new WalletError("config.invalid", "No Across escrow factory for this deployment")
   return factory
 }
 
 /**
- * The Across destinations a burn from `tuple` can reach: none without an escrow factory for it
- * (`acrossEscrowFactory`), and only the tokens oxide's route table delivers to that chain.
+ * The Across destinations a burn from `tuple` can reach: none without the escrow `factory` it
+ * pays, and only the tokens oxide's route table delivers to that chain.
  */
 export function bridgeOutChains(
-  config: BridgeConfig,
-  exit: AcrossExit | undefined,
-  tuple: Pick<OxideEnvTuple, "bridgeId" | "acrossBridgeEscrowFactory" | "l2Token">,
+  config: Pick<BridgeOutConfig, "features">,
+  factory: string | undefined,
+  tuple: Pick<OxideEnvTuple, "l2Token">,
 ): BridgeOutChain[] {
-  const bridge = acrossBridge(config)
-  if (!bridge || !acrossEscrowFactory(exit, tuple)) return []
+  const bridge = config.features.across
+  if (!bridge || !factory) return []
   return bridge.chains
     .map((chain) => ({
       provider: "across" as const,
@@ -86,7 +112,7 @@ export function bridgeOutChains(
     .filter((route) => route.tokens.length > 0)
 }
 
-const acrossApiUrl = (config: BridgeConfig) => acrossBridge(config)?.apiUrl
+const acrossApiUrl = (config: Pick<BridgeOutConfig, "features">) => config.features.across?.apiUrl
 
 /** Any address will do: the simulation only prices the relayer's run. */
 const QUOTE_SENDER = `0x${"5e".repeat(20)}` as Address
@@ -153,7 +179,7 @@ export type BridgeOutAnswer =
  * fee and escrow factory of `tuple`, the deployment that holds the burned token.
  */
 export async function quoteBridgeOut(
-  { config, chain }: PageFacts,
+  { config, chain }: BridgeOutFacts,
   tuple: OxideEnvTuple,
   args: BridgeOutAsk,
   price = quoteAcrossBridgeOnWithdraw,
@@ -165,10 +191,7 @@ export async function quoteBridgeOut(
   const quote = await price(
     l1PublicClient(config),
     {
-      acrossBridgeEscrowFactory: requireAcrossEscrowFactory(
-        await readAcrossExit({ config, chain }),
-        tuple,
-      ),
+      acrossBridgeEscrowFactory: await requireAcrossEscrowFactory(chain, tuple),
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
       dai: requireTupleField(tuple, "token") as Address,
       withdrawalSubsidy: requireTupleField(tuple, "withdrawalSubsidy") as Address,
@@ -232,18 +255,20 @@ export type WebBridgeOut = BridgeOutProvider<BridgeOutChain, BridgeOutAsk, Bridg
  * its report on a deposit, read from the destination chain over `client`.
  */
 export function acrossBridgeOut(
-  facts: PageFacts,
+  facts: BridgeOutFacts,
   deps: {
     tupleOf: (token: string) => Promise<OxideEnvTuple>
     client: (chainId: number) => Pick<PublicClient, "getTransactionReceipt">
     price?: typeof quoteAcrossBridgeOnWithdraw
   },
 ): WebBridgeOut {
-  const { config } = facts
+  const { config, chain } = facts
   return {
     id: "across",
-    routes: async (token) =>
-      bridgeOutChains(config, await readAcrossExit(facts), await deps.tupleOf(token)),
+    routes: async (token) => {
+      const tuple = await deps.tupleOf(token)
+      return bridgeOutChains(config, await chain.acrossEscrowFactory(tuple), tuple)
+    },
     quote: async (ask) => quoteBridgeOut(facts, await deps.tupleOf(ask.l2Token), ask, deps.price),
     async status(executeTxHash) {
       const status = await fetchAcrossDepositStatus(executeTxHash, {
@@ -254,7 +279,7 @@ export function acrossBridgeOut(
     },
     fill: async (chainId, fillTxHash, recipient) => {
       // The chain's listed contracts hold its SpokePool, the one emitter of its fills.
-      const pools = acrossBridge(config)?.chains.find((c) => c.chainId === chainId)?.contracts
+      const pools = config.features.across?.chains.find((c) => c.chainId === chainId)?.contracts
       if (!pools) return undefined
       const reader = fillReader(deps.client(chainId), [acrossFills(pools as Address[])])
       return (await reader.fill(fillTxHash, recipient))?.value
@@ -278,17 +303,17 @@ export function requireBridgeOut(
  */
 export function bridgeOutQueries(
   query: QueryFactory,
-  facts: PageFacts,
+  facts: BridgeOutFacts,
   deps: {
     bridgeOut: (provider: BridgeOutProviderId) => WebBridgeOut | null
-    quote?: (facts: PageFacts, ask: BridgeOutAsk) => Promise<BridgeOutPriced>
+    quote?: (facts: BridgeOutFacts, ask: BridgeOutAsk) => Promise<BridgeOutPriced>
     routes?: (token: string) => Promise<BridgeOutChain[]>
   },
 ) {
   const { bridgeOut } = deps
   const quote =
     deps.quote ??
-    ((_: PageFacts, ask: BridgeOutAsk) => requireBridgeOut(bridgeOut, ask.provider).quote(ask))
+    ((_: BridgeOutFacts, ask: BridgeOutAsk) => requireBridgeOut(bridgeOut, ask.provider).quote(ask))
   const routes =
     deps.routes ??
     (async (token: string) => {
