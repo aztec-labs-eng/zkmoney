@@ -100,6 +100,7 @@ import { WalletPromptOpenError } from "@obsidion/front-core"
  * called, so a suite that mocks or spies on that module after the page opens is the one it calls.
  */
 export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
+  const askedThisPage = new Set<string>()
   return {
     passkey: {
       unprobed: { reach: "unknown", creation: PHONE_CREATION },
@@ -180,6 +181,11 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       landing: (...args: Parameters<typeof reportLanding>) => reportLanding(...args),
       failureCode: (error) => failureCode(error),
       firstInTab: (name) => firstInTab(name),
+      firstInPage: (name) => {
+        if (askedThisPage.has(name)) return false
+        askedThisPage.add(name)
+        return true
+      },
       lapTimer: () => lapTimer(),
       signingFlow: (flow) => holdSigningFlow(flow),
       backupSignIn: (outcome, facts) => noteBackupSignIn(outcome, facts),
