@@ -5,11 +5,11 @@ export default {
   // Proposed: the Filters button's name while filters apply.
   filtersApplied: "Filters, {count} applied",
   // Proposed: the frame's words.
-  requests: { title: "Requests", subtitle: "Ask for money and see what is owed." },
+  requests: { title: "Requests", subtitle: "Ask for money and see what's owed." },
   // Proposed.
   requestsCount: "{count} open requests",
   // Proposed: the frame's words.
-  paylinks: { title: "Paylinks", subtitle: "Money you sent by link, not claimed yet." },
+  paylinks: { title: "Paylinks", subtitle: "Money you sent by paylink, not claimed yet." },
   // Proposed.
   paylinksCount: "{count} unclaimed paylinks",
   // Proposed.
