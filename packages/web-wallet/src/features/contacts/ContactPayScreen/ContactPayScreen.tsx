@@ -16,6 +16,7 @@ import {
   serviceStatus,
   amountBucket,
 } from "@obsidion/front-core"
+import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
@@ -248,6 +249,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               note: note.trim() || undefined,
               request,
               saveUnsavedRequester: savesPayee,
+              walletAsset: resolveAssetConstants(session.network).DAI,
             }
           : {
               mode: "request",
