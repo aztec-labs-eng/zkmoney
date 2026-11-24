@@ -20,7 +20,7 @@ import {
   Network,
   NodeContractServiceStorage,
 } from "@obsidion/contracts"
-import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
+import { ObsidionWallet, type TxHashCallback } from "../../src/obsidion/ObsidionWallet.js"
 import {
   type BaseServiceMethodOptions,
   ServiceBase,
@@ -172,7 +172,9 @@ describe("ServiceBase.sendAndWait onTxHash", () => {
   }
 
   class Sender extends ServiceBase {
-    public send(options: Omit<BaseServiceMethodOptions, "sendOptions">) {
+    public send(
+      options: Omit<BaseServiceMethodOptions, "sendOptions"> & { onTxHash?: TxHashCallback },
+    ) {
       return this.sendAndWait(
         async () => ({
           interaction: new BatchCall(this.wallet, [new ExecutionPayload([{} as never], [], [])]),

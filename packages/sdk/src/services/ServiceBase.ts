@@ -37,8 +37,6 @@ export interface BaseServiceMethodOptions {
   silent?: boolean
   /** Holds `wallet.sendTx` until the user confirms. Rejects on dismiss. */
   confirmGate?: Promise<unknown>
-  /** Awaited by `wallet.sendTx` with the tx's hash before the node gets the tx. */
-  onTxHash?: TxHashCallback
 }
 
 export type MethodOptions<T extends object = object> = BaseServiceMethodOptions & T
@@ -179,7 +177,7 @@ export class ServiceBase extends EventEmitter {
         receipt: TxReceipt
       } & OffchainOutput,
     ) => TResult | Promise<TResult>,
-    options?: BaseServiceMethodOptions,
+    options?: BaseServiceMethodOptions & { onTxHash?: TxHashCallback },
   ): {
     txPromise: Promise<TResult>
     txHash: Promise<string>

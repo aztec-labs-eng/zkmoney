@@ -438,6 +438,7 @@ export class TokenService extends ServiceContractBase {
       recipientTag?: string
       /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
       memo?: string
+      onTxHash?: TxHashCallback
     }>,
   ) {
     this.assertPositiveAmount(amount, "Send")

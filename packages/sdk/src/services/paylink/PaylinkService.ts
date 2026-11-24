@@ -765,6 +765,7 @@ export class PaylinkService extends ServiceBase {
     options?: MethodOptions<{
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+      onTxHash?: TxHashCallback
     }>,
   ) {
     // `args.token` has two consumers that MUST agree
