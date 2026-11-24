@@ -93,7 +93,7 @@ import { tabStash } from "../platform/storage/tabStash"
 import type { PageTheme } from "../platform/storage/theme"
 import { bindTestDatabase } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
-import { browserPlatform, type BrowserPlatform } from "../platform/browserPlatform"
+import { browserPlatform, browserProvers, type BrowserPlatform } from "../platform/browserPlatform"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { chainClock, type ChainClock } from "@obsidion/front-core"
 import {
@@ -231,8 +231,11 @@ export function openPage(
   } = {},
 ): Page {
   const wagmi = wagmiConfig(config)
+  const noirWasm = pageNoirWasm()
+  const host = browserHost()
   const platform = browserPlatform(config.network, pace, {
-    ...browserHost(),
+    ...host,
+    provers: browserProvers(noirWasm, host.telemetry),
     l1Wallet: browserL1Wallet(wagmi),
     l1: browserL1Exits(config, wagmi, pace),
   })
@@ -262,7 +265,6 @@ export function openPage(
   const { wallet } = engine
   // The page's own node client, for reads a view starts before or without the wallet.
   let node: AztecNode | undefined
-  const noirWasm = pageNoirWasm()
   const page: Page = {
     ...engine,
     config,
@@ -279,7 +281,7 @@ export function openPage(
     landingRate: landingRate(query, { config, chain }),
     preBoot: createPreBoot(),
     noirWasm,
-    preparedTicket: createPreparedTicket(noirWasm),
+    preparedTicket: createPreparedTicket(platform.provers.goldenTicket),
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme: platform.theme,
     platform,

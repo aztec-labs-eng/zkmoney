@@ -10,10 +10,6 @@ const mocks = vi.hoisted(() => ({
   assertEmail: vi.fn(),
   nonce: vi.fn(() => "nonce"),
 }))
-vi.mock("../../../../src/features/paylink/googleRelay", () => ({
-  signInWithGoogleIdToken: mocks.login,
-}))
-vi.mock("../../../../src/features/paylink/zkJwtProver", () => ({ WebZkJwtProver: class {} }))
 vi.mock("../../../../src/platform/storage/MskWebCryptoProvider", () => ({
   MskWebCryptoProvider: class {},
 }))
@@ -36,7 +32,10 @@ const { emailL1Caller, obtainEmailL1Proof } = await import(
 const { paylinkL1Caller, plainUserPayload, stablecoinUserPayload } = await vi.importActual<
   typeof import("@obsidion/sdk")
 >("@obsidion/sdk")
-const page = { config: { googleClientId: "google-client" }, noirWasm: async () => {} } as never
+const page = {
+  config: { googleClientId: "google-client" },
+  platform: { googleSignIn: { idToken: mocks.login }, provers: { zkJwt: { prove: vi.fn() } } },
+} as never
 const recipient = "0x2222222222222222222222222222222222222222"
 const executor = "0x3333333333333333333333333333333333333333"
 const stablecoinExecutor = "0x5555555555555555555555555555555555555555"
@@ -92,12 +91,12 @@ describe("email withdrawal verification", () => {
   it("opens Google immediately and binds the nonce and prover to the caller without account access", async () => {
     const controller = new AbortController()
     const result = obtainEmailL1Proof(page, caller, params, vi.fn(), () => true, controller.signal)
-    expect(mocks.login).toHaveBeenCalledWith(
-      "nonce",
-      "google-client",
-      params.email,
-      controller.signal,
-    )
+    expect(mocks.login).toHaveBeenCalledWith({
+      nonce: "nonce",
+      clientId: "google-client",
+      loginHint: params.email,
+      signal: controller.signal,
+    })
     await expect(result).resolves.toMatchObject({ public_inputs: bundle().publicInputs })
     expect(mocks.nonce).toHaveBeenCalledWith(expect.any(BigInt), caller.toBigInt())
     expect(mocks.generate).toHaveBeenCalledWith(

@@ -20,12 +20,11 @@ import {
   type ZkJwtProof,
   type ZkJwtProofs,
   type Session,
+  type WalletPlatform,
   type WithdrawalPayout,
 } from "@obsidion/front-core"
 import { requireTupleField } from "../../config/oxideTuple"
 import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
-import { signInWithGoogleIdToken } from "./googleRelay"
-import { WebZkJwtProver } from "./zkJwtProver"
 
 /** The proof shape the paylink claim submits. */
 export interface CachedZkProof {
@@ -83,7 +82,12 @@ export function emailL1Caller(
  * {@link emailL1Caller} ahead of it. No account/cache access.
  */
 export async function obtainEmailL1Proof(
-  { config, noirWasm }: Pick<Session["page"], "config" | "noirWasm">,
+  {
+    config,
+    platform,
+  }: Pick<Session["page"], "config"> & {
+    platform: Pick<WalletPlatform, "googleSignIn" | "provers">
+  },
   caller: Fr,
   params: EmailLock,
   onStage: (stage: EmailClaimStage) => void,
@@ -98,13 +102,18 @@ export async function obtainEmailL1Proof(
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, caller.toBigInt())
   onStage("signing-in")
-  const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email, signal)
+  const jwt = await platform.googleSignIn.idToken({
+    nonce,
+    clientId,
+    loginHint: params.email,
+    signal,
+  })
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!isActive()) throw new Error("Cancelled")
   assertJwtEmailMatchesCommitment(jwt, "google", BigInt(params.commitment), params.email)
   onStage("proving-jwt")
   const bundle = await generateZkJwtProof(
-    new WebZkJwtProver(noirWasm),
+    platform.provers.zkJwt,
     jwt,
     "google",
     preimage,
@@ -155,7 +164,12 @@ export async function obtainEmailClaimProof(
   onStage?.("signing-in")
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, claimerAddress.toBigInt())
-  const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email, signal)
+  const jwt = await own.page.platform.googleSignIn.idToken({
+    nonce,
+    clientId,
+    loginHint: params.email,
+    signal,
+  })
 
   // Wrong-account guard: catches a commitment mismatch before the expensive prove.
   assertJwtEmailMatchesCommitment(jwt, "google", BigInt(commitment), params.email)
@@ -163,8 +177,13 @@ export async function obtainEmailClaimProof(
   // The claims the registry + circuit check: aud must be in the registry allowlist, iss/jwk
   // must match its seeded keys, email must hash to the link's commitment, iat must be fresh.
   onStage?.("proving-jwt")
-  const prover = new WebZkJwtProver(own.page.noirWasm)
-  const proof = await generateZkJwtProof(prover, jwt, "google", preimage, caller)
+  const proof = await generateZkJwtProof(
+    own.page.platform.provers.zkJwt,
+    jwt,
+    "google",
+    preimage,
+    caller,
+  )
   await own.zkJwtProofs.save(sealer, proof)
   return claimProof(proof)
 }

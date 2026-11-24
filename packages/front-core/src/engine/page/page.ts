@@ -30,6 +30,7 @@ import { memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createTurn, type Turn } from "../store/turns"
 import type { Namespace, Session, SessionParts } from "../session/session"
 import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
+import type { IZkJwtProver } from "../../core/services/zkJwt"
 import type { PrimedReads } from "../../oxide/chainFacts"
 import type { RetiredDatabase } from "../../core/migration/historicActivityImport"
 import type { IStorageAdapter } from "../../core/storages/adapter"
@@ -267,6 +268,34 @@ export interface PlatformTelemetry {
   lapTimer(): () => number
 }
 
+/** A golden ticket's proof, which a signup from a payment link spends the link's ticket with. */
+export interface GoldenTicketProver {
+  /** Loads the circuit and the prover ahead of the proof, which needs the passkey's owner. */
+  warm(): Promise<void>
+  prove(inputs: Record<string, unknown>): Promise<{ proof: Uint8Array; publicInputs: string[] }>
+}
+
+/** The circuits the front proves in its own runtime. */
+export interface PlatformProvers {
+  /** An email-locked payment link's zkJWT. */
+  zkJwt: IZkJwtProver
+  goldenTicket: GoldenTicketProver
+}
+
+/** How the front signs the user in with Google for an ID token. */
+export interface GoogleSignIn {
+  /**
+   * Google's ID token for the account the user picks, its `nonce` claim set to `nonce`.
+   * `loginHint` pre-selects an account; the token is checked whichever account comes back.
+   */
+  idToken(request: {
+    nonce: string
+    clientId: string
+    loginHint?: string
+    signal?: AbortSignal
+  }): Promise<string>
+}
+
 /** A remembered account for the sign-in screen: a record that opens a wallet and names the tag it claimed. */
 export type RememberedAccount = {
   credentialId: string
@@ -458,6 +487,8 @@ export interface WalletPlatform {
   generations: SourceGenerations
   errors: PlatformErrors
   telemetry: PlatformTelemetry
+  provers: PlatformProvers
+  googleSignIn: GoogleSignIn
   links: LinkOrigins
   identityMap: IdentityMap
   authErrors: AuthErrors

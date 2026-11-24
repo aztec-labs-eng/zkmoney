@@ -7,7 +7,10 @@ const h = vi.hoisted(() => ({
   prepare: vi.fn(),
   settled: vi.fn(),
   redeem: vi.fn(),
-  prove: vi.fn(async (_inputs: Record<string, unknown>) => ({ proof: new Uint8Array([1, 2]) })),
+  prove: vi.fn(async (_inputs: Record<string, unknown>) => ({
+    proof: new Uint8Array([1, 2]),
+    publicInputs: [] as string[],
+  })),
   warm: vi.fn(async () => {}),
 }))
 
@@ -23,14 +26,10 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 const rememberTicketSpent = vi.fn()
 vi.mock("../../../src/features/paylink/ticketSpent", () => ({ rememberTicketSpent }))
-vi.mock("../../../src/features/paylink/goldenTicketProver", () => ({
-  proveGoldenTicketInBrowser: h.prove,
-  warmGoldenTicketProver: h.warm,
-}))
 
 const ticket = await import("../../../src/features/onboarding/goldenTicket")
 const { PREPARED_ROOT_MAX_AGE_BLOCKS, prewarmGoldenTicket, redeemGoldenTicketForLink } = ticket
-const prepared = ticket.createPreparedTicket(async () => {})
+const prepared = ticket.createPreparedTicket({ prove: h.prove, warm: h.warm })
 
 const DAI = 10n ** 18n
 const offer = {

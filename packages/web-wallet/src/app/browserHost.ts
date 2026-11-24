@@ -72,7 +72,7 @@ import { WalletPromptOpenError } from "@obsidion/front-core"
  * report, and the origins a shared link opens on. Each member reads its module's export when it is
  * called, so a suite that mocks or spies on that module after the page opens is the one it calls.
  */
-export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1"> {
+export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
   return {
     passkey: {
       unprobed: { reach: "unknown", creation: PHONE_CREATION },
