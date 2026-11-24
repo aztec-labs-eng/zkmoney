@@ -1,4 +1,4 @@
-import type { BackupScreenProps } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { BackupStandIn } from "../../BackupPasskeyPanel"
 
 /** A read the backup area waits on. */

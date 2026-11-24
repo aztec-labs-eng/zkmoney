@@ -90,12 +90,12 @@ const oxideGenerations = async () => ({
   catalog: published.catalog,
 })
 const { enterWithPasskey } = await import(
-  "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
+  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 )
 const { reusePasskeyAccount } = await import(
-  "@obsidion/wallet-features/engine/identity/passkeyAccount"
+  "@obsidion/wallet-features/flows/identity/passkeyAccount"
 )
-const { isGateCancelled } = await import("@obsidion/wallet-features/engine/identity/ceremonyGate")
+const { isGateCancelled } = await import("@obsidion/wallet-features/flows/identity/ceremonyGate")
 
 const ADDR = `0x${"aa".repeat(32)}`
 /** The two-key account a backup add on another browser moved the wallet to. */

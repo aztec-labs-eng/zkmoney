@@ -23,7 +23,7 @@ import type { PasskeyEnvironment } from "@obsidion/passkey-web"
 import {
   UNRESOLVED_PAYMENTS_KEY,
   type UnresolvedPayments,
-} from "@obsidion/wallet-features/engine/requests/unresolvedPayment"
+} from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
 import { carryLocalPrefs } from "./storageMigrations/localPrefs"
 import { dropOlderPayments, olderPayments, withOlder } from "./storageMigrations/olderPaymentHolds"
 import { walletStoreIsPersistent } from "./walletStorage"

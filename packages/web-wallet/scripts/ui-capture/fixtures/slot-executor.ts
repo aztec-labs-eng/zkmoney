@@ -1,6 +1,6 @@
-import * as actual from "@obsidion/wallet-features/engine/broadcasts/slotExecutor"
+import * as actual from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
 import { fixtureState } from "./control"
-export * from "@obsidion/wallet-features/engine/broadcasts/slotExecutor"
+export * from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
 
 // Captures read no chain and publish nothing: every address reads as landed.
 export const slotExecutor: typeof actual.slotExecutor = (wallet, session) =>

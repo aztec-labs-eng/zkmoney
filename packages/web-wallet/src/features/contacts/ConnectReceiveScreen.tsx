@@ -19,10 +19,10 @@ import {
   previewConnect,
   stashToPayload,
   type ConnectPreview,
-} from "@obsidion/wallet-features/engine/contacts/connectReceive"
+} from "@obsidion/wallet-features/flows/contacts/connectReceive"
 import { stashInboundConnect, takeConnectStash } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "../../platform/storage/tabStash"
-import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 
 type ViewState =
   | { kind: "loading" }

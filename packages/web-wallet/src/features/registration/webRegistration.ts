@@ -17,7 +17,7 @@ import {
   buildDetectionDeps,
   type DetectionDeps,
   type DetectionStores,
-} from "@obsidion/wallet-features/engine/registration/registrationDetection"
+} from "@obsidion/wallet-features/flows/registration/registrationDetection"
 import type { WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"

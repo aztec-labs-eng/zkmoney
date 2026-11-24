@@ -7,7 +7,7 @@ import {
   linkDeployment,
   MISMATCH_REASON_TIMEOUT_MS,
   resolveAccountlessRequest,
-} from "@obsidion/wallet-features/engine/requests/accountlessRequest"
+} from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import {
   RequestDecimalsMismatchError,
   RequesterNotUpgradedError,

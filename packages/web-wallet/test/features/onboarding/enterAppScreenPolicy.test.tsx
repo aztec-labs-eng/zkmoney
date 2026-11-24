@@ -37,14 +37,14 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => h.navigate,
 }))
-vi.mock("../../../../wallet-features/src/engine/onboarding/oxideOnboarding", async () => ({
+vi.mock("../../../../wallet-features/src/flows/onboarding/oxideOnboarding", async () => ({
   enterWithPasskey: h.enterWithPasskey,
   // The class the screen matches by instanceof; the real one drags the Aztec stack in.
   PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
     name = "PasskeySetUnreadError"
   },
 }))
-vi.mock("../../../../wallet-features/src/engine/onboarding/tagClaim", async () => {
+vi.mock("../../../../wallet-features/src/flows/onboarding/tagClaim", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
     confirmTag: h.confirmTag,
@@ -54,10 +54,10 @@ vi.mock("../../../../wallet-features/src/engine/onboarding/tagClaim", async () =
   }
 })
 vi.mock(
-  "../../../../wallet-features/src/engine/onboarding/findPasskeyByTag",
+  "../../../../wallet-features/src/flows/onboarding/findPasskeyByTag",
   async (importOriginal) => ({
     ...(await importOriginal<
-      typeof import("../../../../wallet-features/src/engine/onboarding/findPasskeyByTag")
+      typeof import("../../../../wallet-features/src/flows/onboarding/findPasskeyByTag")
     >()),
     lookupPasskeyByTag: h.lookup,
   }),
@@ -75,7 +75,7 @@ vi.mock("../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
   saveIdentity: h.saveIdentity,
 }))
-vi.mock("../../../../wallet-features/src/engine/paylink/sponsoredPaylink", () => ({
+vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   decodeLink: vi.fn(),
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))

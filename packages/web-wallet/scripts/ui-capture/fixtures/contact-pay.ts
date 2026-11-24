@@ -1,9 +1,9 @@
-import * as actual from "@obsidion/wallet-features/engine/contacts/contactPay"
+import * as actual from "@obsidion/wallet-features/flows/contacts/contactPay"
 import { parseUnits } from "viem"
 import { fixtureState, inOperation, operation } from "./control"
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { field, TOKEN_INFO, TX_HASH, ROLLUP } from "./data"
-export * from "@obsidion/wallet-features/engine/contacts/contactPay"
+export * from "@obsidion/wallet-features/flows/contacts/contactPay"
 let sequence = 0
 export const requestFromContact: typeof actual.requestFromContact = async (session, args) => {
   if (!fixtureState()) return actual.requestFromContact(session, args)

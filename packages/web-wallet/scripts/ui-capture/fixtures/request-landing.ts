@@ -1,4 +1,4 @@
-import * as actual from "@obsidion/wallet-features/engine/requests/accountlessRequest"
+import * as actual from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import {
   buildErc20TransferUri,
   buildErc20TransferUriWithoutAmount,
@@ -6,7 +6,7 @@ import {
 import { DEMO_L1_TOKEN } from "../../../src/dev/demoFixtures"
 import { fixtureState, pause } from "./control"
 import { SIPA } from "./data"
-export * from "@obsidion/wallet-features/engine/requests/accountlessRequest"
+export * from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 let attempts = 0
 export const resolveAccountlessRequest: typeof actual.resolveAccountlessRequest = async (
   packet,

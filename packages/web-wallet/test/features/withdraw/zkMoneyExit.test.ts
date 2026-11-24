@@ -29,7 +29,7 @@ const page = {
 }
 // Ethereum is read again at once rather than after a live network's interval.
 const exit = () => zkMoneyExit({} as never, page, createPace({ maxMs: 0 }), m.register)
-vi.mock("../../../../wallet-features/src/engine/withdraw/oldVersionWithdrawals", () => ({
+vi.mock("../../../../wallet-features/src/flows/withdraw/oldVersionWithdrawals", () => ({
   getOldVersionWithdrawalStore: () => ({
     load: async () => {},
     list: () => m.pending,
@@ -51,7 +51,7 @@ vi.mock("../../../../wallet-features/src/engine/withdraw/oldVersionWithdrawals",
 }))
 
 const { FrozenMetadataMigrationSource } = await import("@obsidion/sdk")
-const { zkMoneyExit } = await import("@obsidion/wallet-features/engine/withdraw/zkMoneyExit")
+const { zkMoneyExit } = await import("@obsidion/wallet-features/flows/withdraw/zkMoneyExit")
 
 const TO = `0x${"12".repeat(20)}` as const
 

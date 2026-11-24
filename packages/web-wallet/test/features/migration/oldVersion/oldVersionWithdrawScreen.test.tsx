@@ -49,12 +49,12 @@ vi.mock("../../../../src/session/useL1Wallet", () => ({
   useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
 }))
-vi.mock("../../../../../wallet-features/src/engine/deposit/strandedToken", () => ({}))
-vi.mock("@obsidion/wallet-features/engine/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
+vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
+vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
 vi.mock("../../../../src/features/migration/migrationDialog", () => ({
   openMigrationDialog: vi.fn(),
 }))
-vi.mock("../../../../../wallet-features/src/engine/migration/oldVersionWithdraw", () => {
+vi.mock("../../../../../wallet-features/src/flows/migration/oldVersionWithdraw", () => {
   // One list for each `m.extra`, as the store keeps one until it changes.
   const lists = new WeakMap<unknown[], unknown[]>()
   return {
@@ -73,11 +73,11 @@ vi.mock("../../../../../wallet-features/src/engine/migration/oldVersionWithdraw"
     },
   }
 })
-vi.mock("../../../../../wallet-features/src/engine/withdraw/frozenExitRun", () => ({
+vi.mock("../../../../../wallet-features/src/flows/withdraw/frozenExitRun", () => ({
   frozenExitSummary: () => ({ refundable: m.refundable, links: 0n, waiting: 0n }),
   runFrozenExit: vi.fn(),
 }))
-vi.mock("../../../../../wallet-features/src/engine/withdraw/zkMoneyExit", () => ({
+vi.mock("../../../../../wallet-features/src/flows/withdraw/zkMoneyExit", () => ({
   zkMoneyExit: () => m.zk,
 }))
 vi.mock("../../../../src/features/cutover/networkReady", () => ({
