@@ -27,14 +27,8 @@ import { peekClaimStash } from "../../../features/paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { ClaimLinkSheet } from "../../../features/paylink/ClaimLinkSheet/ClaimLinkSheet"
 import { AccountSwitcher } from "../../../features/savings/AccountSwitcher/AccountSwitcher"
-import type { SavingsAccount } from "../../../features/savings/savingsMove"
-import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
-import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
-import { SavingsArt } from "../../../features/savings/SavingsArt"
-import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
-import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
-import { useSavings } from "../../../features/savings/useSavings"
 import {
+  type SavingsAccount,
   earnedInputsNote,
   moveInLine,
   savingsTotal,
@@ -43,7 +37,13 @@ import {
   selectSavingsRate,
   selectVaultSwappable,
   type SavingsLine,
-} from "../../../features/savings/savingsLine"
+} from "@obsidion/front-core"
+import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
+import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
+import { SavingsArt } from "../../../features/savings/SavingsArt"
+import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
+import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
+import { useSavings } from "../../../features/savings/useSavings"
 import {
   ESTIMATE_TITLE,
   splitTicking,

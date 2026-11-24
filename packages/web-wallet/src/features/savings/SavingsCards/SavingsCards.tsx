@@ -1,6 +1,6 @@
 import { Icon } from "@obsidion/web-ds"
 import { SavingsHoldings } from "../SavingsHoldings/SavingsHoldings"
-import copy from "./SavingsCards.copy"
+import copy from "@obsidion/wallet-features/savings/SavingsCards/SavingsCards.copy"
 import styles from "./SavingsCards.module.css"
 
 /** Under Home's card on the Savings account: what it earns on, then the calculator. */

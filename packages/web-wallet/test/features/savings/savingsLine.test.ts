@@ -35,8 +35,8 @@ import {
   selectSavingsRate,
   selectSavingsTokens,
   selectVaultSwappable,
-} from "../../../src/features/savings/savingsLine"
-import { selectHoldingRows } from "../../../src/features/savings/holdingRows"
+  selectHoldingRows,
+} from "@obsidion/front-core"
 import prodReleases from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import { moveRecord } from "../../support/moves"
 import type { SavingsPrice, SavingsPriceRead } from "@obsidion/front-core"

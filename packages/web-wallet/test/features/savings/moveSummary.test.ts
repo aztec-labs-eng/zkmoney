@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { HoldingPrice } from "@obsidion/front-core"
 import { fmt } from "../../../src/lib/fmt"
 import { moveSummary } from "../../../src/features/savings/moveSummary"
-import copy from "../../../src/features/savings/moveSummary.copy"
+import copy from "@obsidion/wallet-features/savings/moveSummary.copy"
 
 describe("moveSummary", () => {
   const ONE = 10n ** 18n

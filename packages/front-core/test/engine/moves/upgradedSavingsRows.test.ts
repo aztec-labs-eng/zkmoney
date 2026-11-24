@@ -1,17 +1,15 @@
 // @vitest-environment node
 // An upgraded device's retired Savings rows show the figures the base build showed for the same store.
-import {
-  createMoveStore,
-  createWithdrawals,
-  loadRecords,
-  type HoldingPrice,
-  memoryBackend,
-  openDatabase,
-} from "@obsidion/front-core"
+import type { HoldingPrice } from "../../../src/core/services/holdings/holdingFigures"
+import { createMoveStore } from "../../../src/engine/moves/moves"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
+import { loadRecords } from "../../../src/engine/store/persistentStore"
+import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import type { Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
-import base from "../../../../front-core/test/fixtures/savingsStore.base.json"
-import { savingsMoveFigure } from "../../../src/features/savings/savingsMove"
+import base from "../../fixtures/savingsStore.base.json"
+import { savingsMoveFigure } from "../../../src/engine/moves/savingsMove"
 
 const SKY = { id: "fea-sky-v6", factory: base.addresses.factory as Address }
 /** The moves the base build's historic import carried from a retired rollup. */

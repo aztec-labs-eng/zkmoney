@@ -5,11 +5,10 @@ import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
 import { useActivityHost } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
-import { selectHoldingRows } from "../holdingRows"
+import { selectHoldingRows, selectVaultSwappable } from "@obsidion/front-core"
 import type { HoldingWords } from "../../../config/env"
-import { selectVaultSwappable } from "../savingsLine"
 import { etaPhrase, moveNowEta, useSavingsMoveTiming } from "../savingsMoveTiming"
-import copy from "./VaultDetails.copy"
+import copy from "@obsidion/wallet-features/savings/VaultDetails/VaultDetails.copy"
 import styles from "./VaultDetails.module.css"
 
 /** The profile's facts about a line; how long a move back takes, once timed. */

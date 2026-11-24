@@ -7,11 +7,7 @@ import {
   splitTicking,
   tickingDigits,
 } from "../../../src/features/savings/savingsEstimate"
-import type {
-  SavingsLine,
-  SavingsLineFigures,
-  SavingsPosition,
-} from "../../../src/features/savings/savingsLine"
+import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
 import { usdAtomicFloor } from "../../../src/ui/format"
 
 const WAD = 10n ** 18n

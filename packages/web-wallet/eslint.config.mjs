@@ -213,6 +213,5 @@ export default migrated({
     "test/ui/screens/settingsLightMode.test.tsx",
     "test/ui/feedbackModals.test.tsx",
     "test/dev/captureSavings.test.ts",
-    "test/features/savings/holdingRows.test.ts",
   ],
 })

@@ -3,8 +3,8 @@ import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
 import { useActivityHost } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { COIN, HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
-import { selectHoldingRows } from "../holdingRows"
-import copy from "./SavingsHoldings.copy"
+import { selectHoldingRows } from "@obsidion/front-core"
+import copy from "@obsidion/wallet-features/savings/SavingsHoldings/SavingsHoldings.copy"
 import styles from "./SavingsHoldings.module.css"
 
 const Placeholder = () => (

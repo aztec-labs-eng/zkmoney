@@ -168,7 +168,7 @@ import {
   releaseUpgradeLock,
 } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { useUpgradeLock } from "../useUpgradeLock"
-import { savingsTotal, sharePriceAt } from "../../savings/savingsLine"
+import { savingsTotal, sharePriceAt } from "@obsidion/front-core"
 import styles from "./MigrationDetectionMount.module.css"
 import copy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { fmt } from "../../../lib/fmt"

@@ -15,7 +15,7 @@ import { ShellRoot } from "./AppShell/AppShell"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { PreBoot } from "../session/preBoot"
 import { useStore } from "@obsidion/front-core/react"
-import type { LandingRate } from "../features/savings/landingRate"
+import type { LandingRate } from "@obsidion/front-core"
 import { useFirstScreenShown, type BootPage } from "./PxeBoot"
 
 type PreBootPage = { kind: "landing" } | { kind: "link"; fragment: string }

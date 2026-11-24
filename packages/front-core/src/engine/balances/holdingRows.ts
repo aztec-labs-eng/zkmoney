@@ -1,4 +1,4 @@
-import { assetUsd } from "@obsidion/front-core"
+import { assetUsd } from "../../core/services/holdings/holdingFigures"
 import type { SavingsLine, SavingsLineFigures } from "./savingsLine"
 
 /** One line of "You're earning on", with the profile's words for its holding. */

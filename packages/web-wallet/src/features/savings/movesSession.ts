@@ -70,7 +70,7 @@ import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import type { SavingsLine } from "./savingsLine"
+import type { SavingsLine } from "@obsidion/front-core"
 import {
   assertWithinWithdrawalLimit,
   sharesBurnLimitProblem,

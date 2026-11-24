@@ -42,7 +42,7 @@ import {
   pause,
 } from "@obsidion/wallet-features/engine/migration/freezeWatch"
 import { SourceBusyError } from "@obsidion/wallet-features/migration/migrationErrors"
-import { sharePriceAt } from "../savings/savingsLine"
+import { sharePriceAt } from "@obsidion/front-core"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 
 export const webMetadataMigrationKey = (

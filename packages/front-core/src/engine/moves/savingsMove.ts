@@ -2,10 +2,9 @@ import {
   assetUsd,
   holdingUsd,
   type HoldingPrice,
-  type MoveDelay,
-  type MoveRecord,
-  type MoveState,
-} from "@obsidion/front-core"
+} from "../../core/services/holdings/holdingFigures"
+import type { MoveDelay, MoveState } from "./moveState"
+import type { MoveRecord } from "./moveTransition"
 
 /** The account a Savings move leaves or lands in. */
 export type SavingsAccount = "main" | "savings"
