@@ -1,14 +1,12 @@
-/** The saved ether.fi Cash contact: its provider slug and name, and the save that keeps its address. */
+/** The saved ether.fi Cash contact: its name, and the save that keeps its address. */
 import { bestEffort } from "@obsidion/core/errors"
 import {
+  ETHERFI_PROVIDER,
   updateSavedL1WalletContact,
   upsertSavedL1WalletContact,
   type Contacts,
 } from "@obsidion/front-core/headless"
 import type { Address } from "viem"
-
-/** Provider slug of the saved ether.fi Cash address; a real slug, so it never collapses into a manual row. */
-export const ETHERFI_PROVIDER = "etherfi"
 
 export const ETHERFI_CONTACT_NAME = "ether.fi Cash"
 

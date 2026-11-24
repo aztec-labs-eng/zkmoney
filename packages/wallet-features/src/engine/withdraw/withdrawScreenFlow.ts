@@ -16,6 +16,7 @@ import {
   ACTIVE_SOURCE,
   type SwapKey,
   amountBucket,
+  ETHERFI_PROVIDER,
 } from "@obsidion/front-core/headless"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { failureCodeOf } from "../../operations/operations"
@@ -28,7 +29,7 @@ import {
   type BridgeOutAsk,
   type BridgeOutReads,
 } from "./bridgeOutQuote"
-import { ETHERFI_CONTACT_NAME, ETHERFI_PROVIDER, saveEtherfiAddress } from "./etherfiContact"
+import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "./etherfiContact"
 import { submitFreshAddressWithdrawal } from "./freshAddressGateway"
 import {
   submitSponsoredWithdrawal,
@@ -52,7 +53,8 @@ import {
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import { connectedRecipient } from "./walletRecipient"
-import type { WithdrawFlowEntry, WithdrawStart } from "./withdrawStart"
+import type { WithdrawStart } from "./withdrawStart"
+import type { WithdrawFlowEntry } from "../../withdrawEntry"
 import { withdrawTransition, type WithdrawEvent, type WithdrawState } from "./withdrawTransition"
 import type { SavedL1Wallet } from "@obsidion/front-core/headless"
 import type { L1Wallet } from "@obsidion/front-core/headless"

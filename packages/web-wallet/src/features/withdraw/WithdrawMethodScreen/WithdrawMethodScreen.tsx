@@ -27,10 +27,8 @@ import { useEtherfiAvailable } from "../etherfi"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { WithdrawFlow } from "../WithdrawFlow/WithdrawFlow"
 import type { WithdrawLocationState } from "../../../session/routeStates"
-import type {
-  WithdrawFlowEntry,
-  WithdrawStart,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawStart"
+import type { WithdrawStart } from "@obsidion/wallet-features/engine/withdraw/withdrawStart"
+import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
 import { connectedRecipient } from "@obsidion/wallet-features/engine/withdraw/walletRecipient"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.copy"
 import chainsCopy from "../../../ui/chains.copy"
