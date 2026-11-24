@@ -3,9 +3,10 @@ import {
   fundingLanding,
   RootPasskeyRequiredError,
   RotationFlowError,
+  type BackupPasskeyRefusal,
   type BackupRotationRecord,
+  type PasskeyPolicy,
 } from "@obsidion/front-core"
-import { BackupPasskeyRefusedError, passkeyWritten } from "@obsidion/passkey-web"
 import {
   AccountRecordMismatchError,
   BackupCredentialIdLengthError,
@@ -38,7 +39,7 @@ export class LeftoverPasskeyError extends Error {
 export type BackupFailureKind =
   /** The passkey prompt was closed or timed out. */
   | "declined"
-  /** The new passkey can't be a backup: passkey-web's refusals. */
+  /** The new passkey can't be a backup: the device refused it. */
   | "refused"
   /** The device minted a credential id longer than the account can store. */
   | "credential-too-long"
@@ -84,8 +85,13 @@ export interface BackupFailure {
   charged: Charged
   /** A passkey was saved on the device before the failure; the account never lists it. */
   leftover: boolean
+  /** The device's refusal of the new passkey, in the front's words. */
+  refusal?: BackupPasskeyRefusal
   error?: unknown
 }
+
+/** The front's passkey reads a step's failure is classified by. */
+export type FailurePasskey = Pick<PasskeyPolicy, "isCancelled" | "written" | "backupRefusal">
 
 /** The steps that open an attempt or take its funds; an unknown failure before paying ends them. */
 const OPENING: ReadonlySet<BackupStep> = new Set(["add", "approve", "fund"])
@@ -110,45 +116,48 @@ const SCREENS: Record<BackupFailureKind, (step: BackupStep, charged: Charged) =>
 export const charged = (record: BackupRotationRecord | undefined): Charged =>
   record?.fundings.some((f) => fundingLanding(f) || f.outcome === "swept") ? "funding" : "nothing"
 
-function kindOf(error: unknown, declined: (error: unknown) => boolean): BackupFailureKind {
-  if (error instanceof LeftoverPasskeyError) return kindOf(error.cause, declined)
+/** Whether `test` holds for `error`; an error whose fields throw when read is still a failure. */
+function holds(test: (error: unknown) => boolean, error: unknown): boolean {
+  try {
+    return test(error)
+  } catch {
+    return false
+  }
+}
+
+function kindOf(error: unknown, passkey: FailurePasskey): BackupFailureKind {
+  if (error instanceof LeftoverPasskeyError) return kindOf(error.cause, passkey)
   if (error instanceof DepositReadError) return "deposit-read"
   if (error instanceof RotationRouteNotLiveError) return "route-not-live"
   if (error instanceof BackupCredentialIdLengthError) return "credential-too-long"
-  if (error instanceof BackupPasskeyRefusedError) return "refused"
+  if (passkey.backupRefusal(error)) return "refused"
   if (error instanceof AccountRecordMismatchError || error instanceof BackupSetConflictError)
     return "changed"
   if (error instanceof RootPasskeyRequiredError) return "first-passkey"
   if (error instanceof RotationFlowError && error.code === "funding-open") return "funding-open"
   if (error instanceof RotationFlowError && error.code === "not-cancellable")
     return "not-cancellable"
-  return declined(error) ? "declined" : "unknown"
+  return holds(passkey.isCancelled, error) ? "declined" : "unknown"
 }
 
-function written(error: unknown): boolean {
-  if (error instanceof LeftoverPasskeyError) return true
-  try {
-    return passkeyWritten(error)
-  } catch {
-    return false
-  }
+function written(error: unknown, passkey: FailurePasskey): boolean {
+  return error instanceof LeftoverPasskeyError || holds(passkey.written, error)
 }
 
-/**
- * A step's failure, classified, over the record it ran on. `declined` is the front's test of a
- * closed or timed-out passkey prompt.
- */
+/** A step's failure, classified by the front's passkey reads, over the record it ran on. */
 export function backupFailure(
   error: unknown,
   step: BackupStep,
-  declined: (error: unknown) => boolean,
+  passkey: FailurePasskey,
   record?: BackupRotationRecord,
 ): BackupFailure {
+  const refusal = passkey.backupRefusal(error instanceof LeftoverPasskeyError ? error.cause : error)
   return {
-    kind: kindOf(error, declined),
+    kind: kindOf(error, passkey),
     step,
     charged: charged(record),
-    leftover: written(error),
+    leftover: written(error, passkey),
+    ...(refusal && { refusal }),
     error,
   }
 }
@@ -195,14 +204,14 @@ const LINES: Partial<Record<BackupFailureKind, string>> = {
  * unless a refusal already says where to remove it.
  */
 export function failureLine(failure: BackupFailure): string {
-  const { error } = failure
+  const { error, refusal } = failure
   const cause = error instanceof LeftoverPasskeyError ? error.cause : error
   // A refusal's and a deposit read's own words are written for the user.
   const line =
-    cause instanceof BackupPasskeyRefusedError || cause instanceof DepositReadError
+    refusal?.words ??
+    (cause instanceof DepositReadError
       ? cause.message
-      : LINES[failure.kind] ?? panelCopy.unverifiable
-  if (!failure.leftover || (cause instanceof BackupPasskeyRefusedError && cause.removalAdvice))
-    return line
+      : LINES[failure.kind] ?? panelCopy.unverifiable)
+  if (!failure.leftover || refusal?.removalAdvice) return line
   return `${/[.!?…]$/.test(line) ? line : `${line}.`} ${panelCopy.leftoverPasskey}`
 }

@@ -8,6 +8,7 @@ import {
   isPasskeyCancelled,
   isPasskeyPolicyError,
   mayStartLaptopCeremony,
+  passkeyWritten,
   PhoneUnreachableError,
   routeForChoice,
 } from "@obsidion/passkey-web"
@@ -26,6 +27,7 @@ import { noteBackupSignIn, type BackupSignInFacts } from "../features/identity/b
 import { PasskeyMismatchError } from "../features/identity/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../features/identity/signUpSheetOptions"
 import { desktopBridgeChannel, injectedWalletChannel } from "../features/sipa/l1ExitChannels"
+import { backupRefusal } from "../platform/auth/backupCreation"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import {
   DesktopBridgeUpdateRequiredError,
@@ -88,6 +90,8 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       isRefusal: (error): error is Error => isPasskeyPolicyError(error),
       passkeyTelemetry: { begin: (context) => passkeyTelemetry.begin(context) },
       backupPasskeyOutcomeFor: (error) => backupPasskeyOutcomeFor(error),
+      written: (error) => passkeyWritten(error),
+      backupRefusal: (error) => backupRefusal(error),
     },
     session: {
       activeNamespace,

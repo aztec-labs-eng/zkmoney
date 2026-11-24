@@ -46,6 +46,7 @@ import {
   stateFailure,
   type BackupFailure,
   type BackupStep,
+  type FailurePasskey,
 } from "./backupFailure"
 import {
   entryBlocks,
@@ -120,8 +121,8 @@ export interface BackupScreenInput {
   picked?: BackupAddChoice
   /** The last tapped step's failure; one for an attempt shows only over that attempt. */
   failure?: { step: BackupStep; error: unknown; attemptId?: string }
-  /** Whether a step's error is the passkey prompt closed or timed out, as the front tells it. */
-  declined: (error: unknown) => boolean
+  /** The front's passkey reads a step's failure is classified by. */
+  passkey: FailurePasskey
   /** A tapped step is running. */
   busy: boolean
   /** The recovery the deposit address was last found empty under; see `recoveryKey`. */
@@ -519,7 +520,7 @@ export function selectBackupScreen(input: BackupScreenInput): BackupScreen {
   if (keys === "unreadable") return { id: "unreadable", read: "keys", ...cancelled }
   const screen = startScreen(input, keys)
   if (input.failure?.step !== "add") return screen
-  return raise(screen, backupFailure(input.failure.error, "add", input.declined), rowsOf(keys), {
+  return raise(screen, backupFailure(input.failure.error, "add", input.passkey), rowsOf(keys), {
     canCancel: false,
     busy: input.busy,
     checking: false,
@@ -792,11 +793,11 @@ function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput):
   const screen = recordScreen(record, input, answer, context)
   const failure: BackupFailure | undefined =
     input.failure?.attemptId === record.attemptId
-      ? backupFailure(input.failure.error, input.failure.step, input.declined, record)
+      ? backupFailure(input.failure.error, input.failure.step, input.passkey, record)
       : answer.declined
       ? { kind: "declined", step: "move", charged: charged(record), leftover: false }
       : resume?.error !== undefined
-      ? backupFailure(resume.error, "resume", input.declined, record)
+      ? backupFailure(resume.error, "resume", input.passkey, record)
       : undefined
   if (!failure) return screen
   if (screen.id === "failed") return { ...screen, inline: failure }

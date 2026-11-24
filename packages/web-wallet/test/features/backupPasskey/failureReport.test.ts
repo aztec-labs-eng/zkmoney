@@ -9,11 +9,11 @@ import {
   backupFailure,
   LeftoverPasskeyError,
 } from "../../../src/features/backupPasskey/backupFailure"
-import { passkeyDeclined } from "../../../src/features/backupPasskey/backupPasskeyAdd"
 import {
   failureId,
   sendFailureReport,
 } from "../../../src/features/backupPasskey/screens/FailedScreen/failureReport"
+import { BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const SECRET = "0xfeedface"
 
@@ -23,12 +23,12 @@ describe("a backup bug report", () => {
   it("names the step, the kind and the error, through the leftover wrapper", () => {
     const error = new RotationFlowError("not-cancellable", SECRET)
     expect(
-      failureId(backupFailure(new LeftoverPasskeyError(error), "cancel", passkeyDeclined)),
-    ).toBe(failureId(backupFailure(error, "cancel", passkeyDeclined)))
-    expect(failureId(backupFailure(error, "cancel", passkeyDeclined))).toBe(
+      failureId(backupFailure(new LeftoverPasskeyError(error), "cancel", BACKUP_PASSKEY)),
+    ).toBe(failureId(backupFailure(error, "cancel", BACKUP_PASSKEY)))
+    expect(failureId(backupFailure(error, "cancel", BACKUP_PASSKEY))).toBe(
       "cancel/not-cancellable/RotationFlowError:not-cancellable",
     )
-    expect(failureId(backupFailure("thrown", "add", passkeyDeclined))).toBe("add/unknown/string")
+    expect(failureId(backupFailure("thrown", "add", BACKUP_PASSKEY))).toBe("add/unknown/string")
   })
 
   it("sends the failure's id and none of the error's words", async () => {
@@ -43,7 +43,7 @@ describe("a backup bug report", () => {
     const failure = backupFailure(
       new Error(`approve failed for ${SECRET}`),
       "approve",
-      passkeyDeclined,
+      BACKUP_PASSKEY,
     )
     expect(await sendFailureReport(failure)).toBe(true)
     expect(bodies).toHaveLength(1)

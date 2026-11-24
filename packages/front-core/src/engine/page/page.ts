@@ -96,6 +96,13 @@ export interface PasskeyTracker<P extends PasskeyTypes = PasskeyTypes> {
 /** How a backup passkey's sign-in that threw reads: cancelled, refused by the device, or failed. */
 export type BackupPasskeyFailure = "cancelled" | "refused" | "failed"
 
+/** A backup passkey the device refused, in the front's words. */
+export interface BackupPasskeyRefusal {
+  words: string
+  /** The words say where to delete the passkey the attempt left on the device. */
+  removalAdvice: boolean
+}
+
 /**
  * The front's passkey policy, which a ceremony gate asks before it holds a sheet, and how a
  * ceremony's failure reads. `P` names the policy's own terms, which the engine passes through
@@ -131,6 +138,10 @@ export interface PasskeyPolicy<
   passkeyTelemetry: T
   /** How a backup passkey's sign-in that threw reads to the front's telemetry. */
   backupPasskeyOutcomeFor(error: unknown): BackupPasskeyFailure
+  /** A passkey was saved on the device before the error: the account never lists it. */
+  written(error: unknown): boolean
+  /** The device's refusal of a backup passkey, in the front's words; undefined for any other error. */
+  backupRefusal(error: unknown): BackupPasskeyRefusal | undefined
 }
 
 /** The front's session holder, and its storage of the session a sign-out ends. */

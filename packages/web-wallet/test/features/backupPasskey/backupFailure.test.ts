@@ -29,10 +29,9 @@ import {
   stateFailure,
   type BackupStep,
 } from "../../../src/features/backupPasskey/backupFailure"
-import { passkeyDeclined } from "../../../src/features/backupPasskey/backupPasskeyAdd"
 import { panelCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import { DepositReadError } from "@obsidion/wallet-features/deposit/depositReadErrors"
-import { sent, signedRecord } from "../../support/backupAdd"
+import { sent, signedRecord, BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
 const IPHONE = parseUserAgent({
@@ -43,7 +42,7 @@ const IPHONE = parseUserAgent({
 const paid = (outcome: BackupFundingOutcome = "pending") =>
   signedRecord({ phase: "published", ...sent(5, { outcome }) })
 const screen = (error: unknown, step: BackupStep, record = signedRecord()) =>
-  failureScreen(backupFailure(error, step, passkeyDeclined, record))
+  failureScreen(backupFailure(error, step, BACKUP_PASSKEY, record))
 
 describe("backupFailure", () => {
   it("names each error the flow can throw", () => {
@@ -64,18 +63,18 @@ describe("backupFailure", () => {
       [new Error("rpc"), "unknown"],
     ]
     for (const [error, kind] of kinds)
-      expect(backupFailure(error, "approve", passkeyDeclined).kind).toBe(kind)
+      expect(backupFailure(error, "approve", BACKUP_PASSKEY).kind).toBe(kind)
   })
 
   it("reads the cause of a failure after creation, and marks the passkey it left", () => {
     const failure = backupFailure(
       new LeftoverPasskeyError(new BackupCredentialIdLengthError(9)),
       "add",
-      passkeyDeclined,
+      BACKUP_PASSKEY,
     )
     expect(failure).toMatchObject({ kind: "credential-too-long", leftover: true })
-    expect(backupFailure(markPasskeyWritten(closed()), "add", passkeyDeclined).leftover).toBe(true)
-    expect(backupFailure(closed(), "add", passkeyDeclined).leftover).toBe(false)
+    expect(backupFailure(markPasskeyWritten(closed()), "add", BACKUP_PASSKEY).leftover).toBe(true)
+    expect(backupFailure(closed(), "add", BACKUP_PASSKEY).leftover).toBe(false)
   })
 })
 
@@ -135,7 +134,7 @@ describe("failureScreen", () => {
 })
 
 describe("failureLine", () => {
-  const line = (error: unknown) => failureLine(backupFailure(error, "add", passkeyDeclined))
+  const line = (error: unknown) => failureLine(backupFailure(error, "add", BACKUP_PASSKEY))
 
   it("names a credential id the account cannot store, and shows a deposit read's own words", () => {
     expect(line(new BackupCredentialIdLengthError(129))).toBe(panelCopy.credentialIdTooLong)

@@ -1,8 +1,10 @@
-import type {
-  BackupPasskeyCreation,
-  CeremonyObserver,
-  PasskeyCeremony,
-  runBackupPasskeyCreation,
+import type { BackupPasskeyRefusal } from "@obsidion/front-core"
+import {
+  BackupPasskeyRefusedError,
+  type BackupPasskeyCreation,
+  type CeremonyObserver,
+  type PasskeyCeremony,
+  type runBackupPasskeyCreation,
 } from "@obsidion/passkey-web"
 
 /** A created backup passkey with the PRF output the master key is sealed under. */
@@ -22,3 +24,9 @@ export type BackupCreationDriver = typeof runBackupPasskeyCreation
 export type BackupAddTracker = <T>(
   run: (ceremony: PasskeyCeremony, observe: CeremonyObserver) => Promise<T>,
 ) => Promise<T>
+
+/** The device's refusal of a backup passkey, in its own words; undefined for any other error. */
+export const backupRefusal = (error: unknown): BackupPasskeyRefusal | undefined =>
+  error instanceof BackupPasskeyRefusedError
+    ? { words: error.message, removalAdvice: error.removalAdvice }
+    : undefined
