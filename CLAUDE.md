@@ -219,7 +219,7 @@ packages/
   web-bench/         — Web benchmarking tool
   web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
   web-wallet-desktop/ — Electron launcher running the built web wallet locally
-  mobile-engine/     — The wallet page the mobile app hosts (@obsidion/mobile-engine): the PXE over sdk and front-core, built with Vite, with a typed bridge to the app and no UI
+  mobile-engine/     — The wallet page the mobile app hosts (@obsidion/mobile-engine): the PXE over sdk, front-core and wallet-features' `src/engine/`, built with Vite, with a typed bridge to the app and no UI
   mobile/            — Expo app for iOS: React Native screens over a hidden web view that runs mobile-engine's built page. NOT a pnpm workspace member — its own pnpm root and lockfile
   auth-web/          — Static site at auth.zk.money, the production WebAuthn RP origin; serves `.well-known/webauthn` for the related origins
   desktop-download-web/ — Desktop wallet download page (download.zk.money) and product docs (docs.zk.money); React + Vite, static
@@ -308,7 +308,7 @@ reaches every front that composes it, the funded wallet among them.
 
 ### Where the mobile packages sit
 
-`@obsidion/mobile-engine` is a second front at the top of the stack, beside `web-wallet`: a page that composes sdk and front-core, with no UI, and nothing imports it. It must not import `web-wallet`; code both fronts need moves down to the layer that owns it. `packages/mobile`, the Expo app, is outside the workspace. It takes the page's built `dist`, the types of its bridge (`mobile-engine/src/protocol.ts`) and `mobile-prover`'s built framework. At run time it imports no workspace package but design-core's dependency-free modules, which its design system (`@obsidion/mobile-ds`, `packages/design/mobile`, a member of the app's own pnpm root) imports from source, so no Aztec code runs in React Native. See [the mobile app](./docs/mobile/README.md).
+`@obsidion/mobile-engine` is a second front at the top of the stack, beside `web-wallet`: a page that composes sdk, front-core and wallet-features' `src/engine/` flows and Tasks, with no UI, and nothing imports it. It must not import `web-wallet`; code both fronts need moves down to the layer that owns it. `packages/mobile`, the Expo app, is outside the workspace. It takes the page's built `dist`, the types of its bridge (`mobile-engine/src/protocol.ts`) and `mobile-prover`'s built framework. At run time it imports no workspace package but design-core's dependency-free modules, which its design system (`@obsidion/mobile-ds`, `packages/design/mobile`, a member of the app's own pnpm root) imports from source, so no Aztec code runs in React Native. See [the mobile app](./docs/mobile/README.md).
 
 ### Decision tree
 

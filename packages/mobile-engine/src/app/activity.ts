@@ -5,7 +5,6 @@ import {
   checkSpentViaPaylinkService,
   createCatchUp,
   createClock,
-  createContactsByL2,
   createPaylinks,
   createTagForwardResolver,
   createTransferEventSource,
@@ -38,6 +37,7 @@ import {
   type Transaction,
   type TransferScanPass,
 } from "@obsidion/front-core/headless"
+import { createContactsByL2 } from "@obsidion/wallet-features/engine/contacts/inboxPorts"
 import {
   PaylinkService,
   type ContractService,
