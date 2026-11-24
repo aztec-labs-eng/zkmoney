@@ -10,8 +10,18 @@ import {
   receivesToAccount,
   stashClaimLink,
   stashTicketSignup,
-} from "../../../../src/features/paylink/claimStash"
-import { fakeTabStash } from "../../../support/tabStash"
+} from "../../../src/engine/paylinks/claimStash"
+import type { TabStash } from "../../../src/engine/page/page"
+
+/** A tab stash over a map. */
+function fakeTabStash(): TabStash {
+  const map = new Map<string, string>()
+  return {
+    get: (key) => map.get(key) ?? null,
+    set: (key, value) => void map.set(key, value),
+    remove: (key) => void map.delete(key),
+  }
+}
 
 const ticket = {
   fragment: "frag-a",

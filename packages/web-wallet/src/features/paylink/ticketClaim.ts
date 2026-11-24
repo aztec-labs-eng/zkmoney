@@ -1,16 +1,20 @@
 import {
+  type BackupRotations,
   bestEffort,
+  type Claims,
+  type ClaimsState,
+  latestChainSeconds,
   linkIdFor,
   loadRecords,
+  type OperationRecord,
+  peekClaimStash,
+  type Service,
+  type Session,
   task,
+  type Task,
   TxInFlightError,
   userFlowActive,
   within,
-  type BackupRotations,
-  type OperationRecord,
-  type Service,
-  type Task,
-  type Session,
 } from "@obsidion/front-core"
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { claimVerdictNow } from "../actionGate"
@@ -21,10 +25,7 @@ import {
   retryable,
   showClaimFailure,
 } from "./ClaimLinkSheet/claimFlow"
-import { latestChainSeconds } from "./chainTime"
 import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
-import type { Claims, ClaimsState } from "@obsidion/front-core"
-import { peekClaimStash } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import type { EmailClaimOwner } from "./emailClaim"
 import { seededLink } from "./linkStatus"

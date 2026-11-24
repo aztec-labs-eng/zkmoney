@@ -1,14 +1,13 @@
+import type { WithdrawalRecord } from "../../core/services/bridge/types"
+import { bestEffort } from "../errors"
+import type { Page, PlatformTelemetry } from "../page/page"
+import type { OwedClaims } from "../transfers/owedClaims"
 import {
-  bestEffort,
   paylinkAmountBucket,
   paylinkPh,
-  type OwedClaims,
-  type Page,
   type PaylinkAmountBucket,
   type PaylinkFlavor,
-  type PlatformTelemetry,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+} from "./paylinkAnalytics"
 
 /**
  * The `claimed` lifecycle event of a claim to Ethereum. The burn can outlive the screen that started

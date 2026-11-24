@@ -10,7 +10,8 @@ const h = vi.hoisted(() => ({
   savingsDeposits: vi.fn(async () => [] as unknown[]),
   recordPending: vi.fn(),
   retire: vi.fn(),
-  latestChainSeconds: vi.fn(),
+  /** The seconds the node's tip block carries. */
+  latestChainSeconds: vi.fn<() => Promise<number>>(),
   probe: vi.fn(),
   detect: vi.fn(),
   savingsTuple: vi.fn(),
@@ -98,9 +99,6 @@ vi.mock("../../../../wallet-features/src/engine/migration/sourceSavingsDeposits"
 vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
   isReadableSource: h.isReadableSource,
 }))
-vi.mock("../../../src/features/paylink/chainTime", () => ({
-  latestChainSeconds: h.latestChainSeconds,
-}))
 vi.mock("../../../../wallet-features/src/engine/migration/sourceFrozenEscrows", () => ({
   sourceFrozenEscrows: h.sourceFrozenEscrows,
   sourceLinkRows: h.sourceLinkRows,
@@ -110,7 +108,9 @@ vi.mock("../../../../wallet-features/src/engine/migration/historicActivityImport
   importHistoricActivityOnce: h.importOnce,
 }))
 vi.mock("../../../../wallet-features/src/engine/migration/historicResiduals", async (original) => ({
-  ...(await original<typeof import("@obsidion/wallet-features/engine/migration/historicResiduals")>()),
+  ...(await original<
+    typeof import("@obsidion/wallet-features/engine/migration/historicResiduals")
+  >()),
   probeHistoricResiduals: h.probe,
   countPendingWithdrawals: () => 0,
 }))
@@ -118,13 +118,23 @@ vi.mock("../../../../wallet-features/src/engine/migration/historicResiduals", as
 const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks } = await import(
   "../../../src/features/migration/probeAccountResiduals"
 )
-const { ManifestUnavailableError } = await import("@obsidion/wallet-features/engine/migration/freezeWatch")
+const { ManifestUnavailableError } = await import(
+  "@obsidion/wallet-features/engine/migration/freezeWatch"
+)
 const { closeSession, switchSession } = await import("../../../src/session/session")
 const { fixed } = await import("@obsidion/front-core")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 const NETWORK = "0xrollup"
-const wallet = { node: {}, pxe: {}, networkId: NETWORK } as never
+const wallet = {
+  node: {
+    getBlockData: async () => ({
+      header: { globalVariables: { timestamp: BigInt(await h.latestChainSeconds()) } },
+    }),
+  },
+  pxe: {},
+  networkId: NETWORK,
+} as never
 const account = {
   getAddress: () => ({ toString: () => "0xacct" }),
   makeDepositSpendMetadataResolver: async () => async () => ({ masterNullifierHidingKey: 1 }),
@@ -619,7 +629,9 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         h.probe.mockResolvedValue([{ ...empty, ...over }])
         h.getItem.mockResolvedValue("{}")
         await probeAccountResiduals(session, wallet, account, undefined, h.sourceChain)
-        expect(h.recordRead).toHaveBeenCalledWith(session.page, "0xacct", v5.portal, { empty: false })
+        expect(h.recordRead).toHaveBeenCalledWith(session.page, "0xacct", v5.portal, {
+          empty: false,
+        })
         expect(h.recordRead).toHaveBeenCalledTimes(1)
       },
     )

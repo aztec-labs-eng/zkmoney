@@ -17,15 +17,15 @@ import {
   type PreparedGoldenTicketWitness,
 } from "@obsidion/sdk"
 import {
+  type AccountServiceClient,
   AccountServiceError,
   bestEffort,
-  deriveBootstrapKey,
-  type AccountServiceClient,
   type Chain,
+  deriveBootstrapKey,
   type GoldenTicketProver,
+  type TicketDevice,
 } from "@obsidion/front-core"
-import { rememberTicketSpent } from "../paylink/ticketSpent"
-import type { TicketDevice } from "../paylink/ticketSignupAccount"
+import { rememberTicketSpent } from "@obsidion/wallet-features/engine/paylink/ticketSpent"
 
 export type GoldenTicketOutcome =
   | "created"

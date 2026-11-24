@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fixed } from "@obsidion/front-core"
-import {
-  CLAIM_STASH_KEY,
-  peekTicketSignup,
-  stashTicketSignup,
-} from "../../../../src/features/paylink/claimStash"
+import { CLAIM_STASH_KEY, fixed, peekTicketSignup, stashTicketSignup } from "@obsidion/front-core"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 import type { WebWalletConfig } from "../../../../src/config/env"
 import { answered } from "../../../support/query"

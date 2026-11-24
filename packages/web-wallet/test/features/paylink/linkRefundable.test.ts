@@ -22,15 +22,17 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     }
   },
 }))
-vi.mock("../../../src/features/paylink/chainTime", () => ({
-  latestChainSeconds: async () => h.chainNow,
-}))
 
 const { linkRefundable } = await import("../../../src/features/paylink/sponsoredPaylink")
 
 const deps = {
   wallet: {
-    node: { getBlockNumber: async (tag: string) => (tag === "checkpointed" ? h.checkpointed : 0) },
+    node: {
+      getBlockNumber: async (tag: string) => (tag === "checkpointed" ? h.checkpointed : 0),
+      getBlockData: async () => ({
+        header: { globalVariables: { timestamp: BigInt(h.chainNow) } },
+      }),
+    },
   },
   contractService: {},
 } as never

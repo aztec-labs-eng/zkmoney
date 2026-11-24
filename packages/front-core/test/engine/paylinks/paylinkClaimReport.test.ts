@@ -3,20 +3,16 @@
  * record shows the burn mined, at most once from this browser, and only with consent.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  createOwedClaims,
-  memoryBackend,
-  openDatabase,
-  paylinkPh,
-  type MemoryBackend,
-  type OwedClaims,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { paylinkPh } from "../../../src/engine/paylinks/paylinkAnalytics"
 import {
   owePaylinkClaim,
   reportPaylinkClaims,
   type ClaimReportPage,
-} from "../../../../src/features/paylink/paylinkClaimReport"
+} from "../../../src/engine/paylinks/paylinkClaimReport"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
+import { createOwedClaims, type OwedClaims } from "../../../src/engine/transfers/owedClaims"
 
 const a = { enabled: true, firePaylinkEvent: vi.fn() }
 const page: ClaimReportPage = {

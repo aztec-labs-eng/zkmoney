@@ -26,7 +26,7 @@ import {
 } from "../../identity/PasskeyRefusal"
 import { GateStep } from "../../identity/PhoneSteps"
 import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
-import { peekClaimStash } from "../../paylink/claimStash"
+import { peekClaimStash } from "@obsidion/front-core"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { InvitationChrome } from "../InvitationChrome"
 import { OnboardingSpinnerBody } from "../OnboardingCard"

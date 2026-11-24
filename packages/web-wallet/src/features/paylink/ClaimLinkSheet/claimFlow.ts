@@ -1,13 +1,16 @@
 /** Home's claim sheet for one stashed link: its state, its commands, and the reads it runs. */
 import {
   bestEffort,
+  clearClaimStash,
+  committedProverTip,
+  type LinkFunding,
   memoryStore,
+  type RegistrationTerms,
+  type Session,
+  subscribeToChainSeconds,
   TxInFlightError,
   valueOf,
   WalletError,
-  type RegistrationTerms,
-  type Session,
-  committedProverTip,
   paylinkWindowRevert,
   ticketSignupFunding,
 } from "@obsidion/front-core"
@@ -22,10 +25,8 @@ import { fmt } from "../../../lib/fmt"
 import type { WithdrawStage } from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
 import type { ClaimBeat, ClaimStage } from "../ClaimLinkModal"
 import type { ClaimToL1Choice } from "../ClaimToL1Modal"
-import { subscribeToChainSeconds } from "../chainTime"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
-import { clearClaimStash } from "../claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { obtainEmailClaimProof, type EmailClaimOwner } from "../emailClaim"
 import { GoogleSignInCancelled } from "../../../platform/googleRelay"
@@ -49,7 +50,6 @@ import {
   type PaylinkSignupQuote,
 } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import type { LinkFunding } from "@obsidion/front-core"
 import { failureCodeOf, retryableFailure } from "@obsidion/wallet-features/operations/operations"
 import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
 

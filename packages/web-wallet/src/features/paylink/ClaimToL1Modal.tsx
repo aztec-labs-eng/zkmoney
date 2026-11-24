@@ -48,7 +48,7 @@ import {
   useSwapSimulation,
   WithdrawalEstimate,
 } from "../withdraw/withdrawQuote"
-import { paylinkTuple } from "./paylinkSource"
+import { paylinkTuple } from "@obsidion/wallet-features/engine/paylink/paylinkSource"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"

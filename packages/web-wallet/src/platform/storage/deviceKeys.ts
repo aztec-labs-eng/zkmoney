@@ -11,7 +11,14 @@ import {
   type LocalConfig,
 } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
-import { memoryStore, type Database, type ReadonlyStore, type Write } from "@obsidion/front-core"
+import {
+  memoryStore,
+  TICKET_SIGNUP_PREFIX,
+  TICKET_SPENT_KEY,
+  type Database,
+  type ReadonlyStore,
+  type Write,
+} from "@obsidion/front-core"
 import type { PasskeyEnvironment } from "@obsidion/passkey-web"
 import {
   UNRESOLVED_PAYMENTS_KEY,
@@ -43,16 +50,13 @@ export const DEVICE_KEYS = {
   analyticsConsent: setting("analyticsConsent"),
   allowNonContactRequests: setting("allowNonContactRequests"),
   lastCreateRequest: "webwallet.e2e.lastCreateRequest",
-  ticketSpent: "obsidion.ticket-spent",
+  ticketSpent: TICKET_SPENT_KEY,
   pendingDeposits: "webwallet.pendingDeposits",
   unresolvedPayments: UNRESOLVED_PAYMENTS_KEY,
   lastDepositNetwork: "webwallet.deposit.lastNetwork",
   walletOpenedOn: "webwallet.wallet-opened-on",
   ...PREF_KEYS,
 } as const
-
-/** A ticket signup's key: one per relying party and link. */
-export const TICKET_SIGNUP_PREFIX = "obsidion.ticket-signup.account:"
 
 export type DeviceKey = keyof typeof DEVICE_KEYS
 type Pref = keyof typeof PREF_KEYS

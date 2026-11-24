@@ -1,10 +1,19 @@
 import { decodePaylinkInline, readPaylinkEscrowNote } from "@obsidion/sdk"
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PageFacts } from "../../session/pageChain"
-import { findHistoricTuple } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
+import type { ChainFacts } from "@obsidion/front-core/headless"
+import { findHistoricTuple } from "../migration/historicTokenContext"
 
-export async function paylinkTuple(page: PageFacts, tokenAddress: string): Promise<OxideEnvTuple> {
+/** What a link's source reads of its page: the pinned tuple, and the config the old ones are found by. */
+export interface PaylinkSourcePage {
+  config: Parameters<typeof findHistoricTuple>[0]
+  chain: Pick<ChainFacts, "oxideTuple">
+}
+
+export async function paylinkTuple(
+  page: PaylinkSourcePage,
+  tokenAddress: string,
+): Promise<OxideEnvTuple> {
   const active = await page.chain.oxideTuple.read()
   if (active.l2Token.toLowerCase() === tokenAddress.toLowerCase()) return active
   const source = await findHistoricTuple(page.config, tokenAddress)
@@ -16,7 +25,7 @@ export async function paylinkTuple(page: PageFacts, tokenAddress: string): Promi
 export async function readPaylinkSource(
   deps: { wallet: ObsidionWallet; contractService: ContractService },
   fragment: string,
-  page: PageFacts,
+  page: PaylinkSourcePage,
 ) {
   const params = decodePaylinkInline(fragment)
   const note = await readPaylinkEscrowNote(deps, params)

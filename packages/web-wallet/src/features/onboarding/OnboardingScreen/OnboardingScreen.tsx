@@ -3,14 +3,16 @@ import type { ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address } from "viem"
 import {
-  isRegistrationEscalated,
-  normalizeTag,
-  pendingRecordState,
-  selectPendingEntry,
-  claimTerms,
-  reservedUntil,
-  registrationAddressPublished,
   canManualRegistrationSweep,
+  claimTerms,
+  isRegistrationEscalated,
+  isTicketSignupCreating,
+  normalizeTag,
+  peekTicketSignup,
+  pendingRecordState,
+  registrationAddressPublished,
+  reservedUntil,
+  selectPendingEntry,
   ticketSignupFunding,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -29,10 +31,8 @@ import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passke
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
-import { peekTicketSignup } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { OperationHandOff } from "../../operations/OperationHandOff"
-import { isTicketSignupCreating } from "../../paylink/ticketSignupAccount"
 import {
   boundTicketSignup,
   claimPublishesAddress,

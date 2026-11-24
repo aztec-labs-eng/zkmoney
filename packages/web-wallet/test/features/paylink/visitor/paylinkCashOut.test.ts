@@ -127,7 +127,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { cashOutLink, cashOutSummary } = await import("../../../../src/features/paylink/paylinkExit")
-const { reportPaylinkClaims } = await import("../../../../src/features/paylink/paylinkClaimReport")
+const { reportPaylinkClaims } = await import("@obsidion/front-core")
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"
 )

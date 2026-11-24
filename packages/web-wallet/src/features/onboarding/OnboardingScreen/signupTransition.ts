@@ -1,7 +1,6 @@
-import type { ChosenTag, OnboardingKeys } from "@obsidion/front-core"
+import type { ChosenTag, OnboardingKeys, TicketSignupAttempt } from "@obsidion/front-core"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import type { RefusalState } from "../../identity/PasskeyRefusal"
-import type { TicketSignupAttempt } from "../../paylink/ticketSignupAccount"
 import type { TicketActivation } from "../../paylink/ticketContinuation"
 import type { SignupStage } from "../oxideOnboarding"
 import type { CreateRefusal } from "./createFailure"

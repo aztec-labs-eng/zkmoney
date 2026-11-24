@@ -1,6 +1,8 @@
 /** The analytics a session owes from its withdrawals: the withdraw funnel and link claims. */
 import {
   bestEffort,
+  type ClaimReportPage,
+  reportPaylinkClaims,
   task,
   type OwedClaims,
   type Task,
@@ -10,7 +12,6 @@ import {
   withdrawTransitions,
 } from "@obsidion/front-core"
 import { fireEvent } from "../lib/analytics"
-import { reportPaylinkClaims, type ClaimReportPage } from "../features/paylink/paylinkClaimReport"
 
 /**
  * Reports both each time the withdrawals change, once they are read: before that, an expired claim

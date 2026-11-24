@@ -75,7 +75,7 @@ import { resolveTagViaRegistry } from "@obsidion/wallet-features/engine/contacts
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
 export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
 
-const paylinkSource = () => import("../features/paylink/paylinkSource")
+const paylinkSource = () => import("@obsidion/wallet-features/engine/paylink/paylinkSource")
 
 /** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
 export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>
