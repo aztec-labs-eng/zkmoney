@@ -262,6 +262,7 @@ describe("selectWithdrawQuote", () => {
     })
     expect(v.pricedTip).toBe(dai("0.4"))
     expect(v.bridgeChoice).toBeUndefined()
+    expect(v.receivedAtomic).toBeUndefined()
     expect(v.valid).toBe(false)
   })
 
@@ -272,7 +273,7 @@ describe("selectWithdrawQuote", () => {
         key: bridgeKey({ chainId: BASE, token: "USDC", amount: dai("100") }),
         answer: { quote: bridgeQuote("99.4") },
       },
-      lastFee: { route: feeRoute(BASE, "USDC"), fee: dai("0.6") },
+      lastFee: { route: feeRoute(BASE, "USDC", 0n), fee: dai("0.6") },
     })
     const v = selectWithdrawQuote(s, quotes({ bridge: { status: "waiting" } }), {
       wallet: wallet(),
@@ -291,6 +292,41 @@ describe("selectWithdrawQuote", () => {
     expect(v.bridgeAsk?.probe).toBe(true)
     expect(v.belowFee).toBe(true)
     expect(v.valid).toBe(false)
+  })
+
+  it("asks the bridge for a From over the balance, so its fee shows beside the shortfall", () => {
+    const amount = dai("200")
+    const s = typed("200", {
+      route: { chainId: BASE, coin: "USDC" },
+      bridge: {
+        key: bridgeKey({ chainId: BASE, token: "USDC", amount }),
+        answer: { quote: bridgeQuote("199.4") },
+      },
+    })
+    const v = selectWithdrawQuote(s, quotes({ bridge: { status: "answered" } }), {
+      wallet: wallet(),
+    })
+    expect(v.bridgeAsk?.amount).toBe(amount)
+    expect(v.feeAtomic).toBe(dai("0.6"))
+    expect(v.overspent).toBe(true)
+    expect(v.valid).toBe(false)
+  })
+
+  it("starts a typed To's From at the route's last fee, only when priced at this speed", () => {
+    const at = (proverTip: bigint) =>
+      state({
+        route: { chainId: BASE, coin: "USDC" },
+        amount: { text: "10", side: "to", maxed: false },
+        lastFee: { route: feeRoute(BASE, "USDC", proverTip), fee: dai("0.6") },
+      })
+    const to = parseUnits("10", USDC_DECIMALS)
+    expect(selectWithdrawQuote(at(0n), quotes(), { wallet: wallet() }).guessFrom(to)).toBe(
+      dai("10.6"),
+    )
+    // Fast's fee is no guide to Standard's: the fixed fees stand in.
+    expect(selectWithdrawQuote(at(dai("0.4")), quotes(), { wallet: wallet() }).guessFrom(to)).toBe(
+      dai("10.1"),
+    )
   })
 
   it("guesses From for a typed To from its value and the fee", () => {

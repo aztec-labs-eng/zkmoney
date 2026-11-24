@@ -69,8 +69,8 @@ import {
   type BridgeOutPriced,
   type WebBridgeOut,
 } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
-import { etherfiDeps } from "../features/withdraw/etherfiClients"
-import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
+import { etherfiDeps } from "@obsidion/front-core"
+import type { AccountlessResolveResult } from "@obsidion/wallet-features/engine/requests/accountlessRequest"
 import { acrossBridge, bridgeChainFor } from "../session/walletChains"
 import { resolveTagViaRegistry } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 
@@ -340,7 +340,7 @@ export function createPageReads(
           load: loaders.etherfiVerdict,
           stale: 0,
         })
-      : etherfiVerdicts(query, () => etherfiDeps(config)),
+      : etherfiVerdicts(query, () => etherfiDeps(config, () => chain.l1Client())),
     /** The swap simulations a withdrawal prices its route with, keyed by its inputs. */
     swapQuote: swapQuotes(query, {
       active: (signal) => chain.oxideTuple.read(signal),

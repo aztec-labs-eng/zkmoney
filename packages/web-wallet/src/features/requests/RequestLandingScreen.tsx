@@ -18,6 +18,7 @@ import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
 import { createPublicClient, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
+  requestAmountBucket,
   decodeRequestInline,
   normalizeTag,
   type RegistryTagResolution,
@@ -37,7 +38,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analytics"
+import { fireEvent, reportLanding } from "../../lib/analytics"
 import { usdBalance } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
@@ -46,10 +47,16 @@ import { useSession } from "../../session/session"
 import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
-import { resolveAccountlessRequest } from "./accountlessRequest"
-import type { AccountlessResolveResult, TagWarning } from "./accountlessRequest"
-import { RequestDecimalsMismatchError, RequesterNotUpgradedError } from "./accountlessRequestErrors"
-import type { RequesterMismatch } from "./accountlessRequestErrors"
+import { resolveAccountlessRequest } from "@obsidion/wallet-features/engine/requests/accountlessRequest"
+import type {
+  AccountlessResolveResult,
+  TagWarning,
+} from "@obsidion/wallet-features/engine/requests/accountlessRequest"
+import {
+  RequestDecimalsMismatchError,
+  RequesterNotUpgradedError,
+} from "@obsidion/wallet-features/requests/accountlessRequestErrors"
+import type { RequesterMismatch } from "@obsidion/wallet-features/requests/accountlessRequestErrors"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
 import {
   requestAmountDisplay,
@@ -57,9 +64,9 @@ import {
   type RequestLinkProblem,
 } from "@obsidion/wallet-features/engine/requests/requestLink"
 import { fireRequestOpened } from "@obsidion/wallet-features/engine/requestOpened"
-import { resolveShortRequest } from "./shortRequestLink"
+import { resolveShortRequest } from "@obsidion/wallet-features/engine/requests/shortRequest"
 import { useShortLinkLookup } from "../shortLinks"
-import type { PayStart } from "./payStart"
+import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { errorMessage } from "../../errors/catalog"
 import { fmt } from "../../lib/fmt"
 import copy from "./RequestLandingScreen.copy"
@@ -144,6 +151,8 @@ export function RequestLandingScreen(props: {
   chainIdentity?: ChainIdentity
   /** The request the page opens on, with its pay sheet open, in place of the link's. */
   start?: PayStart
+  /** What resolves an accountless request's payee, token and amount; tests replace it. */
+  resolveRequest?: typeof resolveAccountlessRequest
 }) {
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
@@ -183,10 +192,12 @@ function FullRequestLanding({
   node,
   chainIdentity,
   start,
+  resolveRequest,
 }: {
   node: AztecNode
   chainIdentity?: ChainIdentity
   start?: PayStart
+  resolveRequest?: typeof resolveAccountlessRequest
 }) {
   const location = useLocation()
   const { tag: pathTag } = useParams()
@@ -254,6 +265,7 @@ function FullRequestLanding({
       signedIn={hasIdentity && !own}
       own={own}
       start={start}
+      resolveRequest={resolveRequest}
     />
   )
 }
@@ -382,6 +394,7 @@ function AccountlessRequest({
   signedIn = false,
   own = false,
   start,
+  resolveRequest = resolveAccountlessRequest,
 }: {
   packet: RequestInlinePacket
   standing: boolean
@@ -390,6 +403,7 @@ function AccountlessRequest({
   chainIdentity?: ChainIdentity
   signedIn?: boolean
   start?: PayStart
+  resolveRequest?: typeof resolveAccountlessRequest
 }) {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
@@ -453,7 +467,7 @@ function AccountlessRequest({
           const payee = standing ? resolveTagForCommit(page, packet.requesterTag) : undefined
           const resolve = () =>
             Promise.all([tupleRead, loadDepositTokens(page)]).then(([tuple, accepted]) =>
-              resolveAccountlessRequest(packet, {
+              resolveRequest(packet, {
                 tuple,
                 publicClient,
                 resolveRequester: payee ? () => payee : (tag) => resolveTagForCommit(page, tag),
@@ -511,7 +525,7 @@ function AccountlessRequest({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1941
-  }, [packet, standing, attempt, config, chain])
+  }, [packet, standing, attempt, config, chain, resolveRequest])
 
   const result = state.kind === "resolved" ? state.result : undefined
   const refused = state.kind === "problem" && refusesRequester(state.problem)

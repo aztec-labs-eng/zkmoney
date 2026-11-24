@@ -41,6 +41,8 @@ import {
   holdingUsd,
   settleMoves,
   sponsoredAllowance,
+  readSponsoredAllowance,
+  sponsorDeps,
   reorg,
   savingsLookup,
   sipaBroadcasts,
@@ -126,6 +128,7 @@ import {
   type RegistrationPayloads,
   type RegistrationRebuildFront,
 } from "@obsidion/wallet-features/engine/broadcasts/registrationExecutor"
+import { readAllowanceUsage } from "@obsidion/wallet-features/engine/broadcasts/readAllowanceUsage"
 import { rotationExecutor } from "@obsidion/wallet-features/engine/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "@obsidion/wallet-features/engine/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "@obsidion/wallet-features/engine/contacts/registryResolution"
@@ -175,8 +178,6 @@ import {
 import { NO_SAVINGS, savingsLine } from "@obsidion/front-core"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { upgradePricing } from "@obsidion/wallet-features/engine/migration/upgradeRunAccount"
-import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
-import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
 import { settleOldVersionWithdrawal } from "@obsidion/wallet-features/engine/withdraw/oldVersionWithdrawals"
 import {
   rescanWithdrawals,
@@ -1048,6 +1049,7 @@ declare module "@obsidion/front-core" {
     recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     savingsLine: ReadonlyStore<SavingsLine>
+    sponsoredAllowance: SponsoredAllowance | null
   }
   interface SessionTasks {
     sipaBroadcasts: Task

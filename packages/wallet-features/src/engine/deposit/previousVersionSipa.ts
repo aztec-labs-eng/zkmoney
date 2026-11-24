@@ -10,6 +10,7 @@ import {
   deploymentScanRange,
   retiredDatabaseOf,
   retiredSipaDeposit,
+  type OpenSourceChain,
   type Page,
   type RegistrationSeedStores,
   type SipaDepositFields,
@@ -18,7 +19,7 @@ import {
 import { epochDay, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { readSourceHistory } from "../migration/sourceHistoryReplay"
-import { sourceResolverKeys, type OpenSourceChain } from "../migration/sourceSipaSources"
+import { sourceResolverKeys } from "../migration/sourceSipaSources"
 import copy from "../../deposit/recovery/sipaRecovery.copy"
 
 /** What the lookup reads of the session: the account, its deposit records and its key. */

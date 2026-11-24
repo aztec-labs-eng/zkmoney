@@ -25,7 +25,7 @@ import {
   paylinkWindowRevert,
 } from "@obsidion/front-core"
 import type { AcrossBridge } from "@obsidion/config-client"
-import { itemNote } from "../features/migration/residualNotes"
+import { itemNote } from "@obsidion/wallet-features/engine/migration/residualNotes"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import {
   operationText,

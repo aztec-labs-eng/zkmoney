@@ -1,13 +1,10 @@
 import { useCallback } from "react"
 import type { Address } from "viem"
-import { ETHERFI_PROVIDER, isUserLabel } from "@obsidion/front-core"
+import { isUserLabel } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { Contact, RecordSet, SavedL1Wallet } from "@obsidion/front-core"
 import { contactBook } from "./contacts"
 import { useSession } from "./session"
-
-export const isEtherfiContact = (entry: Contact) =>
-  entry.addressKind === "ethereum-l1" && entry.l1Wallet?.provider === ETHERFI_PROVIDER
 
 /** A saved wallet's display name: its label, else the connector name a deposit recorded. */
 const savedName = (entry: Contact): string | undefined =>

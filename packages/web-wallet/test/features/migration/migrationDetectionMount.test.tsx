@@ -246,7 +246,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),
 }))
-vi.mock("../../../src/features/migration/probeAccountResiduals", () => ({
+vi.mock("../../../../wallet-features/src/engine/migration/probeAccountResiduals", () => ({
   probeAccountResiduals: h.probe,
   reconcilePendingPaylinks: h.reconcile,
   migrationFeatureListed: h.featureListed,
@@ -343,7 +343,7 @@ const { ManifestUnavailableError } = await import(
 const { acquireUpgradeLock, upgradeLock } = await import(
   "@obsidion/wallet-features/engine/migration/upgradeLock"
 )
-const { resetApprovals } = await import("../../../src/features/migration/approvalGate")
+const { resetApprovals } = await import("@obsidion/wallet-features/engine/migration/approvalGate")
 
 const incomplete: HistoricResidualSummary = {
   tuple: { portal: "0x" + "01".repeat(20), l2Token: "0x" + "01".repeat(32) } as never,

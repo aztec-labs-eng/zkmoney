@@ -78,14 +78,18 @@ import {
   probeAccountResiduals,
   reconcilePendingPaylinks,
   type ResidualDestination,
-} from "../probeAccountResiduals"
+} from "@obsidion/wallet-features/engine/migration/probeAccountResiduals"
 import {
   FREEZE_POLL_MS,
   ManifestUnavailableError,
   watchForFeature,
   watchForFreeze,
 } from "@obsidion/wallet-features/engine/migration/freezeWatch"
-import { itemNote, lockedUntil, money } from "../residualNotes"
+import {
+  itemNote,
+  lockedUntil,
+  money,
+} from "@obsidion/wallet-features/engine/migration/residualNotes"
 import { useSession } from "../../../session/session"
 import { runListedOperation } from "@obsidion/wallet-features/operations/operations"
 import {
@@ -99,7 +103,12 @@ import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "../UpgradeIntro"
-import { beforeApproval, grantApproval, resetApprovals, useApprovalAsk } from "../approvalGate"
+import {
+  beforeApproval,
+  grantApproval,
+  resetApprovals,
+} from "@obsidion/wallet-features/engine/migration/approvalGate"
+import { useApprovalAsk } from "../useApprovalAsk"
 import {
   UpgradeChoose,
   UpgradeDone,
