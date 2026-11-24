@@ -1,38 +1,33 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
+import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import {
   assetUsd,
-  balanceScope,
-  balanceToMove,
-  derived,
-  memoryStore,
+  holdingValue,
+  type HoldingPrice,
+} from "../../core/services/holdings/holdingFigures"
+import type { SavingsDirection } from "../../core/services/savings/types"
+import type { ChainReads, SavingsPrice, SavingsPriceRead } from "../../oxide/chainReads"
+import { balanceToMove, type BackupRotationRecord } from "../backup/backupRotations"
+import { WalletError } from "../errors"
+import type { MoveRecord } from "../moves/moveTransition"
+import type { QueryState } from "../runtime/query"
+import type { Service } from "../runtime/service"
+import type { Session, CorePage } from "../session/session"
+import type { RecordSet } from "../store/persistentStore"
+import type { Loaded } from "../store/recordSource"
+import { derived, memoryStore, type ReadonlyStore } from "../store/store"
+import { balanceScope, type BalanceEntry } from "./balances"
+import {
   holdingEarned,
   holdingEarnedPending,
   holdingLedger,
-  holdingValue,
   lineMoves,
-  savingsHoldings,
-  selectHoldings,
-  type BackupRotationRecord,
-  type BalanceEntry,
-  type HoldingLine,
   type HoldingLedger,
-  type HoldingPrice,
   type LedgerBurn,
-  type MoveRecord,
-  type QueryState,
-  type ReadonlyStore,
-  type RecordSet,
-  type SavingsDirection,
-  type Service,
-  type WithdrawalRecord,
-  type Loaded,
-  WalletError,
-  type Session,
-} from "@obsidion/front-core"
+} from "./holdingLedger"
+import { savingsHoldings, selectHoldings, type HoldingLine } from "./holdings"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import type { SavingsPrice, SavingsPriceRead } from "@obsidion/front-core"
-import type { PageChain } from "../../session/pageChain"
 
 /** The shares held, valued at the vault's price. */
 export interface SavingsPosition {
@@ -91,7 +86,7 @@ export const NO_SAVINGS: ReadonlyStore<SavingsLine> = memoryStore<SavingsLine>({
 
 /** What one whole share of the holding held at `portal` redeems for. */
 export async function sharePriceAt(
-  chain: Pick<PageChain, "holdings" | "holdingPrice">,
+  chain: Pick<ChainReads, "holdings" | "holdingPrice">,
   portal: string,
   signal?: AbortSignal,
 ): Promise<bigint> {
@@ -400,9 +395,15 @@ export const selectVaultSwappable = (
       (holdingId === undefined || line.id === holdingId) && (targets.get(line.id)?.length ?? 0) > 0,
   )
 
+/** What the Savings line reads of its page. */
+export interface SavingsPage {
+  config: CorePage["config"]
+  chain: Pick<ChainReads, "holdings" | "savingsPrices">
+}
+
 /** The session's Savings, rebuilt as its holdings, prices, shares and moves change. */
 export function savingsLine(
-  session: Pick<Session, "page" | "moves" | "withdrawals">,
+  session: Pick<Session, "moves" | "withdrawals"> & { page: SavingsPage },
   account: Service<ObsidionAccount>,
   balances: { view: ReadonlyStore<RecordSet<BalanceEntry>> },
 ): ReadonlyStore<SavingsLine> {

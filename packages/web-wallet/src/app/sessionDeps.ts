@@ -64,7 +64,7 @@ import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/sig
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
-import { landingRate, type LandingRate } from "../features/savings/landingRate"
+import { landingRate, type LandingRate } from "@obsidion/front-core"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
 import { createPreparedTicket, type PreparedTicket } from "../features/onboarding/goldenTicket"
