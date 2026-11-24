@@ -20,7 +20,7 @@ import {
   verdictFromFacts,
   type AddressFacts,
   type FreshAddressVerdict,
-} from "../../src/withdraw/addressFacts"
+} from "../src/addressFacts"
 
 const testQuery = () =>
   queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })

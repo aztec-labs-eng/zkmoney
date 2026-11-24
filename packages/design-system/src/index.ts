@@ -130,11 +130,13 @@ export { TextField, type TextFieldProps } from "./components/TextField"
 export { GradientHeroCard, type GradientHeroCardProps } from "./components/GradientHeroCard"
 export { NumberedStepRow, type NumberedStepRowProps } from "./components/NumberedStepRow"
 export {
+  SheetActions,
   SheetShell,
   SheetCard,
   SheetLink,
   type SheetAction,
   type SheetHero,
+  type SheetActionsProps,
   type SheetShellProps,
   type SheetCardProps,
   type SheetLinkProps,
@@ -165,6 +167,24 @@ export {
 export { NudgeCard, type NudgeCardProps } from "./components/NudgeCard"
 export { BREAKPOINTS, atOrBelow, type Breakpoint } from "./tokens"
 
+// ---- Contacts (New UI 3.0) ----
+export {
+  PrivacyRing,
+  PrivacyRating,
+  type PrivacyTone,
+  type PrivacyRingProps,
+  type PrivacyRatingProps,
+} from "./components/PrivacyRating"
+export { ContactAvatar, type ContactAvatarProps } from "./components/ContactAvatar"
+export { IdentityPill, type IdentityPillProps } from "./components/IdentityPill"
+export {
+  PaymentBubble,
+  type PaymentBubbleAction,
+  type PaymentBubbleProps,
+} from "./components/PaymentBubble"
+export { DateDivider, type DateDividerProps } from "./components/DateDivider"
+// ---- end contacts ----
+
 // ---- Shell navigation (New UI 3.0) ----
 export {
   SideNav,
@@ -183,7 +203,9 @@ export {
 export { TopBar, AccountPill, type TopBarProps, type AccountPillProps } from "./components/TopBar"
 export {
   DropdownMenu,
+  DropdownMenuList,
   type DropdownMenuItem,
+  type DropdownMenuListProps,
   type DropdownMenuProps,
 } from "./components/DropdownMenu"
 export type { TopNavIconButtonProps } from "./components/NavBars"

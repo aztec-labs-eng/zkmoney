@@ -14,8 +14,12 @@ import { MethodOption } from "../../../ui/MethodOption/MethodOption"
 import { shortL1Addr } from "../../../ui/format"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
-import { PrivacyBadge, PrivacyPopover, PrivacyRatedModal } from "../PrivacyBadge/PrivacyBadge"
-import { useWalletPrivacy } from "../useWalletPrivacy"
+import {
+  PrivacyBadge,
+  PrivacyPopover,
+  PrivacyRatedModal,
+} from "../../../ui/PrivacyBadge/PrivacyBadge"
+import { useWalletPrivacy } from "../../../session/useWalletPrivacy"
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"

@@ -21,6 +21,9 @@ export interface PillButtonProps {
   ariaHasPopup?: "dialog" | "menu" | "listbox"
   /** Shows only `icon`; the label becomes the accessible name. */
   iconOnly?: boolean
+  /** "brand" fills it with the brand gradient, as the View beside a Decline. Default "neutral". */
+  tone?: "neutral" | "brand"
+  disabled?: boolean
 }
 
 /** A small glass capsule button: "View all", "Create link", "New request", "Export CSV", "Filters". */
@@ -36,6 +39,8 @@ export function PillButton({
   ariaControls,
   ariaHasPopup,
   iconOnly = false,
+  tone = "neutral",
+  disabled,
 }: PillButtonProps) {
   const glyph = { sm: 12, md: 14, control: 16 }[size]
   return (
@@ -48,6 +53,7 @@ export function PillButton({
         size === "md" && "zkm-shell-pill--md",
         size === "control" && "zkm-shell-pill--control",
         iconOnly && "zkm-shell-pill--icon",
+        tone === "brand" && "zkm-shell-pill--brand zkm-on-brand",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -55,6 +61,7 @@ export function PillButton({
       aria-expanded={ariaExpanded}
       aria-controls={ariaControls}
       aria-haspopup={ariaHasPopup}
+      disabled={disabled}
       onClick={onClick}
     >
       {icon && <Icon name={icon} size={glyph} />}

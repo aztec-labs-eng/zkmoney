@@ -10,14 +10,14 @@ import {
   type RecordSet,
 } from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession } from "./session"
 import {
   addressFacts,
   sameFunders,
   selectDepositFunders,
   type AddressFacts,
   type DepositFunders,
-} from "@obsidion/wallet-features/withdraw/addressFacts"
+} from "@obsidion/wallet-features/addressFacts"
 
 export type AddressFactsRead =
   | { kind: "idle" }

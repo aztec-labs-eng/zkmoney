@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
   features: {},
 }))
 
-vi.mock("../../../src/config/oxideTuple", () => ({
+vi.mock("../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ readContract: h.readContract }),
 }))
 vi.mock("viem", async (importOriginal) => ({
@@ -27,10 +27,10 @@ vi.mock("viem", async (importOriginal) => ({
 }))
 
 const { useEtherfiAddressVerdict } = await import(
-  "../../../src/features/withdraw/useEtherfiAddressVerdict"
+  "../../src/session/useEtherfiAddressVerdict"
 )
-const { openTestSession } = await import("../../support/session")
-const { closeSession } = await import("../../../src/session/session")
+const { openTestSession } = await import("../support/session")
+const { closeSession } = await import("../../src/session/session")
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
 

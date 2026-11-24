@@ -20,7 +20,7 @@ export function flowFixturePlugin(walletDir) {
       ["../../front-core/src/engine/sponsorship/readAllowance.ts", "allowance.ts"],
       ["features/withdraw/withdrawQuote.tsx", "swap-simulation.ts"],
       ["features/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
-      ["features/withdraw/useEtherfiAddressVerdict.ts", "etherfi-check.ts"],
+      ["session/useEtherfiAddressVerdict.ts", "etherfi-check.ts"],
       ["../../wallet-features/src/flows/requests/accountlessRequest.ts", "request-landing.ts"],
       ["lib/feedback.ts", "feedback.ts"],
       ["features/registration/webRegistration.ts", "registration.ts"],

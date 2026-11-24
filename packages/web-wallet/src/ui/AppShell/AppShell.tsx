@@ -13,7 +13,7 @@ import {
   type IconName,
 } from "@obsidion/web-ds"
 import { useCallback, useRef, useState, type ReactNode } from "react"
-import { Outlet, useLocation, useNavigate } from "react-router-dom"
+import { Outlet, matchPath, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "../../features/registration/openRegistration"
 import { useActionGuard } from "../../features/actionGate"
@@ -51,6 +51,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useReceivedRequestCount } from "../../features/requests/receivedRequestCount"
+import { NonContactRequestsBadge } from "../../features/requests/NonContactRequestsScreen"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
 import {
@@ -182,7 +183,8 @@ export function SidebarLayout({
   // above the locked pane.
   const unlocked =
     useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || isDemoMode()
-  const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
+  const pageHeader =
+    phone && unlocked && mobilePageHeaderPaths.some((path) => matchPath(path, location.pathname))
   const setNoticeSlot = useContext(NoticeSlot)
   const noticeHost = <div ref={setNoticeSlot} className={styles.noticeHost} />
   const scannerAvailable =
@@ -430,7 +432,7 @@ export function SidebarLayout({
       bottom={
         <>
           {navItem(NAV.activity)}
-          {navItem(NAV.contacts)}
+          {navItem(NAV.contacts, { badge: <NonContactRequestsBadge /> })}
           {phone &&
             navItem(NAV.settings, { badge: <BackupNudgeBadge className={styles.navBadge} /> })}
           {phone && <SideNavItem icon="logout" label={copy.logOut} onClick={logOut} />}

@@ -8,23 +8,22 @@ import {
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+import { useSession } from "./session"
 import { useDepositFunders } from "./useAddressFacts"
-import { useWithdrawals } from "./useWithdrawals"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import {
   rateWallets,
   type WalletPrivacy,
   type WalletReads,
-} from "@obsidion/wallet-features/withdraw/walletPrivacy"
+} from "@obsidion/wallet-features/walletPrivacy"
 
 /**
  * Rates each saved wallet from its L1 activity and, but for an ether.fi address, its ENS name. Each
  * rating shows once both read and the deposits load; a new mount reads the activity again.
  */
 export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPrivacy> {
-  const { page } = useSession()
-  const { records } = useWithdrawals()
+  const { page, withdrawals } = useSession()
+  const { records } = useStore(withdrawals.list)
   const funders = useDepositFunders()
   const asked = wallets.map((w) => `${w.address}:${isEtherfiContact(w.entry)}`).join(",")
   const reads = useMemo(() => {

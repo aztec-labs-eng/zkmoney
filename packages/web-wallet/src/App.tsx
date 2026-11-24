@@ -426,7 +426,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                   <Route
                                     element={
                                       <SidebarLayout
-                                        mobilePageHeaderPaths={["/contacts", "/connect"]}
+                                        mobilePageHeaderPaths={["/connect", "/contacts/:idOrTag/*"]}
                                         enablePhoneScan
                                       />
                                     }

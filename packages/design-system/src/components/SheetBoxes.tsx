@@ -146,17 +146,25 @@ export function FactBox({ facts, head, layout = "split" }: FactBoxProps) {
 }
 
 export interface InfoBoxProps {
-  title: string
+  /** Omit for a note that is one paragraph, as the explainer over a list. */
+  title?: string
+  /** "success" is the green note for a check that passed, such as a pasted address. */
+  tone?: "info" | "success"
   children: ReactNode
 }
 
 /** Calm blue-gray note: something to know, not something wrong. */
-export function InfoBox({ title, children }: InfoBoxProps) {
+export function InfoBox({ title, tone = "info", children }: InfoBoxProps) {
+  const success = tone === "success"
   return (
-    <div className="zkm-info-box" role="note">
-      <Icon name="information-fill" size={16} className="zkm-info-box__icon" />
+    <div className={success ? "zkm-info-box zkm-info-box--success" : "zkm-info-box"} role="note">
+      <Icon
+        name={success ? "check-circle" : "information-fill"}
+        size={16}
+        className="zkm-info-box__icon"
+      />
       <div className="zkm-info-box__text">
-        <div className="zkm-info-box__title">{title}</div>
+        {title && <div className="zkm-info-box__title">{title}</div>}
         <div className="zkm-info-box__body">{children}</div>
       </div>
     </div>

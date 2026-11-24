@@ -19,6 +19,10 @@
   --canvas-rgb: 7, 7, 7;
 
   /* ---- Surfaces ---- */
+  --surface-bubble-out: rgba(168, 204, 244, 0.12); /* a payment the user sent */
+  --surface-bubble-in: rgba(168, 229, 193, 0.12); /* a payment or request a contact sent */
+  --privacy-weak-rgb: 245, 197, 66; /* a privacy ring's weak tone: at risk, or Medium */
+  --privacy-unknown: #6b6f80; /* a privacy ring segment with no answer */
   --surface-canvas: #181818; /* AppTheme.background */
   --surface-dark: #070707; /* AppTheme.surfaceDark — card/modal base, radial stop */
   --surface-tabbar: #141414; /* the docked tab bar: --surface-card composited over --surface-dark */
@@ -141,6 +145,7 @@
   --radius-10: 10px; /* side-navigation sub-entries */
   --radius-12: 12px; /* default card radius (.cardContainer) */
   --radius-16: 16px;
+  --radius-18: 18px; /* a payment bubble */
   --radius-32: 32px;
   --radius-full: 9999px;
 
@@ -153,6 +158,7 @@
   --space-8: 8px;
   --space-10: 10px;
   --space-12: 12px;
+  --space-14: 14px;
   --space-16: 16px;
   --space-20: 20px;
   --space-24: 24px;
@@ -169,6 +175,7 @@
   --font-size-16: 16px;
   --font-size-17: 17px;
   --font-size-18: 18px;
+  --font-size-22: 22px;
   --font-size-24: 24px;
   --font-size-26: 26px;
   --font-size-48: 48px;
@@ -274,6 +281,9 @@
   --text-muted: #625f7a;
 
   --accent-gold-rgb: 143, 100, 0;
+  --privacy-weak-rgb: var(--accent-gold-rgb);
+  --surface-bubble-out: rgba(46, 109, 254, 0.08);
+  --surface-bubble-in: rgba(6, 112, 66, 0.08);
   --accent-green-rgb: 6, 112, 66;
   --accent-pink-rgb: 184, 36, 74;
   --accent-warning: #805900;
@@ -1675,6 +1685,27 @@
 .zkm-field--error .zkm-field__box,
 .zkm-field--error .zkm-field__box:focus-within {
   box-shadow: inset 0 0 0 1px var(--accent-pink);
+}
+.zkm-field--valid .zkm-field__box,
+.zkm-field--valid .zkm-field__box:focus-within {
+  box-shadow: inset 0 0 0 1px var(--accent-green);
+}
+.zkm-field__suffix {
+  flex: none;
+  font-family: var(--font-body);
+  font-size: 15px;
+  color: var(--text-secondary);
+}
+.zkm-field__clear {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background: var(--surface-strong);
+  color: var(--text-primary);
 }
 .zkm-field__input {
   flex: 1;
