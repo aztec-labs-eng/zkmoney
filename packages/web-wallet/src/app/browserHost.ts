@@ -10,6 +10,7 @@ import {
   PhoneUnreachableError,
   routeForChoice,
 } from "@obsidion/passkey-web"
+import { requestLinkOrigin } from "@obsidion/wallet-features/engine/requests/requestLinkCreation"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"
@@ -19,7 +20,6 @@ import { showErrorModal, showReportableError } from "../errors/errorModal"
 import { noteBackupSignIn, type BackupSignInFacts } from "../features/identity/backupSignIn"
 import { PasskeyMismatchError } from "../features/identity/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../features/identity/signUpSheetOptions"
-import { requestLinkOrigin } from "../features/requests/requestLinkCreation"
 import { desktopBridgeChannel, injectedWalletChannel } from "../features/sipa/l1ExitChannels"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import {
@@ -131,7 +131,7 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1"> {
         return location.origin
       },
       linkHost: zkMoneyLinkHostEnabled,
-      requestOrigin: requestLinkOrigin,
+      requestOrigin: (network) => requestLinkOrigin(location.origin, network),
     },
   }
 }

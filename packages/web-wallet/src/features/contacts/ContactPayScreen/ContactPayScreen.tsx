@@ -19,7 +19,7 @@ import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer, requestAmountBucket } from "../../../lib/analytics"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
-import { fireRequestOpened } from "../../requests/requestOpened"
+import { fireRequestOpened } from "@obsidion/wallet-features/engine/requestOpened"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
 import { OperationHandOff } from "../../operations/OperationHandOff"
@@ -135,7 +135,13 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (request) {
-      fireRequestOpened(requestSource, request.id, request.amount, request.tag)
+      fireRequestOpened(
+        session.page.platform.telemetry,
+        requestSource,
+        request.id,
+        requestAmountBucket(request.amount),
+        request.tag,
+      )
     } else if (mode === "send") {
       fireEvent("send_contact_selected")
     }

@@ -4,18 +4,22 @@
  * page device state, one entry per payee address, saved before a desktop approval or a browser
  * wallet's prompt. Another send's hold refuses a new one until the payer chooses to pay again.
  */
-import { WalletError, type Database } from "@obsidion/front-core"
+import { WalletError, type Database } from "@obsidion/front-core/headless"
 import type { Address } from "viem"
-import {
-  DEVICE_KEYS,
-  type DeviceState,
-  type UnresolvedPayments,
-} from "../../platform/storage/deviceKeys"
+
+/** The device key the holds are saved under, as one JSON object. */
+export const UNRESOLVED_PAYMENTS_KEY = "webwallet.unresolved-payments"
+
+/** Request payments held, by `<network>:<payee>`: each may still be on its way. */
+export type UnresolvedPayments = ReadonlyMap<string, { at: number; submission: string }>
 
 const entry = (network: string, address: Address) => `${network}:${address.toLowerCase()}`
 
-export const paymentHeld = (state: DeviceState, network: string, address: Address): boolean =>
-  state.unresolvedPayments.has(entry(network, address))
+export const paymentHeld = (
+  state: { unresolvedPayments: UnresolvedPayments },
+  network: string,
+  address: Address,
+): boolean => state.unresolvedPayments.has(entry(network, address))
 
 /** One commit over the saved holds; `change` returns undefined to leave them. */
 function change(
@@ -23,20 +27,21 @@ function change(
   next: (held: UnresolvedPayments) => UnresolvedPayments | undefined,
 ): Promise<void> {
   return db.write(async (w) => {
-    const raw = await w.get(DEVICE_KEYS.unresolvedPayments)
+    const raw = await w.get(UNRESOLVED_PAYMENTS_KEY)
     const held = next(new Map(Object.entries(raw ? (JSON.parse(raw) as object) : {})))
     if (!held) return
-    if (held.size === 0) w.remove(DEVICE_KEYS.unresolvedPayments)
-    else w.put(DEVICE_KEYS.unresolvedPayments, JSON.stringify(Object.fromEntries(held)))
+    if (held.size === 0) w.remove(UNRESOLVED_PAYMENTS_KEY)
+    else w.put(UNRESOLVED_PAYMENTS_KEY, JSON.stringify(Object.fromEntries(held)))
   })
 }
 
-/** Resolves once the hold is saved, so nothing is approved without it. */
+/** Resolves once the hold is saved, so nothing is approved without it. `now` dates the hold. */
 export async function holdPayment(
   db: Database,
   network: string,
   address: Address,
   submission: string,
+  now: number,
 ): Promise<void> {
   const key = entry(network, address)
   let other = false
@@ -44,7 +49,7 @@ export async function holdPayment(
     await change(db, (held) => {
       const saved = held.get(key)
       other = !!saved && saved.submission !== submission
-      return other ? undefined : new Map(held).set(key, { at: Date.now(), submission })
+      return other ? undefined : new Map(held).set(key, { at: now, submission })
     })
   } catch (err) {
     throw new WalletError("deposit.holdUnsaved", undefined, { cause: err })
