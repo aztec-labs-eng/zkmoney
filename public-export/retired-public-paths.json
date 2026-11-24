@@ -498,6 +498,7 @@
   "packages/web-wallet/src/features/onboarding/steps/InvitationStep/InvitationStep.copy.ts",
   "packages/web-wallet/src/features/onboarding/steps/OnboardingCarousel.tsx",
   "packages/web-wallet/src/features/onboarding/steps/PaylinkSignupRows/PaylinkSignupRows.copy.ts",
+  "packages/web-wallet/src/features/onboarding/useRegistrationDepositEntry.ts",
   "packages/web-wallet/src/features/operations/KeepOpenNotice/KeepOpenNotice.copy.ts",
   "packages/web-wallet/src/features/operations/OperationHandOff.copy.ts",
   "packages/web-wallet/src/features/operations/operationCopy.ts",

@@ -1,29 +1,81 @@
-import { useState, type ComponentProps } from "react"
-import { depositOwed, registrationDepositRow, registrationForFeed } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import type { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
-import { useFundingTransfer } from "@obsidion/wallet-features/flows/registration/useFundingTransfer"
-import { useSession } from "../../session/session"
-import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
+import { useState } from "react"
+import type { Address } from "viem"
+import type { RegistrationKind } from "@obsidion/core/types"
 import {
-  useDepositAdmission,
-  useDepositShown,
-} from "@obsidion/wallet-features/flows/registration/useDepositAdmission"
-import { signedWithoutSchedule } from "@obsidion/wallet-features/registration/registrationAsk"
+  depositOwed,
+  registrationDepositRow,
+  registrationForFeed,
+  type Page,
+  type PendingRegistrationRecord,
+  type RegistrationFunding,
+  type RegistrationTerms,
+  type Session,
+  type Task,
+} from "@obsidion/front-core/headless"
+import { useStore } from "@obsidion/front-core/react"
+import { useFundingTransfer } from "../registration/useFundingTransfer"
+import { useDepositAdmission, useDepositShown } from "../registration/useDepositAdmission"
+import { signedWithoutSchedule } from "../../registration/registrationAsk"
 import {
   registrationDepositEntry,
   registrationDepositPricing,
   type DepositTokenAmount,
-} from "@obsidion/wallet-features/onboarding/registrationDepositEntry"
-import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
-import { admissionRules, askRules } from "../../app/askRules"
-import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
-import { formatTokenAmount } from "../deposit/DepositTermsRows/DepositTermsRows"
-import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
-import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
+} from "../../onboarding/registrationDepositEntry"
+import { useRegistrationTerms } from "../registration/useRegistrationTerms"
+import { useRegistrationPricing } from "../registration/useRegistrationPricing"
+import { useDepositWatch } from "../sipa/useDepositWatch"
+import { useRegistrationStage } from "../registration/useOpenRegistration"
+import type { OpenRegistrationReads } from "../registration/openRegistration"
 
-/** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */
-export { DETECTING_AMOUNT }
+/** What the entry reads of the session: its own reads and those of the hooks it calls. */
+type DepositEntrySession = OpenRegistrationReads &
+  Pick<
+    Session,
+    "sipaPipeline" | "wake" | "sweepFee" | "registrationSchedule" | "fundingTransfers"
+  > & {
+    tasks: { sipaCheck: Task | null }
+    page: Pick<Page, "config" | "platform">
+  }
+
+/** What the view hands the entry: the feed's placeholder and how it words a token amount. */
+export interface RegistrationDepositWords {
+  /** The feed's placeholder for a figure still being read. */
+  detecting: string
+  formatTokenAmount(amount: bigint, decimals: number, symbol: string): string
+}
+
+/** The detail the row opens; the web's RegistrationDepositDetailModal takes it as its props. */
+export interface RegistrationDepositDetail {
+  record: PendingRegistrationRecord
+  terms: RegistrationTerms | null
+  /** Undefined while the funding read is out; null when nothing reached the address. The gross row
+   *  waits for a value. */
+  funding?: RegistrationFunding | null
+  /** The relayer's cut on a sweep. Undefined until it is known; the refund verdict waits on it
+   *  rather than guessing. */
+  sweepFee?: bigint
+  /** Headline figure, as the feed row shows it: the credit the sweep produces. */
+  amount?: string
+  /** What the sender actually put at the address (gross), when known. */
+  deposited?: string
+  /** The fee the deposit covers; absent until the schedule that prices it is known. */
+  fee?: string
+  /** An earned tag's: its fee row says the tag price was waived. */
+  feeWaived?: boolean
+  /** Set while the address still needs funds: renders the pay QR + address inline. */
+  pay?: {
+    token: Address
+    chainId: number
+    total: bigint
+    tokenSymbol: string
+    kind?: RegistrationKind
+    /** The token already at the address; a top-up stays in it. */
+    heldToken?: Address
+    /** What `total` covers, for a first payment. */
+    terms?: NonNullable<ReturnType<typeof registrationDepositEntry>["pay"]>["terms"]
+  }
+  onClose: () => void
+}
 
 export interface RegistrationDepositEntry {
   ts: number
@@ -34,7 +86,7 @@ export interface RegistrationDepositEntry {
   amount: string
   open(): void
   /** The detail the row opened, while it is open; hosted with the feed's other modals. */
-  detail: ComponentProps<typeof RegistrationDepositDetailModal> | null
+  detail: RegistrationDepositDetail | null
 }
 
 /**
@@ -43,9 +95,12 @@ export interface RegistrationDepositEntry {
  * detail (pay QR + address inline while the address still needs funds), and stays after the name
  * confirms until the SIPA rail's own deposit row takes over.
  */
-export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
-  const session = useSession()
-  const { config } = session.page
+export function useRegistrationDepositEntry(
+  session: DepositEntrySession,
+  wording: RegistrationDepositWords,
+): RegistrationDepositEntry | null {
+  const { config, platform } = session.page
+  const { askRules, admissionRules } = platform.registrationAsks
   const { records: registrations } = useStore(session.registrations.view)
   const sipaDeposits = useStore(session.sipaDeposits.view)
   const identity = useStore(session.identity).value
@@ -102,10 +157,10 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       heldToken: watch.token,
       funding,
     },
-    DETECTING_AMOUNT,
+    wording.detecting,
   )
   const words = (figure: DepositTokenAmount | undefined) =>
-    figure && formatTokenAmount(figure.amount, figure.decimals, figure.symbol)
+    figure && wording.formatTokenAmount(figure.amount, figure.decimals, figure.symbol)
   return {
     ts: entry.ts,
     sipaAddress: record.sipaAddress,

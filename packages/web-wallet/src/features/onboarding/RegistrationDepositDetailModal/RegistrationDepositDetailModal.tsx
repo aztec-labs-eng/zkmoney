@@ -18,7 +18,6 @@ import {
   type RegistrationStage,
   serviceStatus,
   reservedUntil,
-  type RegistrationFunding,
   type L1ExitStage,
   registrationOverLimit,
 } from "@obsidion/front-core"
@@ -57,7 +56,7 @@ import { failureCode, fireEvent } from "../../../lib/analytics"
 import { canManualRegistrationSweep, registrationDepositState } from "@obsidion/front-core"
 import { manualRegistrationSweep } from "@obsidion/wallet-features/flows/registration/registrationSweep"
 import { askRules } from "../../../app/askRules"
-import type { PasskeyAttempt, RegistrationTerms } from "@obsidion/front-core"
+import type { PasskeyAttempt } from "@obsidion/front-core"
 import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import exitCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
@@ -79,6 +78,7 @@ import {
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { useSession } from "../../../session/session"
+import type { RegistrationDepositDetail } from "@obsidion/wallet-features/flows/onboarding/useRegistrationDepositEntry"
 import copy from "@obsidion/wallet-features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
@@ -123,37 +123,7 @@ export function RegistrationDepositDetailModal({
   feeWaived,
   pay,
   onClose,
-}: {
-  record: PendingRegistrationRecord
-  terms: RegistrationTerms | null
-  /** Undefined while the funding read is out; null when nothing reached the address. The gross row
-   *  waits for a value. */
-  funding?: RegistrationFunding | null
-  /** The relayer's cut on a sweep. Undefined until it is known; the refund verdict waits on it
-   *  rather than guessing. */
-  sweepFee?: bigint
-  /** Headline figure, as the feed row shows it: the credit the sweep produces. */
-  amount?: string
-  /** What the sender actually put at the address (gross), when known. */
-  deposited?: string
-  /** The fee the deposit covers; absent until the schedule that prices it is known. */
-  fee?: string
-  /** An earned tag's: its fee row says the tag price was waived. */
-  feeWaived?: boolean
-  /** Set while the address still needs funds: renders the pay QR + address inline. */
-  pay?: {
-    token: Address
-    chainId: number
-    total: bigint
-    tokenSymbol: string
-    kind?: RegistrationKind
-    /** The token already at the address; a top-up stays in it. */
-    heldToken?: Address
-    /** What `total` covers, for a first payment. */
-    terms?: DepositTerms
-  }
-  onClose: () => void
-}) {
+}: RegistrationDepositDetail) {
   const { l1TxUrl } = useL1Links()
   const session = useSession()
   const feeSymbol =
