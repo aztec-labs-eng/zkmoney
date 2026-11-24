@@ -11,8 +11,8 @@ import { fmt } from "../../../src/lib/fmt"
 import { activityStatus } from "../../../src/features/activity/activityView"
 import { shortAddr, shortL1Addr } from "../../../src/ui/format"
 import copy from "../../../src/ui/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
-import moveCopy from "../../../src/features/savings/savingsMove.copy"
-import moveRowCopy from "../../../src/features/savings/SavingsMoveRow/SavingsMoveRow.copy"
+import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
+import moveRowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 
 const at = (hour: number, minute: number) => new Date(2026, 10, 30, hour, minute).getTime()
 const DOLLAR = 10n ** 18n

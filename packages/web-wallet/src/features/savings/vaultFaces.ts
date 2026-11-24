@@ -1,8 +1,8 @@
 import { useMemo } from "react"
+import { selectHoldingRows } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { ICONS } from "../../ui/CoinIcon/coinIcons"
 import type { VaultFace, VaultFaces } from "../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
-import { selectHoldingRows } from "./holdingRows"
 import { holdingFace } from "./HoldingLineRow/HoldingLineRow"
 import { useSavings } from "./useSavings"
 

@@ -6,26 +6,24 @@ import {
   WITHDRAWAL_FUNDS_UNSENT,
   bridgeInReturned,
   formatTimeLabel,
+  savingsMoveFigure,
+  savingsMoveStatus,
   upgradeRunValue,
+  vaultSwapFigures,
   withdrawalGroupAmount,
   worstWithdrawalPhase,
   type FeedItem,
   type MoveItem,
+  type SavingsAccount,
 } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
 import { withdrawalSent } from "../../../features/withdraw/oldVersionWithdrawals"
-import {
-  savingsMoveFigure,
-  savingsMoveStatus,
-  vaultSwapFigures,
-  type SavingsAccount,
-} from "../../../features/savings/savingsMove"
 import { savingsEtaCopy } from "../../../features/savings/savingsMoveTiming"
-import moveCopy from "../../../features/savings/savingsMove.copy"
-import moveRowCopy from "../../../features/savings/SavingsMoveRow/SavingsMoveRow.copy"
+import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
+import moveRowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import {
   shortAddr,
   shortL1Addr,

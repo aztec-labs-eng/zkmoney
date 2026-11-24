@@ -7,7 +7,7 @@ import {
 import type { FeedItem, MoveItem } from "@obsidion/front-core"
 import { useEnsName } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
-import moveRowCopy from "../../../features/savings/SavingsMoveRow/SavingsMoveRow.copy"
+import moveRowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import { rowTimestamp } from "../../format"
 import { useRequestRow, useRowBehavior, type Of } from "../ActivityRow/ActivityRow"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
