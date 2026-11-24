@@ -21,6 +21,8 @@ import {
   type SipaDeposits,
   type DepositDisplayFacts,
   type DepositTokenOption,
+  InsufficientL1BalanceError,
+  type L1TokenBalance,
 } from "@obsidion/front-core"
 import { l1ChainFor, type WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
@@ -29,7 +31,6 @@ import {
   type submitViaDesktopBridge,
 } from "../../platform/desktopBridge"
 import { isWalletRejection, type getL1Clients } from "../../session/l1Wallet"
-import { InsufficientL1BalanceError, type L1TokenBalance } from "./l1DepositTokenBalance"
 import type { DepositStage } from "./sipaAddresses"
 import { L1_RECEIPT_POLL_MS } from "../sipa/l1ExitChannels"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"

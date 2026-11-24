@@ -13,6 +13,7 @@ import {
   type SubmittedTx,
   type Session,
   type DepositTokenOption,
+  readL1DepositTokenBalance,
 } from "@obsidion/front-core"
 import { l1ChainFor } from "../../../../config/env"
 import type { PageFacts } from "../../../../session/pageChain"
@@ -26,8 +27,10 @@ import {
   isWalletRejection,
   isWrongNetwork,
 } from "../../../../session/l1Wallet"
-import { FundingPreflightError, runFundingPreflight } from "../../../deposit/fundingPreflight"
-import { readL1DepositTokenBalance } from "../../../deposit/l1DepositTokenBalance"
+import {
+  isFundingRefusal,
+  runFundingPreflight,
+} from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import { WalletPromptOpenError } from "../../../../session/walletPrompt"
 import type { WalletPromptToken } from "../../../../session/walletPrompt"
 import type { PayTarget } from "./DepositAddress"
@@ -142,9 +145,12 @@ export function openRegistrationPayFlow(session: Session, latest: () => PayInput
         }
         // A new read of the address's own bucket right before the wallet prompt. It reserves nothing.
         const { store, admission } = funding
-        if (!store || !admission || admission.problem)
-          throw new FundingPreflightError("capacity", copy.capacityUnconfirmed)
-        await runFundingPreflight({ store, required: admission.required })
+        if (!store || !admission || admission.problem) {
+          set({ run: undefined })
+          set({ refusal: copy.capacityUnconfirmed })
+          return
+        }
+        await runFundingPreflight({ store, required: admission.required, now: Date.now })
         // Saved before the wallet is asked: after a reload, the wallet may still send it.
         await session.unresolvedSends.apply({
           type: "held",
@@ -198,7 +204,7 @@ export function openRegistrationPayFlow(session: Session, latest: () => PayInput
       set({ run: hash && !failed ? { stage: "check", hash } : undefined })
       if (e instanceof WalletPromptOpenError) set({ refusal: e.message })
       else if (session.page.walletPrompt.cancelled(request)) return
-      else if (e instanceof FundingPreflightError) set({ refusal: e.message })
+      else if (isFundingRefusal(e)) set({ refusal: errorCopy(e) })
       else if (isHoldRefusal(e)) set({ refusal: errorCopy(e) })
       else if (isWalletDisconnect(e)) {
         showErrorModal({

@@ -30,9 +30,20 @@ import {
   type SignupStash,
   type TokenServices,
   type DepositTokens,
+  type ArrivalGrid,
+  depositCapacityRegistry,
+  l1Balances,
+  type L1Balances,
+  readL1DepositTokenBalance,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
-import { createNode, TokenService, type FpcRefuelService, type ObsidionWallet } from "@obsidion/sdk"
+import {
+  createNode,
+  Network,
+  TokenService,
+  type FpcRefuelService,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
 import { sessionTasks } from "@obsidion/wallet-features/engine/sessionTasks"
 import type { Config } from "wagmi"
 import { createPublicClient, type Address } from "viem"
@@ -44,7 +55,6 @@ import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { pageBackupReminder, type BackupReminder } from "../features/backupPasskey/backupReminder"
-import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
 import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "@obsidion/front-core"
@@ -74,6 +84,7 @@ import {
   type PageSessions,
 } from "../session/session"
 import { browserHost, browserL1Exits, browserL1Wallet } from "./browserHost"
+import { depositProcessing } from "./depositProcessing"
 import { sessionFront } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device, type DeviceState } from "../platform/storage/deviceKeys"
@@ -84,14 +95,11 @@ import { bindTestDatabase } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
 import { browserPlatform, type BrowserPlatform } from "../platform/browserPlatform"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
-import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import { chainClock, type ChainClock } from "@obsidion/front-core"
 import {
   networkReadiness,
   type NetworkReady,
 } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
-import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
-import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
 import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
@@ -106,7 +114,6 @@ import {
   type PageLoaders,
   type PageReads,
 } from "./pageChain"
-import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "../features/deposit/depositStart"
@@ -275,7 +282,15 @@ export function openPage(
     teeSignerSource,
     wagmi,
     l1Wallet: devL1Wallet?.({ pace, wagmi }) ?? openL1Wallet({ wagmi }),
-    capacity: capacityRegistry(config, wallet, query),
+    capacity: depositCapacityRegistry(
+      {
+        l1Client: () => l1PublicClient(config),
+        preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
+        sandbox: config.network === Network.SANDBOX,
+      },
+      wallet,
+      query,
+    ),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet),
     chainClock: chainClock(query, wallet),
@@ -315,7 +330,7 @@ export function openPage(
         createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
       threshold: config.fpcRefuelThreshold,
     }),
-    sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
+    sipaProcessingObserver: (deposits) => depositProcessing(page, deposits),
     ...createPageReads({ config, chain }, query, {
       bridgeOut: chain.bridgeOut,
       bridgeInProvider,

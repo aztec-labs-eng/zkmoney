@@ -22,9 +22,9 @@ import {
   type RingPhase,
   type RingStageBlock,
 } from "../../../ui/flow/RingStage/RingStage"
-import sendCopy from "../sendFromWallet.copy"
+import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import { depositTokenIcon } from "../../../ui/CoinIcon/coinIcons"
-import copy from "./DepositAddressSheet.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
 import styles from "./DepositAddressSheet.module.css"
 import type { DepositTokenOption } from "@obsidion/front-core"
 

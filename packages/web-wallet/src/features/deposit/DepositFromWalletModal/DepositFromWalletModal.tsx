@@ -12,6 +12,7 @@ import {
   type UsdValuation,
   settlementOf,
   type DepositTokenOption,
+  amountExceedsBalance,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
@@ -26,8 +27,8 @@ import {
 } from "../../../ui/format"
 import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
 import { fmt } from "../../../lib/fmt"
-import copy from "../sendFromWallet.copy"
-import sheetCopy from "./DepositFromWalletModal.copy"
+import copy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import sheetCopy from "@obsidion/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
 import brandCopy from "../../../ui/brand/brand.copy"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
@@ -36,7 +37,6 @@ import { DepositReview } from "../DepositReview/DepositReview"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useCopy } from "../../../ui/hooks"
-import { amountExceedsBalance } from "../l1DepositTokenBalance"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
 import type { DepositStage } from "../sipaAddresses"
@@ -45,18 +45,22 @@ import { FundingCapacityPanel } from "../FundingCapacityPanel"
 import { useFundingCapacity } from "../useFundingCapacity"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
-import { LimitNotice, usdFigureGrouped, type LimitProblem } from "../../limits/publicLimit"
+import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import type { FundStart } from "../depositStart"
 import type { CarriedAmount } from "../DepositScreen/depositScreenTransition"
-import { UNKNOWN_CAPACITY } from "../fundingPreflight"
+import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import { openFundFlow, type FundInputs } from "./fundFromWalletFlow"
 import type { FundNote } from "./fundFromWalletTransition"
 import { selectFeeChanged, selectShortfall } from "../fundFromWalletView"
 import { useDepositTokens } from "../../sipa/useDepositTokens"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
+import {
+  usdFigureGrouped,
+  type LimitProblem,
+} from "@obsidion/wallet-features/limits/publicLimitWords"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": sheetCopy.stages.minting,

@@ -1,5 +1,5 @@
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
-import { groupedCents } from "./groupedCents"
+import { groupedCents } from "@obsidion/wallet-features/groupedCents"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   AMOUNT_MAX_DECIMALS,

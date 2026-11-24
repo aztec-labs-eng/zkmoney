@@ -61,7 +61,7 @@ import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import type { RegistrationTerms } from "@obsidion/front-core"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
-import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
+import exitCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {
@@ -71,15 +71,15 @@ import {
   useRegistrationFunding,
 } from "../steps/DepositAddress/DepositAddress"
 import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
+import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { PendingLimitsLink, WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../../limits/capacitySources"
+import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
 import {
   DepositLimitRows,
   type DepositTerms,
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
-import type { LimitsTopic } from "../../limits/aboutLimitsView"
+import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { useSession } from "../../../session/session"
 import copy from "./RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"

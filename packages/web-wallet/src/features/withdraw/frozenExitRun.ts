@@ -9,8 +9,7 @@ import {
   type RefundedDeposit,
 } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
-import type { RefundedMoves } from "../deposit/recovery/refundedMoves"
-import type { L1ExitChannel } from "@obsidion/front-core"
+import type { L1ExitChannel, RefundedMoves } from "@obsidion/front-core"
 
 export type FrozenExitRuntime = Pick<FrozenMigrationRuntime, "candidates" | "build">
 

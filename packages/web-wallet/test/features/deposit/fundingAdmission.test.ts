@@ -24,7 +24,6 @@ import { fundDeposit, type FundDepositDeps } from "../../../src/features/deposit
 import { openFundFlow } from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletFlow"
 import { openBridgeInFlow } from "../../../src/features/deposit/BridgeInModal/bridgeInFlow"
 import { bridgeInStart } from "../../../src/features/deposit/BridgeInModal/bridgeInTransition"
-import { FundingPreflightError } from "../../../src/features/deposit/fundingPreflight"
 import { FAKE_ACTIVE_KEY, fakeCapacityStore } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
 
@@ -80,10 +79,7 @@ const admitted = (ask: Ask, route: "ethereum" | "bridge") =>
 
 let epoch = 0
 const bucket = (available: bigint) =>
-  fakeCapacityStore({ availableAtomic: available, epoch: ++epoch }).depositCapacityStore(
-    undefined,
-    FAKE_ACTIVE_KEY,
-  )
+  fakeCapacityStore({ availableAtomic: available, epoch: ++epoch }).store(FAKE_ACTIVE_KEY)
 
 /** The Ethereum send over the real transfer, its chain and wallet faked. */
 async function sendFromEthereum(ask: Ask) {
@@ -167,7 +163,7 @@ async function sendFromEthereum(ask: Ask) {
   await flow.send()
   const s = flow.state.get()
   const refused =
-    s.note && "error" in s.note && s.note.error instanceof FundingPreflightError
+    s.note && "code" in s.note && s.note.code === "deposit.capacityChanged"
       ? "capacity"
       : s.review.changed
       ? "fee-changed"

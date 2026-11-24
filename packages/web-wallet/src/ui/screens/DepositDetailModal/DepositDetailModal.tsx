@@ -8,6 +8,7 @@ import {
   depositAmounts,
   depositPhaseCopy,
   fundingUnread,
+  isNativeEth,
   neverCreditsL2,
   type SIPADepositPhase,
   type BridgeInRecord,
@@ -24,7 +25,7 @@ import { OriginTokenIcon } from "../../CoinIcon/CoinIcon"
 import { depositTokenIcon } from "../../CoinIcon/coinIcons"
 import { ChainIcon } from "../../ChainIcon/ChainIcon"
 import { Modal } from "../../Modal"
-import { unsweepableCopy } from "../../../features/deposit/unsweepableCopy"
+import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
 import copy from "./DepositDetailModal.copy"
 import { DepositProcessingNotice } from "../../../features/deposit/DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "../../../features/deposit/sipaProcessing"
@@ -309,7 +310,13 @@ export function DepositDetailModal({
       </div>
 
       {record.phase === "recoverable" && (
-        <p className="ww-sheet__note">{unsweepableCopy(record, txAmountCap, rowDecimals)}</p>
+        <p className="ww-sheet__note">
+          {unsweepableCopy(record, {
+            amounts,
+            nativeEth: isNativeEth(record.tokenAddress),
+            txAmountCap,
+          })}
+        </p>
       )}
       {exit && (
         <PrimaryGradientButton

@@ -1,28 +1,16 @@
 import { useMemo, useSyncExternalStore } from "react"
 import {
+  depositCapacityStore,
   evaluateCapacityEligibility,
   UNREAD,
-  type PortalCapacityKey,
   type PortalCapacityState,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { depositCapacityStore } from "../deposit/capacityStore"
-import { fundingCapacityView } from "../deposit/fundingCapacity"
-import { capacityFacts } from "./aboutLimitsFacts"
-import type { CapacityFacts } from "./aboutLimitsView"
-
-/**
- * Which capacity bucket the sheet shows. `active`: the bucket new deposits of `token`'s row fund. `key`: the bucket a
- * recorded deposit was made to. `pending`: that bucket is still being named. `unresolved`: it is not
- * known; `retry` re-reads it through the context that owns the record, and is omitted when no read
- * can name it.
- */
-export type CapacitySource =
-  | { kind: "active"; token?: string }
-  | { kind: "key"; key: PortalCapacityKey }
-  | { kind: "pending" }
-  | { kind: "unresolved"; retry?: () => void }
+import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
+import { capacityFacts } from "@obsidion/wallet-features/limits/aboutLimitsFacts"
+import type { CapacitySource } from "@obsidion/wallet-features/limits/capacitySources"
+import type { CapacityFacts } from "@obsidion/wallet-features/limits/aboutLimitsView"
 
 const noSubscribe = () => () => {}
 const noState = () => undefined

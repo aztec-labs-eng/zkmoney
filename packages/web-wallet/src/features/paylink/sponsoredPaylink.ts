@@ -120,7 +120,7 @@ import {
   findHistoricTuple,
   historicTokenContext,
 } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
-import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
+import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import {
   claimSponsorContext,
   claimSponsorRail,

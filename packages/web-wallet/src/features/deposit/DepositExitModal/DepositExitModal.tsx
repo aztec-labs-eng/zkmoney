@@ -14,6 +14,7 @@ import { useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
 import {
   depositAmounts,
+  isNativeEth,
   sipaSweepAllowed,
   type SipaDeposit,
   type SipaFundingToken,
@@ -42,18 +43,18 @@ import { GateStep } from "../../identity/PhoneSteps"
 import type { RecoveryReason } from "@obsidion/front-core"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { useL1Wallet } from "../../../session/useL1Wallet"
-import { unsweepableCopy } from "../unsweepableCopy"
+import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import { DepositProcessingNotice } from "../DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "../sipaProcessing"
-import { heldDepositLine } from "../processingCopy"
+import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
-import copy from "./DepositExitModal.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { fmt } from "../../../lib/fmt"
 import { depositExits, openDepositExitFlow, refusedNote, type ExitAction } from "./depositExitFlow"
 import { useDepositTokens } from "../../sipa/useDepositTokens"
@@ -254,11 +255,14 @@ export function DepositExitModal({
               : reason === "registration-quote"
               ? copy.registrationQuote
               : reason === "unsweepable"
-              ? unsweepableCopy(
-                  record,
+              ? unsweepableCopy(record, {
+                  amounts: depositAmounts(
+                    record,
+                    settlementDecimals(depositTokens, record.tokenAddress),
+                  ),
+                  nativeEth: isNativeEth(record.tokenAddress),
                   txAmountCap,
-                  settlementDecimals(depositTokens, record.tokenAddress),
-                )
+                })
               : stranded
               ? copy.stranded
               : permanent

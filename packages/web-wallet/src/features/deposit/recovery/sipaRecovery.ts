@@ -47,6 +47,7 @@ import {
   recoveryProbeTokens,
   emptiedError,
   readSipaDeployed,
+  predictSipaCandidate,
 } from "@obsidion/front-core"
 import {
   predictAccountAddress,
@@ -65,13 +66,12 @@ import {
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
-import { EmptyDepositError } from "../depositReadErrors"
-import { predictSipaCandidate } from "../sipaPredict"
+import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
 import { loadSourceGeneration } from "../../../platform/sourceGeneration"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 import { findFrozenDeposit, type FrozenDeposit } from "./frozenDepositRefund"
 import { desktopBridgeChannel, injectedWalletChannel } from "../../sipa/l1ExitChannels"
-import copy from "./sipaRecovery.copy"
+import copy from "@obsidion/wallet-features/deposit/recovery/sipaRecovery.copy"
 
 /** The stuck-sweep clock the activity feed and both exits share. */
 export { isStuckSweep, STUCK_SWEEP_MS }

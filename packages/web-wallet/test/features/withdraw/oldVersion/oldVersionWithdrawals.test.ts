@@ -40,10 +40,8 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
 }))
 vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 
-const { createMoveStore, memoryBackend, openDatabase } = await vi.importActual<FrontCore>(
-  "@obsidion/front-core",
-)
-const { refundedMoves } = await import("../../../../src/features/deposit/recovery/refundedMoves")
+const { createMoveStore, memoryBackend, openDatabase, refundedMoves } =
+  await vi.importActual<FrontCore>("@obsidion/front-core")
 const {
   noteSelfRefunded,
   oldVersionRefundOffer,

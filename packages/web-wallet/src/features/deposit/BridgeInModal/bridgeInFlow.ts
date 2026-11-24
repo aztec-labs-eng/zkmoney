@@ -14,13 +14,18 @@ import {
   type PortalCapacityStore,
   type QueryEntry,
   type ReadonlyStore,
+  saveSendingWallet,
+  type SavedWallets,
 } from "@obsidion/front-core"
 import { showReportableError } from "../../../errors/errorModal"
 import { isWalletRejection, type L1Wallet } from "../../../session/l1Wallet"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
 import { bridgeCharged, isUnreachable } from "../bridgeChains"
-import { FundingPreflightError, runFundingPreflight, UNKNOWN_CAPACITY } from "../fundingPreflight"
-import { saveSendingWallet, type SavedWallets } from "../sendingWallet"
+import {
+  isFundingRefusal,
+  runFundingPreflight,
+  UNKNOWN_CAPACITY,
+} from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import {
   bridgeInTransition,
   bridgeQuoteKey,
@@ -206,6 +211,7 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           unknownCapacity: UNKNOWN_CAPACITY,
           shownFee: send.depositFee.shown,
           freshFee: await deps.depositFee(send.depositFee.row),
+          now,
         })
         const to = await send.recipient()
         if (!to) return
@@ -299,8 +305,8 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
         // Nothing left the wallet: the record ends here rather than at its quote's expiry.
         if (started && !bridged && isWalletRejection(e))
           void bestEffort("unknown", bridgeIns.apply(started, [{ type: "dropped", at: now() }]))
-        if (e instanceof FundingPreflightError)
-          failure = e.reason === "capacity" ? "capacity" : "fee-changed"
+        if (isFundingRefusal(e))
+          failure = e.code === "deposit.capacityChanged" ? "capacity" : "fee-changed"
         else if (isUnreachable(e)) failure = "unreachable"
         else if (!isWalletRejection(e) && !ended.aborted) report(e, "deposit:bridge-in")
       } finally {

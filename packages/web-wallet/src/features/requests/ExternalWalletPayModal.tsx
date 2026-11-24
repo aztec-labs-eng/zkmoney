@@ -24,6 +24,9 @@ import {
   valueOf,
   settlementToken,
   type DepositTokenOption,
+  capacityHold,
+  targetEligibility,
+  type CapacityTarget,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -53,18 +56,12 @@ import {
 } from "../deposit/OneTimeAddressWarning"
 import { AddressLimits, AddressLimitsDetail, tokenAmountLabel } from "../deposit/AddressLimits"
 import { AddressCapacityPanel, capacityShareWarning } from "../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
+import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../limits/capacitySources"
-import type { LimitsTopic } from "../limits/aboutLimitsView"
-import {
-  capacityHold,
-  targetEligibility,
-  useTargetCapacity,
-  type CapacityTarget,
-} from "../deposit/targetCapacity"
-import { fundingCapacityView } from "../deposit/fundingCapacity"
-import { formatPublicLimit } from "../limits/publicLimit"
+import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
+import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
+import { useTargetCapacity } from "../deposit/targetCapacity"
+import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "@obsidion/wallet-features/engine/requests/requestLink"
 import { clearPayment, holdPayment, paymentHeld } from "./unresolvedPayment"
@@ -77,6 +74,7 @@ import payCopy from "./ExternalWalletPayModal.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"
 import { useDepositTokens } from "../sipa/useDepositTokens"
+import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
@@ -188,7 +186,7 @@ export function ExternalWalletPayModal({
           decimals,
         }
       : { status: "unknown" }
-  const eligibility = targetEligibility(capacity, required)
+  const eligibility = targetEligibility(capacity, required, Date.now())
   const capacityView = fundingCapacityView({
     eligibility,
     mode: fixed ? "fixed" : "address",

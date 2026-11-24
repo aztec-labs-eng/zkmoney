@@ -12,6 +12,11 @@ import {
   type DepositAdmission,
   type PortalCapacityStore,
   type DepositTokenOption,
+  capacityHold,
+  registrationAdmission,
+  targetEligibility,
+  type CapacityHold,
+  type TargetCapacity,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -30,20 +35,15 @@ import { useScreenFlow } from "../../../../ui/useScreenFlow"
 import { useL1Wallet } from "../../../../session/useL1Wallet"
 import { useSession } from "../../../../session/session"
 import { DepositTokensStatus } from "../../../deposit/DepositCoinModal/DepositCoinModal"
-import {
-  capacityHold,
-  registrationAdmission,
-  targetEligibility,
-  useTargetCapacity,
-  type CapacityHold,
-  type TargetCapacity,
-} from "../../../deposit/targetCapacity"
+import { useTargetCapacity } from "../../../deposit/targetCapacity"
 import { capacityShareWarning } from "../../../deposit/AddressCapacity"
-import { fundingCapacityView, type FundingCapacityView } from "../../../deposit/fundingCapacity"
+import {
+  fundingCapacityView,
+  type FundingCapacityView,
+} from "@obsidion/wallet-features/limits/fundingCapacity"
 import { OneTimeAddressWarning } from "../../../deposit/OneTimeAddressWarning"
 import { useWalletPromptStall } from "../../../../session/walletPrompt"
 import { WalletPromptNote } from "../../../deposit/WalletPromptNote/WalletPromptNote"
-import { formatPublicLimit } from "../../../limits/publicLimit"
 import {
   DEPOSIT_TERMS_PENDING,
   depositTermsSplit,
@@ -58,6 +58,7 @@ import copy from "./DepositAddress.copy"
 import { openRegistrationPayFlow, pickedAmount } from "./registrationPayFlow"
 import { useDepositTokensRead } from "../../../sipa/useDepositTokens"
 import { depositTokenIcon } from "../../../../ui/CoinIcon/coinIcons"
+import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 type OverLimit = "public" | "protocol"
 
@@ -103,7 +104,11 @@ export function useRegistrationFunding(input: {
     symbol: input.tokenSymbol,
     decimals: input.decimals,
   })
-  const eligibility = targetEligibility(capacity, admission?.required ?? { status: "unknown" })
+  const eligibility = targetEligibility(
+    capacity,
+    admission?.required ?? { status: "unknown" },
+    Date.now(),
+  )
   const view = fundingCapacityView({
     eligibility,
     mode: "fixed",

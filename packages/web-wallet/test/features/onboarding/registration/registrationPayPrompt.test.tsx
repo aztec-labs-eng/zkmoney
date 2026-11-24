@@ -40,7 +40,7 @@ vi.mock("../../../../src/session/l1Wallet", async (importOriginal) => ({
     chain: { id: 11155111 },
   }),
 }))
-vi.mock("../../../../src/features/deposit/l1DepositTokenBalance", () => ({
+vi.mock("../../../../../front-core/src/engine/deposits/l1DepositTokenBalance", () => ({
   readL1DepositTokenBalance: async () => ({
     raw: 1_000n * 10n ** 18n,
     display: "1000 DAI",

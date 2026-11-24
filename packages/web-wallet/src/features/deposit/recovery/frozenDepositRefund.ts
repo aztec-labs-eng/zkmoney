@@ -15,14 +15,13 @@ import {
   type WithdrawableSource,
 } from "../../migration/oldVersionWithdraw"
 import { sweptDepositsOf } from "@obsidion/wallet-features/engine/migration/sourceSipaSources"
-import { portalContract } from "@obsidion/front-core"
+import { portalContract, refundedMoves } from "@obsidion/front-core"
 import {
   runFrozenExit,
   type FrozenExitProgress,
   type FrozenExitRuntime,
 } from "../../withdraw/frozenExitRun"
-import { refundedMoves } from "./refundedMoves"
-import copy from "./sipaRecovery.copy"
+import copy from "@obsidion/wallet-features/deposit/recovery/sipaRecovery.copy"
 import { tokenMetadata } from "@obsidion/front-core"
 
 /** One deposit address's sweeps that a frozen old version's portal still holds. */

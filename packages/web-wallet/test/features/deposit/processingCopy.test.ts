@@ -4,7 +4,7 @@ import {
   capacityAmount,
   heldDepositLine,
   processingCopy,
-} from "../../../src/features/deposit/processingCopy"
+} from "@obsidion/wallet-features/deposit/processingCopy"
 
 const E18 = 10n ** 18n
 const AT = Date.UTC(2026, 8, 25, 12)

@@ -21,7 +21,10 @@ import {
   type Database,
   type PrimedReads,
   createSignupStash,
+  depositCapacityRegistry,
+  l1Balances,
 } from "@obsidion/front-core"
+import { createNode, Network } from "@obsidion/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
 import { browserAuthErrors, browserIdentityMap } from "../../src/platform/browserPlatform"
 import type { Page } from "../../src/app/sessionDeps"
@@ -49,12 +52,10 @@ import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/st
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
-import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
 import { chainClock } from "@obsidion/front-core"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
 import { networkReadiness } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
 import { l1PublicClient } from "../../src/config/oxideTuple"
-import { l1Balances } from "../../src/features/deposit/l1Balances"
 import { pageBackupReminder } from "../../src/features/backupPasskey/backupReminder"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
@@ -207,7 +208,15 @@ export function testPage(
     ...wallet,
     contractService: never("contractService"),
     manifestGate: never("manifestGate"),
-    capacity: capacityRegistry(config, wallet.wallet, query),
+    capacity: depositCapacityRegistry(
+      {
+        l1Client: () => l1PublicClient(config),
+        preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
+        sandbox: config.network === Network.SANDBOX,
+      },
+      wallet.wallet,
+      query,
+    ),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),

@@ -11,7 +11,7 @@ import {
   type IdentityView,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { AddressesPublishingError } from "../../../../src/features/deposit/addressesPublishing"
+import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import {
   createSipaAddresses,
   inSipaPool,
