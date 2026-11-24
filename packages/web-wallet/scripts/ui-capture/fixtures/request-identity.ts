@@ -8,6 +8,7 @@ export const verifiedIdentity: typeof actual.verifiedIdentity = async (...args) 
   if (!fixtureState()) return actual.verifiedIdentity(...args)
   if (fixtureState() === "loading") await new Promise(() => {})
   await pause(300)
-  if (new URLSearchParams(location.search).get("networkFixture") === "unavailable") throw new Error("Capture network lookup is unavailable")
+  if (new URLSearchParams(location.search).get("networkFixture") === "unavailable")
+    throw new Error("Capture network lookup is unavailable")
   return { rollupAddress: ROLLUP } as ChainIdentity
 }

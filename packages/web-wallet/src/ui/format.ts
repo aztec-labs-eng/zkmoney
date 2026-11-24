@@ -2,11 +2,12 @@ import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import {
   requestAmountLabel,
   toCents,
+  tokenFigure,
+  usdAtomicFloor,
   usdBalance,
   usdFigure,
   usdFromCents,
 } from "@obsidion/wallet-features/format"
-import { groupedCents } from "@obsidion/wallet-features/groupedCents"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   AMOUNT_MAX_DECIMALS,
@@ -84,16 +85,19 @@ export function chargedAmount(amount: string, fee: string, decimals: number): st
   }
 }
 
-export { requestAmountLabel, toCents, usdBalance, usdFigure, usdFromCents }
+export {
+  requestAmountLabel,
+  toCents,
+  tokenFigure,
+  usdAtomicFloor,
+  usdBalance,
+  usdFigure,
+  usdFromCents,
+}
 
 /** `$12.34` — two-decimal dollars for a whole-token (USD-pegged) display amount. */
 export function usd(amount: number): string {
   return `$${amount.toFixed(2)}`
-}
-
-/** `0.25 USDC` / `1,200 DAI`: a token amount by {@link groupedCents}. */
-export function tokenFigure(display: string, symbol: string): string {
-  return `${groupedCents(display) ?? display} ${symbol}`
 }
 
 export function tokenAtomicFloor(atomic: bigint, symbol: string, decimals = DEFAULT_DECIMALS) {
@@ -108,14 +112,6 @@ export function usdAtomic(atomic: bigint, decimals: number = DEFAULT_DECIMALS): 
 
 /** What a balance shows while the user hides balances. */
 export const HIDDEN_BALANCE = "$••••••"
-
-/**
- * `$1,234.56` from base units with the cents truncated, as the ticking Savings balance shows them;
- * every Savings dollar figure uses it so none disagrees with the balance by a cent.
- */
-export function usdAtomicFloor(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
-  return usdFromCents(toCents(atomic, decimals, false))
-}
 
 /** One timestamp shape for every activity row, over front-core's date/time labels. */
 export function rowTimestamp(ms: number): string {

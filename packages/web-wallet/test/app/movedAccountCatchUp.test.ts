@@ -12,6 +12,8 @@ import {
   type OxideIdentityDeps,
   type RecordSet,
   type Session,
+  rotationView,
+  savedRotations,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, type AlphaAuthProvider } from "@obsidion/sdk"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
@@ -30,7 +32,6 @@ import {
   retiredSourceSettled,
 } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
-import { rotationView, savedRotations } from "../../src/features/backupPasskey/backupRotations"
 import { signInDeps } from "../../src/features/identity/signInDeps"
 import { signedInAccount } from "../../src/session/session"
 import { stillCommitted } from "../../src/session/stillCommitted"

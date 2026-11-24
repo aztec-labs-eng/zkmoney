@@ -8,7 +8,7 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useActionGuard, useActionVerdict } from "../../actionGate"
-import { balanceMovingCopy } from "../../backupPasskey/backupPasskeyCopy"
+import { balanceMovingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
 import { useRegistrationTerms } from "../../registration/registrationTerms"
@@ -26,7 +26,7 @@ import {
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useRegistrationSpeed } from "../registrationProverTip"
-import { planLinkClaimSwap } from "../sponsoredPaylink"
+import { planLinkClaimSwap } from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
 import {
   bindLinkDeposit,
   ticketSignupCommitted,
@@ -34,10 +34,15 @@ import {
   unfundedRegistration,
 } from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
 import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
-import { claimLinkId, claimRefused } from "../ticketClaim"
+import { claimLinkId, claimRefused } from "@obsidion/wallet-features/engine/paylink/ticketClaim"
 import { useLinkVoucher, usePaylinkDeps } from "../usePaylinkDeps"
 import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
-import { DETECT_BUDGET_MS, openClaimFlow, reviewQuote, type ClaimInputs } from "./claimFlow"
+import {
+  DETECT_BUDGET_MS,
+  openClaimFlow,
+  reviewQuote,
+  type ClaimInputs,
+} from "@obsidion/wallet-features/engine/paylink/claimFlow"
 
 /**
  * Home's claim of an inbound paylink (ULT-671 pages 6–7). The prompt gives way to the claim sheet

@@ -19,13 +19,16 @@ import {
   type SpeedOutcome,
 } from "../../../withdraw/speedChoice"
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
-import { addCost, feeSplit } from "../../backupCost"
+import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { reportPaySubmitted } from "../../backupFunnel"
-import { costCopy, holdCopy } from "../../backupPasskeyCopy"
-import type { BackupPayFacts, BackupScreenProps } from "../../backupScreen"
+import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import type {
+  BackupPayFacts,
+  BackupScreenProps,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
 import { minutes } from "../AddTracker/AddTracker"
 import { stepCounter } from "../AddTracker/trackerSteps"
-import copy from "./MoveFundsScreen.copy"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 
 /** Main Account's balance once the session knows it. */
 const mainBalance = ({ known, main }: BalanceView) => (known ? main?.atomic ?? 0n : undefined)

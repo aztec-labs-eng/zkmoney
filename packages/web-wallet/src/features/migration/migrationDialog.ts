@@ -4,18 +4,9 @@
  */
 import { memoryStore } from "@obsidion/front-core"
 import { useSyncExternalStore } from "react"
-import type { MetadataMigrationPhase } from "@obsidion/front-core"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import type { UpgradeLock } from "@obsidion/wallet-features/engine/migration/upgradeLock"
-import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
-
-export interface UpgradeStatus {
-  state: UpgradeState
-  /** Where a running or stopped run stands. */
-  phase?: MetadataMigrationPhase
-  /** The upgrade also updates the account's registration for this version. */
-  registration: boolean
-}
+import type { UpgradeState, UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeState"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const requests = memoryStore(0)

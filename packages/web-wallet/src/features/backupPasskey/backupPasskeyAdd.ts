@@ -12,6 +12,10 @@ import {
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import type { BackupAddTracker, BackupCreation } from "../../platform/auth/backupCreation"
+import {
+  BackupStepError,
+  LeftoverPasskeyError,
+} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
 
 /** What creating the backup passkey and saving the attempt needs. The rotation itself runs on the flow's deps. */
 export interface BackupAddDeps {
@@ -34,28 +38,6 @@ export interface BackupAddDeps {
 }
 
 const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
-
-/**
- * The store already holds an attempt for the account, or an upgrade run has yet to finish. The
- * console shows the code, never the message.
- */
-export class BackupStepError extends Error {
-  constructor(readonly code: "pending" | "upgrade", message: string) {
-    super(`backup add: ${message}`)
-    this.name = "BackupStepError"
-  }
-}
-
-/**
- * The add failed after the passkey was created, so a passkey the account never lists stays on the
- * device. `cause` is what failed.
- */
-export class LeftoverPasskeyError extends Error {
-  constructor(cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause })
-    this.name = "LeftoverPasskeyError"
-  }
-}
 
 /** Whether the user closed the passkey prompt or let it time out. */
 export function passkeyDeclined(error: unknown): boolean {
