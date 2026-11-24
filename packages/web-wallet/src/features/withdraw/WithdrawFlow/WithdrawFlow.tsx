@@ -39,7 +39,7 @@ import {
   tokenAmount,
   usdFigure,
 } from "../../../ui/format"
-import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
+import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
 import {

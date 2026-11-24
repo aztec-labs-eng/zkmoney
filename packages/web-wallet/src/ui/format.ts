@@ -3,6 +3,7 @@ import {
   requestAmountLabel,
   toCents,
   usdBalance,
+  usdFigure,
   usdFromCents,
 } from "@obsidion/wallet-features/format"
 import { groupedCents } from "@obsidion/wallet-features/groupedCents"
@@ -83,20 +84,11 @@ export function chargedAmount(amount: string, fee: string, decimals: number): st
   }
 }
 
-export { requestAmountLabel, toCents, usdBalance, usdFromCents }
+export { requestAmountLabel, toCents, usdBalance, usdFigure, usdFromCents }
 
 /** `$12.34` — two-decimal dollars for a whole-token (USD-pegged) display amount. */
 export function usd(amount: number): string {
   return `$${amount.toFixed(2)}`
-}
-
-/** `$115` / `$0.50` / `<$0.01` — dollars from a decimal display string; whole amounts drop the cents. */
-export function usdFigure(display: string): string {
-  const n = Number(display)
-  if (!Number.isFinite(n)) return display
-  // A charge that rounds to nothing still charges: never render it as free.
-  if (n > 0 && n < 0.005) return "<$0.01"
-  return `$${n.toFixed(2)}`.replace(/\.00$/, "")
 }
 
 /** `0.25 USDC` / `1,200 DAI`: a token amount by {@link groupedCents}. */

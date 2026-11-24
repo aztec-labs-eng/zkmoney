@@ -25,7 +25,7 @@ import {
   tokenFigure,
   usdFigure,
 } from "../../../ui/format"
-import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
+import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import sheetCopy from "@obsidion/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
