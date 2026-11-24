@@ -3,11 +3,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const tab = new Map<string, string>()
-vi.stubGlobal("sessionStorage", {
-  getItem: (key: string) => tab.get(key) ?? null,
-  setItem: (key: string, value: string) => void tab.set(key, value),
-  removeItem: (key: string) => void tab.delete(key),
-})
+const tabStash = {
+  get: (key: string) => tab.get(key) ?? null,
+  set: (key: string, value: string) => void tab.set(key, value),
+  remove: (key: string) => void tab.delete(key),
+}
 
 const viewLink = vi.fn()
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
@@ -21,7 +21,7 @@ vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
 import { seededLink, watchLink } from "../../../src/features/paylink/linkStatus"
 import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
 
-const page = { config: {} } as never
+const page = { config: {}, platform: { storage: { tabStash } } } as never
 const deps = { session: { page } } as never
 const unknownTiming = { status: "unclaimed" as const }
 const known = { status: "unclaimed" as const, claimableFrom: 1_800_000_100 }

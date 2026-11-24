@@ -28,7 +28,7 @@ import {
 } from "./ClaimLinkSheet/claimFlow"
 import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import { tabStash } from "../../platform/storage/tabStash"
-import { seededLink } from "./linkStatus"
+import { seededLink, type StashPage } from "./linkStatus"
 import { linkClaimed, type PaylinkSession, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { LinkPage, ReadyPaylinkDeps } from "./sponsoredPaylink"
 import {
@@ -152,7 +152,7 @@ export const TICKET_CLAIM_IO = {
   showFailure: showClaimFailure,
 }
 
-export function linkOf(page: LinkPage, fragment: string): PaymentLink | null {
+export function linkOf(page: LinkPage & StashPage, fragment: string): PaymentLink | null {
   try {
     return seededLink(page, fragment)
   } catch {

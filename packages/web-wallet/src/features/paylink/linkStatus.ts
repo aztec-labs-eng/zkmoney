@@ -1,11 +1,16 @@
 import { formatUnits } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { bestEffortSync } from "@obsidion/core/errors"
-import { tabStash, type TabKey } from "../../platform/storage/tabStash"
-import { latestChainSeconds, peekClaimStash, peekTicketSignup } from "@obsidion/front-core"
+import {
+  latestChainSeconds,
+  peekClaimStash,
+  peekTicketSignup,
+  type Session,
+  type TabStash,
+  type WalletPlatform,
+} from "@obsidion/front-core"
 import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
-import type { WebWalletConfig } from "../../config/env"
 import { decodeLink, viewLink, type LinkPage, type ViewLinkDeps } from "./sponsoredPaylink"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 
@@ -14,6 +19,11 @@ const NOTE_RETRIES = 12
 /** How long the reads of a link retry a note they keep missing before they stop. */
 export const LINK_READ_BUDGET_MS = NOTE_RETRIES * NOTE_RETRY_MS
 const READ_CACHE_PREFIX = "obsidion.link-read:"
+
+/** The page a read of a link's note keeps it on: its config and the tab's stash. */
+export type StashPage = Pick<Session["page"], "config"> & {
+  platform: Pick<WalletPlatform, "storage">
+}
 
 /** What a read of the escrow note says that never changes: the amount, the window, the memo and sender, the funding tx. */
 type NoteRead = Pick<
@@ -29,7 +39,7 @@ function noteRead(link: Partial<PaymentLink>): NoteRead | null {
   return { amount, claimableFrom, claimableUntil, memo, senderTag, txHash }
 }
 
-function cacheKey(fragment: string): TabKey | null {
+function cacheKey(fragment: string): string | null {
   try {
     return `${READ_CACHE_PREFIX}${linkIdentity(fragment)}`
   } catch {
@@ -38,30 +48,30 @@ function cacheKey(fragment: string): TabKey | null {
 }
 
 /** This tab's last read of the link, keyed by the link's identity so no secret is stored. */
-function cachedRead(fragment: string): NoteRead | null {
+function cachedRead(stash: TabStash, fragment: string): NoteRead | null {
   const key = cacheKey(fragment)
   try {
-    const raw = key && tabStash.get(key)
+    const raw = key && stash.get(key)
     return raw ? (JSON.parse(raw) as NoteRead) : null
   } catch {
     return null
   }
 }
 
-function writeRead(fragment: string, read: NoteRead | null): void {
+function writeRead(stash: TabStash, fragment: string, read: NoteRead | null): void {
   const key = cacheKey(fragment)
   if (!key) return
   // A tab without storage reads the link again on the next page.
   bestEffortSync(() => {
     const kept = read && noteRead(read)
-    if (kept) tabStash.set(key, JSON.stringify(kept))
-    else tabStash.remove(key)
+    if (kept) stash.set(key, JSON.stringify(kept))
+    else stash.remove(key)
   }, undefined)
 }
 
 /** What the visitor page read before a ticket signup, off its marker. */
-function markerRead(config: WebWalletConfig, fragment: string): KnownRead | null {
-  const marker = peekTicketSignup(tabStash)
+function markerRead({ config, platform }: StashPage, fragment: string): KnownRead | null {
+  const marker = peekTicketSignup(platform.storage.tabStash)
   if (!marker || marker.fragment !== fragment) return null
   const read = noteRead({
     amount:
@@ -78,24 +88,24 @@ function markerRead(config: WebWalletConfig, fragment: string): KnownRead | null
 }
 
 /** What this tab knows of the note before reading it: its own last read over the signup's marker. */
-function knownRead(config: WebWalletConfig, fragment: string): KnownRead | null {
-  const marker = markerRead(config, fragment)
-  const cached = cachedRead(fragment)
+function knownRead(page: StashPage, fragment: string): KnownRead | null {
+  const marker = markerRead(page, fragment)
+  const cached = cachedRead(page.platform.storage.tabStash, fragment)
   return marker || cached ? { ...marker, ...cached } : null
 }
 
 /** Whether this tab holds an earlier read of the link, which {@link seededLink} shows. */
-export function readBefore(config: WebWalletConfig, fragment: string): boolean {
-  return knownRead(config, fragment) !== null
+export function readBefore(page: StashPage, fragment: string): boolean {
+  return knownRead(page, fragment) !== null
 }
 
 /**
  * The decoded link with what this tab last read of its escrow note, so a reload or the hand-off to
  * Home shows the amount and the window at once while the link is read again. Throws as `decodeLink`.
  */
-export function seededLink(page: LinkPage, fragment: string): PaymentLink {
+export function seededLink(page: LinkPage & StashPage, fragment: string): PaymentLink {
   const link = decodeLink(page, fragment)
-  const read = knownRead(page.config, fragment)
+  const read = knownRead(page, fragment)
   return read ? { ...link, ...read } : link
 }
 
@@ -120,7 +130,9 @@ export function watchLink(
 ): () => void {
   let cancelled = false
   let timer: ReturnType<typeof setTimeout> | undefined
-  let known = knownRead(deps.session.page.config, fragment)
+  const { page } = deps.session
+  const stash = page.platform.storage.tabStash
+  let known = knownRead(page, fragment)
   const read = (attempt: number) =>
     viewLink(deps, fragment)
       .then((fresh) => {
@@ -129,8 +141,8 @@ export function watchLink(
         const link = missed && known ? { ...fresh, ...known } : fresh
         if (link.status === "unclaimed") {
           known = noteRead(link) ?? known
-          if (known) writeRead(fragment, known)
-        } else writeRead(fragment, null)
+          if (known) writeRead(stash, fragment, known)
+        } else writeRead(stash, fragment, null)
         onLink(link)
         if (missed && attempt < NOTE_RETRIES) {
           timer = setTimeout(() => read(attempt + 1), NOTE_RETRY_MS)
@@ -155,14 +167,15 @@ export function watchLink(
  * the link's own signup instead. Null with none stashed, a closed link, or a failed read.
  */
 export async function openStashedLink(deps: ViewLinkDeps): Promise<string | null> {
-  const fragment = peekClaimStash(tabStash)
+  const { page } = deps.session
+  const fragment = peekClaimStash(page.platform.storage.tabStash)
   if (!fragment) return null
   try {
     const [fresh, chainNow] = await Promise.all([
       viewLink(deps, fragment),
       latestChainSeconds(deps.wallet.node),
     ])
-    const known = knownRead(deps.session.page.config, fragment)
+    const known = knownRead(page, fragment)
     const missed = fresh.claimableFrom == null && known
     const link = withExpiry(missed ? { ...fresh, ...known } : fresh, chainNow)
     return link.status === "unclaimed" ? fragment : null
