@@ -1,7 +1,8 @@
 import type { SipaIntentName } from "@obsidion/core/oxide"
-import type { DepositTokens } from "@obsidion/front-core"
+import type { DepositTokens, QueryEntry } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+
+type TokensSession = { page: { depositTokens(intent: SipaIntentName): QueryEntry<DepositTokens> } }
 
 /** A component's read of the accepted tokens. */
 export interface DepositTokensRead {
@@ -14,8 +15,11 @@ export interface DepositTokensRead {
 }
 
 /** The page's read of the accepted tokens for a component, with its loading and failure states. */
-export function useDepositTokensRead(intent: SipaIntentName = "deposit"): DepositTokensRead {
-  const read = useSession().page.depositTokens(intent)
+export function useDepositTokensRead(
+  { page }: TokensSession,
+  intent: SipaIntentName = "deposit",
+): DepositTokensRead {
+  const read = page.depositTokens(intent)
   const state = useStore(read)
   return {
     tokens: state.status === "ready" ? state.value : undefined,
@@ -25,6 +29,9 @@ export function useDepositTokensRead(intent: SipaIntentName = "deposit"): Deposi
 }
 
 /** The accepted tokens for a component; undefined until read. A failed read is retried while shown. */
-export function useDepositTokens(intent: SipaIntentName = "deposit"): DepositTokens | undefined {
-  return useDepositTokensRead(intent).tokens
+export function useDepositTokens(
+  session: TokensSession,
+  intent: SipaIntentName = "deposit",
+): DepositTokens | undefined {
+  return useDepositTokensRead(session, intent).tokens
 }

@@ -113,7 +113,7 @@ import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
-import { useDepositTokens } from "../../../features/sipa/useDepositTokens"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 const hashOf = (item: RowItem) => (item.kind === "link" ? item.link.txHash : item.tx.txHash)
 
@@ -280,7 +280,7 @@ export function ActivityDetailHost({
   const settleTask = session.tasks.settleMoves
   const recoverable = useStore(session.recoverableRails)
   const runnable = useStore(session.runnableRails)
-  const depositTokens = useDepositTokens()
+  const depositTokens = useDepositTokens(session)
   const upgradePricing = useStore(session.upgradePricing)
   const timing = useSavingsMoveTiming(session)
   const { wallClock } = useSession().page

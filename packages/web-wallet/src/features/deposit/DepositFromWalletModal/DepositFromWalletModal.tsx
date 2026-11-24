@@ -61,7 +61,7 @@ import {
   selectFeeChanged,
   selectShortfall,
 } from "@obsidion/wallet-features/deposit/fundFromWalletView"
-import { useDepositTokens } from "../../sipa/useDepositTokens"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 import {
   usdFigureGrouped,
@@ -186,8 +186,9 @@ export function DepositFromWalletModal({
 }) {
   // The picked token's row: its cap, its capacity bucket and the token it credits.
   const txAmountCap = useRowTxAmountCap(token.settlesIn)
-  const depositTokens = useDepositTokens()
-  const { page } = useSession()
+  const session = useSession()
+  const depositTokens = useDepositTokens(session)
+  const { page } = session
   const { config } = page
   const isSandbox = config.network === Network.SANDBOX
   // The amount that lands, as typed or MAX; a typed From sets it instead.
@@ -203,7 +204,6 @@ export function DepositFromWalletModal({
   // Desktop launcher: no wallet extension in its profile, the transfer is approved in the default
   // browser, so there is no connected account to screen or to check a balance against.
   const bridgeMode = isDesktopL1SubmitActive()
-  const session = useSession()
 
   // Filled below once this render's figures are known: the flow reads it when Send is pressed.
   const inputs = {} as FundInputs

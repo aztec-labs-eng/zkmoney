@@ -605,6 +605,7 @@
   "packages/web-wallet/src/features/sipa/loadDepositFacts.ts",
   "packages/web-wallet/src/features/sipa/sipaSweep.ts",
   "packages/web-wallet/src/features/sipa/sipaSweepRoutes.ts",
+  "packages/web-wallet/src/features/sipa/useDepositWatch.ts",
   "packages/web-wallet/src/features/token/l2TokenService.ts",
   "packages/web-wallet/src/features/token/oxideToken.ts",
   "packages/web-wallet/src/features/token/tokenName.copy.ts",

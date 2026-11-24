@@ -77,7 +77,7 @@ import { payFixedAmounts } from "@obsidion/wallet-features/flows/requests/payTra
 import payCopy from "./ExternalWalletPayModal.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
-import { useDepositTokens } from "../sipa/useDepositTokens"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
@@ -108,11 +108,11 @@ export function ExternalWalletPayModal({
   /** Where the sheets open on their first showing. */
   start?: PayStart
 }) {
-  const depositTokens = useDepositTokens()
+  const session = useSession()
+  const depositTokens = useDepositTokens(session)
   // The request names the token it is paid in: the cap and bucket of the row that token settles on apply.
   const rowToken = settlementToken(depositTokens, result.token) ?? result.token
   const txAmountCap = useRowTxAmountCap(rowToken)
-  const session = useSession()
   const { page } = session
   const { config } = page
   const { copied, copy } = useCopy()

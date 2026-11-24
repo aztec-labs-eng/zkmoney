@@ -1,7 +1,11 @@
 import type { Address } from "viem"
-import { memoryStore, type SipaDeposit } from "@obsidion/front-core"
+import {
+  memoryStore,
+  type Session,
+  type SipaDeposit,
+  type Task,
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
 
 export const NEVER_READ = memoryStore<number | undefined>(undefined).readonly
 
@@ -18,9 +22,12 @@ export interface DepositWatch {
 }
 
 /** The address's rail record as it changes, without speeding the rail up. */
-export function useSipaRecord(address: string | null): SipaDeposit | undefined {
+export function useSipaRecord(
+  { sipaDeposits }: Pick<Session, "sipaDeposits">,
+  address: string | null,
+): SipaDeposit | undefined {
   const key = address?.toLowerCase()
-  return useStore(useSession().sipaDeposits.view, ({ records }) =>
+  return useStore(sipaDeposits.view, ({ records }) =>
     key ? records.find((r) => r.sipaAddress.toLowerCase() === key) : undefined,
   )
 }
@@ -29,9 +36,14 @@ export function useSipaRecord(address: string | null): SipaDeposit | undefined {
  * The deposit address's balance as its rail record holds it. While subscribed, `sipaCheck` reads L1
  * every few seconds, so the screen says "received" within a few seconds of the block.
  */
-export function useDepositWatch(address: Address | null): DepositWatch {
-  const record = useSipaRecord(address)
-  const { sipaPipeline, tasks, wake } = useSession()
+export function useDepositWatch(
+  session: Pick<Session, "sipaDeposits" | "sipaPipeline" | "wake"> & {
+    tasks: { sipaCheck: Task | null }
+  },
+  address: Address | null,
+): DepositWatch {
+  const record = useSipaRecord(session, address)
+  const { sipaPipeline, tasks, wake } = session
   const passAt = useStore(address && sipaPipeline ? sipaPipeline.observedAt : NEVER_READ)
   const read = tasks.sipaCheck
   const balance = BigInt(record?.heldBalance ?? 0)
