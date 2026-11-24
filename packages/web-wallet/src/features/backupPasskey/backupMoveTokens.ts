@@ -1,5 +1,12 @@
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { planMove, unreadDeposits, getOxideToken } from "@obsidion/front-core"
+import {
+  getOxideToken,
+  planMove,
+  requireTupleField,
+  unreadDeposits,
+  type ChainFacts,
+  type ChainReads,
+} from "@obsidion/front-core"
 import {
   readSpendShape,
   type ContractService,
@@ -7,14 +14,16 @@ import {
   type SpendShape,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { requireTupleField } from "../../config/oxideTuple"
-import type { PageChain } from "../../session/pageChain"
+
+/** The page's chain reads a backup add's move takes. */
+export type MoveReads = Pick<ChainFacts, "feeTokenBridgeTuple" | "bridgeOfToken" | "txAmountCap"> &
+  Pick<ChainReads, "holdings">
 
 /**
  * The tokens a backup add moves to the new account: Main Account's first, then each holding's
  * shares.
  */
-export async function backupMoveTokens(reads: PageChain): Promise<string[]> {
+export async function backupMoveTokens(reads: MoveReads): Promise<string[]> {
   const [main, { holdings }] = await Promise.all([
     reads.feeTokenBridgeTuple.read(),
     reads.holdings.read(),
@@ -24,7 +33,7 @@ export async function backupMoveTokens(reads: PageChain): Promise<string[]> {
 }
 
 /** The most one transfer of `token` moves: its own portal's cap. */
-export async function moveCap(reads: PageChain, token: string): Promise<bigint> {
+export async function moveCap(reads: MoveReads, token: string): Promise<bigint> {
   const { portal } = await reads.bridgeOfToken(token).read()
   return reads.txAmountCap(portal as Address).read()
 }
@@ -46,7 +55,7 @@ export const spendShapes =
 
 /** Each balance a backup add moves, as `shapeOf` reads it, Main Account's first. */
 export async function readMoveBalances(
-  reads: PageChain,
+  reads: MoveReads,
   shapeOf: (token: string) => Promise<SpendShape>,
 ): Promise<MoveBalance[]> {
   return Promise.all(
