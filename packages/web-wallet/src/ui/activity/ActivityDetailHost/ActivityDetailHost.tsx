@@ -74,7 +74,7 @@ import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import {
   useRegistrationDepositEntry,
   type RegistrationDepositEntry,
-} from "../../../features/onboarding/useRegistrationDepositEntry"
+} from "@obsidion/wallet-features/flows/onboarding/useRegistrationDepositEntry"
 import { LinkRecoverModal } from "../../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../../features/paylink/usePaylinkDeps"
 import { CancelRequestLinkModal } from "../../../features/requests/CancelRequestLinkModal"
@@ -107,7 +107,9 @@ import {
   rowView,
   type RowItem,
   type ActivityRowView,
+  DETECTING_AMOUNT,
 } from "../../screens/activityView"
+import { formatTokenAmount } from "../../../features/deposit/DepositTermsRows/DepositTermsRows"
 import copy from "../ActivityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
@@ -285,7 +287,10 @@ export function ActivityDetailHost({
   const timing = useSavingsMoveTiming(session)
   const { wallClock } = useSession().page
   const now = useStore(wallClock)
-  const registrationDeposit = useRegistrationDepositEntry()
+  const registrationDeposit = useRegistrationDepositEntry(session, {
+    detecting: DETECTING_AMOUNT,
+    formatTokenAmount,
+  })
   const savedWallets = useSavedL1Wallets(Infinity)
   // A just-created paylink or a tapped notification lands here with its row key in router state;
   // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
