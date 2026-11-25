@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { GET, donationPage, donationQuery, walletOriginFor } from "../../api/donation-card"
+import { GET, HEAD, donationPage, donationQuery, walletOriginFor } from "../../api/donation-card"
 
 const TO = "0x12f61AB980C463C3eCf53fAD0611eA385d15B866"
 const LINK = new URLSearchParams({ to: TO, title: "SEAL", terms: "https://example.org/terms" })
@@ -22,6 +22,12 @@ describe("the donation link page", () => {
     const response = get(`${LINK}&amount=50`)
     expect(response.status).toBe(200)
     expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8")
+    const head = HEAD(new Request(`https://${HOST}/api/donation-card?${LINK}`))
+    expect([head.status, head.headers.get("content-type"), head.body]).toEqual([
+      200,
+      "text/html; charset=utf-8",
+      null,
+    ])
     const page = await response.text()
     const query = html(`${LINK}&amount=50`)
     expect(page).toContain(`<iframe src="https://${HOST}/xcard/donate/?${query}"`)

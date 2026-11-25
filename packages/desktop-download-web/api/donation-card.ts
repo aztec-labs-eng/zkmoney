@@ -110,3 +110,9 @@ export function GET(request: Request): Response {
     },
   })
 }
+
+/** GET's status and headers with no body: link crawlers check a page with HEAD before reading it. */
+export function HEAD(request: Request): Response {
+  const { status, headers } = GET(request)
+  return new Response(null, { status, headers })
+}
