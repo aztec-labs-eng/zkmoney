@@ -6,6 +6,7 @@ import {
   IconCircle,
   SettingsRow,
   StatusPill,
+  TextLink,
 } from "@obsidion/web-ds"
 import { UNREAD, serviceStatus, type QueryState } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -237,14 +238,9 @@ export function PasskeysModal({
           {unreadLine && (
             <p className="ww-sheet__note">
               {copy.unreadable}{" "}
-              <button
-                type="button"
-                className="zkm-btn-reset ww-deposit__link"
-                onClick={readAgain}
-                data-testid="keys-retry"
-              >
+              <TextLink onClick={readAgain} testId="keys-retry" inline>
                 {panelCopy.tryAgain}
-              </button>
+              </TextLink>
             </p>
           )}
           {keys === "unverified" && list && <p className="ww-sheet__note">{copy.unregistered}</p>}

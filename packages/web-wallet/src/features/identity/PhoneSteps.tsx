@@ -125,7 +125,7 @@ export function KeyWarningLine({
       className={
         link ? "ww-phone-steps__tiprow ww-phone-steps__tiprow--link" : "ww-phone-steps__tiprow"
       }
-      {...(link && { labelClassName: "zkm-sheet-link" })}
+      {...(link && { labelClassName: "zkm-text-link zkm-text-link--13" })}
       mark={link ? null : <Icon name="info-circle" size={14} />}
       label={warning.label}
     >

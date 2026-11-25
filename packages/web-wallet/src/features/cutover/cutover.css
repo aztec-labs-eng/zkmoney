@@ -340,14 +340,7 @@ button.ww-cutover__account {
   flex: none;
   color: var(--blue-400, #33adff);
 }
-.zkm-btn-reset.ww-cutover__note-link {
-  display: inline;
-  font-size: inherit;
-  line-height: inherit;
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
+
 /* The transactions sheet (Figma 489:38896): day groups of the wallet's own rows, scrolling inside. */
 .ww-modal.ww-cutover-sheet--transactions {
   max-height: min(650px, 86dvh);

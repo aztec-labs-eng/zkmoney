@@ -36,6 +36,7 @@ import {
   PrimaryGradientButton,
   ScreenNavBar,
   Spinner,
+  TextLink,
 } from "@obsidion/web-ds"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { fireEvent, reportLanding } from "../../lib/analytics"
@@ -569,13 +570,9 @@ function AccountlessRequest({
             />
           </div>
           <p className="ww-invite-modal-foot">
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={() => setReceiving(false)}
-            >
+            <TextLink onClick={() => setReceiving(false)} inline>
               Back to payment options
-            </button>
+            </TextLink>
           </p>
         </div>
       </InvitationChrome>
@@ -689,24 +686,16 @@ function AccountlessRequest({
           <p className="ww-invite-modal-foot">
             {/* Dropping the route flag re-enters the identity branch, which hands the request back
                 to the send sheet with its state rebuilt from the packet. */}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={() => navigate({ pathname, hash }, { replace: true })}
-            >
+            <TextLink onClick={() => navigate({ pathname, hash }, { replace: true })} inline>
               Pay with zk.money instead
-            </button>
+            </TextLink>
           </p>
         ) : (
           <p className="ww-invite-modal-foot">
             Already have zk.money?{" "}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={() => navigate("/enter", { state: { next: here } })}
-            >
+            <TextLink inline onClick={() => navigate("/enter", { state: { next: here } })}>
               Log in
-            </button>
+            </TextLink>
           </p>
         )}
       </div>

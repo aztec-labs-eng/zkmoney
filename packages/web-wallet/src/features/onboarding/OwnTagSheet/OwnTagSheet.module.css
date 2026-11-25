@@ -24,8 +24,3 @@
 .sheet :global(.ww-invite-modal-foot) {
   margin-top: -24px;
 }
-.sheet :global(.ww-deposit__link) {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}

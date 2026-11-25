@@ -152,26 +152,3 @@ export function SheetCard({ label, children }: SheetCardProps) {
     </section>
   )
 }
-
-export interface SheetLinkProps {
-  label: string
-  /** Opens in a new tab, so the flow underneath survives. */
-  href?: string
-  onClick?: () => void
-}
-
-/** Underlined text link on a sheet. */
-export function SheetLink({ label, href, onClick }: SheetLinkProps) {
-  if (href) {
-    return (
-      <a className="zkm-sheet-link" href={href} target="_blank" rel="noreferrer" onClick={onClick}>
-        {label}
-      </a>
-    )
-  }
-  return (
-    <button type="button" className="zkm-btn-reset zkm-sheet-link" onClick={onClick}>
-      {label}
-    </button>
-  )
-}

@@ -45,7 +45,7 @@
   font-weight: 600;
   color: var(--text-primary);
 }
-.tag :global(.ww-deposit__link) {
+.tag :global(.zkm-text-link) {
   margin-left: auto;
 }
 .confirm {

@@ -43,6 +43,7 @@ import {
   reviewQuote,
   type ClaimInputs,
 } from "@obsidion/wallet-features/flows/paylink/claimFlow"
+import { TextLink } from "@obsidion/web-ds"
 
 /**
  * Home's claim of an inbound paylink (ULT-671 pages 6–7). The prompt gives way to the claim sheet
@@ -342,24 +343,19 @@ export function ClaimLinkSheet({
         }
         notices={
           hold && !submitted ? (
-            <button
-              type="button"
-              className="zkm-btn-reset ww-send-to__link"
+            <TextLink
+              inline
               onClick={() => {
                 onDone()
                 navigate(`/claim/${continuation.record.tag}`)
               }}
             >
               {copy.checkRegistration}
-            </button>
+            </TextLink>
           ) : !hold && offerRetry && !running ? (
-            <button
-              type="button"
-              className="zkm-btn-reset ww-send-to__link"
-              onClick={flow.retryRead}
-            >
+            <TextLink onClick={flow.retryRead} inline>
               {copy.tryAgain}
-            </button>
+            </TextLink>
           ) : undefined
         }
         claimable={

@@ -53,8 +53,7 @@
 }
 .ww-about-limits__toggle:focus-visible,
 .ww-about-limits__status:focus-visible,
-.ww-about-limits__retry:focus-visible,
-.ww-about-limits__more:focus-visible {
+.ww-about-limits__retry:focus-visible {
   outline: 2px solid var(--accent-green, #6c9);
   outline-offset: 2px;
   border-radius: 4px;
@@ -111,16 +110,8 @@
   font-size: 14px;
   font-weight: 600;
 }
-.ww-about-limits__more {
-  display: inline-flex;
-  align-items: center;
+.ww-about-limits .zkm-text-link {
   align-self: flex-start;
-  gap: 6px;
-  min-height: 44px;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: underline;
 }
 
 /* One compact limit row, such as "Max sent: $5,000 incl. fees". */

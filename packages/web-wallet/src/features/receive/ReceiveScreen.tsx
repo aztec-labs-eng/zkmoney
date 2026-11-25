@@ -4,9 +4,9 @@ import { useNavigate } from "react-router-dom"
 import {
   PrimaryGradientButton,
   SecondaryPage,
-  SheetLink,
   QrShareCard,
   SegmentedControl,
+  TextLink,
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import {
@@ -270,7 +270,11 @@ export function ReceiveScreen() {
               void (phone ? share() : copy())
             }}
           />
-          {scannerAvailable && <SheetLink label={screenCopy.scan} onClick={() => openScanner()} />}
+          {scannerAvailable && (
+            <TextLink trailingIcon="qr-scan" onClick={() => openScanner()}>
+              {screenCopy.scan}
+            </TextLink>
+          )}
           {shortLink.status === "failed" && (
             <span className="ww-receive__error">
               Your link didn't publish. Share again for a new one.

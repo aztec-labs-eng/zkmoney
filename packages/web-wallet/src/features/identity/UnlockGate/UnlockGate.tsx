@@ -22,7 +22,7 @@ import {
   type SignInKeyChoice,
   signInKeyChoices,
 } from "@obsidion/passkey-web"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { mismatchVerdictOf, observedOf } from "../../../platform/auth/WebAlphaAuthService"
 import { hasRecordFor, walletKeysFor } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useAsyncAction } from "../../../ui/hooks"
@@ -121,15 +121,14 @@ function UnlockChoice({
       </div>
       <p className="ww-invite-modal-foot">
         {copy.notYours}{" "}
-        <button
-          type="button"
-          className="zkm-btn-reset ww-invite__link"
-          data-testid="unlock-choose-passkey"
+        <TextLink
+          testId="unlock-choose-passkey"
           disabled={busy}
           onClick={onDifferentPasskey}
+          inline
         >
           {copy.differentPasskey}
-        </button>
+        </TextLink>
       </p>
     </>
   )

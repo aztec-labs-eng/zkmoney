@@ -9,6 +9,7 @@ export default {
   howto: "What is a paylink?",
   open: "Open",
   or: "or pick someone",
+  search: "Search a @tag",
   recent: "Recent",
   empty: "No one yet. Search a @tag above, or use a paylink.",
   viewAll: "View all contacts",

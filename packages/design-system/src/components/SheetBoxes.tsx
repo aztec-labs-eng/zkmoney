@@ -207,7 +207,7 @@ export interface ChoiceCardProps {
   /** Pill after the label, e.g. "Recommended". */
   badge?: string
   disabled?: boolean
-  /** Help under the description, e.g. a `SheetLink`; its controls don't pick the card. */
+  /** Help under the description, e.g. a `TextLink`; its controls don't pick the card. */
   children?: ReactNode
 }
 

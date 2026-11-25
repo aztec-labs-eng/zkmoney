@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, Spinner, TextLink } from "@obsidion/web-ds"
 import copy from "@obsidion/wallet-features/onboarding/steps/InvitationStep/InvitationStep.copy"
 import styles from "./InvitationStep.module.css"
 import { tagSubmit, type TagField } from "@obsidion/front-core"
@@ -126,9 +126,9 @@ export function InvitationStep({
         {onLogIn && (
           <p className="ww-invite-modal-foot">
             {copy.haveAccount}{" "}
-            <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+            <TextLink onClick={onLogIn} inline>
               {copy.logIn}
-            </button>
+            </TextLink>
           </p>
         )}
       </form>
@@ -188,9 +188,9 @@ export function InvitationStep({
       {onLogIn && (
         <p className="ww-invite__footer">
           {copy.haveAccount}{" "}
-          <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+          <TextLink onClick={onLogIn} inline>
             {copy.logIn}
-          </button>
+          </TextLink>
         </p>
       )}
     </div>

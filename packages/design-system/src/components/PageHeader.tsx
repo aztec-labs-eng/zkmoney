@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { BackButton } from "./BackButton"
 import { Icon } from "./Icon"
+import { TextLink } from "./TextLink"
 
 export interface PageHeaderProps {
   title: string
@@ -23,14 +24,13 @@ export function PageHeader({ title, currency, hideBalance, trailing, back }: Pag
   if (back?.style === "link")
     return (
       <div className="zkm-page-header-stack">
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable zkm-page-header__back-link"
+        <TextLink
+          leadingIcon="chevron-left"
           onClick={back.onClick}
+          className="zkm-page-header__back-link"
         >
-          <Icon name="chevron-left" size={16} />
           {back.label}
-        </button>
+        </TextLink>
         <PageHeader
           title={title}
           currency={currency}
