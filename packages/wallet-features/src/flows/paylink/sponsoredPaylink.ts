@@ -67,6 +67,7 @@ import {
   type Page,
   type ReadonlyStore,
   type Session,
+  type SponsorParts,
   type SubmissionTracker,
   TimeoutError,
   type TokenInTxService,
@@ -179,11 +180,11 @@ const CLAIM_PREPARE_TIMEOUT_MESSAGE =
  */
 const CLAIM_BATCHES_REGISTRATION_BROADCAST = true
 
-export interface SponsoredPaylinkDeps {
+export interface SponsoredPaylinkDeps<S = PaylinkSession> {
   /** Active network's rollup address (hydrated by AztecContext at boot) — a `paylinkPh` input. */
   rollupAddress: string
   /** The session the flow runs in: a task's core, or the screen's session. */
-  session: PaylinkSession
+  session: S
   /** Who pays in place of the session: a backup's one-key account, or signup's new account. */
   account?: ObsidionAccount
   tokenService?: TokenService
@@ -191,9 +192,14 @@ export interface SponsoredPaylinkDeps {
 }
 
 /** The deps with the session's wallet, contracts and payer, each ready. */
-export type ReadyPaylinkDeps = Required<SponsoredPaylinkDeps> & Chain
+export type ReadyPaylinkDeps<S = PaylinkSession> = Required<SponsoredPaylinkDeps<S>> & Chain
 
-export async function readyPaylinkDeps(deps: SponsoredPaylinkDeps): Promise<ReadyPaylinkDeps> {
+/** What {@link readyPaylinkDeps} reads of the session. */
+type KitSession = Pick<Session, "wallet" | "contractService" | "account" | "token" | "teeSigner">
+
+export async function readyPaylinkDeps<S extends KitSession>(
+  deps: SponsoredPaylinkDeps<S>,
+): Promise<ReadyPaylinkDeps<S>> {
   const { session } = deps
   const account = deps.account ?? (session.account && (await session.account.ready()))
   const tokenService = deps.tokenService ?? (session.token && (await session.token.ready()))
@@ -232,7 +238,7 @@ interface PendingDeposit {
   messageSecret: string
 }
 
-function service(deps: ReadyPaylinkDeps): PaylinkService {
+function service(deps: ReadyPaylinkDeps<CreateLinkSession>): PaylinkService {
   return new PaylinkService(
     deps.wallet,
     deps.account,
@@ -270,7 +276,7 @@ export function hasPendingDeposits(device: PendingDepositsDevice): boolean {
  */
 async function redeemPendingDeposits(
   session: Pick<PaylinkSession, "database" | "device">,
-  deps: ReadyPaylinkDeps,
+  deps: ReadyPaylinkDeps<CreateLinkSession>,
 ): Promise<void> {
   const pending = readPendingDeposits(session.device.get())
   if (pending.length === 0) return
@@ -295,7 +301,7 @@ async function redeemPendingDeposits(
 
 /** The wallet token as a link's record, and its claim's or refund's row, show it. */
 async function linkToken(
-  deps: ReadyPaylinkDeps,
+  deps: ReadyPaylinkDeps<CreateLinkSession>,
   amount: { atomic: bigint; human: number } | undefined,
 ): Promise<TokenInTxService> {
   const token = await deps.tokenService.fetchTokenInformation()
@@ -398,6 +404,14 @@ export type PaylinkSession = Pick<
     holdBroadcast(address: string): () => void
     /** What a ticket's claim rebuilds its registration's broadcast with: the build's asks and detection deps. */
     registrationFront: RegistrationRebuildFront
+  }
+
+/** What a link's create reads and writes of the session it runs in. */
+export type CreateLinkSession = KitSession &
+  SponsorParts &
+  Pick<PaylinkSession, "paylinks" | "operations" | "db" | "database" | "device"> & {
+    page: Page
+    auth: Pick<WithdrawAuth, "getSecretKey">
   }
 
 type PaylinkRowFields = Pick<
@@ -597,7 +611,7 @@ export async function creatorLinkFor(
 function emitPaylinkStage(
   stage: PaylinkLifecycleEvent["stage"],
   flavor: LinkFlavor,
-  deps: ReadyPaylinkDeps,
+  deps: ReadyPaylinkDeps<CreateLinkSession>,
   secret: { toBuffer(): Uint8Array },
   amount: bigint | undefined,
   decimals: number,
@@ -649,7 +663,9 @@ export class VoucherReadError extends WalletError {
 }
 
 /** The voucher rail's sponsor context, or undefined where this deployment declares no such rail. */
-async function voucherSponsor(deps: ReadyPaylinkDeps): Promise<ClaimSponsorContext | undefined> {
+async function voucherSponsor(
+  deps: ReadyPaylinkDeps<CreateLinkSession>,
+): Promise<ClaimSponsorContext | undefined> {
   try {
     return (await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)).sponsor
   } catch (err) {
@@ -733,7 +749,7 @@ export class EmailPaylinkUnsupportedError extends Error {
  * refused, never dropped, while email-locked links are off.
  */
 export function createSponsoredLink(
-  deps: SponsoredPaylinkDeps,
+  deps: SponsoredPaylinkDeps<CreateLinkSession>,
   amountDisplay: string,
   onStage?: (stage: CreateStage) => void,
   opts: CreateLinkOptions = {},
@@ -754,7 +770,7 @@ export function createSponsoredLink(
 
 async function createSponsoredLinkFlow(
   op: OperationHandle,
-  input: SponsoredPaylinkDeps,
+  input: SponsoredPaylinkDeps<CreateLinkSession>,
   amountDisplay: string,
   onStage?: (stage: CreateStage) => void,
   opts: CreateLinkOptions = {},

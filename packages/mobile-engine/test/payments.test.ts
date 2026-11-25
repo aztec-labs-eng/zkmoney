@@ -1,38 +1,24 @@
-// Payments over an account, a token and a node that exist only in this file.
-import { Fr } from "@aztec-labs/foundation/curves/bn254"
+// Payments over an account, a token and an Operations store that exist only in this file.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { Gas, GasFees } from "@aztec-labs/stdlib/gas"
-import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
-import { Network, PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
-import { decodeRequestInline, type RegistryTagResolution } from "@obsidion/front-core/headless"
 import {
-  DEFAULT_CONTRACTS,
-  decodeLinkFragment,
-  decodePaylinkInline,
-  LinkKind,
-  randomLinkKey,
-  type PaylinkParams,
-} from "@obsidion/sdk"
+  createOperations,
+  decodeRequestInline,
+  memoryBackend,
+  openDatabase,
+  type OperationEvent,
+  type RegistryTagResolution,
+} from "@obsidion/front-core/headless"
 import { describe, expect, it, vi } from "vitest"
 import { openPayments, type PaymentsDeps } from "../src/app/payments"
 
 const SENDER = AztecAddress.fromStringUnsafe(`0x${"1a".repeat(32)}`)
 const BOB = `0x${"2b".repeat(32)}`
 const TOKEN = AztecAddress.fromStringUnsafe(`0x${"0c".repeat(32)}`)
-const SPONSOR = AztecAddress.fromStringUnsafe(`0x${"0d".repeat(32)}`)
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 const ORIGIN = "https://wallet.test"
-const LINKED = `0x${"0f".repeat(32)}`
+const SENT = `0x${"0f".repeat(32)}`
 const NOW = 1_800_000_000_000
-const CHAIN_SECONDS = 1_700_000_000n
 const DAY = 86_400
-
-type Receipt = "pending" | "mined" | "reverted" | "dropped"
-const receipt = (state: Receipt) => ({
-  isMined: () => state === "mined" || state === "reverted",
-  isDropped: () => state === "dropped",
-  hasExecutionReverted: () => state === "reverted",
-})
 
 const resolved = (l2Address: string): RegistryTagResolution => ({
   status: "resolved",
@@ -43,70 +29,27 @@ const resolved = (l2Address: string): RegistryTagResolution => ({
   xmtpAddress: `0x${"6f".repeat(20)}`,
 })
 
-const link = (over: Partial<PaylinkParams> = {}): PaylinkParams => ({
-  secret: new Fr(11n),
-  paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
-  fallbackKeyHash: new Fr(12n),
-  classId: new Fr(13n),
-  chainId: 31_337,
-  rollupVersion: 7,
-  ...over,
-})
-
-type Options = Partial<PaymentsDeps> & {
-  created?: PaylinkParams
-  /** What the node says of a transaction, at each poll. */
-  receipts?: () => Receipt
-}
-
-function payments({ created = link(), receipts = () => "mined", ...over }: Options = {}) {
-  /** The page's clock, which only a poll's wait moves. */
-  let clock = NOW
-  type Paylinks = Awaited<ReturnType<PaymentsDeps["paylinks"]>>
-  const createPaylinkContract = vi.fn<Paylinks["createPaylinkContract"]>(() =>
-    Promise.resolve({ ...created, fallbackSecret: new Fr(14n), txHash: LINKED }),
-  )
-  const node = {
-    getNodeInfo: () => Promise.resolve({ txsLimits: { gas: new Gas(1_000, 2_000) } }),
-    getCurrentMinFees: () => Promise.resolve(new GasFees(1, 1)),
-    getBlockData: () =>
-      Promise.resolve({
-        header: { globalVariables: { gasFees: new GasFees(3, 3), timestamp: CHAIN_SECONDS } },
-      }),
-    getTxReceipt: () => Promise.resolve(receipt(receipts())),
-  } as unknown as AztecNode
-  const made = openPayments({
-    node,
-    account: {
-      getAddress: () => SENDER,
-      makeSpendMetadataResolver: () => Promise.resolve(() => Promise.resolve([])),
-    } as unknown as PaymentsDeps["account"],
+function payments(over: Partial<PaymentsDeps> = {}) {
+  const operations = createOperations({ db: openDatabase(memoryBackend()), now: () => NOW })
+  const deps: PaymentsDeps = {
+    account: { getAddress: () => SENDER },
     token: {
-      tokenAddress: TOKEN,
       fetchTokenInformation: () =>
         Promise.resolve({ address: TOKEN.toString(), name: "Dai", symbol: "DAI", decimals: 6 }),
     },
-    // These cases make no send, so nothing reads the Session.
-    session: {} as PaymentsDeps["session"],
+    // These cases run no flow, so the Session holds only its operations.
+    session: { operations } as unknown as PaymentsDeps["session"],
     prepare: () => Promise.resolve(),
-    sponsor: () => Promise.resolve(SPONSOR),
-    paylinks: () =>
-      Promise.resolve({
-        computeCommitmentHash: () => Promise.resolve(Fr.ZERO),
-        createPaylinkContract,
-      }),
     resolveTag: (tag) =>
       Promise.resolve(tag === "bob" ? resolved(BOB) : ({ status: "notFound" } as const)),
-    pace: { wait: (ms) => Promise.resolve(void (clock += ms)) },
-    msk: new Fr(99n),
+    pace: { wait: () => new Promise(() => {}) },
     tag: "ada",
-    network: Network.SANDBOX,
     networkId: ROLLUP,
     linkOrigin: ORIGIN,
-    now: () => clock,
+    now: () => NOW,
     ...over,
-  })
-  return { made, createPaylinkContract, waited: () => clock - NOW }
+  }
+  return { made: openPayments(deps), operations, deps }
 }
 
 describe("finding a name", () => {
@@ -142,104 +85,64 @@ describe("finding a name", () => {
   })
 })
 
-describe("waiting for a block", () => {
-  it.each([
-    {
-      name: "is in a block",
-      states: ["pending", "pending", "mined"],
-      waited: 4_000,
-      ends: "mined",
-    },
-    // A block holds it, but it changed nothing.
-    {
-      name: "reverted in its block",
-      states: ["pending", "reverted"],
-      waited: 2_000,
-      ends: "reverted",
-    },
-    // A node can call a transaction dropped in the moment after it took it.
-    { name: "stays dropped", states: ["dropped"], waited: 12_000, ends: "dropped" },
-    {
-      name: "has sat in the pool for five minutes",
-      states: ["pending"],
-      waited: 300_000,
-      ends: "unknown",
-    },
-  ] as { name: string; states: Receipt[]; waited: number; ends: string }[])(
-    "holds the next payment until its transaction $name, and says so",
-    async ({ states, waited, ends }) => {
-      const page = payments({ receipts: () => (states.length > 1 ? states.shift()! : states[0]!) })
-      const ended = await (await page.made.createPaylink({ amount: "5" })).included
-      expect(ended).toBe(ends)
-      expect(page.waited()).toBe(waited)
-    },
-  )
+describe("a payment's reply", () => {
+  const EARLIER = `0x${"0e".repeat(32)}`
 
-  it("reads the receipt once more when one wait outlasts the five minutes", async () => {
-    // A page iOS suspended mid-wait wakes past the limit with its last read still pending.
+  it("carries this page's Operation's hash, not one an earlier page left sent, and gives up by the clock", async () => {
     let clock = NOW
-    const states: Receipt[] = ["pending", "mined"]
-    const page = payments({
-      receipts: () => states.shift() ?? "mined",
+    const waits: number[] = []
+    let woken = false
+    const { deps, operations } = payments({
       now: () => clock,
-      pace: { wait: () => Promise.resolve(void (clock += 6 * 60_000)) },
-    })
-    const ended = await (await page.made.createPaylink({ amount: "5" })).included
-    expect(ended).toBe("mined")
-    expect(states).toEqual([])
-  })
-
-  it.each(["mined", "reverted", "dropped"] as const)(
-    "watches a transaction past the five minutes until it is %s",
-    async (ending) => {
-      // Ten minutes in the pool, then the ending.
-      const states: Receipt[] = [...Array<Receipt>(300).fill("pending"), ending]
-      const page = payments({ receipts: () => states.shift() ?? ending })
-      expect(await page.made.watch(LINKED)).toBe(ending)
-      expect(page.waited()).toBe(600_000)
-    },
-  )
-})
-
-describe("a paylink", () => {
-  it("escrows base units for thirty days from the chain's clock, and names its sender", async () => {
-    const { made, createPaylinkContract } = payments()
-    const created = await made.createPaylink({ amount: "3", note: "coffee" })
-    expect(created.txHash).toBe(LINKED)
-    const [args, kind] = createPaylinkContract.mock.calls[0]!
-    expect(kind).toBe(DEFAULT_CONTRACTS.paylinkDirect)
-    const until = CHAIN_SECONDS + BigInt(30 * DAY)
-    expect(args).toMatchObject({
-      amount: 3_000_000n,
-      token: TOKEN,
-      memo: "coffee",
-      senderTag: "ada",
-      window: {
-        fromClaimable: CHAIN_SECONDS + PAYLINK_GRACE_PERIOD_SECONDS,
-        untilClaimable: until,
-        refundableUntil: until,
+      // The first wait ends on a wake, as the app's return to the foreground ends it.
+      pace: {
+        wait: (ms) => {
+          waits.push(ms)
+          if (woken) clock += ms
+          woken = true
+          return Promise.resolve()
+        },
       },
     })
-    const fragment = created.url.slice(`${ORIGIN}/link#`.length)
-    expect(decodePaylinkInline(fragment).secret).toEqual(link().secret)
+    await operations.begin({ operationId: "earlier", flow: "send", summary: "$1 to @bob" })
+    await operations.apply("earlier", { type: "sent", txHash: EARLIER })
+    operations.release("earlier")
+    const page = { platform: { passkey: { isCancelled: () => false } }, now: () => NOW }
+    // The proof never runs: the test stands in for the flow once its Operation begins.
+    const session = {
+      operations,
+      page: { ...page, prover: { runUserFlow: () => new Promise(() => {}) } },
+    }
+    const replied = openPayments({
+      ...deps,
+      session: session as unknown as PaymentsDeps["session"],
+    }).send({ amount: "1", tag: "bob" })
+    await vi.waitFor(() => expect(operations.live.get().size).toBe(1))
+    const [mine] = operations.live.get()
+    await operations.apply(mine!, { type: "sent", txHash: SENT })
+    const { txHash, included } = await replied
+    expect(txHash).toBe(SENT)
+    expect(await included).toBe("unknown")
+    expect(clock - NOW).toBe(5 * 60_000)
+    expect(waits).toEqual([5 * 60_000, 5 * 60_000])
   })
+})
 
-  it("has a short address when its create announced it", async () => {
-    const { seed } = randomLinkKey()
-    const { url } = await payments({ created: link({ seed }) }).made.createPaylink({ amount: "3" })
-    expect(decodeLinkFragment(url.slice(`${ORIGIN}/link#`.length))).toEqual({
-      kind: LinkKind.Paylink,
-      seed,
-    })
-  })
-
-  it("makes none on mainnet, where nothing pays its fee", async () => {
-    const { made, createPaylinkContract } = payments({ network: Network.MAINNET })
-    await expect(made.createPaylink({ amount: "3" })).rejects.toMatchObject({
-      code: "sponsorship.paused",
-    })
-    expect(createPaylinkContract).not.toHaveBeenCalled()
-  })
+describe("how a payment ended", () => {
+  it.each([
+    { ending: "mined", event: { type: "settled", at: NOW } },
+    { ending: "failed", event: { type: "failed", at: NOW, cause: "dropped" } },
+  ] as { ending: string; event: OperationEvent }[])(
+    "says $ending once the Operation that sent it ends so",
+    async ({ ending, event }) => {
+      const { made, operations } = payments()
+      await operations.begin({ operationId: "op", flow: "send", summary: "$1 to @bob" })
+      await operations.apply("op", { type: "sent", txHash: SENT })
+      const watched = made.watch(SENT)
+      await operations.apply("op", event)
+      expect(await watched).toBe(ending)
+    },
+  )
 })
 
 describe("a request link", () => {

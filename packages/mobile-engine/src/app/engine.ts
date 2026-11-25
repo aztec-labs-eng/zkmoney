@@ -345,15 +345,15 @@ export function createEngine(deps: EngineDeps): Engine {
     return null
   }
   /**
-   * From a payment's request until its transaction is in a block, reverted in one or dropped, also
-   * past the five minutes after which the page tells the app no block has it yet. The sdk holds a
+   * From a payment's request until its Operation ends, settled in a block or failed, also past the
+   * five minutes after which the page tells the app no block has it yet. The sdk holds a
    * send until the one before it is in a block, and the app allows a signature for two minutes
    * from its request (docs/mobile/README.md, "Signing a payment"), so the next payment waits here.
    */
   let paying = false
   /**
-   * The app holds background time while the payment proves and the node takes it: once the node
-   * has it, the chain needs nothing more of the page. The payment's stage follows it to its block.
+   * The app holds background time until the payment's Operation holds the hash: from there the
+   * chain decides. The payment's stage follows the Operation to its end.
    */
   const pay = async <T extends { txHash: string }>(
     reason: BusyWork,

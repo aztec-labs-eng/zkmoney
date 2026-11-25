@@ -31,9 +31,8 @@ export type SignInRoute = { kind: "prompt" } | { kind: "recorded"; answer: Passk
 /**
  * Undefined for a build that cannot sign in, and before the page names its network. iOS asks only
  * under a domain that names the app, which `localhost` cannot, so a sandbox build falls back to a
- * development build's recorded answer. No build signs in on mainnet until the encryption of its
- * keys at rest has run on a phone and the page pays mainnet's fees (docs/mobile/README.md, "Where
- * keys rest").
+ * development build's recorded answer. No build signs in on mainnet yet (docs/mobile/README.md,
+ * "Where keys rest").
  */
 export function signInRoute(
   domain: string | undefined,

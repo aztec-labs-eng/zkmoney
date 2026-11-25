@@ -31,12 +31,12 @@ export interface Payment {
   note?: string
 }
 
-/** A transaction the node has taken. It is not in a block yet. */
+/** A transaction its Operation holds the hash of. It is not in a block yet. */
 export interface Sent {
   txHash: string
 }
 
-/** The steps before the node has a payment's transaction. */
+/** The steps before a payment's Operation holds its transaction's hash. */
 export type PaymentRunningStep =
   /** The page reads the payee, the fee and the token's co-signer, and builds the transaction. */
   | "preparing"
@@ -72,12 +72,12 @@ export type EnginePayment = {
        */
       waitsForLast?: true
     }
-  /** The node has the transaction. It is not in a block yet. */
+  /** The Operation holds the transaction's hash. It is not in a block yet. */
   | { step: "sent"; txHash: string }
   /**
    * `inBlock` when the transaction is in a block, and the page takes the next payment. False once
-   * five minutes passed with the transaction neither in a block nor dropped: the page still watches
-   * it and takes no payment, until it is in one, settled again, or reverted or dropped, failed.
+   * five minutes passed with its Operation still open: the page still watches it and takes no
+   * payment, until the Operation settles, settled again, or fails, failed.
    */
   | { step: "settled"; txHash: string; inBlock: boolean }
   /** `during` is the step it failed in: a transaction the node dropped fails during `sent`. */

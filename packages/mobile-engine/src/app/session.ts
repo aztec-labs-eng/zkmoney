@@ -15,6 +15,7 @@ import {
   task,
   UpgradeActivity,
   type Page,
+  type ReadonlyStore,
   type Session,
   type SponsorSession,
   type SubscriptionChecks,
@@ -23,6 +24,8 @@ import {
 } from "@obsidion/front-core/headless"
 import { refuse } from "../platform/mobilePlatform"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
+import type { PendingDepositsDevice } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import type { WithdrawAuth } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import type { ObsidionAccount, TokenService } from "@obsidion/sdk"
 
 /** Front-core's page, with what a Session reads of it beside. */
@@ -31,10 +34,14 @@ export type MobilePage = ReturnType<typeof mobilePage>
 declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     page: MobilePage
-    auth: SponsorSession
+    auth: MobileAuth
     subscriptionChecks: SubscriptionChecks
+    device: ReadonlyStore<PendingDepositsDevice>
   }
 }
+
+/** The signed-in passkey: its keys pay a sponsored send, and its secret makes a paylink. */
+type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
 
 /** What a Session reads of `page` beyond front-core's page. Each read builds on its first use. */
 export function mobilePage(page: Page) {
@@ -82,7 +89,7 @@ export function mobilePage(page: Page) {
  * reads. The page detects no registrations, so the Task the core wakes for one does nothing.
  */
 const mobileFront =
-  (page: MobilePage, auth: SponsorSession): SessionFront =>
+  (page: MobilePage, auth: MobileAuth): SessionFront =>
   (_core, _account, { fees, operations }) => ({
     tasks: [operations.provingMarks, operations.settle, operations.interruptedSweep, fees.refuels],
     named: {
@@ -92,7 +99,12 @@ const mobileFront =
         run: async () => {},
       }),
     },
-    parts: { auth, subscriptionChecks: createSubscriptionChecks(page.query) },
+    parts: {
+      auth,
+      subscriptionChecks: createSubscriptionChecks(page.query),
+      // Only the web's e2e funding parks deposits.
+      device: memoryStore<PendingDepositsDevice>({ pendingDeposits: null }).readonly,
+    },
     started: () => {},
     close: () => {},
   })
@@ -113,10 +125,11 @@ export function openAccountSession(
   { account, token, keys, teeSignerSource }: AccountSessionDeps,
 ): Session {
   const address = account.getAddress().toString()
-  const auth: SponsorSession = {
+  const auth: MobileAuth = {
     // No record names a payer: the account pays its own batches.
     accountRecord: async () => undefined,
     sessionKeys: async () => keys,
+    getSecretKey: async () => keys.secretKey,
     providerFor: refuse("backup passkey"),
     recordFeePayer: refuse("fee payer record"),
   }
