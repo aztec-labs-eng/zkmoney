@@ -2,10 +2,11 @@
 category: Forms
 ---
 
-A labeled amount with minus and plus buttons beside it, as the earnings calculator's "Start with"
-and "Add every month". The `label` (14px, secondary) sits over a `--radius-16` field: the figure at
-20px on the left, typed into directly, and two 40px round buttons on the right. `decrementLabel` and
-`incrementLabel` name the buttons; `atMinimum` disables minus, as at zero.
+A labeled amount with minus and plus buttons, as the earnings calculator's "Start with" and "Add
+every month". It is a `TextField`: the same label, box, resting edge and focus ring as every other
+input. Inside the box the figure sits at 20px in the display face, typed into directly, with two
+40px round buttons after it. `decrementLabel` and `incrementLabel` name the buttons; `atMinimum`
+disables minus, as at zero.
 
 The field shows `value` as the caller formats it and hands back what was typed through `onChange`;
 the caller parses it, steps it on `onDecrement` and `onIncrement`, and may reformat it `onBlur`.

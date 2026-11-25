@@ -25,6 +25,7 @@ export interface TextFieldProps {
   clearLabel?: string
   /** Called on Enter. */
   onSubmit?: () => void
+  onBlur?: () => void
   className?: string
   style?: CSSProperties
 }
@@ -46,6 +47,7 @@ export function TextField({
   onClear,
   clearLabel = "Clear",
   onSubmit,
+  onBlur,
   className,
   style,
 }: TextFieldProps) {
@@ -77,6 +79,7 @@ export function TextField({
           inputMode={inputMode}
           autoFocus={autoFocus}
           disabled={disabled}
+          onBlur={onBlur}
           onKeyDown={(e) => {
             if (e.key === "Enter") onSubmit?.()
           }}
