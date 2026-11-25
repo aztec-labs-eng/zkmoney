@@ -31,7 +31,7 @@ import {
   withdrawableSources,
   type WithdrawableSource,
 } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
-import { openMigrationDialog } from "../migration/migrationDialog"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {

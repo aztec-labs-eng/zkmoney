@@ -6,7 +6,7 @@ import type { UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeS
 import {
   setUpgradeStatus,
   useMigrationDialogRequest,
-} from "../../../../src/features/migration/migrationDialog"
+} from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { finishingCopy, upgradePhaseLabel } from "@obsidion/wallet-features/migration/upgradeCopy"
 
 describe("Home's upgrade banner", () => {

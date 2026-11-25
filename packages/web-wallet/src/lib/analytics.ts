@@ -119,7 +119,7 @@ export type AnalyticsEvent =
   | "backup_recovery"
   | "account_history_checked"
   | "account_history_move_ended"
-  // ── v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts) ──
+  // ── v5 to v6 upgrade funnel (wallet-features/src/flows/migration/useMigrationFunnel.ts) ──
   | "migration_prompted"
   | "migration_started"
   | "migration_stage"

@@ -68,10 +68,11 @@ import { UpgradeBanner } from "../../../features/migration/UpgradeIntro"
 import { BackupNudge } from "../../../features/backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../../features/backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../../features/identity/MovedAccountLine/MovedAccountLine"
-import { useOldVersionHoldings } from "../../../features/migration/useOldVersionHoldings"
+import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
 import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
-import { useUpgradeLock } from "../../../features/migration/useUpgradeLock"
+import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
+import { isDemoMode } from "../../../dev/demoFlag"
 import iosApp from "../../../assets/home/ios-app.webp"
 import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
@@ -282,9 +283,9 @@ function Home() {
 
   const balance = useStore(useSession().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
-  const oldHoldings = useOldVersionHoldings()
+  const oldHoldings = useOldVersionHoldings(useSession(), isDemoMode())
   const address = useStore(identity, (s) => s.value?.address)
-  const lock = useUpgradeLock(address)
+  const lock = useUpgradeLock(useSession(), address, isDemoMode())
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
   const savingsFrozen = frozen && lock.savings !== undefined

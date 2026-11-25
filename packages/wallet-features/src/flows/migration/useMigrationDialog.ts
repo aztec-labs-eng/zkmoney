@@ -2,10 +2,10 @@
  * Reaches the migration dialog from outside `MigrationDetectionMount`: a request to open it, and
  * where the account's upgrade stands, which the mount derives and nothing persists.
  */
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore } from "@obsidion/front-core/headless"
 import { useSyncExternalStore } from "react"
-import type { WalletAction } from "@obsidion/wallet-features/actionGate"
-import type { UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeState"
+import type { WalletAction } from "../../actionGate"
+import type { UpgradeStatus } from "../../migration/upgradeState"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const requests = memoryStore(0)

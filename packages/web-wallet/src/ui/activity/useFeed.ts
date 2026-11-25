@@ -20,7 +20,8 @@ import {
 } from "@obsidion/wallet-features/flows/savings/useSavings"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../session/contacts"
-import { useOldVersionHoldings } from "../../features/migration/useOldVersionHoldings"
+import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
+import { isDemoMode } from "../../dev/demoFlag"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
@@ -86,7 +87,7 @@ export function useFeed({
     () => selectBackupShares(lines, rotationRecords, address),
     [lines, rotationRecords, address],
   )
-  const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
+  const { main: oldMain, savings: oldSavings } = useOldVersionHoldings(session, isDemoMode())
   const previousAccount = useStore(session.savedPreviousAccount.address)
   const activeNetworkId = useStore(session.page.networkId)
   const regSipa = registration?.sipaAddress

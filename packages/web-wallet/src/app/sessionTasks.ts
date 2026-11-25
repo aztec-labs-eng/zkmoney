@@ -148,7 +148,7 @@ import { bridgeFillDetectors } from "../session/bridgeFillDetectors"
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
 import { historicImports } from "@obsidion/wallet-features/flows/migration/historicActivityImport"
-import { upgradeStatusStore } from "../features/migration/migrationDialog"
+import { upgradeStatusStore } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { upgradeLockReads } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import {
   bell,

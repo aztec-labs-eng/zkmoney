@@ -64,13 +64,14 @@ import { formatUnits, type Address } from "viem"
 import { showReportableError } from "../../../errors/errorModal"
 import { BootSplash } from "../../../ui/PxeBoot"
 import { fireEvent } from "../../../lib/analytics"
+import { isDemoMode } from "../../../dev/demoFlag"
 import {
   migrationSource,
   reportMigrationError,
   reportMigrationPrompted,
   reportMigrationStart,
   useMigrationFunnel,
-} from "../migrationFunnel"
+} from "@obsidion/wallet-features/flows/migration/useMigrationFunnel"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
 import { saveSetting } from "../../../platform/storage/deviceKeys"
 import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
@@ -109,7 +110,7 @@ import {
   grantApproval,
   resetApprovals,
 } from "@obsidion/wallet-features/flows/migration/approvalGate"
-import { useApprovalAsk } from "../useApprovalAsk"
+import { useApprovalAsk } from "@obsidion/wallet-features/flows/migration/useApprovalAsk"
 import {
   UpgradeChoose,
   UpgradeDone,
@@ -134,7 +135,7 @@ import {
   upgradeSteps,
 } from "@obsidion/wallet-features/cutover/upgradeProgress"
 import { WINDOW_ENDS } from "../../../upgradeFreeze"
-import { useBackGuard } from "../backGuard"
+import { useBackGuard } from "../../../platform/backGuard"
 import { useHaltReport } from "../haltReport"
 import {
   actionUpgradeTitle,
@@ -161,7 +162,7 @@ import {
   setUpgradeStatus,
   useMigrationDialogRequest,
   type MigrationDialogReason,
-} from "../migrationDialog"
+} from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
 import {
   oldVersionWithdrawals,
@@ -180,15 +181,15 @@ import {
   setOldVersionDestinations,
   upgradeMovedFunds,
 } from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
-import { useOldVersionHoldings } from "../useOldVersionHoldings"
+import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import {
   accountCurrent,
   acquireUpgradeLock,
   checkUpgradeLock,
   releaseUpgradeLock,
 } from "@obsidion/wallet-features/flows/migration/upgradeLock"
-import { useRecordState } from "../useRecordState"
-import { useUpgradeLock } from "../useUpgradeLock"
+import { useRecordState } from "@obsidion/wallet-features/flows/migration/useRecordState"
+import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
 import { savingsTotal, sharePriceAt } from "@obsidion/front-core"
 import styles from "./MigrationDetectionMount.module.css"
 import copy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
@@ -396,7 +397,7 @@ export function MigrationDetectionMount() {
       ? bootChoice.choose
       : upgradeMovedFunds(session.page, account)
   const mainBalance = useStore(balances.view)
-  const oldHoldings = useOldVersionHoldings()
+  const oldHoldings = useOldVersionHoldings(session, isDemoMode())
   // Old versions not read yet hold the boot sync open.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
@@ -1462,8 +1463,8 @@ export function MigrationDetectionMount() {
     return () => clearTimeout(timer)
   }, [session.page, state, obsidionAccount, releaseRetries])
   // A held action goes ahead once the gate would let a press through now.
-  const lock = useUpgradeLock(obsidionAccount?.getAddress().toString())
-  const recordState = useRecordState()
+  const lock = useUpgradeLock(session, obsidionAccount?.getAddress().toString(), isDemoMode())
+  const recordState = useRecordState(session)
   const cleared = !upgradeVerdict({
     upgrade: state,
     current: accountCurrent(lock.state, recordState),
@@ -1533,7 +1534,7 @@ export function MigrationDetectionMount() {
       }),
     )
   }, [needsYou, movedOn, notifications])
-  useMigrationFunnel({
+  useMigrationFunnel(session, {
     account,
     record: metadataRecord,
     stop: needsYou,
@@ -1643,7 +1644,7 @@ export function MigrationDetectionMount() {
     }
     const run = new AbortController()
     migrationRun.current = run
-    reportMigrationStart(obsidionAccount.getAddress().toString(), {
+    reportMigrationStart(session.page.platform, obsidionAccount.getAddress().toString(), {
       source: funnelSource,
       batches: summary?.approvals,
       legs,
@@ -1868,7 +1869,12 @@ export function MigrationDetectionMount() {
         !flowCancelled(session.page.platform)(error) &&
         !(error instanceof UpgradeStopped)
       ) {
-        reportMigrationError(obsidionAccount.getAddress().toString(), error, runSource)
+        reportMigrationError(
+          session.page.platform,
+          obsidionAccount.getAddress().toString(),
+          error,
+          runSource,
+        )
         showReportableError(error, "migration:upgrade")
       }
     } finally {
@@ -2029,7 +2035,11 @@ export function MigrationDetectionMount() {
         void onMigrate()
       }}
       onClose={() => {
-        if (account) reportMigrationPrompted(account, "closed", { source: funnelSource, legs })
+        if (account)
+          reportMigrationPrompted(session.page.platform, account, "closed", {
+            source: funnelSource,
+            legs,
+          })
         setSignOpen(false)
         setRequested(false)
         setActionAsked(undefined)
@@ -2072,7 +2082,11 @@ export function MigrationDetectionMount() {
         <UpgradeLeft
           balance={balance}
           onStart={() => {
-            if (account) reportMigrationPrompted(account, "upgrade", { source: funnelSource, legs })
+            if (account)
+              reportMigrationPrompted(session.page.platform, account, "upgrade", {
+                source: funnelSource,
+                legs,
+              })
             setSignOpen(true)
           }}
           overlay={signOpen && sign}
@@ -2086,7 +2100,11 @@ export function MigrationDetectionMount() {
         paylinks={paylinks}
         waiting={networkWait}
         onUpgrade={() => {
-          if (account) reportMigrationPrompted(account, "upgrade", { source: funnelSource, legs })
+          if (account)
+            reportMigrationPrompted(session.page.platform, account, "upgrade", {
+              source: funnelSource,
+              legs,
+            })
           setSignOpen(true)
         }}
         overlay={
@@ -2127,7 +2145,7 @@ export function MigrationDetectionMount() {
         onShown={
           account
             ? () =>
-                reportMigrationPrompted(account, "shown", {
+                reportMigrationPrompted(session.page.platform, account, "shown", {
                   source: funnelSource,
                   trigger: promptTrigger,
                   legs,
@@ -2135,7 +2153,11 @@ export function MigrationDetectionMount() {
             : undefined
         }
         onUpgrade={() => {
-          if (account) reportMigrationPrompted(account, "upgrade", { source: funnelSource, legs })
+          if (account)
+            reportMigrationPrompted(session.page.platform, account, "upgrade", {
+              source: funnelSource,
+              legs,
+            })
           setSignOpen(true)
         }}
         onWithdraw={
@@ -2143,7 +2165,10 @@ export function MigrationDetectionMount() {
             ? undefined
             : () => {
                 if (account)
-                  reportMigrationPrompted(account, "withdraw", { source: funnelSource, legs })
+                  reportMigrationPrompted(session.page.platform, account, "withdraw", {
+                    source: funnelSource,
+                    legs,
+                  })
                 navigate("/withdraw")
               }
         }

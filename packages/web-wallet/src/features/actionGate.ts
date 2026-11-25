@@ -20,8 +20,8 @@ import {
   type UpgradeLockPage,
 } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import type { AccountRecordState } from "@obsidion/sdk"
-import { useRecordState } from "./migration/useRecordState"
-import { useUpgradeLock } from "./migration/useUpgradeLock"
+import { useRecordState } from "@obsidion/wallet-features/flows/migration/useRecordState"
+import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
 import { balanceMovingNow, type BackupRotations } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../session/session"
@@ -31,7 +31,11 @@ import {
   type ActionVerdict,
   type WalletAction,
 } from "@obsidion/wallet-features/actionGate"
-import { openMigrationDialog, upgradeStatus, useUpgradeStatus } from "./migration/migrationDialog"
+import {
+  openMigrationDialog,
+  upgradeStatus,
+  useUpgradeStatus,
+} from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { withdrawableSources } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 import {
   useNameClaimPending,
@@ -42,8 +46,8 @@ import { useSponsoredRailPending } from "@obsidion/wallet-features/flows/registr
 export function useActionState(): ActionState {
   const session = useSession()
   const identity = useStore(session.identity).value
-  const lock = useUpgradeLock(identity?.address)
-  const record = useRecordState()
+  const lock = useUpgradeLock(session, identity?.address, isDemoMode())
+  const record = useRecordState(session)
   return {
     named: !identity || !!identity.handle,
     claimPending: useNameClaimPending(session),

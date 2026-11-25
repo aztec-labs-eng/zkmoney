@@ -11,12 +11,10 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   type MetadataMigrationPhase,
   type MetadataMigrationRecord,
+  type PlatformTelemetry,
+  type WalletPlatform,
   lap,
-} from "@obsidion/front-core"
-import { fireEvent } from "../../lib/analytics"
-import { firstInTab } from "../../lib/trafficSource"
-// eslint-disable-next-line no-restricted-imports -- ZKM-1625
-import { walletStorage } from "../../platform/storage/walletStorage"
+} from "@obsidion/front-core/headless"
 
 const STAGES: Partial<Record<MetadataMigrationPhase, MigrationStage>> = {
   preparing: "preparing",
@@ -98,6 +96,13 @@ const CODE_KINDS: Record<MigrationStopCode, MigrationFailKind> = {
 /** What the bell reports for an upgrade that stopped. */
 export type MigrationStop = "needsAttention" | "failed"
 
+/** What the reporters reach the front through: its events, the tab's first asks, the device's wallet store and its clock. */
+export interface FunnelPlatform {
+  telemetry: Pick<PlatformTelemetry, "event" | "firstInTab">
+  storage: Pick<WalletPlatform["storage"], "wallet">
+  now: () => number
+}
+
 interface Funnel {
   startedAt?: number
   legs?: number
@@ -128,19 +133,18 @@ export function __newPageLoadForTests(): void {
   counted.clear()
 }
 
-function load(account: string): Funnel {
+function load(platform: FunnelPlatform, account: string): Funnel {
   try {
-    // eslint-disable-next-line local/legacy-store -- ZKM-1625
-    return (JSON.parse(walletStorage.getItem(key(account)) ?? "{}") as Funnel) ?? {}
+    return (JSON.parse(platform.storage.wallet.getItem(key(account)) ?? "{}") as Funnel) ?? {}
   } catch {
     return {}
   }
 }
 
-function save(account: string, funnel: Funnel | undefined): void {
+function save(platform: FunnelPlatform, account: string, funnel: Funnel | undefined): void {
   try {
-    if (funnel) walletStorage.setItem(key(account), JSON.stringify(funnel))
-    else walletStorage.removeItem(key(account))
+    if (funnel) platform.storage.wallet.setItem(key(account), JSON.stringify(funnel))
+    else platform.storage.wallet.removeItem(key(account))
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // The next step then reports without the times.
@@ -159,63 +163,79 @@ function safely(report: () => void): void {
 
 /** The offer and each answer to it; `shown` once per tab. */
 export function reportMigrationPrompted(
+  platform: FunnelPlatform,
   account: string,
   action: MigrationPromptAction,
   props: { source?: string; trigger?: "auto" | "click"; legs: number },
 ): void {
   safely(() => {
-    if (action === "shown" && !firstInTab(`migration_prompted:${account.toLowerCase()}`)) return
-    fireEvent("migration_prompted", { action, ...props })
+    if (
+      action === "shown" &&
+      !platform.telemetry.firstInTab(`migration_prompted:${account.toLowerCase()}`)
+    )
+      return
+    platform.telemetry.event("migration_prompted", { action, ...props })
   })
 }
 
 /** The user's own start: the first one starts the upgrade's clock, a later one resumes it. */
 export function reportMigrationStart(
+  platform: FunnelPlatform,
   account: string,
   props: { source?: string; batches?: number; legs: number },
-  now = Date.now(),
+  now = platform.now(),
 ): void {
   safely(() => {
-    const funnel = load(account)
+    const funnel = load(platform, account)
     if (funnel.startedAt === undefined) {
       counted.add(account.toLowerCase())
-      save(account, { startedAt: now, legs: props.legs, sessions: 1, activeAt: now, stages: [] })
-      fireEvent("migration_started", props)
+      save(platform, account, {
+        startedAt: now,
+        legs: props.legs,
+        sessions: 1,
+        activeAt: now,
+        stages: [],
+      })
+      platform.telemetry.event("migration_started", props)
       return
     }
     const gap = funnel.activeAt === undefined ? undefined : lap(now - funnel.activeAt)
-    save(account, { ...funnel, activeAt: now, stop: undefined })
-    fireEvent("migration_resumed", { stage: funnel.stage, gap_ms: gap })
+    save(platform, account, { ...funnel, activeAt: now, stop: undefined })
+    platform.telemetry.event("migration_resumed", { stage: funnel.stage, gap_ms: gap })
   })
 }
 
 /** A page load that sees the upgrade unfinished counts once. */
-export function countMigrationSession(account: string): void {
+export function countMigrationSession(platform: FunnelPlatform, account: string): void {
   safely(() => {
     if (counted.has(account.toLowerCase())) return
-    const funnel = load(account)
+    const funnel = load(platform, account)
     if (funnel.startedAt === undefined) return
     counted.add(account.toLowerCase())
-    save(account, { ...funnel, sessions: (funnel.sessions ?? 0) + 1 })
+    save(platform, account, { ...funnel, sessions: (funnel.sessions ?? 0) + 1 })
   })
 }
 
 /** The first entry into each stage, timed from the start. */
 export function reportMigrationStage(
+  platform: FunnelPlatform,
   account: string,
   phase: MetadataMigrationPhase,
-  now = Date.now(),
+  now = platform.now(),
 ): void {
   safely(() => {
     const stage = STAGES[phase]
-    const funnel = load(account)
+    const funnel = load(platform, account)
     if (!stage || funnel.startedAt === undefined) return
     const stages = funnel.stages ?? []
     if (!stages.includes(stage)) {
-      fireEvent("migration_stage", { stage, since_start_ms: lap(now - funnel.startedAt) })
+      platform.telemetry.event("migration_stage", {
+        stage,
+        since_start_ms: lap(now - funnel.startedAt),
+      })
     }
     if (funnel.stage === stage && stages.includes(stage)) return
-    save(account, {
+    save(platform, account, {
       ...funnel,
       stage,
       stages: stages.includes(stage) ? stages : [...stages, stage],
@@ -244,59 +264,73 @@ export function migrationErrorKind(error: unknown): MigrationFailKind {
   return "error"
 }
 
-function fail(account: string, mark: string, step: MigrationStage, props: object, now: number) {
-  const funnel = load(account)
+function fail(
+  platform: FunnelPlatform,
+  account: string,
+  mark: string,
+  step: MigrationStage,
+  props: object,
+  now: number,
+) {
+  const funnel = load(platform, account)
   if (funnel.stop === mark) return
-  save(account, { ...funnel, stop: mark, activeAt: now })
-  fireEvent("migration_step_failed", { step, ...props })
+  save(platform, account, { ...funnel, stop: mark, activeAt: now })
+  platform.telemetry.event("migration_step_failed", { step, ...props })
 }
 
 /** A run that stopped, once per stop, or a failed check, once per tab. */
 export function reportMigrationStop(
+  platform: FunnelPlatform,
   account: string,
   stop: MigrationStop,
   record: MetadataMigrationRecord | null | undefined,
   source?: string,
-  now = Date.now(),
+  now = platform.now(),
 ): void {
   safely(() => {
     const code = migrationStopCode(stop, record)
     const props = { source, kind: CODE_KINDS[code], code }
     if (stop === "failed") {
-      if (firstInTab(`migration_check_failed:${account.toLowerCase()}`))
-        fireEvent("migration_step_failed", { step: "check", ...props })
+      if (platform.telemetry.firstInTab(`migration_check_failed:${account.toLowerCase()}`))
+        platform.telemetry.event("migration_step_failed", { step: "check", ...props })
       return
     }
-    fail(account, `${record?.id ?? "run"}:${code}`, load(account).stage ?? "preparing", props, now)
+    const step = load(platform, account).stage ?? "preparing"
+    fail(platform, account, `${record?.id ?? "run"}:${code}`, step, props, now)
   })
 }
 
 /** An error the run throws and shows; every one is reported. */
 export function reportMigrationError(
+  platform: FunnelPlatform,
   account: string,
   error: unknown,
   source?: string,
-  now = Date.now(),
+  now = platform.now(),
 ): void {
   safely(() => {
-    const step = load(account).stage ?? "preparing"
+    const step = load(platform, account).stage ?? "preparing"
     const code =
       error instanceof WalletError &&
       (MIGRATION_ERROR_CODES as readonly string[]).includes(error.code)
         ? error.code
         : "unknown"
     const props = { source, kind: migrationErrorKind(error), code }
-    fail(account, `error:${now}`, step, props, now)
+    fail(platform, account, `error:${now}`, step, props, now)
   })
 }
 
 /** The upgrade this browser started ended; its times are then dropped. */
-export function reportMigrationCompleted(account: string, now = Date.now()): void {
+export function reportMigrationCompleted(
+  platform: FunnelPlatform,
+  account: string,
+  now = platform.now(),
+): void {
   safely(() => {
-    const funnel = load(account)
+    const funnel = load(platform, account)
     if (funnel.startedAt === undefined) return
-    save(account, undefined)
-    fireEvent("migration_completed", {
+    save(platform, account, undefined)
+    platform.telemetry.event("migration_completed", {
       duration_ms: lap(now - funnel.startedAt),
       legs: funnel.legs,
       sessions: funnel.sessions ?? 1,
@@ -308,35 +342,39 @@ export function reportMigrationCompleted(account: string, now = Date.now()): voi
  * The mount's view of the upgrade: the run record it shows, what the bell reports as waiting for
  * the user, the run's source, and whether the upgrade is done.
  */
-export function useMigrationFunnel({
-  account,
-  record,
-  stop,
-  source,
-  done,
-}: {
-  account?: string
-  record: MetadataMigrationRecord | null
-  stop?: string
-  source?: string
-  done: boolean
-}): void {
+export function useMigrationFunnel(
+  session: { page: { platform: FunnelPlatform } },
+  {
+    account,
+    record,
+    stop,
+    source,
+    done,
+  }: {
+    account?: string
+    record: MetadataMigrationRecord | null
+    stop?: string
+    source?: string
+    done: boolean
+  },
+): void {
+  const { platform } = session.page
   const phase = record?.phase
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
-    if (account) countMigrationSession(account)
-  }, [account])
+    if (account) countMigrationSession(platform, account)
+  }, [platform, account])
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
-    if (account && phase) reportMigrationStage(account, phase)
-  }, [account, phase])
+    if (account && phase) reportMigrationStage(platform, account, phase)
+  }, [platform, account, phase])
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (account && (stop === "needsAttention" || stop === "failed"))
-      reportMigrationStop(account, stop, record, source)
-  }, [account, stop, record, source])
+      reportMigrationStop(platform, account, stop, record, source)
+  }, [platform, account, stop, record, source])
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
-    if (account && done) reportMigrationCompleted(account)
-  }, [account, done])
+    if (account && done) reportMigrationCompleted(platform, account)
+  }, [platform, account, done])
 }
