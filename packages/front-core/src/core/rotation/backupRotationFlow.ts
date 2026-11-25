@@ -16,6 +16,7 @@ import {
   type RotationFundability,
   type SpendShape,
   type TxHashCallback,
+  TxRejectedError,
 } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { WalletError } from "../../engine/errors"
@@ -995,7 +996,7 @@ async function sendAuth(
 
 /** The node refused the transaction outright: it never entered the mempool, and never will. */
 function nodeRejected(err: unknown): boolean {
-  for (let e = err; e instanceof Error; e = e.cause) if (/Invalid tx:/.test(e.message)) return true
+  for (let e = err; e instanceof Error; e = e.cause) if (e instanceof TxRejectedError) return true
   return false
 }
 

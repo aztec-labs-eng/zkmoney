@@ -44,6 +44,7 @@ import {
   type AlphaContractManagerOptions,
 } from "./alpha/account/ObsidionAccountContractManager.js"
 import { alphaPasskeySet } from "./alpha/account/alphaPasskeySet.js"
+import { nodeRefusal } from "./TxRejectedError.js"
 import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import {
   collectOffchainEffects,
@@ -1171,7 +1172,7 @@ export class ObsidionWallet extends BaseWallet {
           this.log.debug(`Sending transaction ${txHash}`)
 
           await this.aztecNode.sendTx(tx).catch((err) => {
-            throw this.contextualizeError(err, inspect(tx))
+            throw nodeRefusal(err, txHash.toString()) ?? this.contextualizeError(err, inspect(tx))
           })
           this.submitted = { txHash, expiresAtMs }
           this.log.info(`Sent transaction ${txHash}`)

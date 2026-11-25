@@ -5,7 +5,7 @@
  * whatever the approval does not cover falls back to asking.
  */
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import type { TxHashCallback } from "@obsidion/sdk"
+import { TxRejectedError, type TxHashCallback } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   fundRotation,
@@ -35,6 +35,8 @@ const preauth = (sends: MovePreauth["sends"], later = false): MovePreauth => ({
 /** The move's record once the backup is confirmed, its pay's funding swept. */
 const confirmed = (over: Partial<BackupRotationRecord>) =>
   signedRecord("rerooted", { fundings: [funding({ outcome: "swept" })], ...over })
+/** The node's refusal of the hash a send got, as the sdk throws it. */
+const rejection = () => new TxRejectedError(word(0x1ff), new Error("Invalid tx: Existing nullifier"))
 /** What each send went out with: its amount, and the auth in place of a prompt. */
 const sends = (send: unknown) =>
   vi.mocked(send as (...a: unknown[]) => unknown).mock.calls.map((c) => ({
@@ -182,7 +184,7 @@ describe("a move the pay's approval covers", () => {
     await run.store.put(confirmed({ preauth: preauth([transfer(2n * DAI, 0x41)]) }))
     run.deps.move.send = vi.fn(async (_t: string, _a: bigint, onTxHash: TxHashCallback) => {
       await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
-      throw new Error("Invalid tx: Existing nullifier")
+      throw rejection()
     })
     const refused = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
     const chunk = refused.record.move?.runs[0]?.chunks[0]
@@ -192,19 +194,6 @@ describe("a move the pay's approval covers", () => {
     expect((await resumeRotation(run.deps, refused.record)).wait).toBe("approval")
   })
 
-  it("knows a refusal as the node's JSON-RPC client throws it, with the error body as its cause", async () => {
-    const run = spending()
-    await run.store.put(confirmed({ preauth: preauth([transfer(2n * DAI, 0x41)]) }))
-    const message = "Invalid tx: Existing nullifier"
-    run.deps.move.send = vi.fn(async (_t: string, _a: bigint, onTxHash: TxHashCallback) => {
-      await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
-      throw new Error(message, { cause: { code: -32702, message } })
-    })
-    const refused = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
-    expect(refused.record.move?.runs[0]?.chunks[0]).toMatchObject({ state: "planned" })
-    expect(refused.record.move?.runs[0]?.chunks[0]?.txHash).toBeUndefined()
-  })
-
   it("takes a link the node refused back again at once, asking for an approval", async () => {
     const run = harness({ links: ["link-1"] })
     await run.store.put(
@@ -212,7 +201,7 @@ describe("a move the pay's approval covers", () => {
     )
     run.deps.move.refund = vi.fn(async (_l: string, onTxHash: TxHashCallback) => {
       await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
-      throw new Error("Invalid tx: Existing nullifier")
+      throw rejection()
     })
     const refused = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
     const link = refused.record.refunds?.links[0]
