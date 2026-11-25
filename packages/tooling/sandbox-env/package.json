@@ -50,7 +50,8 @@
     "@oxide/tee-enclave": "workspace:*",
     "dotenv": "^16.4.7",
     "tsx": "^4.7.0",
-    "viem": "2.57.1"
+    "viem": "2.57.1",
+    "@obsidion/l1-contracts": "workspace:*"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.14",

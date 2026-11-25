@@ -20,14 +20,12 @@ import {
   type ContractFunctionInteraction,
 } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import {
-  OxidePortalAbi,
-  OxidePortalContract,
-  SipaIntent,
-  deployForwardingTable,
-  SIPAFactoryAbi,
-} from "@oxide/l1-contracts"
-import { MockSUsdsAbi } from "@oxide/l1-contracts/abis/MockSUsds.js"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { deployForwardingTable } from "@obsidion/l1-contracts/deploy/index.js"
+import { SIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { MockSUsdsAbi } from "@obsidion/l1-contracts/abis/MockSUsds.js"
 import {
   createPublicClient,
   createWalletClient,

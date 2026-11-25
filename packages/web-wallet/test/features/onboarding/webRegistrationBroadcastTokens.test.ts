@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
 import type { Address } from "viem"
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { Network } from "@obsidion/core/constants"
 import { deploymentOfTuples, type OxideDeploymentTable } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"

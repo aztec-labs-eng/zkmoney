@@ -3,7 +3,7 @@
  * pending until the old portals ran every refund or L2 dropped its broadcast. A closed tab resumes
  * the check in the wallet runtime.
  */
-import { OxidePortalAbi } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import type { Address, Hex, PublicClient } from "viem"
 import {
   OldVersionWithdrawalStorage,

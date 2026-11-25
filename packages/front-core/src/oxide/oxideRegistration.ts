@@ -1,5 +1,5 @@
 import type { Pace } from "@obsidion/core/cadence"
-import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
+import type { LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
 /**
  * Deposit-gated name registration (registration-fee.md: registration by deposit). The name is
  * registered by funding a registration SIPA whose address commits to the record and the owner's
@@ -25,15 +25,11 @@ import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
  */
 
 import { type Address, type Hex, zeroAddress } from "viem"
-import {
-  buildR1InstallUserOp,
-  computeUserOpHash,
-  type AuthKeyEntry,
-  type R1InstallArg,
-  type R1InstallGas,
-  type R1PublicKeyArg,
-  type UserRecordArg,
-} from "@oxide/l1-contracts"
+import { buildR1InstallUserOp, type R1InstallGas } from "@obsidion/l1-contracts/r1_install.js"
+import { computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
+import type { AuthKeyEntry, R1PublicKeyArg } from "@obsidion/l1-contracts/account.js"
+import type { R1InstallArg } from "@obsidion/l1-contracts/intent.js"
+import type { UserRecordArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import {
   EMPTY_SIGNED_TERMS,
   type DomainAuthArg,

@@ -24,9 +24,9 @@ auto_detect_solc = false
 bytecode_hash = "none"
 remappings = [
   "@core/=../../../vendor/oxide/l1-contracts/src/core/",
-  "@periphery/=src/periphery/",
   # Oxide keeps ProverSubsidy and the Errors library it reads.
   "@periphery/ProverSubsidy.sol=../../../vendor/oxide/l1-contracts/src/periphery/ProverSubsidy.sol",
+  "@periphery/=src/periphery/",
   "../../../vendor/oxide/l1-contracts/:@periphery/=../../../vendor/oxide/l1-contracts/src/periphery/",
   "@generated/=../../../vendor/oxide/l1-contracts/src/generated/",
   "@aztec/=../node_modules/@aztec-foundation/l1-artifacts/l1-contracts/src/",
@@ -43,7 +43,6 @@ remappings = [
   "@account-abstraction/contracts/=../node_modules/@account-abstraction/contracts/",
   "@nitro-validator/=../../../vendor/oxide/l1-contracts/.deps/nitro-validator/src/",
   "@solarity/libs/=../../../vendor/oxide/l1-contracts/.deps/solidity-lib/contracts/libs/",
-  "@test/=test/",
   # The test fixtures Oxide keeps.
   "@test/fixtures/MockCertManager.sol=../../../vendor/oxide/l1-contracts/test/fixtures/MockCertManager.sol",
   "@test/fixtures/MockInbox.sol=../../../vendor/oxide/l1-contracts/test/fixtures/MockInbox.sol",
@@ -53,6 +52,7 @@ remappings = [
   "@test/fixtures/MockRegistry.sol=../../../vendor/oxide/l1-contracts/test/fixtures/MockRegistry.sol",
   "@test/fixtures/MockRollup.sol=../../../vendor/oxide/l1-contracts/test/fixtures/MockRollup.sol",
   "@test/mocks/MintableToken.sol=../../../vendor/oxide/l1-contracts/test/mocks/MintableToken.sol",
+  "@test/=test/",
   "forge-std/=../node_modules/@aztec-foundation/l1-artifacts/l1-contracts/lib/forge-std/src/"
 ]
 

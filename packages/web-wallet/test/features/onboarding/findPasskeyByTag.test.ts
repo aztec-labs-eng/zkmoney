@@ -114,7 +114,7 @@ const {
   parseKeyMetadata,
   sealMasterKey,
 } = await import("@obsidion/front-core")
-const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
+const { predictAccountAddressLocally } = await import("@obsidion/l1-contracts/account.js")
 
 const ADDR = `0x${"aa".repeat(32)}`
 const OTHER = `0x${"bb".repeat(32)}`

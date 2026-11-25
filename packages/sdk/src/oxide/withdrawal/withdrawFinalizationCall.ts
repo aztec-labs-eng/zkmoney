@@ -29,7 +29,7 @@ import {
   verifyWithdrawalInTx,
   type VerifiedWithdrawalInTx,
 } from "@oxide/oxide-client/withdrawal_in_tx.js"
-import { encodeExecutorRelayerPayload } from "@oxide/oxide-lib/executor.js"
+import { encodeExecutorRelayerPayload } from "@obsidion/l1-contracts/executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { decodeFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 

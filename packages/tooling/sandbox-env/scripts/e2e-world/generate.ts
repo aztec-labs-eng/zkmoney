@@ -144,7 +144,8 @@ try {
     const { registerLiveEnclave } = await import("../lib/oxideTeeRegistration.js")
     const { createAztecNodeClient } = await import("@aztec-labs/aztec.js/node")
     const { createExtendedL1Client } = await import("@aztec-labs/ethereum/client")
-    const { OxidePortalContract, TeeRegistryContract } = await import("@oxide/l1-contracts")
+    const { OxidePortalContract } = await import("@oxide/l1-contracts/oxide_portal.js")
+    const { TeeRegistryContract } = await import("@oxide/l1-contracts/tee_registry.js")
     const { foundry } = await import("viem/chains")
     const { readSandboxManifest, sandboxPortal, sandboxTuple } = await import(
       "../sandboxManifest.js"

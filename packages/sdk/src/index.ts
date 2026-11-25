@@ -45,7 +45,7 @@ export {
   type BackupSweepQuote,
 } from "./oxide/tip/l1OperationQuote.js"
 export type { PlainWithdrawalContext } from "./oxide/withdrawal/plainWithdrawal.js"
-export { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
+export { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
 export { Fr } from "@aztec-labs/aztec.js/fields"
 export * from "./email/index.js"
 export * from "./feePaymentMethod/index.js"

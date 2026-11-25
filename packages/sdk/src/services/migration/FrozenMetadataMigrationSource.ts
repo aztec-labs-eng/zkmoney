@@ -1,12 +1,12 @@
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { TxHash, TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
-import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
+import { broadcastL1Operation } from "@obsidion/app-client/broadcaster_calls.js"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
-} from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import type {
   FrozenMigrationFundingBatch,
   FrozenRefundKind,

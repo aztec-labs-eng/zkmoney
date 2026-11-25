@@ -1,14 +1,14 @@
 /**
  * The asks in `REGISTRATION_ASK_DEPOSIT_TOTAL` must clear the floors of the schedules the account
  * service signs, read from the secrets manifest's defaults, after the stablecoin swap's worst-case
- * loss. The swap's slippage bound comes from the vendored oxide pin's `ThreePoolLib.sol`, read as
+ * loss. The swap's slippage bound comes from @obsidion/l1-contracts' `ThreePoolLib.sol`, read as
  * text.
  */
 
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
-import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
+import { REGISTRATION_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/index.js"
 import {
   REGISTRATION_ASK_DEPOSIT_TOTAL,
   REGISTRATION_SCHEDULE_DEFAULTS,
@@ -17,9 +17,9 @@ import {
 } from "@obsidion/core/constants"
 import type { RegistrationKind, RegistrationSchedule } from "@obsidion/core/types"
 
-const OXIDE = resolve(__dirname, "../../../../../vendor/oxide")
+const L1_CONTRACTS = resolve(__dirname, "../../../../l1-contracts/solidity")
 const threePoolLibSource = readFileSync(
-  resolve(OXIDE, "l1-contracts/src/periphery/ThreePoolLib.sol"),
+  resolve(L1_CONTRACTS, "src/periphery/ThreePoolLib.sol"),
   "utf8",
 )
 

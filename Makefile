@@ -17,7 +17,7 @@
 #         ├─ contracts ───┴─ e2e-runtime ─┬─ chain-tests (also waits for web-deps)
 #         │               │               ├─ e2e-world (also waits for web-deps) ── wallet-dist ── e2e-tests
 #         │               │               └─ v5-tests (full only; also waits for web-deps and v5-deps)
-#         │               └─ v5-deps (its runner fetch imports @oxide/migration-lib)
+#         │               └─ v5-deps (its runner fetch imports @obsidion/migration-lib)
 #         ├─ isolated-tests (full only)
 #         └─ desktop-deps
 #

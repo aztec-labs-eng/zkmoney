@@ -55,7 +55,7 @@ import {
   type PersistedRotation,
   type RotationIntent,
 } from "@obsidion/sdk"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"

@@ -23,6 +23,7 @@ import {
 import { readVaultMove } from "../../../src/oxide/holdings/moveBurns.js"
 import { buildVaultSwap, compileVaultSwap } from "../../../src/oxide/holdings/vaultSwapRoute.js"
 import type { VaultSwapArgs } from "../../../src/oxide/holdings/vaultSwapRoute.js"
+import { finalizationRequestCallFor } from "@obsidion/app-client/withdrawal_finalization_request.js"
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import {
@@ -189,11 +190,11 @@ async function batchCalls(
       operations: [
         {
           ...(operation as object),
-          finalizationRequestBroadcastParams: {
-            broadcaster: tiered,
+          buildFinalizationRequestCall: finalizationRequestCallFor({
+            broadcaster: tiered as never,
             portal: EthAddress.fromString(PORTAL_A),
             payoutToken: EthAddress.fromString(VAULT_A),
-          },
+          }),
         },
       ],
       buildOperationCall: () => interaction("withdraw"),

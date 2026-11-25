@@ -1,5 +1,5 @@
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { depositPayoutTokenFor, depositTokensFor } from "@oxide/l1-contracts"
+import { depositPayoutTokenFor, depositTokensFor } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
   feeTokenRow,
   sipaIntentRow,

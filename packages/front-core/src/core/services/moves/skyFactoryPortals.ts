@@ -1,4 +1,4 @@
-import { SkyEscrowFactoryAbi } from "@oxide/experiments/sky/sky_savings.js"
+import { SkyEscrowFactoryAbi } from "@obsidion/app-client/sky/sky_savings.js"
 import type { Address, PublicClient } from "viem"
 
 /** The two portals a Sky escrow factory's escrows deposit into: DAI's moving out, sUSDS's moving in. */

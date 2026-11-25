@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { SourceExecutorCall, SourceRefundRuntime } from "@obsidion/core/types"
-import { L1OperationConditionKind } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { L1OperationConditionKind } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { frozenRuntimeFromSourceGeneration } from "../../../src/services/migration/sourceGenerationRuntime.js"
 
 const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`

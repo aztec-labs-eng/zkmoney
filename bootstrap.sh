@@ -223,8 +223,7 @@ function contracts {
 # Each vendored oxide package's dest, as build-oxide-tee.mjs compiles it.
 function oxide_dests {
   local d
-  for d in oxide-lib-tee oxide-lib resolver-lib tee-enclave l1-contracts refund-proof oxide-client experiments \
-    migration-lib; do
+  for d in oxide-lib-tee oxide-lib tee-enclave l1-contracts refund-proof oxide-client; do
     echo "vendor/oxide/yarn-project/$d/dest"
   done
 }
@@ -254,6 +253,8 @@ function oxide_build {
 function web_deps_outputs {
   local d
   for d in $(web_deps_dirs); do [ -d "$d/dist" ] && echo "$d/dist"; done
+  # The ABIs that @obsidion/l1-contracts' build generates from its forge output: consumers typecheck its source.
+  echo packages/l1-contracts/src/abis
 }
 function build_web_deps {
   pnpm $(web_deps_filters) --filter '!@obsidion/oxide-build' -r --if-present run build
@@ -323,7 +324,8 @@ function app_builds {
 # v5 bundle (generation-v5's dist, with the workflow's GITHUB_TOKEN or a developer's GH_TOKEN), and Oxide's pinned v5
 # source runner (with OXIDE_PAT). The suite also starts a local network, so it needs the toolchain on any run.
 function v5_deps_patterns {
-  printf '%s\n' "${roots[@]}" '^packages/generation-v5/' '^packages/core/src/types/sourceGeneration\.ts$'
+  printf '%s\n' "${roots[@]}" '^packages/generation-v5/' '^packages/core/src/types/sourceGeneration\.ts$' \
+    '^packages/migration-lib/migration/sources\.json$'
 }
 # A push that changes the bundle inputs starts ci-generation-v5 beside this run, and it publishes the new bundle about
 # 12 minutes in. So a push run (no PR_NUMBER) waits, up to 30 minutes, while that commit's ci-generation-v5 run is

@@ -88,7 +88,7 @@ const signInDeps: WebSignIn = {
   commit: commitSecret,
   handOff: handOffAccount,
 }
-const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
+const { predictAccountAddressLocally } = await import("@obsidion/l1-contracts/account.js")
 /** The L1 account the installed-key read predicts for a master key under the catalog's factory. */
 const accountOf = (secret: Fr) =>
   predictAccountAddressLocally(FACTORY, deriveBootstrapKey(secret).address)

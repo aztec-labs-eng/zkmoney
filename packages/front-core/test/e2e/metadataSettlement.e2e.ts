@@ -10,9 +10,11 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { BroadcasterContract, bootstrapKeyProof, getBroadcasterArtifact } from "@obsidion/sdk"
-import { SIPAAbi, getBootstrapOwner, setResolverOperator } from "@oxide/l1-contracts"
-import { MigrationExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
-import { readRecordUpdateResult } from "@oxide/oxide-client/record_update.js"
+import { SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { getBootstrapOwner } from "@obsidion/l1-contracts/account.js"
+import { setResolverOperator } from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { MigrationExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { readRecordUpdateResult } from "@obsidion/app-client/record_update.js"
 import {
   createWalletClient,
   erc20Abi,

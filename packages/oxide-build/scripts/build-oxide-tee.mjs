@@ -81,21 +81,15 @@ const REFUND_CIRCUITS = [
 ]
 
 // Build oxide-lib-tee before oxide-lib, which re-exports its shared protocol types.
-// resolver-lib mirrors resolver_circuit/content_hash.nr (SIPA-resolution parity) and depends on oxide-lib.
 // tee-enclave hosts LocalTeeSigner (the sandbox in-process signer) and depends on oxide-lib.
 // refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
-// experiments holds the experiments' clients and depends on l1-contracts and oxide-client.
-// migration-lib holds the source-runner protocol and has no @oxide/* deps.
 const PACKAGES = [
   "oxide-lib-tee",
   "oxide-lib",
-  "resolver-lib",
   "tee-enclave",
   "l1-contracts",
   "refund-proof",
   "oxide-client",
-  "experiments",
-  "migration-lib",
 ]
 
 function newestMtime(dir) {
@@ -125,7 +119,7 @@ function run(cmd, args, cwd) {
 // where git is unavailable but the stamp is still wanted.
 const VENDOR_SHA_STAMP = resolve(L1_DIST, ".vendor-sha")
 const exportManifest = resolve(REPO_ROOT, "EXPORT-MANIFEST.json")
-// The public export omits test-only packages such as migration-lib.
+// The public export can omit a package, which it then does not build.
 const exportedPackages = existsSync(exportManifest)
   ? JSON.parse(readFileSync(exportManifest, "utf8")).oxidePackages
   : undefined
@@ -230,11 +224,9 @@ if (!tsc) {
 // the submodule tree (untracked); cleaner than editing the vendored tsconfig.
 //
 // EXTRA_EXCLUDES drops files that pull in an @oxide package we deliberately
-// don't build. oxide-client's broadcaster.ts, sipa_events.ts and token.ts import the
-// generated @oxide/noir-contracts.js bindings, and the barrel index.ts
-// re-exports them, so all four drop out. Consumers import oxide-client's
-// bindings-free subpaths (broadcaster_calls.js, sipa_event_calls.js,
-// withdraw_escrows/swap.js, …), never the barrel.
+// don't build. oxide-client's token.ts imports the generated @oxide/noir-contracts.js
+// bindings, so it drops out, and so does the barrel index.ts: consumers import
+// oxide-client's bindings-free subpaths (l2_operations.js, types.js, …), never the barrel.
 //
 // tee-enclave's src/testing/ holds worker entrypoints that only its own *.test.ts
 // spawn, by URL, for Node to run under native type stripping — so they import with
@@ -242,7 +234,7 @@ if (!tsc) {
 // (and that in turn forbids emit). Excluding the whole directory keeps them out of a
 // build that emits, and covers any worker oxide adds later.
 const EXTRA_EXCLUDES = {
-  "oxide-client": ["src/broadcaster.ts", "src/sipa_events.ts", "src/token.ts", "src/index.ts"],
+  "oxide-client": ["src/token.ts", "src/index.ts"],
   "tee-enclave": ["src/testing/**"],
 }
 

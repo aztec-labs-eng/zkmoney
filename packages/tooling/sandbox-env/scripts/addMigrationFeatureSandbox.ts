@@ -13,9 +13,13 @@
 import { parseArgs } from "util"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { deployMigrationExecutor } from "@oxide/l1-contracts/deploy/deploy_migration_executor.js"
-import { findMigrationFeature, type DeploymentFeature } from "@oxide/l1-contracts/migration.js"
-import { DepositSubsidyAbi, MigrationSubsidyAbi, MintableTokenAbi } from "@oxide/l1-contracts"
+import { deployMigrationExecutor } from "@obsidion/l1-contracts/deploy/deploy_migration_executor.js"
+import { findMigrationFeature, type DeploymentFeature } from "@obsidion/l1-contracts/migration.js"
+import {
+  DepositSubsidyAbi,
+  MigrationSubsidyAbi,
+  MintableTokenAbi,
+} from "@obsidion/l1-contracts/artifacts.js"
 import {
   formatUnits,
   getAddress,

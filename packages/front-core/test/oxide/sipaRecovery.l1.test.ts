@@ -33,15 +33,16 @@ import {
   deployForwardingTable,
   DEFAULT_FORWARDING_TABLE_INTENTS,
   deployOxideAccountFactory,
+} from "@obsidion/l1-contracts/deploy/index.js"
+import {
   predictAccountAddress,
   encodeAccountInitCode,
-  MintableTokenAbi,
-  MintableTokenBytecode,
-  predictSIPA,
   getAuthKeys,
-} from "@oxide/l1-contracts"
-import { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+} from "@obsidion/l1-contracts/account.js"
+import { MintableTokenAbi, MintableTokenBytecode } from "@obsidion/l1-contracts/artifacts.js"
+import { predictSIPA } from "@obsidion/l1-contracts/sipa_factory.js"
+import { predictLegacySIPA } from "@obsidion/l1-contracts/legacy_sipa.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { startL1Sim } from "@obsidion/l1-sim"
 import { buildDepositIntent, deriveRecoveryAddress } from "@obsidion/sdk"
 import {

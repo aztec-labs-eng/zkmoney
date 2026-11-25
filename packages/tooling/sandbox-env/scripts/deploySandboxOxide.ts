@@ -49,7 +49,11 @@ import {
   SANDBOX_REGISTRATION_BENEFICIARY_ID,
   SERVICE_PORTS,
 } from "@obsidion/core/constants"
-import { getHardcodedArtifact } from "@obsidion/contracts"
+import {
+  BroadcasterContract,
+  getBroadcasterArtifact,
+  getHardcodedArtifact,
+} from "@obsidion/contracts"
 import {
   claimFpcPasswordHash,
   getClaimFpcInstance,
@@ -73,40 +77,41 @@ import {
 export { createAztecDeploymentWallet }
 import {
   DepositSubsidyAbi,
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
+  NamePortalAbi,
+  MintableTokenAbi,
+  MintableTokenBytecode,
+  RegistrationControllerAbi,
+  StablecoinWithdrawalSubsidyAbi,
+} from "@obsidion/l1-contracts/artifacts.js"
+import {
   MockCertManagerAbi,
   MockCertManagerBytecode,
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
-  MockV3AggregatorAbi,
+} from "@oxide/l1-contracts/artifacts.js"
+import {
   MockCurve3PoolAbi,
   MockCurve3PoolBytecode,
   MockUniswapV2PairAbi,
   MockUniswapV2PairBytecode,
   MockUniversalRouterAbi,
   MockUniversalRouterBytecode,
-  MockV3AggregatorBytecode,
   MockWETH9Abi,
   MockWETH9Bytecode,
-  NamePortalAbi,
-  MintableTokenAbi,
-  MintableTokenBytecode,
-  RegistrationControllerAbi,
-  StablecoinWithdrawalSubsidyAbi,
-  ADD_PASSKEY_SWEEP_FEE,
+  deploySwapEscrowFactory,
+} from "@obsidion/l1-contracts/swap_on_withdraw.js"
+import { ADD_PASSKEY_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/deploy_forwarding_table.js"
+import {
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
-  SipaIntent,
   blessSIPAImplementation,
-  deployAddPasskeySIPA,
   deployForwardingTable,
-  deployFrozenDepositsRefundVerifier,
-  deployFrozenNotesRefundVerifier,
   deployOxideAccountFactory,
   deployOperationExecutor,
   deployOxidePaymaster,
   deployPlainWithdrawalExecutor,
-  deployPortalFactory,
-  deployProverSubsidy,
   deploySIPAImplementations,
   deployStablecoinWithdrawalExecutor,
   deployStablecoinWithdrawalSubsidy,
@@ -116,18 +121,28 @@ import {
   deploySIPAFactory,
   deploySIPAResolver,
   deployDepositSubsidy,
-  deploySwapEscrowFactory,
+} from "@obsidion/l1-contracts/deploy/index.js"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { deployAddPasskeySIPA } from "@obsidion/l1-contracts/deploy/deploy_sipa_implementations.js"
+import {
+  deployFrozenDepositsRefundVerifier,
+  deployFrozenNotesRefundVerifier,
+  deployPortalFactory,
+  deployProverSubsidy,
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
-  fundPaymaster,
+} from "@oxide/l1-contracts/deploy/index.js"
+import { fundPaymaster } from "@obsidion/l1-contracts/paymaster.js"
+import {
   readResolverOperator,
   setResolverOperator,
+} from "@obsidion/l1-contracts/account_metadata_registry.js"
+import {
   updateRegistrationController,
   updateResolver,
-  type OxidePortalContract,
-  type PortalArgs,
-  type PortalFactoryContract,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/name_registry.js"
+import type { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import type { PortalArgs, PortalFactoryContract } from "@oxide/l1-contracts/portal_factory.js"
 import { deployCanonicalEntryPoint, deployNameRegistryStack } from "@obsidion/sdk/test"
 import { deriveSchnorrSigningKey } from "@oxide/oxide-client/account_keys.js"
 import {
@@ -150,7 +165,6 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { BroadcasterContract } from "@oxide/noir-contracts.js/Broadcaster"
 
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
@@ -1595,7 +1609,10 @@ export async function deployLocalOxideSandbox(params: {
     )
 
     console.log("Deploying the L2 Broadcaster...")
-    const { contract: l2Broadcaster } = await BroadcasterContract.deploy(wallet).send({
+    const { contract: l2Broadcaster } = await BroadcasterContract.deploy(
+      wallet,
+      await getBroadcasterArtifact(),
+    ).send({
       from: from.getAddress(),
       fee: { paymentMethod },
     })

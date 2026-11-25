@@ -62,7 +62,6 @@
     "@noble/secp256k1": "^3.0.0",
     "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
-    "@oxide/experiments": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "@oxide/oxide-client": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
@@ -83,7 +82,9 @@
     "vitest": "^4.1.12",
     "webauthn-p256": "^0.0.10",
     "zod": "^4.4.3",
-    "@oxide/refund-proof": "workspace:*"
+    "@oxide/refund-proof": "workspace:*",
+    "@obsidion/app-client": "workspace:*",
+    "@obsidion/l1-contracts": "workspace:*"
   },
   "devDependencies": {
     "@aztec-foundation/bb.js": "v6.0.0",

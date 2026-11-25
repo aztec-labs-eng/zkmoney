@@ -26,8 +26,8 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { deployContract, deployMockLegacyDepositPool } from "@oxide/l1-contracts"
-import { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
+import { deployContract, deployMockLegacyDepositPool } from "@obsidion/l1-contracts/deploy/index.js"
+import { predictLegacySIPA } from "@obsidion/l1-contracts/legacy_sipa.js"
 import { startL1Sim } from "@obsidion/l1-sim"
 import { computeSIPAAddress } from "../../../../src/core/services/deposits/sipa"
 import {

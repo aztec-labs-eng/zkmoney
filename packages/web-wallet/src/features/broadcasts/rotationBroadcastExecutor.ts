@@ -38,7 +38,10 @@ import {
   type ObsidionWallet,
   type PersistedRotation,
 } from "@obsidion/sdk"
-import { encodeAddPasskeyIntentData, encodeAddPasskeyProofs } from "@oxide/l1-contracts"
+import {
+  encodeAddPasskeyIntentData,
+  encodeAddPasskeyProofs,
+} from "@obsidion/l1-contracts/add_passkey_intent.js"
 import type { Address, Hex } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"

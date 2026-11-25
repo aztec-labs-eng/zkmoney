@@ -23,7 +23,7 @@ import {
 } from "./endpointOverrides"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
 import { isDemoMode } from "../dev/demoFlag"
-import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
+import { MAINNET_CHAIN_ID } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
   CLAIM_FPC_FUNDING,
   l1ChainIdForNetwork,
