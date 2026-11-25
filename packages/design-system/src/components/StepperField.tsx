@@ -1,5 +1,5 @@
-import { useId } from "react"
 import { Icon } from "./Icon"
+import { TextField } from "./TextField"
 
 export interface StepperFieldProps {
   label: string
@@ -18,7 +18,7 @@ export interface StepperFieldProps {
   atMinimum?: boolean
 }
 
-/** A labeled amount with minus and plus buttons beside it, as the calculator's "Start with". */
+/** A TextField holding an amount, with minus and plus buttons inside it, as the calculator's "Start with". */
 export function StepperField({
   label,
   value,
@@ -30,39 +30,35 @@ export function StepperField({
   incrementLabel,
   atMinimum = false,
 }: StepperFieldProps) {
-  const id = useId()
   return (
-    <div className="zkm-stepper">
-      <label className="zkm-stepper__label" htmlFor={id}>
-        {label}
-      </label>
-      <span className="zkm-stepper__field">
-        <input
-          id={id}
-          className="zkm-stepper__input"
-          inputMode="decimal"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onBlur={onBlur}
-        />
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable zkm-stepper__step"
-          aria-label={decrementLabel}
-          disabled={atMinimum}
-          onClick={onDecrement}
-        >
-          <Icon name="minus" size={20} />
-        </button>
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable zkm-stepper__step"
-          aria-label={incrementLabel}
-          onClick={onIncrement}
-        >
-          <Icon name="plus" size={20} />
-        </button>
-      </span>
-    </div>
+    <TextField
+      className="zkm-stepper"
+      label={label}
+      value={value}
+      onChange={onChange}
+      onBlur={onBlur}
+      inputMode="decimal"
+      trailing={
+        <>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable zkm-stepper__step"
+            aria-label={decrementLabel}
+            disabled={atMinimum}
+            onClick={onDecrement}
+          >
+            <Icon name="minus" size={20} />
+          </button>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable zkm-stepper__step"
+            aria-label={incrementLabel}
+            onClick={onIncrement}
+          >
+            <Icon name="plus" size={20} />
+          </button>
+        </>
+      }
+    />
   )
 }
