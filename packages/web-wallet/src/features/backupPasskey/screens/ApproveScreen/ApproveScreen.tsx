@@ -4,7 +4,7 @@ import { fmt } from "../../../../lib/fmt"
 import { useDomLayoutEffect } from "../../../../ui/useDomEffect"
 import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { AddTracker, retryAction, stepCounter } from "../AddTracker/AddTracker"
-import { MoveFundsSheet } from "../MoveFundsScreen/MoveFundsScreen"
+import { MoveFundsScreen } from "../MoveFundsScreen/MoveFundsScreen"
 import moveCopy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
@@ -77,7 +77,7 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
   }
   if (pay)
     return (
-      <MoveFundsSheet ref={sheet} screen={screen} actions={actions} pay={pay} cancel={cancel} />
+      <MoveFundsScreen ref={sheet} screen={screen} actions={actions} pay={pay} cancel={cancel} />
     )
   // B8 until the payment's figures are read, while the driver publishes the deposit address.
   return (

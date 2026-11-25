@@ -56,7 +56,7 @@ const QUOTE_ANSWER_WITHIN_MS = 15_000
  * funding goes out the figures keep the choice it was priced with, so what they show is what the
  * burn carries.
  */
-export function MoveFundsSheet({
+export function MoveFundsScreen({
   screen,
   actions,
   pay,
