@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import {
   GlassCircleButton,
   GradientText,
@@ -7,12 +7,13 @@ import {
   SettingsRow,
   StatusPill,
 } from "@obsidion/web-ds"
-import { UNREAD, serviceStatus, type QueryState } from "@obsidion/front-core"
+import { UNREAD, type QueryState } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import type { AccountKeys, Row } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 import { AccountProtection } from "../features/backupPasskey/AccountProtection/AccountProtection"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
+import { useAccountKeys } from "../features/backupPasskey/useAccountKeys"
 import type { SheetFrom } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
@@ -146,12 +147,8 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const session = useSession()
-  const contracts = useStore(session.contractService, serviceStatus)
-  const { database, device, identity, page } = session
-  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const address = useStore(identity, (s) => s.value?.address)
-  const entry =
-    contracts === "ready" && walletBuilt && address ? session.accountKeys(address) : undefined
+  const { database, device } = session
+  const entry = useAccountKeys()
   const state: KeysState = useStore(entry ?? UNREAD)
   const names = useStore(device, (s) => s.passkeyNames)
   // The state a read the user asked for waits to see replaced.
@@ -176,18 +173,6 @@ export function PasskeysModal({
 
   // The record the host reads.
   const saved = useBackupRotation(session, typeof keys === "object" ? keys.owner : undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(() => {
-    if (
-      state.status === "ready" &&
-      !state.refreshing &&
-      state.error === undefined &&
-      typeof state.value === "object" &&
-      state.value.authKeyCount > 1
-    )
-      page.backupOnChain.set(true)
-  }, [page, state])
-
   const read: KeysRead =
     typeof keys === "object"
       ? {

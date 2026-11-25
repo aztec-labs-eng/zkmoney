@@ -187,11 +187,6 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   screening: Screenings
   /** Whether the notifications panel is open. */
   notificationsOpen: Store<boolean>
-  /**
-   * Set when the Passkeys sheet reads more than one key on the account. Held for the page, which
-   * serves one account; the next sign-in here writes the chain's key set to the record.
-   */
-  backupOnChain: Store<boolean>
   /** ENS names' addresses, looked up again on every read. */
   ensAddress: ReturnType<typeof ensAddresses>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
@@ -366,7 +361,6 @@ export function openPage(
       ? query<[name: string], Address | null>("ensAddress", { load: loaders.ensAddress, stale: 0 })
       : ensAddresses(query, () => chain.ensClient()),
     notificationsOpen: memoryStore(false),
-    backupOnChain: memoryStore(false),
     speedupEstimator: pageSpeedupEstimator(wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, engine.visible),
