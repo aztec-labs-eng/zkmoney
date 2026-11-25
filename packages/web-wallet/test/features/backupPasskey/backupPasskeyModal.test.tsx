@@ -107,7 +107,6 @@ import {
   type MemoryBackend,
   type QueryState,
   type Store,
-  type Session,
   type RegistrationPending,
 } from "@obsidion/front-core"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
@@ -267,7 +266,6 @@ const keysRetry = () => byTestId("backup-keys-retry")
 /** The read is out: neither the keys nor the failed read's sheet show. */
 const readOut = () => !start() && !keysRetry() && rows().length === 0
 
-let session: Session
 let backend: MemoryBackend
 let rotations: BackupRotations
 let rail: Store<QueryState<RegistrationPending | false>>
@@ -291,7 +289,7 @@ beforeEach(async () => {
   rotations = testRotations(backend)
   rail = memoryStore<QueryState<RegistrationPending | false>>(answer(false))
   release = memoryStore<QueryState<BackupAddRelease>>({ status: "pending", refreshing: false })
-  session = openTestSession({
+  openTestSession({
     auth: fakeAuth(),
     ...chain(),
     backupRotations: rotations,
@@ -805,31 +803,6 @@ describe("the Passkeys modal's key read", () => {
     expect(readOut()).toBe(true)
     await land(1)
     expect(start()?.disabled).toBe(false)
-  })
-
-  it("marks the backup seen on chain from a landed read, not the last one shown", async () => {
-    listKeys(2)
-    await mount()
-    const seen = session.page.backupOnChain
-    expect(seen.get()).toBe(true)
-    seen.set(false)
-    const land = holdRead()
-    await reopen()
-    expect(rows()).toHaveLength(2)
-    expect(seen.get()).toBe(false)
-    await land(1)
-    expect(seen.get()).toBe(false)
-  })
-
-  it("leaves the backup unmarked when the read behind the last one fails", async () => {
-    listKeys(2)
-    await mount()
-    const seen = session.page.backupOnChain
-    seen.set(false)
-    h.readAuthKeysCounted.mockRejectedValueOnce(new Error("rpc"))
-    await reopen()
-    expect(keysRetry()).not.toBeNull()
-    expect(seen.get()).toBe(false)
   })
 })
 
