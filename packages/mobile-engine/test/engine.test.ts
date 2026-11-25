@@ -6,7 +6,6 @@ import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
-  createContacts,
   matchWireNameHash,
   memoryBackend,
   memoryStore,
@@ -15,6 +14,7 @@ import {
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
+import { DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import { namehash } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
@@ -512,13 +512,16 @@ describe("engine sign-in with a passkey that carries no tag", () => {
   })
 
   /** What the account pays with under `tag`, over a node and a token that exist only here. */
-  const payingAs = (tag: string, sendToken: PaymentsDeps["token"]["sendToken"]) =>
+  type Paylinks = Awaited<ReturnType<PaymentsDeps["paylinks"]>>
+  const payingAs = (tag: string, createPaylinkContract: Paylinks["createPaylinkContract"]) =>
     openPayments({
       node: {
         getNodeInfo: () => Promise.resolve({ txsLimits: { gas: new Gas(1_000, 2_000) } }),
         getCurrentMinFees: () => Promise.resolve(new GasFees(1, 1)),
         getBlockData: () =>
-          Promise.resolve({ header: { globalVariables: { gasFees: new GasFees(3, 3) } } }),
+          Promise.resolve({
+            header: { globalVariables: { gasFees: new GasFees(3, 3), timestamp: 1n } },
+          }),
         getTxReceipt: () =>
           Promise.resolve({
             isMined: () => true,
@@ -534,11 +537,15 @@ describe("engine sign-in with a passkey that carries no tag", () => {
         tokenAddress: AztecAddress.fromStringUnsafe(TOKEN),
         fetchTokenInformation: () =>
           Promise.resolve({ address: TOKEN, name: "Dai", symbol: "DAI", decimals: 18 }),
-        sendToken,
       },
+      session: {} as PaymentsDeps["session"],
       prepare: () => Promise.resolve(),
       sponsor: () => Promise.resolve(AztecAddress.fromStringUnsafe(`0x${"0d".repeat(32)}`)),
-      paylinks: () => Promise.reject(new Error("no paylinks here")),
+      paylinks: () =>
+        Promise.resolve({
+          computeCommitmentHash: () => Promise.resolve(Fr.ZERO),
+          createPaylinkContract,
+        }),
       resolveTag: () =>
         Promise.resolve({
           status: "resolved",
@@ -548,7 +555,6 @@ describe("engine sign-in with a passkey that carries no tag", () => {
           sipaStealthPublicKey: { x: 1n, y: 2n },
           xmtpAddress: `0x${"6f".repeat(20)}`,
         }),
-      contacts: createContacts({ db: openDatabase(memoryBackend()), now: Date.now }),
       pace: { wait: () => Promise.resolve() },
       msk: new Fr(99n),
       tag,
@@ -562,16 +568,25 @@ describe("engine sign-in with a passkey that carries no tag", () => {
   const needsTag = (page: ReturnType<typeof running>) =>
     vi.waitFor(() => expect(page.states.at(-1)?.signIn?.step).toBe("needsTag"))
 
-  it("opens a v5-migrated account under the tag the person types, which Receive and a send carry", async () => {
-    const sendToken = vi.fn<PaymentsDeps["token"]["sendToken"]>(() =>
-      Promise.resolve({ txHash: Promise.resolve(TX), txPromise: Promise.resolve() } as never),
+  it("opens a v5-migrated account under the tag the person types, which Receive and a link carry", async () => {
+    const createPaylinkContract = vi.fn<Paylinks["createPaylinkContract"]>(() =>
+      Promise.resolve({
+        secret: new Fr(11n),
+        paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+        fallbackKeyHash: new Fr(12n),
+        classId: new Fr(13n),
+        chainId: 31_337,
+        rollupVersion: 7,
+        fallbackSecret: new Fr(14n),
+        txHash: TX,
+      }),
     )
     const opened: string[] = []
     const find = () =>
       Promise.resolve(
         migrated(async (tag) => {
           opened.push(tag)
-          return account({ tag, ...payingAs(tag, sendToken) })
+          return account({ tag, ...payingAs(tag, createPaylinkContract) })
         }),
       )
     const page = (open = running(() => Promise.resolve(booted({ find }))))
@@ -600,11 +615,11 @@ describe("engine sign-in with a passkey that carries no tag", () => {
       ok: true,
       value: { url: expect.stringContaining(`/pay/${TAG}#`) },
     })
-    // A send names its sender, so the payee sees @anothertest and not "Unknown sender".
-    expect(await page.request("send", action({ amount: "1", tag: "bob" }))).toMatchObject({
+    // A link names its sender, so the payee sees @anothertest and not "Unknown sender".
+    expect(await page.request("createPaylink", action({ amount: "1" }))).toMatchObject({
       ok: true,
     })
-    expect(sendToken.mock.calls[0]?.[2]).toMatchObject({ senderTag: TAG, recipientTag: "bob" })
+    expect(createPaylinkContract.mock.calls[0]?.[0]).toMatchObject({ senderTag: TAG })
   })
 
   it("asks for the tag before it deletes another account's data, so a cancel there deletes nothing", async () => {

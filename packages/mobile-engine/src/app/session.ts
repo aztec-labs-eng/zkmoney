@@ -4,6 +4,7 @@ import {
   createCatchUp,
   createChainReads,
   createClock,
+  createSubscriptionChecks,
   keyedService,
   memoryStore,
   openSession,
@@ -15,6 +16,8 @@ import {
   UpgradeActivity,
   type Page,
   type Session,
+  type SponsorSession,
+  type SubscriptionChecks,
   type TeeSignerSource,
   type TrackerRails,
 } from "@obsidion/front-core/headless"
@@ -28,6 +31,8 @@ export type MobilePage = ReturnType<typeof mobilePage>
 declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     page: MobilePage
+    auth: SponsorSession
+    subscriptionChecks: SubscriptionChecks
   }
 }
 
@@ -55,7 +60,8 @@ export function mobilePage(page: Page) {
   const speedupEstimator = pageSpeedupEstimator(wallet, config)
   return {
     ...page,
-    config: { ...config, holdings: undefined },
+    // The page holds no Savings and reads no retired rollup.
+    config: { ...config, holdings: undefined, sourceRollups: undefined },
     chain: {
       ...page.chain,
       holdings: reads.holdings,
@@ -72,37 +78,48 @@ export function mobilePage(page: Page) {
 }
 
 /**
- * The page's part of each Session: the shared refuel and operation Tasks. The page detects no
- * registrations, so the Task the core wakes for one does nothing.
+ * The page's part of each Session: the shared refuel and operation Tasks, and what a sponsored send
+ * reads. The page detects no registrations, so the Task the core wakes for one does nothing.
  */
-const mobileFront: SessionFront = (_core, _account, { fees, operations }) => ({
-  tasks: [operations.provingMarks, operations.settle, operations.interruptedSweep, fees.refuels],
-  named: {
-    registrationDetection: task("registrationDetection", {
-      needs: {},
-      every: "once",
-      run: async () => {},
-    }),
-  },
-  parts: {},
-  started: () => {},
-  close: () => {},
-})
+const mobileFront =
+  (page: MobilePage, auth: SponsorSession): SessionFront =>
+  (_core, _account, { fees, operations }) => ({
+    tasks: [operations.provingMarks, operations.settle, operations.interruptedSweep, fees.refuels],
+    named: {
+      registrationDetection: task("registrationDetection", {
+        needs: {},
+        every: "once",
+        run: async () => {},
+      }),
+    },
+    parts: { auth, subscriptionChecks: createSubscriptionChecks(page.query) },
+    started: () => {},
+    close: () => {},
+  })
 
 export interface AccountSessionDeps {
   /** The account a sign-in built, which the Session holds. */
   account: ObsidionAccount
   /** Main's token, which the Session builds on. */
   token: TokenService
+  /** The keys the account signs with, which a sponsored send's registration gate reads. */
+  keys: NonNullable<Awaited<ReturnType<SponsorSession["sessionKeys"]>>>
   teeSignerSource: TeeSignerSource
 }
 
 /** Opens the Session of the account at `address`, over the records the page keeps for it. */
 export function openAccountSession(
   page: MobilePage,
-  { account, token, teeSignerSource }: AccountSessionDeps,
+  { account, token, keys, teeSignerSource }: AccountSessionDeps,
 ): Session {
   const address = account.getAddress().toString()
+  const auth: SponsorSession = {
+    // No record names a payer: the account pays its own batches.
+    accountRecord: async () => undefined,
+    sessionKeys: async () => keys,
+    providerFor: refuse("backup passkey"),
+    recordFeePayer: refuse("fee payer record"),
+  }
   return openSession({
     namespace: { id: address, prefix: `activity/${address}/` },
     database: page.database,
@@ -127,7 +144,7 @@ export function openAccountSession(
       upgrades: UpgradeActivity.get({ getItem: async () => null, setItem: refuse("upgrade runs") }),
       oldVersionWithdrawals: () => memoryStore({ records: [], hydrated: true }).readonly,
     },
-    features: sessionTasks(page, mobileFront),
+    features: sessionTasks(page, mobileFront(page, auth)),
     page,
   })
 }

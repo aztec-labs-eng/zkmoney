@@ -144,7 +144,7 @@ export async function bootWallet(
           },
           networkId: identity.rollupAddress,
           contractService,
-          prover: heardTurns(page.payment),
+          prover: heardTurns(engine.prover, page.payment),
         },
       ),
     )

@@ -229,7 +229,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       getTuple: () => tuple,
       oxideClient: () => contracts.getOxideClient(),
     })
-    const session = openAccountSession(ctx.page, { account, token: main, teeSignerSource })
+    const session = openAccountSession(ctx.page, {
+      account,
+      token: main,
+      keys: { secretKey: found.msk, authProvider: provider },
+      teeSignerSource,
+    })
     const { teeSigner } = session
     // A sign-in and a balance need none of these, so each exists once a payment asks for it.
     const connected = async () => {
@@ -263,12 +268,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       node: wallet.node,
       account,
       token: main,
+      session,
       prepare: connected,
       sponsor: () => sponsor().ready(),
       paylinks: () => paylinks().ready(),
       pace: wallet.pace,
       resolveTag,
-      contacts: book,
       msk: found.msk,
       tag,
       network,

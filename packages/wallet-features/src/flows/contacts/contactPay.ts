@@ -31,10 +31,13 @@ import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
-/** The session a contact pay runs in: its sponsor's parts, the front's page and the account's requests. */
-export type ContactSession = Session & SponsorParts & { page: Page; requests: Requests }
+/** The session a contact send runs in: its sponsor's parts and the front's page. */
+export type SendSession = Session & SponsorParts & { page: Page }
 
-type ContactPayKit = AccountKit & { session: ContactSession; contacts: Contacts }
+/** The session a contact pay runs in: a send's, and the account's requests. */
+export type ContactSession = SendSession & { requests: Requests }
+
+type ContactPayKit = AccountKit & { session: SendSession; contacts: Contacts }
 
 /** The wallet token's logo and price, which a send's row keeps. */
 export type WalletAsset = { logo: string; price: number }
@@ -89,7 +92,7 @@ async function resolveContact(session: Pick<ContactSession, "page">, tag: string
  * settled. The chat draws them as a spinner, one tick, two ticks.
  */
 export function sendToContact(
-  session: ContactSession,
+  session: SendSession,
   args: {
     tag: string
     senderTag: string
@@ -123,7 +126,7 @@ export function sendToContact(
 
 async function sendToContactFlow(
   op: OperationHandle,
-  session: ContactSession,
+  session: SendSession,
   args: {
     tag: string
     senderTag: string

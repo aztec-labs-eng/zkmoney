@@ -14,9 +14,14 @@ import {
   paylinkWindows,
   randomCodeRequestId,
   RequestLinkMintError,
-  type Contacts,
+  TxInFlightError,
+  type Operations,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
+import {
+  sendToContact,
+  type SendSession,
+} from "@obsidion/wallet-features/flows/contacts/contactPay"
 import {
   DEFAULT_CONTRACTS,
   encodeLinkFragment,
@@ -47,21 +52,21 @@ export interface PaymentsDeps {
   node: AztecNode
   account: Pick<ObsidionAccount, "getAddress" | "makeSpendMetadataResolver">
   /** Main's token. */
-  token: Pick<TokenService, "fetchTokenInformation" | "sendToken" | "tokenAddress">
-  /** Gives the token what a send needs and a balance read does not: its TEE signer. */
+  token: Pick<TokenService, "fetchTokenInformation" | "tokenAddress">
+  /** The account's Session, which a payment to a name runs in. */
+  session: SendSession
+  /** Gives the Session's token what a send needs and a balance read does not: its TEE signer. */
   prepare(): Promise<unknown>
   /** The SponsorFPC's address, once the PXE holds the contract. */
   sponsor(): Promise<AztecAddress>
   paylinks(): Promise<Pick<PaylinkService, "createPaylinkContract" | "computeCommitmentHash">>
   /** Reads the account a name in its registered form is registered to. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
-  /** The account's contact book, which a payment adds its payee to. */
-  contacts: Pick<Contacts, "all" | "addOrMergeContact" | "addEntry">
   /** What the page's polls wait on. */
   pace: Pick<Pace, "wait">
   msk: Fr
   /** The account's name, which a payment carries and a request link asks for. */
-  tag?: string
+  tag: string
   network: Network
   /** What a request link names its rollup by. */
   networkId: string
@@ -88,6 +93,29 @@ export interface Payments {
   watch(txHash: string): Promise<Ending>
 }
 
+// ponytail: the app draws no token logo; the wallet token is a dollar.
+const WALLET_ASSET = { logo: "", price: 1 }
+
+/** The hash a send's Operation saved, before the node took the transaction. */
+const savedHash = (operations: Pick<Operations, "view" | "live">, ended: Promise<unknown>) =>
+  new Promise<string>((resolve) => {
+    const before = operations.live.get()
+    const off = operations.view.subscribe(() => {
+      const live = operations.live.get()
+      const { txHash } =
+        operations.view
+          .get()
+          .records.find(
+            (r) =>
+              !r.background && live.has(r.operationId) && !before.has(r.operationId) && r.txHash,
+          ) ?? {}
+      if (!txHash) return
+      off()
+      resolve(txHash)
+    })
+    void ended.then(off, off)
+  })
+
 /** A link's address: the short form when the create announced it, else the whole link. */
 export const paylinkUrl = (origin: string, link: PaylinkParams) =>
   `${origin}/link#${
@@ -110,6 +138,15 @@ export function openPayments(deps: PaymentsDeps): Payments {
     }
   }
 
+  const watch = async (txHash: string): Promise<Ending> => {
+    const ended = receiptOf(txHash)
+    for (;;) {
+      const ending = await ended()
+      if (ending) return ending
+      await deps.pace.wait(INCLUDED_POLL_MS)
+    }
+  }
+
   const included = async (txHash: string): Promise<Inclusion> => {
     const started = deps.now()
     const ended = receiptOf(txHash)
@@ -122,7 +159,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
     return (await ended()) ?? "unknown"
   }
 
-  /** The SponsorFPC pays for any account, but mainnet's holds no funds to pay with. */
+  /** The SponsorFPC pays a link for any account, but mainnet's holds no funds to pay with. */
   const offMainnet = () => {
     if (deps.network === Network.MAINNET)
       throw new WalletError("sponsorship.paused", "nothing pays this page's fees on mainnet")
@@ -162,17 +199,6 @@ export function openPayments(deps: PaymentsDeps): Payments {
     return units
   }
 
-  /**
-   * Paying someone makes them a contact, as the web wallet's send does. Someone not yet one is
-   * filed before the send, so its row shows their name, and added once the node takes it.
-   */
-  const filePayee = async (tag: string, address: string) => {
-    if ((await deps.contacts.all()).some((e) => e.tag === tag && !e.autoAdded)) return undefined
-    const contact = { name: tag, tag, address, verified: true }
-    await deps.contacts.addOrMergeContact({ ...contact, autoAdded: true })
-    return () => deps.contacts.addEntry(contact)
-  }
-
   return {
     async findTag({ tag }) {
       const found = await lookUp(tag)
@@ -184,34 +210,49 @@ export function openPayments(deps: PaymentsDeps): Payments {
     },
 
     async send({ amount, tag, note }) {
-      offMainnet()
-      const [payee, units, resolveSpendMetadata, paymentMethod] = await Promise.all([
-        lookUp(tag),
-        atomic(amount),
-        account.makeSpendMetadataResolver(),
-        fee(),
-        deps.prepare(),
-      ])
-      if (!payee.address)
-        throw new WalletError("contact.unregistered", `${payee.tag} names no account here`)
-      const addPayee = await bestEffort("unknown", filePayee(payee.tag, payee.address))
-      const sent = await token.sendToken(
-        AztecAddress.fromStringUnsafe(payee.address),
-        units.toString(),
+      const payee = normalizeTag(tag)
+      if (!payee) throw new WalletError("name.invalid", `"${tag}" is not a name`)
+      const { session } = deps
+      await deps.prepare()
+      const sending = sendToContact(
+        session,
         {
-          useRawAmount: true,
-          resolveSpendMetadata,
-          recipientTag: payee.tag,
-          ...(deps.tag && { senderTag: deps.tag }),
-          ...(note && { memo: note }),
-          sendOptions: { from, fee: { paymentMethod } },
-          silent: true,
+          tag: payee,
+          senderTag: deps.tag,
+          amountDisplay: amount,
+          ...(note && { note }),
+          // Paying someone makes them a contact; a saved contact stays as it is.
+          saveContact: true,
+          walletAsset: WALLET_ASSET,
         },
+        () => {},
       )
-      // `included` reports the block; this promise only needs its rejection heard.
-      void bestEffort("tx.failed", sent.txPromise)
-      const txHash = await sent.txHash
-      if (addPayee) void bestEffort("unknown", addPayee())
+      // `included` reports the block, and the race below reports a failure before it.
+      let ended = false
+      void sending.then(
+        () => (ended = true),
+        () => (ended = true),
+      )
+      const txHash = await Promise.race([
+        savedHash(session.operations, sending),
+        sending.then((sent) => sent.txHash),
+      ])
+      // The Operation saves the hash before the node has the transaction.
+      const taken = async () => {
+        const hash = TxHash.fromString(txHash)
+        while (!ended) {
+          const receipt = await bestEffort("unknown", node.getTxReceipt(hash))
+          if (receipt?.isPending() || receipt?.isMined()) return
+          await deps.pace.wait(INCLUDED_POLL_MS)
+        }
+      }
+      await Promise.race([
+        taken(),
+        sending.catch((e) => {
+          // Past the submit, the transaction may still land.
+          if (!(e instanceof TxInFlightError)) throw e
+        }),
+      ])
       return { txHash, included: included(txHash) }
     },
 
@@ -238,7 +279,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
           ),
           masterSecret: deps.msk,
           ...(note && { memo: note }),
-          ...(deps.tag && { senderTag: deps.tag }),
+          senderTag: deps.tag,
         },
         kind,
         { resolveSpendMetadata, sendOptions: { from, fee: { paymentMethod } } },
@@ -251,9 +292,6 @@ export function openPayments(deps: PaymentsDeps): Payments {
     },
 
     async createRequestLink({ amount, note }) {
-      // A payer sends to the name the link carries, so an account without one cannot ask.
-      if (!deps.tag)
-        throw new WalletError("contact.unavailable", "the passkey carries no name to ask for")
       const { address, decimals, symbol } = await token.fetchTokenInformation()
       try {
         const { url } = mintRequestLink({
@@ -279,13 +317,6 @@ export function openPayments(deps: PaymentsDeps): Payments {
       }
     },
 
-    async watch(txHash) {
-      const ended = receiptOf(txHash)
-      for (;;) {
-        const ending = await ended()
-        if (ending) return ending
-        await deps.pace.wait(INCLUDED_POLL_MS)
-      }
-    },
+    watch,
   }
 }
