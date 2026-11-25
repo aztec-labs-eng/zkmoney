@@ -341,8 +341,8 @@ body {
 .hint {
   display: grid;
   gap: 8px;
-  color: #fdfdfd;
-  font: 700 17px/22px var(--sen);
+  color: #bfc2d7;
+  font: 15px/20px var(--sen);
   text-align: center;
 }
 

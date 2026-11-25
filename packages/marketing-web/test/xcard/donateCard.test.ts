@@ -107,11 +107,17 @@ describe("the donation card", () => {
     expect(card.openTab).toHaveBeenCalledWith(donateUrl(WALLET, LINK, MAX_DOLLARS))
   })
 
-  it("framed by another site, copies the chosen amount's wallet link and opens nothing", async () => {
-    const copyText = vi.fn(async () => false)
+  it("framed by another site, copies the tapped amount's wallet link and opens nothing", async () => {
+    const copyText = vi.fn(async () => true)
+    const preset = mount({ copyText })
+    await settle()
+    expect(preset.donate()).toBeNull()
+    preset.root.querySelector<HTMLButtonElement>(".pill:not(.selected)")!.click()
+    await settle()
+    expect(copyText).toHaveBeenCalledWith(donateUrl(WALLET, LINK, 10))
+    copyText.mockResolvedValue(false)
     const card = mount({ amount: 75, copyText })
     await settle()
-    expect(card.donate()).toBeNull()
     card.root.querySelector<HTMLButtonElement>("button.donate")!.click()
     await settle()
     expect(copyText).toHaveBeenCalledWith(donateUrl(WALLET, LINK, 75))
