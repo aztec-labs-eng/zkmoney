@@ -85,7 +85,6 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
     return (
       <SheetShell
         ref={sheet}
-        eyebrow={fmt(copy.step, { step: screen.progress.step })}
         hero={hero}
         title={fmt(copy.title, { kind })}
         lead={failure?.kind === "declined" ? copy.closed : copy.lead}
