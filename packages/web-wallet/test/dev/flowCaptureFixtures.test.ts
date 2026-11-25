@@ -17,7 +17,7 @@ import { demoClaimFragments, demoFundingTxHash } from "../../src/dev/demoFixture
 import {
   EmailPaylinkUnsupportedError,
   type SponsoredPaylinkDeps,
-} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { fundDeposit } from "../../scripts/ui-capture/fixtures/deposits"
 import { SIPA } from "../../scripts/ui-capture/fixtures/data"
 import { DesktopSendUnresolvedError } from "../../src/platform/desktopBridge"
@@ -186,6 +186,7 @@ describe("capture service boundary contracts", () => {
           tag: "ada",
           senderTag: "bob",
           amountDisplay: "24",
+          walletAsset: { logo: "", price: 1 },
         },
         (stage) => {
           if (stage === "proving") throw cancelled
@@ -230,6 +231,7 @@ describe("capture service boundary contracts", () => {
           tag: "ada",
           senderTag: "bob",
           amountDisplay: "24",
+          walletAsset: { logo: "", price: 1 },
         },
         () => {},
       ),

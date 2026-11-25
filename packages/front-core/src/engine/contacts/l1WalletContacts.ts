@@ -6,11 +6,33 @@ import { L1_PLACEHOLDER_NAME, isUserLabel, type Contact, type Contacts } from ".
 import type { EnsNames } from "../../core/services/ens"
 import { bestEffort, WalletError } from "../errors"
 import { task, type Task } from "../runtime/runtime"
+import type { RecordSet } from "../store/persistentStore"
 
 const UNKNOWN_PROVIDER = "unknown"
 
 /** Provider slug of the saved ether.fi Cash address; a real slug, so it never collapses into a manual row. */
 export const ETHERFI_PROVIDER = "etherfi"
+
+export const isEtherfiContact = (entry: Contact) =>
+  entry.addressKind === "ethereum-l1" && entry.l1Wallet?.provider === ETHERFI_PROVIDER
+
+/** The most recently used live ether.fi Cash address of `book`; undefined while it reads. */
+export function savedEtherfiAddress({
+  records,
+  loaded,
+  failed,
+}: RecordSet<Contact>): Address | null | undefined {
+  if (failed) return null
+  if (!loaded) return undefined
+  // A removed row is a tombstone that a later save revives.
+  const [row] = records
+    .filter((e) => {
+      const w = e.l1Wallet
+      return isEtherfiContact(e) && !!w && (!w.deletedAt || (w.lastUsedAt ?? 0) > w.deletedAt)
+    })
+    .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
+  return row ? (row.address as Address) : null
+}
 
 export interface UpsertDepositL1WalletContactParams {
   address: string

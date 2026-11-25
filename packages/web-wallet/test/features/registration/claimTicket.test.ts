@@ -7,13 +7,13 @@ import {
   NameTakenError,
   claimWith,
   type ClaimRequest,
-} from "@obsidion/wallet-features/engine/onboarding/tagClaim"
+} from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import {
   ticketSignupContinuation,
   ticketSignupRegistration,
-} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"

@@ -13,7 +13,7 @@ import { useSession } from "../../../../session/session"
 import { Modal } from "../../../../ui/Modal"
 import { DepositExitModal } from "../../DepositExitModal/DepositExitModal"
 import { FrozenDepositRefundModal } from "../FrozenDepositRefundModal"
-import { readStrandedToken } from "@obsidion/wallet-features/engine/deposit/strandedToken"
+import { readStrandedToken } from "@obsidion/wallet-features/flows/deposit/strandedToken"
 import copy from "@obsidion/wallet-features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal.copy"
 import { errorMessage } from "../../../../errors/catalog"
 

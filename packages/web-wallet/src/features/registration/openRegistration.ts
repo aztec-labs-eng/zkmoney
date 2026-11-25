@@ -9,8 +9,8 @@ import {
   registrationTagConfirmed,
   type OpenRegistration,
   type OpenRegistrationReads,
-} from "@obsidion/wallet-features/engine/registration/openRegistration"
-import { readRegistrationStage } from "@obsidion/wallet-features/engine/registration/registrationStage"
+} from "@obsidion/wallet-features/flows/registration/openRegistration"
+import { readRegistrationStage } from "@obsidion/wallet-features/flows/registration/registrationStage"
 import { useSession } from "../../session/session"
 
 /** Re-renders on every store a stage reads, over the session the view runs in, and returns it. */

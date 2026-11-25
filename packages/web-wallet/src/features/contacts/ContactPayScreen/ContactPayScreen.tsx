@@ -6,6 +6,8 @@ import { Modal } from "../../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
+  requestAmountBucket,
+  accountContacts,
   exceedsBalance,
   TxInFlightError,
   type Contact,
@@ -14,28 +16,32 @@ import {
   serviceStatus,
   amountBucket,
 } from "@obsidion/front-core"
+import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, fireEvent, lapTimer, requestAmountBucket } from "../../../lib/analytics"
+import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
-import { fireRequestOpened } from "@obsidion/wallet-features/engine/requestOpened"
+import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
 import { OperationHandOff } from "../../operations/OperationHandOff"
-import { RecipientNotUpgradedError, runContactPay, type PayStage } from "../contactPay"
+import {
+  RecipientNotUpgradedError,
+  runContactPay,
+  type PayStage,
+} from "@obsidion/wallet-features/flows/contacts/contactPay"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useUserFlowActive } from "../../operations/useOperations"
 import { useActionVerdict } from "../../actionGate"
 import { findContactEntry } from "@obsidion/wallet-features/contacts/contactsView"
-import { lookUpUnsavedContact } from "../unsavedContact"
+import { lookUpUnsavedContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
 import { PayAmountForm } from "../PayAmountForm"
 import { PayConfirmForm } from "../PayConfirmForm"
 import { PayWorking } from "../PayWorking"
 import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { accountContacts } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
@@ -247,6 +253,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               note: note.trim() || undefined,
               request,
               saveUnsavedRequester: savesPayee,
+              walletAsset: resolveAssetConstants(session.network).DAI,
             }
           : {
               mode: "request",

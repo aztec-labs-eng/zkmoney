@@ -37,9 +37,9 @@ const DAI = 10n ** 18n
 let moving = [{ token: "0xmain", cap: 5n * DAI }]
 /** What each balance the add moves holds on chain. */
 let held = 3n * DAI
-vi.mock("../../../../wallet-features/src/engine/backupPasskey/backupMoveTokens", async (importOriginal) => ({
+vi.mock("../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("../../../../wallet-features/src/engine/backupPasskey/backupMoveTokens")
+    typeof import("../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens")
   >()),
   readMoveBalances: async () =>
     moving.map(({ token, cap }) => ({

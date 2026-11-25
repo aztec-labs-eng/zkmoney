@@ -8,7 +8,7 @@ import {
   type PasskeyRequestScope,
   type PasskeyTelemetry,
 } from "@obsidion/passkey-web"
-import { openSignInFlow, signInIo } from "@obsidion/wallet-features/engine/onboarding/signInFlow"
+import { openSignInFlow, signInIo } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
 import { browserHost } from "../../../src/app/browserHost"
 import { signInDeps } from "../../../src/features/identity/signInDeps"
 import { passkeyTelemetry } from "../../../src/lib/passkeyTelemetry"

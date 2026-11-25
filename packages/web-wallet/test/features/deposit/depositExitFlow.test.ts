@@ -23,10 +23,10 @@ import {
   type DepositExitDeps,
   type DepositExitInputs,
   type ExitAction,
-} from "@obsidion/wallet-features/engine/deposit/depositExitFlow"
+} from "@obsidion/wallet-features/flows/deposit/depositExitFlow"
 import { signInDeps } from "../../../src/features/identity/signInDeps"
 import { askRules } from "../../../src/features/registration/askRules"
-import { GateCancelledError } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import { GateCancelledError } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { closeSession } from "../../../src/session/session"
 import { seedRegistration } from "../../support/registrationFixtures"
 import { openTestSession } from "../../support/session"

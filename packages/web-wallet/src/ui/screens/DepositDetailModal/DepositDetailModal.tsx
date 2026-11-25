@@ -20,7 +20,7 @@ import {
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import walletLineIcon from "../../../assets/deposit/wallet-line.svg"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
-import { addDollars, bridgeFeeUsd } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+import { addDollars, bridgeFeeUsd } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { OriginTokenIcon } from "../../CoinIcon/CoinIcon"
 import { depositTokenIcon } from "../../CoinIcon/coinIcons"
 import { ChainIcon } from "../../ChainIcon/ChainIcon"
