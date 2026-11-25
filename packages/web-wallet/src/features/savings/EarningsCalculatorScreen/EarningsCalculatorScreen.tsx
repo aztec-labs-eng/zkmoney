@@ -2,7 +2,8 @@ import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { atOrBelow, SecondaryPage } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
-import { useActionGuard } from "../../actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { isDemoMode } from "../../../dev/demoFlag"
 import { useSession } from "../../../session/session"
 import {
   ActivityDetailHost,
@@ -18,7 +19,7 @@ import {
   selectOfferedRate,
   selectSavingsRate,
 } from "@obsidion/front-core"
-import { useSavings } from "../useSavings"
+import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
 import copy from "./EarningsCalculatorScreen.copy"
 
 /** The calculator's page, under Savings. */
@@ -35,13 +36,14 @@ export function EarningsCalculatorScreen() {
 
 function Calculator() {
   const navigate = useNavigate()
-  const guard = useActionGuard()
+  const session = useSession()
+  const guard = useActionGuard(session, isDemoMode())
   const phone = usePhoneLayout()
   // At the compact width the form and the chart no longer fit side by side, so they stack as on a phone.
   const stacked = useMediaQuery(atOrBelow("compact"))
-  const { balances } = useSession()
+  const { balances } = session
   const balance = useStore(balances.view)
-  const savings = useSavings()
+  const savings = useSavings(session)
   const { feed } = useActivityHost()
   // The account's own rate across what it holds; with nothing held, the rate Savings offers.
   const own = selectSavingsRate(savings, feed.arriving.savingsInto)
