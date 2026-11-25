@@ -82,12 +82,8 @@ import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitW
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
-  public: `Over the ${formatPublicLimit()} limit. Ask the requester for a new request with a smaller amount.`,
-  protocol:
-    "Over the network's maximum per deposit. Ask the requester for a new request with a smaller amount.",
-  // The capacity line says why; this says what it holds.
-  capacity: "Copy and scan are paused until this payment fits current capacity.",
-  ceiling: "Ask the requester for a new request with a smaller amount.",
+  ...payCopy.overLimit,
+  public: fmt(payCopy.overLimit.public, { limit: formatPublicLimit() }),
 }
 
 export function ExternalWalletPayModal({
@@ -209,7 +205,7 @@ export function ExternalWalletPayModal({
     fitsNow !== undefined && maxSend !== undefined && fitsNow < maxSend
       ? tokenAmountLabel(fitsNow, decimals, token.symbol)
       : undefined
-  const capacityDetail = fitsLabel && `To fit current capacity, send at most ${fitsLabel}.`
+  const capacityDetail = fitsLabel && fmt(payCopy.capacityDetail, { amount: fitsLabel })
   // The address stays on screen, but nothing offers to pay an amount the limits or known capacity
   // refuse. The amount is never changed to fit.
   const over = fixedAmountLimits(route, valuation)?.over ?? capacityHold(eligibility)
@@ -276,17 +272,19 @@ export function ExternalWalletPayModal({
 
   const summary = (
     <div className="ww-paylink-summary">
-      <span className="ww-paylink-summary__label">Pay @{packet.requesterTag}</span>
+      <span className="ww-paylink-summary__label">
+        {fmt(payCopy.summaryLabel, { tag: packet.requesterTag })}
+      </span>
       <span
         className={`ww-paylink-summary__amount${
           amountDisplay ? "" : " ww-paylink-summary__amount--open"
         }`}
       >
-        {total ? usdBalance(total) : amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
+        {total ? usdBalance(total) : amountDisplay ? usdBalance(amountDisplay) : payCopy.anyAmount}
       </span>
       {total && (
         <span className="ww-paylink-summary__note" data-testid="request-fee">
-          Includes a {tokenFigure(fee, token.symbol)} deposit fee
+          {fmt(payCopy.feeIncluded, { fee: tokenFigure(fee, token.symbol) })}
         </span>
       )}
       {packet.note && <span className="ww-paylink-summary__note">{packet.note}</span>}
@@ -296,17 +294,16 @@ export function ExternalWalletPayModal({
   // Why nothing more can be paid here; it replaces the first step's fields.
   const status: ReactNode = expired ? (
     <p className="ww-limit-reason" role="alert" data-testid="request-expired">
-      This link has expired. Ask @{packet.requesterTag} for a new one.
+      {fmt(payCopy.expired, { tag: packet.requesterTag })}
     </p>
   ) : sent ? (
     <p className="ww-deposit__note" role="status" data-testid="request-sent">
-      Payment sent. @{packet.requesterTag} receives it once Ethereum confirms it.
+      {fmt(payCopy.sent, { tag: packet.requesterTag })}
     </p>
   ) : unresolved ? (
     <div className="ww-deposit__stealth" data-testid="request-unresolved">
       <p className="ww-limit-reason" role="status">
-        A payment to this address may already be on its way. Check your wallet&apos;s activity
-        before you pay again.
+        {payCopy.unresolved}
       </p>
       <PrimaryGradientButton
         title={payCopy.payAgain}
@@ -330,12 +327,12 @@ export function ExternalWalletPayModal({
       <div className="ww-deposit-warning__back">
         <TopNavIconButton
           icon="chevron-left"
-          ariaLabel="Back"
+          ariaLabel={payCopy.back}
           onClick={() => flow.dispatch({ type: "closed" })}
         />
       </div>
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
+        <TopNavIconButton icon="x" ariaLabel={payCopy.close} onClick={close} />
       </div>
       {nav.crumb(false)}
       {summary}
@@ -372,7 +369,7 @@ export function ExternalWalletPayModal({
             disabled={!!over}
             onClick={showQr}
           >
-            Show <Icon name="qr-code" size={24} />
+            {payCopy.show} <Icon name="qr-code" size={24} />
           </button>
           <button
             type="button"
@@ -380,7 +377,7 @@ export function ExternalWalletPayModal({
             disabled={!!over}
             onClick={copyAddress}
           >
-            {copied ? "Copied" : "Copy"}
+            {copied ? payCopy.copied : payCopy.copy}
           </button>
         </div>
 
@@ -390,8 +387,7 @@ export function ExternalWalletPayModal({
           </p>
         ) : !total ? (
           <p className="ww-deposit__note">
-            Send more than {tokenFigure(fee, token.symbol)}. That much is kept as the deposit fee.
-            Anything at or below it is lost.
+            {fmt(payCopy.minimum, { fee: tokenFigure(fee, token.symbol) })}
           </p>
         ) : (
           result.feeAtomic >= packet.amountAtomic && (
@@ -407,7 +403,7 @@ export function ExternalWalletPayModal({
           aria-expanded={infoOpen}
           onClick={() => setInfoOpen((o) => !o)}
         >
-          Important information
+          {payCopy.importantInfo}
           <Icon name={infoOpen ? "chevron-up" : "chevron-down"} size={16} />
         </button>
         {infoOpen && <OneTimeAddressPoints points={points} />}
@@ -537,7 +533,7 @@ export function ExternalWalletPayModal({
 
       {qr && !expired && (
         <DepositQrSheet
-          title="Payment address"
+          title={payCopy.paymentAddress}
           address={result.sipaAddress}
           paymentUri={result.paymentUri}
           copied={copied}

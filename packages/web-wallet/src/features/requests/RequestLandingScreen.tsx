@@ -236,10 +236,10 @@ function FullRequestLanding({
   if (!packet) {
     return (
       <div className="ww-flow" data-testid="request-unreadable">
-        <ScreenNavBar title="Payment request" />
+        <ScreenNavBar title={copy.title} />
         <Card style={{ marginTop: 24 }}>
           <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-            This payment-request link could not be read.
+            {copy.unreadable}
           </div>
         </Card>
       </div>
@@ -331,7 +331,7 @@ function SignedInRequest({
         })
       } catch (e) {
         console.error("Payment request failed to open", e)
-        if (!cancelled) setError("Couldn't open this request. Check your connection and reload.")
+        if (!cancelled) setError(copy.openFailed)
       }
     })()
     return () => {
@@ -366,9 +366,11 @@ function PaySummary({ packet }: { packet: RequestInlinePacket }) {
         <Icon name="arrow-down" size={32} color="#fff" />
       </span>
       <div className="ww-paylink-summary">
-        <span className="ww-paylink-summary__label">Pay @{packet.requesterTag}</span>
+        <span className="ww-paylink-summary__label">
+          {fmt(copy.payTag, { tag: packet.requesterTag })}
+        </span>
         <span className="ww-paylink-summary__amount">
-          {amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
+          {amountDisplay ? usdBalance(amountDisplay) : copy.anyAmount}
         </span>
         {packet.note && <span className="ww-paylink-summary__note">{packet.note}</span>}
       </div>
@@ -413,7 +415,7 @@ function AccountlessRequest({
   const back = useBack("/")
   const { copied, share } = useLinkSharing(
     `${window.location.origin}${here}`,
-    `Pay @${packet.requesterTag}`,
+    fmt(copy.shareTitle, { tag: packet.requesterTag }),
   )
   const [signup, setSignup] = useState(false)
   // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
@@ -551,19 +553,21 @@ function AccountlessRequest({
             <Icon name="arrow-down" size={32} color="#fff" />
           </span>
           <div className="ww-paylink-summary">
-            <span className="ww-paylink-summary__label">Pay @{packet.requesterTag}</span>
+            <span className="ww-paylink-summary__label">
+              {fmt(copy.payTag, { tag: packet.requesterTag })}
+            </span>
             <span className="ww-paylink-summary__amount">
-              {amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
+              {amountDisplay ? usdBalance(amountDisplay) : copy.anyAmount}
             </span>
           </div>
-          <p className="ww-paylink-summary__caption">Pay with zk.money</p>
+          <p className="ww-paylink-summary__caption">{copy.payWithZkMoney}</p>
           <div className="ww-claim-modal__actions">
             <PrimaryGradientButton
-              title="Log in"
+              title={copy.logIn}
               onClick={() => navigate("/enter", { state: { next: here } })}
             />
             <PrimaryGradientButton
-              title="Create account"
+              title={copy.createAccount}
               buttonStyle="dark"
               onClick={startSignup}
             />
@@ -574,7 +578,7 @@ function AccountlessRequest({
               className="zkm-btn-reset ww-invite__link"
               onClick={() => setReceiving(false)}
             >
-              Back to payment options
+              {copy.backToOptions}
             </button>
           </p>
         </div>
@@ -583,9 +587,9 @@ function AccountlessRequest({
   }
 
   const externalCaption = () => {
-    if (state.kind === "error") return "Couldn't prepare a payment address."
-    if (!result) return "Preparing a payment address…"
-    if (result.deployment === "expired") return "This link has expired."
+    if (state.kind === "error") return copy.prepareFailed
+    if (!result) return copy.preparing
+    if (result.deployment === "expired") return copy.linkExpired
     return signedIn ? copy.publicPayment : copy.feePublicPayment
   }
 
@@ -594,7 +598,7 @@ function AccountlessRequest({
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         {own && (
           <span className="ww-invite__back">
-            <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={back} />
+            <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={back} />
           </span>
         )}
         <PaySummary packet={packet} />
@@ -627,14 +631,14 @@ function AccountlessRequest({
                   }}
                 >
                   <span className="ww-paymethod__flag">
-                    <span>Free</span>
+                    <span>{copy.free}</span>
                   </span>
                   <span className="ww-deposit__connect-icon">
                     <Icon name="lock-shield" size={24} color="#fff" />
                   </span>
                   <span className="ww-deposit__connect-text">
-                    <b>Pay with zk.money</b>
-                    <span>No fee. Your payment stays private.</span>
+                    <b>{copy.payWithZkMoney}</b>
+                    <span>{copy.noFee}</span>
                   </span>
                   <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
                 </button>
@@ -668,18 +672,19 @@ function AccountlessRequest({
                   {state.final}
                 </p>
               ) : (
-                <PrimaryGradientButton title="Try again" onClick={() => setAttempt((n) => n + 1)} />
+                <PrimaryGradientButton
+                  title={copy.tryAgain}
+                  onClick={() => setAttempt((n) => n + 1)}
+                />
               ))}
           </>
         )}
 
         {refused ? null : own ? (
           <>
-            <p className="ww-invite-modal-foot">
-              This is a preview of your pay page. Share it to get paid.
-            </p>
+            <p className="ww-invite-modal-foot">{copy.ownPreview}</p>
             <PrimaryGradientButton
-              title={copied ? "Copied" : "Share link"}
+              title={copied ? copy.copied : copy.shareLink}
               leadingIcon="share"
               buttonStyle="dark"
               onClick={() => void share()}
@@ -694,18 +699,18 @@ function AccountlessRequest({
               className="zkm-btn-reset ww-invite__link"
               onClick={() => navigate({ pathname, hash }, { replace: true })}
             >
-              Pay with zk.money instead
+              {copy.payWithZkMoneyInstead}
             </button>
           </p>
         ) : (
           <p className="ww-invite-modal-foot">
-            Already have zk.money?{" "}
+            {copy.alreadyHaveAccount}{" "}
             <button
               type="button"
               className="zkm-btn-reset ww-invite__link"
               onClick={() => navigate("/enter", { state: { next: here } })}
             >
-              Log in
+              {copy.logIn}
             </button>
           </p>
         )}

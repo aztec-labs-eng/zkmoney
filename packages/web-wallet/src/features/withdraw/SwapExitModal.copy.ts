@@ -10,4 +10,67 @@ export default {
   moveSentTo: "Sent on to {to}. It shows there once it is claimed.",
   moveRecover:
     "No relayer has run this move, and none will. Send the DAI to an Ethereum address instead.",
+  /** The exit the wallet asks the user to approve, filling `{run}` in `stages.execute`. */
+  run: {
+    move: "move",
+    swap: "swap",
+  },
+  stages: {
+    execute: {
+      signing: "Approve the {run} in your wallet",
+      awaitingBrowser: "Approve the {run} in your browser",
+    },
+    recover: {
+      signing: "Approve the recovery in your wallet",
+      awaitingBrowser: "Approve the recovery in your browser",
+    },
+    confirming: "Waiting for Ethereum confirmation",
+  },
+  swapRun:
+    "No relayer has run this swap. You can run it yourself: the recipient is paid in the asset you chose, the tip this withdrawal set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
+  swapRecoverInstead: "Or send the DAI to an Ethereum address instead of swapping it.",
+  savings: "Savings",
+  mainAccount: "Main Account",
+  moveFunds: "the move's funds",
+  failed: {
+    move: "Move failed",
+    swap: "Swap failed",
+    recovery: "Recovery failed",
+  },
+  title: {
+    moveRecovered: "Move recovered",
+    moveStuck: "Move taking too long",
+    swapComplete: "Swap complete",
+    withdrawalRecovered: "Withdrawal recovered",
+    swapStuck: "Swap taking too long",
+    recover: "Recover withdrawal",
+  },
+  close: "Close",
+  amount: "Amount",
+  waiting: "Waiting",
+  escrow: "Escrow",
+  recipient: "Recipient",
+  recipientValue: "{output} to {recipient}",
+  network: "Network",
+  recoverLabel: "Recover {symbol} to",
+  addressPlaceholder: "0x…",
+  invalidAddress: "That isn't a valid Ethereum address",
+  recoverWarning:
+    "Anyone can submit the transaction, but only this address receives the {symbol}, so check it carefully.",
+  checkingAddress: "Checking address…",
+  addressBlocked: "This address can't be used here. Use a different one.",
+  addressUnverified:
+    "Couldn't verify this address. Check your internet connection or try another address.",
+  recoverTo: "Recover {symbol} to {address}",
+  recover: "Recover {symbol}",
+  preparing: "Preparing…",
+  browserOpened:
+    "A page opened in your regular browser at {url}. If nothing appeared, {link} and open it there yourself.",
+  copied: "copied",
+  copyLink: "copy link",
+  swapped: "Swapped to {output} and sent to {recipient}.",
+  recovered: "{amount} sent to {address}.",
+  chosenAddress: "the address you chose",
+  transactionId: "Transaction ID",
+  done: "Done",
 } as const
