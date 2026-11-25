@@ -1,8 +1,7 @@
-import {
-  hardHalt,
-  type MetadataMigrationPhase,
-  type MetadataMigrationRecord,
-  type SavingsAccount,
+import type {
+  MetadataMigrationPhase,
+  MetadataMigrationRecord,
+  SavingsAccount,
 } from "@obsidion/front-core/headless"
 import type { WalletAction } from "../actionGate"
 import type { UpgradeStatus } from "./upgradeState"
@@ -43,10 +42,13 @@ const haltStopText: Record<NonNullable<MetadataMigrationRecord["halt"]>, string>
     "The address prepared for one of your transfers no longer matches, so that transfer was not sent. Report this issue so the team can look into it.",
 }
 
-/** What stopped a run and what the user can do, in their terms; the cause itself goes to the console. */
-export function upgradeStopText(record: MetadataMigrationRecord): string {
+/**
+ * What stopped a run and what the user can do, in their terms; the cause itself goes to the console.
+ * `hard` is front-core's `hardHalt` of the record.
+ */
+export function upgradeStopText(record: MetadataMigrationRecord, hard: boolean): string {
   if (record.phase === "needsApproval") return "Your upgrade needs another approval to continue."
-  if (record.halt && hardHalt(record)) return haltStopText[record.halt]
+  if (record.halt && hard) return haltStopText[record.halt]
   // An earlier version's halt for changed deployments: a start now prepares the upgrade again.
   if (record.halt === "account" || (record.stale && !published(record)))
     return "Your upgrade plan is out of date. Continue to prepare it again; you may be asked to approve again."
@@ -82,9 +84,10 @@ const REOPEN_PHASES: ReadonlySet<string> = new Set([
  */
 export function reopenScreen(
   record: MetadataMigrationRecord,
+  hard: boolean,
 ): "left" | "finish" | "error" | undefined {
   if (!REOPEN_PHASES.has(record.phase)) return undefined
-  if (hardHalt(record)) return "error"
+  if (hard) return "error"
   if (record.fundsSent) return "finish"
   if (record.phase === "needsAttention" && !record.halt && !record.refused && !record.stale)
     return "error"

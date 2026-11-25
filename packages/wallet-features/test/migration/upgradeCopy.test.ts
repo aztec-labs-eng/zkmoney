@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** The pay hint for a recipient still on an old version names that recipient. */
-import type { MetadataMigrationRecord } from "@obsidion/front-core/headless"
+import { hardHalt, type MetadataMigrationRecord } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {
   continueLabel,
@@ -35,15 +35,18 @@ describe("a halted upgrade", () => {
     { halt: "account", fundsSent: true },
   ] as const)("asks for a report, not another try, once it cannot go on: %o", (stop) => {
     const record = stopped(stop)
-    expect(reopenScreen(record)).toBe("error")
-    expect(upgradeStopText(record)).toContain(errorCopy.report.idle)
-    expect(upgradeStopText(record)).not.toMatch(/try again/i)
+    const text = upgradeStopText(record, hardHalt(record))
+    expect(reopenScreen(record, hardHalt(record))).toBe("error")
+    expect(text).toContain(errorCopy.report.idle)
+    expect(text).not.toMatch(/try again/i)
   })
 
   it("prepares again when an earlier version halted it for changed deployments", () => {
     const record = stopped({ halt: "account" })
-    expect(reopenScreen(record)).toBe("left")
-    expect(upgradeStopText(record)).toBe(upgradeStopText(stopped({ stale: true })))
+    expect(reopenScreen(record, hardHalt(record))).toBe("left")
+    expect(upgradeStopText(record, hardHalt(record))).toBe(
+      upgradeStopText(stopped({ stale: true }), false),
+    )
     expect(continueLabel(record)).toBe(continueLabel(stopped({})))
   })
 })

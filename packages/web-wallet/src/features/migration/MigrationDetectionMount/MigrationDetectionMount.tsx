@@ -2045,7 +2045,9 @@ export function MigrationDetectionMount() {
   const networkWait = networkReady
     ? undefined
     : { until: fmt(copy.utc, { time: new Date(WINDOW_ENDS).toISOString().slice(11, 16) }) }
-  const reopen = state === "stopped" && metadataRecord ? reopenScreen(metadataRecord) : undefined
+  const halted = hardHalt(metadataRecord)
+  const reopen =
+    state === "stopped" && metadataRecord ? reopenScreen(metadataRecord, halted) : undefined
   if (metadataFlow && reopen && metadataRecord && !actionAsked && !withdrawing) {
     const resume = () => void onMigrate()
     const support = supportOpen && (
@@ -2097,7 +2099,7 @@ export function MigrationDetectionMount() {
                   what={upgradeStopReason(metadataRecord)}
                   reference={(metadataRecord.id ?? "").slice(0, 8).toUpperCase()}
                   report={
-                    hardHalt(metadataRecord)
+                    halted
                       ? { status: haltReport.status, onSend: () => void haltReport.send() }
                       : undefined
                   }
@@ -2281,7 +2283,7 @@ export function MigrationDetectionMount() {
             {phase && <p className="ww-migration__note">{phase}</p>}
             {metadataRecord?.error && !retrying && (
               <p className="ww-migration__note" role="alert">
-                {upgradeStopText(metadataRecord)}
+                {upgradeStopText(metadataRecord, halted)}
               </p>
             )}
             {offer && metadataFlow && notes.length > 0 && (
@@ -2294,7 +2296,7 @@ export function MigrationDetectionMount() {
                 {fmt(copy.pendingWithdrawals, { count: pendingWithdrawals })}
               </p>
             )}
-            {offer && state === "stopped" && hardHalt(metadataRecord) ? (
+            {offer && state === "stopped" && halted ? (
               <PrimaryGradientButton
                 title={errorCopy.report[haltReport.status]}
                 isLoading={haltReport.status === "sending"}
