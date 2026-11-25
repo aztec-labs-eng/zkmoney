@@ -2,8 +2,14 @@
  * The chains a connected L1 wallet may sign on: the active L1, then the Across bridge's chains.
  */
 import { defineChain, http, type Chain } from "viem"
-import type { AcrossChain, AcrossBridge } from "@obsidion/config-client"
-import { l1ChainFor, type WebWalletConfig } from "../config/env"
+import { foundry, mainnet, sepolia } from "viem/chains"
+
+/** A chain the profile's Across bridge names: its id, its name and its RPC. */
+export interface AcrossChainProfile {
+  chainId: number
+  name: string
+  rpcUrl: string
+}
 
 /** Chains whose gas token is not ETH; a wallet adding the chain is told its native currency. */
 const NATIVE: Record<number, { name: string; symbol: string }> = {
@@ -25,7 +31,21 @@ const NATIVE: Record<number, { name: string; symbol: string }> = {
   5042002: { name: "USDC", symbol: "USDC" },
 }
 
-export function bridgeChainFor(chain: AcrossChain): Chain {
+/** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
+export function l1ChainFor(chainId: number): Chain {
+  switch (chainId) {
+    case mainnet.id:
+      return mainnet
+    case sepolia.id:
+      return sepolia
+    case foundry.id:
+      return foundry
+    default:
+      return { ...foundry, id: chainId, name: `Chain ${chainId}` }
+  }
+}
+
+export function bridgeChainFor(chain: AcrossChainProfile): Chain {
   return defineChain({
     id: chain.chainId,
     name: chain.name,
@@ -38,12 +58,15 @@ export function bridgeChainFor(chain: AcrossChain): Chain {
 }
 
 /** The config's Across bridge. The wallet implements no other bridge provider. */
-export function acrossBridge(config: Pick<WebWalletConfig, "features">): AcrossBridge | undefined {
+export function acrossBridge<B>(config: { features: { across?: B } }): B | undefined {
   return config.features.across
 }
 
 /** Every chain a connected wallet may be asked to sign on: the L1, then the bridge's. */
-export function walletChains(config: Pick<WebWalletConfig, "l1ChainId" | "features">): {
+export function walletChains(config: {
+  l1ChainId: number
+  features: { across?: { chains: readonly AcrossChainProfile[] } }
+}): {
   chains: [Chain, ...Chain[]]
   transports: Record<number, ReturnType<typeof http>>
 } {

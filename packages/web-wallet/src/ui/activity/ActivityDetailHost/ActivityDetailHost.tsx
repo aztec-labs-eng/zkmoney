@@ -66,8 +66,7 @@ import { DepositExitModal } from "../../../features/deposit/DepositExitModal/Dep
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import { isDemoMode } from "../../../dev/demoFlag"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { acrossBridge } from "../../../session/walletChains"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"

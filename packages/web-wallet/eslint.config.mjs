@@ -138,7 +138,7 @@ export default migrated({
     "test/features/backupPasskey/failureReport.test.ts",
     "test/features/backupPasskey/failedSheet.test.ts",
     "test/support/session.ts",
-    "test/app/pageChain.test.ts",
+    "test/app/pageChainAcrossExit.test.ts",
     "test/features/receive/receiveCode.test.ts",
     "test/features/contacts/requestFlow.test.ts",
     "test/ui/activity/requestRowBadges.test.ts",

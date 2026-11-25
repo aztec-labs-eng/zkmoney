@@ -1,11 +1,32 @@
 // @vitest-environment node
 /** The accepted tokens: a failure retries while shown, a late reader reads the table again, intents stay apart. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { DEPLOYMENT_TABLE_TTL_MS, type QueryEntry, type DepositTokens } from "@obsidion/front-core"
-import { DEPOSIT_TOKENS_RETRY_MS, depositTokenReads } from "../../src/app/pageChain"
-import type { PageFacts } from "../../src/session/pageChain"
-import { ROW_DAI, ROW_USDC, singleToken } from "../support/depositTokens"
-import { testQuery } from "../support/query"
+import type { Address } from "viem"
+import { createPace } from "@obsidion/core/cadence"
+import {
+  DEPLOYMENT_TABLE_TTL_MS,
+  memoryStore,
+  queries,
+  type DepositTokens,
+  type QueryEntry,
+} from "@obsidion/front-core/headless"
+import {
+  DEPOSIT_TOKENS_RETRY_MS,
+  depositTokenReads,
+  type PageFacts,
+} from "../../src/flows/pageChain"
+
+const ROW_DAI = "0x00000000000000000000000000000000000000da" as Address
+const ROW_USDC = "0x00000000000000000000000000000000000000c6" as Address
+
+/** A one-row table: `token` settles on its own row. */
+function singleToken(token: Address, symbol: string, decimals = 18): DepositTokens {
+  const settlement = { symbol, address: token, decimals, settlesIn: token, swapped: false }
+  return { options: [settlement], offered: [settlement], settlement }
+}
+
+const testQuery = () =>
+  queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
 
 const DAI = singleToken(ROW_DAI, "DAI")
 const USDC = singleToken(ROW_USDC, "USDC", 6)

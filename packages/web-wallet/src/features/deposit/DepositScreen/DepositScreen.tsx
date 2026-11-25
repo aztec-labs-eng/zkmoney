@@ -92,7 +92,7 @@ import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import { bridgeRoutes } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { acrossBridge } from "../../../session/walletChains"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import {
   DepositFlow,
   type DepositFlowNav,

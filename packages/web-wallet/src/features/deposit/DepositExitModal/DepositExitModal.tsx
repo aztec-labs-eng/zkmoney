@@ -34,7 +34,7 @@ import {
   TextField,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { l1ChainFor } from "../../../config/env"
+import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../../../ui/detailRows"
 import { useCopy } from "../../../ui/hooks"

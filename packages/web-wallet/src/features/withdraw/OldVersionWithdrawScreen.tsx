@@ -16,7 +16,7 @@ import { savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-c
 import { useStore } from "@obsidion/front-core/react"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { l1PublicClient } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
+import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../../ui/format"

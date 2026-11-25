@@ -43,7 +43,7 @@ import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { BridgeInModal } from "../deposit/BridgeInModal/BridgeInModal"
 import { bridgeRoutes } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { acrossBridge } from "../../session/walletChains"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import {
   DepositFlow,
   type DepositFlowNav,

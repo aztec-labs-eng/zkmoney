@@ -52,9 +52,10 @@ import { createPublicClient, type Address } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
-import { l1ChainFor, l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
+import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
+import { l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
-import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
+import { l1PublicClient } from "../config/oxideTuple"
 import { getPreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
 import {
   pageBackupReminder,
@@ -114,15 +115,17 @@ import {
 } from "@obsidion/front-core"
 import { wagmiConfig } from "../session/wagmi"
 import { openL1Wallet } from "../session/l1Wallet"
-import type { PageChain } from "../session/pageChain"
 import {
   createPageChain,
   createPageReads,
   depositTokenReads,
+  fleetUrl,
   slotGrids,
+  type PageChain,
   type PageLoaders,
   type PageReads,
-} from "./pageChain"
+} from "@obsidion/wallet-features/flows/pageChain"
+import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
@@ -267,7 +270,7 @@ export function openPage(
   )
   const chain = createPageChain(
     config,
-    { query, now },
+    { query, now, acrossExit, acrossEscrowFactory },
     loaders?.resolveTag ? { ...engine.chain, resolveTag: loaders.resolveTag } : engine.chain,
   )
   // The Main token's co-signer; it shares every token's fleet signers.

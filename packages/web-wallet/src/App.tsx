@@ -99,7 +99,7 @@ import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import { KeepOpenNotice } from "./features/operations/KeepOpenNotice/KeepOpenNotice"
 import type { DeviceState } from "./platform/storage/deviceKeys"
-import type { PageFacts } from "./session/pageChain"
+import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
 
 /** What the active tab hands the app once it may run the wallet. */
 export interface ActiveTabBoot {
