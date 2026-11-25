@@ -43,6 +43,7 @@ export function SignUpChoiceSelect<Id extends string>({
   labelledBy,
   disabled,
   testId = "phone-steps",
+  autoFocus = false,
 }: {
   options: readonly SignUpChoiceOption<Id>[]
   selected: Id
@@ -51,6 +52,8 @@ export function SignUpChoiceSelect<Id extends string>({
   labelledBy: string
   disabled?: boolean
   testId?: string
+  /** Takes the focus as it mounts: the way back from a panel that stood in its place. */
+  autoFocus?: boolean
 }) {
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -61,6 +64,9 @@ export function SignUpChoiceSelect<Id extends string>({
   if (open && disabled) setOpen(false)
 
   usePickerDismiss(open, setOpen, anchorRef, triggerRef)
+  useDomEffect(() => {
+    if (autoFocus) triggerRef.current?.focus()
+  }, [autoFocus])
   useDomEffect(() => {
     // usePickerDismiss scrolls the list into view.
     if (open) listRef.current?.focus({ preventScroll: true })

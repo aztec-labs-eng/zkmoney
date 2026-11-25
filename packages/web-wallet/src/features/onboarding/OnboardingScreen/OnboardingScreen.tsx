@@ -30,6 +30,7 @@ import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCer
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
+import { inboundInvite } from "@obsidion/wallet-features/flows/invite/inboundInvite"
 import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passkey-web"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
@@ -784,7 +785,19 @@ export function OnboardingScreen({
   // Cancel closes the sheet; a link's signup keeps its own way back.
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
-      <GateStep state={gateState} details={ticketSplit} tag={handle} onPick={flow.warn} />
+      <GateStep
+        state={gateState}
+        details={ticketSplit}
+        tag={handle}
+        onPick={flow.warn}
+        phoneLink={
+          fromPaylink
+            ? undefined
+            : {
+                invite: inboundInvite(rendered.page.platform.storage.deviceStash, nowMs),
+              }
+        }
+      />
     ) : draftBusy ? (
       <PhoneSteps
         reach="unknown"

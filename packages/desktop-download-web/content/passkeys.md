@@ -52,6 +52,8 @@ places this browser can use. Pick one, then choose **Continue**:
   1Password app can take it there. If a password manager's extension pops up, dismiss it and use
   the browser's own prompt.
 - **Your phone**: the browser shows a QR code. Scan it with your phone to save the passkey there.
+  If this computer can't reach a phone, zk.money shows its own QR code instead. Scan it to open
+  zk.money on your phone and sign up there.
 - **Security key**: a YubiKey 5, Trezor or Ledger you plug in or tap. Open **About security keys**
   under it first: the key keeps the only copy of your passkey.
 
@@ -63,7 +65,9 @@ It shows when the sheet has recognized an extension zk.money cannot use.
 Safari and Firefox can't be asked to open their prompt on a phone or on a security key, so there the
 two are one option, **Your phone or a security key**, and you pick the device in the browser's
 prompt. In Firefox on Windows, after picking **Your phone or a security key**, choose "iPhone, iPad
-or Android device" for your phone, or "Security key", not Windows Hello.
+or Android device" for your phone, or "Security key", not Windows Hello. Where the computer can't
+reach a phone, the two stay apart and **Your phone** shows zk.money's own QR code, except on a
+sign-up that started from a payment link.
 
 1Password works on the computer through its browser extension: on Windows or Linux in Chrome, Edge,
 Brave or another Chromium browser, and on a Mac in Chrome, Edge, Brave or Safari 26.4 or later (see
