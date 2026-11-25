@@ -11,7 +11,7 @@ import {
   type MoveRecord,
 } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
-import { historicImports } from "@obsidion/wallet-features/engine/migration/historicActivityImport"
+import { historicImports } from "@obsidion/wallet-features/flows/migration/historicActivityImport"
 import { namespaceOf } from "../../src/session/session"
 import { testCore } from "../support/page"
 import {
@@ -19,7 +19,7 @@ import {
   withdrawalRescan,
   type RescanDeps,
   type RescanToken,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawGateway"
+} from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { burn, feedOf, HOUR, NOW } from "../../../front-core/test/engine/feedFixtures"
 import { flush, later, onceSteps, sessions, table } from "../../../front-core/test/engine/taskTable"
 

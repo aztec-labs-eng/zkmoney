@@ -22,7 +22,7 @@ vi.mock("../../../../../front-core/src/engine/paylinks/emailClaim", () => ({
   obtainEmailL1Proof: (_clientId: unknown, ...a: unknown[]) => m.verify(...a),
   emailL1Caller: m.caller,
 }))
-vi.mock("../../../../../wallet-features/src/engine/paylink/paylinkSource", () => ({
+vi.mock("../../../../../wallet-features/src/flows/paylink/paylinkSource", () => ({
   paylinkTuple: async () => ({ stablecoinWithdrawalExecutor: m.executor }),
 }))
 vi.mock("../../../../src/ui/screening", () => ({

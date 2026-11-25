@@ -11,7 +11,7 @@ import {
   movedAccount,
   movedAccountMark,
   type MovedAccountCheck,
-} from "@obsidion/wallet-features/engine/identity/movedAccount"
+} from "@obsidion/wallet-features/flows/identity/movedAccount"
 
 const { storage } = browserHost()
 

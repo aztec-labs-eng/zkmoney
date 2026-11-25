@@ -6,7 +6,7 @@ import {
   type BackupScreenId,
   type BackupScreenInput,
   type KeysRead,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import {
   BACKUP_FIXTURES,
   CAPTURE_NOW,

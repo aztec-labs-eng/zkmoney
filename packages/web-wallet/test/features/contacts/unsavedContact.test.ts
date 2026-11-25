@@ -16,7 +16,7 @@ const { activeNamespace, closeSession, switchSession } = await import(
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 const { lookUpUnsavedContact, pastAddressOf, saveUnsavedContact, unsavedContact } = await import(
-  "../../../src/features/contacts/unsavedContact"
+  "@obsidion/wallet-features/flows/contacts/unsavedContact"
 )
 
 const ADDRESS = `0x${"2c".repeat(32)}`

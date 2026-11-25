@@ -1,6 +1,6 @@
 /** Where the deposit screen and its sheets open, in place of their first step. */
-import type { FundNote } from "../engine/deposit/fundFromWalletTransition"
-import type { CarriedAmount } from "../engine/deposit/depositScreenTransition"
+import type { FundNote } from "../flows/deposit/fundFromWalletTransition"
+import type { CarriedAmount } from "../flows/deposit/depositScreenTransition"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import type { SavedL1Wallet } from "@obsidion/front-core/headless"
 import type { SentDeposit } from "./sentDepositRecord"

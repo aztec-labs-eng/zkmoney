@@ -107,6 +107,12 @@ export type WebWalletConfig = {
   rpId: string
   rpName: string
   l1RpcUrl: string
+  /** `VITE_FRESH_ADDRESS_SHOWCASE`: preview builds open the swap-backed withdrawal screens without a swap stack. */
+  swapRouteShowcase?: boolean
+  /** `VITE_ETHEREUM_MAINNET_RPC_URL`: the mainnet RPC an ether.fi check reads where the L1 is another chain. */
+  ethereumMainnetRpcUrl?: string
+  /** `VITE_OPTIMISM_RPC_URL`: the Optimism RPC an ether.fi check reads. */
+  optimismRpcUrl?: string
   /** ClaimFPC fee-juice balance (wei) under which the wallet attempts a post-tx `refuel`. */
   fpcRefuelThreshold: bigint
   /**
@@ -346,6 +352,9 @@ export function loadConfig(
     rpId: selectWebPasskeyRpId(env),
     rpName: env.VITE_PASSKEY_RP_NAME ?? PASSKEY_RP_NAME,
     l1RpcUrl: env.VITE_L1_RPC_URL ?? "http://localhost:8545",
+    swapRouteShowcase: env.VITE_FRESH_ADDRESS_SHOWCASE === "true",
+    ethereumMainnetRpcUrl: env.VITE_ETHEREUM_MAINNET_RPC_URL || undefined,
+    optimismRpcUrl: env.VITE_OPTIMISM_RPC_URL || undefined,
     // Whole fee-juice units (1 FJ = 1e18 wei).
     fpcRefuelThreshold: env.VITE_FPC_REFUEL_THRESHOLD
       ? BigInt(env.VITE_FPC_REFUEL_THRESHOLD) * 10n ** 18n

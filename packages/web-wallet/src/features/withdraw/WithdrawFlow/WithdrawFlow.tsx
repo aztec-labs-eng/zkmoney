@@ -31,7 +31,7 @@ import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
 import { l1Links } from "../../../ui/detailRows"
 import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
-import type { WithdrawStart } from "@obsidion/wallet-features/engine/withdraw/withdrawStart"
+import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import { Blockie, L1AddressText } from "../../../ui/L1AddressText"
 import { FlowCard, FlowHead } from "../../../ui/flow/FlowCard/FlowCard"
 import flowStyles from "../../../ui/flow/flow.module.css"
@@ -82,38 +82,35 @@ import {
   GAS_CHIPS,
   selectWithdrawQuote,
   withdrawAsks,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawQuoteView"
+} from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import type {
   WithdrawContext,
   WithdrawStep,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawQuoteView"
-import { bridgeOutDecimals } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
-import type { BridgeOutChain } from "@obsidion/wallet-features/engine/withdraw/bridgeOutQuote"
+} from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+import { bridgeOutDecimals } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { verdictFromFacts } from "@obsidion/wallet-features/withdraw/addressFacts"
 import { useAddressFacts } from "../useAddressFacts"
 import {
   ETHERFI_RECEIVE_ASSETS,
   etherfiRoutes,
   ETHERFI_SHARE_ADDRESS_URL,
-  useSavedEtherfiAddress,
-} from "../etherfi"
-import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/engine/withdraw/etherfiContact"
+} from "@obsidion/wallet-features/withdraw/etherfi"
+import { useSavedEtherfiAddress } from "../useEtherfi"
+import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/flows/withdraw/etherfiContact"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { useEtherfiAddressVerdict } from "../useEtherfiAddressVerdict"
-import {
-  networkHasSwapStack,
-  useFreshAddressAvailable,
-  useSwapEscrowAvailable,
-} from "../freshAddressAvailability"
+import { networkHasSwapStack } from "@obsidion/front-core"
+import { useFreshAddressAvailable, useSwapEscrowAvailable } from "../useSwapAvailability"
 import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
 import privacyCopy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
 import type { PrivacyRing } from "@obsidion/wallet-features/withdraw/privacyRing"
 import { FASTER_BLOCKED_COPY, type SpeedChoice, type SpeedOutcome } from "../speedChoice"
 import { useFasterWithdrawal } from "../useFasterWithdrawal"
 import { useWithdrawals } from "../useWithdrawals"
-import { ratePrivacy } from "../useWalletPrivacy"
+import { ratePrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
-import { isEtherfiContact, useSavedL1Wallets } from "../../../session/savedL1Wallets"
+import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
 import { FEE_UNAVAILABLE_COPY, useSwapSimulation } from "../withdrawQuote"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
@@ -130,13 +127,13 @@ import {
   asksName,
   connectedRecipient,
   walletPillName,
-} from "@obsidion/wallet-features/engine/withdraw/walletRecipient"
+} from "@obsidion/wallet-features/flows/withdraw/walletRecipient"
 import {
   openWithdrawFlow,
   withdrawFlowDeps,
   withdrawInitial,
-} from "@obsidion/wallet-features/engine/withdraw/withdrawScreenFlow"
-import type { WithdrawInputs } from "@obsidion/wallet-features/engine/withdraw/withdrawScreenFlow"
+} from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
+import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
@@ -145,7 +142,7 @@ import chainsCopy from "../../../ui/chains.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import styles from "./WithdrawFlow.module.css"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
-import type { SavedL1Wallet } from "@obsidion/front-core"
+import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"
 
 /** A token amount floored to its coin's display decimals, grouped. */
 const shownAmount = (atomic: bigint, decimals: number, symbol: string) => {
@@ -384,7 +381,7 @@ export function WithdrawFlow({
   const quote = useSwapSimulation({ ...asks.swapAsk, ...quoteArgs, quotes: flow.swapQuote })
   const gaslessSimulated = useSwapSimulation({ ...asks.gaslessAsk, ...quoteArgs })
   const gaslessQuote = asks.gaslessLive ? gaslessSimulated : quote
-  const ask = bridgeAsk(asks, asks.onL1 ? undefined : quote.fee?.floorAtomic, wallet)
+  const ask = bridgeAsk(asks, asks.onL1 ? undefined : quote.fee?.floorAtomic)
   const { provider, l2Token, chainId: askChain, token: askToken } = ask ?? {}
   const { amount: askAmount, proverTip: askTip } = ask ?? {}
   const heldAsk = useMemo(
@@ -549,6 +546,9 @@ export function WithdrawFlow({
       setTypedName(connectedWallet.walletName ?? "")
     })
 
+  // On the gas and review steps the no-gas quote is read apart, and either can fail.
+  const quoteFailed =
+    onL1 && (quote.status === "unavailable" || gaslessQuote.status === "unavailable")
   const blockers = (
     <>
       {v.problem && !v.overspent ? (
@@ -566,7 +566,7 @@ export function WithdrawFlow({
         v.overspent && <span className="ww-pay__error">{copy.amount.overspent}</span>
       )}
       {typedError && <span className="ww-pay__error">{typedError}</span>}
-      {onL1 && quote.status === "unavailable" && (
+      {quoteFailed && (
         <Warning
           title={
             v.direct || networkHasSwapStack(config.network)
@@ -974,7 +974,7 @@ export function WithdrawFlow({
             ? { figure: dollars(v.feeAtomic ?? v.staleFeeAtomic), stale: true }
             : feeFigure !== undefined
             ? { figure: feeFigure }
-            : v.bridgeFailed || (onL1 && gaslessQuote.status === "unavailable")
+            : v.bridgeFailed || quoteFailed
             ? { error: copy.amount.quoteFailed }
             : "unknown",
           asset: {
@@ -1014,7 +1014,9 @@ export function WithdrawFlow({
     // A gas share through the stablecoin withdrawal executor adds no fee.
     const extraFee =
       v.gasTopUp === undefined ? (
-        copy.gas.quoting
+        quoteFailed ? undefined : (
+          copy.gas.quoting
+        )
       ) : v.gasTopUp === 0n ? undefined : v.topUpPending ? (
         <span className={styles.stale}>{fmt(copy.gas.extraFee, { fee: dollars(v.gasTopUp) })}</span>
       ) : (

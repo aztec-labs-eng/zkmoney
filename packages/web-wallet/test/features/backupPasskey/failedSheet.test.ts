@@ -7,8 +7,8 @@ import {
   backupFailure,
   stateFailure,
   type BackupFailure,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
-import type { BackupScreen } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import type { BackupScreen } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { failedSheet } from "../../../src/features/backupPasskey/screens/FailedScreen/failedSheet"
 import { SignerKeyMismatchError } from "../../../src/platform/auth/webauthnSigning"
 import { signedRecord, BACKUP_PASSKEY } from "../../support/backupAdd"

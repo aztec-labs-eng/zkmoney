@@ -30,7 +30,7 @@ import {
   skipUnrefundableSource,
   withdrawableSources,
   type WithdrawableSource,
-} from "@obsidion/wallet-features/engine/migration/oldVersionWithdraw"
+} from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 import { openMigrationDialog } from "../migration/migrationDialog"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
@@ -42,7 +42,7 @@ import {
   type FrozenExitSent,
   type FrozenFunds,
   type FrozenSourceFunds,
-} from "@obsidion/wallet-features/engine/withdraw/frozenExitRun"
+} from "@obsidion/wallet-features/flows/withdraw/frozenExitRun"
 import {
   reviewCopy,
   withdrawDoneCopy,
@@ -59,7 +59,7 @@ import {
   type AccountAmounts,
   type ZkMoneyExitStage,
   type ZkMoneyQuote,
-} from "@obsidion/wallet-features/engine/withdraw/zkMoneyExit"
+} from "@obsidion/wallet-features/flows/withdraw/zkMoneyExit"
 import { useSession } from "../../session/session"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }

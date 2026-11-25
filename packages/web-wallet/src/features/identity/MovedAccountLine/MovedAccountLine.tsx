@@ -4,7 +4,7 @@ import { useSession } from "../../../session/session"
 import {
   clearMovedAccountMark,
   movedAccountMark,
-} from "@obsidion/wallet-features/engine/identity/movedAccount"
+} from "@obsidion/wallet-features/flows/identity/movedAccount"
 import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
 
 /**
