@@ -7,15 +7,15 @@ import {
   StoredAddressMismatchError,
 } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
-import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/engine/onboarding/findPasskeyByTag"
+import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { PasskeyMismatchError } from "../../../src/features/identity/passkeyMismatch"
-import { PasskeySetUnreadError } from "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
+import { PasskeySetUnreadError } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import {
   classifyEntryFailure,
   pinnedMiss,
   walletPath,
   type SignInKind,
-} from "@obsidion/wallet-features/engine/onboarding/signInSettle"
+} from "@obsidion/wallet-features/flows/onboarding/signInSettle"
 import type { FailureCode } from "../../../src/lib/analytics"
 import { browserHost } from "../../../src/app/browserHost"
 import { browserAuthErrors } from "../../../src/platform/browserPlatform"

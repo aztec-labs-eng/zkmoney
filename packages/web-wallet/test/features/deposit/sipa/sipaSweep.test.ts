@@ -48,7 +48,7 @@ const { SELF_BROADCAST_RESWEEPABLE, buildDepositIntent, encodeSweep, MULTICALL3_
 const { selfSweepDeposit, sweepDeployArgs, sweepManifestFrom, SweepRefusedError } = await import(
   "@obsidion/front-core"
 )
-const { sweepChannel } = await import("@obsidion/wallet-features/engine/sipa/selfSweep")
+const { sweepChannel } = await import("@obsidion/wallet-features/flows/sipa/selfSweep")
 const { encodeErrorResult, toFunctionSelector } = await import("viem")
 const { STUCK_SWEEP_MS } = await import("@obsidion/front-core")
 

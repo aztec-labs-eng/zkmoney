@@ -4,6 +4,8 @@ import { useNavigate, useParams } from "react-router-dom"
 import type { Address } from "viem"
 import { useActionGuard } from "../../actionGate"
 import {
+  requestAmountBucket,
+  accountContacts,
   WalletError,
   contactRowFromEntry,
   isPaymentContactEntry,
@@ -28,11 +30,11 @@ import {
   avatarColors,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { fireEvent, requestAmountBucket } from "../../../lib/analytics"
+import { fireEvent } from "../../../lib/analytics"
 import { useBack } from "../../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { accountContacts, contactBook } from "../../../session/contacts"
+import { contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import {
   ActivityDetailHost,
@@ -67,16 +69,22 @@ import {
   l2ContactLabel,
   removeIdentityOf,
 } from "@obsidion/wallet-features/contacts/contactsView"
-import { declineRequestById, resolveXmtpAddress } from "../requestActions"
+import {
+  declineRequestById,
+  resolveXmtpAddress,
+} from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { REMIND_TITLE, useRemind } from "../useRemind"
 import {
   announceOutgoingRequest,
   newOutgoingRequest,
-} from "@obsidion/wallet-features/engine/contacts/requestFlow"
+} from "@obsidion/wallet-features/flows/contacts/requestFlow"
 import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
-import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
+import {
+  lookUpUnsavedContact,
+  saveUnsavedContact,
+} from "@obsidion/wallet-features/flows/contacts/unsavedContact"
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactDetailScreen/ContactDetailScreen.copy"
