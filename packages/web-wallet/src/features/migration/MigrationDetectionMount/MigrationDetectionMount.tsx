@@ -31,6 +31,7 @@ import {
   checkSpentViaPaylinkService,
   type After,
   dataKey,
+  hardHalt,
   loadRecords,
   retryableStop,
   runMetadataMigration,
@@ -120,7 +121,11 @@ import {
 } from "../upgradeFlow"
 import { BugReportModal } from "../../../ui/FeedbackModals"
 import { ErrorSheet } from "../../cutover/sheets"
-import { upgradeDoneCopy, upgradingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
+import {
+  errorCopy,
+  upgradeDoneCopy,
+  upgradingCopy,
+} from "@obsidion/wallet-features/cutover/cutoverCopy"
 import { useNetworkReady } from "../../cutover/networkReady"
 import { notifyIfArmed } from "../../cutover/notify"
 import {
@@ -130,6 +135,7 @@ import {
 } from "@obsidion/wallet-features/cutover/upgradeProgress"
 import { WINDOW_ENDS } from "../../../upgradeFreeze"
 import { useBackGuard } from "../backGuard"
+import { useHaltReport } from "../haltReport"
 import {
   actionUpgradeTitle,
   checkingLead,
@@ -318,6 +324,8 @@ export function MigrationDetectionMount() {
   const [leaving, setLeaving] = useState(false)
   const [errorClosed, setErrorClosed] = useState(false)
   const [supportOpen, setSupportOpen] = useState(false)
+  // A hard halt's report: the stopped run cannot go on, so its sheet sends this instead of a retry.
+  const haltReport = useHaltReport(metadataRecord)
   const analyticsConsent = useStore(device, (s) => s.analyticsConsent)
   const [celebrate, setCelebrate] = useState(false)
   // Whether the run the user started here moves no funds, fixed at its start: a funded run's
@@ -2037,7 +2045,9 @@ export function MigrationDetectionMount() {
   const networkWait = networkReady
     ? undefined
     : { until: fmt(copy.utc, { time: new Date(WINDOW_ENDS).toISOString().slice(11, 16) }) }
-  const reopen = state === "stopped" && metadataRecord ? reopenScreen(metadataRecord) : undefined
+  const halted = hardHalt(metadataRecord)
+  const reopen =
+    state === "stopped" && metadataRecord ? reopenScreen(metadataRecord, halted) : undefined
   if (metadataFlow && reopen && metadataRecord && !actionAsked && !withdrawing) {
     const resume = () => void onMigrate()
     const support = supportOpen && (
@@ -2088,6 +2098,11 @@ export function MigrationDetectionMount() {
                 <ErrorSheet
                   what={upgradeStopReason(metadataRecord)}
                   reference={(metadataRecord.id ?? "").slice(0, 8).toUpperCase()}
+                  report={
+                    halted
+                      ? { status: haltReport.status, onSend: () => void haltReport.send() }
+                      : undefined
+                  }
                   onRetry={resume}
                   onSupport={() => setSupportOpen(true)}
                   onClose={() => setErrorClosed(true)}
@@ -2268,7 +2283,7 @@ export function MigrationDetectionMount() {
             {phase && <p className="ww-migration__note">{phase}</p>}
             {metadataRecord?.error && !retrying && (
               <p className="ww-migration__note" role="alert">
-                {upgradeStopText(metadataRecord)}
+                {upgradeStopText(metadataRecord, halted)}
               </p>
             )}
             {offer && metadataFlow && notes.length > 0 && (
@@ -2281,7 +2296,14 @@ export function MigrationDetectionMount() {
                 {fmt(copy.pendingWithdrawals, { count: pendingWithdrawals })}
               </p>
             )}
-            {offer ? (
+            {offer && state === "stopped" && halted ? (
+              <PrimaryGradientButton
+                title={errorCopy.report[haltReport.status]}
+                isLoading={haltReport.status === "sending"}
+                isDisabled={haltReport.status === "sent"}
+                onClick={() => void haltReport.send()}
+              />
+            ) : offer ? (
               <PrimaryGradientButton
                 title={
                   runActive || sourceFollowed
