@@ -26,7 +26,7 @@ import type {
   BackupPayFacts,
   BackupScreenProps,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { AddTracker, minutes, retryAction, stepCounter } from "../AddTracker/AddTracker"
+import { AddTracker, minutes, retryAction } from "../AddTracker/AddTracker"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 
 /** Main Account's balance once the session knows it. */
@@ -83,7 +83,7 @@ export function MoveFundsScreen({ pay, ...props }: MoveFundsProps & { pay?: Back
 }
 
 /**
- * B8: step 3 pays the network fee, and the same approval authorizes moving the funds to the new
+ * B8: step 2 pays the network fee, and the same approval authorizes moving the funds to the new
  * account once the backup is confirmed. The funds are what Main Account keeps after paying, Savings,
  * and the open payment links the move takes back. Its Standard/Faster choice opens on Faster: the
  * tip is small next to the wait it saves, and the funding has to settle before the key is
@@ -154,7 +154,6 @@ function PricedMoveFunds({
   return (
     <SheetShell
       ref={ref}
-      eyebrow={stepCounter(screen.progress)}
       hero={screen.failure ? "warning" : "key"}
       title={copy.title}
       lead={
