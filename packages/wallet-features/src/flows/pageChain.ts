@@ -1,4 +1,3 @@
-import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
 import { WalletError } from "@obsidion/core/errors"
 import {
   createPublicClient,
@@ -11,11 +10,28 @@ import {
   type Transport,
 } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import type { SipaIntentName } from "@obsidion/core/oxide"
+import type { OxideDeployment, SipaIntentName } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { type BridgeOutProviderId, type WithdrawalExecutor, readEthUsd } from "@obsidion/sdk"
+import {
+  type BridgeOutProviderId,
+  type RegisteredTeeSigner,
+  type SwapOnWithdrawSimulator,
+  type WithdrawalExecutor,
+  type WithdrawalExecutorKind,
+  readEthUsd,
+} from "@obsidion/sdk"
 import {
   createChainReads,
+  etherfiDeps,
+  l1PublicClient,
+  l1Transport,
+  type BridgeOutTracking,
+  type ChainReads,
+  type ChainReadsConfig,
+  type DepositTokensConfig,
+  type PageChainConfig,
+  type Service,
+  type TrackerRails,
   DEFAULT_PORTAL_CAPACITY_POLICY,
   DEPLOYMENT_TABLE_TTL_MS,
   fleetSignerConnector,
@@ -51,33 +67,127 @@ import {
   type FasterWithdrawalQuote,
   trackerRails,
   withdrawalReads,
-} from "@obsidion/front-core"
-import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
-import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
-import type { PageChain, PageFacts } from "../session/pageChain"
+} from "@obsidion/front-core/headless"
 import {
   bridgeInQueries,
   bridgeInSource,
+  type BridgeChain,
+  type BridgeProfile,
   type OriginTokenFacts,
-} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+} from "./deposit/bridgeChains"
 import {
   acrossBridgeOut,
   bridgeOutQueries,
   type BridgeOutAsk,
   type BridgeOutChain,
+  type BridgeOutChainProfile,
   type BridgeOutFacts,
   type BridgeOutPriced,
+  type BridgeOutProfile,
   type WebBridgeOut,
-} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { etherfiDeps } from "@obsidion/front-core"
-import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
-import { acrossBridge, bridgeChainFor } from "../session/walletChains"
-import { resolveTagViaRegistry } from "@obsidion/wallet-features/flows/contacts/registryResolution"
+} from "./withdraw/bridgeOutQuote"
+import type { AccountlessResolveResult } from "./requests/accountlessRequest"
+import { acrossBridge, bridgeChainFor, l1ChainFor, type AcrossChainProfile } from "./walletChains"
+import { resolveTagViaRegistry } from "./contacts/registryResolution"
+
+/** The profile's Across bridge, as the page's reads read it: its chains, and the exit a burn pays. */
+export interface AcrossProfile extends BridgeProfile, BridgeOutProfile {
+  chains: readonly (BridgeChain & BridgeOutChainProfile & AcrossChainProfile)[]
+  oxide: { exit?: string }
+}
+
+/** The page's resolved config, as far as its chain and its reads read it. */
+export type PageReadsConfig = Pick<
+  PageChainConfig,
+  "network" | "oxideProfile" | "ethereumMainnetRpcUrl" | "optimismRpcUrl"
+> &
+  ChainReadsConfig &
+  DepositTokensConfig & {
+    /**
+     * Base URL of the enclave fleet that co-signs every token's operations; `/rpc` is appended.
+     * Empty means "use each deployment's manifest enclaveUrl verbatim".
+     */
+    enclaveUrl: string
+    /**
+     * Source node for each lowercase portal selected by supported profile history. A saved
+     * old-network node replaces the node of every rollup a cutover left.
+     */
+    sourceRollupNodes?: ReadonlyMap<string, string>
+    features: { across?: AcrossProfile }
+  }
+
+/**
+ * The page's manifest and chain reads, queries built once per page over its config: the engine's
+ * {@link PageChainCore}, its {@link ChainReads} and the reads only the web wallet makes. A member
+ * that takes arguments is a keyed read: it returns one entry per key.
+ */
+export interface PageChain extends PageChainCore, ChainReads {
+  /** The capacity bucket new deposits of `rowToken`'s row fund, the pinned bridge's when unset. */
+  capacityKey(rowToken?: string): QueryEntry<PortalCapacityKey>
+  /** The terms of the withdrawal executor at `address`. */
+  withdrawalExecutorAt(
+    address: Address,
+    kind?: WithdrawalExecutorKind,
+  ): QueryEntry<WithdrawalExecutor>
+  /** The pinned deployment's stablecoin withdrawal executor, checked to serve its portal. */
+  activeWithdrawalExecutor: QueryEntry<WithdrawalExecutor>
+  /** The stablecoin withdrawal executor of the deployment a paylink in `token` was made on. */
+  paylinkExecutor(token: string): QueryEntry<WithdrawalExecutor>
+  /** The deployment a paylink in `token` was made on, which its claim burns on. */
+  paylinkTuple(token: string): QueryEntry<OxideEnvTuple>
+  /** The portal the withdrawal executor at `address` serves. */
+  executorPortalAt(address: Address): QueryEntry<Address>
+  /** The withdrawal subsidy the executor at `address` created. */
+  executorSubsidyAt(address: Address): QueryEntry<Address>
+  /** The bridge-out `provider`, one per page; null where the profile does not configure it. */
+  bridgeOut(provider: BridgeOutProviderId): BridgeOutTracking | null
+  /**
+   * The Across escrow factory a burn from `tuple`'s deployment pays: the profile's `exit` in the
+   * pinned deployment; undefined where the page has no Across exit for it.
+   */
+  acrossEscrowFactory(tuple: OxideEnvTuple): Promise<string | undefined>
+  /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
+  withdrawalRails(): Service<TrackerRails | null>
+  /** The swap-on-withdraw simulator over `tuple`'s escrow factory, executor and token. */
+  swapSimulator(tuple: OxideEnvTuple): Service<SwapOnWithdrawSimulator>
+  /** The co-signer of `token`'s deployment. */
+  teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
+  /** The co-signer of `fleet` for `portal`'s domain: one per fleet and domain. */
+  connectFleetSigner(fleet: string, portal: Hex): Service<RegisteredTeeSigner>
+  /** `tag`'s Registry resolution; a read once it settles reads again. */
+  tagResolution(tag: string): QueryEntry<RegistryTagResolution>
+  /** The Aztec major of the retired rollup at `address`; null for the active or an unknown one. */
+  retiredRollupMajor(address: string): QueryEntry<string | null>
+}
+
+/** What a page-wide read takes: the page's config and its memoized reads. */
+export interface PageFacts {
+  config: PageReadsConfig
+  chain: PageChain
+}
+
+/**
+ * The profile's Across exit, which the page's composition root hands in with the profile's
+ * features: the exit `across` binds in `deployment`, and the escrow factory a burn from `tuple`
+ * pays through it.
+ */
+export interface AcrossExits<E> {
+  acrossExit(across: AcrossProfile, deployment: OxideDeployment): E | undefined
+  acrossEscrowFactory(exit: E | undefined, tuple: OxideEnvTuple): string | undefined
+}
+
+/** The fleet a deployment's requests go to: the configured enclave override, else the manifest's router URL. */
+export function fleetUrl(
+  config: Pick<PageReadsConfig, "enclaveUrl">,
+  tuple: Pick<OxideEnvTuple, "enclaveUrl">,
+): string {
+  return config.enclaveUrl ? `${config.enclaveUrl}/rpc` : tuple.enclaveUrl
+}
 
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
 export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
 
-const paylinkSource = () => import("@obsidion/wallet-features/flows/paylink/paylinkSource")
+const paylinkSource = () => import("./paylink/paylinkSource")
 
 /** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
 export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>
@@ -107,7 +217,7 @@ const lower = (address: string) => address.toLowerCase()
 
 /** A bridge chain's public client, one per chain of `config`'s profile; an unlisted chain throws. */
 function bridgeChainClients(
-  config: Pick<WebWalletConfig, "features">,
+  config: Pick<PageReadsConfig, "features">,
 ): (chainId: number) => PublicClient<Transport, Chain> {
   const clients = new Map<number, PublicClient<Transport, Chain>>()
   return (chainId) => {
@@ -127,9 +237,14 @@ function bridgeChainClients(
  * wallet's own reads beside the core. Each read is kept for the page unless its `stale` says
  * otherwise, and its next read reads a failed one again.
  */
-export function createPageChain(
-  config: WebWalletConfig,
-  { query, now }: { query: QueryFactory; now: () => number },
+export function createPageChain<E>(
+  config: PageReadsConfig,
+  {
+    query,
+    now,
+    acrossExit,
+    acrossEscrowFactory,
+  }: { query: QueryFactory; now: () => number } & AcrossExits<E>,
   core: PageChainCore,
 ): PageChain & { bridgeOut: BridgeOutBuilder } {
   const client = core.l1Client

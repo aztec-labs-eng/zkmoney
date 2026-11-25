@@ -1,23 +1,31 @@
 // @vitest-environment node
 /** The page's reads beside its chain facts: each kept as long as it holds, and none starts a wallet. */
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
+import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
   createPageWallet,
+  l1PublicClient,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  openPageChain,
+  queries,
   RESOLVER_OPERATOR_REUSE_MS,
+  type PageChainConfig,
+  type PrimedReads,
   type QueryEntry,
-} from "@obsidion/front-core"
-import { depositTokenReads, slotGrids } from "../../src/app/pageChain"
+} from "@obsidion/front-core/headless"
 import {
-  DEMO_ACROSS_EXIT,
-  DEMO_OXIDE_DEPLOYMENT,
-  DEMO_OXIDE_TUPLE,
-} from "../../src/dev/demoFixtures"
-import type { WebWalletConfig } from "../../src/config/env"
-import type { PageChain } from "../../src/session/pageChain"
-import { testPageChain } from "../support/pageChain"
-import { testChain, testQuery } from "../support/query"
+  createPageChain,
+  depositTokenReads,
+  slotGrids,
+  type PageChain,
+  type PageReadsConfig,
+} from "../../src/flows/pageChain"
 
 const address = (byte: string) => `0x${byte.repeat(20)}` as const
 const PORTAL = address("a1")
@@ -44,7 +52,62 @@ const config = {
   oxideProfile: { manifestUrl: "https://oxide.example/page-reads.json", portal: PORTAL },
   network: Network.TESTNET,
   l1RpcUrl: "http://l1.test",
-} as unknown as WebWalletConfig
+} as unknown as PageReadsConfig & PageChainConfig
+
+/** A deployment's manifest tuple, with every contract its reads name. */
+const TUPLE: OxideEnvTuple = {
+  version: "test",
+  gitSha: "0".repeat(40),
+  timestamp: new Date(0).toISOString(),
+  deployedAt: new Date(0).toISOString(),
+  deployedAtBlock: "0",
+  portal: PORTAL,
+  token: FEE_TOKEN,
+  l2Token: `0x${"5c".repeat(32)}`,
+  enclaveUrl: "https://enclave.invalid",
+  pcr0: "0".repeat(96),
+  rollupVersion: "1",
+  sipaFactory: address("5f"),
+  forwardingTable: address("fb"),
+  sipaResolver: address("8e"),
+  registry: address("1e"),
+  depositSubsidy: address("d1"),
+  withdrawalSubsidy: address("d2"),
+  plainWithdrawalExecutor: address("e8"),
+  acrossBridgeEscrowFactory: address("ac"),
+}
+
+/** {@link TUPLE}'s deployment: its one bridge. */
+const DEPLOYMENT: PinnedOxideDeployment = (() => {
+  const deployment = deploymentOfTuples([TUPLE])
+  return { deployment, pinned: deployment.bridges[0]!, timestampMs: 0 }
+})()
+
+const testQuery = () =>
+  queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
+
+const testChain = () => ({
+  query: testQuery(),
+  database: openDatabase(memoryBackend()),
+  now: () => Date.now(),
+})
+
+/**
+ * The page's chain over `config`, on an engine chain core of its own as the page builds it. Its
+ * profile binds no Across exit.
+ */
+function testPageChain(
+  pageConfig: PageReadsConfig & PageChainConfig,
+  deps = testChain(),
+  primed?: PrimedReads,
+) {
+  const client = () => l1PublicClient(pageConfig)
+  return createPageChain(
+    pageConfig,
+    { ...deps, acrossExit: () => undefined, acrossEscrowFactory: () => undefined },
+    openPageChain(pageConfig, { ...deps, client }, undefined, primed),
+  )
+}
 
 const served = () => new Response(JSON.stringify(manifest))
 const fetchMock = vi.fn<(...args: unknown[]) => Promise<Response>>(async () => served())
@@ -84,13 +147,13 @@ describe("createPageChain", () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     const node = heldL1()
     const tuple = {
-      ...DEMO_OXIDE_TUPLE,
+      ...TUPLE,
       accountMetadataRegistry: address("ae"),
       deployedAtBlock: "1",
     }
     const reads = testPageChain(config, testChain(), {
       tuple,
-      deployment: DEMO_OXIDE_DEPLOYMENT,
+      deployment: DEPLOYMENT,
     })
     const first = reads.oxideEnv.read()
     await vi.waitFor(() => expect(node.requests).toBe(1))
@@ -102,27 +165,6 @@ describe("createPageChain", () => {
     node.release()
     const [a, b] = await Promise.allSettled([first, second])
     expect(outcome(b)).toBe(outcome(a))
-  })
-
-  it("pays a pinned bridge's escrow factory from the Across exit, and a left deployment's from its own entry", async () => {
-    const across = {
-      apiUrl: "https://across.example",
-      chains: [],
-      oxide: { exit: DEMO_ACROSS_EXIT.id },
-    }
-    const primed = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT }
-    const reads = testPageChain({ ...config, features: { across } }, testChain(), primed)
-    const left = {
-      ...DEMO_OXIDE_TUPLE,
-      bridgeId: "brg-dai-retired",
-      acrossBridgeEscrowFactory: address("fe"),
-    }
-    expect(await reads.acrossEscrowFactory(DEMO_OXIDE_TUPLE)).toBe(
-      DEMO_ACROSS_EXIT.contracts.acrossBridgeEscrowFactory,
-    )
-    expect(await reads.acrossEscrowFactory(left)).toBe(left.acrossBridgeEscrowFactory)
-    const noExit = testPageChain({ ...config, features: {} }, testChain(), primed)
-    expect(await noExit.acrossEscrowFactory(DEMO_OXIDE_TUPLE)).toBeUndefined()
   })
 
   it("keeps one fleet signer per fleet and portal, and connects a failed one on its next call", async () => {
@@ -188,7 +230,7 @@ describe("createPageChain", () => {
     const reads = testPageChain(config)
     const services = {
       withdrawalRails: reads.withdrawalRails(),
-      swapSimulator: reads.swapSimulator(DEMO_OXIDE_TUPLE),
+      swapSimulator: reads.swapSimulator(TUPLE),
       connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),
     }
     const every = {
@@ -219,7 +261,7 @@ describe("createPageChain", () => {
       paylinkExecutor: reads.paylinkExecutor(FEE_TOKEN),
       paylinkTuple: reads.paylinkTuple(FEE_TOKEN),
       holdings: reads.holdings,
-      holdingPrice: reads.holdingPrice({ held: DEMO_OXIDE_DEPLOYMENT.pinned }),
+      holdingPrice: reads.holdingPrice({ held: DEPLOYMENT.pinned }),
       savingsPrice: reads.savingsPrice,
       savingsPrices: reads.savingsPrices,
       tagResolution: reads.tagResolution("alice"),

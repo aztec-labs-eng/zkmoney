@@ -34,7 +34,7 @@ import {
   TextField,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { l1ChainFor } from "../../config/env"
+import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { showReportableError } from "../../errors/errorModal"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { Modal } from "../../ui/Modal"

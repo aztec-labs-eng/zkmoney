@@ -44,7 +44,11 @@ import { isWalletRejection, openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import { pageTicketOffer } from "@obsidion/front-core"
-import { createPageReads, depositTokenReads, slotGrids } from "../../src/app/pageChain"
+import {
+  createPageReads,
+  depositTokenReads,
+  slotGrids,
+} from "@obsidion/wallet-features/flows/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
 import {

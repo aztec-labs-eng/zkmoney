@@ -60,7 +60,7 @@ export function flowFixturePlugin(walletDir) {
   // The screens and the page read capacity stores and keys through the capacity fixture.
   const capacityReaders = new Set(
     [
-      "app/pageChain.ts",
+      "../../wallet-features/src/flows/pageChain.ts",
       "../../wallet-features/src/flows/deposit/useTargetCapacity.ts",
       "../../wallet-features/src/flows/deposit/useFundingCapacity.ts",
       "../../wallet-features/src/flows/limits/useAboutLimitsCapacity.ts",
@@ -101,8 +101,8 @@ export function flowFixturePlugin(walletDir) {
       // The page prices a swap-on-withdraw through the withdraw quote fixture, which carries the
       // capacity fixture's reads too.
       if (
-        source === "@obsidion/front-core" &&
-        owner === path.join(walletDir, "src/app/pageChain.ts")
+        source === "@obsidion/front-core/headless" &&
+        owner === path.join(walletDir, "../wallet-features/src/flows/pageChain.ts")
       ) {
         return path.join(fixtures, "withdraw-quote.ts")
       }

@@ -21,8 +21,7 @@ import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession, openedSession } from "../../session/session"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { acrossBridge } from "../../session/walletChains"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { PhoneIcon } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import styles from "./NotificationsBell.module.css"
