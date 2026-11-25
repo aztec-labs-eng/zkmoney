@@ -86,7 +86,6 @@ const PLACE: BackupAddOptions = {
     { id: "key", label: "key", description: "", advice: [] },
   ],
   selected: "phone",
-  lead: "",
 }
 const entry = (over: Partial<EntryInput> = {}): EntryInput => ({
   allowance: READY,

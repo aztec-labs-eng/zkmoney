@@ -20,7 +20,6 @@ const PLACE: BackupAddOptions = {
     { id: "key", label: "key", description: "", advice: [] },
   ],
   selected: "key",
-  lead: "",
 }
 const OVER_PLACE: BackupScreen = { id: "place", place: PLACE, opened: "key", busy: false }
 
