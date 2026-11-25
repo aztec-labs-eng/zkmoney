@@ -10,7 +10,7 @@ import { funding, signedRecord } from "../../__test-helpers__/backupRotation"
 
 const NOW = 1_800_000_000_000
 
-const sources = (rotations: BackupRotationRecord[]): NotificationSources => ({
+const sources = (rotations: NotificationSources["rotations"]): NotificationSources => ({
   rows: [],
   links: [],
   oldVersionWithdrawals: [],
@@ -78,6 +78,10 @@ describe("a backup add's bell entry", () => {
       severity,
       settledAt: 20,
     })
+  })
+
+  it("lists nothing while the adds are unread", () => {
+    expect(deriveNotifications(sources("unread"), new Map(), NOW)).toEqual([])
   })
 
   it("keeps an attention state on the step it stopped", () => {

@@ -123,7 +123,7 @@ export function notificationSources(
   registrationRecords: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
   operations: Pick<Operations, "ended" | "running">,
   previousAccount: ReadonlyStore<string | undefined>,
-  previousMove: ReadonlyStore<PreviousMove | undefined>,
+  previousMove: ReadonlyStore<PreviousMove | undefined | "unread">,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
@@ -151,8 +151,8 @@ export function notificationSources(
       rows: rows.records,
       links: rows.links,
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
-      rotations: feed.rotations === "unread" ? [] : feed.rotations,
-      previousMove,
+      rotations: feed.rotations,
+      ...(previousMove !== "unread" && { previousMove }),
       deposits: feed.deposits,
       withdrawals: feed.withdrawals,
       bridgeIns: feed.bridgeIns,
@@ -178,6 +178,8 @@ export function notificationSources(
         feed.withdrawals.hydrated &&
         feed.bridgeIns.hydrated &&
         feed.upgrades.loaded &&
+        feed.rotations !== "unread" &&
+        previousMove !== "unread" &&
         registrations.loaded &&
         !registrations.failed &&
         identity.loaded &&
