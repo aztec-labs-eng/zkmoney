@@ -1,25 +1,22 @@
-import { useMemo, useState } from "react"
+import { useMemo } from "react"
 import {
-  memoryStore,
   nonContactInbox,
-  selectContactDirectory,
+  type ContactDirectory,
   type Page,
   type PaymentRequest,
   type ReadonlyStore,
-  type RecordSet,
   type Requests,
-  type Session,
-  type StoredContact,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 
 /** Pending requests from people outside the contact book. Empty while the Settings toggle is off. */
 export function useNonContactRequests(
-  session: Pick<Session, "contacts"> & {
+  session: {
     requests: Requests
     device: ReadonlyStore<{ allowNonContactRequests: boolean }>
     page: Pick<Page, "wallClock">
   },
+  { contacts, hydrated, failed }: ContactDirectory,
 ): {
   requests: PaymentRequest[]
   /** The contacts could not be read, so no request is listed before a reload. */
@@ -28,14 +25,6 @@ export function useNonContactRequests(
 } {
   const { requests: store, device } = session
   const allowed = useStore(device, (s) => s.allowNonContactRequests)
-  const [noContacts] = useState(
-    () =>
-      memoryStore<RecordSet<StoredContact>>({ records: [], loaded: true, failed: false }).readonly,
-  )
-  const { contacts, hydrated, failed } = useStore(
-    session.contacts?.view ?? noContacts,
-    selectContactDirectory,
-  )
   const all = useStore(store.view)
   const loaded = useStore(store.loaded)
   const { wallClock } = session.page

@@ -10,11 +10,9 @@ import {
 import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
 import { ActivityListSkeleton } from "../../../ui/Skeletons"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { NonContactRequestsEntry } from "../NonContactRequestsScreen"
+import { NonContactRequestsEntry, useNonContactInbox } from "../NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../RequestsUnavailableNotice/RequestsUnavailableNotice"
 import copy from "@obsidion/wallet-features/requests/RequestsScreen/RequestsScreen.copy"
-import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
-import { useSession } from "../../../session/session"
 import styles from "./RequestsScreen.module.css"
 
 type Box = "sent" | "received"
@@ -36,7 +34,7 @@ function Requests() {
   const phone = usePhoneLayout()
   const { feed } = useActivityHost()
   const [box, setBox] = useState<Box>("sent")
-  const others = useNonContactRequests(useSession()).requests.length
+  const others = useNonContactInbox().requests.length
   const { sent, received, receivedCount } = selectRequests(feed, others)
   const visible = box === "received" ? received : sent
   const { hydrated } = feed

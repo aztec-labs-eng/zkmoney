@@ -33,7 +33,7 @@ import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
 import { StrandedRecoveryModal } from "../../features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
 import { NON_CONTACT_REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
+import { useNonContactInbox } from "../../features/requests/NonContactRequestsScreen"
 import { RESET_PATH } from "../ResetScreen"
 import {
   ConfigProfileModal,
@@ -111,7 +111,7 @@ export function SettingsScreen() {
     | "history"
   >()
   const session = useSession()
-  const nonContact = useNonContactRequests(session)
+  const nonContact = useNonContactInbox()
   const tagChangeable = useRegistrationTagChangeable(session)
   const allowance = useSponsoredAllowance(session)
   const historyRow = useStore(session.accountHistory, selectHistoryRow)
