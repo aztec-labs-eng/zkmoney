@@ -6,4 +6,5 @@ export default {
   // Proposed copy, pending review.
   copyLink: "Copy link",
   share: "Share",
+  shared: "Link copied",
 } as const

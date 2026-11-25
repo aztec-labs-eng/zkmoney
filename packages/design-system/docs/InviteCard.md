@@ -14,4 +14,7 @@ and the two capsules on the right, in one line. `link` then shows the link in th
 `copyLabel` becomes that capsule's accessible name. Below 640px the capsules wrap under the copy at
 full width.
 
+`copied` turns the copy capsule's icon to a check, so a copy shows even when the capsule shows the
+link and its label is only the accessible name.
+
 Use the card for Invite friends on Portfolio, and the row on Wallet.
