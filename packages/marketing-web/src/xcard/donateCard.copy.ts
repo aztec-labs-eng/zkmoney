@@ -25,7 +25,7 @@ export default {
     `We opened zk.money in a new tab so you can confirm your ${amount} donation with your passkey.`,
   openWallet: "Open zk.money",
   // Proposed copy, pending review.
-  tapPostLink: "To donate, tap the post's link, or click an amount to copy the link.",
+  tapPostLink: "Tap the link in the post to donate, or tap an amount to copy.",
   pasteToDonate: "Copied. Paste it in your browser",
   copyByHand: "Copy this into your browser",
   missingTitle: "Donation link not found",

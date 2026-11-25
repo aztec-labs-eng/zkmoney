@@ -63,6 +63,7 @@ const svg = (markup: string) => el("template", { innerHTML: markup }).content.fi
 
 const SHIELD = `<svg class="badge" width="44" height="44" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#0F3D91"/><path d="M20 8l10 4v7c0 6.5-4.3 11.2-10 13-5.7-1.8-10-6.5-10-13v-7l10-4Z" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/><path d="M15.5 20l3 3 6-6" fill="none" stroke="#7FD4FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 const LOCK = `<svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3" fill="none" stroke="#8B8FA8" stroke-width="2"/><rect x="5" y="11" width="14" height="10" rx="2" fill="#8B8FA8"/></svg>`
+const COPY = `<svg class="copy-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`
 const CLOSE = `<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="#BFC2D7" stroke-width="2.4" stroke-linecap="round"/></svg>`
 
 const tabLink = (className: string, label: string, href: string) =>
@@ -192,12 +193,9 @@ export function mountDonateCard(options: DonateCardOptions): void {
   const copyAmounts = () => {
     const pills = PRESETS.map((dollars) => {
       const selected = copied?.url === donateUrl(walletOrigin, link, dollars)
-      const props = { className: selected ? "pill selected" : "pill", type: "button" as const }
-      const button = el(
-        "button",
-        { ...props, ariaPressed: String(selected) },
-        formatDollars(dollars),
-      )
+      const className = selected ? "pill copy-pill selected" : "pill copy-pill"
+      const props = { className, type: "button" as const, ariaPressed: String(selected) }
+      const button = el("button", props, formatDollars(dollars), svg(COPY))
       button.addEventListener("click", () => void copyLink(dollars))
       return button
     })

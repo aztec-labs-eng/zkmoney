@@ -252,6 +252,23 @@ body {
   font-weight: 700;
 }
 
+.copy-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.copy-icon {
+  display: none;
+}
+
+.copy-pill:hover .copy-icon,
+.copy-pill:focus-visible .copy-icon {
+  display: block;
+}
+
 .other-field {
   display: flex;
   align-items: center;
