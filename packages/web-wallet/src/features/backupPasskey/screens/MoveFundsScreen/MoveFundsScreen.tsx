@@ -26,7 +26,7 @@ import type {
   BackupPayFacts,
   BackupScreenProps,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { AddTracker, minutes, retryAction, stepCounter } from "../AddTracker/AddTracker"
+import { AddTracker, minutes, retryAction } from "../AddTracker/AddTracker"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 
 /** Main Account's balance once the session knows it. */
@@ -154,7 +154,6 @@ function PricedMoveFunds({
   return (
     <SheetShell
       ref={ref}
-      eyebrow={stepCounter(screen.progress)}
       hero={screen.failure ? "warning" : "key"}
       title={copy.title}
       lead={

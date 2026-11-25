@@ -204,7 +204,7 @@ describe("the tracker screens", () => {
     ] as const
     const moved = { included: 1, total: 2 }
     render({ id: "finish", ...moving({ rows, moved }), ...finish, ask: "approve" })
-    expect(steps()).toEqual(["4"])
+    expect(steps()).toEqual([])
     expect(texts(".zkm-step-tracker__progress")).toEqual([""])
     expect(labels()).toEqual([finishCopy.rows.link, finishCopy.rows.main, finishCopy.rows.savings])
     expect(details()).toEqual([stepsCopy.confirming])
@@ -302,10 +302,10 @@ describe("the tracker screens", () => {
     expect(container.textContent).toContain(relandingCopy.line)
   })
 
-  it("names step 2 above the approval, then tracks it as the current row until it is done", () => {
+  it("shows no counter on the approval, then tracks step 2 as the current row until it is done", () => {
     render({ id: "approve", ...at(2, "sign") })
     expect(labels()).toHaveLength(0)
-    expect(steps()).toEqual(["2"])
+    expect(steps()).toEqual([])
     render({ id: "approve", ...at(2, "publish") })
     expect(currentRow()).toBe(1)
     render({ id: "adding", ...at(3, "funded") })
@@ -382,10 +382,12 @@ describe("the tracker screens", () => {
     ["a resume finishing on this device", { id: "adding", ...at(3, "final") }],
     ["the move's rows", { id: "finish", ...moving({ rows: [row] }), ...finish, ask: "approve" }],
     ["B10", { id: "finish", ...moving({ rows: [row], automatic: true, asks: 0 }), ...finish }],
-  ])("%s shows one counter, the tracker's for its step", (_, screen) => {
+  ])("%s counts its step on the tracker only", (_, screen) => {
     render(screen)
     const { step } = (screen as Tracked).progress
-    expect(steps()).toEqual([String(step)])
+    const tracked = texts(".zkm-step-tracker__progress").filter((progress) => progress !== "")
+    expect(counters()).toEqual(tracked)
+    expect(steps()).toEqual(tracked.map(() => String(step)))
   })
 
   it("shows B8 while the payment is readied: the tracker's step its one indicator, the button idle", () => {

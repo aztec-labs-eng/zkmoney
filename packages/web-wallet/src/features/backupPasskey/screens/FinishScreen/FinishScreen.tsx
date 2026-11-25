@@ -16,7 +16,6 @@ import {
   closeAction,
   failedLine,
   retryAction,
-  stepCounter,
   type StepLine,
 } from "../AddTracker/AddTracker"
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
@@ -85,7 +84,7 @@ function FinishSteps({
   return (
     <>
       <MoveSteps
-        caption={stepCounter(screen.progress)}
+        caption={trackerCopy.label}
         rows={moveRows(screen, rows, warning !== undefined)}
         {...(warning && { warning })}
       />
