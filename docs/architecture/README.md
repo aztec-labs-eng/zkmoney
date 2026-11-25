@@ -69,7 +69,7 @@ flowchart LR
 | Web wallet | The wallet app: keys, PXE, proving, UI | `packages/web-wallet` | S3 + CloudFront | `wallet.zk.money` |
 | svc proxy | Same-origin proxy for metrics and address screening; adds server-side keys | `iac/modules/app-tier/modules/web-wallet/lambda` | Lambda in the VPC | `wallet.zk.money/svc/*` |
 | account-service | Signs name claims (`NameClaim`) and registration terms; holds the domain-owner key | `packages/backend/account-service` | ECS Fargate, port 5060 | `account.zk.money` |
-| zkmoney-api | Stores analytics events and error reports; forwards to PostHog; sends feedback email | `packages/backend/zkmoney-api` | ECS Fargate, port 5070 | `api.zk.money` |
+| zkmoney-api | Stores analytics events and error reports; forwards to PostHog; sends feedback email; tracks fixed bug reports | `packages/backend/zkmoney-api` | ECS Fargate, port 5070 | `api.zk.money` |
 | Config store | Serves the config profile: contract addresses, node URL, service URLs, Oxide pointer | `packages/backend/config-service` (publisher) | S3 + CloudFront | `cdn.zk.money` |
 | Address registry | Frozen address files for old released builds | none (read-only) | S3 + CloudFront | `addresses.zk.money` |
 | Tag redirect | Sends `alice.zk.money` to `wallet.zk.money/pay/alice` | `iac/modules/app-tier/function/tag-redirect.js.tftpl` | CloudFront Function | `*.zk.money` |

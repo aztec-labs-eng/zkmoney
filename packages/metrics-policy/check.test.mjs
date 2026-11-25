@@ -18,7 +18,7 @@ function check(tier, values) {
 const routes = JSON.stringify({
   usage: {
     upstream: "https://api.staging.zk.money/v1/usage",
-    paths: ["/events", "/paylink-events", "/error-reports", "/feedback"],
+    paths: ["/events", "/paylink-events", "/error-reports", "/feedback", "/bug-reports/status"],
     headers: { "x-metrics-key": "ZKMONEY_METRICS_KEY" },
   },
 })
@@ -107,7 +107,7 @@ for (const campaignRegion of [undefined, "us-west-2"]) {
             "web-wallet/ZKMONEY_METRICS_KEY": key,
             "web-wallet/PROXY_ROUTES": JSON.stringify({usage: {
               upstream: "https://api." + (tier === "prod" ? "" : "staging.") + "zk.money/v1/usage",
-              paths: ["/events", "/paylink-events", "/error-reports", "/feedback"],
+              paths: ["/events", "/paylink-events", "/error-reports", "/feedback", "/bug-reports/status"],
               headers: {"x-metrics-key": "ZKMONEY_METRICS_KEY"},
             }}),
           }

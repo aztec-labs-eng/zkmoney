@@ -10,7 +10,7 @@ const ORIGIN_VERIFY = "cloudfront-only"
 const ROUTES = {
   usage: {
     upstream: "https://api.test/v1/usage",
-    paths: ["/events", "/paylink-events", "/error-reports", "/feedback"],
+    paths: ["/events", "/paylink-events", "/error-reports", "/feedback", "/bug-reports/status"],
     headers: { "x-metrics-key": "ZKMONEY_METRICS_KEY" },
   },
   predicate: {
@@ -148,6 +148,7 @@ test("keeps location off every other route and usage path", async () => {
     "/svc/usage/paylink-events",
     "/svc/usage/error-reports",
     "/svc/usage/feedback",
+    "/svc/usage/bug-reports/status",
   ]) {
     const headers = await upstreamHeaders(path, location)
     assert.equal(headers["x-viewer-geo"], undefined, path)

@@ -1,0 +1,38 @@
+# Marks wallet bug reports fixed: each ZKM issue completed in the last three days sends the bug report
+# ids it carries to the zkmoney-api of each id's network (.github/scripts/mark-fixed-bug-reports.mjs).
+# A network whose key secret is unset is skipped. Each key is the same value as that tier's SSM
+# zkmoney-api/BUG_REPORTS_KEY.
+name: Mark fixed bug reports
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mark-fixed-bug-reports
+
+jobs:
+  mark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            /.github/scripts/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Mark fixed bug reports
+        env:
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          BUG_REPORTS_KEY_STAGING: ${{ secrets.BUG_REPORTS_KEY_STAGING }}
+          BUG_REPORTS_KEY_MAINNET: ${{ secrets.BUG_REPORTS_KEY_MAINNET }}
+        run: node .github/scripts/mark-fixed-bug-reports.mjs
