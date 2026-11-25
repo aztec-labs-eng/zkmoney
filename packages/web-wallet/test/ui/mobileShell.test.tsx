@@ -130,7 +130,7 @@ import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
 import { pendingRecord, seedRegistration } from "../support/registrationFixtures"
 import { ESCALATION_MAX_AGE_MS } from "@obsidion/front-core"
-import { REQUESTS_PATH } from "../../src/features/requests/nonContactView"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
 
 const ADDRESS = "0x123"

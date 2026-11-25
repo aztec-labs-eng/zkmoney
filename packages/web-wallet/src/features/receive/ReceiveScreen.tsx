@@ -18,7 +18,7 @@ import { useBack, useLinkSharing, useWakeLock } from "../../ui/hooks"
 import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
 import { useShortRequestLink } from "../requests/shortRequestLink"
 import { useRegistrationDepositOwed } from "../registration/openRegistration"
-import { REQUESTS_PATH } from "../requests/nonContactView"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import {
   RecipientNotUpgradedError,
   requestFromContact,

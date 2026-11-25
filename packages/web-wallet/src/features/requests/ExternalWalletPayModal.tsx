@@ -27,6 +27,7 @@ import {
   capacityHold,
   targetEligibility,
   type CapacityTarget,
+  bridgePaymentHold,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -69,13 +70,12 @@ import {
   holdPayment,
   paymentHeld,
 } from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
-import { bridgePaymentHold } from "./bridgePaymentHold"
 import { useRowTxAmountCap } from "../token/useTxAmountCap"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { openPayFlow } from "@obsidion/wallet-features/flows/requests/payFlow"
 import { payFixedAmounts } from "@obsidion/wallet-features/flows/requests/payTransition"
 import payCopy from "./ExternalWalletPayModal.copy"
-import chainsCopy from "../../ui/chains.copy"
+import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
 import { useDepositTokens } from "../sipa/useDepositTokens"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"

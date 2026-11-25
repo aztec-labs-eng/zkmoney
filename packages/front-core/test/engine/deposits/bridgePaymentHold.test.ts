@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { BridgeInRecord } from "@obsidion/front-core"
-import { bridgePaymentHold } from "../../../src/features/requests/bridgePaymentHold"
+import type { BridgeInRecord } from "../../../src/core/services/crossChain/types"
+import { bridgePaymentHold } from "../../../src/engine/deposits/bridgeIns"
 
 const PAYEE = "0x00000000000000000000000000000000000000aA"
 const OTHER = "0x00000000000000000000000000000000000000bB"
