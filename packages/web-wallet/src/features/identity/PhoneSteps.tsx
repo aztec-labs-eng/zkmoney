@@ -24,6 +24,7 @@ import { PhoneLink } from "./PhoneLink/PhoneLink"
 import type { PhoneLinkTarget } from "./PhoneLink/phoneLinkFor"
 import { SignUpChoiceSelect } from "./SignUpChoiceSelect"
 import { PHONE_CREATION, signUpSheetOptions } from "../../platform/auth/signUpSheetOptions"
+import { phoneHandoffShown } from "../../telemetry/phoneHandoffTelemetry"
 
 const SIGN_UP_ICONS: Readonly<Record<SignUpChoice, IconName>> = {
   "computer": "fingerprint",
@@ -366,9 +367,11 @@ export function PhoneSteps({
         title={SIGN_UP_SHEET_COPY.continueLabel}
         testId="phone-steps-continue"
         isDisabled={disabled}
-        onClick={() =>
-          option.phoneLink ? setLink("shown") : onChoose(option.id, option.supported, sheetWarning)
-        }
+        onClick={() => {
+          if (!option.phoneLink) return onChoose(option.id, option.supported, sheetWarning)
+          phoneHandoffShown()
+          setLink("shown")
+        }}
       />
       <DocsLink />
       <SheetFoot onCancel={onCancel} cancelLabel={cancelLabel} />

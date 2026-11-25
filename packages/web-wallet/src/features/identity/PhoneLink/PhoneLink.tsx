@@ -1,6 +1,7 @@
 import { useId, useRef } from "react"
 import { OPEN_IN_BROWSER_COPY as COPY, PHONE_HELP_COPY } from "@obsidion/passkey-web"
 import words from "@obsidion/wallet-features/identity/PhoneLink/PhoneLink.copy"
+import { phoneHandoffTapped } from "../../../telemetry/phoneHandoffTelemetry"
 import { useCopy } from "../../../ui/hooks"
 import { StyledQr } from "../../../ui/StyledQr"
 import { useDomEffect } from "../../../ui/useDomEffect"
@@ -49,7 +50,10 @@ export function PhoneLink({ target, onBack }: { target: PhoneLinkTarget; onBack:
         aria-describedby={keeps ? `${id}-hint ${id}-keeps` : `${id}-hint`}
         className="zkm-btn-reset zkm-pressable ww-invite-pill"
         data-testid="phone-link-copy"
-        onClick={() => void copy(url)}
+        onClick={() => {
+          phoneHandoffTapped("copy_link")
+          void copy(url)
+        }}
       >
         {copied ? COPY.copied : COPY.copyLink}
       </button>
@@ -60,7 +64,10 @@ export function PhoneLink({ target, onBack }: { target: PhoneLinkTarget; onBack:
         type="button"
         className="zkm-btn-reset ww-invite__link"
         data-testid="phone-link-back"
-        onClick={onBack}
+        onClick={() => {
+          phoneHandoffTapped("back")
+          onBack()
+        }}
       >
         {words.back}
       </button>

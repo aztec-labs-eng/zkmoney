@@ -1,13 +1,14 @@
 /** Guards: on a computer that reaches no phone, the phone option opens a link there, never a prompt. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { PhoneLinkTarget } from "../../../src/features/identity/PhoneLink/phoneLinkFor"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
+vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 
 const { PhoneSteps } = await import("../../../src/features/identity/PhoneSteps")
 const { phoneLinkFor } = await import("../../../src/features/identity/PhoneLink/phoneLinkFor")
@@ -22,11 +23,18 @@ const LINUX_FIREFOX_UA = "Mozilla/5.0 (X11; Linux x86_64; rv:139.0) Gecko/201001
 
 let container: HTMLDivElement
 let root: Root
+let fetchSpy: MockInstance<typeof fetch>
 afterEach(() => sessionStorage.clear())
 
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const tap = (id: string) => act(async () => byTestId(id)!.click())
 const shownUrl = () => new URL(byTestId("phone-link-url")!.textContent!)
+/** The hand-off's events the page posted, in order. */
+const handoffPosts = () =>
+  fetchSpy.mock.calls
+    .map(([, init]) => JSON.parse(init?.body as string))
+    .filter((body) => String(body.event).startsWith("onboarding_phone_handoff_"))
+    .map((body) => [body.event, body.props])
 
 async function sheet(phoneLink?: PhoneLinkTarget) {
   const onChoose = vi.fn()
@@ -61,6 +69,7 @@ describe("phoneLinkFor", () => {
 describe("PhoneSteps where this computer reaches no phone", () => {
   beforeEach(() => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue(LINUX_FIREFOX_UA)
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
     openTestSession()
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -94,15 +103,21 @@ describe("PhoneSteps where this computer reaches no phone", () => {
     expect(byTestId("phone-link-keeps")).not.toBeNull()
   })
 
-  it("goes back from the link to the options", async () => {
+  it("goes back from the link to the options, counting the code shown and each tap without the link", async () => {
     const onChoose = await sheet(phoneLinkFor({ tab: tabStash, grant: false }))
     await tap("phone-steps-continue")
     expect(byTestId("phone-link-keeps")).toBeNull()
+    await tap("phone-link-copy")
     await tap("phone-link-back")
     expect(byTestId("phone-link")).toBeNull()
     expect(byTestId("phone-steps")?.dataset.choice).toBe("phone")
     expect(document.activeElement).toBe(byTestId("phone-steps-choice"))
     expect(onChoose).not.toHaveBeenCalled()
+    expect(handoffPosts()).toEqual([
+      ["onboarding_phone_handoff_shown", { os: "linux" }],
+      ["onboarding_phone_handoff_exit", { os: "linux", control: "copy_link" }],
+      ["onboarding_phone_handoff_exit", { os: "linux", control: "back" }],
+    ])
   })
 
   it("offers no phone where the sheet can't hand the sign-up over, and Continue starts the key", async () => {
@@ -111,5 +126,6 @@ describe("PhoneSteps where this computer reaches no phone", () => {
     await tap("phone-steps-continue")
     expect(byTestId("phone-link")).toBeNull()
     expect(onChoose.mock.calls[0]?.[0]).toBe("key")
+    expect(handoffPosts()).toEqual([])
   })
 })
