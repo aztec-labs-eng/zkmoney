@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { Card } from "@obsidion/web-ds"
+import { Card, TextLink } from "@obsidion/web-ds"
+import copy from "./ActionWaitScreen.copy"
 
 /** Shown in place of an action that has to wait: what it waits for, and a way back to the wallet. */
 export function ActionWaitScreen({
@@ -30,14 +31,9 @@ export function ActionWaitScreen({
             {message}
           </span>
           {action}
-          <button
-            type="button"
-            className="zkm-btn-reset ww-invite__link"
-            style={{ width: "fit-content", alignSelf: "center", fontSize: 14 }}
-            onClick={() => navigate("/")}
-          >
-            Back to wallet
-          </button>
+          <div style={{ alignSelf: "center" }}>
+            <TextLink onClick={() => navigate("/")}>{copy.back}</TextLink>
+          </div>
         </div>
       </Card>
     </div>

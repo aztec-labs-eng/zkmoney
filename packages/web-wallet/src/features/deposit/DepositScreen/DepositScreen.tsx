@@ -31,6 +31,7 @@ import {
   PrimaryGradientButton,
   Spinner,
   SecondaryPage,
+  TextLink,
 } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
@@ -600,14 +601,9 @@ function DepositScreenBody({
       }
       action={
         quoteFailed && (
-          <button
-            type="button"
-            className="zkm-btn-reset ww-deposit__link"
-            data-testid="deposit-facts-retry"
-            onClick={reloadFacts}
-          >
+          <TextLink testId="deposit-facts-retry" onClick={reloadFacts} inline>
             {depositCopy.limits.retry}
-          </button>
+          </TextLink>
         )
       }
     />
@@ -781,10 +777,9 @@ function DepositScreenBody({
     : depositCopy.connectWallet
   const connectLink = (
     <p className="ww-deposit__note">
-      <button
-        type="button"
-        className="zkm-btn-reset ww-deposit__link"
-        data-testid="deposit-connect-link"
+      <TextLink
+        size={13}
+        testId="deposit-connect-link"
         // An unconfirmed tag has no broadcast queued to sweep what arrives, so nothing may be sent yet.
         disabled={!offering || fee == null || (claiming && !target) || (owed && !tagConfirmed)}
         onClick={() => {
@@ -796,13 +791,13 @@ function DepositScreenBody({
         }}
       >
         {walletLabel}
-      </button>
+      </TextLink>
       {l1.account && (
         <>
           {" "}
-          <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={l1.disconnect}>
+          <TextLink onClick={l1.disconnect} inline>
             {depositCopy.disconnect}
-          </button>
+          </TextLink>
         </>
       )}
     </p>
@@ -861,21 +856,12 @@ function DepositScreenBody({
         <p data-testid="deposit-send-unresolved-error">{depositCopy.hold.writeFailed}</p>
       )}
       <div className="ww-deposit__unresolved-actions">
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit__link"
-          onClick={() => (unresolved ? navigate("/activity") : void reloadPage())}
-        >
+        <TextLink onClick={() => (unresolved ? navigate("/activity") : void reloadPage())} inline>
           {unresolved ? depositCopy.hold.viewActivity : depositCopy.hold.checkAgain}
-        </button>
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit__link"
-          data-testid="deposit-send-unresolved-restart"
-          onClick={() => void clearHold()}
-        >
+        </TextLink>
+        <TextLink testId="deposit-send-unresolved-restart" onClick={() => void clearHold()} inline>
           {depositCopy.hold.restart}
-        </button>
+        </TextLink>
       </div>
     </div>
   )
@@ -1173,16 +1159,15 @@ function DepositScreenBody({
                     {" "}
                     {fmtNodes(depositCopy.coinNote.otherChain, {
                       link: (
-                        <button
-                          type="button"
-                          className="zkm-btn-reset ww-deposit__link"
+                        <TextLink
                           onClick={() => {
                             steps.pick("closed")
                             beginBridge()
                           }}
+                          inline
                         >
                           {depositCopy.coinNote.bridgeIn}
-                        </button>
+                        </TextLink>
                       ),
                     })}
                   </>
@@ -1192,17 +1177,16 @@ function DepositScreenBody({
           }
           footer={
             canBridge && (
-              <button
-                type="button"
-                className="zkm-btn-reset ww-deposit__link"
-                data-testid="deposit-bridge-link"
+              <TextLink
+                testId="deposit-bridge-link"
                 onClick={() => {
                   steps.pick("closed")
                   beginBridge()
                 }}
+                inline
               >
                 {depositCopy.coinNote.bridgeInWallet}
-              </button>
+              </TextLink>
             )
           }
           status={claimingBlock || holdBlock || undefined}
@@ -1484,13 +1468,9 @@ function DepositScreenBody({
                   {tagConfirmed ? (
                     <Icon name="lock" size={14} color="var(--text-secondary)" />
                   ) : (
-                    <button
-                      type="button"
-                      className="zkm-btn-reset ww-deposit__link"
-                      onClick={() => setChoosingName(true)}
-                    >
+                    <TextLink onClick={() => setChoosingName(true)} inline>
                       {depositCopy.chooseOwn}
-                    </button>
+                    </TextLink>
                   )}
                 </div>
               )}

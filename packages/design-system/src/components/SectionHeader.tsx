@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { Icon } from "./Icon"
+import { TextLink } from "./TextLink"
 
 export interface SectionHeaderProps {
   title: string
@@ -32,14 +32,9 @@ export function SectionHeader({
         {accessory}
       </div>
       {action && (
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable zkm-section-header__link"
-          onClick={action.onClick}
-        >
+        <TextLink trailingIcon="arrow-right-s-line" onClick={action.onClick}>
           {action.label}
-          <Icon name="arrow-right-s-line" size={16} />
-        </button>
+        </TextLink>
       )}
     </div>
   )

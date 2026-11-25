@@ -4,7 +4,7 @@ import {
   windowsHelloBackupWarning,
   type BackupAddOption,
 } from "@obsidion/passkey-web"
-import { ChoiceCard, SheetLink, SheetShell } from "@obsidion/web-ds"
+import { ChoiceCard, SheetShell, TextLink } from "@obsidion/web-ds"
 import { PASSKEYS_DOCS_URL } from "../../../../lib/links"
 import { useSession } from "../../../../session/session"
 import { KeyWarningLine, StepsNote } from "../../../identity/PhoneSteps"
@@ -21,10 +21,9 @@ function optionHelp({ managersLink, keyWarning }: BackupAddOption) {
   return (
     <>
       {managersLink && (
-        <SheetLink
-          label={managersLink.label}
-          href={`${PASSKEYS_DOCS_URL}#${managersLink.anchor}`}
-        />
+        <TextLink size={13} href={`${PASSKEYS_DOCS_URL}#${managersLink.anchor}`}>
+          {managersLink.label}
+        </TextLink>
       )}
       {keyWarning && <KeyWarningLine warning={keyWarning} testId="backup-add-key-warning" link />}
     </>

@@ -13,7 +13,7 @@ capsule for a sheet whose only way on is to close it.
 The shell is transparent and draws no dialog or close button. In the web wallet it sits inside
 `Modal variant="create"`, which gives the 500px card, the close button and, on phones, the bottom
 sheet. Stack boxes as `children` (12px apart): `StepTracker`, `FactBox`, `InfoBox`, `ChoiceCard`s, a
-`SheetCard` of `ChecklistRow`s or `KeyStatusRow`s, `NextSteps`, `SheetLink`.
+`SheetCard` of `ChecklistRow`s or `KeyStatusRow`s, `NextSteps`, `TextLink`.
 
 The actions stick to the bottom of the scrolling card, so a long sheet scrolls under them. The host
 sets `--sheet-actions-inset` to its bottom padding, which the actions cover; without it they rest

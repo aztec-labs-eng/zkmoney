@@ -133,13 +133,11 @@ export {
   SheetActions,
   SheetShell,
   SheetCard,
-  SheetLink,
   type SheetAction,
   type SheetHero,
   type SheetActionsProps,
   type SheetShellProps,
   type SheetCardProps,
-  type SheetLinkProps,
 } from "./components/SheetShell"
 export {
   StepTracker,
@@ -218,6 +216,7 @@ export type { TopNavIconButtonProps } from "./components/NavBars"
 export { PageHeader, type PageHeaderProps } from "./components/PageHeader"
 export { BackButton, type BackButtonProps } from "./components/BackButton"
 export { SecondaryPage, type SecondaryPageProps } from "./components/SecondaryPage"
+export { TextLink, type TextLinkProps, type TextLinkSize } from "./components/TextLink"
 export { ActionPill } from "./components/ActionPill"
 export { BalanceHeroCard, type BalanceHeroCardProps } from "./components/BalanceHeroCard"
 export { InviteCard, type InviteCardProps } from "./components/InviteCard"

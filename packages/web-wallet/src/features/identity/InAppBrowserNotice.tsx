@@ -3,6 +3,7 @@ import { IN_APP_UP_FRONT_COPY as COPY, type InAppUpFront } from "@obsidion/passk
 import { showReportableError } from "../../errors/errorModal"
 import type { InAppCardScreen } from "../../telemetry/inAppCardTelemetry"
 import { OpenInBrowser } from "./OpenInBrowser/OpenInBrowser"
+import { TextLink } from "@obsidion/web-ds"
 
 /**
  * The way out of an app's built-in browser, shown in place of the passkey button before any
@@ -28,10 +29,8 @@ export function InAppBrowserNotice({
       <p className="ww-paylink-summary__caption">{COPY.line}</p>
       <OpenInBrowser mode={mode} telemetry={{ when: "up_front", screen: reportContext }} />
       {exits}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-invite__link ww-escape__report"
-        data-testid="passkey-report"
+      <TextLink
+        testId="passkey-report"
         onClick={() =>
           showReportableError(
             Object.assign(new Error(navigator.userAgent), { name: "InAppBrowserNotice" }),
@@ -39,9 +38,11 @@ export function InAppBrowserNotice({
             { title: "In-app browser notice" },
           )
         }
+        inline
+        className="ww-escape__report"
       >
         Report this issue
-      </button>
+      </TextLink>
     </div>
   )
 }

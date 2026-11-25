@@ -573,7 +573,7 @@
 .zkm-sheet-shell__body:empty {
   display: none;
 }
-.zkm-sheet-shell__body > .zkm-sheet-link {
+.zkm-sheet-shell__body > .zkm-text-link {
   align-self: center;
 }
 /* Sticks to the host's bottom edge, over its padding, while the sheet scrolls under it. */
@@ -625,7 +625,6 @@
   opacity: 0.4;
 }
 .zkm-sheet-shell__secondary:focus-visible,
-.zkm-sheet-link:focus-visible,
 .zkm-fact-hint__button:focus-visible,
 .zkm-nudge-card__action:focus-visible,
 .zkm-nudge-card__dismiss:focus-visible,
@@ -661,18 +660,6 @@
   font-weight: 600;
   line-height: normal;
   color: var(--text-secondary);
-}
-
-.zkm-sheet-link {
-  flex: none;
-  font-family: var(--font-body);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: normal;
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-position: from-font;
-  white-space: nowrap;
 }
 
 /* Step tracker */
@@ -1881,6 +1868,61 @@
 .zkm-secondary-page--form > .zkm-secondary-page__body {
   max-width: var(--page-form-width);
   align-self: center;
+}
+
+/* ---- TextLink ---- */
+/* "View all contacts": the medium weight in the primary text color, its icons at the label's size. */
+.zkm-text-link,
+.zkm-btn-reset.zkm-text-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-4);
+  font-family: var(--font-body);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+  text-decoration: none;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.zkm-text-link--12 {
+  font-size: var(--font-size-12);
+}
+.zkm-text-link--13 {
+  font-size: var(--font-size-13);
+}
+.zkm-text-link--14 {
+  font-size: var(--font-size-14);
+}
+.zkm-text-link--16 {
+  font-size: var(--font-size-16);
+}
+/* In a sentence: the sentence's size and line height, and no box around it. */
+.zkm-btn-reset.zkm-text-link--inline {
+  display: inline;
+  padding: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.zkm-text-link--inline > svg {
+  display: inline;
+  vertical-align: -0.125em;
+}
+.zkm-text-link:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+}
+.zkm-text-link:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .zkm-text-link:hover:not(:disabled) {
+    text-decoration: underline;
+  }
 }
 
 /* ---- EntryTiles ---- */

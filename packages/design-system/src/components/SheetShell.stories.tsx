@@ -10,7 +10,7 @@ import {
   KeyStatusRow,
   NextSteps,
   SheetCard,
-  SheetLink,
+  TextLink,
   SheetShell,
   StepTracker,
   TopNavIconButton,
@@ -174,7 +174,9 @@ function PlaceChoices() {
         label="This Mac"
         description="Only works if this Mac syncs passkeys to your other devices."
       />
-      <SheetLink label="Which passkey managers work?" onClick={noop} />
+      <TextLink size={13} onClick={noop}>
+        Which passkey managers work?
+      </TextLink>
     </>
   )
 }

@@ -260,28 +260,6 @@
   font-weight: 600;
 }
 
-/* SectionHeader's "View all" as an underlined link. A text link takes no hover fill: a pointer over
-   it only dims its color. */
-.zkm-section-header__link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  padding-block: 6px;
-  border-radius: var(--radius-8);
-  font-family: var(--font-body);
-  font-size: var(--font-size-14);
-  font-weight: 500;
-  line-height: 18px;
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.zkm-section-header__link:focus-visible {
-  outline: 2px solid var(--blue-400);
-  outline-offset: 2px;
-}
-
 /* FactBox: a fact's note across the box, under its label and value. */
 .zkm-fact-box__row--noted {
   flex-wrap: wrap;
@@ -302,18 +280,7 @@
   align-items: flex-start;
   gap: var(--space-24);
 }
-.zkm-page-header__back-link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  font-family: var(--font-body);
-  font-size: var(--font-size-14);
-  font-weight: 500;
-  line-height: 1.2;
+.zkm-page-header__back-link.zkm-text-link {
+  align-self: flex-start;
   color: var(--text-secondary);
-  cursor: pointer;
-}
-.zkm-page-header__back-link:focus-visible {
-  outline: 2px solid var(--blue-400);
-  outline-offset: 2px;
 }

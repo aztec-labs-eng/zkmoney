@@ -1,6 +1,6 @@
 import { useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { flushSync } from "react-dom"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { usePhoneLayout } from "../../../../ui/usePhoneLayout"
 import { useSession } from "../../../../session/session"
 import { OnboardingCard } from "../../OnboardingCard"
@@ -157,9 +157,9 @@ export function ChooseTagStep({
             )}
             <p className="ww-invite-modal-foot">
               {copy.haveAccount}{" "}
-              <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+              <TextLink onClick={onLogIn} inline>
                 {copy.showPasskeys}
-              </button>
+              </TextLink>
             </p>
           </div>
         </div>

@@ -9,7 +9,7 @@ import {
   currentAppDropsOpenLink,
   currentOpenInBrowserHref,
 } from "@obsidion/passkey-web"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { useCopy } from "../../../ui/hooks"
 import words from "@obsidion/wallet-features/identity/OpenInBrowser/OpenInBrowser.copy"
 import styles from "./OpenInBrowser.module.css"
@@ -161,14 +161,14 @@ export function OpenInBrowser({
           {mode === "leave-or-update" && (
             <p className={styles.hint}>
               {UPDATE.maybeBefore}
-              <a
-                className="ww-invite__link"
-                data-testid="update-chrome-maybe"
+              <TextLink
+                testId="update-chrome-maybe"
                 href={PLAY_STORE_CHROME_URL}
                 onClick={() => counted && inAppCardTapped(analytics, counted, "update_link")}
+                inline
               >
                 {UPDATE.maybeLink}
-              </a>
+              </TextLink>
               {UPDATE.maybeAfter}
             </p>
           )}

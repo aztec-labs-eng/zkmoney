@@ -6,6 +6,7 @@ import {
   Icon,
   PrimaryGradientButton,
   TopNavIconButton,
+  TextLink,
 } from "@obsidion/web-ds"
 import coinsArt from "../../../assets/onboarding/past-user-coins.webp"
 import badgeArt from "../../../assets/onboarding/past-user-badge.webp"
@@ -121,16 +122,15 @@ export function VerifyPastUserModal(props: {
           }}
         />
         {!tag && props.onKeepRandom && (
-          <button
-            type="button"
-            className="zkm-btn-reset ww-verify__link"
+          <TextLink
             onClick={() => {
               setVerifyOpen(false)
               props.onKeepRandom?.()
             }}
+            size={12}
           >
             {copy.confirmed.keepRandom}
-          </button>
+          </TextLink>
         )}
       </Result>
     )
@@ -295,16 +295,15 @@ export function VerifyPastUserModal(props: {
         </div>
       )}
       {props.onPickInstead && lookup.kind !== "found" && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-verify__link"
+        <TextLink
           onClick={() => {
             close()
             props.onPickInstead?.()
           }}
+          size={12}
         >
           {copy.pickInstead}
-        </button>
+        </TextLink>
       )}
     </Modal>
   )

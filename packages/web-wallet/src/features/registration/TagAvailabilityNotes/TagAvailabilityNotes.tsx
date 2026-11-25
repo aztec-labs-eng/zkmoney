@@ -1,4 +1,4 @@
-import { Spinner } from "@obsidion/web-ds"
+import { Spinner, TextLink } from "@obsidion/web-ds"
 import { tagError } from "@obsidion/wallet-features/registration/tagError"
 import { nameIsUnavailable, normalizeTag, type NameAvailability } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
@@ -60,14 +60,9 @@ export function TagAvailabilityNotes({
           ) : (
             <>
               {fmt(copy.reserved, { tag: typed })}{" "}
-              <a
-                className="ww-invite__link"
-                href={RESERVED_NAMES_URL}
-                target="_blank"
-                rel="noreferrer"
-              >
+              <TextLink href={RESERVED_NAMES_URL} inline>
                 {copy.learnMore}
-              </a>
+              </TextLink>
             </>
           )}
         </p>
@@ -95,9 +90,9 @@ export function TagAvailabilityNotes({
             <>
               {" "}
               {copy.yours}{" "}
-              <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+              <TextLink onClick={onLogIn} inline>
                 {copy.logIn}
-              </button>
+              </TextLink>
               {copy.period}
             </>
           )}

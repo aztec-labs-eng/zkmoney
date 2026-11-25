@@ -1,5 +1,6 @@
 import { useId } from "react"
 import { Icon } from "./Icon"
+import { TextLink } from "./TextLink"
 
 export interface ChecklistRowProps {
   /** Green tick when done; gold warning when it still needs doing. */
@@ -34,14 +35,9 @@ export function ChecklistRow({ done, label, detail, muted, action }: ChecklistRo
       </span>
       {action && (
         // Names the row it acts on, so "Review" alone is not all a screen reader hears.
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-sheet-link"
-          aria-describedby={labelId}
-          onClick={action.onClick}
-        >
+        <TextLink size={13} ariaDescribedBy={labelId} onClick={action.onClick}>
           {action.label}
-        </button>
+        </TextLink>
       )}
     </div>
   )

@@ -1,4 +1,11 @@
-import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
+import {
+  Icon,
+  IconCircle,
+  PrimaryGradientButton,
+  Spinner,
+  StatusBadge,
+  TextLink,
+} from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { useL1Links, whenLabel } from "../../ui/detailRows"
@@ -280,15 +287,9 @@ function RecoveryCard({
           ) : (
             recoveryCopy.later
           )}{" "}
-          <button
-            type="button"
-            className="zkm-btn-reset ww-deposit__link"
-            onClick={onRecover}
-            disabled={busy}
-            data-testid="backup-recover-later"
-          >
+          <TextLink onClick={onRecover} disabled={busy} testId="backup-recover-later" inline>
             {recoveryCopy.checkAddress}
-          </button>
+          </TextLink>
         </p>
       )}
       {state === "recovered" && (
@@ -449,13 +450,9 @@ function RotationStandIn({
           {error ? (
             <>
               {error}{" "}
-              <button
-                type="button"
-                className="zkm-btn-reset ww-deposit__link"
-                onClick={actions.check}
-              >
+              <TextLink onClick={actions.check} inline>
                 {panelCopy.tryAgain}
-              </button>
+              </TextLink>
             </>
           ) : (
             entryCopy.checking
@@ -572,14 +569,13 @@ export function BackupStandIn({
       return (
         <p className="ww-sheet__note" aria-live="polite">
           {entryCopy.unreadable}{" "}
-          <button
-            type="button"
-            className="zkm-btn-reset ww-deposit__link"
+          <TextLink
             onClick={() => actions.retryRead(screen.read)}
-            data-testid={screen.read === "records" ? "backup-store-retry" : "backup-deps-retry"}
+            testId={screen.read === "records" ? "backup-store-retry" : "backup-deps-retry"}
+            inline
           >
             {panelCopy.tryAgain}
-          </button>
+          </TextLink>
         </p>
       )
     case "approve":

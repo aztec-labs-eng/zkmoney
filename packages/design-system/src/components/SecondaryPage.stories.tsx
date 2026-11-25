@@ -4,8 +4,15 @@ import { ContactRow, PrimaryGradientButton, SecondaryPage, avatarColors } from "
 const meta = {
   title: "Navigation/SecondaryPage",
   component: SecondaryPage,
-  decorators: [(Story) => <div style={{ display: "flex", flexDirection: "column" }}>{Story()}</div>],
-  args: { title: "Send", back: { label: "Back", onClick: () => {} }, width: "form", children: null },
+  decorators: [
+    (Story) => <div style={{ display: "flex", flexDirection: "column" }}>{Story()}</div>,
+  ],
+  args: {
+    title: "Send",
+    back: { label: "Back", onClick: () => {} },
+    width: "form",
+    children: null,
+  },
 } satisfies Meta<typeof SecondaryPage>
 
 export default meta

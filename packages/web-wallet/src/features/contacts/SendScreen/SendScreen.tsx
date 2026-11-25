@@ -3,8 +3,19 @@ import { useNavigate } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
 import type { ContactRow as ContactRowData } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
-import { avatarColors, ContactRow, EmptyState, Icon, SecondaryPage } from "@obsidion/web-ds"
-import { PaylinkInfoModal, shownVariant } from "../../paylink/PaylinkInfoModal"
+import { normalizeTag } from "@obsidion/front-core"
+import {
+  avatarColors,
+  ContactRow,
+  EmptyState,
+  Icon,
+  RowChevron,
+  SecondaryPage,
+  TextField,
+  TextLink,
+} from "@obsidion/web-ds"
+import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
+import { PaylinkInfoModal } from "../../paylink/PaylinkInfoModal"
 import { voucherAvailable } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { StableCopy } from "../../../ui/StableCopy"
@@ -24,8 +35,15 @@ export function SendScreen() {
   const back = useBack("/")
   const { contacts, hydrated, failed } = useContactDirectory()
   const session = useSession()
-  const { contactActivity, device } = session
+  const { contactActivity, device, identity } = session
   const sources = useStore(contactActivity)
+  const ownTag = useStore(identity, (s) => s.value?.handle)
+  const [query, setQuery] = useState("")
+  const searching = !!query.trim()
+  const found = useMemo(() => filterContacts(contacts, query), [contacts, query])
+  const typed = normalizeTag(query)
+  const offerTyped =
+    searching && !!typed && typed !== ownTag && !found.some((c) => normalizeTag(c.tag) === typed)
   const latest = useMemo(() => recentPeople(contacts, sources, RECENT_COUNT), [contacts, sources])
   const ready = (hydrated || failed) && !!sources.hydrated
   // The first complete order stays for this visit, though discovery finds more while it is open.
@@ -53,6 +71,21 @@ export function SendScreen() {
     }
   }, [deps])
 
+  // An Ethereum contact opens its page; everyone else, a typed @tag included, opens Send to them.
+  const person = (id: string, tag: string, name: string | undefined, l1 = false) => {
+    const base = `/contacts/${encodeURIComponent(id)}`
+    return (
+      <ContactRow
+        key={id}
+        tag={tag}
+        name={name}
+        isL1={l1}
+        colors={avatarColors(tag)}
+        onClick={() => navigate(l1 ? base : `${base}/send`)}
+      />
+    )
+  }
+
   return (
     <SecondaryPage title={copy.title} back={{ label: copy.back, onClick: back }} width="form">
       <div className={styles.sendPaylink}>
@@ -67,10 +100,11 @@ export function SendScreen() {
             </span>
             <span className="ww-send-option__text">
               <span>{copy.paylink}</span>
-              <StableCopy variants={SEND_LINE} shown={shownVariant(voucher)} />
+              {/* The wording needs no read: it names the voucher until a read says there is none. */}
+              <StableCopy variants={SEND_LINE} shown={voucher === false ? 0 : 1} />
             </span>
           </span>
-          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+          <RowChevron />
         </button>
         <button
           type="button"
@@ -89,36 +123,29 @@ export function SendScreen() {
       </div>
 
       <div className="ww-contacts__section">
-        <span className="ww-contacts__label">{copy.recent}</span>
-        {recent.length === 0 ? (
+        <TextField value={query} onChange={setQuery} placeholder={copy.search} />
+        {searching ? (
+          (found.length > 0 || offerTyped) && (
+            <div className="ww-contacts__group">
+              {found.map((c) => person(c.id, c.tag, c.name, c.addressKind === "ethereum-l1"))}
+              {offerTyped && person(typed, typed, undefined)}
+            </div>
+          )
+        ) : (
+          <span className="ww-contacts__label">{copy.recent}</span>
+        )}
+        {searching ? null : recent.length === 0 ? (
           <div className={pending}>
             <EmptyState body={copy.empty} />
           </div>
         ) : (
           <div className={`ww-contacts__group ${pending}`}>
-            {recent.map((c) => {
-              const l1 = c.addressKind === "ethereum-l1"
-              const base = `/contacts/${encodeURIComponent(c.id)}`
-              return (
-                <ContactRow
-                  key={c.id}
-                  tag={c.tag}
-                  name={c.name}
-                  isL1={l1}
-                  colors={avatarColors(c.tag)}
-                  onClick={() => navigate(l1 ? base : `${base}/send`)}
-                />
-              )
-            })}
+            {recent.map((c) => person(c.id, c.tag, c.name, c.addressKind === "ethereum-l1"))}
           </div>
         )}
-        <button
-          type="button"
-          className={`zkm-btn-reset ${styles.sendAll} ${pending}`}
-          onClick={() => navigate("/contacts")}
-        >
+        <TextLink className={`${styles.sendAll} ${pending}`} onClick={() => navigate("/contacts")}>
           {copy.viewAll}
-        </button>
+        </TextLink>
       </div>
       {info && (
         <PaylinkInfoModal

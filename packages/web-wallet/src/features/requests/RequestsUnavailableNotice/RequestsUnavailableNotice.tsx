@@ -1,4 +1,4 @@
-import { Icon } from "@obsidion/web-ds"
+import { Icon, TextLink } from "@obsidion/web-ds"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import copy from "@obsidion/wallet-features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice.copy"
 
@@ -11,9 +11,9 @@ export function RequestsUnavailableNotice({ reload = () => void reloadPage() }) 
     <p className="ww-requests-unavailable" role="status" data-testid="requests-unavailable">
       <Icon name="information-line" size={16} />
       {copy.unavailable}{" "}
-      <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={reload}>
+      <TextLink onClick={reload} inline>
         {copy.tryAgain}
-      </button>
+      </TextLink>
     </p>
   )
 }
