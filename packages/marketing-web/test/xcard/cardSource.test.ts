@@ -108,7 +108,7 @@ function fakeL1(state: { head: bigint; donations: bigint[] }) {
 }
 
 describe("the card's source", () => {
-  it("reads a minute apart in 10,000-block spans through the build's RPC, else the profile's", async () => {
+  it("reads in 10,000-block spans through the build's RPC, else the profile's", async () => {
     const gateway = fakeL1({ head: DEPLOYED + 25_000n + SETTLED_BLOCKS, donations: [] })
     const rpcs: string[] = []
     const source = await cardSource(LINK, PROFILE_URL, {
@@ -116,7 +116,6 @@ describe("the card's source", () => {
       l1: (url) => (rpcs.push(url), gateway.l1),
     })
     expect(source.decimals).toBe(6)
-    expect(source.refreshMs).toBe(60_000)
     await source.total()
     expect(gateway.ranges).toHaveLength(3)
     await cardSource(LINK, PROFILE_URL, {

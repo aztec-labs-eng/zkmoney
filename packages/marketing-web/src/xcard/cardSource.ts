@@ -15,13 +15,10 @@ import { createPublicClient, erc20Abi, http, type PublicClient } from "viem"
 
 /** The span most public RPCs allow one log read. */
 const LOG_WINDOW_BLOCKS = 10_000n
-const REFRESH_MS = 60_000
 
 export interface CardSource {
   /** The withdrawal token's decimals. */
   decimals: number
-  /** How often the card reads the total again. */
-  refreshMs: number
   total(): Promise<{ total: bigint; count: number }>
 }
 
@@ -57,7 +54,6 @@ export async function cardSource(
   let tally: DonationTally | undefined
   return {
     decimals,
-    refreshMs: REFRESH_MS,
     total: () =>
       (tally ??= donationTally(l1, source, link.recipient, { window: LOG_WINDOW_BLOCKS })).read(),
   }
