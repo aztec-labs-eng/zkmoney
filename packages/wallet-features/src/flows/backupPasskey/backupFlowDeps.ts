@@ -93,7 +93,7 @@ import {
   type StrandedToken,
   type StrandedSession,
 } from "../deposit/strandedToken"
-import { markCreatedHere, markRotatedHere } from "../migration/upgradeLock"
+import { markCreatedHere } from "../migration/upgradeLock"
 import { runOperation, type RunSession } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import {
@@ -349,9 +349,15 @@ export function rerootDeps(input: {
     moveIdentity: async (account) => {
       const address = account.getAddress().toString()
       const identity = session.identity.get().value
-      if (identity) await page.platform.session.saveIdentity(page, { ...identity, address })
-      // New on this version: nothing older to upgrade, and what the old address settled stays.
-      if (identity) markRotatedHere(page, identity.address, address)
+      if (identity) {
+        const { rotationMarks } = session
+        await rotationMarks.ready
+        // What the old address settled stays: its mark commits with the identity row.
+        await page.platform.session.saveIdentity(page, { ...identity, address }, undefined, (w) =>
+          rotationMarks.moved(identity.address, address, w),
+        )
+      }
+      // New on this version: nothing older to upgrade.
       markCreatedHere(page, address)
     },
     switchAccount,

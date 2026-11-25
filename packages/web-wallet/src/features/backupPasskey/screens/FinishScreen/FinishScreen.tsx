@@ -18,7 +18,6 @@ import {
   retryAction,
   type StepLine,
 } from "../AddTracker/AddTracker"
-import { stepCounter } from "../AddTracker/trackerSteps"
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
 
@@ -85,7 +84,7 @@ function FinishSteps({
   return (
     <>
       <MoveSteps
-        caption={stepCounter(screen.progress)}
+        caption={trackerCopy.label}
         rows={moveRows(screen, rows, warning !== undefined)}
         {...(warning && { warning })}
       />

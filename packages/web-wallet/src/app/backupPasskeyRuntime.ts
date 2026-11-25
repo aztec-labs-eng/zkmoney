@@ -82,7 +82,7 @@ export async function buildBackupAddDeps(input: {
     store: accountRotations(input.session),
     upgradeUnfinished: () => {
       const account = identity.get().value?.address
-      const lock = upgradeLockNow(input.session.page, account).state
+      const lock = upgradeLockNow(input.session, account).state
       return upgradeRunUnfinished(input.upgrade, lock)
     },
     now: input.session.page.now,
