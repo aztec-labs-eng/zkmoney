@@ -30,7 +30,9 @@ const PREAUTH: MovePreauth = {
   ],
 }
 
-const sent = { txHash: H, expiresAtMs: 99, preauth: 0 }
+const sent = { txHash: H, expiresAtMs: 99, submittedAt: 5, preauth: 0 }
+/** A send saved before `submittedAt` was kept. */
+const untimed = <L extends Lifecycle>({ submittedAt: _submittedAt, ...rest }: L) => rest
 const included = { ...sent, state: "included", inclusion: INCLUSION } as const
 /** Every state a send can hold, `absent` before it is planned; each but `planned` rides cover 0. */
 const STATES = {
@@ -42,6 +44,7 @@ const STATES = {
   claimedBefore: { state: "claimed", claim: { id: "c0", session: "life-0" }, preauth: 0 },
   submitted: { ...sent, state: "submitted" },
   submittedElsewhere: { ...sent, state: "submitted", txHash: word(0x78) },
+  untimed: untimed({ ...sent, state: "submitted" }),
   included,
   reverted: { ...included, effect: "reverted" },
   mined: { ...included, state: "mined" },
@@ -73,7 +76,14 @@ const EVENTS: {
   },
   {
     name: "sent",
-    event: (send) => ({ type: "sent", send, claim: "c1", txHash: H, expiresAtMs: 99 }),
+    event: (send) => ({
+      type: "sent",
+      send,
+      claim: "c1",
+      txHash: H,
+      expiresAtMs: 99,
+      submittedAt: 5,
+    }),
     to: { claimed: STATES.submitted },
   },
   {
@@ -123,7 +133,7 @@ const EVENTS: {
       reverted: false,
       checkpointed: false,
     }),
-    to: { submitted: included, included, reverted: included },
+    to: { submitted: included, untimed: untimed(included), included, reverted: included },
   },
   {
     name: "included, reverted",
@@ -135,7 +145,12 @@ const EVENTS: {
       reverted: true,
       checkpointed: false,
     }),
-    to: { submitted: STATES.reverted, included: STATES.reverted, reverted: STATES.reverted },
+    to: {
+      submitted: STATES.reverted,
+      untimed: untimed(STATES.reverted),
+      included: STATES.reverted,
+      reverted: STATES.reverted,
+    },
   },
   {
     name: "included in a checkpoint",
@@ -147,7 +162,12 @@ const EVENTS: {
       reverted: false,
       checkpointed: true,
     }),
-    to: { submitted: STATES.mined, included: STATES.mined, reverted: STATES.mined },
+    to: {
+      submitted: STATES.mined,
+      untimed: untimed(STATES.mined),
+      included: STATES.mined,
+      reverted: STATES.mined,
+    },
   },
   {
     name: "included in a checkpoint, reverted",
@@ -159,17 +179,48 @@ const EVENTS: {
       reverted: true,
       checkpointed: true,
     }),
-    to: { submitted: STATES.covered, included: STATES.covered, reverted: STATES.covered },
+    to: replannedFrom(["submitted", "untimed", "included", "reverted"]),
   },
   {
     name: "mined",
     event: (send) => ({ ...read, send, type: "mined" }),
-    to: { submitted: { ...sent, state: "mined" }, included: STATES.mined, reverted: STATES.mined },
+    to: {
+      submitted: { ...sent, state: "mined" },
+      untimed: untimed({ ...sent, state: "mined" }),
+      included: STATES.mined,
+      reverted: STATES.mined,
+    },
   },
   {
     name: "dropped",
     event: (send) => ({ ...read, send, type: "dropped" }),
-    to: { submitted: STATES.covered, included: STATES.covered, reverted: STATES.covered },
+    to: replannedFrom(["submitted", "untimed", "included", "reverted"]),
+  },
+  {
+    name: "timed",
+    event: (send) => ({ ...read, send, type: "timed", submittedAt: 7 }),
+    to: { untimed: { ...STATES.submitted, submittedAt: 7 } },
+  },
+  {
+    name: "rejected",
+    event: (send) => ({ type: "rejected", send, txHash: H }),
+    to: replannedFrom(["submitted", "untimed"]),
+  },
+  {
+    name: "rejected, its cover refused",
+    event: (send) => ({ type: "rejected", send, txHash: H, refused: SPENT }),
+    to: { submitted: STATES.planned, untimed: STATES.planned },
+  },
+  {
+    name: "rejected over a link spent meanwhile",
+    event: (send) => ({
+      type: "rejected",
+      send: { refund: refundAt(send) },
+      txHash: H,
+      skipped: true,
+    }),
+    refundOnly: true,
+    to: { submitted: STATES.skipped, untimed: STATES.skipped },
   },
   {
     name: "pending",
@@ -177,6 +228,11 @@ const EVENTS: {
     to: { included: STATES.submitted, reverted: STATES.submitted },
   },
 ]
+
+/** `states` planned again, keeping the cover they ride. */
+function replannedFrom(states: State[]): Partial<Record<State, Lifecycle>> {
+  return Object.fromEntries(states.map((state) => [state, STATES.covered]))
+}
 
 function refundAt(send: { chunk: number } | { refund: number }): number {
   if (!("refund" in send)) throw new Error("a refund event over a chunk")
@@ -239,7 +295,7 @@ describe("moveSendTransition", () => {
     expect(next && k.sendOf(next)).toEqual({ ...k.identity, ...to })
     expect(next && k.declined(next)).toBe(e.name === "failed, the prompt closed" || undefined)
     expect(next?.preauth).toEqual(
-      e.name === "failed, its cover refused"
+      e.name.endsWith("its cover refused")
         ? { ...PREAUTH, sends: [{ ...PREAUTH.sends[0], failure: SPENT }, PREAUTH.sends[1]] }
         : PREAUTH,
     )

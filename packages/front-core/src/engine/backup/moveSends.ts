@@ -21,8 +21,15 @@ export type MoveSendEvent =
   | { type: "planned"; send: RefundAt; plan: { link: string }; cover?: number }
   /** A send takes a planned send; it holds it until its hash. */
   | { type: "claimed"; send: MoveSendAt; claim: { id: string; session: string } }
-  /** The send holding it got its hash. */
-  | { type: "sent"; send: MoveSendAt; claim: string; txHash: Hex; expiresAtMs: number }
+  /** The send holding it got its hash, taken at `submittedAt`. */
+  | {
+      type: "sent"
+      send: MoveSendAt
+      claim: string
+      txHash: Hex
+      expiresAtMs: number
+      submittedAt: number
+    }
   /**
    * The send holding it failed before its hash: planned again, or `skipped` once the refund's link
    * was spent meanwhile. `refused` when the node refused its cover: the cover keeps the refusal so
@@ -44,6 +51,12 @@ export type MoveSendEvent =
       declined?: true
       skipped: true
     }
+  /**
+   * The node refused the send's hash outright, so it never entered the mempool: planned again with
+   * no hash, or `skipped` once the refund's link was spent meanwhile. `refused` as for `failed`.
+   */
+  | { type: "rejected"; send: MoveSendAt; txHash: Hex; refused?: Failure; skipped?: never }
+  | { type: "rejected"; send: RefundAt; txHash: Hex; refused?: Failure; skipped: true }
   /** A planned refund whose link was spent another way. */
   | { type: "skipped"; send: RefundAt }
   /** A claim from a life of the wallet other than `session`: no send is behind it. */
@@ -56,6 +69,8 @@ export type MoveSendEvent =
       checkpointed: boolean
     })
   | (HashRead & { type: "mined" })
+  /** A send saved before `submittedAt` was kept, timed from its first read at `submittedAt`. */
+  | (HashRead & { type: "timed"; submittedAt: number })
   /** Reverted for good, or dead: nothing moved. */
   | (HashRead & { type: "dropped" })
   | (HashRead & { type: "pending" })
@@ -69,6 +84,7 @@ function replanned<S extends Send>(send: S): S {
     claim: _claim,
     txHash: _txHash,
     expiresAtMs: _expiresAtMs,
+    submittedAt: _submittedAt,
     inclusion: _inclusion,
     effect: _effect,
     ...kept
@@ -95,6 +111,7 @@ function sendTransition<S extends Send>(send: S, event: MoveSendEvent): S | unde
         claim: undefined,
         txHash: event.txHash,
         expiresAtMs: event.expiresAtMs,
+        submittedAt: event.submittedAt,
       }
     case "failed":
       if (!held(event.claim)) return undefined
@@ -105,6 +122,10 @@ function sendTransition<S extends Send>(send: S, event: MoveSendEvent): S | unde
         claim: undefined,
         ...(event.refused && { preauth: undefined }),
       }
+    case "rejected":
+      if (send.state !== "submitted" || send.txHash !== event.txHash) return undefined
+      if (event.skipped) return { ...replanned(send), state: "skipped" }
+      return { ...replanned(send), ...(event.refused && { preauth: undefined }) }
     case "skipped":
       return send.state === "planned" ? { ...send, state: "skipped" } : undefined
     case "released":
@@ -128,6 +149,10 @@ function sendTransition<S extends Send>(send: S, event: MoveSendEvent): S | unde
       return heard(event) ? { ...send, state: "mined", effect: undefined } : undefined
     case "dropped":
       return heard(event) ? replanned(send) : undefined
+    case "timed":
+      return heard(event) && send.submittedAt === undefined
+        ? { ...send, submittedAt: event.submittedAt }
+        : undefined
     case "pending":
       return heard(event) && send.state === "included"
         ? { ...send, state: "submitted", inclusion: undefined, effect: undefined }
@@ -146,14 +171,14 @@ const planned = <P extends object>(plan: P, cover: number | undefined) => ({
  * The record after a move send's `event`, or nothing when the event does not apply. Every write of
  * a chunk or a paylink refund goes through it, and with it every guard on one: a send planned only
  * at the end of its list, a claim taken only from a planned send, a write over a held send only by
- * the send holding it, a read only over the hash it read.
+ * the send holding it, a refusal or a read only over the hash it names.
  */
 export function moveSendTransition(
   record: BackupRotationRecord,
   event: MoveSendEvent,
 ): BackupRotationRecord | undefined {
   const declined = event.type === "failed" && event.declined
-  const refused = event.type === "failed" ? event.refused : undefined
+  const refused = event.type === "failed" || event.type === "rejected" ? event.refused : undefined
   if ("chunk" in event.send) {
     const at = event.send.chunk
     const runs = record.move?.runs ?? []
