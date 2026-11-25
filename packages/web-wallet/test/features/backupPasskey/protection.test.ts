@@ -1,8 +1,14 @@
 // @vitest-environment node
 /** Settings' Passkeys row and the Account protection card read the account's protection here. */
 import { providerNameFor } from "@obsidion/passkey-web"
+import type { QueryState } from "@obsidion/front-core"
+import type { AccountKeys } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 import { describe, expect, it } from "vitest"
-import { selectProtection, type Protection } from "../../../src/features/backupPasskey/protection"
+import {
+  selectProtection,
+  selectSecondKey,
+  type Protection,
+} from "../../../src/features/backupPasskey/protection"
 import type { BackupRecord } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 
 const SYNCED_AAGUID = "53414d53-554e-4700-0000-000000000000"
@@ -16,7 +22,7 @@ describe("selectProtection", () => {
     [
       string,
       BackupRecord | undefined,
-      { passkeys?: number; secondKey: boolean },
+      { passkeys?: number; secondKey: boolean | undefined },
       Protection | undefined,
     ]
   >([
@@ -47,6 +53,12 @@ describe("selectProtection", () => {
       { level: "poor", passkeys: 1, securityKey: true, row: "level" },
     ],
     [
+      "a synced passkey before the chain tells",
+      synced,
+      { secondKey: undefined },
+      undefined,
+    ],
+    [
       "a synced passkey once the chain lists a second key",
       synced,
       { secondKey: true },
@@ -66,5 +78,30 @@ describe("selectProtection", () => {
     ],
   ])("%s", (_, record, chain, protection) => {
     expect(selectProtection(record, chain)).toEqual(protection)
+  })
+})
+
+const keys = (authKeyCount: number): AccountKeys => ({
+  rows: [],
+  authKeyCount,
+  owner: "0x00000000000000000000000000000000000000aa",
+  session: "ab",
+})
+
+describe("selectSecondKey", () => {
+  it.each<[string, QueryState<AccountKeys | "unverified">, boolean | undefined]>([
+    ["a read with no value yet", { status: "pending", refreshing: true }, undefined],
+    ["a failed read", { status: "failed", error: new Error("rpc"), refreshing: false }, undefined],
+    [
+      "a kept value whose re-read failed",
+      { status: "ready", value: keys(2), error: new Error("rpc"), refreshing: false },
+      undefined,
+    ],
+    ["one key on the chain", { status: "ready", value: keys(1), refreshing: false }, false],
+    ["an account the chain does not register", { status: "ready", value: "unverified", refreshing: false }, false],
+    ["two keys on the chain", { status: "ready", value: keys(2), refreshing: false }, true],
+    ["the last read's two keys while it reads again", { status: "ready", value: keys(2), refreshing: true }, true],
+  ])("%s", (_, state, secondKey) => {
+    expect(selectSecondKey(state)).toBe(secondKey)
   })
 })

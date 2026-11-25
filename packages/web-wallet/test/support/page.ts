@@ -300,7 +300,6 @@ export function testPage(
     screening: screenings(query, passThroughScreener),
     ensAddress: ensAddresses(query, () => page.chain.ensClient()),
     notificationsOpen: memoryStore(false),
-    backupOnChain: memoryStore(false),
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
