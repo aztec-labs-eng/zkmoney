@@ -1494,8 +1494,7 @@
   .ww-withdraw__box input,
   .ww-fund__amount input,
   .ww-deposit__input,
-  .ww-manual-sweep__destination,
-  .ww-feedback__textarea {
+  .ww-manual-sweep__destination {
     font-size: 16px;
   }
 }
@@ -6643,12 +6642,11 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 12px;
   font-weight: 500;
 }
-.ww-feedback__textarea {
+.ww-feedback__textarea,
+.ww-feedback__input {
   width: 100%;
-  min-height: 147px;
   padding: 16px;
   box-sizing: border-box;
-  resize: vertical;
   border: none;
   outline: none;
   border-radius: 12px;
@@ -6656,8 +6654,36 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-primary);
   font: 500 14px/1.5 var(--font-body);
 }
-.ww-feedback__textarea::placeholder {
+.ww-feedback__textarea {
+  min-height: 147px;
+  resize: vertical;
+}
+.ww-feedback__textarea::placeholder,
+.ww-feedback__input::placeholder {
   color: var(--text-secondary);
+}
+.ww-feedback__textarea:focus-visible,
+.ww-feedback__input:focus-visible {
+  outline: 2px solid var(--purple-400);
+}
+/* The iOS 16px focus floor, after the shorthand above so it is not undone. */
+@media (max-width: 640px) {
+  .ww-feedback__textarea,
+  .ww-feedback__input {
+    font-size: 16px;
+  }
+}
+.ww-feedback__contact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.ww-feedback__hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
 }
 .ww-endpoints__input {
   width: 100%;

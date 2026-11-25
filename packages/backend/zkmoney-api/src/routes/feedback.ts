@@ -15,6 +15,7 @@ export const FeedbackSchema = z
     kind: z.enum(["feedback", "bug"]),
     rating: z.enum(["good", "bad"]).optional(),
     text: z.string().max(4_096).optional(),
+    contact: z.string().max(256).optional(),
     session_id: z.string().max(64).optional(),
     platform: z.string().max(32).optional(),
     // 64 chars: deployed builds bake the full 40-char commit SHA, not a semver.
@@ -54,6 +55,7 @@ export function emailText(f: Feedback, userAgent: string | undefined): string {
   return [
     f.rating ? `Rating: ${f.rating}` : null,
     f.text?.trim() ? `Message:\n${f.text.trim()}` : null,
+    f.contact?.trim() ? `Contact: ${f.contact.trim()}` : null,
     "—",
     `Platform: ${f.platform ?? "unknown"}`,
     `App version: ${f.app_version ?? "unknown"}`,

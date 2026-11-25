@@ -1,5 +1,5 @@
 import { Modal } from "./Modal"
-import { useState, type ReactNode } from "react"
+import { useId, useState, type ReactNode } from "react"
 import {
   GlassRowCard,
   GradientText,
@@ -103,10 +103,39 @@ function Field({
   )
 }
 
+/** Optional, so the team can reply to the person who sent it. */
+function ContactField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const hint = useId()
+  return (
+    <div className="ww-feedback__contact">
+      <Field label={copy.contactLabel}>
+        <input
+          className="ww-feedback__input"
+          type="text"
+          inputMode="email"
+          autoComplete="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          placeholder={copy.contactPlaceholder}
+          aria-describedby={hint}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </Field>
+      <p id={hint} className="ww-feedback__hint">
+        {copy.contactHint}
+      </p>
+    </div>
+  )
+}
+
 export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void } & UsageData) {
   const [rating, setRating] = useState<"good" | "bad">()
   const [text, setText] = useState("")
-  const { status, submit } = useSubmit(() => sendFeedback({ kind: "feedback", rating, text }))
+  const [contact, setContact] = useState("")
+  const { status, submit } = useSubmit(() =>
+    sendFeedback({ kind: "feedback", rating, text, contact }),
+  )
 
   return (
     <Sheet title="Help us improve zk.money" onClose={onClose}>
@@ -140,6 +169,7 @@ export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void }
                 onChange={(e) => setText(e.target.value)}
               />
             </Field>
+            <ContactField value={contact} onChange={setContact} />
             <UsageDataRow {...usageData} />
           </div>
           {status === "failed" && <SendFailed />}
@@ -157,7 +187,8 @@ export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void }
 
 export function BugReportModal({ onClose, ...usageData }: { onClose: () => void } & UsageData) {
   const [text, setText] = useState("")
-  const { status, submit } = useSubmit(() => sendFeedback({ kind: "bug", text }))
+  const [contact, setContact] = useState("")
+  const { status, submit } = useSubmit(() => sendFeedback({ kind: "bug", text, contact }))
 
   return (
     <Sheet title="Report a bug" onClose={onClose}>
@@ -188,6 +219,7 @@ export function BugReportModal({ onClose, ...usageData }: { onClose: () => void 
               />
             </Field>
             */}
+            <ContactField value={contact} onChange={setContact} />
             <UsageDataRow {...usageData} />
           </div>
           {status === "failed" && <SendFailed />}

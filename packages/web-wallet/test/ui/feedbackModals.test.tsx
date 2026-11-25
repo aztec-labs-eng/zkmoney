@@ -45,12 +45,13 @@ const flip = (control: HTMLButtonElement | null | undefined, to: boolean) =>
     control!.click()
     await vi.waitFor(() => expect(consent()).toBe(to))
   })
-const submit = async (text: string) => {
-  const box = form()!.querySelector("textarea")!
+const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) =>
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text)
-    box.dispatchEvent(new Event("input", { bubbles: true }))
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value)
+    field.dispatchEvent(new Event("input", { bubbles: true }))
   })
+const submit = async (text: string) => {
+  type(form()!.querySelector("textarea")!, text)
   await act(async () => {
     form()!.querySelector<HTMLButtonElement>(".zkm-primary-btn")!.click()
     // The stubbed request answers at once; one macrotask lets the form take the answer.
@@ -121,5 +122,17 @@ describe.each(FORMS)("the $form form's usage data switch", ({ banner }) => {
     await submit("crashed")
     expect(bodies).toHaveLength(2)
     expect(bodies[1]).toBe(bodies[0])
+  })
+})
+
+describe.each(FORMS)("the $form form's contact field", ({ banner }) => {
+  it("sends the contact trimmed, and none when it is left blank", async () => {
+    for (const contact of ["  ada@example.com ", "   "]) {
+      open(banner)
+      type(form()!.querySelector<HTMLInputElement>(".ww-feedback__input")!, contact)
+      await submit("crashed")
+      close()
+    }
+    expect(bodies.map((body) => JSON.parse(body).contact)).toEqual(["ada@example.com", undefined])
   })
 })
