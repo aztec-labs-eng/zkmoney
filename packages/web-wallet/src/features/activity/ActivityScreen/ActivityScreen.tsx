@@ -28,10 +28,10 @@ import {
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
-import { REQUESTS_PATH } from "../../requests/nonContactView"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
-import { useNonContactRequests } from "../../requests/useNonContactRequests"
-import { useSavingsAvailable } from "../../savings/useSavings"
+import { useNonContactInbox } from "../../requests/NonContactRequestsScreen"
+import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -116,7 +116,8 @@ export function ActivityScreen() {
 
 function Activity({ pages }: { pages: TransferPages }) {
   const { feed, chainName } = useActivityHost()
-  const { transfers, reads, page: session } = useSession()
+  const walletSession = useSession()
+  const { transfers, reads, page: session } = walletSession
   const page = useStore(pages.rows)
   const walletToken =
     useWalletToken() ??
@@ -124,8 +125,8 @@ function Activity({ pages }: { pages: TransferPages }) {
   const navigate = useNavigate()
   const phone = usePhoneLayout()
   const [params, setParams] = useSearchParams()
-  const savingsShown = useSavingsAvailable()
-  const others = useNonContactRequests().requests.length
+  const savingsShown = useSavingsAvailable(walletSession)
+  const others = useNonContactInbox().requests.length
   const [filters, setFilters] = useState<Filters>(() =>
     params.get("account") === "savings" ? { ...NO_FILTERS, account: "savings" } : NO_FILTERS,
   )

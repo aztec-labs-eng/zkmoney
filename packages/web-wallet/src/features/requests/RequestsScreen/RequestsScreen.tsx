@@ -9,7 +9,7 @@ import {
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
 import { RequestFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
-import { NonContactRequestsEntry } from "../NonContactRequestsScreen"
+import { NonContactRequestsEntry, useNonContactInbox } from "../NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../RequestsUnavailableNotice/RequestsUnavailableNotice"
 import copy from "@obsidion/wallet-features/requests/RequestsScreen/RequestsScreen.copy"
 import styles from "./RequestsScreen.module.css"

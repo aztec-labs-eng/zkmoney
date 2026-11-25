@@ -4,12 +4,13 @@ import { useSession } from "../../session/session"
 import { ICONS } from "../../ui/CoinIcon/coinIcons"
 import type { VaultFace, VaultFaces } from "../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { holdingFace } from "./HoldingLineRow/HoldingLineRow"
-import { useSavings } from "./useSavings"
+import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
 
 /** Savings' vaults, named as the Savings page names them. */
 export function useVaults(): readonly ({ id: string } & VaultFace)[] {
-  const savings = useSavings()
-  const { holdingCopy } = useSession().page.config
+  const session = useSession()
+  const savings = useSavings(session)
+  const { holdingCopy } = session.page.config
   return useMemo(
     () =>
       selectHoldingRows(savings, holdingCopy).map((row) => ({
