@@ -33,7 +33,7 @@ import {
   type DoublerSendOptions,
   type PendingFlip,
 } from "@obsidion/sdk"
-import type { PageLoaders } from "../../app/pageChain"
+import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
 import {
   runListedOperation,
   type OperationHandle,

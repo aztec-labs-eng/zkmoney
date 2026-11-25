@@ -24,8 +24,10 @@ import {
   Title,
   type Step,
 } from "../cutover/parts"
-import { useCutoverAccount } from "../cutover/account"
-import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
+import { cutoverAccount } from "@obsidion/wallet-features/flows/cutover/cutoverAccount"
+import { useElapsed } from "@obsidion/wallet-features/flows/cutover/useElapsed"
+import { SLOW_AFTER_MS } from "@obsidion/wallet-features/cutover/cutoverView"
+import { useSession } from "../../session/session"
 import { ChooseTransactions } from "../cutover/ChooseTransactions/ChooseTransactions"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import { LeaveSheet, MoveFundsSheet, WorkingSheet } from "../cutover/sheets"
@@ -121,6 +123,7 @@ export function UpgradeChoose(props: {
   onShown?: () => void
   overlay?: ReactNode
 }) {
+  const session = useSession()
   // A phone that sleeps suspends the run, so every migration screen keeps it awake.
   useWakeLock(true)
   const { checking, onShown } = props
@@ -131,12 +134,12 @@ export function UpgradeChoose(props: {
   const shown = amounts(props.balance)
   const { waiting } = props
   const [transactionsOpen, setTransactionsOpen] = useState(false)
-  const checkingFor = useElapsed(!!props.checking)
+  const checkingFor = useElapsed(session, !!props.checking)
   const slow = checkingFor !== undefined && checkingFor >= CHECK_SLOW_AFTER_MS
   return (
     <>
       <CutoverPage
-        account={useCutoverAccount()}
+        account={cutoverAccount(session)}
         testId="cutover-choose"
         footer={
           <div className="ww-cutover__actions">
@@ -235,11 +238,12 @@ export function UpgradePreparing(props: {
   onStay: () => void
   onLeave: () => void
 }) {
+  const session = useSession()
   useWakeLock(true)
   const { percent } = props.ring
   return (
     <ProgressScreen
-      account={useCutoverAccount()}
+      account={cutoverAccount(session)}
       testId="cutover-upgrading"
       percent={percent}
       tip={upgradingCopy.tip}
@@ -277,13 +281,14 @@ export function UpgradeMoving(props: {
   waitReason?: string
   updateOnly?: boolean
 }) {
+  const session = useSession()
   useWakeLock(true)
   const { percent } = props.ring
-  const elapsed = useElapsed(true)
+  const elapsed = useElapsed(session, true)
   const longer = elapsed !== undefined && elapsed > SLOW_AFTER_MS
   return (
     <ProgressScreen
-      account={useCutoverAccount()}
+      account={cutoverAccount(session)}
       testId="cutover-upgrading"
       percent={percent}
       caption={longer ? upgradingCopy.longerRing : undefined}
@@ -315,10 +320,11 @@ export function UpgradeDone(props: {
   updateOnly?: boolean
   onClose: () => void
 }) {
+  const session = useSession()
   useWakeLock(true)
   const shown = figures(props.balance)
   return (
-    <CutoverPage account={useCutoverAccount()} testId="cutover-upgrade-done" center>
+    <CutoverPage account={cutoverAccount(session)} testId="cutover-upgrade-done" center>
       <span className="ww-cutover__hero" aria-hidden>
         <img src={doneBadge} alt="" />
       </span>
@@ -359,10 +365,11 @@ export function UpgradeLeft(props: {
   onStart: () => void
   overlay?: ReactNode
 }) {
+  const session = useSession()
   useWakeLock(true)
   return (
     <>
-      <CutoverPage account={useCutoverAccount()} testId="cutover-stopped" center>
+      <CutoverPage account={cutoverAccount(session)} testId="cutover-stopped" center>
         <div className="ww-cutover__intro">
           <Badge icon="refresh" />
           <Title>{stoppedCopy.title}</Title>
@@ -387,12 +394,13 @@ export function UpgradeLeft(props: {
 
 /** S2: the run started moving funds, and a later step stopped (Figma 401:2054 / 425:2030). */
 export function UpgradeFinish(props: { balance: UpgradeBalance; onResume: () => void }) {
+  const session = useSession()
   useWakeLock(true)
   const steps = runSteps(["done", "done", "failed"])
   steps[1]!.status = finishCopy.started
   return (
     <ProgressScreen
-      account={useCutoverAccount()}
+      account={cutoverAccount(session)}
       testId="cutover-finish"
       title={finishCopy.title}
       body={finishCopy.body}

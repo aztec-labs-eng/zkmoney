@@ -36,7 +36,7 @@ import {
 } from "wagmi/actions"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { showReportableError } from "../errors/errorModal"
-import { walletChainFor } from "./walletChains"
+import { walletChainFor } from "@obsidion/wallet-features/flows/walletChains"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
 
@@ -167,6 +167,10 @@ export async function getL1Clients(wagmi: Config, chainId: number, from?: Hex): 
   }
   return { walletClient, account, chain }
 }
+
+/** wagmi's connected account, the first one the wallet lists, as the page's L1 wallet follows it. */
+export const l1Account = (wallet: L1Wallet): ReadonlyStore<Hex | undefined> =>
+  derived([wallet.view], (view) => view.accounts[0])
 
 /** True when the wallet is connected on another chain than `expectedChainId`. */
 export const wrongChain = (view: L1WalletView, expectedChainId: number | undefined): boolean =>

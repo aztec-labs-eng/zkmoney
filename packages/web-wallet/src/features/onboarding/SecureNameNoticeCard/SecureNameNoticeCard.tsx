@@ -28,11 +28,11 @@ import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
-import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import rowCopy from "../../../ui/activity/ActivityRow.copy"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
-import { usePolledChainSeconds } from "../../paylink/chainTime"
-import { useClaimCountdown } from "../../paylink/claimWindow"
+import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
+import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
 import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
 import { tabStash } from "../../../platform/storage/tabStash"
 import {
@@ -42,30 +42,34 @@ import {
   ticketClaimGate,
   ticketClaimView,
 } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
-import { useActionVerdict } from "../../actionGate"
+import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import {
   openTicketClaimReview,
   ticketActivation,
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
-import { useSipaProcessing } from "../../deposit/sipaProcessing"
-import { useDepositAdmission, useDepositShown } from "../../registration/admission"
+import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
+import {
+  useDepositAdmission,
+  useDepositShown,
+} from "@obsidion/wallet-features/flows/registration/useDepositAdmission"
 import {
   useRegistrationEscalated,
   useRegistrationPublishStalled,
-} from "../../registration/webRegistration"
-import { useOpenRegistration } from "../../registration/openRegistration"
+} from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
+import { useOpenRegistration } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import {
   signedWithoutSchedule,
   termsUnpriced,
 } from "@obsidion/wallet-features/registration/registrationAsk"
-import { useRegistrationTerms } from "../../registration/registrationTerms"
-import { useRegistrationPricing } from "../../registration/registrationPricing"
+import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
+import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
 import { REGISTRATIONS_PAUSED_NOTICE } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
-import { useRegistrationRefunded } from "../../registration/registrationRecovery"
+import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.copy"
+import { isDemoMode } from "../../../dev/demoFlag"
 
 /** A direct link, which Home claims without a tap; an email link's sign-in needs one. */
 
@@ -90,11 +94,12 @@ const NO_STATES = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map(
 
 /** The registration's deposit as the activity feed shows it, kept current while open. */
 function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: () => void }) {
-  const { sipaDeposits, registrations, page } = useSession()
+  const session = useSession()
+  const { sipaDeposits, registrations, page } = session
   const deposit = useStore(sipaDeposits.view, (set) => selectSipaDeposit(set, props.sipaAddress))
   // Records that cannot be read offer no exit: which sweep the address takes is unknown.
   const unread = useStore(registrations.view, (view) => view.failed)
-  const { state: processing } = useSipaProcessing(props.sipaAddress)
+  const { state: processing } = useSipaProcessing(session, props.sipaAddress)
   const [exit, setExit] = useState<NonNullable<ReturnType<typeof depositDetailOffer>>>()
   if (!deposit) return null
   if (exit) {
@@ -117,6 +122,7 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
       })
   return (
     <DepositDetailModal
+      session={session}
       readsFills={readsBridgeFills(page.config)}
       record={deposit}
       registrationTag={props.tag}
@@ -146,10 +152,10 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const navigate = useNavigate()
   const session = useSession()
   const { config } = session.page
-  const escalated = useRegistrationEscalated()
+  const escalated = useRegistrationEscalated(session)
   const { wallClock } = useSession().page
   const nowMs = useStore(wallClock)
-  const open = useOpenRegistration()
+  const open = useOpenRegistration(session)
   const record = open?.record ?? null
   const deposits = useStore(session.sipaDeposits.view)
   const observer = session.sipaProcessingObserver
@@ -162,24 +168,25 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   )
   const rail = railLabel(railAt)
   const moment = railAt.openEnded ? "" : copy.moment
-  const depositAdmitted = useDepositAdmission(record)
-  const seen = useDepositShown(record)
-  const refunded = useRegistrationRefunded(record)
-  const publishStalled = useRegistrationPublishStalled(record)
+  const depositAdmitted = useDepositAdmission(session, record)
+  const seen = useDepositShown(session, record)
+  const refunded = useRegistrationRefunded(session, record)
+  const publishStalled = useRegistrationPublishStalled(session, record)
   // Whether this page is claiming the stashed link, for a ticket-funded name, or will on its own.
   const stashed = peekClaimStash(tabStash)
   const stashedLink = stashed === null ? null : linkOf(session.page, stashed)
   const claims = useStore(session.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)
   const operations = useStore(session.operations.view, (view) => view.records)
-  const chainNow = usePolledChainSeconds(stashedLink !== null)
+  const chainNow = usePolledChainSeconds(session, stashedLink !== null)
   const opensAt = stashedLink?.claimableFrom ?? undefined
-  const countdown = useClaimCountdown(claimWaitSeconds(opensAt, chainNow), chainNow, session.page)
-  const claimOpen = useActionVerdict("claim") === "open"
+  const countdown = useClaimCountdown(session, claimWaitSeconds(opensAt, chainNow), chainNow)
+  const claimOpen = useActionVerdict(session, "claim", isDemoMode()) === "open"
   const linkFunding = claims.funding
-  const terms = useRegistrationTerms(record?.account, record?.tag)
+  const terms = useRegistrationTerms(session, record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
   const { sweepFee, schedule: chainAmounts } = useRegistrationPricing(
+    session,
     record !== null,
     unsignedFallback,
   )

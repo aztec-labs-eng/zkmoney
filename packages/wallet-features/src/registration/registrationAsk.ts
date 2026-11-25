@@ -26,6 +26,20 @@ export interface AskRules {
   registrationFloor(schedule: RegistrationSchedule): bigint
 }
 
+/** The open registration's ask, priced as the registration sheet prices it, and what its address holds. */
+export interface RegistrationAsk {
+  /** The asked total, undefined while it is read. */
+  total?: bigint
+  /** The least the registration's sweep accepts, undefined while it is read. */
+  floor?: bigint
+  /** What the sweep takes before crediting: the registration fee. */
+  spent?: bigint
+  /** Already at the address. */
+  seen: bigint
+  /** What is left to send, once part of the total is at the address. */
+  remaining?: bigint
+}
+
 /** The shape both a fresh NameClaim and the stored terms share: the signed schedule, or nothing. */
 type ClaimTerms = { fee?: string; minDeposit?: string } | null | undefined
 

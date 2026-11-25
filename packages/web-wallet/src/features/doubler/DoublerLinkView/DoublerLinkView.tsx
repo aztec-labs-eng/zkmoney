@@ -7,7 +7,7 @@ import { encodeDoublerInline, resolveShortDoubler, type DoublerLink } from "@obs
 import { enteredIdentity } from "../../../session/account"
 import { chainOf } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
-import { useShortLinkLookup } from "../../shortLinks"
+import { useShortLinkLookup } from "@obsidion/wallet-features/flows/useShortLinkLookup"
 import { DoublerScreen } from "../DoublerScreen/DoublerScreen"
 import { GameLoading } from "../GameLoading/GameLoading"
 

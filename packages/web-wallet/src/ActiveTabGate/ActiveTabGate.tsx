@@ -313,6 +313,7 @@ function BootFailure({ error, page }: { error: unknown; page: Page }) {
         onRetry={() => void reloadPage()}
         walletOpen={false}
         config={config}
+        session={null}
       />
       <ErrorModalHost network={config.network} />
     </>

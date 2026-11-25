@@ -38,7 +38,7 @@ vi.mock("../../../../src/platform/desktopBridge", () => ({
 
 const { recoverSipaDeposit } = await import("@obsidion/wallet-features/flows/deposit/sipaRecovery")
 const { desktopBridgeChannel, injectedWalletChannel } = await import(
-  "../../../../src/features/sipa/l1ExitChannels"
+  "../../../../src/session/l1ExitChannels"
 )
 type L1ExitStage = import("@obsidion/front-core").L1ExitStage
 const { unsweepableCopy } = await import("@obsidion/wallet-features/deposit/unsweepableCopy")

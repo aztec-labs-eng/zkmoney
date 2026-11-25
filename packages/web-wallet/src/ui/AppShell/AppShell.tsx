@@ -9,10 +9,10 @@ import {
 import { useCallback, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
-import { useRegistrationDepositOwed } from "../../features/registration/openRegistration"
-import { useActionGuard } from "../../features/actionGate"
+import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
-import { useTagUnpicked } from "../../features/onboarding/useTagUnpicked"
+import { useTagUnpicked } from "@obsidion/wallet-features/flows/onboarding/useTagUnpicked"
 import { TagSearchBar } from "../../features/contacts/TagSearchBar"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { enteredIdentity } from "../../session/account"
@@ -24,7 +24,7 @@ import {
   serviceStatus,
   WalletError,
 } from "@obsidion/front-core"
-import { useTagPresentationPending } from "../../features/registration/webRegistration"
+import { useTagPresentationPending } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
@@ -42,8 +42,8 @@ import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPa
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
 import { isDemoMode } from "../../dev/demoFlag"
-import { REQUESTS_PATH } from "../../features/requests/nonContactView"
-import { useSavingsAvailable } from "../../features/savings/useSavings"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
+import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
 import "../shell.css"
@@ -159,11 +159,11 @@ export function SidebarLayout({
   const identityView = useStore(session.identity)
   const identity = identityView.value
   const { passkeyMap } = useStore(session.device)
-  const tagPending = useTagPresentationPending()
-  const awaitingActivation = useRegistrationDepositOwed()
-  const guard = useActionGuard()
+  const tagPending = useTagPresentationPending(session)
+  const awaitingActivation = useRegistrationDepositOwed(session)
+  const guard = useActionGuard(session, isDemoMode())
   // An unpicked drawn tag is never shown: no account button and no share.
-  const unpicked = useTagUnpicked()
+  const unpicked = useTagUnpicked(session)
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
@@ -177,7 +177,7 @@ export function SidebarLayout({
   // above the locked pane.
   const unlocked =
     useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || isDemoMode()
-  const savings = useSavingsAvailable()
+  const savings = useSavingsAvailable(session)
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =
     enablePhoneScan &&

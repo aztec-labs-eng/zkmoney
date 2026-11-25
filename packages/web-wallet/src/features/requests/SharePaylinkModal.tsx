@@ -18,8 +18,9 @@ import {
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import { useSession } from "../../session/session"
-import { useShortRequestLink } from "./shortRequestLink"
-import paylinkCopy from "./SharePaylinkModal.copy"
+import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
+import { fmt } from "../../lib/fmt"
+import paylinkCopy from "@obsidion/wallet-features/requests/SharePaylinkModal/SharePaylinkModal.copy"
 
 /**
  * Share step of the request-paylink flow (ULT-671), doubling as the detail sheet for a persisted
@@ -42,7 +43,8 @@ export function SharePaylinkModal({
   onCancel?: () => void
   onClose: () => void
 }) {
-  const { network } = useSession()
+  const session = useSession()
+  const { network } = session
   const full =
     buildRequestShareUrl(request, requesterTag, requestLinkOrigin(location.origin, network)) ??
     undefined
@@ -54,9 +56,9 @@ export function SharePaylinkModal({
         : undefined,
     [full, request.shortLink, request.id, request.amount],
   )
-  const short = useShortRequestLink(unpublished)
+  const short = useShortRequestLink(session, unpublished)
   const url = request.shortLink ?? short.url
-  const sharing = useLinkSharing(url, "Payment request", requestShareText(request.amount))
+  const sharing = useLinkSharing(url, paylinkCopy.shareTitle, requestShareText(request.amount))
   const { copied } = sharing
   const copy = () => {
     short.publish()
@@ -70,14 +72,14 @@ export function SharePaylinkModal({
   const status = requestShareStatus(request, Date.now())
   const expiry = linkExpiryLabel(request.expiresAt, Date.now())
   const amountLabel = requestAmountLabel(request.amount)
-  const heading = justCreated ? "Your request link is ready" : "Request link"
+  const heading = justCreated ? paylinkCopy.ready : paylinkCopy.title
   const nextStep =
     request.amount > 0
-      ? `Share it with whoever owes you ${amountLabel}.`
-      : "Share it with whoever owes you."
+      ? fmt(paylinkCopy.nextStepAmount, { amount: amountLabel })
+      : paylinkCopy.nextStep
 
   return (
-    <Modal variant="create" label="Request link" onClose={onClose}>
+    <Modal variant="create" label={paylinkCopy.title} onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-share-modal__head">
           <span className="ww-share-modal__badge">
@@ -104,23 +106,27 @@ export function SharePaylinkModal({
                 onClick={onCancel}
               />
               <PrimaryGradientButton
-                title={copied ? "Copied!" : phone ? "Share" : "Copy link"}
+                title={
+                  copied ? paylinkCopy.copied : phone ? paylinkCopy.share : paylinkCopy.copyLink
+                }
                 onClick={() => void (phone ? share() : copy())}
               />
             </div>
           ) : url ? (
             <div className="ww-share-modal__buttons">
               <PrimaryGradientButton
-                title={copied ? "Copied!" : "Copy link"}
+                title={copied ? paylinkCopy.copied : paylinkCopy.copyLink}
                 buttonStyle="secondary"
                 onClick={() => void copy()}
               />
-              {phone && <PrimaryGradientButton title="Share" onClick={() => void share()} />}
+              {phone && (
+                <PrimaryGradientButton title={paylinkCopy.share} onClick={() => void share()} />
+              )}
             </div>
           ) : (
             <>
               <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                This older request cannot be shared again.
+                {paylinkCopy.notShareable}
               </span>
               {onCancel && (
                 <PrimaryGradientButton
@@ -134,15 +140,17 @@ export function SharePaylinkModal({
 
         <div className="ww-review-card">
           <ConfirmationSheetDetailRow
-            label="Status"
+            label={paylinkCopy.status}
             value={<StatusBadge label={status.label} badgeStyle={status.badgeStyle} />}
           />
-          {request.note && <ConfirmationSheetDetailRow label="Note" value={request.note} />}
+          {request.note && (
+            <ConfirmationSheetDetailRow label={paylinkCopy.note} value={request.note} />
+          )}
           {status.active && expiry && (
-            <ConfirmationSheetDetailRow label="Link expiry" value={expiry} />
+            <ConfirmationSheetDetailRow label={paylinkCopy.linkExpiry} value={expiry} />
           )}
           {payer && request.status === "fulfilled" && (
-            <ConfirmationSheetDetailRow label="Paid by" value={payer.displayName} />
+            <ConfirmationSheetDetailRow label={paylinkCopy.paidBy} value={payer.displayName} />
           )}
         </div>
       </div>

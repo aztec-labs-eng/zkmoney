@@ -23,10 +23,10 @@ import {
   emitLinkOpened,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { seededLink, watchLink } from "@obsidion/wallet-features/flows/paylink/linkStatus"
-import { usePolledChainSeconds } from "./chainTime"
+import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import { useShortLinkLookup } from "../shortLinks"
+import { useShortLinkLookup } from "@obsidion/wallet-features/flows/useShortLinkLookup"
 import { useSession } from "../../session/session"
 
 /**
@@ -148,7 +148,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
   // already claimed.
   const statusReadable = !!rollupAddress && contracts
   const [status, setStatus] = useState<PaymentLink | null>(null)
-  const chainNow = usePolledChainSeconds()
+  const chainNow = usePolledChainSeconds(session)
   // Settled either way: the visitor page's voucher read waits on it, and a failed check must not
   // hold that read forever.
   const [statusSettled, setStatusSettled] = useState(false)

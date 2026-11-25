@@ -7,10 +7,17 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  type ContactRow,
+  type SipaDeposit,
   type StoredRequest,
   type TokenTransaction,
 } from "@obsidion/front-core/headless"
-import { watchRequestPayment } from "../../../src/flows/receive/watchRequestPayment"
+import {
+  ethereumPayment,
+  shownPayment,
+  watchRequestPayment,
+  type PaidCode,
+} from "../../../src/flows/receive/watchRequestPayment"
 import type { ReceiveCode } from "@obsidion/front-core/headless"
 
 const TOKEN = "0x" + "aa".repeat(32)
@@ -77,5 +84,40 @@ describe("watchRequestPayment", () => {
     expect(onPaid).toHaveBeenCalledOnce()
     stop()
     off()
+  })
+})
+
+describe("shownPayment", () => {
+  it("reads whether the payer is a full contact from the contacts as they are now", () => {
+    const paid: PaidCode = {
+      via: "private",
+      amount: 1,
+      payer: "@alice",
+      payerId: "alice",
+      hadAddress: true,
+    }
+    const alice = { id: "alice", addressKind: "aztec-l2" } as ContactRow
+    expect(shownPayment(paid, [])).toEqual({
+      via: "private",
+      amount: 1,
+      payer: "@alice",
+      hadAddress: true,
+      added: false,
+    })
+    expect(shownPayment(paid, [alice])?.added).toBe(true)
+    expect(shownPayment(paid, [{ ...alice, autoAdded: true }])?.added).toBe(false)
+    expect(shownPayment(undefined, [alice])).toBeUndefined()
+  })
+})
+
+describe("ethereumPayment", () => {
+  it("pays a code that holds an address once the address's rail record is funded", () => {
+    const code = { requestId: REQ, address: `0x${"5a".repeat(20)}` } as ReceiveCode
+    const record = (amount: string) =>
+      ({ sipaAddress: code.address, phase: "broadcast", amount } as SipaDeposit)
+    expect(ethereumPayment(code, record("0"))).toBeUndefined()
+    expect(ethereumPayment({ ...code, address: undefined }, record("12.5"))).toBeUndefined()
+    expect(ethereumPayment(code, undefined)).toBeUndefined()
+    expect(ethereumPayment(code, record("12.5"))).toEqual({ via: "ethereum", amount: 12.5 })
   })
 })

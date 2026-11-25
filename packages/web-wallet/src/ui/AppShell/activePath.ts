@@ -1,4 +1,4 @@
-import { REQUESTS_PATH } from "../../features/requests/nonContactView"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 
 /** The nav item a route belongs to, lit on the sidebar, the phone menu and the tab bar. */
 export function activePath(pathname: string): string {

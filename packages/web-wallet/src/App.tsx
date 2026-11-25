@@ -23,23 +23,29 @@ import { enteredIdentity } from "./session/account"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import { BalanceMovingScreen } from "./features/backupPasskey/BalanceMovingScreen"
 import { LinkWaitsScreen } from "./features/backupPasskey/LinkWaitsScreen"
-import { useActionVerdict } from "./features/actionGate"
+import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
-import { openMigrationDialog } from "./features/migration/migrationDialog"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { UnlockGate } from "./features/identity/UnlockGate/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen/EnterAppScreen"
-import { useNameClaimPending } from "./features/registration/openRegistration"
+import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen/OnboardingScreen"
 import { LinkRoute } from "./app/LinkRoute/LinkRoute"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
+import { DonateLanding } from "./features/donate/DonateLanding/DonateLanding"
+import { DonateScreen } from "./features/donate/DonateScreen/DonateScreen"
+import { DonationLookup } from "./features/donate/DonationLookup/DonationLookup"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
-import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
+import {
+  NON_CONTACT_REQUESTS_PATH,
+  REQUESTS_PATH,
+} from "@obsidion/wallet-features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
-import { askRules } from "./features/registration/askRules"
+import { askRules } from "./app/askRules"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
@@ -97,7 +103,7 @@ import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import { KeepOpenNotice } from "./features/operations/KeepOpenNotice/KeepOpenNotice"
 import type { DeviceState } from "./platform/storage/deviceKeys"
-import type { PageFacts } from "./session/pageChain"
+import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
 
 /** What the active tab hands the app once it may run the wallet. */
 export interface ActiveTabBoot {
@@ -135,13 +141,22 @@ function useBootReady(): boolean {
 
 /** Holds a surface until the PXE and the contract service are up, starting a boot that waits. */
 export function BootHold() {
-  const { page } = useSession()
+  const session = useSession()
+  const { page } = session
   const { bootStatus, bootError, retryBoot, startBoot } = usePxeBoot(page)
   const ready = useBootReady()
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(startBoot, [startBoot])
   if (bootStatus === "error")
-    return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen config={page.config} />
+    return (
+      <BootErrorScreen
+        error={bootError}
+        onRetry={retryBoot}
+        walletOpen
+        config={page.config}
+        session={session}
+      />
+    )
   if (!ready) return <BootSplash />
   return <Outlet />
 }
@@ -200,8 +215,8 @@ function DraftHome({ tag }: { tag: string }) {
 
 function WalletGate() {
   const location = useLocation()
-  const claimPending = useNameClaimPending()
   const session = useSession()
+  const claimPending = useNameClaimPending(session)
   const draft = useStore(session.signup.state, (s) => s.drawnOffer)
   const { passkeyMap } = useStore(session.device)
   const entered = enteredIdentity(useStore(session.identity), passkeyMap, session.page.config.rpId)
@@ -228,7 +243,8 @@ function WalletGate() {
 
 /** Until the tag is claimed on L1 these routes go to Home, which shows the activation progress. */
 function ClaimPendingGate() {
-  if (useNameClaimPending()) return <Navigate to="/" replace />
+  const session = useSession()
+  if (useNameClaimPending(session)) return <Navigate to="/" replace />
   return <Outlet />
 }
 
@@ -241,7 +257,7 @@ function ClaimPendingGate() {
  * checking on every cold load, so that reads as loading.
  */
 export function ActionGate({ action }: { action: WalletAction }) {
-  const verdict = useActionVerdict(action)
+  const verdict = useActionVerdict(useSession(), action, isDemoMode())
   const { pace } = useSession().page
   switch (verdict) {
     case "open":
@@ -279,7 +295,7 @@ function UpgradeFirst({ action, to }: { action: WalletAction; to: string }) {
 export function ContactRoute() {
   const location = useLocation()
   const from = (location.state as { from?: string } | null)?.from
-  const verdict = useActionVerdict("send")
+  const verdict = useActionVerdict(useSession(), "send", isDemoMode())
   const pay = useOutlet()
   if (pay && verdict === "upgrade")
     return <UpgradeFirst action="send" to={location.pathname.replace(/\/send\/?$/, "")} />
@@ -310,7 +326,8 @@ const failure = (state: ServiceState<unknown>) =>
   state.status === "failed" ? state.error : undefined
 
 export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {
-  const { contractService, device, page } = useSession()
+  const session = useSession()
+  const { contractService, device, page } = session
   const [services] = useState(() => createAppServices(activeTab.node, device, page))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(() => stashInboundConnect(window.location, window.history, tabStash))
@@ -350,6 +367,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                   forced={boot.bakedProfile.forced}
                                   expired={boot.bakedProfile.expired}
                                   settingsPath={getDesktopSettingsPath() ?? undefined}
+                                  session={session}
                                 />
                               ) : boot.customProfileUrl ? (
                                 <CustomProfileNotice
@@ -383,6 +401,12 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                             </Route>
                           </Route>
                         ))}
+                        {/* A donation link: public, and a visitor signs up from it. */}
+                        <Route path="d" element={<DonateLanding />}>
+                          <Route element={<BootHold />}>
+                            <Route index element={<OnboardingScreen embedded />} />
+                          </Route>
+                        </Route>
                         {DevMock && (
                           <Route
                             path="dev/mock/doubler/:name?"
@@ -511,6 +535,19 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         />
                                       )}
                                     </Route>
+                                  </Route>
+                                </Route>
+                                {/* A donation from an unlocked account: full-bleed, no sidebar. */}
+                                <Route element={<WalletGate />}>
+                                  <Route element={<ActionGate action="withdraw" />}>
+                                    <Route
+                                      path="d/give"
+                                      element={
+                                        <DonationLookup>
+                                          {(found) => <DonateScreen {...found} />}
+                                        </DonationLookup>
+                                      }
+                                    />
                                   </Route>
                                 </Route>
                               </Route>
