@@ -437,6 +437,7 @@
   "packages/web-wallet/src/features/identity/signUpSheetOptions.ts",
   "packages/web-wallet/src/features/identity/walletPresence.ts",
   "packages/web-wallet/src/features/invite/inboundInvite.ts",
+  "packages/web-wallet/src/features/invite/useInvite.ts",
   "packages/web-wallet/src/features/limits/aboutLimitsFacts.ts",
   "packages/web-wallet/src/features/limits/aboutLimitsView.ts",
   "packages/web-wallet/src/features/limits/capacitySources.ts",
