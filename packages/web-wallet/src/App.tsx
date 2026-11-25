@@ -34,6 +34,9 @@ import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
+import { DonateLanding } from "./features/donate/DonateLanding/DonateLanding"
+import { DonateScreen } from "./features/donate/DonateScreen/DonateScreen"
+import { DonationLookup } from "./features/donate/DonationLookup/DonationLookup"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
 import {
@@ -397,6 +400,12 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                             </Route>
                           </Route>
                         ))}
+                        {/* A donation link: public, and a visitor signs up from it. */}
+                        <Route path="d" element={<DonateLanding />}>
+                          <Route element={<BootHold />}>
+                            <Route index element={<OnboardingScreen embedded />} />
+                          </Route>
+                        </Route>
                         {DevMock && (
                           <Route
                             path="dev/mock/pay/:name?"
@@ -504,6 +513,19 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         />
                                       )}
                                     </Route>
+                                  </Route>
+                                </Route>
+                                {/* A donation from an unlocked account: full-bleed, no sidebar. */}
+                                <Route element={<WalletGate />}>
+                                  <Route element={<ActionGate action="withdraw" />}>
+                                    <Route
+                                      path="d/give"
+                                      element={
+                                        <DonationLookup>
+                                          {(found) => <DonateScreen {...found} />}
+                                        </DonationLookup>
+                                      }
+                                    />
                                   </Route>
                                 </Route>
                               </Route>
