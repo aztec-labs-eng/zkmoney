@@ -1,5 +1,5 @@
 import { createPace } from "@obsidion/core/cadence"
-import { memoryBackend, openDatabase, queries } from "@obsidion/front-core/headless"
+import { queries } from "@obsidion/front-core/headless"
 import { bootWallet } from "./app/boot"
 import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
@@ -25,8 +25,6 @@ function openPage() {
   const lifecycle = createLifecycle(pace, nativeHold(window))
   const { visible } = lifecycle
   const now = Date.now
-  // In memory: the runtime's backoffs. What the web wallet keeps on disk opens with the PXE's data.
-  const db = openDatabase(memoryBackend())
   const query = queries({ pace, visible, now })
   // The account's signer and the app's prover each end one of a payment's steps.
   const payment = createPaymentStage(now)
@@ -43,9 +41,8 @@ function openPage() {
         { query, now, pace, visible, rpId: __PASSKEY_RP_ID__, sign: nativeSign(window), payment },
         { prove, storeKey },
       ),
-    query,
     lifecycle,
-    runtime: { db, visible, pace, now, sinceLoad: () => performance.now() },
+    now,
     removeData: () => removePageData(storeKey),
     reload: () => setTimeout(() => location.reload()),
     postStores: nativeStores(window),

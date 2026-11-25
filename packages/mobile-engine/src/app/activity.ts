@@ -2,52 +2,31 @@
 // replays, merged by the web wallet's feed and put in the words the app lists.
 import { DEFAULT_DECIMALS, type Network } from "@obsidion/core/constants"
 import {
-  checkSpentViaPaylinkService,
-  createCatchUp,
   createClock,
-  createTagForwardResolver,
-  createTransferEventSource,
   depositAmounts,
   depositPhaseCopy,
   derived,
   FUNDING_STATUS,
   isNativeEth,
   isZeroAddress,
-  mergedRows,
   l2ExplorerTxEffectsBase,
   normalizeTag,
-  operationRows,
-  rebuildPaylinks,
   selectContactDirectory,
   selectFeed,
-  sweepLinks,
-  TransferEventScanner,
+  syncCatchUp,
   validateAddress,
   type Contacts,
-  type Database,
   type Paylinks,
   type FeedItem,
   type FeedSources,
   type Operations,
   type ReadonlyStore,
   type RecordSet,
-  type RegistryTagResolution,
   type SipaDeposits,
   type TokenTransaction,
   type Transaction,
-  type Transfers,
-  type TransferScanPass,
 } from "@obsidion/front-core/headless"
-import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
-import {
-  PaylinkService,
-  type ContractService,
-  type ObsidionAccount,
-  type ObsidionWallet,
-  type RecoveredPaylinkParams,
-  type TokenService,
-} from "@obsidion/sdk"
-import type { Fr } from "@aztec-labs/foundation/curves/bn254"
+import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
 
 /** Link statuses turn on wall time, such as a claim window's end. */
@@ -71,79 +50,39 @@ const none = (): Omit<
 })
 
 export interface ActivityDeps {
-  /** The account's own part of the wallet store. */
-  db: Database
-  /** The Session's stores of the account's transfers, links and operations. */
-  transfers: Transfers
-  links: Paylinks
-  operations: Pick<Operations, "view" | "apply">
+  transactions: ReadonlyStore<RecordSet<Transaction>>
+  /** The Session's stores of the account's links and operations. */
+  links: Pick<Paylinks, "view">
+  operations: Pick<Operations, "view">
   now: () => number
   wallet: ObsidionWallet
   account: ObsidionAccount
-  /** Main's token. */
-  token: TokenService
-  info: { address: string; symbol: string; decimals: number }
-  contracts: ContractService
   deposits: Pick<SipaDeposits, "view">
-  /** Re-derives each link's creator-only refund material. */
-  masterSecret: Fr
   tag?: string
   network: Network
   nodeUrl: string
-  /** A fresh registry read of a name, for the names a transfer carries. */
-  resolveTag(tag: string): Promise<RegistryTagResolution>
-  /** The account's contact book, which names a transfer's other side and files a new sender. */
+  /** The account's contact book, which names a transfer's other side. */
   contacts: Contacts
-  linkFor(params: RecoveredPaylinkParams): string
 }
 
 export interface AccountActivity {
-  /** One pass of the transfer scan. False when a part of it could not complete. */
-  scan(pass: TransferScanPass): Promise<boolean>
-  /** Rebuilds the links the account made and settles the claimed ones. False when a link waits. */
-  links(signal: AbortSignal): Promise<boolean>
   list: ReadonlyStore<EngineActivity>
-  /** The account's transfers, newest first. */
-  transactions: ReadonlyStore<RecordSet<Transaction>>
 }
 
+/** The account's feed, over the stores the Session's scan and link sweep fill. */
 export function openActivity(deps: ActivityDeps): AccountActivity {
-  const { wallet, account, token, contracts, info } = deps
+  const { wallet, account, transactions } = deps
   const accountAddress = account.getAddress().toString()
-  const { transfers, links } = deps
-  const catchUp = createCatchUp()
-  const source = createTransferEventSource({
-    wallet,
-    tokenAddress: info.address,
-    accountAddress,
-    contractService: contracts,
-  })
-  const scanner = new TransferEventScanner({
-    source,
-    db: deps.db,
-    transactionStore: transfers,
-    tags: createTagForwardResolver(deps.resolveTag),
-    contacts: createContactsByL2(deps.contacts),
-    token: info,
-    catchUp,
-    operations: deps.operations,
-  })
-  const paylinks = new PaylinkService(wallet, account, token, contracts)
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
   const empty = none()
 
-  // This device's own sends are their Operations, which the scanner settles and files no row for.
-  const transactions = mergedRows([
-    transfers.where("time", { reverse: true }),
-    derived([deps.operations.view], (ops) => operationRows(ops)),
-  ])
   const sources = derived(
     [
       transactions,
-      links.view,
+      deps.links.view,
       deps.deposits.view,
       deps.operations.view,
-      catchUp.status,
+      syncCatchUp.status,
       createClock(CLOCK_MS, deps.now),
     ] as const,
     (rows, links, deposits, operations, catchingUp, now): FeedSources => ({
@@ -174,47 +113,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     (a, b) => JSON.stringify(a) === JSON.stringify(b),
   )
 
-  return {
-    scan: (pass) =>
-      scanner.pass(
-        {
-          accountAddress,
-          accountTag: deps.tag ?? accountAddress,
-          networkId: wallet.networkId,
-        },
-        pass,
-      ),
-    async links(signal) {
-      const { complete } = await rebuildPaylinks({
-        source,
-        db: deps.db,
-        accountAddress,
-        masterSecret: deps.masterSecret,
-        networkId: wallet.networkId,
-        signal,
-        paylinkService: paylinks,
-        linkFor: deps.linkFor,
-        store: transfers,
-        links,
-        token: info,
-        now: deps.now,
-      })
-      if (signal.aborted) return complete
-      await sweepLinks(
-        {
-          checkSpent: checkSpentViaPaylinkService(paylinks),
-          links,
-          operations: deps.operations,
-          transfers,
-        },
-        wallet.networkId,
-        signal,
-      )
-      return complete
-    },
-    list,
-    transactions,
-  }
+  return { list }
 }
 
 const tagOf = (value: string | undefined) => (value ? normalizeTag(value) ?? undefined : undefined)

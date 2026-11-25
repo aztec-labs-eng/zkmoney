@@ -41,9 +41,10 @@ import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { defineChain, erc20Abi, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
-import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
+import type { DepositPass } from "./depositReplay"
+import type { FoundAccount, OpenedAccount } from "./engine"
 import type { PaymentStage } from "./paymentStage"
 import { bridgedSession } from "./bridged"
 import { openPayments, paylinkUrl } from "./payments"
@@ -183,7 +184,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...(sponsorFpc && { sponsorFpc }),
     })
     const main = await TokenService.create(wallet, account)
-    const { address: mainAddress, symbol, decimals } = await main.fetchTokenInformation()
+    const { symbol, decimals } = await main.fetchTokenInformation()
     // A sweep is stored on the token of the row it settled on, which can be another than Main's.
     const others = keyedService<[string], TokenService>(
       "tokenService",
@@ -213,11 +214,61 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       getTuple: () => tuple,
       oxideClient: () => contracts.getOxideClient(),
     })
-    const session = openAccountSession(ctx.page, {
+    const registry = {
+      publicClient: l1,
+      manifestUrl: ctx.oxide.manifestUrl,
+      portal: ctx.oxide.portal,
+      network,
+      ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
+    }
+    const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
+    const replayDeposits = async (
+      signal: AbortSignal,
+      reread: () => Promise<void>,
+    ): Promise<DepositPass> => {
+      const rail = { store, tuple, rows: await rows().read(signal), recipient, signal }
+      const scanned = await scanSipaDeposits({
+        ...rail,
+        publicClient: l1Scans,
+        wallet,
+        node: wallet.node,
+        masterNullifierHidingKey,
+        discover: true,
+        // The app publishes nothing: it only stores what the chain already holds.
+        republishes: false,
+        db,
+        stealthPublicKey,
+        recoveryAccount,
+        txAmountCap: (row) => txAmountCap(row.portal).read(signal),
+        l1ChainId,
+        networkId: wallet.networkId,
+        // No deposit to the account predates the deployment.
+        historyStartBlock: async (head) =>
+          (
+            await deploymentScanRange(l1Scans, tuple, head)
+          ).fromBlock,
+      })
+      const claimed = await claimSipaDeposits({
+        ...rail,
+        node: wallet.node as never,
+        tokenServiceFor: tokenFor,
+        refreshBalance: reread,
+      })
+      if (!scanned.complete || !claimed.complete) return "short"
+      return claimed.pendingSettlement > 0 ? "settling" : "stored"
+    }
+    const session = await openAccountSession(ctx.page, {
       account,
       token: main,
       keys: { secretKey: found.msk, authProvider: provider },
       teeSignerSource,
+      tag,
+      sync: {
+        display: { symbol, decimals },
+        resolveTag,
+        linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
+        replayDeposits,
+      },
     })
     const { teeSigner } = session
     // A sign-in and a balance need none of these, so each exists once a payment asks for it.
@@ -227,14 +278,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       if (teeSigner.get().status === "failed") teeSigner.retry()
       return within(teeSigner.ready(), "TEE signer", { ms: TEE_READY_MS })
     }
-    const registry = {
-      publicClient: l1,
-      manifestUrl: ctx.oxide.manifestUrl,
-      portal: ctx.oxide.portal,
-      network,
-      ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
-    }
-    const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
     const book = accountContacts(session)
     const payments = openPayments({
       account,
@@ -247,28 +290,21 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     })
 
     const activity = openActivity({
-      db: session.db,
-      transfers: session.transfers,
+      transactions: session.accountSync.transactions,
       links: session.paylinks,
       operations: session.operations,
       now: page.now,
       wallet,
       account,
-      token: main,
-      info: { address: mainAddress, symbol, decimals },
-      contracts,
       deposits: store,
-      masterSecret: found.msk,
       tag,
       network,
       nodeUrl: ctx.nodeUrl,
-      resolveTag,
       contacts: book,
-      linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
     })
     const contacts = openContacts({
       book,
-      transactions: activity.transactions,
+      transactions: session.accountSync.transactions,
       // A save commits to what a fresh manifest names, as the web wallet's does.
       resolveFresh: (tag) => resolveTagViaRegistry(tag, registry),
     })
@@ -285,39 +321,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       }),
       address: recipient.toString(),
       tag,
-      async replayDeposits(signal, reread) {
-        const rail = { store, tuple, rows: await rows().read(signal), recipient, signal }
-        const scanned = await scanSipaDeposits({
-          ...rail,
-          publicClient: l1Scans,
-          wallet,
-          node: wallet.node,
-          masterNullifierHidingKey,
-          discover: true,
-          // The app publishes nothing: it only stores what the chain already holds.
-          republishes: false,
-          db,
-          stealthPublicKey,
-          recoveryAccount,
-          txAmountCap: (row) => txAmountCap(row.portal).read(signal),
-          l1ChainId,
-          networkId: wallet.networkId,
-          // No deposit to the account predates the deployment.
-          historyStartBlock: async (head) =>
-            (
-              await deploymentScanRange(l1Scans, tuple, head)
-            ).fromBlock,
-        })
-        const claimed = await claimSipaDeposits({
-          ...rail,
-          node: wallet.node as never,
-          tokenServiceFor: tokenFor,
-          refreshBalance: reread,
-        })
-        if (!scanned.complete || !claimed.complete) return "short"
-        return claimed.pendingSettlement > 0 ? "settling" : "stored"
-      },
-      balance: async () => ({ atomic: await main.getBalance(account), symbol, decimals }),
+      balance: session.accountSync.balance,
+      refresh: session.accountSync.refresh,
       close: session.close,
     }
   }
