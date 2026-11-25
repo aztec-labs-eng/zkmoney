@@ -28,7 +28,7 @@ vi.mock("../../../src/errors/errorModal", async (importOriginal) => ({
 const { ActionGate, ContactRoute } = await import("../../../src/App")
 const { useActionGuard } = await import("../../../src/features/actionGate")
 const { useBalanceMovingPause } = await import(
-  "../../../src/features/backupPasskey/balanceMovingPause"
+  "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 )
 const { setUpgradeStatus } = await import("../../../src/features/migration/migrationDialog")
 const { checkUpgradeLock } = await import("@obsidion/wallet-features/flows/migration/upgradeLock")
@@ -41,7 +41,7 @@ const { openTestSession } = await import("../../support/session")
 const { defaultConfig } = await import("../../support/page")
 const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
 const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
-const { closeSession } = await import("../../../src/session/session")
+const { closeSession, useSession } = await import("../../../src/session/session")
 describe("sponsored spends during a backup passkey's balance move", () => {
   let host: HTMLDivElement
   let root: Root
@@ -173,7 +173,7 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     await save(moving())
     let pause!: ReturnType<typeof useBalanceMovingPause>
     function Probe() {
-      pause = useBalanceMovingPause()
+      pause = useBalanceMovingPause(useSession())
       return null
     }
     await render(<Probe />)

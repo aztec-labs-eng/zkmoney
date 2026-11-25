@@ -31,9 +31,12 @@ import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
 } from "../../registration/sponsoredRailReadiness"
-import { backupAddSheetOptions } from "../backupAddOptions"
+import { backupAddSheetOptions } from "../../../platform/auth/backupAddOptions"
 import { fundingBlock } from "@obsidion/wallet-features/flows/backupPasskey/backupAddTime"
-import { useBackupAddRelease, useFundingRow } from "../useBackupAddTime"
+import {
+  useBackupAddRelease,
+  useFundingRow,
+} from "@obsidion/wallet-features/flows/backupPasskey/useBackupAddTime"
 import {
   backupFailure,
   warnFailure,
@@ -46,13 +49,14 @@ import {
   reportSheetOpened,
   reportStepFailed,
   type SheetFrom,
-} from "../backupFunnel"
-import { startBackupAdd } from "../backupPasskeyAdd"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
+import { startBackupAdd } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import { useBackupEntryFacts } from "../useBackupEntryFacts"
-import { buildBackupAddDeps, buildBackupFlowDeps } from "../backupPasskeyRuntime"
+import { useBackupEntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/useBackupEntryFacts"
+import { useOldVersionHoldings } from "../../migration/useOldVersionHoldings"
+import { useUpgradeLock } from "../../migration/useUpgradeLock"
 import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
-import { useBackupRotation } from "../backupRotations"
+import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import {
   openFundFitFlow,
   type FundFit,
@@ -72,7 +76,7 @@ import {
   type EntryInput,
   type KeysRead,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { getRotationDriver, useRotationDrive } from "../rotationDrive"
+import { useRotationDrive } from "@obsidion/wallet-features/flows/backupPasskey/useRotationDrive"
 import { AddingScreen } from "../screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../screens/ApproveScreen/ApproveScreen"
 import { BlockedScreen } from "../screens/BlockedScreen/BlockedScreen"
@@ -114,10 +118,15 @@ function EntryReads({
   children: (entry: EntryInput, refresh: () => void) => ReactNode
 }) {
   const allowance = useSponsoredAllowance()
-  const chain = useBackupEntryFacts(verified)
+  const session = useSession()
+  const account = useStore(session.identity, (s) => s.value?.address)
+  const chain = useBackupEntryFacts(session, verified, {
+    holdings: useOldVersionHoldings(),
+    upgrade: useUpgradeLock(account).state,
+  })
   const registering = useSponsoredRailPending()
   const railFailed = useSponsoredRailReadFailed()
-  const { page } = useSession()
+  const { page } = session
   // The entry waits for this read, so a device whose own manager cannot hold a backup sees its
   // line before any press opens the sheet.
   const device = useStore(page.userAgent)
@@ -178,7 +187,7 @@ interface HostProps {
 export function BackupPasskeyHost(props: HostProps) {
   const session = useSession()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const saved = useBackupRotation(props.owner)
+  const saved = useBackupRotation(session, props.owner)
   const flow = useFlowDeps(pendingRecord(props.keys, saved), walletBuilt)
   return <BackupPasskeyScreens {...props} saved={saved} flow={flow} walletBuilt={walletBuilt} />
 }
@@ -208,8 +217,9 @@ export function BackupPasskeyScreens({
   from,
 }: HostProps & { saved: BackupRotationState; flow: FlowDeps; walletBuilt: boolean }) {
   const session = useSession()
+  const { telemetry } = session.page.platform
   const record = pendingRecord(keys, saved)
-  const drive = useRotationDrive(record?.owner ?? "")
+  const drive = useRotationDrive(session, record?.owner ?? "")
   const now = useStore(session.page.wallClock)
   // The move's tokens, read on the attempt's last step, which names each balance by them.
   const { chain } = session.page
@@ -232,8 +242,12 @@ export function BackupPasskeyScreens({
   const [asking, setAsking] = useState<Exclude<CancelFrom, "check_passkeys">>()
   // The question goes once the step no longer offers Cancel, as when a funding lands meanwhile.
   if (asking && !(record && cancellable(record))) setAsking(undefined)
-  const funding = useFundingRow(record)
-  const release = useBackupAddRelease(timeShows({ keys, saved, start }), fundingBlock(funding))
+  const funding = useFundingRow(session, record)
+  const release = useBackupAddRelease(
+    session,
+    timeShows({ keys, saved, start }),
+    fundingBlock(funding),
+  )
   // The intro's figures are for the speed the pay step opens on, so it reads the same offer.
   const { offer } = useFasterWithdrawal({ active: !record && start !== undefined })
   // What the taps found belongs to the attempt they ran on: another attempt, or none, starts clean.
@@ -269,7 +283,11 @@ export function BackupPasskeyScreens({
     } catch (err) {
       if (open.current?.signal.aborted || recordMoved(err)) return
       warnFailure(step === "add" ? "add failed" : "step failed", err)
-      reportStepFailed(backupFailure(err, step, session.page.platform.passkey, record), record)
+      reportStepFailed(
+        telemetry,
+        backupFailure(err, step, session.page.platform.passkey, record),
+        record,
+      )
       setFailure({ step, error: err, ...(record && { attemptId: record.attemptId }) })
     } finally {
       release?.()
@@ -289,12 +307,12 @@ export function BackupPasskeyScreens({
   // Set once the sheet settles on its first screen.
   const opened = useRef(false)
   const onShown = (screen: BackupScreen) => {
-    if (from && !opened.current) opened.current = reportSheetOpened(from, screen.id)
+    if (from && !opened.current) opened.current = reportSheetOpened(telemetry, from, screen.id)
     const delay = "delay" in screen ? screen.delay : undefined
     if (delay && record && session.backupFunnel)
-      void reportDelayed(session.backupFunnel, record, delay)
+      void reportDelayed(telemetry, session.backupFunnel, record, delay)
   }
-  const driver = getRotationDriver()
+  const driver = session.rotationDriver
   /** The tip the last funding was sent with. */
   const lastTip = useRef(0n)
   const retryRead = (read: BackupRead) => {
@@ -307,7 +325,7 @@ export function BackupPasskeyScreens({
       if (typeof keys !== "object" || !owner || !walletBuilt) return
       const attempt = ++adds.current
       void run("add", async () => {
-        const deps = await buildBackupAddDeps({
+        const deps = await session.backupPasskeyDeps.add({
           session,
           owner,
           attempt,
@@ -338,7 +356,7 @@ export function BackupPasskeyScreens({
     cancel: (from = "cancel") =>
       onRecord("cancel", async (deps, record) => {
         await cancelRotation(deps, record)
-        reportCancelled(record, from)
+        reportCancelled(telemetry, record, from)
         setCancelled(true)
       }),
     askCancel: (from = "cancel") => setAsking(from),
@@ -351,7 +369,7 @@ export function BackupPasskeyScreens({
         } catch (err) {
           // Nothing to recover is not a failure: the card says so in its own neutral line.
           if (err instanceof EmptyDepositError) {
-            reportRecoveryEmpty(record)
+            reportRecoveryEmpty(telemetry, record)
             return setEmptyUnder(recoveryKey(record))
           }
           throw err
@@ -464,19 +482,21 @@ function useFlowDeps(record: BackupRotationRecord | null, walletBuilt: boolean):
     setFailed(false)
     // In the record's casing, which the flow keeps.
     const owner = record.owner
-    buildBackupFlowDeps({
-      session,
-      owner: owner as Address,
-      switchAccount: (account) => handOffAccount(session, account),
-    }).then(
-      (flow) => {
-        if (!stale) setBuilt({ owner, flow })
-      },
-      (err: unknown) => {
-        warnFailure("dependencies failed", err)
-        if (!stale) setFailed(true)
-      },
-    )
+    session.backupPasskeyDeps
+      .flow({
+        session,
+        owner: owner as Address,
+        switchAccount: (account) => handOffAccount(session, account),
+      })
+      .then(
+        (flow) => {
+          if (!stale) setBuilt({ owner, flow })
+        },
+        (err: unknown) => {
+          warnFailure("dependencies failed", err)
+          if (!stale) setFailed(true)
+        },
+      )
     return () => {
       stale = true
     }

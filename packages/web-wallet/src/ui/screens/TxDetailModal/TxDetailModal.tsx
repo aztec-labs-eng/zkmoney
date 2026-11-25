@@ -39,7 +39,7 @@ import { usePhoneLayout } from "../../usePhoneLayout"
 import { Modal } from "../../Modal"
 import { usdFigure } from "../../format"
 import { useL2TxUrl } from "../../useL2TxUrl"
-import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
+import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 import { creatorLinkAction, isOtherRollupLink, type CreatorLinkAction } from "@obsidion/front-core"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { LinkRecoverModal } from "../../../features/paylink/LinkRecoverModal"
@@ -102,7 +102,7 @@ export function TxDetailModal({
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const checking = useStore(session.paylinkSweep.checking)
   const linkTabLine = useTabLine(row.paylinkRow?.operationId)
-  const pauseForMove = useBalanceMovingPause()
+  const pauseForMove = useBalanceMovingPause(session)
 
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
   const linkStatus = row.paylinkStatus

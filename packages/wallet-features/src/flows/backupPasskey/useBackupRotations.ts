@@ -5,13 +5,15 @@ import {
   savedRotations,
   type BackupRotationState,
   type SavedRotations,
-} from "@obsidion/front-core"
+  type Session,
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
+
+type Rotations = Pick<Session, "backupRotations">
 
 /** Every rotation record of the account, kept current, whatever the settings flag says. */
-export const useBackupRotations = (): SavedRotations =>
-  useStore(rotationView(useSession()), savedRotations)
+export const useBackupRotations = (session: Rotations): SavedRotations =>
+  useStore(rotationView(session), savedRotations)
 
 /**
  * The pending rotation, if any: null once a read found none, `loading` before the first read lands
@@ -19,8 +21,8 @@ export const useBackupRotations = (): SavedRotations =>
  * `owner` only that L1 account's record counts; without it any account's does, for a surface that
  * has not read the account yet.
  */
-export function useBackupRotation(owner?: string): BackupRotationState {
-  const current = useBackupRotations()
+export function useBackupRotation(session: Rotations, owner?: string): BackupRotationState {
+  const current = useBackupRotations(session)
   if (typeof current === "string") return current
   if (owner === undefined) return current[0] ?? null
   const key = owner.toLowerCase()
@@ -28,8 +30,11 @@ export function useBackupRotation(owner?: string): BackupRotationState {
 }
 
 /** {@link rerootPending} over the account's records; undefined while they are not read, or unreadable. */
-export function useRerootPending(address: string | undefined): boolean | undefined {
-  const current = useBackupRotations()
+export function useRerootPending(
+  session: Rotations,
+  address: string | undefined,
+): boolean | undefined {
+  const current = useBackupRotations(session)
   return typeof current === "string" ? undefined : rerootPending(current, address)
 }
 
@@ -37,7 +42,7 @@ export function useRerootPending(address: string | undefined): boolean | undefin
  * {@link balanceMoving} over the account's records. Records not read yet, or unreadable, pause
  * nothing: sends are never blocked on storage the wallet cannot read, and no rotation runs over it.
  */
-export function useBalanceMoving(address: string | undefined): boolean {
-  const current = useBackupRotations()
+export function useBalanceMoving(session: Rotations, address: string | undefined): boolean {
+  const current = useBackupRotations(session)
   return typeof current !== "string" && balanceMoving(current, address)
 }

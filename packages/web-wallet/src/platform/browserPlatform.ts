@@ -23,8 +23,10 @@ import type {
 } from "@obsidion/passkey-web"
 import type { Network } from "@obsidion/sdk"
 import { HintedKeyMismatchError, mismatchVerdictOf, observedOf } from "./auth/WebAlphaAuthService"
+import { SignerKeyMismatchError } from "./auth/webauthnSigning"
 import {
   authenticatorFor,
+  backupRecordFor,
   hasOpeningBreadcrumb,
   listRetiredUsertagCandidates,
   listUsertagCandidates,
@@ -110,6 +112,7 @@ export const browserIdentityMap: IdentityMap<AccountKey> = {
   usertagFor,
   walletKeysFor,
   authenticatorFor,
+  backupRecordFor,
   hasOpeningBreadcrumb,
 }
 
@@ -128,6 +131,7 @@ export const browserAuthErrors: AuthErrors = {
   mismatchVerdict: mismatchVerdictOf,
   observed: observedOf,
   isHintedKeyMismatch: (error) => error instanceof HintedKeyMismatchError,
+  isSignerKeyMismatch: (error) => error instanceof SignerKeyMismatchError,
 }
 
 /** The tab's platform on `network`, its polls on `pace`, over the app's `host`. */

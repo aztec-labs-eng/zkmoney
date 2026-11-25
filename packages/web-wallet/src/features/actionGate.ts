@@ -10,7 +10,10 @@ import {
   linkWaitsCopy,
   savingsWaitsCopy,
 } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
-import { useBalanceMoving, useRerootPending } from "./backupPasskey/backupRotations"
+import {
+  useBalanceMoving,
+  useRerootPending,
+} from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import {
   accountCurrent,
   upgradeLockNow,
@@ -34,7 +37,8 @@ import { useNameClaimPending, useRegistrationDepositOwed } from "./registration/
 import { useSponsoredRailPending } from "./registration/sponsoredRailReadiness"
 
 export function useActionState(): ActionState {
-  const identity = useStore(useSession().identity).value
+  const session = useSession()
+  const identity = useStore(session.identity).value
   const lock = useUpgradeLock(identity?.address)
   const record = useRecordState()
   return {
@@ -43,13 +47,13 @@ export function useActionState(): ActionState {
     depositOwed: useRegistrationDepositOwed(),
     railPending: useSponsoredRailPending(),
     upgrade: useUpgradeStatus().state,
-    rerootPending: useRerootPending(identity?.address),
+    rerootPending: useRerootPending(session, identity?.address),
     current: accountCurrent(lock.state, record),
     locked: lock.state === "held",
     lockChecked: lock.checked,
     demo: isDemoMode(),
     oldWithdrawable: useStore(withdrawableSources).length > 0,
-    moving: useBalanceMoving(identity?.address),
+    moving: useBalanceMoving(session, identity?.address),
   }
 }
 

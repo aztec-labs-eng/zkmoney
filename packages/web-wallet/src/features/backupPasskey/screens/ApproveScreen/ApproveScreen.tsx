@@ -16,13 +16,13 @@ import {
 } from "../../../withdraw/speedChoice"
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
 import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
-import { reportPaySubmitted } from "../../backupFunnel"
+import { reportPaySubmitted } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupPayFacts,
   BackupScreenProps,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { mainBalance } from "../../useBackupNudge"
+import { mainBalance } from "@obsidion/wallet-features/backupPasskey/backupReminder"
 import { AddTracker, approverOf, minutes, retryAction } from "../AddTracker/AddTracker"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 
@@ -189,7 +189,7 @@ function PaySheet({
         label: fmt(copy.pay.pay, { amount }),
         onClick: () => {
           setSent({ choice, outcome })
-          reportPaySubmitted({
+          reportPaySubmitted(session.page.platform.telemetry, {
             speed: choice.speed,
             faster: !offer ? "none" : outcome.blocked ? "blocked" : "offered",
             fee: cost.fee,

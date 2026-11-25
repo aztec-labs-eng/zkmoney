@@ -10,26 +10,22 @@ import {
   type Session,
 } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
-import {
-  encodeUserHandle,
-  runBackupPasskeyCreation,
-  type PasskeyCeremony,
-} from "@obsidion/passkey-web"
+import { encodeUserHandle, runBackupPasskeyCreation } from "@obsidion/passkey-web"
 import { RevertingSweepError } from "@obsidion/sdk"
 import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"
 import { TransactionReceiptNotFoundError } from "viem"
 import type { Address, PublicClient } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { seedDeviceKeys } from "../../support/page"
-import { fakeReads } from "../../support/fakeReads"
-import { holdingsOf } from "../../support/holdings"
-import { openTestSession } from "../../support/session"
-import { savedIdentity, setIdentity } from "../../support/identity"
+import { seedDeviceKeys } from "../support/page"
+import { fakeReads } from "../support/fakeReads"
+import { holdingsOf } from "../support/holdings"
+import { openTestSession } from "../support/session"
+import { savedIdentity, setIdentity } from "../support/identity"
 import {
   DepositReadError,
   EmptyDepositError,
 } from "@obsidion/wallet-features/deposit/depositReadErrors"
-import { closeSession } from "../../../src/session/session"
+import { closeSession } from "../../src/session/session"
 import {
   OWNER as RECORD_OWNER,
   PLAN,
@@ -39,8 +35,8 @@ import {
   storedRotation,
   testRotations,
   word,
-} from "../../support/backupAdd"
-import catalogCopy from "../../../src/errors/catalog.copy"
+} from "../support/backupAdd"
+import catalogCopy from "../../src/errors/catalog.copy"
 import type { BackupFlowReads } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 
 // What the flow's dependencies read off the session and the other services, set per test.
@@ -87,22 +83,22 @@ const SAVINGS_PORTAL = `0x${"5b".repeat(20)}`
 const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
 const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string, unknown> }))
 const fakeAuth = () => h.auth
-vi.mock("../../../../wallet-features/src/flows/deposit/strandedToken", async (importOriginal) => ({
+vi.mock("../../../wallet-features/src/flows/deposit/strandedToken", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@obsidion/wallet-features/flows/deposit/strandedToken")
   >()),
   readStrandedToken: fakes.readStrandedToken,
 }))
 vi.mock(
-  "../../../../wallet-features/src/flows/backupPasskey/rotationPublish",
+  "../../../wallet-features/src/flows/backupPasskey/rotationPublish",
   async (importOriginal) => ({
     ...(await importOriginal<
-      typeof import("../../../../wallet-features/src/flows/backupPasskey/rotationPublish")
+      typeof import("../../../wallet-features/src/flows/backupPasskey/rotationPublish")
     >()),
     seedRotationDeposit: fakes.seed,
   }),
 )
-vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
+vi.mock("../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: fakes.recover,
   linkRefundable: fakes.linkRefundable,
   // Found by the link's secret, as the real lookup does.
@@ -123,7 +119,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   }),
 }))
 const { backupUserName, buildBackupAddDeps, buildBackupFlowDeps } = await import(
-  "../../../src/features/backupPasskey/backupPasskeyRuntime"
+  "../../src/app/backupPasskeyRuntime"
 )
 const { depositedAmount, signedChangeFor, sweepFunding } = await import(
   "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
@@ -245,7 +241,7 @@ const sessionWith = (rotations: unknown = fakes.store, wallet: unknown = {}): Se
 }
 
 describe("buildBackupAddDeps", () => {
-  it("creates through the auth service under the session's name, with the pick and the signal", async () => {
+  it("creates through the auth service under the session's name, with the pick and the signal, and saves what it made", async () => {
     const secret = Buffer.alloc(32, 7)
     const seen: Record<string, unknown>[] = []
     const creation = { kind: "creation" }
@@ -264,26 +260,28 @@ describe("buildBackupAddDeps", () => {
       },
     })
     const wallet = { createObsidionAccount: async () => ({}) } as unknown as ObsidionWallet
-    const ceremony = { kind: "ceremony" } as unknown as PasskeyCeremony
-    const observe = () => {}
     const signal = new AbortController().signal
+    const saved: unknown[] = []
+    const save = async (made: unknown) => {
+      saved.push(made)
+      return "saved"
+    }
 
     const rotations = testRotations()
-    const picked = await buildBackupAddDeps({
-      session: sessionWith(rotations, wallet),
-      owner: OWNER,
-      choice: "phone",
-    })
+    const session = sessionWith(rotations, wallet)
+    const picked = await buildBackupAddDeps({ session, owner: OWNER, choice: "phone" })
     expect(picked.owner).toBe(OWNER)
     expect(picked.store).toBe(rotations)
+    expect(picked.passkey).toBe(session.page.platform.passkey)
     expect(picked.masterKey()).toEqual(new Uint8Array(secret))
-    await expect(picked.create(ceremony, observe, signal)).resolves.toBe(creation)
+    await expect(picked.create(save, signal)).resolves.toBe("saved")
+    expect(saved).toEqual([creation])
     expect(seen[0]).toEqual({
       driver: runBackupPasskeyCreation,
-      ceremony,
+      ceremony: expect.anything(),
       userName: "0xabab…abab",
       choice: "phone",
-      observe,
+      observe: expect.any(Function),
       signal,
     })
 
@@ -291,12 +289,12 @@ describe("buildBackupAddDeps", () => {
       session: sessionWith(rotations, wallet),
       owner: OWNER,
     })
-    await unpicked.create(ceremony, observe)
+    await unpicked.create(save)
     expect(seen[1]).toEqual({
       driver: runBackupPasskeyCreation,
-      ceremony,
+      ceremony: expect.anything(),
       userName: "0xabab…abab",
-      observe,
+      observe: expect.any(Function),
     })
   })
 })

@@ -1,21 +1,16 @@
+import type { BackupKeyCreation } from "@obsidion/core/types"
 import {
   fundingStarted,
   sealMasterKey,
   type BackupRotationRecord,
   type BackupRotations,
-} from "@obsidion/front-core"
-import {
-  bytesToBase64Url,
-  isPasskeyCancelled,
-  type CeremonyObserver,
-  type PasskeyCeremony,
-} from "@obsidion/passkey-web"
+  type PasskeyPolicy,
+  type Session,
+} from "@obsidion/front-core/headless"
 import type { Address } from "viem"
-import type { BackupAddTracker, BackupCreation } from "../../platform/auth/backupCreation"
-import {
-  BackupStepError,
-  LeftoverPasskeyError,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import { BackupStepError, LeftoverPasskeyError } from "./backupFailure"
+import type { BackupFlowDeps, BackupFlowInput } from "./backupFlowDeps"
+import type { BackupAddChoice } from "./backupScreen"
 
 /** What creating the backup passkey and saving the attempt needs. The rotation itself runs on the flow's deps. */
 export interface BackupAddDeps {
@@ -23,52 +18,63 @@ export interface BackupAddDeps {
   owner: Address
   /** A fresh copy of the master key, 32 bytes `Fr` big-endian; zeroed once sealed. */
   masterKey: () => Uint8Array
-  create(
-    ceremony: PasskeyCeremony,
-    observe: CeremonyObserver,
-    signal?: AbortSignal,
-  ): Promise<BackupCreation>
-  track: BackupAddTracker
+  /**
+   * Creates the backup passkey, hands it to `save` and reports the attempt once `save` settles, so
+   * a refusal, a passkey whose response failed to decode and a failed save are all described.
+   */
+  create<T>(save: (creation: BackupKeyCreation) => Promise<T>, signal?: AbortSignal): Promise<T>
+  /** Writes the passkey's handle as its record keeps it. */
+  passkey: Pick<PasskeyPolicy, "base64Url">
   store: BackupRotations
   seal?: typeof sealMasterKey
-  now?: () => number
+  /** Wall time, ms epoch. */
+  now: () => number
   attemptId?: () => string
+}
+
+/** The backup passkey's add and rotation deps, which the front builds over its passkey and its links. */
+export interface BackupPasskeyDeps {
+  /** The add's deps for the session and `owner`; `attempt` is the add's try in this sheet, from 1. */
+  add(input: {
+    session: Session
+    owner: Address
+    choice?: BackupAddChoice
+    attempt?: number
+  }): Promise<BackupAddDeps>
+  /** The rotation flow's deps for the session and `owner`. */
+  flow(input: Omit<BackupFlowInput, "front">): Promise<BackupFlowDeps>
+}
+
+declare module "@obsidion/front-core/headless" {
+  interface SessionParts {
+    backupPasskeyDeps: BackupPasskeyDeps
+  }
 }
 
 const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 
-/** Whether the user closed the passkey prompt or let it time out. */
-export function passkeyDeclined(error: unknown): boolean {
-  try {
-    return isPasskeyCancelled(error)
-  } catch {
-    // An error whose fields throw when read is still a failure.
-    return false
-  }
-}
-
 /**
  * Create the backup passkey, seal the master key under its PRF and save the attempt. One attempt
- * per account: a record already saved refuses the new one. The tracker's row settles on the saved
- * record: a refusal, a seal error, an abort or a failed write ends the attempt with nothing kept.
+ * per account: a record already saved refuses the new one. The attempt's report settles on the
+ * saved record: a refusal, a seal error, an abort or a failed write ends the attempt with nothing
+ * kept.
  */
 export function startBackupAdd(
   deps: BackupAddDeps,
   signal?: AbortSignal,
 ): Promise<BackupRotationRecord> {
-  return deps.track(async (ceremony, observe) => {
-    const creation = await deps.create(ceremony, observe, signal)
+  return deps.create(async (creation) => {
     try {
       return await saveCreated(deps, creation, signal)
     } catch (err) {
       throw new LeftoverPasskeyError(err)
     }
-  })
+  }, signal)
 }
 
 async function saveCreated(
   deps: BackupAddDeps,
-  creation: BackupCreation,
+  creation: BackupKeyCreation,
   signal?: AbortSignal,
 ): Promise<BackupRotationRecord> {
   const { created } = creation
@@ -87,7 +93,7 @@ async function saveCreated(
     creation.prfOutput.fill(0)
     masterKey?.fill(0)
   }
-  const at = deps.now?.() ?? Date.now()
+  const at = deps.now()
   const record: BackupRotationRecord = {
     owner: deps.owner,
     attemptId: deps.attemptId?.() ?? crypto.randomUUID(),
@@ -96,7 +102,7 @@ async function saveCreated(
       credentialId: created.credentialId,
       pubkeyHex: toHex(created.pubkey),
       envelopeHex: toHex(envelope),
-      userHandle: bytesToBase64Url(created.userHandle),
+      userHandle: deps.passkey.base64Url(created.userHandle),
       prfSlot: creation.slot,
       prfAaguid: created.aaguid,
       securityKey: creation.securityKey,

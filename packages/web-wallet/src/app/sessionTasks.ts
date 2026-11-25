@@ -91,6 +91,7 @@ import {
   loadFasterWithdrawal,
   rotationView,
   savedRotations,
+  RotationDriver,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -119,7 +120,7 @@ import {
   metadataRecordStates,
   oldVersionsByRecord,
 } from "@obsidion/wallet-features/flows/migration/metadataRecord"
-import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccount"
+import { getPreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { signInDeps } from "../features/identity/signInDeps"
@@ -192,6 +193,7 @@ import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
 import { activityReads, contactActivity, feedBase, feedSources } from "../ui/activity/feedSources"
 import { backupReports } from "./backupReports"
+import { buildBackupAddDeps, buildBackupFlowDeps } from "./backupPasskeyRuntime"
 import { walletOpenedReport } from "./walletOpenedReport"
 import { withdrawReports } from "./withdrawReports"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
@@ -420,7 +422,13 @@ export function sessionFront(
       claims: session.owedClaims,
     }),
     ...(session.backupRotations && session.backupFunnel
-      ? [backupReports({ rotations: session.backupRotations, funnel: session.backupFunnel })]
+      ? [
+          backupReports({
+            rotations: session.backupRotations,
+            funnel: session.backupFunnel,
+            telemetry: page.platform.telemetry,
+          }),
+        ]
       : []),
     notificationStamps(sources, page.wallClock, notifications, page.now),
     claimReversalReports(sources, notifications, page.now),
@@ -973,6 +981,10 @@ export function sessionFront(
       fasterOffer,
       /** When a backup add's funding is released, by its landing. */
       backupAddRelease,
+      /** The backup passkey's add and rotation deps, over the web's passkey and links. */
+      backupPasskeyDeps: { add: buildBackupAddDeps, flow: buildBackupFlowDeps },
+      /** The session's driver of its saved rotations, which `BackupRotationMount` starts. */
+      rotationDriver: new RotationDriver(),
       /** The moves' commands; null for a visitor. */
       moveCommands: work?.moves ?? null,
       /** What a move costs and lands; null for a visitor. */

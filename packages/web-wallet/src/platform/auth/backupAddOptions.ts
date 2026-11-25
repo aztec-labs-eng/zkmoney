@@ -1,8 +1,6 @@
 import {
-  type BackupAddChoice,
   type BackupAddOptions,
   type PhoneReach,
-  type UserAgentInfo,
   backupAddOptionsFor,
   currentUserAgentInfoSync,
   ignoresHintsFor,
@@ -20,15 +18,4 @@ export function backupAddSheetOptions(input: { reach: PhoneReach }): BackupAddOp
     ignoresHints: ignoresHintsFor(ua),
     os: ua.osFamily,
   })
-}
-
-type PasskeyAddChoice = BackupAddChoice
-type PasskeyAddOptions = BackupAddOptions
-
-declare module "@obsidion/wallet-features/flows/backupPasskey/backupScreen" {
-  interface BackupPasskeyTerms {
-    choice: PasskeyAddChoice
-    options: PasskeyAddOptions
-    device: UserAgentInfo
-  }
 }

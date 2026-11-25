@@ -13,6 +13,7 @@ vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
 const { bindAnalyticsConsent } = await import("../../src/lib/analytics")
 const { backupReports } = await import("../../src/app/backupReports")
+const { telemetry } = (await import("../../src/app/browserHost")).browserHost()
 
 const phases = () =>
   fetchSpy.mock.calls.map(([, init]) => {
@@ -28,7 +29,7 @@ describe("backupReports", () => {
     await rotations.put(signedRecord({ updatedAt: 2 }))
 
     const runtime = sessions(startRuntime)
-    runtime.tasks.push(backupReports({ rotations, funnel: createBackupFunnel({ db }) }))
+    runtime.tasks.push(backupReports({ rotations, funnel: createBackupFunnel({ db }), telemetry }))
     runtime.start()
     await expect.poll(phases).toEqual([["backup_rotation_phase", "signed"]])
 

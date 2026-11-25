@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import type { SheetFrom } from "../../features/backupPasskey/backupFunnel"
+import type { SheetFrom } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import { LogoutPrompt, type LogoutKind } from "../../features/identity/LogoutPrompt/LogoutPrompt"
 import { openMigrationDialog } from "../../features/migration/migrationDialog"
