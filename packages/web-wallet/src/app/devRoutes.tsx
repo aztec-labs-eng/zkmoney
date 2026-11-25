@@ -182,6 +182,11 @@ const WITHDRAW_MOCKS = {
     group: "Review",
     about: "A $50 donation to SEAL: address, network and coin locked",
   },
+  "donation-sent": {
+    group: "Status",
+    about: "A $50 donation to SEAL, sent: releasing to Ethereum",
+  },
+  "donation-done": { group: "Done", about: "A $50 donation to SEAL, done" },
   "status-building": { group: "Status", about: "Building the proof: the keep-open banner" },
   "status-passkey": {
     group: "Status",

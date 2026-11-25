@@ -1121,13 +1121,16 @@ export function WithdrawFlow({
     }
     const speedName = v.fast ? copy.review.fast : copy.review.standard
     const eta = v.etaMinutes
+    const reviewTitle = s.donation
+      ? fmt(copy.review.donateTitle, { title: s.donation.title })
+      : copy.title
     return card(
-      copy.title,
+      reviewTitle,
       <>
         <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
           <CoinIcon token={coinLogo} badge={coinBadge} />
           <GradientText size={24} weight={700}>
-            {copy.title}
+            {reviewTitle}
           </GradientText>
         </div>
         <MoveReview
@@ -1199,7 +1202,15 @@ export function WithdrawFlow({
         )}
         <LocalPasskeyHint />
         <PrimaryGradientButton
-          title={busy ? busyLabel : ready ? copy.review.confirm : copy.review.connecting}
+          title={
+            busy
+              ? busyLabel
+              : !ready
+              ? copy.review.connecting
+              : s.donation
+              ? copy.review.donate
+              : copy.review.confirm
+          }
           testId="withdraw-confirm"
           isDisabled={!ready || !v.valid || busy}
           onClick={() => void flow.submit()}
@@ -1326,11 +1337,15 @@ export function WithdrawFlow({
               : fmt(copy.status.chipAbout, { chip: legChip, minutes: legMinutes }),
           tone: "live",
         },
-        title: fmt(bridging ? copy.status.bridging : copy.status.releasing, { chain }),
+        title: s.donation
+          ? fmt(copy.status.donating, { title: s.donation.title })
+          : fmt(bridging ? copy.status.bridging : copy.status.releasing, { chain }),
         line: gasFigure
           ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
           : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
-        note: copy.status.note,
+        note: s.donation
+          ? fmt(copy.done.donationSees, { title: s.donation.title })
+          : copy.status.note,
         button: { label: sendCopy.arrived.close, onClick: flow.close },
       },
       {
@@ -1338,7 +1353,9 @@ export function WithdrawFlow({
         title: s.donation
           ? fmt(copy.done.donated, { amount: dollars(p.receivedAtomic), title: s.donation.title })
           : fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
-        line: doneLine(arrived ?? exact ?? estimate),
+        line: s.donation
+          ? fmt(copy.done.donationSees, { title: s.donation.title })
+          : doneLine(arrived ?? exact ?? estimate),
         // Linked only while shown; a hidden block only reserves space.
         note: fmtNodes(copy.done.note, {
           activity:

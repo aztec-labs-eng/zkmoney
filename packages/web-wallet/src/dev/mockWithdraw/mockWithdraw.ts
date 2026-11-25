@@ -353,6 +353,30 @@ const journey: MockDef["start"] = (routes, l1ChainId) => {
   }
 }
 
+/** A $50 donation to SEAL, sent and at `phase`. */
+const donated =
+  (phase: WithdrawalPhase): MockDef["start"] =>
+  (routes, l1ChainId) => {
+    const direct = sentPlan("direct", routes, l1ChainId)
+    const sent: WithdrawSent = {
+      ...direct,
+      plan: {
+        ...direct.plan,
+        recipient: SEAL_LINK.recipient,
+        name: SEAL_LINK.title,
+        amountAtomic: dai("50"),
+        burnAtomic: dai("50.5"),
+        receivedAtomic: dai("50"),
+      },
+    }
+    return {
+      ...donationWithdraw(SEAL_LINK, dai("50"), DEFAULT_DECIMALS, l1ChainId),
+      history: ["amount", "review", "status"],
+      sent: { ...sent, localId: LOCAL_ID },
+      record: sentRecord(sent, phase),
+    }
+  }
+
 export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
   "landing": {},
   "landing-saved": {
@@ -486,6 +510,12 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
   "review-donation": {
     start: (_routes, l1ChainId) =>
       donationWithdraw(SEAL_LINK, dai("50"), DEFAULT_DECIMALS, l1ChainId),
+  },
+  "donation-sent": {
+    start: donated("finalizing_l1"),
+  },
+  "donation-done": {
+    start: donated("done"),
   },
   "review-fee-changed": {
     start: amount({
