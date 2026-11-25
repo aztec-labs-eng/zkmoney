@@ -1,6 +1,7 @@
 import { ProtectionCard } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
-import { useProtection, type Protection } from "../useProtection"
+import type { Protection } from "../protection"
+import { useProtection } from "../useProtection"
 import copy from "./AccountProtection.copy"
 
 function sentence({ level, passkeys, manager, securityKey }: Protection): string {
