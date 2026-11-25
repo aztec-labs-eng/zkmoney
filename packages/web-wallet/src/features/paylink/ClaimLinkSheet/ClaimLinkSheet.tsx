@@ -26,15 +26,15 @@ import {
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useRegistrationSpeed } from "../registrationProverTip"
-import { planLinkClaimSwap } from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+import { planLinkClaimSwap } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import {
   bindLinkDeposit,
   ticketSignupCommitted,
   ticketSignupContinuation,
   unfundedRegistration,
-} from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
+} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
-import { claimLinkId, claimRefused } from "@obsidion/wallet-features/engine/paylink/ticketClaim"
+import { claimLinkId, claimRefused } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
 import { useLinkVoucher, usePaylinkDeps } from "../usePaylinkDeps"
 import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
 import {
@@ -42,7 +42,7 @@ import {
   openClaimFlow,
   reviewQuote,
   type ClaimInputs,
-} from "@obsidion/wallet-features/engine/paylink/claimFlow"
+} from "@obsidion/wallet-features/flows/paylink/claimFlow"
 
 /**
  * Home's claim of an inbound paylink (ULT-671 pages 6–7). The prompt gives way to the claim sheet

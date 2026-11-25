@@ -6,8 +6,8 @@ import {
   linkWithdrawalIdentity,
   linkVoucherUses,
   type PaylinkExitDeps,
-} from "@obsidion/wallet-features/engine/paylink/paylinkExit"
-import type { SponsoredPaylinkDeps } from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+} from "@obsidion/wallet-features/flows/paylink/paylinkExit"
+import type { SponsoredPaylinkDeps } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../session/session"
 

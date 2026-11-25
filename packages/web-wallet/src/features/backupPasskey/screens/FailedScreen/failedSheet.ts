@@ -1,7 +1,7 @@
 import { BackupPasskeyRefusedError } from "@obsidion/passkey-web"
 import { SignerKeyMismatchError } from "../../../../platform/auth/webauthnSigning"
-import type { BackupStep } from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
-import type { BackupScreen } from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+import type { BackupStep } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import type { BackupScreen } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 
 /**
  * What a sheet's button does: `retry` runs the step again, `phone` adds on the phone, `back` returns

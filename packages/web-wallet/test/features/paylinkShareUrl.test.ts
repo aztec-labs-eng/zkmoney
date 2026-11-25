@@ -4,7 +4,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodeLinkFragment, encodePaylinkInline, LinkKind } from "@obsidion/sdk"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { browserHost } from "../../src/app/browserHost"
-import { paylinkRowShareUrl, shortRequestUrl } from "@obsidion/wallet-features/engine/shortLinks"
+import { paylinkRowShareUrl, shortRequestUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { defaultConfig } from "../support/page"
 
 const ORIGIN = "https://wallet.zk.money"

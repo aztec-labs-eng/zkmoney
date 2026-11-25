@@ -854,6 +854,12 @@ export interface Contacts {
   removeEntry(target: ContactIdentity): Promise<void>
 }
 
+/** The account's contact book, for flows only an account reaches. */
+export function accountContacts(open: { contacts: Contacts | null }): Contacts {
+  if (!open.contacts) throw new WalletError("wallet.notReady", "no account session")
+  return open.contacts
+}
+
 const PREFIX = "acct/contacts"
 
 export function createContacts({

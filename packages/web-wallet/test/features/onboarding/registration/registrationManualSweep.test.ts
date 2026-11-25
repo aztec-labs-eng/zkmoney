@@ -5,7 +5,7 @@ import {
   type PendingRegistrationRecord,
   registrationRecordForSipa,
 } from "@obsidion/front-core"
-import { assertScreened } from "@obsidion/wallet-features/engine/registration/registrationSweep"
+import { assertScreened } from "@obsidion/wallet-features/flows/registration/registrationSweep"
 import { openTestSession } from "../../../support/session"
 import { accountRecords, seedRegistration } from "../../../support/registrationFixtures"
 
