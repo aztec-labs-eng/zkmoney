@@ -34,9 +34,9 @@ import { ConfirmTagModal } from "../steps/ConfirmTagModal/ConfirmTagModal"
 import { CreateWalletStep } from "../steps/CreateWalletStep/CreateWalletStep"
 import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import styles from "./EnterAppScreen.module.css"
-import { openSignInFlow } from "@obsidion/wallet-features/engine/onboarding/signInFlow"
+import { openSignInFlow } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
 import { askRules } from "../../registration/askRules"
-import type { ConfirmError } from "@obsidion/wallet-features/engine/onboarding/signInTransition"
+import type { ConfirmError } from "@obsidion/wallet-features/flows/onboarding/signInTransition"
 
 /** The refusal for a passkey that opens no wallet: `NoWalletForPasskeyError`'s name. */
 const NO_WALLET = "NoWalletForPasskeyError"

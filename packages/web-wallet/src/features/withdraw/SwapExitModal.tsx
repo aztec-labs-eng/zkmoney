@@ -55,7 +55,7 @@ import {
   recoverStablecoinPayout,
   recoverSwapWithdrawal,
   type MoveSendWatch,
-} from "@obsidion/wallet-features/engine/withdraw/swapRecovery"
+} from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
 import type { SwapExitReason } from "@obsidion/front-core"
 import {
   escrowHeldSymbol,

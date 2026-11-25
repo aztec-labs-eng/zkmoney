@@ -50,7 +50,7 @@ const createSponsoredLink = vi.fn(
   }),
 )
 const voucherAvailable = vi.fn(async () => true)
-vi.mock("../../../../wallet-features/src/engine/paylink/sponsoredPaylink", () => ({
+vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   voucherAvailable: () => voucherAvailable(),
   DEFAULT_CLAIM_WINDOW_DAYS: 30,
   hasPendingDeposits: () => false,

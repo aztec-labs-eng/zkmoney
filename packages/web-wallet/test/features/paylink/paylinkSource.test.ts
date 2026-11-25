@@ -6,7 +6,7 @@ const { active, historic, readNote, findHistoric } = vi.hoisted(() => ({
   readNote: vi.fn(),
   findHistoric: vi.fn(),
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
   findHistoricTuple: findHistoric,
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -15,7 +15,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readPaylinkEscrowNote: readNote,
 }))
 const { readPaylinkSource, assertPaylinkSwapSource } = await import(
-  "../../../../wallet-features/src/engine/paylink/paylinkSource"
+  "../../../../wallet-features/src/flows/paylink/paylinkSource"
 )
 
 const page = { config: {}, chain: fakeReads({ oxideTuple: async () => active }) } as never

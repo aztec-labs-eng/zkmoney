@@ -2,7 +2,7 @@
 /** Whether a new link can carry a voucher, over the real session while one of its services builds. */
 import { afterEach, expect, it, vi } from "vitest"
 import { service } from "@obsidion/front-core"
-import { voucherAvailable } from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
+import { voucherAvailable } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 

@@ -18,7 +18,7 @@ import { ScreeningProvider } from "@obsidion/front-core/react"
 import {
   l1ExitChannel,
   type MoveSendWatch,
-} from "@obsidion/wallet-features/engine/withdraw/swapRecovery"
+} from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { moveRecord } from "../../support/moves"
 import { testScreenings } from "../../support/page"
@@ -42,9 +42,9 @@ vi.mock("../../../src/session/useL1Wallet", () => ({
     switchNetwork: vi.fn(),
   }),
 }))
-vi.mock("../../../../wallet-features/src/engine/withdraw/swapRecovery", async (importOriginal) => ({
+vi.mock("../../../../wallet-features/src/flows/withdraw/swapRecovery", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("@obsidion/wallet-features/engine/withdraw/swapRecovery")
+    typeof import("@obsidion/wallet-features/flows/withdraw/swapRecovery")
   >()),
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,

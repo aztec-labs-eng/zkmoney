@@ -77,7 +77,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
     getBlock: async () => ({ timestamp: CHAIN_NOW }),
   }),
 }))
-vi.mock("../../../../wallet-features/src/engine/withdraw/withdrawGateway", () => ({
+vi.mock("../../../../wallet-features/src/flows/withdraw/withdrawGateway", () => ({
   sessionSwapRecoverer: h.sessionSwapRecoverer,
 }))
 
@@ -89,7 +89,7 @@ const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 type Session = import("@obsidion/front-core").Session
 afterEach(closeSession)
 const { executeSwapWithdrawal, recoverStablecoinPayout, recoverSwapWithdrawal, SWAP_EXIT_RAILS } =
-  await import("@obsidion/wallet-features/engine/withdraw/swapRecovery")
+  await import("@obsidion/wallet-features/flows/withdraw/swapRecovery")
 const {
   SWAP_ESCROW_RECOVERY_DEADLINE_S,
   SWAP_STUCK_THRESHOLD_MS,

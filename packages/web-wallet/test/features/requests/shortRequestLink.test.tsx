@@ -31,7 +31,7 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: () => {}
 
 const { decodeLinkFragment } = await import("@obsidion/sdk")
 const { requestLinkOrigin } = await import(
-  "@obsidion/wallet-features/engine/requests/requestLinkCreation"
+  "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 )
 const { useShortRequestLink } = await import("../../../src/features/requests/shortRequestLink")
 const { closeSession } = await import("../../../src/session/session")

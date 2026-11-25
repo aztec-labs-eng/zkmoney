@@ -5,7 +5,7 @@ import {
   signupTransition,
   type SignupEvent,
   type SignupState,
-} from "@obsidion/wallet-features/engine/onboarding/signupTransition"
+} from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import type { OnboardingKeys } from "@obsidion/front-core"
 
 const START: SignupState = {

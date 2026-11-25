@@ -1,6 +1,6 @@
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useCopy } from "../../ui/hooks"
-import type { Invite } from "@obsidion/wallet-features/engine/invite/loadInvite"
+import type { Invite } from "@obsidion/wallet-features/flows/invite/loadInvite"
 import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
 import "./invite.css"
 

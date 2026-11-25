@@ -16,7 +16,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   runRegistrationSweep,
   type RegistrationSweepDeps,
-} from "@obsidion/wallet-features/engine/registration/registrationSweep"
+} from "@obsidion/wallet-features/flows/registration/registrationSweep"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"

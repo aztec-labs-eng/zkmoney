@@ -41,7 +41,7 @@ import {
   word,
 } from "../../support/backupAdd"
 import catalogCopy from "../../../src/errors/catalog.copy"
-import type { BackupFlowReads } from "@obsidion/wallet-features/engine/backupPasskey/backupFlowDeps"
+import type { BackupFlowReads } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 
 // What the flow's dependencies read off the session and the other services, set per test.
 const fakes = vi.hoisted(() => ({
@@ -87,22 +87,22 @@ const SAVINGS_PORTAL = `0x${"5b".repeat(20)}`
 const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
 const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string, unknown> }))
 const fakeAuth = () => h.auth
-vi.mock("../../../../wallet-features/src/engine/deposit/strandedToken", async (importOriginal) => ({
+vi.mock("../../../../wallet-features/src/flows/deposit/strandedToken", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("@obsidion/wallet-features/engine/deposit/strandedToken")
+    typeof import("@obsidion/wallet-features/flows/deposit/strandedToken")
   >()),
   readStrandedToken: fakes.readStrandedToken,
 }))
 vi.mock(
-  "../../../../wallet-features/src/engine/backupPasskey/rotationPublish",
+  "../../../../wallet-features/src/flows/backupPasskey/rotationPublish",
   async (importOriginal) => ({
     ...(await importOriginal<
-      typeof import("../../../../wallet-features/src/engine/backupPasskey/rotationPublish")
+      typeof import("../../../../wallet-features/src/flows/backupPasskey/rotationPublish")
     >()),
     seedRotationDeposit: fakes.seed,
   }),
 )
-vi.mock("../../../../wallet-features/src/engine/paylink/sponsoredPaylink", () => ({
+vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: fakes.recover,
   linkRefundable: fakes.linkRefundable,
   // Found by the link's secret, as the real lookup does.
@@ -126,7 +126,7 @@ const { backupUserName, buildBackupAddDeps, buildBackupFlowDeps } = await import
   "../../../src/features/backupPasskey/backupPasskeyRuntime"
 )
 const { depositedAmount, signedChangeFor, sweepFunding } = await import(
-  "@obsidion/wallet-features/engine/backupPasskey/backupFlowDeps"
+  "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 )
 
 /** The front-core reads the flow runs over: the test's L1 client, SIPA observations and tokens. */

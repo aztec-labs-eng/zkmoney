@@ -67,7 +67,7 @@ const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
 const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 
 const { submitFreshAddressWithdrawal } = await import(
-  "@obsidion/wallet-features/engine/withdraw/freshAddressGateway"
+  "@obsidion/wallet-features/flows/withdraw/freshAddressGateway"
 )
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"
