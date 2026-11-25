@@ -34,7 +34,7 @@ import { type StablecoinWithdrawalExecutor, stablecoinWithdrawalRoute } from './
 import { findBalanceOfSlot, quoteStablecoinWithdrawal } from './stablecoin_withdrawal_quote.js';
 
 const FIXTURE = fileURLToPath(
-  new URL('../../../../l1-contracts/test/fixtures/fork/mainnet_25700000_allocs.json', import.meta.url),
+  new URL('../../../l1-contracts/solidity/test/fixtures/fork/mainnet_25700000_allocs.json', import.meta.url),
 );
 const CHAINLINK_ETH_USD = '0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419' as Address;
 const PORTAL = '0x00000000000000000000000000000000000a11ce' as Address;
