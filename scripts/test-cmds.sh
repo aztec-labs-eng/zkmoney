@@ -114,6 +114,9 @@ medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/shellHead
 // The page behind an open sheet against a scroll bar that takes room (ZKM-2181), the same way.
 medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/sheetScrollLock.browser.mjs")}`)
 
+// The L1 contracts' forge suite, and their format and generated-test checks, on Foundry as sandbox-env's test:native.
+medium.push(runTest("packages/l1-contracts", "test:forge"), runTest("packages/l1-contracts", "check:forge"))
+
 // wallet-features bundled with Metro and compiled with hermesc, as the React Native app runs it. hermesc ships no Linux
 // arm64 build, so such a host leaves the check out; run there by hand, the script says why it can't.
 if (process.platform !== "linux" || process.arch === "x64")

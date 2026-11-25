@@ -6,6 +6,7 @@ packages:
   - packages/passkey-web
   - packages/contracts
   - packages/oxide-build
+  - packages/l1-contracts
   - packages/sdk
   - packages/front-core
   - packages/wallet-features

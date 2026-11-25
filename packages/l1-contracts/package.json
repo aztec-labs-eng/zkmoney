@@ -1,0 +1,24 @@
+{
+  "name": "@obsidion/l1-contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "zk.money's L1 contracts: the Solidity that moved from Oxide's periphery, built and tested with Foundry",
+  "type": "module",
+  "scripts": {
+    "build": "solidity/bootstrap.sh build",
+    "check:forge": "solidity/bootstrap.sh check",
+    "test:forge": "solidity/bootstrap.sh test",
+    "compare-bytecode": "node scripts/compare-bytecode.mjs"
+  },
+  "dependencies": {
+    "@aztec-foundation/l1-artifacts": "6.0.0"
+  },
+  "devDependencies": {
+    "@account-abstraction/contracts": "0.8.0",
+    "@openzeppelin/contracts": "5.6.1",
+    "@uniswap/universal-router": "2.1.0",
+    "@uniswap/v2-core": "1.0.1",
+    "@uniswap/v4-core": "1.0.2",
+    "@uniswap/v4-periphery": "1.0.3"
+  }
+}
