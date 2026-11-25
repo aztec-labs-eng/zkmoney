@@ -135,6 +135,28 @@ vi.mock("../../../../src/features/paylink/ClaimToL1Modal", () => ({
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about which CTA appears.
 vi.mock("@obsidion/web-ds", () => ({
+  TextLink: ({
+    children,
+    href,
+    onClick,
+    disabled,
+    testId,
+  }: {
+    children?: React.ReactNode
+    href?: string
+    onClick?: () => void
+    disabled?: boolean
+    testId?: string
+  }) =>
+    href ? (
+      <a href={href} data-testid={testId} onClick={onClick}>
+        {children}
+      </a>
+    ) : (
+      <button type="button" data-testid={testId} disabled={disabled} onClick={onClick}>
+        {children}
+      </button>
+    ),
   Icon: () => null,
   Shimmer: ({ children }: { children?: React.ReactNode }) => <div data-skeleton>{children}</div>,
   SkeletonBlock: () => <div aria-hidden />,
