@@ -24,6 +24,10 @@ export default {
   openedBody: (amount: string) =>
     `We opened zk.money in a new tab so you can confirm your ${amount} donation with your passkey.`,
   openWallet: "Open zk.money",
+  // Proposed copy, pending review.
+  tapPostLink: "Tap the link in the post to donate, or tap an amount to copy.",
+  pasteToDonate: "Copied. Paste it in your browser",
+  copyByHand: "Copy this into your browser",
   missingTitle: "Donation link not found",
   missingBody: "Check the link you followed.",
 } as const

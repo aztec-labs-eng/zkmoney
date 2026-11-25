@@ -21,10 +21,12 @@ function utmParams(querystring) {
   return parts;
 }
 
-// /d?to=<address>&title=<title>[&terms=<url>][&amount=<dollars>]: the page X frames as a Player Card
+// /d?to=<address>[&title=<title>][&terms=<url>][&amount=<dollars>]: the page X frames as a Player Card
 // (the site's /xcard/donate/index.html: S3 serves no folder index), with a link to finish in the wallet. The card and the wallet check
 // the link in full; these caps only bound what is templated.
 const DONATION_FIELDS = ['to', 'title', 'terms', 'amount'];
+// Link previewers read the share page's card tags; a person goes straight on to the wallet.
+const PREVIEWER = /Twitterbot|facebookexternalhit|Slackbot|Discordbot|TelegramBot|WhatsApp|LinkedInBot|Embedly|bot\b|crawler|spider/i;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const AMOUNT = /^\d{1,6}$/;
 const MAX_TITLE = 64;
@@ -58,7 +60,7 @@ function donationQuery(querystring) {
   DONATION_FIELDS.forEach(function (name) {
     fields[name] = decoded(querystring, name);
   });
-  if (!ADDRESS.test(fields.to) || !fields.title || fields.title.length > MAX_TITLE) return '';
+  if (!ADDRESS.test(fields.to) || fields.title.length > MAX_TITLE) return '';
   if (fields.terms.length > MAX_TERMS) fields.terms = '';
   if (!AMOUNT.test(fields.amount)) fields.amount = '';
   return DONATION_FIELDS.filter(function (name) {
@@ -119,6 +121,14 @@ function handler(event) {
         statusCode: 301,
         statusDescription: 'Moved Permanently',
         headers: { location: { value: APEX + '/d?' + query } },
+      };
+    }
+    const agent = ((request.headers || {})['user-agent'] || {}).value;
+    if (agent && !PREVIEWER.test(agent)) {
+      return {
+        statusCode: 302,
+        statusDescription: 'Found',
+        headers: { location: { value: WALLET + '/d?' + query } },
       };
     }
     return {
