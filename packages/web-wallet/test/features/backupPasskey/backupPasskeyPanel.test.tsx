@@ -643,11 +643,6 @@ describe("the pay step's speed", () => {
   const breakdown = () => container.querySelector('[role="tooltip"]')?.textContent ?? ""
   /** The sheet's lead, which names the wait. */
   const lead = () => container.querySelector(".zkm-sheet-shell__lead")?.textContent ?? ""
-  /** A line inside the Moving card's breakdown. */
-  const part = (label: string) =>
-    [...container.querySelectorAll(".zkm-fact-box__part")].find(
-      (p) => p.firstChild?.textContent === label,
-    )?.lastChild?.textContent
 
   /**
    * The pay step over a published record; the cap admits the tipped funding unless `world` says
@@ -672,8 +667,6 @@ describe("the pay step's speed", () => {
   it("opens on Faster, prices the cost and the time with the tip, and sends it inside the funding", async () => {
     const made = await payStep({ faster: OFFER })
     expect(speed()?.textContent).toBe(speedCopy.faster)
-    // What Main Account keeps after paying moves to the new account.
-    expect(part(moveCopy.main)).toBe("$0.60")
     expect(fact(moveCopy.fee)).toBe(figures.faster.fee)
     expect(breakdown()).toContain(figures.faster.withdrawalFee)
     expect(fact(holdCopy.label)).toBe(fmt(holdCopy.value, { amount: "$1.40" }))

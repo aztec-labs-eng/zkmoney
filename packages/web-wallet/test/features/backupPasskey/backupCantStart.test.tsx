@@ -103,14 +103,6 @@ describe("B1, what holds the add", () => {
     expect(onAct).toHaveBeenCalledWith("deposit")
   })
 
-  it("holds the add on an unfinished upgrade, with a way into the upgrade", async () => {
-    const blocks = entryBlocks({ ...ENTRY_READY, upgradeUnfinished: true })
-    const onAct = vi.fn()
-    await show(<BlockedScreen screen={{ id: "blocked", blocks }} actions={actions(onAct)} />)
-    await act(async () => button(blockedCopy.upgrade.action)!.click())
-    expect(onAct).toHaveBeenCalledWith("migration")
-  })
-
   it("gives a short balance its own sheet: the need, Deposit, the add closed", async () => {
     const onAct = vi.fn()
     await show(<LowBalanceScreen screen={LOW} actions={actions(onAct)} />)

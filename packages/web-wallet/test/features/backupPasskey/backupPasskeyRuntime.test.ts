@@ -273,6 +273,7 @@ describe("buildBackupAddDeps", () => {
       session: sessionWith(rotations, wallet),
       owner: OWNER,
       choice: "phone",
+      upgrade: "none",
     })
     expect(picked.owner).toBe(OWNER)
     expect(picked.store).toBe(rotations)
@@ -290,6 +291,7 @@ describe("buildBackupAddDeps", () => {
     const unpicked = await buildBackupAddDeps({
       session: sessionWith(rotations, wallet),
       owner: OWNER,
+      upgrade: "none",
     })
     await unpicked.create(ceremony, observe)
     expect(seen[1]).toEqual({

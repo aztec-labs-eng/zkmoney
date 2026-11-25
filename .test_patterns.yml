@@ -42,6 +42,7 @@ tests:
   - regex: 'scripts/run_test\.sh packages/web-wallet-desktop test$'
     retry: true
     channel: *ci_channel
+    owners: [*joe]
   # ZKM-2168: the recovered-wallet Savings spec failed in CI on a PR that does not touch Savings, and passed on the PR
   # below it with the same Savings code. Add an error_regex once the CI log is read; remove this entry when ZKM-2168 is fixed.
   - regex: 'scripts/run_test\.sh packages/web-wallet e2e/savings/balances\.spec\.ts'

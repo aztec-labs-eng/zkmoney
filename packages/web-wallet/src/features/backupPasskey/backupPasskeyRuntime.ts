@@ -15,7 +15,8 @@ import {
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { upgradeLockNow } from "@obsidion/wallet-features/flows/migration/upgradeLock"
-import { upgradeRunUnfinished, upgradeStatus } from "../migration/migrationDialog"
+import { upgradeRunUnfinished } from "../migration/migrationDialog"
+import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
 import { linkFragmentOf } from "../../ui/screens/activityView"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
 
@@ -38,6 +39,8 @@ export async function buildBackupAddDeps(input: {
   choice?: BackupAddChoice
   /** The add's try in this sheet, from 1; the add's report carries it. */
   attempt?: number
+  /** Where the account's upgrade stood when the add was tapped. */
+  upgrade: UpgradeState
 }): Promise<BackupAddDeps> {
   const { auth, identity } = input.session
   const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
@@ -64,7 +67,7 @@ export async function buildBackupAddDeps(input: {
     upgradeUnfinished: () => {
       const account = identity.get().value?.address
       const lock = upgradeLockNow(input.session.page, account).state
-      return upgradeRunUnfinished(upgradeStatus().state, lock)
+      return upgradeRunUnfinished(input.upgrade, lock)
     },
   }
 }

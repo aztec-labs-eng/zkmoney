@@ -16,6 +16,4 @@ export default {
   closed: "The window closed before you approved.",
   confirm: "Approve adding {kind}",
   cancel: "Cancel",
-  // B8's button before the payment is priced.
-  pay: "Approve and pay",
 } as const

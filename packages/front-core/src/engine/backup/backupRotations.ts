@@ -5,7 +5,7 @@ import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../../storageMigrations/backupRotations"
 import type { Database } from "../store/database"
-import { bestEffort, bestEffortSync, WalletError } from "../errors"
+import { bestEffort, bestEffortSync, WalletError, type Failure } from "../errors"
 import { loadRecords, type RecordSet } from "../store/persistentStore"
 import type { SipaOrigin } from "../deposits/sipaDeposits"
 import type { ReadonlyStore } from "../store/store"
@@ -371,6 +371,8 @@ export interface PreauthorizedSend {
   nonce: Hex
   /** Its batch in `MovePreauth.batches`. */
   batch: number
+  /** Why the node refused the send under its cover; no chunk rides it again. */
+  failure?: Failure
 }
 
 /** The intents one signature covers, and that signature as an AuthWitness, hex. */
@@ -631,6 +633,7 @@ const isPreauthSend = (v: unknown): v is PreauthorizedSend =>
   isObj(v) &&
   isField(v.nonce) &&
   isNum(v.batch) &&
+  optional(v.failure, (f) => isObj(f) && isStr(f.code) && optional(f.detail, isStr)) &&
   (isStr(v.link)
     ? v.token === undefined && v.amount === undefined
     : isStr(v.token) && isDecimal(v.amount) && v.link === undefined)

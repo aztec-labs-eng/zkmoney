@@ -1,14 +1,33 @@
 // @vitest-environment node
 /** The screens of a move the pay's approval authorized: no prompt where it covers a send, a prompt where not. */
-import type { BackupRotationRecord, MoveChunkRecord, MovePreauth } from "@obsidion/front-core"
+import type {
+  BackupRotationRecord,
+  MoveChunkRecord,
+  MovePreauth,
+} from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {
   offersClose,
   promptsLeft,
   selectBackupScreen,
   type BackupScreen,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { BACKUP_PASSKEY, sent, signedRecord, word } from "../../support/backupAdd"
+  type BackupScreenPasskey,
+} from "../../../src/flows/backupPasskey/backupScreen"
+import {
+  funding,
+  signedRecord,
+  word,
+} from "../../../../front-core/test/__test-helpers__/backupRotation"
+
+/** No passkey failure: these screens read none. */
+const PASSKEY: BackupScreenPasskey = {
+  isCancelled: () => false,
+  written: () => false,
+  backupRefusal: () => undefined,
+  providerName: () => undefined,
+}
+/** The funding the pay sent, `outcome` as the driver last read it. */
+const sent = (outcome: "pending" | "swept" = "pending") => ({ fundings: [funding({ outcome })] })
 
 const PREAUTH: MovePreauth = {
   funding: "attempt-1",
@@ -33,7 +52,7 @@ const screenOf = (record: BackupRotationRecord, wait?: "approval"): BackupScreen
     saved: record,
     drive: { record, resume: wait ? { wait } : {}, approving: false },
     deps: "ready",
-    passkey: BACKUP_PASSKEY,
+    passkey: PASSKEY,
     addable: true,
     laptop: false,
     busy: false,
@@ -47,19 +66,16 @@ const progress = (screen: BackupScreen) => {
 
 describe("a move the pay's approval authorized", () => {
   it("says so while the add waits on the network, and asks for nothing", () => {
-    const waiting = screenOf(signedRecord({ phase: "funded", preauth: PREAUTH, ...sent() }))
+    const waiting = screenOf(signedRecord("funded", { preauth: PREAUTH, ...sent() }))
     expect(waiting).toMatchObject({ id: "adding", progress: { step: 3, automatic: true } })
     // An earlier build's record, or a pay whose moves could not be planned, keeps the prompted move.
-    expect(progress(screenOf(signedRecord({ phase: "funded", ...sent() })))).not.toHaveProperty(
-      "automatic",
-    )
+    expect(progress(screenOf(signedRecord("funded", sent())))).not.toHaveProperty("automatic")
   })
 
   it("offers Close while every send left rides the approval", () => {
-    const record = signedRecord({
-      phase: "moved",
+    const record = signedRecord("moved", {
       preauth: PREAUTH,
-      ...sent(5, { outcome: "swept" }),
+      ...sent("swept"),
       ...run([chunk({ amount: "2", state: "mined", preauth: 0 }), chunk({ preauth: 1 })]),
     })
     const screen = screenOf(record)
@@ -73,10 +89,9 @@ describe("a move the pay's approval authorized", () => {
     // A covered send that failed gives its chunk up to a prompt.
     ["a covered send that failed", [chunk({ amount: "2", state: "mined", preauth: 0 }), chunk({})]],
   ])("asks for an approval for %s", (_, chunks) => {
-    const record = signedRecord({
-      phase: "moved",
+    const record = signedRecord("moved", {
       preauth: PREAUTH,
-      ...sent(5, { outcome: "swept" }),
+      ...sent("swept"),
       ...run(chunks),
     })
     const screen = screenOf(record, "approval")

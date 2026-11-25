@@ -40,6 +40,10 @@ export default {
     savings: "Savings",
     other: "Other balance",
     and: "{a} and {b}",
+    // Joins the balances before the last one.
+    list: "{a}, {b}",
+    // The balances, then the paylinks.
+    fundsAndLinks: "{funds} · {links}",
   },
   // Step 4 as the move's rows. Proposed copy, pending review.
   rows: {

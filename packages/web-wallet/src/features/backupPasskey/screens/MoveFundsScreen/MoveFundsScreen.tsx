@@ -1,7 +1,6 @@
 import { useState, type Ref } from "react"
 import {
   backupFundingQuote,
-  savingsTotal,
   untippedFunding,
   type BackupFundingQuote,
   type BalanceView,
@@ -21,12 +20,13 @@ import {
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
 import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { reportPaySubmitted } from "../../backupFunnel"
+import { selectMoving, type MovingPart } from "../../moving"
 import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupPayFacts,
   BackupScreenProps,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { minutes } from "../AddTracker/AddTracker"
+import { AddTracker, minutes, retryAction } from "../AddTracker/AddTracker"
 import { stepCounter } from "../AddTracker/trackerSteps"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 
@@ -47,6 +47,42 @@ function feeRows({ fees }: BackupFundingQuote, fee: bigint) {
 /** How long the first quote may take before the step goes on without it. */
 const QUOTE_ANSWER_WITHIN_MS = 15_000
 
+type MoveFundsProps = BackupScreenProps<"approve"> & {
+  cancel?: SheetAction
+  ref: Ref<HTMLDivElement>
+}
+
+/**
+ * B8 until the payment's figures are read, while the driver publishes the deposit address; then the
+ * priced sheet.
+ */
+export function MoveFundsScreen({ pay, ...props }: MoveFundsProps & { pay?: BackupPayFacts }) {
+  if (pay) return <PricedMoveFunds {...props} pay={pay} />
+  const { screen, actions, cancel, ref } = props
+  return (
+    <SheetShell
+      ref={ref}
+      hero={screen.failure ? "warning" : "key"}
+      title={copy.title}
+      lead={copy.leadUntimed}
+      primary={
+        screen.failure
+          ? retryAction(screen, actions)
+          : {
+              label: copy.payUnpriced,
+              onClick: actions.fund,
+              disabled: true,
+              testId: "backup-fund-continue",
+            }
+      }
+      secondary={cancel}
+      footnote={copy.note}
+    >
+      <AddTracker screen={screen} />
+    </SheetShell>
+  )
+}
+
 /**
  * B8: step 3 pays the network fee, and the same approval authorizes moving the funds to the new
  * account once the backup is confirmed. The funds are what Main Account keeps after paying, Savings,
@@ -57,17 +93,13 @@ const QUOTE_ANSWER_WITHIN_MS = 15_000
  * funding goes out the figures keep the choice it was priced with, so what they show is what the
  * burn carries.
  */
-export function MoveFundsSheet({
+function PricedMoveFunds({
   screen,
   actions,
   pay,
   cancel,
   ref,
-}: BackupScreenProps<"approve"> & {
-  pay: BackupPayFacts
-  cancel?: SheetAction
-  ref: Ref<HTMLDivElement>
-}) {
+}: MoveFundsProps & { pay: BackupPayFacts }) {
   const busy = screen.busy || screen.sending === true
   const session = useSession()
   const balance = useStore(session.balances.view, mainBalance)
@@ -97,10 +129,7 @@ export function MoveFundsSheet({
   const amount = usdFromCents(cost.total)
   const usd = (atomic: bigint | undefined) =>
     atomic === undefined ? undefined : hidden ? HIDDEN_BALANCE : usdAtomicFloor(atomic)
-  const main = balance === undefined ? undefined : balance > funding ? balance - funding : 0n
-  // An account with no Savings line has nothing there to move.
-  const saved = savings.lines.length === 0 ? 0n : savingsTotal(savings)
-  const moving = main === undefined || saved === undefined ? undefined : main + saved
+  const moving = selectMoving(balance, savings, funding, pay.refunds)
   // The whole wait, from paying to the backup installed, at the speed the tip buys.
   const etaSeconds = pay.eta && (proverTip > 0n ? pay.eta.tipped : pay.eta.standard)
   const speed = offer ? (
@@ -116,18 +145,13 @@ export function MoveFundsSheet({
   ) : choice.loading ? (
     <SpeedCheckingPill />
   ) : undefined
-  const parts = [
-    { label: copy.main, value: usd(main) ?? "" },
-    ...(saved !== undefined && saved > 0n ? [{ label: copy.savings, value: usd(saved)! }] : []),
-    ...(pay.refunds > 0
-      ? [
-          {
-            label: pay.refunds === 1 ? copy.link : fmt(copy.links, { count: pay.refunds }),
-            value: copy.linksValue,
-          },
-        ]
-      : []),
-  ]
+  const part = (p: MovingPart) =>
+    p.kind === "links"
+      ? {
+          label: p.count === 1 ? copy.link : fmt(copy.links, { count: p.count }),
+          value: copy.linksValue,
+        }
+      : { label: copy[p.kind], value: usd(p.atomic) ?? "" }
   return (
     <SheetShell
       ref={ref}
@@ -160,7 +184,11 @@ export function MoveFundsSheet({
     >
       <FactBox
         facts={[
-          { label: copy.moving, value: usd(moving) ?? "", breakdown: parts },
+          {
+            label: copy.moving,
+            value: usd(moving.total) ?? "",
+            breakdown: moving.parts.map(part),
+          },
           {
             label: copy.fee,
             value: usdFromCents(cost.fee),

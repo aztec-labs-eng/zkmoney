@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, toFailure, WalletError } from "@obsidion/core/errors"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { AuthWitness } from "@aztec-labs/aztec.js/authorization"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -11,6 +11,7 @@ import {
   deriveStealthKey,
   FUNDING_STATUS,
   fundingFits,
+  isPaylinkAlreadySpentRevert,
   loadRecords,
   observeSipas,
   operationIndex,
@@ -79,6 +80,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type PersistedRotation,
+  PreauthorizationMismatchError,
   type PreauthorizedIntents,
   type RecoveryMetadata,
   type RotationIntent,
@@ -138,6 +140,16 @@ const covering = (auth: SendAuth) => ({
     ...(auth.witness && { witness: AuthWitness.fromString(auth.witness) }),
   },
 })
+
+/**
+ * A covered send's failure, under `backupPasskey.coverSpent` when the node or the sdk refuses the
+ * cover itself: the send's intent is not one the signature covers, or its nullifier is already
+ * spent. Any other failure is the send's own.
+ */
+const coverFailure = (err: unknown) =>
+  err instanceof PreauthorizationMismatchError || isPaylinkAlreadySpentRevert(err)
+    ? new WalletError("backupPasskey.coverSpent", toFailure(err).detail, { cause: err })
+    : err
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
@@ -804,12 +816,11 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         withdrawalExecutorFee(chain, envTuple, "plain"),
       ])
       // A move that cannot be planned now is left to ask for its own approval later.
-      const moves = await coverableMoves(plan.address, amount, sponsor.fpcAddress).catch(
-        (err: unknown) => {
-          console.warn("backup: the moves could not be authorized with the pay", err)
-          return []
-        },
-      )
+      const moves =
+        (await bestEffort(
+          "balance.unread",
+          coverableMoves(plan.address, amount, sponsor.fpcAddress),
+        )) ?? []
       let preauth: Omit<MovePreauth, "funding"> | undefined
       const onAuthorized = async (first: PreauthorizedIntents & { witness: AuthWitness }) => {
         const batches = [first]
@@ -944,6 +955,8 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
             ...(auth && covering(auth)),
           })
           session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
+        } catch (err) {
+          throw auth ? coverFailure(err) : err
         } finally {
           sending = undefined
         }
@@ -979,6 +992,8 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
             onTxHash,
             auth && covering(auth),
           )
+        } catch (err) {
+          throw auth ? coverFailure(err) : err
         } finally {
           sending = undefined
         }

@@ -8,7 +8,6 @@ import {
   GradientToggle,
   Icon,
   IconCircle,
-  ProtectionLevelText,
   RowChevron,
   SettingsRow,
   StatusBadge,
@@ -23,11 +22,7 @@ import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
 import { PasskeysSheet } from "../PasskeysSheet/PasskeysSheet"
-import protectionCopy from "../../features/backupPasskey/AccountProtection/AccountProtection.copy"
-import { useBackupRotation } from "../../features/backupPasskey/backupRotations"
-import { selectAddBadge } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { useProtection } from "../../features/backupPasskey/useProtection"
-import { fmt } from "../../lib/fmt"
+import { PasskeysRow } from "../../features/backupPasskey/PasskeysRow/PasskeysRow"
 import { allowanceRowValue } from "@obsidion/wallet-features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
@@ -110,25 +105,16 @@ export function SettingsScreen() {
     | "passkeys"
     | "history"
   >()
-  // The bell's move entry lands here with the sheet to open, once per navigation.
-  const location = useLocation()
-  const routed = (location.state as { openAccountHistory?: string } | null)?.openAccountHistory
-  const [openedFor, setOpenedFor] = useState<string>()
-  if (routed && openedFor !== location.key) {
-    setOpenedFor(location.key)
-    setModal("history")
+  // The bell's move entry opens Account history through the router; closing it consumes the link.
+  const routed = !!(useLocation().state as { openAccountHistory?: string } | null)
+    ?.openAccountHistory
+  const closeHistory = () => {
+    setModal(undefined)
+    if (routed) navigate(".", { replace: true, state: null })
   }
   const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
   const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
-  const addBadge = selectAddBadge(useBackupRotation())
-  const protection = useProtection()
-  const level = protection && protectionCopy.levels[protection.level]
-  // A synced passkey names its manager under the label; any other level trails the row.
-  const synced =
-    !addBadge && level && protection.level === "good" && protection.manager
-      ? fmt(copy.passkeysSynced, { manager: protection.manager, level })
-      : undefined
 
   return (
     <div className="ww-panel ww-panel--settings">
@@ -218,27 +204,7 @@ export function SettingsScreen() {
               </>
             }
           />
-          <SettingsRow
-            icon="passkey"
-            label="Passkeys"
-            description={synced}
-            onClick={() => setModal("passkeys")}
-            trailing={
-              <>
-                {addBadge ? (
-                  <StatusBadge label={copy.addBadge[addBadge]} badgeStyle="pending" />
-                ) : (
-                  level &&
-                  !synced && (
-                    <ProtectionLevelText level={protection.level}>
-                      {fmt(copy.passkeysProtection, { level })}
-                    </ProtectionLevelText>
-                  )
-                )}
-                <RowChevron />
-              </>
-            }
-          />
+          <PasskeysRow onClick={() => setModal("passkeys")} />
           {/* Only adding a backup passkey makes an entry. */}
           {(backupPasskeySettingsEnabled || historyRow !== "none") && (
             <SettingsRow
@@ -398,7 +364,7 @@ export function SettingsScreen() {
       {modal === "passkeys" && (
         <PasskeysSheet from="settings_row" onClose={() => setModal(undefined)} />
       )}
-      {modal === "history" && <AccountHistorySheet onClose={() => setModal(undefined)} />}
+      {(modal === "history" || routed) && <AccountHistorySheet onClose={closeHistory} />}
       {modal === "allowance" && (
         <WalletAboutLimitsSheet
           topic="sponsorship"

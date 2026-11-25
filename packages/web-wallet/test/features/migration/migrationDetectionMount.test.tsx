@@ -73,6 +73,7 @@ vi.mock("../../../src/session/session", async () => {
     rows: [],
     links: [],
     oldVersionWithdrawals: [],
+    rotations: [],
     deposits: { records: [], loaded: true, failed: false },
     withdrawals: { records: [], hydrated: true },
     bridgeIns: { records: [], hydrated: true },

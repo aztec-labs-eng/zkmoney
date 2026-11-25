@@ -70,7 +70,8 @@ export const retryAction = (screen: Tracked, actions: BackupActions): SheetActio
   testId: "backup-watch-retry",
 })
 
-const savedLine = (saved?: BackupSaved) =>
+/** Where the backup is saved, as the tracker's first row and the sign sheet say it. */
+export const savedLine = (saved?: BackupSaved) =>
   !saved
     ? undefined
     : "securityKey" in saved

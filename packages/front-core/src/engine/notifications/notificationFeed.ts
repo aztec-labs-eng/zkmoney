@@ -119,8 +119,8 @@ export interface NotificationSources extends BridgeSources {
   /** The links the bell reads: the open ones and those claimed lately. */
   links: readonly PaylinkRecord[]
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
-  /** This device's backup adds. */
-  rotations?: readonly BackupRotationRecord[]
+  /** This device's backup adds; `unread` until they load, and after a read failed. */
+  rotations: readonly BackupRotationRecord[] | "unread"
   /** The move of funds left at the account's earlier address, as the wallet's watcher reads it. */
   previousMove?: PreviousMove
   registrations: readonly PendingRegistrationRecord[]
@@ -225,7 +225,8 @@ function registrationEntries(sources: NotificationSources, now: number): Derived
  * held for the user. Each ending is an id of its own, so it rings once.
  */
 function backupAddEntries(sources: NotificationSources, now: number): DerivedNotification[] {
-  return (sources.rotations ?? []).map((record) => {
+  if (sources.rotations === "unread") return []
+  return sources.rotations.map((record) => {
     const id = `backup-add:${record.attemptId}`
     const step = rotationStep(record, record.phase)
     const target = { type: "backup.add" } as const

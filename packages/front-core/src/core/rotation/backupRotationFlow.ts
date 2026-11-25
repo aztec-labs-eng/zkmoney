@@ -45,7 +45,7 @@ import {
   type MoveSend,
   type TokenAmount,
 } from "../../engine/backup/backupRotations"
-import { bestEffort } from "../../engine/errors"
+import { bestEffort, toFailure, type Failure } from "../../engine/errors"
 import { planMove, spentShape, type MoveDeposits } from "./planMove"
 
 export const PUBLISH_INTERVAL_MS = 24 * 60 * 60 * 1000
@@ -1000,11 +1000,35 @@ function nodeRejected(err: unknown): boolean {
   return false
 }
 
-/** The covered transfers of `token` no chunk rides yet, in plan order. */
+/**
+ * The failure of a covered send when it means the cover is spent or wrong. Any other failure leaves
+ * the cover in place for the next try.
+ */
+function spentCover(auth: SendAuth | undefined, err: unknown): Failure | undefined {
+  const failure = auth && toFailure(err)
+  return failure?.code === "backupPasskey.coverSpent" ? failure : undefined
+}
+
+/** The cover with its send at `index` refused under `failure`, so no send rides it again. */
+const coverRefused = (
+  c: BackupRotationRecord,
+  index: number | undefined,
+  failure: Failure | undefined,
+): Partial<BackupRotationRecord> =>
+  c.preauth && index !== undefined && failure
+    ? {
+        preauth: {
+          ...c.preauth,
+          sends: c.preauth.sends.map((s, i) => (i === index ? { ...s, failure } : s)),
+        },
+      }
+    : {}
+
+/** The covered transfers of `token` no chunk rides yet and the node has not refused, in plan order. */
 function unusedTransfers(record: BackupRotationRecord, token: string) {
   const used = new Set(coveredSends(record).map((s) => s.preauth))
   return (record.preauth?.sends ?? []).flatMap((send, index) =>
-    send.token === token && send.amount !== undefined && !used.has(index)
+    send.token === token && send.amount !== undefined && !send.failure && !used.has(index)
       ? [{ index, amount: BigInt(send.amount) }]
       : [],
   )
@@ -1160,10 +1184,14 @@ async function sendNextChunk(
    * Writes `fields` on the chunk, and `runFields` on its run, while this send still holds the chunk,
    * over the rest as it reads now.
    */
-  const patchHeld = (fields: Partial<MoveChunkRecord>, runFields?: Partial<MoveRun>) =>
+  const patchHeld = (
+    fields: Partial<MoveChunkRecord>,
+    runFields?: Partial<MoveRun>,
+    spent?: Failure,
+  ) =>
     save(deps, claimed, (c) =>
       c.move?.runs.at(-1)?.chunks[at]?.claim?.id === claim.id
-        ? runsWith(c, at, fields, runFields)
+        ? { ...runsWith(c, at, fields, runFields), ...coverRefused(c, chunk.preauth, spent) }
         : null,
     )
   let sent: Hex | undefined
@@ -1187,12 +1215,15 @@ async function sendNextChunk(
     withdrawn = !auth && !!signal?.aborted && err === signal.reason
     const declined = !auth && !withdrawn && deps.move.declined(err)
     rejected = sent !== undefined && nodeRejected(err)
+    const spent = spentCover(auth, err)
     // A chunk that got its hash is past the claim; the write over it declines, unless the node
-    // refused that hash. A covered send that failed asks for an approval from then on.
-    const replanned = { state: "planned" as const, ...(auth && { preauth: undefined }) }
+    // refused that hash. A chunk whose cover the node refused asks for an approval from then on,
+    // the refusal kept on the cover's send.
+    const replanned = { state: "planned" as const, ...(spent && { preauth: undefined }) }
     await patchHeld(
       { ...replanned, claim: undefined },
       declined ? { declined: true } : undefined,
+      spent,
       // eslint-disable-next-line local/no-swallow -- ZKM-1671
     ).catch(() => undefined)
     if (rejected) {
@@ -1200,12 +1231,15 @@ async function sendNextChunk(
         "unknown",
         save(deps, record, (c) =>
           c.move?.runs.at(-1)?.chunks[at]?.txHash === sent
-            ? runsWith(c, at, {
-                ...replanned,
-                txHash: undefined,
-                expiresAtMs: undefined,
-                submittedAt: undefined,
-              })
+            ? {
+                ...runsWith(c, at, {
+                  ...replanned,
+                  txHash: undefined,
+                  expiresAtMs: undefined,
+                  submittedAt: undefined,
+                }),
+                ...coverRefused(c, chunk.preauth, spent),
+              }
             : null,
         ),
       )
@@ -1213,7 +1247,7 @@ async function sendNextChunk(
     if (isSpendEnvelopeRefusal(err)) {
       return { record: await save(deps, record, (c) => attention(c, "move")) }
     }
-    if (!declined && !withdrawn && !auth && !rejected) throw err
+    if (!declined && !withdrawn && !spent && !rejected) throw err
   }
   await readSentChunk(deps, record, at)
   const after = await deps.store.get(record.owner)
@@ -1304,7 +1338,7 @@ async function takeBackLinks(
  * The next planned refund, after a link spent another way is skipped and one too close to its
  * expiry waits for it. A refund that fails over a link spent meanwhile is skipped too. A spend no
  * checkpoint holds yet waits, since its link reopens if a reorg drops it. A refund the pay's
- * approval covers asks for nothing; one that fails asks for an approval from then on.
+ * approval covers asks for nothing; one whose cover the node refuses asks for an approval from then on.
  */
 async function sendNextRefund(
   deps: RotationFlowDeps,
@@ -1338,9 +1372,15 @@ async function sendNextRefund(
     sameRefunds(c, current) ? refundsWith(c, at, { state: "claimed", claim }) : null,
   )
   /** Writes `fields` on the link, and `extra` on the list, while this send still holds it. */
-  const patchHeld = (fields: Partial<LinkRefundRecord>, extra?: Partial<LinkRefunds>) =>
+  const patchHeld = (
+    fields: Partial<LinkRefundRecord>,
+    extra?: Partial<LinkRefunds>,
+    spent?: Failure,
+  ) =>
     save(deps, claimed, (c) =>
-      c.refunds?.links[at]?.claim?.id === claim.id ? refundsWith(c, at, fields, extra) : null,
+      c.refunds?.links[at]?.claim?.id === claim.id
+        ? { ...refundsWith(c, at, fields, extra), ...coverRefused(c, preauth, spent) }
+        : null,
     )
   let sent: Hex | undefined
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
@@ -1365,11 +1405,12 @@ async function sendNextRefund(
     const refundable =
       withdrawn || declined ? "now" : await deps.move.refundable(link).catch(() => "now" as const)
     later = refundable === "later"
+    const spent = spentCover(auth, err)
     const next =
       refundable === "spent"
         ? { link, state: "skipped" as const }
-        : { state: "planned" as const, ...(auth && { preauth: undefined }) }
-    await patchHeld({ ...next, claim: undefined }, declined ? { declined: true } : undefined)
+        : { state: "planned" as const, ...(spent && { preauth: undefined }) }
+    await patchHeld({ ...next, claim: undefined }, declined ? { declined: true } : undefined, spent)
       // eslint-disable-next-line local/no-swallow -- ZKM-1671
       .catch(() => undefined)
     if (rejected) {
@@ -1377,12 +1418,15 @@ async function sendNextRefund(
         "unknown",
         save(deps, current, (c) =>
           c.refunds?.links[at]?.txHash === sent
-            ? refundsWith(c, at, {
-                ...next,
-                txHash: undefined,
-                expiresAtMs: undefined,
-                submittedAt: undefined,
-              })
+            ? {
+                ...refundsWith(c, at, {
+                  ...next,
+                  txHash: undefined,
+                  expiresAtMs: undefined,
+                  submittedAt: undefined,
+                }),
+                ...coverRefused(c, preauth, spent),
+              }
             : null,
         ),
       )
@@ -1390,7 +1434,7 @@ async function sendNextRefund(
     if (isSpendEnvelopeRefusal(err)) {
       return { record: await save(deps, current, (c) => attention(c, "move")) }
     }
-    if (!declined && !withdrawn && !auth && !rejected && refundable === "now") throw err
+    if (!declined && !withdrawn && !spent && !rejected && refundable === "now") throw err
   }
   const after = await deps.store.get(record.owner)
   if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
