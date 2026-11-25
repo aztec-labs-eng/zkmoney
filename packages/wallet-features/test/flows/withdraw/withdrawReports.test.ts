@@ -8,9 +8,9 @@ import {
   startRuntime,
   type OnNetwork,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
-import { withdrawReports } from "../../src/app/withdrawReports"
-import { sessions } from "../../../front-core/test/engine/taskTable"
+} from "@obsidion/front-core/headless"
+import { withdrawReports } from "../../../src/flows/withdraw/withdrawReports"
+import { sessions } from "../../../../front-core/test/engine/taskTable"
 
 const LINK = `0x${"11".repeat(32)}`
 
@@ -55,6 +55,7 @@ describe("withdrawReports", () => {
         withdrawals,
         funnel: createWithdrawFunnel({ db }),
         claims,
+        telemetry: { event: () => {} },
       }),
     )
     runtime.start()

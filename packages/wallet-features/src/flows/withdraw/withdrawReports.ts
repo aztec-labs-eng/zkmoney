@@ -5,13 +5,13 @@ import {
   reportPaylinkClaims,
   task,
   type OwedClaims,
+  type PlatformTelemetry,
   type Task,
   type WithdrawFunnel,
   type WithdrawalRecord,
   type Withdrawals,
   withdrawTransitions,
-} from "@obsidion/front-core"
-import { fireEvent } from "../lib/analytics"
+} from "@obsidion/front-core/headless"
 
 /**
  * Reports both each time the withdrawals change, once they are read: before that, an expired claim
@@ -24,11 +24,13 @@ export function withdrawReports({
   withdrawals,
   funnel,
   claims,
+  telemetry,
 }: {
   page: ClaimReportPage
   withdrawals: Pick<Withdrawals, "list">
   funnel: WithdrawFunnel
   claims: OwedClaims
+  telemetry: Pick<PlatformTelemetry, "event">
 }): Task {
   return task("withdrawReports", {
     needs: {},
@@ -37,7 +39,7 @@ export function withdrawReports({
     run: async ({ list: { records, hydrated } }) => {
       if (!hydrated) return
       await Promise.all([
-        reportWithdrawFunnel(records, funnel),
+        reportWithdrawFunnel(telemetry, records, funnel),
         reportPaylinkClaims(page, records, claims),
       ])
     },
@@ -46,6 +48,7 @@ export function withdrawReports({
 
 /** Diff the records against their saved phases, save the new ones, and emit what's owed once saved. */
 export async function reportWithdrawFunnel(
+  telemetry: Pick<PlatformTelemetry, "event">,
   records: readonly WithdrawalRecord[],
   funnel: WithdrawFunnel,
 ): Promise<void> {
@@ -56,5 +59,5 @@ export async function reportWithdrawFunnel(
       (reported) => withdrawTransitions(records, reported),
     ),
   )
-  for (const e of events ?? []) fireEvent(e.event, e.props)
+  for (const e of events ?? []) telemetry.event(e.event, e.props)
 }

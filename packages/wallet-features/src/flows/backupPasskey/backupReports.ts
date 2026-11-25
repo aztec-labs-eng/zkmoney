@@ -5,8 +5,8 @@ import {
   type BackupRotations,
   type PlatformTelemetry,
   type Task,
-} from "@obsidion/front-core"
-import { reportBackupFunnel } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
+} from "@obsidion/front-core/headless"
+import { reportBackupFunnel } from "./backupFunnel"
 
 /**
  * Reports each time the attempts change, once they are read. Each step is reported once, on durable

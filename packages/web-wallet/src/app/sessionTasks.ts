@@ -192,10 +192,11 @@ import { acrossBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
 import { activityReads, contactActivity, feedBase, feedSources } from "../ui/activity/feedSources"
-import { backupReports } from "./backupReports"
+import { backupReports } from "@obsidion/wallet-features/flows/backupPasskey/backupReports"
 import { buildBackupAddDeps, buildBackupFlowDeps } from "./backupPasskeyRuntime"
-import { walletOpenedReport } from "./walletOpenedReport"
-import { withdrawReports } from "./withdrawReports"
+import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
+import { withdrawReports } from "@obsidion/wallet-features/flows/withdraw/withdrawReports"
+import { markWalletOpened } from "../platform/storage/deviceKeys"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 
@@ -421,6 +422,7 @@ export function sessionFront(
       withdrawals,
       funnel: session.withdrawFunnel,
       claims: session.owedClaims,
+      telemetry: page.platform.telemetry,
     }),
     ...(session.backupRotations && session.backupFunnel
       ? [
@@ -591,7 +593,13 @@ export function sessionFront(
       ...(metadataRecordState
         ? [oldVersionsByRecord({ account, record: metadataRecordState, milestones })]
         : []),
-      walletOpenedReport({ account, database: deps.database, now: deps.page.now }),
+      walletOpenedReport({
+        account,
+        database: deps.database,
+        now: deps.page.now,
+        telemetry: deps.page.platform.telemetry,
+        markWalletOpened,
+      }),
     ]
     const previous = signIn.previousAccount
     if (previous) {
