@@ -548,7 +548,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         h.getItem.mockResolvedValue("{}")
         await probeAccountResiduals(session, wallet, account, undefined, steps)
         await vi.waitFor(() =>
-          expect(h.recordRead).toHaveBeenCalledWith(session.page, "0xacct", v5.portal, {
+          expect(h.recordRead).toHaveBeenCalledWith(session, "0xacct", v5.portal, {
             empty: true,
             tip: { number: 9n, hash: "0xtip" },
             priorFinal,
@@ -627,7 +627,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         h.probe.mockResolvedValue([{ ...empty, ...over }])
         h.getItem.mockResolvedValue("{}")
         await probeAccountResiduals(session, wallet, account, undefined, steps)
-        expect(h.recordRead).toHaveBeenCalledWith(session.page, "0xacct", v5.portal, {
+        expect(h.recordRead).toHaveBeenCalledWith(session, "0xacct", v5.portal, {
           empty: false,
         })
         expect(h.recordRead).toHaveBeenCalledTimes(1)

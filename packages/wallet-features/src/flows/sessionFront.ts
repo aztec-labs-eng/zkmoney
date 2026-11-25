@@ -146,7 +146,7 @@ import { sipaPipeline } from "./deposit/sipaTasks"
 import { sessionShortLinks } from "./requests/shortLinks"
 import { historicImports } from "./migration/historicActivityImport"
 import { upgradeStatusStore } from "./migration/upgradeStatus"
-import { markRotatedHere, upgradeLockReads } from "./migration/upgradeLock"
+import { upgradeLockReads } from "./migration/upgradeLock"
 import { bell, bellRows, notificationSources } from "../notifications/notifications"
 import { claimPublishesAddress } from "./paylink/ticketContinuation"
 import { TICKET_CLAIM_IO, ticketClaim } from "./paylink/ticketClaim"
@@ -607,7 +607,7 @@ export function sessionFront(
           const named = record?.status === "ready" ? record.value : undefined
           return (
             (await claimVerdictNow(
-              page,
+              { page, rotationMarks: own.rotationMarks },
               address,
               own.backupRotations,
               front.demo ?? false,
@@ -725,9 +725,8 @@ export function sessionFront(
                 {
                   savedRotations: (session) => savedRotations(rotationView(session).get()),
                   stillCommitted: (session) => page.platform.session.stillCommitted(session),
-                  saveIdentity: (at, identity, stillOwns) =>
-                    page.platform.session.saveIdentity(at, identity, stillOwns),
-                  markRotated: markRotatedHere,
+                  saveIdentity: (at, identity, stillOwns, stage) =>
+                    page.platform.session.saveIdentity(at, identity, stillOwns, stage),
                   ...catchUp,
                 },
               ),
@@ -1092,6 +1091,7 @@ export function sessionFront(
           session.registrations.view.subscribe(wakeClaim),
           upgradeStatusStore.subscribe(wakeClaim),
           ...upgradeLockReads.map((store) => store.subscribe(wakeClaim)),
+          session.rotationMarks.view.subscribe(wakeClaim),
         )
       }
     },

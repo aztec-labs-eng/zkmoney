@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest"
 import {
+  createRotationMarks,
+  loadRecords,
+  memoryBackend,
+  openDatabase,
+} from "@obsidion/front-core/headless"
+import {
   acquireUpgradeLock,
   markNewAccountHere,
-  markRotatedHere,
   recordRetiredSourceRead,
   releaseUpgradeLock,
   retiredSourceSettled,
   upgradeLock,
-  type UpgradeLockPage,
+  type UpgradeLockSession,
 } from "../../../src/flows/migration/upgradeLock"
 
 const SOURCE = "0x" + "05".repeat(20)
@@ -19,62 +24,85 @@ const empty = (number: bigint, priorFinal: boolean) => ({
   priorFinal,
 })
 
-/** A page over an in-memory wallet store, with no saved upgrade runs. */
-function pageOf(): UpgradeLockPage {
+/**
+ * A session over an in-memory wallet store, with no saved upgrade runs, and its rotation marks;
+ * `move` commits a mark the way an identity move does.
+ */
+async function sessionOf() {
   const items = new Map<string, string>()
-  return {
-    config: { oxideProfile: { portal: "0x" + "0a".repeat(20) } },
-    platform: {
-      storage: {
-        wallet: {
-          getItem: (key) => items.get(key) ?? null,
-          setItem: (key, value) => void items.set(key, value),
-          removeItem: (key) => void items.delete(key),
-          keys: () => [...items.keys()],
-          commitItem: async (key, value) => void items.set(key, value),
-          commitTransaction: async (ops) => {
-            for (const [key, value] of ops) {
-              if (value === null) items.delete(key)
-              else items.set(key, value)
-            }
+  const db = openDatabase(memoryBackend())
+  const rotationMarks = createRotationMarks({ db })
+  await rotationMarks.ready
+  const session: UpgradeLockSession = {
+    page: {
+      config: { oxideProfile: { portal: "0x" + "0a".repeat(20) } },
+      platform: {
+        storage: {
+          wallet: {
+            getItem: (key) => items.get(key) ?? null,
+            setItem: (key, value) => void items.set(key, value),
+            removeItem: (key) => void items.delete(key),
+            commitItem: async (key, value) => void items.set(key, value),
+            commitTransaction: async (ops) => {
+              for (const [key, value] of ops) {
+                if (value === null) items.delete(key)
+                else items.set(key, value)
+              }
+            },
           },
+          account: { getItem: async () => null } as never,
         },
-        account: { getItem: async () => null } as never,
       },
     },
+    rotationMarks,
   }
+  const move = async (from: string, to: string) => {
+    await db.write((w) => rotationMarks.moved(from, to, w))
+    await loadRecords(rotationMarks.view)
+  }
+  return { session, page: session.page, move }
 }
 
-describe("an account a backup add moved", () => {
-  it("is settled when it moved a new account made here", () => {
-    const page = pageOf()
+describe("an account a rotation moved", () => {
+  it("is settled when it moved a new account made here", async () => {
+    const { session, page, move } = await sessionOf()
     markNewAccountHere(page, "0xa1")
-    markRotatedHere(page, "0xa1", "0xb1")
+    await move("0xa1", "0xb1")
 
-    expect(upgradeLock(page, "0xb1")).toEqual({ state: "released" })
-    expect(retiredSourceSettled(page, "0xb1", SOURCE)).toBe(true)
+    expect(upgradeLock(session, "0xb1")).toEqual({ state: "released" })
+    expect(retiredSourceSettled(session, "0xb1", SOURCE)).toBe(true)
   })
 
   it("keeps what the moved account had settled, and reads the rest", async () => {
-    const page = pageOf()
+    const { session, page, move } = await sessionOf()
     await releaseUpgradeLock(page, "0xa2")
-    recordRetiredSourceRead(page, "0xa2", SOURCE, empty(100n, false))
-    recordRetiredSourceRead(page, "0xa2", SOURCE, empty(200n, true))
-    recordRetiredSourceRead(page, "0xa2", OTHER, empty(100n, false))
+    recordRetiredSourceRead(session, "0xa2", SOURCE, empty(100n, false))
+    recordRetiredSourceRead(session, "0xa2", SOURCE, empty(200n, true))
+    recordRetiredSourceRead(session, "0xa2", OTHER, empty(100n, false))
 
-    markRotatedHere(page, "0xa2", "0xB2")
+    await move("0xa2", "0xB2")
 
-    expect(upgradeLock(page, "0xb2")).toEqual({ state: "released" })
-    expect(retiredSourceSettled(page, "0xb2", SOURCE)).toBe(true)
-    expect(retiredSourceSettled(page, "0xb2", OTHER)).toBe(false)
+    expect(upgradeLock(session, "0xb2")).toEqual({ state: "released" })
+    expect(retiredSourceSettled(session, "0xb2", SOURCE)).toBe(true)
+    expect(retiredSourceSettled(session, "0xb2", OTHER)).toBe(false)
   })
 
   it("stays unread when the moved account was not current here", async () => {
-    const page = pageOf()
+    const { session, page, move } = await sessionOf()
     await acquireUpgradeLock(page, "0xa3", 7n)
 
-    markRotatedHere(page, "0xa3", "0xb3")
+    await move("0xa3", "0xb3")
 
-    expect(upgradeLock(page, "0xb3")).toEqual({ state: "pending" })
+    expect(upgradeLock(session, "0xb3")).toEqual({ state: "pending" })
+    expect(retiredSourceSettled(session, "0xb3", SOURCE)).toBe(false)
+  })
+
+  it("stays unread when moves lead back to it and none was current here", async () => {
+    const { session, move } = await sessionOf()
+    await move("0xa4", "0xb4")
+    await move("0xb4", "0xa4")
+
+    expect(upgradeLock(session, "0xa4")).toEqual({ state: "pending" })
+    expect(retiredSourceSettled(session, "0xb4", SOURCE)).toBe(false)
   })
 })

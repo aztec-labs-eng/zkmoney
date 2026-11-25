@@ -22,6 +22,7 @@ import { createAccountRecord, openAccount, type AccountService } from "../accoun
 import { createIdentity } from "../account/identity"
 import { createNameClaims } from "../account/nameClaims"
 import { createSavedPreviousAccount } from "../account/savedPreviousAccount"
+import { createRotationMarks } from "../account/rotationMarks"
 import { createZkJwtProofs } from "../account/zkJwtProofs"
 import { createBackupFunnel } from "../backup/backupFunnel"
 import { createBackupRotations, type UnreadableRotationRow } from "../backup/backupRotations"
@@ -270,6 +271,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     unresolvedSends,
     notifications: createNotifications({ db, now }),
     savedPreviousAccount: createSavedPreviousAccount(db),
+    rotationMarks: createRotationMarks({ db }),
     accountRecord,
     contacts,
     backupRotations,
@@ -397,6 +399,8 @@ export function openSession(deps: SessionDeps): Session {
     identity: core.identity,
     /** A rotated wallet's previous account as last found; the watcher saves it. */
     savedPreviousAccount: core.savedPreviousAccount,
+    /** The accounts a passkey rotation moved the identity onto here, each with the one it left. */
+    rotationMarks: core.rotationMarks,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
       return core.sipaProcessingObserver()
