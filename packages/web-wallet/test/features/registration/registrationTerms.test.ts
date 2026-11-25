@@ -5,10 +5,10 @@ import type { PendingRegistrationRecord, RegistrationTerms, Session } from "@obs
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { registrationOffer } from "@obsidion/wallet-features/registration/registrationAsk"
-import { rememberReissuedClaim } from "@obsidion/wallet-features/engine/registration/receivedClaims"
+import { rememberReissuedClaim } from "@obsidion/wallet-features/flows/registration/receivedClaims"
 import { askRules } from "../../../src/features/registration/askRules"
-import { releaseLinkDeposit } from "@obsidion/wallet-features/engine/paylink/ticketContinuation"
-import { checkpointRegistrationTerms } from "@obsidion/wallet-features/engine/onboarding/tagClaim"
+import { releaseLinkDeposit } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import { checkpointRegistrationTerms } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import {
   SIPA,
   dai,

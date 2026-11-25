@@ -21,13 +21,13 @@ import {
 import {
   openBridgeInFlow,
   type BridgeInSend,
-} from "@obsidion/wallet-features/engine/deposit/bridgeInFlow"
+} from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
 import {
   bridgeInStart,
   bridgeQuoteKey,
-} from "@obsidion/wallet-features/engine/deposit/bridgeInTransition"
-import { bridgeInFees, selectQuote } from "@obsidion/wallet-features/engine/deposit/bridgeInQuoteView"
-import { bridgeSize } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
+} from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
+import { bridgeInFees, selectQuote } from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
+import { bridgeSize } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { testQuery } from "../../support/query"
 import { testPlatform } from "../../support/page"
 import type { L1WalletView } from "@obsidion/front-core"

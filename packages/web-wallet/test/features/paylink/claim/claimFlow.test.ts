@@ -18,9 +18,9 @@ import {
   openClaimFlow,
   reviewQuote,
   type ClaimInputs,
-} from "@obsidion/wallet-features/engine/paylink/claimFlow"
+} from "@obsidion/wallet-features/flows/paylink/claimFlow"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
-import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { subscribeErrorModal } from "../../../../src/errors/errorModal"
 import { closeSession } from "../../../../src/session/session"

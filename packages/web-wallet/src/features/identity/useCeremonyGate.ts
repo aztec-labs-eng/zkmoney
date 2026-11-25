@@ -6,7 +6,7 @@ import {
   openCeremonyGate,
   type CeremonyGate,
   type GateState,
-} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+} from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../platform/browserPlatform"
 
 /**

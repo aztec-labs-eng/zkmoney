@@ -18,7 +18,8 @@ import { OxidePortalEventsAbi } from "@oxide/l1-contracts"
 import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { composeWireNameHash, memoryStore, registrationCommitments } from "@obsidion/front-core"
-import type { HistoricResidualSummary } from "@obsidion/wallet-features/engine/migration/historicResiduals"
+import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
+import type { ProbeSteps } from "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
 import { answered } from "../../support/query"
 
 const HEAD = 25_000n
@@ -174,6 +175,7 @@ const h = vi.hoisted(() => ({
 const pageChain = {
   otherManifestSources: answered([]),
   holdings: answered({ holdings: [], rejected: [] }),
+  l1MulticallClient: () => (h.active.current as CountingClient).client,
 }
 /** The session the probe runs in. */
 const session = {
@@ -188,6 +190,12 @@ const session = {
       assets: [],
     },
     chain: pageChain,
+    platform: {
+      storage: { account: {} },
+      session: { stillCommitted: () => true },
+      // Every source is on this rollup, so it is read through the active wallet.
+      sourceChainOpener: () => async (active: object) => ({ kind: "pxe", ...active }),
+    },
   },
   namespace: { id: "acct" },
   device: { get: () => ({ storageId: "acct" }) },
@@ -198,18 +206,19 @@ const session = {
   notifications: {},
   auth: { getSecretKey: async () => "0x01" },
 } as never
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  PendingPaylinkMigrationService: class {
-    reconcile = async () => []
-    recordPending = async () => undefined
-    retire = async () => undefined
+/** The probe's front-core parts: its scans' derivations and no pending paylink records. */
+const steps: ProbeSteps = {
+  derivation: {
+    deriveStealthKey: (() => ({ publicKey: "pk" })) as never,
+    deriveRefundableSipaSources: h.sources,
+    setupSipaDiscovery: async () => ({ broadcaster: "0x" + "bb".repeat(20) } as never),
   },
-  PendingPaylinkMigrationStore: { get: () => ({}) },
-  deriveStealthKey: () => ({ publicKey: "pk" }),
-  deriveRefundableSipaSources: h.sources,
-  setupSipaDiscovery: async () => ({ broadcaster: "0x" + "bb".repeat(20) }),
-}))
+  pendingPaylinks: () => ({
+    reconcile: async () => [],
+    recordPending: async () => undefined,
+    retire: async () => undefined,
+  }),
+}
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   detectHistoricDeployments: h.detect,
@@ -221,14 +230,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readDepositSIPAImplementation: async () => "0x" + "dd".repeat(20),
   TokenService: { create: async () => ({ getBalance: async () => h.balance.current }) },
 }))
-vi.mock("../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => (h.active.current as CountingClient).client,
-  l1MulticallClient: () => (h.active.current as CountingClient).client,
-}))
-vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 
 const { probeAccountResiduals } = await import(
-  "../../../src/features/migration/probeAccountResiduals"
+  "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
 )
 
 const DEPLOY_BLOCKS: Record<number, bigint> = { 1: 12_000n, 2: 21_000n, 9: 24_000n }
@@ -294,7 +298,13 @@ async function boot(
     if (chain.rejectSources) throw new Error("exceed maximum block range: 50000")
     return sourcesOf(sources)
   })
-  const found = await probeAccountResiduals(session, wallet, account, h.identity.current?.handle)
+  const found = await probeAccountResiduals(
+    session,
+    wallet,
+    account,
+    h.identity.current?.handle,
+    steps,
+  )
   return { l1, residuals: found?.residuals ?? [] }
 }
 

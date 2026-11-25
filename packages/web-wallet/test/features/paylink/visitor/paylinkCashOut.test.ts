@@ -49,7 +49,7 @@ vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
 }))
 const claimSponsorRail = vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } }))
 
-vi.mock("../../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
+vi.mock("../../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
   findHistoricTuple: vi.fn(async () => null),
   historicTeeSigner: vi.fn(async () => ({ _id: "enclave" })),
 }))
@@ -86,10 +86,10 @@ const { planPayoutLeg, linkSecret } = vi.hoisted(() => ({
   linkSecret: { toString: () => "test-secret", toBuffer: () => new Uint8Array(32).fill(3) },
 }))
 vi.mock(
-  "../../../../../wallet-features/src/engine/withdraw/withdrawGateway",
+  "../../../../../wallet-features/src/flows/withdraw/withdrawGateway",
   async (importOriginal) => ({
     ...(await importOriginal<
-      typeof import("@obsidion/wallet-features/engine/withdraw/withdrawGateway")
+      typeof import("@obsidion/wallet-features/flows/withdraw/withdrawGateway")
     >()),
     planPayoutLeg,
   }),
@@ -127,7 +127,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { cashOutLink, cashOutSummary } = await import(
-  "@obsidion/wallet-features/engine/paylink/paylinkExit"
+  "@obsidion/wallet-features/flows/paylink/paylinkExit"
 )
 const { reportPaylinkClaims } = await import("@obsidion/front-core")
 const { activeNamespace, closeSession, switchSession } = await import(

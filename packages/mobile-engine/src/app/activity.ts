@@ -37,7 +37,7 @@ import {
   type Transaction,
   type TransferScanPass,
 } from "@obsidion/front-core/headless"
-import { createContactsByL2 } from "@obsidion/wallet-features/engine/contacts/inboxPorts"
+import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
 import {
   PaylinkService,
   type ContractService,

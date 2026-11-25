@@ -31,7 +31,7 @@ const { useBalanceMovingPause } = await import(
   "../../../src/features/backupPasskey/balanceMovingPause"
 )
 const { setUpgradeStatus } = await import("../../../src/features/migration/migrationDialog")
-const { checkUpgradeLock } = await import("@obsidion/wallet-features/engine/migration/upgradeLock")
+const { checkUpgradeLock } = await import("@obsidion/wallet-features/flows/migration/upgradeLock")
 type Action = Parameters<typeof ActionGate>[0]["action"]
 
 const record = (over: Partial<BackupRotationRecord>) => signedRecord(over)
