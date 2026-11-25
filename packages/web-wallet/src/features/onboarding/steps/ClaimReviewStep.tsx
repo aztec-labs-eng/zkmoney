@@ -96,7 +96,7 @@ export function ClaimReviewStep({
           </p>
         )}
       </div>
-      {settled ? (
+      {busy ? null : settled ? (
         <div className="ww-invite-spinner" role="status">
           <GradientSpinner />
           <span className="ww-invite-spinner__label">{status}</span>
