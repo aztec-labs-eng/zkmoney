@@ -1,4 +1,5 @@
-import { parseAbiItem, type Address, type PublicClient } from "viem"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { getAddress, isAddress, parseAbiItem, type Address, type PublicClient } from "viem"
 
 const TRANSFER = parseAbiItem(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
@@ -107,4 +108,77 @@ export async function donationTotal(
     }
   }
   return { total, count }
+}
+
+/** Blocks behind the head a tally waits for, so a reorg cannot move a block it has counted. */
+export const SETTLED_BLOCKS = 12n
+
+/** What a donation total reads on a deployment. */
+export interface DonationSource {
+  token: Address
+  /** The withdrawal executors that pay donations out. */
+  payers: readonly Address[]
+  /** The zk.money portal whose withdrawals count. */
+  portal: Address
+  /** The first block that can hold a release. */
+  fromBlock: bigint
+}
+
+export function donationSource(
+  tuple: Pick<
+    OxideEnvTuple,
+    "token" | "portal" | "deployedAtBlock" | "plainWithdrawalExecutor" | "stablecoinWithdrawalExecutor"
+  >,
+): DonationSource {
+  const payers = [tuple.plainWithdrawalExecutor, tuple.stablecoinWithdrawalExecutor].filter(
+    (payer): payer is Address => payer !== undefined && isAddress(payer),
+  )
+  return {
+    token: getAddress(tuple.token),
+    payers,
+    portal: getAddress(tuple.portal),
+    fromBlock: tuple.deployedAtBlock ? BigInt(tuple.deployedAtBlock) : 0n,
+  }
+}
+
+export interface DonationTally {
+  /** The total so far, after adding the blocks settled since the last read. */
+  read(): Promise<{ total: bigint; count: number }>
+}
+
+/**
+ * A recipient's running {@link donationTotal}: each read covers only the blocks settled since the
+ * last, up to the head less {@link SETTLED_BLOCKS}. A failed read keeps its place, and a read that
+ * another overtook adds nothing.
+ */
+export function donationTally(
+  client: Pick<PublicClient, "getLogs" | "getBlockNumber">,
+  source: DonationSource,
+  recipient: Address,
+  { window }: { window?: bigint } = {},
+): DonationTally {
+  let held = { from: source.fromBlock, total: 0n, count: 0 }
+  return {
+    async read() {
+      const start = held
+      const settled = (await client.getBlockNumber({ cacheTime: 0 })) - SETTLED_BLOCKS
+      if (settled >= start.from) {
+        const added = await donationTotal(client, {
+          ...source,
+          recipient,
+          fromBlock: start.from,
+          toBlock: settled,
+          window,
+        })
+        if (held === start) {
+          held = {
+            from: settled + 1n,
+            total: start.total + added.total,
+            count: start.count + added.count,
+          }
+        }
+      }
+      return { total: held.total, count: held.count }
+    },
+  }
 }

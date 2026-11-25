@@ -14,9 +14,5 @@ export default {
   termsHelper: "Optional. An https link to the donation's terms.",
   termsError: "Enter an https link of up to 300 characters.",
   create: "Create link",
-  publishing: "Publishing",
-  ready: "Your donation link is ready.",
-  copy: "Copy link",
-  copied: "Link copied",
-  another: "Create another",
+  links: "Your donation links",
 } as const

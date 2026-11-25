@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { encodeLinkFragment, LinkKind } from "@obsidion/sdk/donation"
+import { encodeLinkFragment, LinkKind, SETTLED_BLOCKS } from "@obsidion/sdk/donation"
 import type { Address } from "viem"
 import { profileUrl } from "../../src/xcard/cardConfig"
-import { cardSource, SETTLED_BLOCKS, type CardL1, type Donation } from "../../src/xcard/cardSource"
+import { cardSource, type CardL1, type Donation } from "../../src/xcard/cardSource"
 
 const CODE = encodeLinkFragment(LinkKind.Donation, Uint8Array.from({ length: 16 }, (_, i) => i + 1))
 const NODE = "https://node.example"

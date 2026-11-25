@@ -1,9 +1,11 @@
 /** Dev `/dev/mock/donate/<name>`: the donate page's states for a SEAL link on faked reads. */
-import { parseUnits } from "viem"
+import { bytesToHex, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { encodeLinkFragment, LinkKind, type DonationLink } from "@obsidion/sdk"
+import { encodeLinkFragment, LinkKind, randomLinkKey, type DonationLink } from "@obsidion/sdk"
 import type { DonateState } from "@obsidion/wallet-features/flows/donate/donateTransition"
+import { saveDonationTxHash } from "@obsidion/wallet-features/flows/donate/donationLinkCreation"
+import type { Session } from "@obsidion/front-core"
 import type { DonateMockName } from "../app/devRoutes"
 import type { DemoMock } from "./demoMock"
 
@@ -24,7 +26,7 @@ const FEE = dai("0.5") - WITHDRAW_RELAYER_TIP
 
 const MOCKS: Record<
   DonateMockName,
-  { visitor?: boolean; state?: Partial<DonateState>; balance?: bigint }
+  { visitor?: boolean; state?: Partial<DonateState>; balance?: bigint; creator?: boolean }
 > = {
   "visitor": { visitor: true },
   "visitor-choose": { visitor: true, state: { confirming: true } },
@@ -36,6 +38,38 @@ const MOCKS: Record<
   "sending": { state: { stage: "proving" } },
   "done": { state: { donated: dai("50") } },
   "failed": { state: { failure: { code: "unknown" } } },
+  "creator": { creator: true },
+}
+
+/** Three saved links: one announced, one on its way, and one whose announce never went out. */
+async function seedCreator({ donationLinks, operations, page, db }: Session) {
+  if (!donationLinks) throw new WalletError("invariant", "mock: no account session")
+  const links = [
+    { title: "SEAL", end: "settled" },
+    { title: "Community fund", end: "sent" },
+    { title: "Night shelter", end: undefined },
+  ] as const
+  for (const [i, { title, end }] of links.entries()) {
+    const key = randomLinkKey()
+    const operationId = `donation-link_mock-${i}`
+    const createdAt = page.now() - i * 60_000
+    const link = {
+      seed: bytesToHex(key.seed),
+      secretKey: bytesToHex(key.secretKey),
+      recipient: LINK.recipient,
+      title,
+      operationId,
+      createdAt,
+    }
+    await donationLinks.add(link)
+    if (!end) continue
+    await operations.begin({ operationId, flow: "donation-link", summary: title }, createdAt)
+    const txHash = `0x${String(i + 1).padStart(64, "0")}`
+    await saveDonationTxHash({ db, operations, links: donationLinks }, link)(txHash)
+    if (end === "settled")
+      await operations.apply(operationId, { type: "settled", txHash, at: createdAt })
+    operations.release(operationId)
+  }
 }
 
 /** The mock named `name`; undefined for no such mock. */
@@ -53,6 +87,11 @@ export function donateMock(name: string): DemoMock | undefined {
         executor: async () => ({ fee: FEE }),
       },
     },
-    seed: async () => ({ donate: { code: CODE, state: def.state, visitor: def.visitor } }),
+    seed: async (session) => {
+      if (def.creator) await seedCreator(session)
+      return {
+        donate: { code: CODE, state: def.state, visitor: def.visitor, creator: def.creator },
+      }
+    },
   }
 }

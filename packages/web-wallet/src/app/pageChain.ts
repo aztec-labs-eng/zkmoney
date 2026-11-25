@@ -3,10 +3,8 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   createPublicClient,
   erc20Abi,
-  getAddress,
   hexToBytes,
   http,
-  isAddress,
   type Address,
   type Chain,
   type Hex,
@@ -19,8 +17,10 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   type BridgeOutProviderId,
   type WithdrawalExecutor,
-  donationTotal,
+  donationSource,
+  donationTally,
   type DonationLink,
+  type DonationTally,
   readEthUsd,
   resolveShortDonation,
 } from "@obsidion/sdk"
@@ -293,22 +293,6 @@ const DONATION_TOTAL_REFRESH_MS = 30_000
 /** How often a donation link whose announce tx hasn't landed is looked up again. */
 const DONATION_LINK_RETRY_MS = 5_000
 
-/**
- * What a donation total reads on the deployment: the token its executors pay out in, those
- * executors, the portal whose withdrawals count, and the first block that can hold one.
- */
-function donationSource(tuple: OxideEnvTuple) {
-  const payers = [tuple.stablecoinWithdrawalExecutor, tuple.plainWithdrawalExecutor].filter(
-    (payer): payer is Address => payer !== undefined && isAddress(payer),
-  )
-  return {
-    token: getAddress(tuple.token),
-    payers,
-    portal: getAddress(tuple.portal),
-    ...(tuple.deployedAtBlock ? { fromBlock: BigInt(tuple.deployedAtBlock) } : {}),
-  }
-}
-
 /** The page's bridge and L1-address Services and Queries, each built once. */
 export type PageReads = ReturnType<typeof createPageReads>
 
@@ -333,6 +317,7 @@ export function createPageReads(
 ) {
   const { config, chain } = facts
   const loaders = dev.loaders ?? {}
+  const donationTallies = new Map<Address, DonationTally>()
   // A token's decimals never change: each is read once per page.
   const tokenDecimals = query<[number, Address], number>("bridgeTokenDecimals", {
     load: (chainId, token) =>
@@ -407,14 +392,22 @@ export function createPageReads(
     })(),
     /**
      * What `recipient` has received through the active deployment's portal since the deployment:
-     * every zk.money withdrawal to it, with no sender.
+     * every zk.money withdrawal to it, with no sender. Each recipient's tally lives as long as the
+     * page, so a poll reads only the blocks settled since the last.
      */
     donationTotal: query<[Address], DonationTotal>("donationTotal", {
       load:
         loaders.donationTotal ??
         (async (recipient, signal) => {
-          const tuple = await chain.oxideTuple.read(signal)
-          return donationTotal(l1PublicClient(config), { ...donationSource(tuple), recipient })
+          let tally = donationTallies.get(recipient)
+          if (!tally) {
+            const source = donationSource(await chain.oxideTuple.read(signal))
+            tally =
+              donationTallies.get(recipient) ??
+              donationTally(l1PublicClient(config), source, recipient)
+            donationTallies.set(recipient, tally)
+          }
+          return tally.read()
         }),
       poll: DONATION_TOTAL_REFRESH_MS,
     }),

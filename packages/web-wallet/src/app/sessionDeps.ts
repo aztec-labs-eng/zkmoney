@@ -215,7 +215,7 @@ export interface PageScreens {
   withdraw?: WithdrawStart
   pay?: PayStart
   /** A link's code, and a visitor's or an account's page on a state. */
-  donate?: { code: string; state?: Partial<DonateState>; visitor?: boolean }
+  donate?: { code: string; state?: Partial<DonateState>; visitor?: boolean; creator?: boolean }
 }
 
 /** The boot's result: the resolved config and the page built over it. */
