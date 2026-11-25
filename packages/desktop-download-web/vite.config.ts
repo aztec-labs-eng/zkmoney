@@ -34,7 +34,9 @@ export default defineConfig({
     // guard: only the production slot's `vercel build --target=production` reads mainnet.
     __ENCLAVE_NETWORK__: JSON.stringify(reviewGuardApplies(process.env) ? "mainnet" : "testnet"),
     // The wallet the donation card's Donate opens, as the share page picks it (api/donation-card.ts).
-    __XCARD_WALLET_ORIGIN__: JSON.stringify(walletOriginFor("", process.env)),
+    __XCARD_WALLET_ORIGIN__: JSON.stringify(
+      walletOriginFor("", { ...process.env, XCARD_PR_NUMBER: "4503" }),
+    ),
   },
   // The donation card X frames is its own page, apart from the React site.
   build: {
