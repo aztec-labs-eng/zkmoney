@@ -2,6 +2,8 @@ import { useState, type ReactNode } from "react"
 import { BrandLockup } from "../../ui/BrandLockup"
 import { EndpointsModal, customEndpointsLabel } from "../../ui/EndpointsModal"
 import { useEndpointsHeld } from "../../session/endpointsHold"
+import { openedSession } from "../../session/session"
+import { useStore } from "@obsidion/front-core/react"
 import { usePxeBoot, type BootPage } from "../../ui/PxeBoot"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import inviteGradient from "../../assets/onboarding/invite-gradient.svg"
@@ -65,6 +67,7 @@ function EndpointsPill({ page }: { page: BootPage }) {
   const { config } = page
   const [open, setOpen] = useState(false)
   const held = useEndpointsHeld()
+  const session = useStore(openedSession)
   const { bootStatus } = usePxeBoot(page)
   const label = customEndpointsLabel(config.endpoints)
   return (
@@ -78,7 +81,7 @@ function EndpointsPill({ page }: { page: BootPage }) {
       >
         {(label ?? "Endpoints").toUpperCase()}
       </button>
-      {open && <EndpointsModal config={config} onClose={() => setOpen(false)} />}
+      {open && <EndpointsModal session={session} config={config} onClose={() => setOpen(false)} />}
     </>
   )
 }

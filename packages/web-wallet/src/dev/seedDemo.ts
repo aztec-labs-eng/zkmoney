@@ -47,7 +47,7 @@ import {
   DEMO_SCENARIOS,
   type DemoScenario,
 } from "./demoFlag"
-import { acrossBridge } from "../session/walletChains"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import {
   activityDeposits,
   demoBridgeIns,

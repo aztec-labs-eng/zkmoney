@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useActionGuard } from "../actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import type { PaymentRequest } from "@obsidion/front-core"
 import {
   GlassCircleButton,
@@ -10,9 +10,10 @@ import {
   avatarColors,
 } from "@obsidion/web-ds"
 import { useBack } from "../../ui/hooks"
-import { requestAmountLabel } from "../../ui/format"
+import { relativeTimeLabel, requestAmountLabel } from "../../ui/format"
 import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useSession } from "../../session/session"
+import { useContactDirectory } from "../../session/contacts"
 import { IncomingRequestDetailModal } from "./IncomingRequestDetailModal"
 import { RequestsUnavailableNotice } from "./RequestsUnavailableNotice/RequestsUnavailableNotice"
 import {
@@ -20,8 +21,14 @@ import {
   requestMeta,
   requesterHandle,
   requestersSummary,
-} from "./nonContactView"
-import { useNonContactRequests } from "./useNonContactRequests"
+} from "@obsidion/wallet-features/requests/nonContactView"
+import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
+import { isDemoMode } from "../../dev/demoFlag"
+
+/** The non-contact inbox over the account's contact book. */
+export function useNonContactInbox() {
+  return useNonContactRequests(useSession(), useContactDirectory())
+}
 
 /** Link into the non-contact requests inbox; nothing while it is empty or turned off. */
 export function NonContactRequestsEntry({
@@ -32,7 +39,7 @@ export function NonContactRequestsEntry({
   title?: string
 }) {
   const navigate = useNavigate()
-  const { requests } = useNonContactRequests()
+  const { requests } = useNonContactInbox()
   if (requests.length === 0) return null
   const tags = [...new Set(requests.map((r) => r.contactTag))]
   return (
@@ -81,7 +88,9 @@ function RequestRow({
           <span className="ww-noncontacts__tag">{requesterHandle(request.contactTag)}</span>
           <span className="ww-noncontacts__pill">Not in your contacts</span>
         </span>
-        <span className="ww-noncontacts__meta">{requestMeta(request, now)}</span>
+        <span className="ww-noncontacts__meta">
+          {requestMeta(request, relativeTimeLabel(request.createdAt, now))}
+        </span>
       </span>
       <span className="ww-noncontacts__amount">{requestAmountLabel(request.amount)}</span>
       <span className="ww-noncontacts__actions">
@@ -110,10 +119,10 @@ function RequestRow({
  */
 export function NonContactRequestsScreen() {
   const navigate = useNavigate()
-  const guard = useActionGuard()
-  const back = useBack("/contacts")
   const session = useSession()
-  const { requests, allowed, unavailable } = useNonContactRequests()
+  const guard = useActionGuard(session, isDemoMode())
+  const back = useBack("/contacts")
+  const { requests, allowed, unavailable } = useNonContactInbox()
   const [detailId, setDetailId] = useState<string | null>(null)
   // Closes when the request leaves the list: expired, answered, declined, or no longer checkable.
   const detail = requests.find((r) => r.id === detailId)

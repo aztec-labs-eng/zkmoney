@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { CameraState } from "../../../src/features/scan/cameraSession"
+import type { CameraState } from "../../../src/platform/scan/cameraSession"
 import { useQrCamera } from "../../../src/features/scan/useQrCamera"
 
 const instances = vi.hoisted(
@@ -13,7 +13,7 @@ const instances = vi.hoisted(
       options: { onPayload: (text: string) => void; onState: (state: CameraState) => void }
     }>,
 )
-vi.mock("../../../src/features/scan/cameraSession", () => ({
+vi.mock("../../../src/platform/scan/cameraSession", () => ({
   CameraSession: class {
     start = vi.fn(async () => {})
     stop = vi.fn()

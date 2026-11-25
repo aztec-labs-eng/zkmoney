@@ -38,11 +38,17 @@ import {
 } from "../../src/platform/browserPlatform"
 import { browserGoogleSignIn } from "../../src/platform/googleRelay"
 import type { Page } from "../../src/app/sessionDeps"
-import { openL1Wallet } from "../../src/session/l1Wallet"
+import { signInDeps } from "../../src/app/signInDeps"
+import { signupFront } from "../../src/app/signupFront"
+import { isWalletRejection, openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import { pageTicketOffer } from "@obsidion/front-core"
-import { createPageReads, depositTokenReads, slotGrids } from "../../src/app/pageChain"
+import {
+  createPageReads,
+  depositTokenReads,
+  slotGrids,
+} from "@obsidion/wallet-features/flows/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
 import {
@@ -55,7 +61,13 @@ import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
 } from "../../src/platform/auth/WebAlphaAuthService"
-import { createPastUser } from "../../src/features/registration/pastUser"
+import { createPastUser } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
+import {
+  pastUserListing,
+  provePastUser,
+  provePastUserForGrant,
+  signPastUserMessage,
+} from "../../src/platform/pastUser/pastUserProver"
 import { createClaims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
@@ -193,9 +205,20 @@ export function testPage(
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash, testWagmi, pageAuth, config, {
-      sessionChanged: () => page.platform.errors.sessionChanged(),
-    }),
+    signInDeps,
+    signupFront,
+    pastUser: createPastUser(
+      tabStash,
+      (account) => signPastUserMessage(testWagmi, account),
+      {
+        prove: (req) => pastUserListing(provePastUser(config, req)),
+        proveForGrant: (signature) => pastUserListing(provePastUserForGrant(config, signature)),
+      },
+      pageAuth,
+      config,
+      { sessionChanged: () => page.platform.errors.sessionChanged() },
+      { isRejection: isWalletRejection },
+    ),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(webStorage),

@@ -46,19 +46,22 @@ const targeted = vi.hoisted(() => ({
     | import("@obsidion/wallet-features/sipa/depositTarget").DepositTarget
     | undefined,
 }))
-vi.mock("../../../src/features/registration/registrationDepositTarget", async (importOriginal) => {
-  const real = await importOriginal<
-    typeof import("../../../src/features/registration/registrationDepositTarget")
-  >()
-  return {
-    useRegistrationDepositTarget: (
-      ...args: Parameters<typeof real.useRegistrationDepositTarget>
-    ) => {
-      const made = real.useRegistrationDepositTarget(...args)
-      return targeted.target ?? made
-    },
-  }
-})
+vi.mock(
+  "../../../../wallet-features/src/flows/registration/useRegistrationDepositTarget",
+  async (importOriginal) => {
+    const real = await importOriginal<
+      typeof import("../../../../wallet-features/src/flows/registration/useRegistrationDepositTarget")
+    >()
+    return {
+      useRegistrationDepositTarget: (
+        ...args: Parameters<typeof real.useRegistrationDepositTarget>
+      ) => {
+        const made = real.useRegistrationDepositTarget(...args)
+        return targeted.target ?? made
+      },
+    }
+  },
+)
 vi.mock("../../../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => true,
   getDesktopL1Bridge: () => ({ l1SubmitPath: "/desktop/l1-submit" }),

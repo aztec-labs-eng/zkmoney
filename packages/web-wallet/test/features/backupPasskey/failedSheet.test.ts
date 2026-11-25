@@ -9,8 +9,10 @@ import {
   type BackupFailure,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import type { BackupScreen } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { failedSheet } from "../../../src/features/backupPasskey/screens/FailedScreen/failedSheet"
+import { failedSheet } from "@obsidion/wallet-features/backupPasskey/failedSheet"
+import { securityKeyWithoutPrf } from "../../../src/platform/auth/backupCreation"
 import { SignerKeyMismatchError } from "../../../src/platform/auth/webauthnSigning"
+import { browserAuthErrors } from "../../../src/platform/browserPlatform"
 import { signedRecord, BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
@@ -23,8 +25,14 @@ const PLACE: BackupAddOptions = {
 }
 const OVER_PLACE: BackupScreen = { id: "place", place: PLACE, opened: "key", busy: false }
 
+/** The browser's reads of the failures a sheet answers its own way, as the page's host binds them. */
+const ERRORS = { passkey: { securityKeyWithoutPrf }, authErrors: browserAuthErrors }
+
 const sheet = (failure: BackupFailure, over: { under?: BackupScreen; canCancel?: boolean } = {}) =>
-  failedSheet({ id: "failed", failure, canCancel: false, busy: false, checking: false, ...over })
+  failedSheet(
+    { id: "failed", failure, canCancel: false, busy: false, checking: false, ...over },
+    ERRORS,
+  )
 
 describe("failedSheet", () => {
   it("retries a closed prompt, back to the picker before an attempt is saved, else dropping it", () => {

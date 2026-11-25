@@ -1,0 +1,40 @@
+/**
+ * Reaches the migration dialog from outside `MigrationDetectionMount`: a request to open it, and
+ * where the account's upgrade stands, which the mount derives and nothing persists.
+ */
+import { memoryStore } from "@obsidion/front-core/headless"
+import { useSyncExternalStore } from "react"
+import type { WalletAction } from "../../actionGate"
+import type { UpgradeStatus } from "../../migration/upgradeState"
+import { upgradeStatusStore } from "./upgradeStatus"
+
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+const requests = memoryStore(0)
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+let requestReason: MigrationDialogReason | undefined
+
+/**
+ * What asked for the dialog, when it should show that first: the residuals row lists what is left;
+ * an action waits on the upgrade, and `then` starts it once the account turns out not to need one.
+ */
+export type MigrationDialogReason = "residuals" | { action: WalletAction; then?: () => void }
+
+/** Opens the dialog, even after the session's "Later". */
+export function openMigrationDialog(reason?: MigrationDialogReason): void {
+  requestReason = reason
+  requests.set(requests.get() + 1)
+}
+
+/** The reason of the latest request. */
+export function migrationDialogReason(): MigrationDialogReason | undefined {
+  return requestReason
+}
+
+/** Changes on every open request. */
+export function useMigrationDialogRequest(): number {
+  return useSyncExternalStore(requests.subscribe, requests.get)
+}
+
+export function useUpgradeStatus(): UpgradeStatus {
+  return useSyncExternalStore(upgradeStatusStore.subscribe, upgradeStatusStore.get)
+}

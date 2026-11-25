@@ -18,6 +18,7 @@
   "scripts": {
     "build:bundle": "node scripts/build.mjs",
     "fetch:bundle": "node scripts/fetch.mjs",
-    "check:bundle": "node scripts/check.mjs"
+    "check:bundle": "node scripts/check.mjs",
+    "test": "node --test \"test/**/*.test.ts\""
   }
 }

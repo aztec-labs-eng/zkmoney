@@ -224,7 +224,7 @@ describe("reportBackupPasskeySignIn", () => {
 describe("noteBackupSignIn", () => {
   it("reports the sign-in's outcome with the passkey's facts and nothing else", async () => {
     await load()
-    const { noteBackupSignIn } = await import("../../src/features/identity/backupSignIn")
+    const { noteBackupSignIn } = await import("../../src/telemetry/backupSignIn")
     noteBackupSignIn("succeeded", { backupEligible: false, aaguid: APPLE_ICLOUD_AAGUID })
     noteBackupSignIn("failed", {})
     expect(rows("backup_passkey_sign_in")).toEqual([
@@ -235,7 +235,7 @@ describe("noteBackupSignIn", () => {
 
   it("names how the sign-in came: the sign-in screen or an unlock", async () => {
     await load()
-    const { noteBackupSignIn } = await import("../../src/features/identity/backupSignIn")
+    const { noteBackupSignIn } = await import("../../src/telemetry/backupSignIn")
     noteBackupSignIn("succeeded", { route: "enter" })
     noteBackupSignIn("cancelled", { route: "unlock" })
     expect(rows("backup_passkey_sign_in").map((row) => row.route)).toEqual(["enter", "unlock"])

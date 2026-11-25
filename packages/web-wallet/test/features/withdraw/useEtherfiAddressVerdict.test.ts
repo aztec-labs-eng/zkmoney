@@ -27,7 +27,7 @@ vi.mock("viem", async (importOriginal) => ({
 }))
 
 const { useEtherfiAddressVerdict } = await import(
-  "../../../src/features/withdraw/useEtherfiAddressVerdict"
+  "@obsidion/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
 )
 const { openTestSession } = await import("../../support/session")
 const { closeSession } = await import("../../../src/session/session")
@@ -38,9 +38,10 @@ describe("useEtherfiAddressVerdict", () => {
   let container: HTMLDivElement
   let root: Root
   let renders: string[]
+  let session: ReturnType<typeof openTestSession>
   const kind = () => container.textContent
   const Probe = ({ address, waitMs }: { address: typeof TARGET | null; waitMs?: number }) => {
-    const verdict = useEtherfiAddressVerdict(address, waitMs).kind
+    const verdict = useEtherfiAddressVerdict(session, address, waitMs).kind
     renders.push(verdict)
     return createElement("span", null, verdict)
   }
@@ -51,7 +52,7 @@ describe("useEtherfiAddressVerdict", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     h.network = Network.MAINNET
-    openTestSession({ config: h as never })
+    session = openTestSession({ config: h as never })
     h.readContract.mockReset()
     h.publicRead.mockReset()
     h.optimismRead.mockReset().mockResolvedValue(false)

@@ -1,5 +1,5 @@
 import * as actual from "@obsidion/wallet-features/flows/identity/passkeyAccount"
-import { PasskeyMismatchError } from "../../../src/features/identity/passkeyMismatch"
+import { PasskeyMismatchError } from "../../../src/platform/auth/passkeyMismatch"
 import { fixtureState, pause } from "./control"
 export * from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 

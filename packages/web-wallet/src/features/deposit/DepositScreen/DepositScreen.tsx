@@ -33,7 +33,7 @@ import {
   Spinner,
 } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
-import { useUserFlowActive } from "../../operations/useOperations"
+import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { writeClipboard } from "../../../ui/hooks"
@@ -41,10 +41,10 @@ import { shortL1Addr, tokenFigure, usdFigure } from "../../../ui/format"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
-} from "../../registration/webRegistration"
-import { useOwedRegistration } from "../../registration/owedRegistration"
-import type { ChosenNameClaim } from "../../registration/chooseOwnName"
-import { useRegistrationDepositTarget } from "../../registration/registrationDepositTarget"
+} from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
+import { useOwedRegistration } from "@obsidion/wallet-features/flows/registration/useOwedRegistration"
+import type { ChosenNameClaim } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
+import { useRegistrationDepositTarget } from "@obsidion/wallet-features/flows/registration/useRegistrationDepositTarget"
 import {
   RegistrationAskLine,
   useRegistrationAsk,
@@ -55,7 +55,7 @@ import { registrationOwed } from "@obsidion/wallet-features/flows/registration/o
 import {
   useOpenRegistration,
   useRegistrationTagConfirmed,
-} from "../../registration/openRegistration"
+} from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { buildErc20TransferUriWithoutAmount } from "@obsidion/wallet-features/eip681"
 import { DepositFromWalletModal } from "../DepositFromWalletModal/DepositFromWalletModal"
 import {
@@ -75,12 +75,12 @@ import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "@obsidion/wallet-feature
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
-import { useTargetCapacity } from "../targetCapacity"
+import { useTargetCapacity } from "@obsidion/wallet-features/flows/deposit/useTargetCapacity"
 import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
 import { pickAccount, savedInWallet } from "../../../session/l1Wallet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { ChangeWalletPicker, ConnectedTrailing } from "../ChangeWalletPicker/ChangeWalletPicker"
-import { NEVER_READ, useDepositWatch } from "../../sipa/useDepositWatch"
+import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { OneTimeAddressPoints, type OneTimeAddressPoint } from "../OneTimeAddressWarning"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPrivacyDisclaimer"
@@ -90,9 +90,9 @@ import { IconStack } from "../../../ui/IconStack/IconStack"
 import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
-import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { bridgeRoutes } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { acrossBridge } from "../../../session/walletChains"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import {
   DepositFlow,
   type DepositFlowNav,
@@ -123,7 +123,7 @@ import {
   selectSwitch,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
 import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
-import { useDepositArrivalMinutes } from "../depositArrival"
+import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
 import { useSession } from "../../../session/session"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import { fmt, fmtNodes } from "../../../lib/fmt"
@@ -132,7 +132,7 @@ import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/Deposit
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import styles from "./DepositScreen.module.css"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
-import { useDepositTokensRead } from "../../sipa/useDepositTokens"
+import { useDepositTokensRead } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { depositCreditNote } from "@obsidion/wallet-features/sipa/depositCredit"
 import {
   formatPublicLimit,
@@ -201,13 +201,14 @@ export function DepositScreen(props: {
   /** Where the screen and its sheets open on their first showing. */
   start?: DepositStart
 }) {
-  const owed = useOwedRegistration() !== null
+  const session = useSession()
+  const owed = useOwedRegistration(session) !== null
   // Unknown while the withdrawals load: the screen waits rather than offer a plain deposit.
-  const open = useOpenRegistration()
+  const open = useOpenRegistration(session)
   const known = open === null || open.stage !== undefined
   // A registration settles on the fee token's row.
   const intent = owed ? "registration" : "deposit"
-  const { tokens, failed, retry } = useDepositTokensRead(intent)
+  const { tokens, failed, retry } = useDepositTokensRead(session, intent)
   if (known && tokens?.offered.length)
     return <DepositScreenBody {...props} tokens={tokens} intent={intent} />
   const title = owed ? depositCopy.titleActivate : depositCopy.title
@@ -249,13 +250,13 @@ function DepositScreenBody({
   const handle = identity?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
   // publishing a deposit address for a name that may be lost must not happen at all.
-  const claiming = useTagPresentationPending()
-  const escalated = useRegistrationEscalated()
-  const owedRegistration = useOwedRegistration()
+  const claiming = useTagPresentationPending(session)
+  const escalated = useRegistrationEscalated(session)
+  const owedRegistration = useOwedRegistration(session)
   const owed = owedRegistration !== null
   const registration = owedRegistration?.needsCheck === false ? owedRegistration.record : null
   const [choosingName, setChoosingName] = useState(false)
-  const tagConfirmed = useRegistrationTagConfirmed(registration)
+  const tagConfirmed = useRegistrationTagConfirmed(session, registration)
   const registrationAsk = useRegistrationAsk()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const contracts = useStore(session.contractService, serviceStatus) === "ready"
@@ -288,7 +289,7 @@ function DepositScreenBody({
         platform: session.page.platform,
         clock: session.page,
         records: session.sipaDeposits.view,
-        passedAt: session.sipaPipeline?.passedAt ?? NEVER_READ,
+        passedAt: session.sipaPipeline?.passedAt,
         owed: registrationOwed(session),
         friendlyError,
         // Over Home the flow opens at once; on the page a card opens it. A registration skips the
@@ -330,7 +331,7 @@ function DepositScreenBody({
   const generating = !!handedOut.running || heldBack
   const capped = handedOut.capped || seededAddress === "capped"
   const shown = target ? target.address : deposit
-  const busy = useUserFlowActive()
+  const busy = useUserFlowActive(useSession())
   const canFund = bridgeMode || !!l1.account
   const [infoOpen, setInfoOpen] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -487,8 +488,8 @@ function DepositScreenBody({
   const valuation = depositValuation(token, tokens)
   const maxSend = maximumSendAtomic(route, valuation)
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
-  const capacity = useTargetCapacity({ kind: "active", token: token.settlesIn })
-  const arrivalMinutes = useDepositArrivalMinutes()
+  const capacity = useTargetCapacity(session, { kind: "active", token: token.settlesIn })
+  const arrivalMinutes = useDepositArrivalMinutes(session)
   const capacityEligibility = targetEligibility(capacity, { status: "unknown" }, Date.now())
   const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,
@@ -682,7 +683,7 @@ function DepositScreenBody({
   // sheet to spotted, and the sweep credits it. The demo's fake L1 reports a balance for every
   // address, which would read as an instant external send; the connected-wallet path is tracked by
   // its own detail sheet.
-  const watched = useDepositWatch((steps.watched() as Address | undefined) ?? null)
+  const watched = useDepositWatch(session, (steps.watched() as Address | undefined) ?? null)
 
   /** A check, on demand. */
   const refresh = () => {
@@ -995,7 +996,12 @@ function DepositScreenBody({
   /** A sent deposit's status, or its detail once it needs recovery. */
   const sentSheet = (record: SipaDeposit, onDone: () => void) =>
     SENT_ENDED.includes(record.phase) ? (
-      <DepositDetailModal readsFills={readsBridgeFills(config)} record={record} onClose={onDone} />
+      <DepositDetailModal
+        session={session}
+        readsFills={readsBridgeFills(config)}
+        record={record}
+        onClose={onDone}
+      />
     ) : (
       <Modal
         variant="bare"
@@ -1020,6 +1026,7 @@ function DepositScreenBody({
     <>
       {arrivedShown && (
         <DepositDetailModal
+          session={session}
           readsFills={readsBridgeFills(config)}
           record={arrivedShown}
           onClose={() => {
@@ -1046,6 +1053,7 @@ function DepositScreenBody({
       {sentRecord &&
         (target ? (
           <DepositDetailModal
+            session={session}
             readsFills={readsBridgeFills(config)}
             record={sentRecord}
             onClose={() => {
