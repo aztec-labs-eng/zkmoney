@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest"
 import { relativeTimeLabel } from "../../../src/ui/format"
-import { fmt } from "../../../src/lib/fmt"
-import copy from "../../../src/features/requests/NonContactRequestsScreen.copy"
 
 const NOW = Date.UTC(2026, 8, 1, 12)
 const MINUTE = 60_000

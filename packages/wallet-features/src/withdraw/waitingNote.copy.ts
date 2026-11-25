@@ -23,8 +23,7 @@ export default {
   releasesUsually:
     "Ethereum releases the money on its own, usually in {about}. Reopen this link to check on it.",
   releaseDelayed: "This is taking longer than usual.",
-  releaseItYourself:
-    "No relayer has released it, so you can release it yourself.",
+  releaseItYourself: "No relayer has released it, so you can release it yourself.",
   swapItYourself: "No relayer has run the swap, so you can run it yourself.",
   swapLeg: "The released money is swapped to {output} before they reach the recipient.",
 } as const
