@@ -176,7 +176,10 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
         continue
       }
       result.failed += 1
-      logger.warn(`[sipaClaim] sweep ${sweep.inboxIndex} failed (will retry next run):`, err)
+      // The message: a console line shows an error whose stack is a getter (a simulation's) as
+      // its minified class name alone.
+      const message = err instanceof Error ? err.message : String(err)
+      logger.warn(`[sipaClaim] sweep ${sweep.inboxIndex} failed (will retry next run): ${message}`)
     } finally {
       step()
     }
