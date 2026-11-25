@@ -47,12 +47,9 @@ import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
 import { useSavings } from "../../../features/savings/useSavings"
-import {
-  ESTIMATE_TITLE,
-  splitTicking,
-  useSavingsEstimate,
-  type SavingsEstimate,
-} from "../../../features/savings/savingsEstimate"
+import type { SavingsEstimate } from "@obsidion/front-core"
+import { ESTIMATE_TITLE, splitTicking } from "@obsidion/wallet-features/savings/tickingFigure"
+import { useSavingsEstimate } from "../../../features/savings/useSavingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
@@ -73,13 +70,13 @@ import { RotationApprovalLine } from "../../../features/backupPasskey/RotationAp
 import { MovedAccountLine } from "../../../features/identity/MovedAccountLine/MovedAccountLine"
 import { useOldVersionHoldings } from "../../../features/migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
-import { oldVersionLeftovers } from "@obsidion/wallet-features/engine/migration/oldVersionLeftovers"
+import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
 import { useUpgradeLock } from "../../../features/migration/useUpgradeLock"
 import iosApp from "../../../assets/home/ios-app.webp"
 import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
 import shareTag from "../../../assets/home/share-tag.webp"
-import { useFreshAddressAvailable } from "../../../features/withdraw/freshAddressAvailability"
+import { useFreshAddressAvailable } from "../../../features/withdraw/useSwapAvailability"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import { useCopy, useLinkSharing } from "../../hooks"

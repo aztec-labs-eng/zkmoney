@@ -1,6 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
-import { amountBucket, type PaylinkLifecycleEvent } from "@obsidion/front-core"
+import type { PaylinkLifecycleEvent } from "@obsidion/front-core"
 import { isDemoMode } from "../dev/demoFlag"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { removeOlderAnalyticsIds } from "../platform/storage/storageMigrations/analyticsIds"
@@ -433,12 +433,6 @@ export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
   } catch {
     // Optional analytics must never break the wallet action that fired it.
   }
-}
-
-/** Bucket for a display-unit USD amount; 0 means an any-amount request link. */
-export function requestAmountBucket(amount: number): string {
-  if (!Number.isFinite(amount) || amount <= 0) return "any"
-  return amountBucket(BigInt(Math.floor(amount)), 0)
 }
 
 /**

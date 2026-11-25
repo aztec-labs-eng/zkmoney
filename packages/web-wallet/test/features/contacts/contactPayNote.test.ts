@@ -35,13 +35,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   RequestBroadcaster: class {
     announce = h.announce
   },
-  trackSubmission: () => ({
-    get txHash() {
-      return h.survivingHash
-    },
-    survived: async () => h.survivingHash ?? null,
-    stop: () => {},
-  }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -57,20 +50,39 @@ vi.mock("@obsidion/core/constants", async (original) => ({
     CANCELLED: "cancelled",
   },
 }))
-vi.mock("@aztec-labs/stdlib/aztec-address", () => ({
-  AztecAddress: { fromStringUnsafe: (s: string) => s },
-}))
-vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({
-  getXmtpSender: () => ({}),
-  getXmtpUiState: () => ({}),
-  xmtpUnavailableCode: () => "messaging.starting",
-}))
-const { runContactPay, RecipientNotUpgradedError } = await import(
-  "../../../src/features/contacts/contactPay"
-)
+const contactPay = await import("@obsidion/wallet-features/flows/contacts/contactPay")
+const { RecipientNotUpgradedError } = contactPay
+const { setXmtpSender } = await import("../../../src/platform/xmtp/xmtpLifecycle")
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { assignReads } = await import("../../support/fakeReads")
+
+/** Where the Registry resolves every tag but "stale". */
+const ADDR = "0x" + "1a".repeat(32)
+
+/** The send's submission: `h.survivingHash` stands for a hash the node was handed. */
+const reads = {
+  trackSubmission: () => ({
+    get txHash() {
+      return h.survivingHash
+    },
+    survived: async () => h.survivingHash ?? null,
+    stop: () => {},
+  }),
+}
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+
+/** A contact pay with the wallet token's look, over the test's submission. */
+const runContactPay = (
+  args: DistributiveOmit<Parameters<typeof contactPay.runContactPay>[0], "walletAsset">,
+  onStage: Parameters<typeof contactPay.runContactPay>[1],
+) =>
+  contactPay.runContactPay(
+    args.mode === "send" ? { ...args, walletAsset: { logo: "", price: 1 } } : args,
+    onStage,
+    reads as never,
+  )
 
 /** The Registry's answers: a fresh read finds "stale" on another rollup. */
 const registry = {
@@ -79,7 +91,7 @@ const registry = {
       ? { status: "resolved" }
       : tag === "stale"
       ? { status: "staleRollup" }
-      : { status: "resolved", l2Address: "0xabc", xmtpAddress: "0xxmtp" },
+      : { status: "resolved", l2Address: ADDR, xmtpAddress: "0xxmtp" },
 }
 
 let session: Session
@@ -94,9 +106,11 @@ beforeEach(() => {
   })
   assignReads(session.page.chain, registry)
   h.requestAdd = vi.spyOn(session.requests, "add")
+  setXmtpSender({} as never)
 })
 afterEach(() => {
   vi.restoreAllMocks()
+  setXmtpSender(null)
   closeSession()
 })
 /** The send's operation, its record; `nextOperationId` names every one "op". */
@@ -133,7 +147,7 @@ describe("recipient upgrade check", () => {
 })
 
 describe("request pin", () => {
-  // The registry resolves every tag here to 0xabc.
+  // The registry resolves every tag here to ADDR.
   const pay = (requesterPin: string) =>
     runContactPay(
       {
@@ -149,14 +163,14 @@ describe("request pin", () => {
 
   it("refuses a send whose @tag no longer names the pinned account, before anything is written", async () => {
     vi.clearAllMocks()
-    await expect(pay("0xabd")).rejects.toMatchObject({ code: "contact.requestMismatch" })
+    await expect(pay("0x1b")).rejects.toMatchObject({ code: "contact.requestMismatch" })
     expect(sendOp()).toBeUndefined()
     expect(h.sendTokenSponsored).not.toHaveBeenCalled()
   })
 
   it("pays when the pin is the first bytes of the @tag's address, as a Receive code's is", async () => {
     vi.clearAllMocks()
-    await pay("0xAB")
+    await pay("0x1A")
     expect(h.sendTokenSponsored).toHaveBeenCalledOnce()
   })
 })
@@ -263,7 +277,7 @@ describe("contact pay note", () => {
       },
       () => {},
     )
-    const contact = { name: "alice", address: "0xabc", verified: true, tag: "alice" }
+    const contact = { name: "alice", address: ADDR, verified: true, tag: "alice" }
     expect(h.addOrMergeContact).toHaveBeenCalledWith({ ...contact, autoAdded: true })
     expect(h.addEntry).toHaveBeenCalledWith(contact)
     expect(order).toEqual(["contact, no row", "send, send", "approval"])
@@ -282,7 +296,7 @@ it("makes a payee the wallet added a contact once the send lands", async () => {
     },
     () => {},
   )
-  expect(h.approveAutoAdded).toHaveBeenCalledWith("0xabc")
+  expect(h.approveAutoAdded).toHaveBeenCalledWith(ADDR)
   expect(h.addEntry).not.toHaveBeenCalled()
 })
 
@@ -389,7 +403,7 @@ describe("the row a failed send added", () => {
     } finally {
       h.survivingHash = undefined
     }
-    if (removed) expect(h.removeEntry).toHaveBeenCalledWith({ address: "0xabc" })
+    if (removed) expect(h.removeEntry).toHaveBeenCalledWith({ address: ADDR })
     else expect(h.removeEntry).not.toHaveBeenCalled()
   })
 
@@ -400,7 +414,7 @@ describe("the row a failed send added", () => {
         if (stage === "proving") throw new Error("Cancelled")
       }),
     ).rejects.toThrow("Cancelled")
-    expect(h.removeEntry).toHaveBeenCalledWith({ address: "0xabc" })
+    expect(h.removeEntry).toHaveBeenCalledWith({ address: ADDR })
   })
 })
 

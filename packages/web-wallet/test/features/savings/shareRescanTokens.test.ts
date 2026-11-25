@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import {
   moveFinalizeDeployment,
   shareRescanTokens,
-} from "@obsidion/wallet-features/engine/savings/movesSession"
+} from "@obsidion/wallet-features/flows/savings/movesSession"
 import { holdingsOf } from "../../support/holdings"
 
 type Page = Parameters<typeof shareRescanTokens>[0]

@@ -5,7 +5,7 @@ import { openTestSession } from "../../support/session"
 import { closeSession, openedSession } from "../../../src/session/session"
 
 import { type ErrorModalPayload, subscribeErrorModal } from "../../../src/errors/errorModal"
-import { logout } from "@obsidion/wallet-features/engine/identity/logout"
+import { logout } from "@obsidion/wallet-features/flows/identity/logout"
 import { setIdentity, savedIdentity } from "../../support/identity"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"

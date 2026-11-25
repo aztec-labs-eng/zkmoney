@@ -61,7 +61,7 @@ import {
   openDepositExitFlow,
   refusedNote,
   type ExitAction,
-} from "@obsidion/wallet-features/engine/deposit/depositExitFlow"
+} from "@obsidion/wallet-features/flows/deposit/depositExitFlow"
 import { signInDeps } from "../../identity/signInDeps"
 import { askRules } from "../../registration/askRules"
 import { useDepositTokens } from "../../sipa/useDepositTokens"

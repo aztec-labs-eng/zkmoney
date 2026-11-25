@@ -33,7 +33,7 @@ import copy from "@obsidion/wallet-features/identity/UnlockGate/UnlockGate.copy"
 import { PasskeyRefusal, isPasskeyNotOffered, type RouteRefusal } from "../PasskeyRefusal"
 import { BACKUP_ENVELOPE, STORED_ADDRESS_MISMATCH } from "@obsidion/front-core"
 import { KeyCards } from "../KeyCards"
-import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
+import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
 import { useSession } from "../../../session/session"
 
 /** Another key of the session's wallet: one this browser holds a record for, or the way to find it. */

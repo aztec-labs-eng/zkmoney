@@ -4,7 +4,7 @@ import {
   clearPayment,
   holdPayment,
   paymentHeld,
-} from "@obsidion/wallet-features/engine/requests/unresolvedPayment"
+} from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
 import { DEVICE_KEYS, deviceState } from "../../../src/platform/storage/deviceKeys"
 
 const A = "0x00000000000000000000000000000000000000aA"

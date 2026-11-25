@@ -4,7 +4,7 @@ import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskey
 import type {
   BackupKey,
   BackupScreenProps,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import styles from "./KeysScreen.module.css"
 import { backupPasskeySettingsEnabled } from "../../../../config/features"

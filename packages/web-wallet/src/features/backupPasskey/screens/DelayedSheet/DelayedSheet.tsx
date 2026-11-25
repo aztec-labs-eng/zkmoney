@@ -3,7 +3,7 @@ import type {
   BackupActions,
   BackupDelay,
   Tracked,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { AddTracker, closeAction, delayedLine } from "../AddTracker/AddTracker"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/DelayedSheet/DelayedSheet.copy"
 
