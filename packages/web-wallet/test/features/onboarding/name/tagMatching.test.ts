@@ -13,7 +13,7 @@ import {
   reservedTagMatch,
   tagMatches,
   type EnteredClaim,
-} from "@obsidion/wallet-features/engine/onboarding/tagClaim"
+} from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { answered } from "../../../support/query"
 
 const DOMAIN = "oxidestaging.eth"

@@ -1,7 +1,7 @@
 import { WalletError, type Service } from "@obsidion/front-core"
-import * as actual from "@obsidion/wallet-features/engine/backupPasskey/accountKeys"
+import * as actual from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 import { backupFixture } from "./backup-passkey"
-export * from "@obsidion/wallet-features/engine/backupPasskey/accountKeys"
+export * from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 
 // The backup fixture answers every read the key list makes, so nothing uses these values.
 const unread = new Proxy(

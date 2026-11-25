@@ -8,12 +8,12 @@ const h = vi.hoisted(() => ({
   redeem: vi.fn(),
 }))
 
-vi.mock("../../../../../wallet-features/src/engine/onboarding/goldenTicket", () => ({
+vi.mock("../../../../../wallet-features/src/flows/onboarding/goldenTicket", () => ({
   redeemGoldenTicketForLink: h.redeem,
 }))
 
 const { redeemLinkedGoldenTicket } = await import(
-  "@obsidion/wallet-features/engine/onboarding/tagClaim"
+  "@obsidion/wallet-features/flows/onboarding/tagClaim"
 )
 
 const keys = {

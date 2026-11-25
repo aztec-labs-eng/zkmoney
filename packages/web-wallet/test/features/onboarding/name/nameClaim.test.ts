@@ -3,7 +3,7 @@ import type { Hex } from "viem"
 import { AccountServiceError, type NameClaimRecord } from "@obsidion/front-core"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
-import { requireNameClaim } from "@obsidion/wallet-features/engine/registration/nameClaim"
+import { requireNameClaim } from "@obsidion/wallet-features/flows/registration/nameClaim"
 import copy from "@obsidion/wallet-features/registration/registrationSweep.copy"
 import { askRules } from "../../../../src/features/registration/askRules"
 import {

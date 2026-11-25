@@ -14,7 +14,7 @@ import {
   openRegistration,
   registrationTagConfirmed,
   type OpenRegistrationReads,
-} from "@obsidion/wallet-features/engine/registration/openRegistration"
+} from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { hasCustody } from "@obsidion/wallet-features/registration/admission"
 
 /** Claims `tag` over `replaced`, at a new address. */

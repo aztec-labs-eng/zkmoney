@@ -22,7 +22,7 @@ import {
   rememberUsertag,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
-import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 
@@ -76,14 +76,14 @@ vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) =>
 })
 
 const { enterWithPasskey } = await import(
-  "@obsidion/wallet-features/engine/onboarding/oxideOnboarding"
+  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 )
 const { isCommittedFailure } = await import(
-  "@obsidion/wallet-features/engine/identity/passkeyAccount"
+  "@obsidion/wallet-features/flows/identity/passkeyAccount"
 )
 const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
 const { collectOnboardingKeys } = await import("../../../src/session/account")
-const byTag = await import("@obsidion/wallet-features/engine/onboarding/findPasskeyByTag")
+const byTag = await import("@obsidion/wallet-features/flows/onboarding/findPasskeyByTag")
 const { diagnoseUnknown } = byTag
 const {
   composeWireNameHash,
