@@ -83,6 +83,7 @@ const REFUND_CIRCUITS = [
 // Build oxide-lib-tee before oxide-lib, which re-exports its shared protocol types.
 // tee-enclave hosts LocalTeeSigner (the sandbox in-process signer) and depends on oxide-lib.
 // refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
+// telemetry is the metrics client of the relayer, the resolver and the L1 observer.
 const PACKAGES = [
   "oxide-lib-tee",
   "oxide-lib",
@@ -90,6 +91,7 @@ const PACKAGES = [
   "l1-contracts",
   "refund-proof",
   "oxide-client",
+  "telemetry",
 ]
 
 function newestMtime(dir) {

@@ -15,7 +15,10 @@ packages:
   - packages/backend
   - packages/backend/account-service
   - packages/backend/config-service
+  - packages/backend/l1-observer
   - packages/backend/oidc-jwk-cron
+  - packages/backend/oxide-relayer
+  - packages/backend/resolver-service
   - packages/backend/zkmoney-api
   - packages/cli/xmtp-bot
   - packages/web-bench
@@ -37,9 +40,10 @@ packages:
   # The libraries of the relayer, the resolver and the migration tests.
   - packages/watcher-lib
   - packages/resolver-lib
+  - packages/resolver-proof
   - packages/migration-lib
   # Vendored oxide TS packages. The nested aztec_packages workspace inside vendor/oxide is intentionally NOT added
-  # to avoid duplicate @aztec/* installs. Seven packages are included:
+  # to avoid duplicate @aztec/* installs. Eight packages are included:
   #   - oxide-lib-tee: shared protocol primitives for the enclave and client.
   #   - oxide-lib: protocol library (codec, encryption, framing,
   #     content_hash, types, da_extractors) + attestation verification
@@ -60,6 +64,7 @@ packages:
   #     no noir-contracts.js dest.
   #   - oxide-client: canonical claim/transfer/withdraw orchestration
   #     (`submit()`); L2Claimer + the SDK's token-operation path call into it directly.
+  #   - telemetry: the OpenTelemetry metrics client the relayer, the resolver and the L1 observer report through.
   # `tee-attestation`, `tee-local`, `tee-proxy` exist upstream but are NOT
   # imported by any workspace consumer (attestation moved into oxide-lib), so
   # they're omitted from this list.
@@ -75,3 +80,4 @@ packages:
   - vendor/oxide/yarn-project/refund-proof
   - vendor/oxide/yarn-project/noir-contracts.js
   - vendor/oxide/yarn-project/oxide-client
+  - vendor/oxide/yarn-project/telemetry

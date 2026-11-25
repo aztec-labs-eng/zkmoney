@@ -83,6 +83,7 @@
     "@obsidion/generation-v5": "workspace:*",
     "@obsidion/l1-sim": "workspace:*",
     "@obsidion/lint-config": "workspace:*",
+    "@obsidion/oxide-relayer": "workspace:*",
     "@oxide/oxide-client": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
     "@playwright/test": "1.63.0",

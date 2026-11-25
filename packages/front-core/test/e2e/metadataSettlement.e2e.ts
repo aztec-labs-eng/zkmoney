@@ -119,8 +119,8 @@ import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/
  * `two-rollup-deposits` freezes a portal holding only deposits.
  *
  * Runs on the light node (`scripts/run_test.sh test/e2e/metadataSettlement.e2e.ts`), or on `aztec start
- * --local-network` (`pnpm test:e2e:metadata-settlement`), with the sandbox relayer runtime; the relayer fixture builds
- * the runtime's test signer when it is missing. The two-rollup modes need the compiled refund circuits
+ * --local-network` (`pnpm test:e2e:metadata-settlement`), with @obsidion/oxide-relayer built (`pnpm build:front-core`
+ * builds it). The two-rollup modes need the compiled refund circuits
  * (`pnpm --filter @obsidion/oxide-build build:refund-circuits`) and a second rollup on the same L1: with
  * `METADATA_TWO_ROLLUP=1`, the light world's other rollup; on the sandbox, a second local network on its anvil
  * (`destinationRollup.sh` in sandbox-env), with `METADATA_SOURCE_NODE_URL` set to the source rollup's node, and

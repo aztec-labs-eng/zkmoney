@@ -223,7 +223,7 @@ function contracts {
 # Each vendored oxide package's dest, as build-oxide-tee.mjs compiles it.
 function oxide_dests {
   local d
-  for d in oxide-lib-tee oxide-lib tee-enclave l1-contracts refund-proof oxide-client; do
+  for d in oxide-lib-tee oxide-lib tee-enclave l1-contracts refund-proof oxide-client telemetry; do
     echo "vendor/oxide/yarn-project/$d/dest"
   done
 }
