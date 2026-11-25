@@ -1,4 +1,4 @@
-import { REQUESTS_PATH } from "../../features/requests/nonContactView"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import {
   ACTIVITY_PATH,
   CONTACTS_PATH,

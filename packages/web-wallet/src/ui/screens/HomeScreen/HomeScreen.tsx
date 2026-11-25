@@ -26,7 +26,7 @@ import { DepositArt } from "../../DepositArt"
 import { PhoneIcon } from "../../PhoneIcon"
 import { usePhoneLayout } from "../../usePhoneLayout"
 import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
-import { useInvite } from "../../../features/invite/useInvite"
+import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
 import { LandingNotices } from "../../../features/onboarding/LandingNotices/LandingNotices"
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
@@ -41,11 +41,11 @@ import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFun
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
-import { useSavings, useSavingsAvailable } from "../../../features/savings/useSavings"
+import { useSavings, useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { useAccountTotals } from "../../../features/portfolio/accountTotals"
 import type { SavingsEstimate } from "@obsidion/front-core"
 import { ESTIMATE_TITLE, splitTicking } from "@obsidion/wallet-features/savings/tickingFigure"
-import { useSavingsEstimate } from "../../../features/savings/useSavingsEstimate"
+import { useSavingsEstimate } from "@obsidion/wallet-features/flows/savings/useSavingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
@@ -296,7 +296,7 @@ function Home() {
   const { pathname } = useLocation()
   // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
   const account: SavingsAccount = pathname === "/savings" ? "savings" : "main"
-  const savingsOffered = useSavingsAvailable()
+  const savingsOffered = useSavingsAvailable(session)
   const setAccount = (next: SavingsAccount) =>
     navigate(next === "savings" ? "/savings" : WALLET_PATH)
   const [sheet, setSheet] = useState<

@@ -8,7 +8,9 @@ import {
   SectionHeader,
 } from "@obsidion/web-ds"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
-import { useActionGuard } from "../../actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useSession } from "../../../session/session"
+import { isDemoMode } from "../../../dev/demoFlag"
 import { useShellActions } from "../../../ui/AppShell/AppShell"
 import { AppMarks } from "../../../ui/AppMarks/AppMarks"
 import copy from "./PaymentsScreen.copy"
@@ -17,7 +19,7 @@ import styles from "./PaymentsScreen.module.css"
 /** Every way to move funds, each leading into its existing flow. */
 export function PaymentsScreen() {
   const navigate = useNavigate()
-  const guard = useActionGuard()
+  const guard = useActionGuard(useSession(), isDemoMode())
   const { openReceive } = useShellActions()
   const open = (action: WalletAction, path: string) => () => guard(action, () => navigate(path))
   return (

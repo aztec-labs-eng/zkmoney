@@ -1,5 +1,6 @@
 import { HighGasNotice, HighL2FeeNotice } from "../../fees/HighGasNotice/HighGasNotice"
-import { useNameClaimPending } from "../../registration/openRegistration"
+import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
+import { useSession } from "../../../session/session"
 import { ActivationHome } from "../ActivationHome/ActivationHome"
 import { LostRegistrationNoticeCard } from "../LostRegistrationNoticeCard/LostRegistrationNoticeCard"
 import { RegisterNameCard } from "../SecureNameNoticeCard/SecureNameNoticeCard"
@@ -9,7 +10,7 @@ import { RegisterNameCard } from "../SecureNameNoticeCard/SecureNameNoticeCard"
  * ask for a name. While the name claim is pending the page shows the activation in their place.
  */
 export function LandingNotices() {
-  const claimPending = useNameClaimPending()
+  const claimPending = useNameClaimPending(useSession())
   return (
     <>
       <HighL2FeeNotice />

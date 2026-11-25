@@ -1,9 +1,10 @@
 import { selectHomeMain, type BalanceView, type Feed } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useUpgradeLock } from "../migration/useUpgradeLock"
+import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
 import { useSession } from "../../session/session"
-import { useSavingsEstimate } from "../savings/useSavingsEstimate"
-import { useSavings } from "../savings/useSavings"
+import { isDemoMode } from "../../dev/demoFlag"
+import { useSavingsEstimate } from "@obsidion/wallet-features/flows/savings/useSavingsEstimate"
+import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
 
 export interface AccountTotals {
   /** Main as shown: what the upgrade will land while held, else the balance plus funds arriving. */
@@ -74,9 +75,13 @@ export function selectAccountTotals(
 export function useAccountTotals(feed: Pick<Feed, "arriving" | "upgradesLoaded">): AccountTotals {
   const session = useSession()
   const view = useStore(session.balances.view)
-  const lock = useUpgradeLock(useStore(session.identity, (s) => s.value?.address))
-  const savings = useSavings()
-  const estimate = useSavingsEstimate(savings, false)
+  const lock = useUpgradeLock(
+    session,
+    useStore(session.identity, (s) => s.value?.address),
+    isDemoMode(),
+  )
+  const savings = useSavings(session)
+  const estimate = useSavingsEstimate(session, savings, false)
   return selectAccountTotals(view, {
     arriving: feed.arriving,
     upgradesLoaded: feed.upgradesLoaded,

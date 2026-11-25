@@ -12,9 +12,9 @@ import {
   type HomeQuickAction,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
-import { useActionGuard } from "../../actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
-import { useInvite } from "../../invite/useInvite"
+import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { BackupNudge } from "../../backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
@@ -23,16 +23,17 @@ import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { LandingNotices } from "../../onboarding/LandingNotices/LandingNotices"
 import { ActivationHome } from "../../onboarding/ActivationHome/ActivationHome"
 import { ClaimLinkPrompt } from "../../paylink/ClaimLinkPrompt/ClaimLinkPrompt"
-import { useNameClaimPending } from "../../registration/openRegistration"
+import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useAccountTotals } from "../accountTotals"
 import { apyPercent } from "../../savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import { selectSavingsRate } from "@obsidion/front-core"
-import { useSavings } from "../../savings/useSavings"
-import { useFreshAddressAvailable } from "../../withdraw/useSwapAvailability"
+import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 import { useWithdrawChains } from "../../withdraw/useWithdrawChains"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
+import { isDemoMode } from "../../../dev/demoFlag"
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import {
   ActivityDetailHost,
@@ -65,19 +66,20 @@ export function PortfolioScreen() {
 
 function Portfolio() {
   const navigate = useNavigate()
-  const guard = useActionGuard()
-  const { database, device } = useSession()
+  const session = useSession()
+  const guard = useActionGuard(session, isDemoMode())
+  const { database, device } = session
   const hidden = useStore(device, (s) => s.hideBalances)
   const { feed } = useActivityHost()
   const totals = useAccountTotals(feed)
-  const savings = useSavings()
-  const fresh = useFreshAddressAvailable() === true
+  const savings = useSavings(session)
+  const fresh = useFreshAddressAvailable(session) === true
   const withdrawChains = useWithdrawChains()
-  const claimPending = useNameClaimPending()
+  const claimPending = useNameClaimPending(session)
   const [moving, setMoving] = useState(false)
   const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
   const phone = usePhoneLayout()
-  const { code: inviteCode } = useInvite()
+  const { code: inviteCode } = useInvite(session)
   const inviteUrl = inviteCode && `https://${inviteLink(inviteCode, location.hostname)}`
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
