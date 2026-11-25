@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import jsQR from "jsqr"
-import { decodeQrImage } from "../../../src/features/scan/decodeQrImage"
-import { MAX_QR_FRAME_SIDE } from "../../../src/features/scan/qrFrame"
+import { decodeQrImage } from "../../../src/platform/scan/decodeQrImage"
+import { MAX_QR_FRAME_SIDE } from "../../../src/platform/scan/qrFrame"
 
 vi.mock("jsqr", () => ({ default: vi.fn(() => null) }))
 const decoder = vi.mocked(jsQR)

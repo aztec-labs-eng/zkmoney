@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createQrDecoder } from "../../../src/features/scan/qrDecoder"
+import { createQrDecoder } from "../../../src/platform/scan/qrDecoder"
 
 class FakeWorker {
   static last: FakeWorker

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { CameraSession, type CameraState } from "../../../src/features/scan/cameraSession"
+import { CameraSession, type CameraState } from "../../../src/platform/scan/cameraSession"
 
 function deferred<T>() {
   let resolve!: (value: T) => void
