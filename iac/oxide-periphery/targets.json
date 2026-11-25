@@ -1,0 +1,12 @@
+{
+  "targets": {
+    "dev": { "oxideEnvironment": "v6-dev", "tier": "dev" },
+    "devnext": { "oxideEnvironment": "devnext", "tier": "dev" },
+    "staging": { "oxideEnvironment": "v6-staging", "tier": "staging" },
+    "prod": { "oxideEnvironment": "v6-prod", "tier": "prod" }
+  },
+  "names": {
+    "factsPath": "/obsidion/<tier>/facts/oxide-periphery/<target>",
+    "ssmPath": "/obsidion/<tier>/oxide-periphery/<target>"
+  }
+}

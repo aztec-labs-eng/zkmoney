@@ -6,6 +6,11 @@ variable "deployment_env_name" {
   type = string
 }
 
+variable "target" {
+  description = "The wallet target. Resource, alarm and dashboard names follow it; metric filters keep deployment_env_name."
+  type        = string
+}
+
 variable "kms_key_arn" {
   type = string
 }

@@ -10,7 +10,7 @@ terraform {
 }
 
 locals {
-  name                 = "oxide-l1-observer-${var.deployment_env_name}"
+  name                 = "zkmoney-l1-observer-${var.target}"
   log_group            = "/aws/lambda/${local.name}"
   state_parameter_name = "${var.ssm_prefix}/runtime/l1-observer/state"
 }
@@ -161,7 +161,7 @@ resource "aws_cloudwatch_log_group" "this" {
 # of its broadcast, so the object is the only record of which SIPAs a sweep was broadcast for.
 module "sipa_state_bucket" {
   source      = "../secure-bucket"
-  name        = "oxide-l1-observer-state-${var.deployment_env_name}-${var.account_id}"
+  name        = "zkmoney-l1-observer-state-${var.target}-${var.account_id}"
   kms_key_arn = var.kms_key_arn
 }
 

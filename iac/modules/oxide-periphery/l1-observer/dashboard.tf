@@ -59,7 +59,7 @@ locals {
 }
 
 resource "aws_cloudwatch_dashboard" "l1_observer" {
-  dashboard_name = "oxide-l1-observer-${var.deployment_env_name}"
+  dashboard_name = "zkmoney-l1-observer-${var.target}"
 
   dashboard_body = jsonencode({
     widgets = [

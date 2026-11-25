@@ -55,6 +55,10 @@ terraform apply "/tmp/oxide-periphery-$TARGET.tfplan"
 
 A second plan must show no changes.
 
+## Services
+
+The same root and state hold the target's resolver gateway, relayers, L1 observer and OTel collector. [services.md](services.md) covers their releases; a run without a release changes none of them. The resolver gateway answers at `<operator_id>.<tier zone>` for `dev`, `staging` and `prod`, and at `<operator_id>.devnext.dev.zk.money` for `devnext`, with `origin-<operator_id>` the same way. At each switch-over, check that hostname against the gateway URL that the app manifest and the on-chain resolver carry.
+
 ## Set up the GitHub environment
 
 Apply the tier's account root first. Its `oxide_periphery_deploy_role_arns` output has each target's role. Then create the GitHub environment `oxide-periphery-<target>` with:

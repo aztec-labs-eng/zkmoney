@@ -102,3 +102,6 @@ The same check runs in every deploy's `prepare` job and blocks it on any missing
 | `account-service/FREEZE` | One-off incident switch ([FREEZE](../docs/services.md#stop-all-signing-with-freeze)) |
 | `/obsidion/<tier>/state/*` | Written by services at runtime |
 | `/obsidion/<tier>/facts/*` | Plain strings written by Terraform for deploy scripts |
+| `oxide-periphery/<target>/runtime/l1-observer/state` | Written by the L1 observer at runtime |
+| `oxide-periphery/<target>/relayer/<relayer_id>/release` | A relayer's release settings, written by Terraform ([`oxide-periphery`](../oxide-periphery/services.md)) |
+| `zkmoney/<target>/shared/*` in Secrets Manager | The Oxide periphery services' shared secrets, written by an operator ([`oxide-periphery`](../oxide-periphery/services.md#write-the-shared-secrets)) |
