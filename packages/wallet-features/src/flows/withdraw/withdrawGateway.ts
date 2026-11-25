@@ -30,6 +30,7 @@ import {
   type SwappedStablecoinPayout,
   type AlphaAuthProvider,
   type ClaimSponsorContext,
+  type FpcRefuelTarget,
   type RegisteredTeeSigner,
   type TokenService,
   type WithdrawalExecutor,
@@ -291,6 +292,7 @@ export type WithdrawSession = Session &
   SponsorParts & {
     page: Pick<Page, "platform" | "prover" | "config"> & { chain: WithdrawChain }
     auth: WithdrawAuth
+    oweFpcRefuel: (fpc: FpcRefuelTarget) => void
   }
 
 export interface WithdrawDeps {
@@ -837,7 +839,9 @@ export async function runSponsoredBurn(
 /** A sponsored burn mined: the subscription and the FPC's fuel are noted; nothing after the mine fails the burn. */
 export function noteSponsoredMine(
   deps: Parameters<typeof noteSubscribed>[0] &
-    Pick<AccountKit, "wallet" | "contractService"> & { session: Pick<Session, "oweFpcRefuel"> },
+    Pick<AccountKit, "wallet" | "contractService"> & {
+      session: Pick<WithdrawSession, "oweFpcRefuel">
+    },
   sponsor: ClaimSponsorContext,
   what: string,
 ): void {

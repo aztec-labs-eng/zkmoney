@@ -94,15 +94,15 @@ export function registrationDetection<D>(
 const SEEDING = { every: "once", backoff: { baseMs: 60_000, maxMs: 3_600_000 } } as const
 
 /** What a seeding task reads: the account's stores and key, and the page its chain reads take. */
-type SeedingDeps = {
+type SeedingDeps<P = Session["page"]> = {
   sipaDeposits: Pick<SipaDeposits, "view" | "apply">
   registrations: Pick<RegistrationStore, "view">
   identity: ReadonlyStore<IdentityView>
   auth: { getSecretKey(): Promise<Fr | undefined> }
-  page: Session["page"]
+  page: P
 }
 
-async function unlocked(own: SeedingDeps, signal: AbortSignal) {
+async function unlocked<P>(own: SeedingDeps<P>, signal: AbortSignal) {
   const identity = own.identity.get().value
   const secret = await within(own.auth.getSecretKey(), "secret", { signal })
   if (!identity?.handle || !secret) throw new WalletError("wallet.notReady", "no name or secret")
@@ -113,11 +113,11 @@ async function unlocked(own: SeedingDeps, signal: AbortSignal) {
  * Seeds every registration address this wallet's name can have, once its deposits replayed, so the
  * deposit sync watches the ones a fresh device has no record of. `seed` derives and seeds them.
  */
-export function registrationRederive(
+export function registrationRederive<P>(
   needs: Pick<TransferScanDeps, "wallet">,
-  own: SeedingDeps,
+  own: SeedingDeps<P>,
   seed: (
-    page: Session["page"],
+    page: P,
     networkId: string,
     secret: Fr,
     handle: string,
@@ -138,10 +138,10 @@ export function registrationRederive(
 }
 
 /** Seeds the claim inputs the account's registrations miss on this device, through `heal`. */
-export function registrationHeal(
+export function registrationHeal<P>(
   needs: Pick<TransferScanDeps, "wallet">,
-  own: SeedingDeps,
-  heal: (own: SeedingDeps, page: Session["page"], networkId: string) => Promise<unknown>,
+  own: SeedingDeps<P>,
+  heal: (own: SeedingDeps<P>, page: P, networkId: string) => Promise<unknown>,
 ): Task {
   return task("registrationHeal", {
     ...SEEDING,

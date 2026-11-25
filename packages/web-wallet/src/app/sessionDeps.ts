@@ -52,16 +52,18 @@ import { createPublicClient, type Address } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
-import { l1ChainFor, l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
+import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
+import { l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
-import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
-import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccount"
+import { l1PublicClient } from "../config/oxideTuple"
+import { getPreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
 import {
   pageBackupReminder,
   type BackupReminder,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupReminderState"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
-import { createPastUser, type PastUser } from "../features/registration/pastUser"
+import type { PastUser } from "@obsidion/wallet-features/registration/pastUser"
+import { createPastUser } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
 import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
@@ -92,7 +94,7 @@ import {
 } from "../session/session"
 import { browserHost, browserL1Exits, browserL1Wallet } from "./browserHost"
 import { depositProcessing } from "./depositProcessing"
-import { sessionFront } from "./sessionTasks"
+import { webFront } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device, type DeviceState } from "../platform/storage/deviceKeys"
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
@@ -100,6 +102,12 @@ import { tabStash } from "../platform/storage/tabStash"
 import type { PageTheme } from "../platform/storage/theme"
 import { beforePageExit, bindTestDatabase } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
+import {
+  pastUserListing,
+  provePastUser,
+  provePastUserForGrant,
+  signPastUserMessage,
+} from "../platform/pastUser/pastUserProver"
 import { browserPlatform, browserProvers, type BrowserPlatform } from "../platform/browserPlatform"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { chainClock, type ChainClock } from "@obsidion/front-core"
@@ -114,15 +122,17 @@ import {
 } from "@obsidion/front-core"
 import { wagmiConfig } from "../session/wagmi"
 import { openL1Wallet } from "../session/l1Wallet"
-import type { PageChain } from "../session/pageChain"
 import {
   createPageChain,
   createPageReads,
   depositTokenReads,
+  fleetUrl,
   slotGrids,
+  type PageChain,
   type PageLoaders,
   type PageReads,
-} from "./pageChain"
+} from "@obsidion/wallet-features/flows/pageChain"
+import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
@@ -131,6 +141,8 @@ import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
+import { signInDeps } from "./signInDeps"
+import { signupFront } from "./signupFront"
 import type { L1Wallet } from "@obsidion/front-core"
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
@@ -145,6 +157,10 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   sessionLock: SessionLock
   /** This tab's signup before its passkey. */
   signup: SignupStash
+  /** What a sign-in takes of the session it starts in. */
+  signInDeps: typeof signInDeps
+  /** What this build hands a signup on a page that no platform member answers. */
+  signupFront: typeof signupFront
   pastUser: PastUser
   claims: Claims
   /** A tag's registry binding over a fresh manifest. */
@@ -261,7 +277,7 @@ export function openPage(
   )
   const chain = createPageChain(
     config,
-    { query, now },
+    { query, now, acrossExit, acrossEscrowFactory },
     loaders?.resolveTag ? { ...engine.chain, resolveTag: loaders.resolveTag } : engine.chain,
   )
   // The Main token's co-signer; it shares every token's fleet signers.
@@ -283,7 +299,20 @@ export function openPage(
     ...core,
     auth,
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash, wagmi, auth, config, platform.errors),
+    signInDeps,
+    signupFront,
+    pastUser: createPastUser(
+      tabStash,
+      (account) => signPastUserMessage(wagmi, account),
+      {
+        prove: (req) => pastUserListing(provePastUser(config, req)),
+        proveForGrant: (signature) => pastUserListing(provePastUserForGrant(config, signature)),
+      },
+      auth,
+      config,
+      platform.errors,
+      platform.l1Wallet,
+    ),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(platform.storage.account),
@@ -388,7 +417,7 @@ export const pageSessionDeps =
       },
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
-      features: sessionTasks(page, sessionFront),
+      features: sessionTasks(page, webFront(page)),
       page,
       rollup: page.rollup,
       ...(namespace.id

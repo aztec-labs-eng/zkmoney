@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { askRules } from "../../../src/features/registration/askRules"
+import { askRules } from "../../../src/app/askRules"
 import { assertEarnedQuote } from "@obsidion/wallet-features/registration/earnedQuote"
 import { PAID, RANDOM, RANDOM_ASK } from "../../support/registrationPrices"
 

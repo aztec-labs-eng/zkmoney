@@ -10,8 +10,8 @@ import type { BrowserPasskey } from "../../src/platform/browserPlatform"
 import type { Session } from "@obsidion/front-core"
 import { defaultConfig, seedDeviceKeys } from "./page"
 import { openTestSession } from "./session"
-import { askRules } from "../../src/features/registration/askRules"
-import { signInDeps } from "../../src/features/identity/signInDeps"
+import { askRules } from "../../src/app/askRules"
+import { signInDeps } from "../../src/app/signInDeps"
 
 export const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 export const L2 = `0x${"ac".repeat(32)}`

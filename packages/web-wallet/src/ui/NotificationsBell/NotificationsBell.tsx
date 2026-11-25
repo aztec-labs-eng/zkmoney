@@ -4,7 +4,8 @@ import { fmt } from "../../lib/fmt"
 import {
   useOperationsInProgress,
   useTabBoundOperation,
-} from "../../features/operations/useOperations"
+} from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useStore } from "@obsidion/front-core/react"
 import type { TabPlace } from "../../features/operations/TabLine"
 import {
   NotificationsPanel,
@@ -19,9 +20,8 @@ import {
 import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "../../session/session"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { acrossBridge } from "../../session/walletChains"
+import { useSession, openedSession } from "../../session/session"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { PhoneIcon } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import styles from "./NotificationsBell.module.css"
@@ -73,8 +73,8 @@ export function NotificationsBell({
   const inScope = (op: { operationId: string } | undefined) =>
     !!op && (!scope || scope.operation(op.operationId))
   // Every unfinished operation, including a sent one this page no longer runs.
-  const running = useOperationsInProgress().some(inScope)
-  const tabBound = inScope(useTabBoundOperation())
+  const running = useOperationsInProgress(useStore(openedSession)).some(inScope)
+  const tabBound = inScope(useTabBoundOperation(useStore(openedSession)))
   // A live notification (a registration sweeping, a deposit in flight) spins the bell too, so its
   // progress reads off the icon the same way a running operation does.
   const hasPending = entries.some((e) => e.pending)

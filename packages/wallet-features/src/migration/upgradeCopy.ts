@@ -32,19 +32,28 @@ export const upgradeRunTitle: Record<SavingsAccount, string> = {
   savings: "Savings upgrade",
 }
 
-/** What stopped a run and what the user can do, in their terms; the cause itself goes to the console. */
-export function upgradeStopText(record: MetadataMigrationRecord): string {
+/** Why a hard halt stopped a run, and that only a report helps now. */
+const haltStopText: Record<NonNullable<MetadataMigrationRecord["halt"]>, string> = {
+  account:
+    "Your wallet setup changed after this upgrade started sending transactions, so it stopped. Report this issue so the team can look into it.",
+  reverted:
+    "A transaction in your upgrade failed, so it stopped. Report this issue so the team can look into it.",
+  recipient:
+    "The address prepared for one of your transfers no longer matches, so that transfer was not sent. Report this issue so the team can look into it.",
+}
+
+/**
+ * What stopped a run and what the user can do, in their terms; the cause itself goes to the console.
+ * `hard` is front-core's `hardHalt` of the record.
+ */
+export function upgradeStopText(record: MetadataMigrationRecord, hard: boolean): string {
   if (record.phase === "needsApproval") return "Your upgrade needs another approval to continue."
-  if (record.halt === "account")
-    return "This upgrade no longer matches your wallet setup. Try again. If it still stops, report a bug in Settings."
-  if (record.halt === "reverted")
-    return "A transaction in your upgrade failed. Try again to check whether it can continue. If it keeps failing, report a bug in Settings."
-  if (record.halt === "recipient")
-    return "The address prepared for one of your transfers no longer matches, so that transfer was not sent. Try again to check whether it can continue. If it keeps failing, report a bug in Settings."
+  if (record.halt && hard) return haltStopText[record.halt]
+  // An earlier version's halt for changed deployments: a start now prepares the upgrade again.
+  if (record.halt === "account" || (record.stale && !published(record)))
+    return "Your upgrade plan is out of date. Continue to prepare it again; you may be asked to approve again."
   if (record.stale)
-    return published(record)
-      ? "Your upgrade no longer matches what was prepared. Try again to check whether it can continue."
-      : "Your upgrade plan is out of date. Continue to prepare it again; you may be asked to approve again."
+    return "Your upgrade no longer matches what was prepared. Try again to check whether it can continue."
   if (record.refused) return "The passkey request was closed or timed out. Continue to try again."
   return "Your upgrade couldn't finish a step. Continue to try again."
 }
@@ -54,8 +63,7 @@ export function continueLabel(
   record: MetadataMigrationRecord,
   approvals = record.approvals,
 ): string {
-  if (record.phase === "needsAttention" && (record.halt || (record.stale && published(record))))
-    return "Try again"
+  if (record.phase === "needsAttention" && record.stale && published(record)) return "Try again"
   if (approvals && approvals.approved < approvals.total)
     return `Continue approving (${approvals.approved + 1} of ${approvals.total})`
   if (record.phase === "needsApproval") return "Approve and continue"
@@ -71,15 +79,17 @@ const REOPEN_PHASES: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The reopen screen for a stopped run (Figma S1 to S3): S2 once funds may have moved, S3 for a
- * stop the user may not clear by starting again, S1 otherwise.
+ * The reopen screen for a stopped run (Figma S1 to S3): S3 for a hard halt, S2 once funds may have
+ * moved, S3 for another stop the user may not clear by starting again, S1 otherwise.
  */
 export function reopenScreen(
   record: MetadataMigrationRecord,
+  hard: boolean,
 ): "left" | "finish" | "error" | undefined {
   if (!REOPEN_PHASES.has(record.phase)) return undefined
+  if (hard) return "error"
   if (record.fundsSent) return "finish"
-  if (record.halt || (record.phase === "needsAttention" && !record.refused && !record.stale))
+  if (record.phase === "needsAttention" && !record.halt && !record.refused && !record.stale)
     return "error"
   return "left"
 }

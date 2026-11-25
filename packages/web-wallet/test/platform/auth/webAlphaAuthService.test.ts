@@ -56,12 +56,12 @@ import { adoptRecoveredAccount } from "@obsidion/wallet-features/flows/identity/
 import { recordingAccounts } from "../../support/accountRecord"
 import { sessionPage } from "../../support/session"
 import { commitSecret, handOffAccount } from "../../../src/session/session"
-import type { WebSignIn } from "../../../src/features/identity/signInDeps"
+import type { WebSignIn } from "../../../src/app/signInDeps"
 
 const deviceDb = testPage().database
 
 const h = vi.hoisted(() => ({ noteBackupSignIn: vi.fn() }))
-vi.mock("../../../src/features/identity/backupSignIn", () => ({
+vi.mock("../../../src/telemetry/backupSignIn", () => ({
   noteBackupSignIn: h.noteBackupSignIn,
 }))
 

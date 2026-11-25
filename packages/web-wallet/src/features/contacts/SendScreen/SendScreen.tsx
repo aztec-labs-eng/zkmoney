@@ -6,7 +6,7 @@ import { useContactDirectory } from "../../../session/contacts"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
 import { PaylinkInfoModal, shownVariant } from "../../paylink/PaylinkInfoModal"
 import { voucherAvailable } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import { usePaylinkDeps } from "../../paylink/usePaylinkDeps"
+import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { StableCopy } from "../../../ui/StableCopy"
 import { holdOrder, recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import { useSession } from "../../../session/session"
@@ -37,7 +37,7 @@ export function SendScreen() {
   // "first-use" fronts "Send via paylink" until the user hides it; "explain" is the "Open" button.
   const [info, setInfo] = useState<"first-use" | "explain">()
   const newLink = () => navigate("/links/new")
-  const deps = usePaylinkDeps()
+  const deps = usePaylinkDeps(session)
   // Undefined while the allowance read is in flight.
   const [voucher, setVoucher] = useState<boolean>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1943

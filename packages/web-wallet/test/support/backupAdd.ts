@@ -20,11 +20,16 @@ import {
   type FasterWithdrawal,
   type FasterWithdrawalQuote,
 } from "@obsidion/front-core"
-import { isPasskeyCancelled, passkeyWritten, providerNameFor } from "@obsidion/passkey-web"
+import {
+  bytesToBase64Url,
+  isPasskeyCancelled,
+  passkeyWritten,
+  providerNameFor,
+} from "@obsidion/passkey-web"
 import type { PersistedRotationVerdict, SpendShape } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { vi } from "vitest"
-import type { BackupAddDeps } from "../../src/features/backupPasskey/backupPasskeyAdd"
+import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import type { BackupScreenPasskey } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import type { EntryConditions } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
@@ -100,19 +105,18 @@ export function makeBackupAddDeps(
   const deps: BackupAddDeps = {
     owner: OWNER,
     masterKey: () => new Uint8Array(MASTER_KEY),
-    create: (c, observe, signal) =>
-      driver(c, {
-        posture: "laptop",
-        rpId: "localhost",
-        rpName: "zk.money",
-        userName: "brave-otter-42",
-        challengeForChained: () => new Uint8Array(32),
-        observe,
-        ...(signal ? { signal } : {}),
-      }),
-    track: async (run) => {
+    create: async (save, signal) => {
       try {
-        const result = await run(ceremony, () => {})
+        const created = await driver(ceremony, {
+          posture: "laptop",
+          rpId: "localhost",
+          rpName: "zk.money",
+          userName: "brave-otter-42",
+          challengeForChained: () => new Uint8Array(32),
+          observe: () => {},
+          ...(signal ? { signal } : {}),
+        })
+        const result = await save(created)
         outcomes.push("succeeded")
         return result
       } catch (err) {
@@ -120,6 +124,7 @@ export function makeBackupAddDeps(
         throw err
       }
     },
+    passkey: { base64Url: bytesToBase64Url },
     store,
     ...(opts.seal ? { seal: opts.seal } : {}),
     now: () => ++now,

@@ -20,7 +20,7 @@ import {
 } from "@obsidion/front-core"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
-import type { PageLoaders } from "../../app/pageChain"
+import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
 import { delay } from "../delay"
 import {
   ACROSS_INPUT_TO_DAI,

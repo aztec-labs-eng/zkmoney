@@ -19,6 +19,8 @@ export default {
     "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
   passkeyNotOffered:
     "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
+  ticketPaused:
+    "paylink tickets are paused right now, so the tag is at its usual price. Your payment is claimed once you enter the wallet.",
   activate: "Activate account",
   instantAccess: "Get instant access",
   pendingTitle: {

@@ -5,7 +5,7 @@ import {
   depositAdmitted,
   refundedEntry,
 } from "@obsidion/wallet-features/registration/admission"
-import { admissionRules } from "../../../src/features/registration/askRules"
+import { admissionRules } from "../../../src/app/askRules"
 import { pendingRecord, SIPA } from "../../support/registrationFixtures"
 
 // A drawn tag: the registration is at the earned price.

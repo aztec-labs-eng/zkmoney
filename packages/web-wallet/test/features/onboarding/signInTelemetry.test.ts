@@ -10,7 +10,7 @@ import {
 } from "@obsidion/passkey-web"
 import { openSignInFlow, signInIo } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
 import { browserHost } from "../../../src/app/browserHost"
-import { signInDeps } from "../../../src/features/identity/signInDeps"
+import { signInDeps } from "../../../src/app/signInDeps"
 import { passkeyTelemetry } from "../../../src/lib/passkeyTelemetry"
 import { browserIdentityMap } from "../../../src/platform/browserPlatform"
 import { seedDeviceKeys } from "../../support/page"
@@ -26,7 +26,7 @@ import {
   unknownResult,
 } from "../../support/signIn"
 import { signInSuite } from "../../support/signInFlow"
-import { askRules } from "../../../src/features/registration/askRules"
+import { askRules } from "../../../src/app/askRules"
 
 const open = signInSuite()
 let events: PasskeyCeremonyProps[]

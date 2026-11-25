@@ -9,10 +9,12 @@ import { fireEvent } from "../../lib/analytics"
 import { isActiveTab } from "../../platform/storage/activeTab"
 import { confirmPageExit } from "../../platform/storage/walletStorage"
 import { leaveGuardCopy } from "./LeaveGuardMount.copy"
-import { useTabBoundOperation } from "./useOperations"
+import { useTabBoundOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useStore } from "@obsidion/front-core/react"
+import { openedSession } from "../../session/session"
 
 export function LeaveGuardMount(): null {
-  const flow = useTabBoundOperation()?.flow
+  const flow = useTabBoundOperation(useStore(openedSession))?.flow
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!flow) return

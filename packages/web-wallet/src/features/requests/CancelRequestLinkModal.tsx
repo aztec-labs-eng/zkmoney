@@ -5,7 +5,7 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { Modal } from "../../ui/Modal"
 import { cancelRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useSession } from "../../session/session"
-import copy from "./CancelRequestLinkModal.copy"
+import copy from "@obsidion/wallet-features/requests/CancelRequestLinkModal/CancelRequestLinkModal.copy"
 
 /**
  * Cancel an unpaid request link. Nothing on chain is revoked: a minted link stays payable until it
@@ -41,7 +41,7 @@ export function CancelRequestLinkModal({
   }
 
   return (
-    <Modal variant="bare" label="Cancel request link" onClose={onClose}>
+    <Modal variant="bare" label={copy.label} onClose={onClose}>
       <div
         style={{
           display: "flex",
@@ -51,31 +51,31 @@ export function CancelRequestLinkModal({
         }}
       >
         <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-          Cancel request?
+          {copy.title}
         </span>
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         {gone ? (
           <>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              This request was already paid or cancelled.
+              {copy.gone}
             </p>
             <PrimaryGradientButton title={copy.close} buttonStyle="secondary" onClick={onClose} />
           </>
         ) : (
           <>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              This will remove the request from your list and can't be undone.
+              {copy.warning}
             </p>
             <PrimaryGradientButton
-              title={busy ? "Cancelling…" : "Cancel request"}
+              title={busy ? copy.cancelling : copy.cancel}
               buttonStyle="danger"
               isLoading={busy}
               onClick={() => void cancel()}
             />
             <PrimaryGradientButton
-              title="Keep"
+              title={copy.keep}
               buttonStyle="secondary"
               isDisabled={busy}
               onClick={onClose}

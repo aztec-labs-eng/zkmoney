@@ -12,15 +12,25 @@ import {
   type StepsHero,
 } from "@obsidion/passkey-web"
 import { useId, useRef, useState, type ReactNode } from "react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, type IconName } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
+import { backupPasskeySettingsEnabled } from "../../config/features"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { useSession } from "../../session/session"
 import { TipRow } from "../../ui/TipRow"
 import type { GateState } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../platform/browserPlatform"
 import { SignUpChoiceSelect } from "./SignUpChoiceSelect"
-import { PHONE_CREATION, SIGN_UP_ICONS, signUpSheetOptions } from "./signUpSheetOptions"
+import { PHONE_CREATION, signUpSheetOptions } from "../../platform/auth/signUpSheetOptions"
+
+const SIGN_UP_ICONS: Readonly<Record<SignUpChoice, IconName>> = {
+  "computer": "fingerprint",
+  "1password": "lock",
+  "proton": "lock",
+  "phone": "qr-code",
+  "phone-or-key": "qr-code",
+  "key": "key",
+}
 
 /** Under Continue: the help page's list of the passkeys that work. */
 function DocsLink() {
@@ -235,7 +245,14 @@ export function PhoneSteps({
   const refusals = useStore(useSession().device, (s) => s.localRefusals)
   const sheet = useRef<SignUpOptions>(undefined)
   if (!loading && !busy && sheet.current === undefined) {
-    sheet.current = signUpSheetOptions({ creation, reach, preferred: openOn, reopened, refusals })
+    sheet.current = signUpSheetOptions({
+      creation,
+      reach,
+      preferred: openOn,
+      reopened,
+      refusals,
+      backupAddable: backupPasskeySettingsEnabled,
+    })
   }
   const [picked, setPicked] = useState<SignUpChoice>()
   const tagPill = tag && (

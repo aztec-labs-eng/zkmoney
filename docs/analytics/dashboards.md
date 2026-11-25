@@ -558,7 +558,7 @@ The tables hide groups under 5 devices, except `unknown`, and the entries, depos
 
 ### 9. Upgrade (v5 to v6)
 
-Consenting browsers only (`features/migration/migrationFunnel.ts`); the L1 value left in each v5 portal is the total. `source` is the old deployments' labels joined with `+`. Times live in the wallet store per account, so they span page loads but not browsers.
+Consenting browsers only (`wallet-features/src/flows/migration/useMigrationFunnel.ts`); the L1 value left in each v5 portal is the total. `source` is the old deployments' labels joined with `+`. Times live in the wallet store per account, so they span page loads but not browsers.
 
 | Event | Props | Fires |
 | --- | --- | --- |
