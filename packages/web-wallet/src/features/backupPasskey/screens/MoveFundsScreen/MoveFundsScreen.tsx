@@ -1,7 +1,6 @@
 import { useState, type Ref } from "react"
 import {
   backupFundingQuote,
-  savingsTotal,
   untippedFunding,
   type BackupFundingQuote,
   type BalanceView,
@@ -21,6 +20,7 @@ import {
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
 import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { reportPaySubmitted } from "../../backupFunnel"
+import { selectMoving, type MovingPart } from "../../moving"
 import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupPayFacts,
@@ -96,10 +96,7 @@ export function MoveFundsScreen({
   const amount = usdFromCents(cost.total)
   const usd = (atomic: bigint | undefined) =>
     atomic === undefined ? undefined : hidden ? HIDDEN_BALANCE : usdAtomicFloor(atomic)
-  const main = balance === undefined ? undefined : balance > funding ? balance - funding : 0n
-  // An account with no Savings line has nothing there to move.
-  const saved = savings.lines.length === 0 ? 0n : savingsTotal(savings)
-  const moving = main === undefined || saved === undefined ? undefined : main + saved
+  const moving = selectMoving(balance, savings, funding, pay.refunds)
   // The whole wait, from paying to the backup installed, at the speed the tip buys.
   const etaSeconds = pay.eta && (proverTip > 0n ? pay.eta.tipped : pay.eta.standard)
   const speed = offer ? (
@@ -115,18 +112,13 @@ export function MoveFundsScreen({
   ) : choice.loading ? (
     <SpeedCheckingPill />
   ) : undefined
-  const parts = [
-    { label: copy.main, value: usd(main) ?? "" },
-    ...(saved !== undefined && saved > 0n ? [{ label: copy.savings, value: usd(saved)! }] : []),
-    ...(pay.refunds > 0
-      ? [
-          {
-            label: pay.refunds === 1 ? copy.link : fmt(copy.links, { count: pay.refunds }),
-            value: copy.linksValue,
-          },
-        ]
-      : []),
-  ]
+  const part = (p: MovingPart) =>
+    p.kind === "links"
+      ? {
+          label: p.count === 1 ? copy.link : fmt(copy.links, { count: p.count }),
+          value: copy.linksValue,
+        }
+      : { label: copy[p.kind], value: usd(p.atomic) ?? "" }
   return (
     <SheetShell
       ref={ref}
@@ -159,7 +151,11 @@ export function MoveFundsScreen({
     >
       <FactBox
         facts={[
-          { label: copy.moving, value: usd(moving) ?? "", breakdown: parts },
+          {
+            label: copy.moving,
+            value: usd(moving.total) ?? "",
+            breakdown: moving.parts.map(part),
+          },
           {
             label: copy.fee,
             value: usdFromCents(cost.fee),
