@@ -23,7 +23,13 @@ const reads =
     return { total: usd(dollars), count }
   }
 
-function mount(options: { source?: Partial<CardSource>; amount?: number } = {}) {
+function mount(
+  options: {
+    source?: Partial<CardSource>
+    amount?: number
+    copyText?: (text: string) => Promise<boolean>
+  } = {},
+) {
   const root = document.createElement("div")
   document.body.append(root)
   const ticks: (() => void)[] = []
@@ -40,6 +46,7 @@ function mount(options: { source?: Partial<CardSource>; amount?: number } = {}) 
     walletOrigin: WALLET,
     source: async () => source,
     openTab,
+    copyText: options.copyText,
     every: (ms, run) => {
       expect(ms).toBe(REFRESH_MS)
       ticks.push(run)
@@ -98,5 +105,19 @@ describe("the donation card", () => {
     input.dispatchEvent(new Event("input"))
     card.donate()?.click()
     expect(card.openTab).toHaveBeenCalledWith(donateUrl(WALLET, LINK, MAX_DOLLARS))
+  })
+
+  it("framed by another site, copies the chosen amount's wallet link and opens nothing", async () => {
+    const copyText = vi.fn(async () => false)
+    const card = mount({ amount: 75, copyText })
+    await settle()
+    expect(card.donate()).toBeNull()
+    card.root.querySelector<HTMLButtonElement>("button.donate")!.click()
+    await settle()
+    expect(copyText).toHaveBeenCalledWith(donateUrl(WALLET, LINK, 75))
+    expect(card.openTab).not.toHaveBeenCalled()
+    expect(card.root.querySelector<HTMLInputElement>(".copy-field")?.value).toBe(
+      donateUrl(WALLET, LINK, 75),
+    )
   })
 })

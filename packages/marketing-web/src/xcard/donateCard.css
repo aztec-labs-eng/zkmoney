@@ -338,6 +338,38 @@ body {
   text-underline-offset: 2px;
 }
 
+.hint {
+  display: grid;
+  gap: 8px;
+  color: #fdfdfd;
+  font: 700 17px/22px var(--sen);
+  text-align: center;
+}
+
+.donate.copy {
+  justify-self: center;
+  width: auto;
+  height: 40px;
+  padding: 0 20px;
+  font: 700 15px/18px var(--sen);
+}
+
+.copy-field {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid #ffffff24;
+  border-radius: 12px;
+  background-color: #ffffff0f;
+  color: #fdfdfd;
+  font: 12px/16px ui-monospace, monospace;
+}
+
+button.donate {
+  width: 100%;
+  cursor: pointer;
+}
+
 .opened {
   display: grid;
   gap: 4px;

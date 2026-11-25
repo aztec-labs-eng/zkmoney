@@ -25,6 +25,8 @@ function utmParams(querystring) {
 // (the site's /xcard/donate/index.html: S3 serves no folder index), with a link to finish in the wallet. The card and the wallet check
 // the link in full; these caps only bound what is templated.
 const DONATION_FIELDS = ['to', 'title', 'terms', 'amount'];
+// Link previewers read the share page's card tags; a person goes straight on to the wallet.
+const PREVIEWER = /Twitterbot|facebookexternalhit|Slackbot|Discordbot|TelegramBot|WhatsApp|LinkedInBot|Embedly|bot\b|crawler|spider/i;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const AMOUNT = /^\d{1,6}$/;
 const MAX_TITLE = 64;
@@ -119,6 +121,14 @@ function handler(event) {
         statusCode: 301,
         statusDescription: 'Moved Permanently',
         headers: { location: { value: APEX + '/d?' + query } },
+      };
+    }
+    const agent = ((request.headers || {})['user-agent'] || {}).value;
+    if (agent && !PREVIEWER.test(agent)) {
+      return {
+        statusCode: 302,
+        statusDescription: 'Found',
+        headers: { location: { value: WALLET + '/d?' + query } },
       };
     }
     return {

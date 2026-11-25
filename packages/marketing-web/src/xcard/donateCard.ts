@@ -1,7 +1,9 @@
 /**
  * The donation card X shows as a Player Card: the total a link has raised, read again every 10 s
  * while the page is visible, and a Donate button that opens zk.money in a new tab, where the donor's
- * passkey confirms it. The total counts up as it lands, and each new donation pulses it.
+ * passkey confirms it. The total counts up as it lands, and each new donation pulses it. Framed by
+ * another site, such as X, a new tab keeps that site's sandbox, which the wallet refuses to load in,
+ * so the card asks for the post's link instead and offers to copy the wallet's.
  */
 import type { DonationLink } from "@obsidion/sdk/donation"
 import copy from "./donateCard.copy"
@@ -36,6 +38,8 @@ export interface DonateCardOptions {
   source: (link: DonationLink) => Promise<CardSource>
   /** Opens a URL in a new tab; false when the browser refused, so the link's own target opens it. */
   openTab: (url: string) => boolean
+  /** Copies text to the clipboard; set only where the card can't open the wallet. */
+  copyText?: (text: string) => Promise<boolean>
   every: (ms: number, run: () => void) => void
   reducedMotion: () => boolean
   frame: (step: (now: number) => void) => void
@@ -74,6 +78,8 @@ export function mountDonateCard(options: DonateCardOptions): void {
       : String(options.amount)
   /** The amount sent to zk.money, once Donate opened it. */
   let opened: number | undefined
+  /** The wallet link last copied, or the one the clipboard refused, which is then shown to copy by hand. */
+  let copied: { url: string; ok: boolean } | undefined
   let source: CardSource | undefined
   let reading = false
   /** The total on screen, which only ever goes up. */
@@ -173,7 +179,23 @@ export function mountDonateCard(options: DonateCardOptions): void {
     if (dollars > MAX_DOLLARS) {
       return el("div", "donate blocked", copy.overMax(formatDollars(MAX_DOLLARS)))
     }
-    return openLink("donate", copy.donate(formatDollars(dollars)), dollars)
+    if (!options.copyText) return openLink("donate", copy.donate(formatDollars(dollars)), dollars)
+    const url = donateUrl(walletOrigin, link, dollars)
+    const label = copied?.ok && copied.url === url ? copy.copied : copy.copyLink
+    const button = el("button", { className: "donate secondary copy", type: "button" }, label)
+    button.addEventListener("click", async () => {
+      copied = { url, ok: await options.copyText!(url) }
+      showActions()
+    })
+    return button
+  }
+
+  const copyHint = () => {
+    if (!copied || copied.ok)
+      return el("div", "hint", copied ? copy.pasteToDonate : copy.tapPostLink)
+    const field = el("input", { className: "copy-field", readOnly: true, value: copied.url })
+    field.addEventListener("focus", () => field.select())
+    return el("div", "hint", copy.copyByHand, field)
   }
 
   const amountChoice = () => {
@@ -223,6 +245,10 @@ export function mountDonateCard(options: DonateCardOptions): void {
     )
 
   const showActions = () => {
+    if (options.copyText) {
+      actions.replaceChildren(amountChoice(), copyHint(), donateButton(), footer())
+      return
+    }
     if (opened === undefined) {
       actions.replaceChildren(amountChoice(), donateButton(), footer())
       return

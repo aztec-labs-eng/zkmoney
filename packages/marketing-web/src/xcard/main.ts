@@ -17,6 +17,31 @@ const fit = () =>
 addEventListener("resize", fit)
 fit()
 
+// Framed by another site, such as X: a tab opened from here keeps its sandbox, and the wallet
+// won't load in one.
+const framedElsewhere = (() => {
+  if (window.top === window) return false
+  try {
+    return !window.top!.location.href
+  } catch {
+    return true
+  }
+})()
+
+const copyText = async (text: string) => {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    const area = Object.assign(document.createElement("textarea"), { value: text, readOnly: true })
+    document.body.append(area)
+    area.select()
+    const done = document.execCommand("copy")
+    area.remove()
+    return done
+  }
+}
+
 const motion = matchMedia("(prefers-reduced-motion: reduce)")
 mountDonateCard({
   root: document.getElementById("card")!,
@@ -29,6 +54,7 @@ mountDonateCard({
     if (tab) tab.opener = null
     return tab !== null
   },
+  copyText: framedElsewhere ? copyText : undefined,
   every: (ms, run) => setInterval(run, ms),
   reducedMotion: () => motion.matches,
   frame: (step) => requestAnimationFrame(step),
