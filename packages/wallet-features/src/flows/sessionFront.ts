@@ -176,7 +176,6 @@ import { createContactsByL2 } from "./contacts/inboxPorts"
 import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
 import type { PaylinkPage, PendingDepositsDevice } from "./paylink/sponsoredPaylink"
 import { activityReads, contactActivity, feedBase, feedSources } from "./feedSources"
-import type { BackupPasskeyDeps } from "./backupPasskey/backupPasskeyAdd"
 import type { CatchUpAuth, CatchUpDeps } from "./identity/movedAccountCatchUp"
 import type { UpgradeLockPage } from "./migration/upgradeLock"
 import type { ShownAddress } from "../sipa/depositTarget"
@@ -398,7 +397,7 @@ export type SessionFrontPage = SessionCore["page"] &
   PaylinkPage &
   FrontPage
 
-/** The parts that are the page's own: the front adds them, typed as it declares them. */
+/** The parts the front adds, typed as it declares them: the page's own, and what only it builds. */
 type PageParts =
   | "auth"
   | "device"
@@ -409,6 +408,7 @@ type PageParts =
   | "onboardingMock"
   | "demoDepositAddress"
   | "contractAddresses"
+  | "backupPasskeyDeps"
 
 /**
  * The parts `sessionFront` builds whose `SessionParts` entry the hook that reads them declares, typed
@@ -441,8 +441,6 @@ export type FrontCatchUpSession = SessionCore &
 export interface FrontPorts {
   /** The catch-up's sign-in, snapshot and reload, which read the front's session holder. */
   catchUp: Pick<CatchUpDeps<FrontCatchUpSession>, "signInDeps" | "applySnapshot" | "reload">
-  /** The backup passkey's add and rotation deps, over the front's passkey and links. */
-  backupPasskeyDeps: BackupPasskeyDeps
   /** The account can add a backup passkey from Settings; false when missing. */
   backupPasskeySettings?: boolean
   /** Demo mode: a claim's verdict skips the upgrade lock; false when missing. */
@@ -1124,8 +1122,6 @@ export function sessionFront(
       fasterOffer,
       /** When a backup add's funding is released, by its landing. */
       backupAddRelease,
-      /** The backup passkey's add and rotation deps, over the front's passkey and links. */
-      backupPasskeyDeps: front.backupPasskeyDeps,
       /** The session's driver of its saved rotations, which `BackupRotationMount` starts. */
       rotationDriver: new RotationDriver(),
       /** The moves' commands; null for a visitor. */

@@ -22,13 +22,12 @@ export const webPorts = (): FrontPorts => ({
     applySnapshot: (session, snapshot) => signedInAccount(session).apply(snapshot),
     reload: reloadIfSessionSwitched,
   },
-  backupPasskeyDeps: { add: buildBackupAddDeps, flow: buildBackupFlowDeps },
   backupPasskeySettings: backupPasskeySettingsEnabled,
   demo: isDemoMode(),
   markWalletOpened,
 })
 
-/** Builds the web's part of each session over `page`, with `ports`, and adds the page's own parts. */
+/** Builds the web's part of each session over `page`, with `ports`, and adds the parts the web types. */
 export function webFront(page: Page, ports: FrontPorts = webPorts()): SessionFront {
   return (core, account, shared) => {
     const work = sessionFront(page, ports, core, account, shared)
@@ -45,6 +44,8 @@ export function webFront(page: Page, ports: FrontPorts = webPorts()): SessionFro
         claims: page.claims,
         onboardingMock: page.onboardingMock,
         demoDepositAddress: page.demoDepositAddress,
+        /** The backup passkey's add and rotation deps, over the web's passkey and links. */
+        backupPasskeyDeps: { add: buildBackupAddDeps, flow: buildBackupFlowDeps },
         /** The contracts the settings list, read while a view subscribes. */
         contractAddresses: contractAddresses(page.query, { contractService, wallet }),
       }),
