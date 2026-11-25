@@ -13,12 +13,11 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactElement,
   type ReactNode,
 } from "react"
-import { Keyboard, ScrollView, StyleSheet, type ScrollViewInstance } from "react-native"
+import { ScrollView, StyleSheet, View } from "react-native"
 import { useSheetContentHeight } from "./sheetHeight"
 import { NO_SHEET, settle, view, type PresenceState } from "./sheetPresence"
 import { usePalette } from "./theme"
@@ -26,6 +25,8 @@ import { space } from "./tokens"
 
 export interface SheetProps {
   children: ReactNode
+  /** The sheet's main action. It stays in view below the content, which scrolls above it. */
+  footer?: ReactNode
   /** Without it the sheet stays up until the page takes it down, as while a payment is sent. */
   onClose?(): void
 }
@@ -43,19 +44,14 @@ const PresenceContext = createContext<Presence | undefined>(undefined)
 
 /**
  * A modal sheet over the screen: the web wallet's `Modal`, at the foot of a phone. It is the
- * system's own sheet, which keeps what it holds above the keyboard. Where the keyboard leaves too
- * little room for all of it, as on iPhone Duo's folded display, it scrolls to its end, where its main
- * button is, as the keyboard comes up. Show it inside `Sheet.Presence`, which keeps it on screen
- * until iOS has dismissed it.
+ * system's own sheet, which keeps what it holds above the keyboard. Its `footer` stays in view
+ * when the keyboard leaves too little room for all of it, as on iPhone Duo's folded display, and
+ * the content above it scrolls. Show it inside `Sheet.Presence`, which keeps it on screen until iOS
+ * has dismissed it.
  */
-export function Sheet({ children, onClose }: SheetProps) {
+export function Sheet({ children, footer, onClose }: SheetProps) {
   const { color } = usePalette()
   const maxHeight = useSheetContentHeight()
-  const scroll = useRef<ScrollViewInstance>(null)
-  useEffect(() => {
-    const shown = Keyboard.addListener("keyboardDidShow", () => scroll.current?.scrollToEnd())
-    return () => shown.remove()
-  }, [])
   const presence = useContext(PresenceContext)
   const hold = presence?.hold
   useEffect(() => hold?.(), [hold])
@@ -83,15 +79,17 @@ export function Sheet({ children, onClose }: SheetProps) {
       >
         <Group modifiers={modifiers}>
           <RNHostView matchContents={{ vertical: true }}>
-            <ScrollView
-              ref={scroll}
-              style={{ maxHeight }}
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.body}
-            >
-              {children}
-            </ScrollView>
+            <View style={{ maxHeight }}>
+              <ScrollView
+                style={styles.scroll}
+                bounces={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={[styles.body, !!footer && styles.overFooter]}
+              >
+                {children}
+              </ScrollView>
+              {footer && <View style={styles.footer}>{footer}</View>}
+            </View>
           </RNHostView>
         </Group>
       </BottomSheet>
@@ -134,5 +132,8 @@ Sheet.Presence = Presence
 
 const styles = StyleSheet.create({
   host: { position: "absolute" },
+  scroll: { flexGrow: 0, flexShrink: 1 },
   body: { gap: space[24], padding: space[16], paddingTop: space[24] },
+  overFooter: { paddingBottom: 0 },
+  footer: { gap: space[12], padding: space[16], paddingTop: space[24] },
 })
