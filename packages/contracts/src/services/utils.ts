@@ -195,3 +195,13 @@ export const getBroadcasterArtifact = (): Promise<ContractArtifact> => {
   )
   return _cachedBroadcasterArtifact
 }
+
+/** Loads the pinned name-notification test contract artifact, for the app e2e suites. Cached once per process. */
+let _cachedNameNotificationTestArtifact: Promise<ContractArtifact> | null = null
+
+export const getNameNotificationTestArtifact = (): Promise<ContractArtifact> => {
+  _cachedNameNotificationTestArtifact ??= import(
+    "../artifacts/lazy/name_notification_test_contract.js"
+  ).then((m) => loadContractArtifact(m.default as unknown as NoirCompiledContract))
+  return _cachedNameNotificationTestArtifact
+}

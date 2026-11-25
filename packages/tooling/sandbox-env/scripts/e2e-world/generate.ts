@@ -90,6 +90,9 @@ const env = {
   CI: "true",
   // The world deploys no vault holding, nor the executor they move through.
   OXIDE_SANDBOX_VAULTS: "0",
+  // The world's L1 is the in-process L1 sim, which the roots' CLIs cannot deploy on yet: Oxide's run_local_bridges
+  // forks the L1 with anvil to measure its pins, and `cast codehash` reads eth_getProof. The world keeps the old path.
+  OXIDE_SANDBOX_OLD_PATH: "1",
   OXIDE_SANDBOX_RESOLVER_GATEWAY_URL: `${PLACEHOLDERS.resolver}/{sender}/{data}.json`,
   OXIDE_SANDBOX_ENCLAVE_URL: `${PLACEHOLDERS.enclave}/rpc`,
   OXIDE_SANDBOX_ACCOUNT_SERVICE_URL: PLACEHOLDERS.account,

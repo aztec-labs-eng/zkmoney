@@ -29,6 +29,8 @@ packages:
   - packages/desktop-download-web
   - packages/design-system
   - packages/e2e-harness
+  # The app e2e suites moved from Oxide, on Oxide's bridge e2e harness.
+  - packages/app-e2e
   - packages/lint-config
   # Operator and developer tooling: deployment, local environments, and the package graph check.
   - packages/tooling/*
@@ -81,3 +83,10 @@ packages:
   - vendor/oxide/yarn-project/noir-contracts.js
   - vendor/oxide/yarn-project/oxide-client
   - vendor/oxide/yarn-project/telemetry
+  # Oxide's bridge e2e harness and the two packages it imports, for @obsidion/app-e2e only.
+  - vendor/oxide/yarn-project/end-to-end
+  - vendor/oxide/yarn-project/deploy-lib
+  - vendor/oxide/yarn-project/snapshot-service
+  # Oxide's deployer, for sandbox-env's local bridges only (`run_local_bridges --prebuilt`). Nothing on zk.money's
+  # deploy path imports it.
+  - vendor/oxide/deployer

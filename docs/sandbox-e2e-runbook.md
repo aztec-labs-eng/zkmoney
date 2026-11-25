@@ -27,7 +27,7 @@ Each step names the terminal it runs in:
 
 ## 2. Bring the stack up
 
-1. [A] Fresh chain (about 2½ min on 8 vCPUs after `pnpm bootstrap`, whether or not `noir-contracts.js` and the relayer and resolver runtimes are already built; logs in `/tmp/webwallet-sandbox-logs/`):
+1. [A] Fresh chain (about 2½ min on 8 vCPUs after `pnpm bootstrap`, whether or not `noir-contracts.js` is already built; logs in `/tmp/webwallet-sandbox-logs/`):
    ```shell
    pnpm sandbox:down --wipe && pnpm sandbox:up
    ```
@@ -324,7 +324,7 @@ Teardown exits non-zero while a sandbox port still has a listener. It polls for 
 | The wallet refuses to prove a refund (stub circuit) | refund circuits not extracted | §2b step 3 |
 | Blank page, or a `SyntaxError` / "sourcemap points to missing source files" | stale `dist` from another branch or pin | §2b |
 | Nothing on 5070; `servers.log` says `all mode requires OXIDE_RESOLVER_REDIS_URL` | no redis | start Docker; the launcher runs redis from `packages/tooling/sandbox-env/resolver-service/docker-compose.yml` |
-| `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` drifted from the vendored relayer CLI | rename the flag in `run.sh`; see `runtime/yarn-project/oxide-relayer/src/cli/options.ts` |
+| `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` drifted from the relayer CLI | rename the flag in `run.sh`; see `packages/backend/oxide-relayer/src/cli/options.ts` |
 | `fund:sipa` errors `at/below deposit fee` | amount under the 0.25 DAI fee | raise `--amount`, or pass `--allowBelowFee` |
 | `no wallet is registered as "<tag>.sandbox.oxide"` | tag never claimed, or a different handle | check the handle, or pass `--sipa <address>` |
 | Withdrawal burns, nothing lands on L1; relayer logs `l1_operation_deferred` (`evaluation_error` / `unprofitable`) | stack deployed before the relayer price-feed etch | [A] §2 step 1, or run the escrow by hand (§6) |

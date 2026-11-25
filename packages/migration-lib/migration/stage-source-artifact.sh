@@ -1,53 +1,60 @@
 #!/usr/bin/env bash
-# Stages a source artifact from a checkout that `./bootstrap.sh` built: the runner of that checkout, with its own Node,
-# its old-toolchain binaries, its built code and the Barretenberg reference strings. The artifact needs nothing from
-# the machine that runs it except the system directories of PATH.
+# Stages a source artifact from a checkout that `pnpm bootstrap` and `pnpm --filter @obsidion/oxide-build
+# build:e2e-harness` built: the checkout's runner (packages/app-e2e/src/migration_runner), which runs with tsx, its
+# toolchain's forge and solc, and the Barretenberg reference strings.
 #
 # Usage: packages/migration-lib/migration/stage-source-artifact.sh [--from-checkout] <built checkout> <new stage directory>
 #
+# A release artifact runs without its checkout: the stage holds a copy of what the runner reads (runner-files.mjs) in
+# the checkout's layout, and the script refuses a stage with a link out of it. A release stages a committed tree.
 # `--from-checkout` stages the code under test for the current-code source, in which the current code migrates from
-# itself to a second copy of itself. It allows uncommitted changes, because the checkout is not a release and nothing
-# pins it.
+# itself to a second copy of itself. It links the checkout, so it runs only on the machine that staged it, and it
+# allows uncommitted changes, because the checkout is not a release and nothing pins it.
 set -euo pipefail
 
-from_checkout=false
+from_checkout=0
 if [ "${1:-}" = "--from-checkout" ]; then
-  from_checkout=true
+  from_checkout=1
   shift
 fi
 if [ "$#" -ne 2 ]; then
   echo "Usage: $0 [--from-checkout] <built checkout> <new stage directory>" >&2
   exit 2
 fi
-checkout=$(cd "$1" && pwd)
+checkout=$(cd "$1" && pwd -P)
 stage=$2
 if [ -e "$stage" ]; then
   echo "The stage directory $stage exists. Give a new directory." >&2
   exit 1
 fi
+if [ "$from_checkout" = 0 ] && ! git -C "$checkout" diff --quiet HEAD --; then
+  echo "The checkout has uncommitted changes, and a release stages a committed tree." >&2
+  exit 1
+fi
 
-# shellcheck source=../aztec-toolchain.sh
-source "$checkout/aztec-toolchain.sh"
-toolchain="$HOME/.aztec/versions/$AZTEC_TOOLCHAIN_VERSION"
+aztec_version=$(grep -m 1 '"update-versions":' "$checkout/package.json" | grep -o -- "--newVersion [0-9a-zA-Z.-]*" |
+  awk '{print $2}' | sed 's/^v//')
+toolchain="$HOME/.aztec/versions/$aztec_version"
 if [ ! -x "$toolchain/internal-bin/forge" ]; then
-  echo "The Aztec toolchain $AZTEC_TOOLCHAIN_VERSION is not installed. Run: aztec-up install $AZTEC_TOOLCHAIN_VERSION" >&2
+  echo "The Aztec toolchain $aztec_version is not installed. Run: aztec-up install $aztec_version" >&2
   exit 1
 fi
 
 commit=$(git -C "$checkout" rev-parse HEAD)
-if [ "$from_checkout" = false ] && [ -n "$(git -C "$checkout" status --porcelain --untracked-files=no)" ]; then
-  echo "The checkout at $checkout has uncommitted changes. An artifact must match its commit." >&2
+app=packages/app-e2e
+tsx=$app/node_modules/tsx/dist/esm/index.mjs
+if [ ! -f "$checkout/$tsx" ]; then
+  echo "The checkout has no tsx at $checkout/$tsx. Run pnpm install first." >&2
   exit 1
 fi
-runner="$checkout/yarn-project/end-to-end/dest/src/migration_runner/main.js"
-if [ ! -f "$runner" ]; then
-  echo "The checkout has no built source runner at $runner. Run ./bootstrap.sh first." >&2
+if [ ! -d "$checkout/vendor/oxide/yarn-project/end-to-end/dest" ]; then
+  echo "The checkout has no built e2e harness. Run: pnpm --filter @obsidion/oxide-build build:e2e-harness" >&2
   exit 1
 fi
 
 # The Aztec L1 deploy runs forge, and forge needs the solc release that the Aztec L1 contracts pin. The artifact
 # bundles it, so forge never downloads a compiler.
-foundry_toml=$(ls "$checkout"/yarn-project/node_modules/@aztec*/l1-artifacts/l1-contracts/foundry.toml)
+foundry_toml=$(ls "$checkout"/node_modules/.pnpm/@aztec-foundation+l1-artifacts@*/node_modules/@aztec-foundation/l1-artifacts/l1-contracts/foundry.toml | head -1)
 solc_version=$(sed -n 's/^solc_version = "\(.*\)"$/\1/p' "$foundry_toml")
 if [ -z "$solc_version" ]; then
   echo "$foundry_toml pins no solc_version." >&2
@@ -74,29 +81,43 @@ fi
 
 node_bin=$(node -p process.execPath)
 if [ "$("$node_bin" -p 'process.versions.node.split(".")[0]')" != "24" ]; then
-  echo "Stage with Node 24, the version that yarn-project targets. Found $("$node_bin" --version)." >&2
+  echo "Stage with Node 24, the version that the workspace targets. Found $("$node_bin" --version)." >&2
   exit 1
 fi
 platform=$("$node_bin" -p 'process.platform + "-" + process.arch')
 
-echo "Staging oxide $commit on Aztec $AZTEC_TOOLCHAIN_VERSION ($platform) into $stage"
-mkdir -p "$stage/bin" "$stage/toolchain" "$stage/noir-projects"
+echo "Staging the checkout at $commit on Aztec $aztec_version ($platform) into $stage"
+mkdir -p "$stage/bin" "$stage/toolchain"
 cp "$node_bin" "$stage/bin/node"
 # The Aztec L1 deploy runs forge with the bundled solc. The runner never starts anvil: the host owns the L1.
 cp "$toolchain/internal-bin/forge" "$stage/toolchain/forge"
 cp "$solc_bin" "$stage/toolchain/solc"
-rsync -a \
-  --exclude='/.yarn/cache' --exclude='.eslintcache' --exclude='/node_modules/.cache' --exclude='coverage' \
-  "$checkout/yarn-project/" "$stage/yarn-project/"
-for target in "$checkout"/noir-projects/*/target; do
-  package=$(basename "$(dirname "$target")")
-  mkdir -p "$stage/noir-projects/$package/target"
-  cp "$target"/*.json "$stage/noir-projects/$package/target/"
-done
+if [ "$from_checkout" = 1 ]; then
+  ln -s "$checkout" "$stage/checkout"
+else
+  mkdir "$stage/checkout"
+  node "$checkout/packages/migration-lib/migration/runner-files.mjs" "$checkout" |
+    tar -C "$checkout" -cf - --files-from=- | tar -C "$stage/checkout" -xf -
+  # The copy keeps pnpm's links, which must all resolve inside the stage.
+  node -e '
+    const { lstatSync, readdirSync, readlinkSync } = require("node:fs")
+    const { dirname, join, resolve, sep } = require("node:path")
+    const root = resolve(process.argv[1]) + sep
+    const walk = (dir) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name)
+        if (entry.isSymbolicLink()) {
+          const target = resolve(dirname(path), readlinkSync(path))
+          if (!target.startsWith(root)) throw new Error(path + " links out of the stage, to " + target)
+        } else if (entry.isDirectory()) walk(path)
+      }
+    }
+    walk(process.argv[1])' "$stage/checkout"
+fi
 # The CRS cache outlives the stage, so a later staging on this machine, or a CI cache restore, skips the download.
 crs_cache="$HOME/.cache/oxide-migration/crs"
 for attempt in 1 2 3; do
-  if CRS_PATH="$crs_cache" "$stage/bin/node" "$stage/yarn-project/end-to-end/dest/src/migration_runner/prepare_crs.js"; then
+  if CRS_PATH="$crs_cache" "$stage/bin/node" --import="$checkout/$tsx" "$checkout/$app/src/migration_runner/prepare_crs.ts"; then
     break
   fi
   if [ "$attempt" = 3 ]; then
@@ -111,21 +132,29 @@ cat > "$stage/artifact.json" <<JSON
 {
   "format": 1,
   "oxideCommit": "$commit",
-  "aztecVersion": "$AZTEC_TOOLCHAIN_VERSION",
+  "aztecVersion": "$aztec_version",
   "protocols": [1, 2],
   "platform": "$platform",
-  "command": ["./bin/node", "--no-warnings", "./yarn-project/end-to-end/dest/src/migration_runner/main.js"],
+  "command": [
+    "./bin/node",
+    "--no-warnings",
+    "--conditions=source",
+    "--import=./checkout/$tsx",
+    "./checkout/$app/src/migration_runner/main.ts"
+  ],
   "env": {
     "FORGE_BIN": "\${ARTIFACT_ROOT}/toolchain/forge",
     "FOUNDRY_SOLC": "\${ARTIFACT_ROOT}/toolchain/solc",
     "FOUNDRY_OFFLINE": "true",
     "CRS_PATH": "\${ARTIFACT_ROOT}/crs",
     "OXIDE_MIGRATION_RUNNER_COMMIT": "$commit",
-    "OXIDE_MIGRATION_RUNNER_AZTEC_VERSION": "$AZTEC_TOOLCHAIN_VERSION",
-    "LOG_LEVEL": "info"
+    "OXIDE_MIGRATION_RUNNER_AZTEC_VERSION": "$aztec_version",
+    "LOG_LEVEL": "info",
+    "NODE_BACKEND": "js"
   }
 }
 JSON
 
-"$stage/bin/node" "$stage/yarn-project/migration-lib/dest/check_artifact.js" "$stage"
+"$stage/bin/node" --conditions=source --import="$checkout/$tsx" \
+  "$checkout/packages/migration-lib/src/check_artifact.ts" "$stage"
 du -sh "$stage"

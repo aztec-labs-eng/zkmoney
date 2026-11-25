@@ -15,6 +15,9 @@
  * be deployed at the current oxide pin: its SIPA factory is adopted as is, and one from before the
  * add-passkey intent cannot bless B's add-passkey implementation.
  *
+ * B deploys on the old path (deployLocalOxideSandbox), not on the roots: Oxide's run_local_bridges
+ * cannot yet adopt an earlier generation's shared contracts.
+ *
  * Usage: pnpm oxide:sandbox:roll-portal [--no-relayers] [--source-node <A's node>]
  */
 import { execFileSync, spawn } from "child_process"
@@ -44,10 +47,8 @@ import { selectDeployment } from "@obsidion/core/oxide"
 import {
   nextSandboxLabel,
   readSandboxManifest,
-  readable,
   sandboxDeployment,
   sandboxManifest,
-  sandboxManifestDocument,
   sandboxPortal,
   sandboxTuple,
   upsertDeployment,
@@ -123,7 +124,8 @@ Wait until Home shows the notes, then run this.`)
   const live = readSandboxManifest(manifestPath)
   const retiringPortal = values.portal ?? sandboxPortal()
   const retiringTuple = sandboxTuple(live, retiringPortal)
-  const retiring = selectDeployment(readable(live), { portal: retiringPortal })
+  const retiring = selectDeployment(live, { portal: retiringPortal })
+  const retiringDeployment = live.deployments.find((d) => d.label === retiring.label)!
 
   const rollupOf = async (url: string) =>
     String((await createAztecNodeClient(url).getNodeInfo()).rollupVersion)
@@ -145,7 +147,14 @@ Wait until Home shows the notes, then run this.`)
   atomicWrite(
     historicPath,
     `${JSON.stringify(
-      sandboxManifestDocument(sandboxManifest([{ ...retiring, portal: retiringTuple.portal }])),
+      sandboxManifest([
+        {
+          ...retiringDeployment,
+          bridges: retiringDeployment.bridges.filter(
+            (bridge) => bridge.portal.toLowerCase() === retiringTuple.portal.toLowerCase(),
+          ),
+        },
+      ]),
       null,
       2,
     )}\n`,
@@ -178,7 +187,7 @@ Wait until Home shows the notes, then run this.`)
     adoptingShared: true,
   })
 
-  const [rolledIn] = sandboxDeployment(outputs, {
+  const rolledIn = sandboxDeployment(outputs, {
     label: nextSandboxLabel(live),
     deployedAtBlock,
     enclaveUrl: retiringTuple.enclaveUrl,
@@ -194,22 +203,23 @@ Wait until Home shows the notes, then run this.`)
     fpcBeneficiarySalt: str(retiring.fpcBeneficiarySalt),
   })
   const rolled = upsertDeployment(live, rolledIn)
-  sandboxTuple(rolled, rolledIn.portal)
-  atomicWrite(manifestPath, `${JSON.stringify(sandboxManifestDocument(rolled), null, 2)}\n`)
+  const rolledPortal = rolledIn.bridges.at(-1)!.portal
+  sandboxTuple(rolled, rolledPortal)
+  atomicWrite(manifestPath, `${JSON.stringify(rolled, null, 2)}\n`)
   for (const [key, value] of [
-    ["OXIDE_PORTAL", rolledIn.portal],
+    ["OXIDE_PORTAL", rolledPortal],
     ["AZTEC_NODE_URL", aztecNodeUrl],
   ] as const) {
     atomicWrite(RELAYER_ENV_PATH, withDotenvValue(RELAYER_ENV_PATH, key, value))
   }
   console.log(`Wrote rolled sandbox manifest: ${manifestPath}`)
-  console.log(`  current portal ${rolledIn.portal}`)
+  console.log(`  current portal ${rolledPortal}`)
   console.log(
     `  historic portal ${retiringTuple.portal} (deployments[${rolled.deployments.length - 1}])`,
   )
 
   try {
-    await registerSandboxEnclaveFromManifest(manifestPath, rolledIn.portal)
+    await registerSandboxEnclaveFromManifest(manifestPath, rolledPortal)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.warn(
@@ -225,7 +235,7 @@ Wait until Home shows the notes, then run this.`)
   try {
     const redeploy = () =>
       deploySandboxContracts(["--version", CONTRACT_SERVICE_VERSION], {
-        OXIDE_PORTAL: rolledIn.portal,
+        OXIDE_PORTAL: rolledPortal,
       })
     try {
       redeploy()
@@ -241,7 +251,7 @@ Wait until Home shows the notes, then run this.`)
   } catch {
     console.warn(
       "ClaimFPC redeploy failed — sponsored calls on portal B will be rejected. Retry with: " +
-        `OXIDE_PORTAL=${rolledIn.portal} pnpm --dir packages/tooling/sandbox-env deploy:contracts --version ${CONTRACT_SERVICE_VERSION}`,
+        `OXIDE_PORTAL=${rolledPortal} pnpm --dir packages/tooling/sandbox-env deploy:contracts --version ${CONTRACT_SERVICE_VERSION}`,
     )
   }
 
@@ -265,13 +275,13 @@ Wait until Home shows the notes, then run this.`)
   if (values.relayers) {
     restartRelayers(configServiceUrl, {
       historic: { portal: retiringTuple.portal, nodeUrl: sourceNodeUrl },
-      current: { portal: rolledIn.portal, nodeUrl: aztecNodeUrl },
+      current: { portal: rolledPortal, nodeUrl: aztecNodeUrl },
     })
   } else {
     console.log(`
 Relayers not restarted (--no-relayers). Start them by hand:
   OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.historic.json OXIDE_PORTAL=${retiringTuple.portal} AZTEC_NODE_URL=${sourceNodeUrl} OXIDE_RELAYER_MODES=l1-operations ./oxide-relayer/run.sh
-  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.json OXIDE_PORTAL=${rolledIn.portal} AZTEC_NODE_URL=${aztecNodeUrl} OXIDE_RELAYER_MODES=l1-operations ./oxide-relayer/run.sh`)
+  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.json OXIDE_PORTAL=${rolledPortal} AZTEC_NODE_URL=${aztecNodeUrl} OXIDE_RELAYER_MODES=l1-operations ./oxide-relayer/run.sh`)
   }
   if (crossRollup) {
     await moveResolver(outputs, aztecNodeUrl)

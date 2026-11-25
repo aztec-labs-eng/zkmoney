@@ -8,9 +8,6 @@ name: migration-artifacts
 # Published artifacts are immutable. The publish job never replaces an asset: an asset with the same name and the
 # same digest is a no-op, and one with another digest fails the run. The build job has a read-only token. Only the
 # publish job, which runs no repository code, can write.
-#
-# The wallet has no source runner yet, so build-source-artifact.sh refuses and every run fails at the build step (see
-# packages/migration-lib/migration/README.md).
 
 on:
   push:

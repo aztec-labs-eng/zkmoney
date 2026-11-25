@@ -2,9 +2,11 @@
 # network) and `docker` first on the PATH, which fail and say why. Tests run on in-process stand-ins (the light node,
 # the L1 sim, the E2E world); see docs/conventions/test-all.md#goals.
 #
-# Two runners take the stubs off with drop_stand_ins, for infrastructure CI3 provides rather than a test: the v5 suite's
-# local network, in its own compose project's container, and scripts/postgres-suite.sh, whose compose project serves a
-# Postgres suite its database. No test runs docker.
+# Five runners take the stubs off with drop_stand_ins, for infrastructure CI3 provides rather than a test: the v5
+# suite's local network, in its own compose project's container, scripts/postgres-suite.sh and scripts/valkey-suite.sh,
+# whose compose projects serve a suite its Postgres or Valkey, and packages/app-e2e's and
+# packages/backend/oxide-relayer's, whose suites each start the Aztec toolchain's anvil in a container of their own. No
+# test runs docker.
 stand_ins_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stand-ins-only
 case ":$PATH:" in
   *":$stand_ins_dir:"*) ;;

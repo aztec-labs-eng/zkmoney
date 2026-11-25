@@ -5,21 +5,17 @@
 # Usage: packages/migration-lib/migration/build-source-artifact.sh <commit> <output directory>
 #
 # The script makes a fresh worktree of the commit, installs and builds it with `pnpm bootstrap` and the commit's own
-# pinned Aztec toolchain, stages and checks the runner, and writes `oxide-source-<commit>-<platform>.tar.zst` with its
-# sha256. Add the printed entry to packages/migration-lib/migration/sources.json and publish the file at the list's
-# `artifactBaseUrl`. In CI, `pnpm bootstrap` needs OXIDE_PAT to check out vendor/oxide.
+# pinned Aztec toolchain, generates the E2E runtime and builds Oxide's e2e harness on it, stages the runner with a copy
+# of what it reads, removes the worktree, checks that the stage runs without it, and writes
+# `oxide-source-<commit>-<platform>.tar.zst` with its sha256. Add the printed entry to
+# packages/migration-lib/migration/sources.json and publish the file at the list's `artifactBaseUrl`. In CI,
+# `pnpm bootstrap` needs OXIDE_PAT to check out vendor/oxide.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
   echo "Usage: $0 <commit> <output directory>" >&2
   exit 2
 fi
-
-# The wallet has no source runner to stage yet. Oxide deleted its runner, yarn-project/end-to-end/src/migration_runner,
-# with the end-to-end helpers it runs on (oxide#1678), and stage-source-artifact.sh still stages Oxide's layout. Remove
-# this refusal in the change that brings a runner into the wallet and adapts stage-source-artifact.sh to stage it.
-echo "No source artifact can be built: the wallet has no migration source runner (see packages/migration-lib/migration/README.md)." >&2
-exit 1
 
 repo=$(git rev-parse --show-toplevel)
 commit=$(git -C "$repo" rev-parse --verify "$1^{commit}")
@@ -50,9 +46,18 @@ fi
 export PATH="$toolchain/bin:$PATH"
 
 echo "Installing and building $commit with Aztec $AZTEC_TOOLCHAIN_VERSION"
-(cd "$checkout" && pnpm bootstrap build:packages)
+# Oxide's e2e harness reads the generated @oxide/noir-contracts.js, which the E2E runtime (e2e-world/prepare.sh) writes.
+(cd "$checkout" && pnpm bootstrap build:packages && packages/tooling/sandbox-env/scripts/e2e-world/prepare.sh &&
+  pnpm --filter @obsidion/oxide-build build:e2e-harness)
 
 "$checkout/packages/migration-lib/migration/stage-source-artifact.sh" "$checkout" "$work/stage"
+
+# The stage checked itself beside the worktree. Without it, the stage's own copy checks it again, so nothing the runner
+# reads stays behind in the worktree.
+git -C "$repo" worktree remove --force "$checkout"
+"$work/stage/bin/node" --conditions=source \
+  --import="$work/stage/checkout/packages/app-e2e/node_modules/tsx/dist/esm/index.mjs" \
+  "$work/stage/checkout/packages/migration-lib/src/check_artifact.ts" "$work/stage"
 
 platform=$(node -p 'process.platform + "-" + process.arch')
 file="oxide-source-$commit-$platform.tar.zst"

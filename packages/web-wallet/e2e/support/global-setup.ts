@@ -5,10 +5,10 @@ import { fileURLToPath } from "node:url"
 import { warpChainTo } from "./chain"
 import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
 
-const RELAYER_BIN = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  "../../../tooling/sandbox-env/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js",
-)
+const here = dirname(fileURLToPath(import.meta.url))
+const RELAYER_BIN = resolve(here, "../../../backend/oxide-relayer/dist/bin/oxide-relayer.js")
+/** What the sandbox's oxide deploy writes for the relayer it runs. */
+const RELAYER_ENV = resolve(here, "../../../tooling/sandbox-env/oxide-relayer/.env.sandbox")
 
 const pgrepMatches = (pattern: string): boolean => {
   try {
@@ -20,27 +20,20 @@ const pgrepMatches = (pattern: string): boolean => {
 }
 
 const running = () => pgrepMatches(RELAYER_BIN)
-/** Its runner is alive but the built binary does not exist yet: a cold runtime build. */
-const building = () => pgrepMatches("oxide-relayer/run.sh")
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /**
  * The deposit flows need a live sweeper. sandbox-up hands the relayer off still starting, so the
- * wait lands here, where it overlaps Playwright's own boot rather than the bring-up. Absent
- * runtime means a stack that never intended to run one — a wallet pointed at a shared sandbox —
- * so that is not this suite's failure to report.
+ * wait lands here, where it overlaps Playwright's own boot rather than the bring-up. A stack
+ * whose oxide deploy wrote no relayer configuration never intended to run one — a wallet pointed
+ * at a shared sandbox — so that is not this suite's failure to report.
  */
 async function waitForRelayer(timeoutMs = 20 * 60 * 1000): Promise<void> {
-  // A missing binary means either a stack that never intended a relayer — a wallet pointed at a
-  // shared sandbox — or one whose runner is still building it. Only the first is ours to skip.
-  if (!existsSync(RELAYER_BIN) && !building()) return
+  if (!existsSync(RELAYER_ENV)) return
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (running()) return
-    if (!existsSync(RELAYER_BIN) && !building()) {
-      throw new Error("oxide relayer runner exited before its binary appeared")
-    }
     await sleep(2000)
   }
   throw new Error(`oxide relayer never started (${RELAYER_BIN})`)

@@ -365,10 +365,7 @@ describe.each([false, true])("historical persisted deposit (resweepable=%s)", (r
   it("reconstructs a codeless address and moves its funds through the old recovery protocol", async () => {
     const fixture = JSON.parse(
       readFileSync(
-        new URL(
-          "../../../../vendor/oxide/yarn-project/end-to-end/src/test_utils/fixtures/legacy_sipa.json",
-          import.meta.url,
-        ),
+        new URL("../../../l1-contracts/test/fixtures/legacy_sipa.json", import.meta.url),
         "utf8",
       ),
     )

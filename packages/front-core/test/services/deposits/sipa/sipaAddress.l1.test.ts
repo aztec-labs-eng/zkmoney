@@ -107,10 +107,7 @@ beforeAll(async () => {
   })
   const fixture = JSON.parse(
     readFileSync(
-      new URL(
-        "../../../../../../vendor/oxide/yarn-project/end-to-end/src/test_utils/fixtures/legacy_sipa.json",
-        import.meta.url,
-      ),
+      new URL("../../../../../l1-contracts/test/fixtures/legacy_sipa.json", import.meta.url),
       "utf8",
     ),
   )
