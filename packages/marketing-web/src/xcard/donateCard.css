@@ -340,18 +340,16 @@ body {
 
 .hint {
   display: grid;
-  gap: 8px;
+  gap: 4px;
   color: #bfc2d7;
   font: 15px/20px var(--sen);
   text-align: center;
 }
 
-.donate.copy {
-  justify-self: center;
-  width: auto;
-  height: 40px;
-  padding: 0 20px;
-  font: 700 15px/18px var(--sen);
+.post-link {
+  color: #fdfdfd;
+  font: 700 18px/24px var(--sen);
+  text-align: center;
 }
 
 .copy-field {
@@ -363,11 +361,6 @@ body {
   background-color: #ffffff0f;
   color: #fdfdfd;
   font: 12px/16px ui-monospace, monospace;
-}
-
-button.donate {
-  width: 100%;
-  cursor: pointer;
 }
 
 .opened {

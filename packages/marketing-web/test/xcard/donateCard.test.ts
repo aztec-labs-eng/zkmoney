@@ -115,15 +115,12 @@ describe("the donation card", () => {
     preset.root.querySelector<HTMLButtonElement>(".pill:not(.selected)")!.click()
     await settle()
     expect(copyText).toHaveBeenCalledWith(donateUrl(WALLET, LINK, 10))
+    expect(preset.openTab).not.toHaveBeenCalled()
     copyText.mockResolvedValue(false)
-    const card = mount({ amount: 75, copyText })
+    preset.root.querySelectorAll<HTMLButtonElement>(".pill")[2]!.click()
     await settle()
-    card.root.querySelector<HTMLButtonElement>("button.donate")!.click()
-    await settle()
-    expect(copyText).toHaveBeenCalledWith(donateUrl(WALLET, LINK, 75))
-    expect(card.openTab).not.toHaveBeenCalled()
-    expect(card.root.querySelector<HTMLInputElement>(".copy-field")?.value).toBe(
-      donateUrl(WALLET, LINK, 75),
+    expect(preset.root.querySelector<HTMLInputElement>(".copy-field")?.value).toBe(
+      donateUrl(WALLET, LINK, 100),
     )
   })
 })

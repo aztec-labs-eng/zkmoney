@@ -3,7 +3,8 @@
  * while the page is visible, and a Donate button that opens zk.money in a new tab, where the donor's
  * passkey confirms it. The total counts up as it lands, and each new donation pulses it. Framed by
  * another site, such as X, a new tab keeps that site's sandbox, which the wallet refuses to load in,
- * so there an amount copies the wallet link for it instead, to paste into a browser.
+ * so there the card points to the post's link, and an amount copies its wallet link to paste
+ * into a browser.
  */
 import type { DonationLink } from "@obsidion/sdk/donation"
 import copy from "./donateCard.copy"
@@ -179,14 +180,7 @@ export function mountDonateCard(options: DonateCardOptions): void {
     if (dollars > MAX_DOLLARS) {
       return el("div", "donate blocked", copy.overMax(formatDollars(MAX_DOLLARS)))
     }
-    if (!options.copyText) return openLink("donate", copy.donate(formatDollars(dollars)), dollars)
-    const button = el(
-      "button",
-      { className: "donate secondary copy", type: "button" },
-      copy.copyLink,
-    )
-    button.addEventListener("click", () => void copyLink(dollars))
-    return button
+    return openLink("donate", copy.donate(formatDollars(dollars)), dollars)
   }
 
   const copyLink = async (dollars: number) => {
@@ -195,7 +189,22 @@ export function mountDonateCard(options: DonateCardOptions): void {
     showActions()
   }
 
-  const copyHint = () => {
+  const copyAmounts = () => {
+    const pills = PRESETS.map((dollars) => {
+      const selected = copied?.url === donateUrl(walletOrigin, link, dollars)
+      const props = { className: selected ? "pill selected" : "pill", type: "button" as const }
+      const button = el(
+        "button",
+        { ...props, ariaPressed: String(selected) },
+        formatDollars(dollars),
+      )
+      button.addEventListener("click", () => void copyLink(dollars))
+      return button
+    })
+    return el("div", "amounts", ...pills)
+  }
+
+  const copyStatus = () => {
     if (!copied) return el("div", "hint", copy.tapToCopy)
     if (copied.ok) return el("div", "hint", copy.pasteToDonate)
     const field = el("input", { className: "copy-field", readOnly: true, value: copied.url })
@@ -232,11 +241,7 @@ export function mountDonateCard(options: DonateCardOptions): void {
       const selected = next === choice
       const props = { className: selected ? "pill selected" : "pill", type: "button" as const }
       const button = el("button", { ...props, ariaPressed: String(selected) }, label)
-      button.addEventListener("click", () => {
-        if (options.copyText && typeof next === "number") void copyLink(next)
-        else copied = undefined
-        choose(next)
-      })
+      button.addEventListener("click", () => choose(next))
       return button
     }
     const presets = PRESETS.map((dollars) => pill(formatDollars(dollars), dollars))
@@ -255,8 +260,8 @@ export function mountDonateCard(options: DonateCardOptions): void {
 
   const showActions = () => {
     if (options.copyText) {
-      const other = typeof choice === "string" ? [donateButton()] : []
-      actions.replaceChildren(amountChoice(), copyHint(), ...other, footer())
+      const postLink = el("div", "post-link", copy.tapPostLink)
+      actions.replaceChildren(postLink, copyAmounts(), copyStatus(), footer())
       return
     }
     if (opened === undefined) {
