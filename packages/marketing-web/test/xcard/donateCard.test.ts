@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CardSource } from "../../src/xcard/cardSource"
 import { donateUrl, formatDollars, MAX_DOLLARS } from "../../src/xcard/donateAmount"
-import { mountDonateCard, REFRESH_MS } from "../../src/xcard/donateCard"
+import { mountDonateCard } from "../../src/xcard/donateCard"
 
 const WALLET = "https://wallet-pr-7.preview.zk.money"
 const TERMS = "https://initiatives.thedao.fund/initiative/seal"
@@ -36,6 +36,7 @@ function mount(
   const openTab = vi.fn(() => true)
   const source: CardSource = {
     decimals: 6,
+    refreshMs: 60_000,
     total: async () => ({ total: usd(12_480) + 990_000n, count: 214 }),
     ...options.source,
   }
@@ -48,7 +49,7 @@ function mount(
     openTab,
     copyText: options.copyText,
     every: (ms, run) => {
-      expect(ms).toBe(REFRESH_MS)
+      expect(ms).toBe(source.refreshMs)
       ticks.push(run)
     },
     reducedMotion: () => true,

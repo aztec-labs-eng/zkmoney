@@ -1,6 +1,6 @@
 /**
- * The donation card X shows as a Player Card: the total a link has raised, read again every 10 s
- * while the page is visible, and a Donate button that opens zk.money in a new tab, where the donor's
+ * The donation card X shows as a Player Card: the total a link has raised, read again as often as
+ * the tier's features document says (a minute by default) while the page is visible, and a Donate button that opens zk.money in a new tab, where the donor's
  * passkey confirms it. The total counts up as it lands, and each new donation pulses it. Framed by
  * another site, such as X, a new tab keeps that site's sandbox, which the wallet refuses to load in,
  * so there the card points to the post's link, and an amount copies its wallet link to paste
@@ -19,7 +19,8 @@ import {
 } from "./donateAmount"
 import type { CardSource } from "./cardSource"
 
-export const REFRESH_MS = 10_000
+/** How often the card tries again when its source would not load. */
+export const RETRY_MS = 60_000
 const COUNT_MS = 1_200
 /** How long a new donation's chip stays. */
 const CHIP_MS = 1_800
@@ -84,6 +85,7 @@ export function mountDonateCard(options: DonateCardOptions): void {
   let copied: { url: string; ok: boolean } | undefined
   let source: CardSource | undefined
   let reading = false
+  let polling = false
   /** The total on screen, which only ever goes up. */
   let shown: Shown | undefined
 
@@ -293,6 +295,7 @@ export function mountDonateCard(options: DonateCardOptions): void {
   const read = async () => {
     try {
       source ??= await options.source(link)
+      poll(source.refreshMs)
       const next = await source.total()
       const from = shown
       const to = { dollars: wholeDollars(next.total, source.decimals), count: next.count }
@@ -308,7 +311,14 @@ export function mountDonateCard(options: DonateCardOptions): void {
       console.warn("[xcard] the total could not be read:", error)
       setTotal("failed")
       showTotals()
+      poll(source?.refreshMs ?? RETRY_MS)
     }
+  }
+
+  const poll = (ms: number) => {
+    if (polling) return
+    polling = true
+    options.every(ms, refresh)
   }
 
   const refresh = () => {
@@ -322,6 +332,5 @@ export function mountDonateCard(options: DonateCardOptions): void {
   showTotals()
   showActions()
   refresh()
-  options.every(REFRESH_MS, refresh)
   document.addEventListener("visibilitychange", refresh)
 }

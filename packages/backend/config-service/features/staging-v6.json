@@ -2,5 +2,11 @@
   "schemaVersion": "1",
   "profileId": "staging-v6",
   "network": "testnet",
-  "features": {}
+  "features": {
+    "donationCard": {
+      "refreshSeconds": 60,
+      "logRpcUrl": "https://sepolia.gateway.tenderly.co",
+      "logWindowBlocks": 10000
+    }
+  }
 }
