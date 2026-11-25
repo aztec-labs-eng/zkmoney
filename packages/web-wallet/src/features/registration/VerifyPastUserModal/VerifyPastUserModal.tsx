@@ -80,7 +80,7 @@ export function VerifyPastUserModal(props: {
     openVerifyPastUserFlow(
       {
         session,
-        l1Account: l1Account(wallet.wagmi),
+        l1Account: l1Account(session.page.l1Wallet),
         claim: props.claim,
         lookup: (address) => lookupPastUser(session.page.config, address),
       },

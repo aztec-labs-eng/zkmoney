@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** The past-user modal's flow over a real page query, with the list, the wallet and the check standing in. */
+/** The past-user modal's flow over a real page query and a wallet Store, with the list and the check standing in. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { createPace } from "@obsidion/core/cadence"
@@ -52,20 +52,13 @@ function modal(
       platform: { telemetry: { onboardingEvent: vi.fn() } },
     },
   } as unknown as VerifyDeps["session"]
-  let connected: Hex | undefined
-  const watchers = new Set<(address: Hex | undefined, before: Hex | undefined) => void>()
+  const wallet = memoryStore<Hex | undefined>(undefined)
   const lookups: string[] = []
   const connect = vi.fn(async () => {})
   const flow = openVerifyPastUserFlow(
     {
       session,
-      l1Account: {
-        address: () => connected,
-        watch(onChange) {
-          watchers.add(onChange)
-          return () => void watchers.delete(onChange)
-        },
-      },
+      l1Account: wallet.readonly,
       claim,
       lookup: async (address) => {
         lookups.push(address)
@@ -77,12 +70,8 @@ function modal(
   )
   const ended = new AbortController()
   flow.start(ended.signal)
-  /** The wallet reports `address`, as the picker would; undefined disconnects it. */
-  const connects = (address: Hex | undefined) => {
-    const before = connected
-    connected = address
-    for (const onChange of watchers) onChange(address, before)
-  }
+  /** The wallet connects `address`, as the picker would; undefined disconnects it. */
+  const connects = (address: Hex | undefined) => wallet.set(address)
   return { flow, account, pastUser, lookups, connect, connects, end: () => ended.abort() }
 }
 
@@ -165,7 +154,7 @@ describe("the past-user modal", () => {
     flow.type(OLD)
     connects(OTHER)
     flow.sign()
-    // A chain switch reports the same wallet again: nothing fills and nothing signs.
+    // A chain switch leaves the same wallet connected: nothing fills and nothing signs.
     connects(OTHER)
     expect(flow.view.get().address).toBe(OLD)
     expect(pastUser.check).not.toHaveBeenCalled()

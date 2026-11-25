@@ -6,6 +6,7 @@ import {
   memoryStore,
   valueOf,
   type Page,
+  type ReadonlyStore,
   type Session,
 } from "@obsidion/front-core/headless"
 import { chooseOwnName, type ChosenNameClaim } from "./chooseOwnName"
@@ -18,12 +19,8 @@ export interface VerifyDeps {
   /** The modal's session: its past-user check, and what its free claim's `chooseOwnName` reads. */
   session: Session &
     Parameters<typeof chooseOwnName>[0] & { page: Pick<Page, "query">; pastUser: PastUser }
-  /** The page's connected L1 account. */
-  l1Account: {
-    address(): Hex | undefined
-    /** Every report of the connected account, a chain switch's included. Returns the unwatch. */
-    watch(onChange: (address: Hex | undefined, before: Hex | undefined) => void): () => void
-  }
+  /** The page's connected L1 account: the wallet's, not the app's pick. */
+  l1Account: ReadonlyStore<Hex | undefined>
   claim: ChosenNameClaim
   /** Whether an address is on the past-user list. */
   lookup: (address: Hex) => Promise<boolean>
@@ -76,12 +73,12 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
     type: (text: string) => address.set(text),
     retry: () => answer.retry(),
     connectWallet() {
-      const connected = l1Account.address()
+      const connected = l1Account.get()
       if (connected) address.set(connected)
       else connecting("fill")
     },
     sign() {
-      const connected = l1Account.address()
+      const connected = l1Account.get()
       if (connected && same(connected)) check(connected)
       else connecting("sign")
     },
@@ -103,14 +100,19 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
     start(signal: AbortSignal) {
       active.set(true)
       const off = answer.subscribe(() => {})
+      let last: Hex | undefined
       // A different wallet connected: its address replaces the typed one and is checked first.
-      const unwatch = l1Account.watch((connected, before) => {
+      const unwatch = l1Account.subscribe(() => {
+        const connected = l1Account.get()
+        const before = last
+        last = connected
         const next = pending
         if (!connected || connected === before || !next) return
         pending = null
         if (next === "sign" && same(connected)) check(connected)
         else address.set(connected)
       })
+      last = l1Account.get()
       signal.addEventListener("abort", () => (unwatch(), off(), active.set(false)))
     },
   }

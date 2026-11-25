@@ -109,19 +109,17 @@ describe("openL1Wallet: connectAnother", () => {
 })
 
 describe("l1Account", () => {
-  it("reads the connected account, and reports each change with the one it replaced", () => {
-    const account = l1Account(wagmi)
-    const reports: [Hex | undefined, Hex | undefined][] = []
-    const unwatchAccount = account.watch((address, before) => reports.push([address, before]))
-    expect(account.address()).toBe(A)
+  it("follows the wallet's connected account, not the app's pick, and holds through a chain switch", () => {
+    const account = l1Account(l1)
+    const seen: (Hex | undefined)[] = []
+    const unwatchAccount = account.subscribe(() => seen.push(account.get()))
+    expect(account.get()).toBe(A)
+    l1.selectAccount(B)
+    expect(account.get()).toBe(A)
     walletSwitched([B, A])
-    // A chain switch is reported with the same account on both sides.
     connector().emitter.emit("change", { chainId: 1 })
     unwatchAccount()
     walletSwitched([C])
-    expect(reports).toEqual([
-      [B, A],
-      [B, B],
-    ])
+    expect(seen).toEqual([B])
   })
 })
