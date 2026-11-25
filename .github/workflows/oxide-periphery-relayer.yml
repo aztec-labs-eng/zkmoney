@@ -1,0 +1,166 @@
+# Releases one relayer of a deploy target through iac/oxide-periphery (services.md, "Release one service"): it builds
+# and pushes the relayer image, applies only that relayer, seeds and funds its keys, and starts it. prod runs no
+# relayer. The GitHub environment's required reviewers hold each run until the target's switch-over.
+name: Release Oxide periphery relayer
+run-name: Release Oxide periphery relayer / ${{ inputs.target }} / ${{ inputs.relayer_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Deploy target (iac/oxide-periphery/targets.json)
+        required: true
+        type: choice
+        options: [dev, devnext, staging]
+      relayer_id:
+        description: ID of the relayer (rly-*)
+        required: true
+        type: string
+      major_version:
+        description: Major version of the app manifest the relayer serves
+        required: true
+        default: "6"
+        type: string
+      portal:
+        description: Portal of the deployment whose L2 the relayer serves
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+# The same group as every workflow that applies iac/oxide-periphery for the environment.
+concurrency:
+  group: oxide-periphery-${{ inputs.target }}
+  cancel-in-progress: false
+
+env:
+  AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
+  AWS_REGION: eu-west-2
+  DEPLOY_TARGET: ${{ inputs.target }}
+  DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+  DEPLOYER: packages/tooling/l1-deployer
+  RELAYER_ID: ${{ inputs.relayer_id }}
+  UNIT_ID: ${{ inputs.relayer_id }}
+
+jobs:
+  preflight:
+    name: Resolve the deploy target
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      oxide_environment: ${{ steps.target.outputs.oxide_environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Resolve the deploy target
+        id: target
+        run: |
+          set -euo pipefail
+          source "$DEPLOYER/bash/lib/targets.sh"
+          oxide=$(jq -er --arg target "$DEPLOY_TARGET" '.targets[$target].oxideEnvironment' "$targets_file")
+          echo "oxide_environment=$oxide" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Release the relayer
+    runs-on: ubuntu-24.04
+    needs: preflight
+    environment: oxide-periphery-${{ inputs.target }}
+    timeout-minutes: 120
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    env:
+      TARGET_ENVIRONMENT: ${{ needs.preflight.outputs.oxide_environment }}
+      RELAYER_DIR: ${{ github.workspace }}/packages/tooling/l1-deployer/out/relayer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: "false"
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Build the deployer and the contracts it reads
+        run: pnpm bootstrap build:l1-deployer
+      - name: Check the environment's role, region and ref
+        run: |
+          set -euo pipefail
+          profile="$DEPLOYER/environments/profiles/$TARGET_ENVIRONMENT.json"
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .accountId "$profile")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
+          [[ $AWS_REGION == "$(jq -er .region "$profile")" ]]
+          bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+      - name: Load deployment settings
+        run: |
+          [[ $RELAYER_ID =~ ^rly-[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#RELAYER_ID} -le 32 ]]
+          cd "$DEPLOYER"
+          node dist/cli.js load_aws_params --github-env RELEASE_BUCKET RELAYER_ECR_REPOSITORY \
+            RELAYER_ALLOW_UNPROFITABLE RELAYER_PAYOUT_TOKENS RELAYER_EXCLUDE_PORTALS
+      - name: Prepare the relayer from the app manifest
+        env:
+          MAJOR_VERSION: ${{ inputs.major_version }}
+          PORTAL: ${{ inputs.portal }}
+        run: |
+          cd "$DEPLOYER"
+          mkdir -p "$RELAYER_DIR"
+          node dist/cli.js relayer_prepare "$RELAYER_DIR/config.json" "$RELAYER_DIR" "$MAJOR_VERSION" "$PORTAL"
+      - name: Check the inputs and the existing identity
+        run: |
+          cd "$DEPLOYER"
+          source bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL RELAYER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY
+          export AZTEC_NODE_API_KEY="$RELAYER_AZTEC_NODE_API_KEY"
+          node dist/cli.js relayer_check_inputs "$RELAYER_DIR/config.json" "$RELAYER_DIR"
+      - name: Build and publish the relayer image
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          bash bash/relayer/build_relayer_image.sh "$RELAYER_DIR"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${RELAYER_ECR_REPOSITORY%%/*}"
+          node dist/cli.js relayer_publish_image "$RELAYER_DIR"
+      - name: Apply the relayer
+        run: cd "$DEPLOYER" && bash bash/relayer/apply_relayer.sh "$RELAYER_DIR/config.json" "$RELAYER_DIR"
+      - name: Seed and fund the relayer's keys
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          node dist/cli.js seed_aws_params "$TARGET_ENVIRONMENT" --unit "$RELAYER_ID" --kind relayer --secrets-only
+          node dist/cli.js relayer_check_secrets "$RELAYER_DIR/config.json" "$RELAYER_DIR"
+          # The environment's operations funder tops up the relayer's L1 key, which pays for its submissions.
+          source bash/shared/load_deploy_env.sh L1_RPC_URL OPERATIONS_FUNDER_PRIVATE_KEY
+          node dist/cli.js fund_l1_key \
+            "$(jq -er '.secret_arns.value["l1-private-key"]' "$RELAYER_DIR/foundation-outputs.json")" \
+            50000000000000000 100000000000000000
+      - name: Start the relayer
+        run: cd "$DEPLOYER" && node dist/cli.js relayer_start "$RELAYER_DIR/config.json" "$RELAYER_DIR"
+      - name: Check readiness and publish the verified relayer record
+        run: |
+          cd "$DEPLOYER"
+          node dist/cli.js relayer_publish_verified "$RELAYER_DIR/config.json" "$RELAYER_DIR" > "$RELAYER_DIR/verified-ref.json"
+      - name: Export the verified relayer record
+        id: receipt
+        run: bash "$DEPLOYER/bash/shared/write_ref_output.sh" "$RELAYER_DIR/verified-ref.json" ref
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: oxide-periphery-relayer-${{ inputs.target }}-${{ inputs.relayer_id }}-${{ github.run_id }}
+          path: |
+            ${{ env.RELAYER_DIR }}/*.json
+            !${{ env.RELAYER_DIR }}/*secret*
+          if-no-files-found: ignore

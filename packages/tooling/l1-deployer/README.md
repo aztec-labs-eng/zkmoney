@@ -40,6 +40,19 @@ The deployer reads the Etherplan backend and the records bucket from the target'
 | A fact | The root's output at `/obsidion/<tier>/facts/oxide-periphery/<target>/<fact>` |
 | A relayer or resolver secret | Secrets Manager `zkmoney-<relayer\|resolver>-<target>-<unit ID>/<secret name>`, in the container that the unit's module creates |
 
+## Workflows
+
+Every workflow takes a deploy target, runs in the GitHub environment `oxide-periphery-<target>` with the role `github-actions-oxide-periphery-<target>` (`iac/accounts/<tier>/oxide_periphery_deploy_role.tf`), and shares one concurrency group per target with every other workflow that applies `iac/oxide-periphery`. The environment's required reviewers hold every run until that target's switch-over. `devnext` deploys from `next`.
+
+| Workflow | What it does |
+| --- | --- |
+| `deploy-oxide-periphery.yml` | Plans and applies the root and publishes its records, brings up the resolver (steps 1 to 3 in one job), releases its gateway and points the operator entry at it, then composes the app deployment and, with `publication: manifest`, publishes the app manifest. The first manifest of a target takes `oxide_manifest_sha256` |
+| `oxide-periphery-relayer.yml` | Releases one relayer: image, release, keys, start, verified record |
+| `oxide-periphery-observer.yml` | Releases the L1 observer by image digest |
+| `release-oxide-relayer.yml` | Publishes the public `azteclabs/oxide-relayer` image on `relayer/vX.Y.Z` tags, from the `release` environment |
+
+The environment secrets come from `iac/secrets/manifest.json` (`oxide-periphery/<target>/deploy/*`); `test_secrets_manifest` keeps that list equal to the root's `env.json`.
+
 ## Choices made when moving the code
 
 - **One Terraform root.** Oxide ran each service from its own root and state. Here every service is a module of `iac/oxide-periphery`, so each stage plans that root with only its own release input and refuses a plan that changes another service (`bash/lib/periphery_root.sh`). The resolver's foundation and runtime are one module, and so are a relayer's. Their outputs keep Oxide's names, nested under `resolver`, `relayers` and `l1_observer`; the stages unnest them into Oxide's output shape.

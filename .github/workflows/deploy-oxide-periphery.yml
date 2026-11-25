@@ -1,0 +1,596 @@
+# Deploys zk.money's Oxide periphery for one deploy target (packages/tooling/l1-deployer/README.md): the Etherplan root,
+# its records, the resolver's bring-up and operator, and the app deployment and its manifest. The preflight resolves
+# the target's Oxide environment (iac/oxide-periphery/targets.json). Every job runs in the target's GitHub environment
+# oxide-periphery-<target>, whose required reviewers hold each run until that target's switch-over
+# (iac/oxide-periphery/README.md). One concurrency group per target, so no two runs that apply iac/oxide-periphery or
+# the Etherplan root of a target overlap.
+name: Deploy Oxide periphery
+run-name: Deploy Oxide periphery / ${{ inputs.target }} / ${{ inputs.unit_tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Deploy target (iac/oxide-periphery/targets.json)
+        required: true
+        type: choice
+        options: [dev, devnext, staging, prod]
+      unit_tag:
+        description: Shared tag for default unit IDs (1-15 lowercase DNS characters), for example v6
+        required: true
+        type: string
+      oxide_deployment:
+        description: ID of the Oxide deployment in the environment's bridges file whose bridges this deployment serves
+        required: true
+        type: string
+      bridge_factory_id:
+        description: Bridge factory that Oxide's bridge seeds name; defaults to bfc-<unit_tag>
+        required: false
+        type: string
+      bridge_ids:
+        description: Optional row bridge overrides as key=bridge-id, separated by commas; each row defaults to brg-<key>-<unit_tag>
+        required: false
+        type: string
+      forwarding_table_id:
+        description: Optional forwarding-table ID override; defaults to ftb-<unit_tag>
+        required: false
+        type: string
+      deployment_id:
+        description: Optional app deployment ID override; defaults to dep-<unit_tag>
+        required: false
+        type: string
+      channel_id:
+        description: Optional channel ID override; defaults to chn-<unit_tag>
+        required: false
+        type: string
+      accounts_id:
+        description: Optional accounts ID override; defaults to acc-<unit_tag>
+        required: false
+        type: string
+      name_core_id:
+        description: Optional name-core ID override; defaults to nc-<unit_tag>
+        required: false
+        type: string
+      operator_id:
+        description: Optional resolver operator ID override; defaults to rop-<unit_tag>
+        required: false
+        type: string
+      features:
+        description: Optional features as key or key=feature-id, separated by commas; each defaults to fea-<key>-<unit_tag>
+        required: false
+        type: string
+      publication:
+        description: All modes deploy units; plan stops before the entry
+        required: true
+        default: plan
+        type: choice
+        options: [plan, entry, manifest]
+      version_bump:
+        description: Version increment when publishing a new manifest entry
+        required: true
+        default: patch
+        type: choice
+        options: [patch, minor]
+      oxide_manifest_sha256:
+        description: For the environment's first manifest, Oxide's last files as FILE=SHA256, separated by commas (releases.json, apps/releases.json, apps/current.json)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: oxide-periphery-${{ inputs.target }}
+  cancel-in-progress: false
+
+env:
+  AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
+  AWS_REGION: eu-west-2
+  DEPLOY_TARGET: ${{ inputs.target }}
+  DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+  DEPLOYER: packages/tooling/l1-deployer
+  DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
+  OPERATOR_ID: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
+
+jobs:
+  preflight:
+    name: Resolve the target and validate the deployment request
+    runs-on: ubuntu-24.04
+    environment: oxide-periphery-${{ inputs.target }}
+    timeout-minutes: 5
+    outputs:
+      oxide_environment: ${{ steps.target.outputs.oxide_environment }}
+      selection: ${{ steps.request.outputs.selection }}
+      rollup_version: ${{ steps.request.outputs.rollup_version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Resolve the deploy target
+        id: target
+        run: |
+          set -euo pipefail
+          source "$DEPLOYER/bash/lib/targets.sh"
+          oxide=$(jq -er --arg target "$DEPLOY_TARGET" '.targets[$target].oxideEnvironment' "$targets_file")
+          echo "oxide_environment=$oxide" >> "$GITHUB_OUTPUT"
+          echo "TARGET_ENVIRONMENT=$oxide" >> "$GITHUB_ENV"
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+      - name: Check the deployment request
+        id: request
+        env:
+          UNIT_TAG: ${{ inputs.unit_tag }}
+          OXIDE_DEPLOYMENT: ${{ inputs.oxide_deployment }}
+          BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
+          BRIDGE_ID_OVERRIDES: ${{ inputs.bridge_ids }}
+          CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
+          ACCOUNTS_ID: ${{ inputs.accounts_id || format('acc-{0}', inputs.unit_tag) }}
+          NAME_CORE_ID: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
+          FORWARDING_TABLE_ID: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
+          FEATURES: ${{ inputs.features }}
+        run: |
+          set -euo pipefail
+          [[ $UNIT_TAG =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#UNIT_TAG} -le 15 ]]
+          profile="$DEPLOYER/environments/profiles/$TARGET_ENVIRONMENT.json"
+          shared_seeds=$(jq -r '.sharedSeeds // false' "$profile")
+          seed_of() { if [[ $shared_seeds == true ]]; then printf '%s' "${1%-*}"; else printf '%s' "$1"; fi; }
+          # zk.money holds the app seeds; Oxide keeps the bridge and bridge factory seeds.
+          app_seeds="$DEPLOYER/environments/deployments/seeds/$TARGET_ENVIRONMENT"
+          oxide_seeds="vendor/oxide/environments/deployments/seeds/$TARGET_ENVIRONMENT"
+          factory_seed="$oxide_seeds/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json"
+          table_seed="$app_seeds/forwarding-tables/$(seed_of "$FORWARDING_TABLE_ID").json"
+          [[ -f $factory_seed && -f $table_seed ]]
+          [[ -f "$app_seeds/name-cores/$(seed_of "$NAME_CORE_ID").json" ]]
+          unit_ids=("$DEPLOYMENT_ID" "$CHANNEL_ID" "$ACCOUNTS_ID" "$NAME_CORE_ID" "$FORWARDING_TABLE_ID" "$OPERATOR_ID")
+          declare -A overrides=()
+          IFS=',' read -ra pairs <<< "$BRIDGE_ID_OVERRIDES"
+          for pair in "${pairs[@]}"; do
+            [[ -n $pair ]] || continue
+            [[ $pair =~ ^([a-z][a-z0-9]{0,11})=([a-z0-9]([a-z0-9-]*[a-z0-9])?)$ ]] || {
+              echo "bridge_ids entry $pair is not key=bridge-id" >&2; exit 1;
+            }
+            [[ -z ${overrides[${BASH_REMATCH[1]}]+x} ]] || { echo "Duplicate bridge key: ${BASH_REMATCH[1]}" >&2; exit 1; }
+            overrides[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
+          done
+          bridge_pairs=()
+          for key in $(jq -er '.rows | keys[]' "$table_seed"); do
+            id=${overrides[$key]:-brg-$key-$UNIT_TAG}
+            unset "overrides[$key]"
+            [[ -f "$oxide_seeds/bridges/$(seed_of "$id").json" ]]
+            bridge_pairs+=("$key=$id")
+            unit_ids+=("$id")
+          done
+          [[ ${#overrides[@]} -eq 0 ]] || { echo "bridge_ids names unlisted rows: ${!overrides[*]}" >&2; exit 1; }
+          feature_pairs=()
+          declare -A feature_keys=()
+          IFS=',' read -ra entries <<< "$FEATURES"
+          for entry in "${entries[@]}"; do
+            [[ -n $entry ]] || continue
+            [[ $entry =~ ^([a-z][a-z0-9]{0,11})(=(.+))?$ ]] || { echo "Invalid feature: $entry" >&2; exit 1; }
+            key=${BASH_REMATCH[1]}
+            id=${BASH_REMATCH[3]:-fea-$key-$UNIT_TAG}
+            [[ -z ${feature_keys[$key]+x} ]] || { echo "Duplicate feature key: $key" >&2; exit 1; }
+            feature_keys[$key]=1
+            [[ -f "$app_seeds/features/$(seed_of "$id").json" ]]
+            feature_pairs+=("$key=$id")
+            unit_ids+=("$id")
+          done
+          declare -A seen=()
+          for id in "${unit_ids[@]}" "$OXIDE_DEPLOYMENT"; do
+            [[ $id =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#id} -le 32 ]] || { echo "Invalid unit ID: $id" >&2; exit 1; }
+          done
+          for id in "${unit_ids[@]}"; do
+            [[ -z ${seen[$id]+x} ]] || { echo "Duplicate unit ID: $id" >&2; exit 1; }
+            seen[$id]=1
+          done
+          pairs_json() { printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0) | split("=") | {key: .[0], value: .[1]}) | from_entries'; }
+          selection=$(jq -cn --arg environment "$TARGET_ENVIRONMENT" --arg oxide "$OXIDE_DEPLOYMENT" \
+            --arg factory "$BRIDGE_FACTORY_ID" --arg channel "$CHANNEL_ID" --arg accounts "$ACCOUNTS_ID" \
+            --arg table "$FORWARDING_TABLE_ID" --arg core "$NAME_CORE_ID" \
+            --argjson bridges "$(pairs_json "${bridge_pairs[@]}")" --argjson features "$(pairs_json "${feature_pairs[@]}")" \
+            '{environment: $environment, oxideDeployment: $oxide, bridgeFactory: $factory, bridges: $bridges,
+              channel: $channel, accounts: $accounts, forwardingTables: {main: $table},
+              nameCore: {id: $core, forwardingTable: "main"}, features: $features}')
+          {
+            echo "selection=$selection"
+            echo "rollup_version=$(jq -er .deployment.rollupVersion "$factory_seed")"
+          } >> "$GITHUB_OUTPUT"
+          echo "Deployment: $DEPLOYMENT_ID; source: $GITHUB_SHA; selection: $selection" >> "$GITHUB_STEP_SUMMARY"
+
+  root:
+    name: Deploy the Etherplan root
+    needs: preflight
+    runs-on: ubuntu-24.04
+    environment: oxide-periphery-${{ inputs.target }}
+    timeout-minutes: 120
+    outputs:
+      bridge_refs: ${{ steps.records.outputs.bridge_refs }}
+      feature_refs: ${{ steps.records.outputs.feature_refs }}
+      channel_ref: ${{ steps.records.outputs.channel_ref }}
+      accounts_ref: ${{ steps.records.outputs.accounts_ref }}
+      name_core_ref: ${{ steps.records.outputs.name_core_ref }}
+      forwarding_table_ref: ${{ steps.records.outputs.forwarding_table_ref }}
+    env:
+      TARGET_ENVIRONMENT: ${{ needs.preflight.outputs.oxide_environment }}
+      ROOT_OUTPUT_DIR: ${{ github.workspace }}/packages/tooling/l1-deployer/out/root
+      ROOT_SELECTION: ${{ needs.preflight.outputs.selection }}
+      ROLLUP_VERSION: ${{ needs.preflight.outputs.rollup_version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: "false"
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
+      - name: Build the deployer and the contracts it reads
+        run: pnpm bootstrap build:l1-deployer
+      - name: Check the environment's role, region and ref
+        run: |
+          set -euo pipefail
+          profile="$DEPLOYER/environments/profiles/$TARGET_ENVIRONMENT.json"
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .accountId "$profile")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
+          [[ $AWS_REGION == "$(jq -er .region "$profile")" ]]
+          bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+      - name: Load deployment settings
+        run: |
+          cd "$DEPLOYER"
+          node dist/cli.js load_aws_params --github-env RELEASE_BUCKET PORTAL_OWNER \
+            ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=DEPLOYMENT_MAX_SPEND_WEI \
+            L1_RPC_URL ETH_RPC_URL=L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_API_KEY
+      - name: Select the bridges' L2
+        run: cd "$DEPLOYER" && node dist/cli.js select_l2 --github-env --rollup-version "$ROLLUP_VERSION"
+      - name: Publish the L2 Broadcaster and prepare the root inputs
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          mkdir -p "$ROOT_OUTPUT_DIR"
+          jq -e . <<< "$ROOT_SELECTION" > "$ROOT_OUTPUT_DIR/selection.json"
+          source bash/shared/load_deploy_env.sh AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET
+          node dist/cli.js publish_root_l2 "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR"
+          node dist/cli.js prepare_root "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
+      - name: Plan, recheck and apply the root
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          node dist/cli.js run_deployment_root plan "$TARGET_ENVIRONMENT" "$ROOT_OUTPUT_DIR/inputs.json"
+          cp "etherplan/deployment/.etherplan/$TARGET_ENVIRONMENT/plan.json" "$ROOT_OUTPUT_DIR/deployment-plan.json"
+          # A saved plan can outlive an L2 checkpoint or a bridges file. Recheck the inputs before signing it.
+          node dist/cli.js prepare_root_inputs "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR/bindings.json" \
+            "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
+          source bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY \
+            PORTAL_OWNER_KEYSTORE_JSON PORTAL_OWNER_KEYSTORE_PASSWORD NAME_OWNER_KEYSTORE_JSON NAME_OWNER_KEYSTORE_PASSWORD
+          node dist/cli.js run_deployment_root apply "$TARGET_ENVIRONMENT" "$ROOT_OUTPUT_DIR/inputs.json"
+      - name: Publish the records of the root
+        id: records
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          node dist/cli.js publish_root_records "$ROOT_OUTPUT_DIR/inputs.json" \
+            "$ROOT_OUTPUT_DIR/deployment-plan.json" "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
+          jq -r 'to_entries[] | "\(.key)=\(.value | tojson)"' "$ROOT_OUTPUT_DIR/record-refs.json" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: oxide-periphery-root-${{ inputs.target }}-${{ github.run_id }}
+          path: |
+            ${{ env.ROOT_OUTPUT_DIR }}
+            packages/tooling/l1-deployer/etherplan/deployment/.etherplan/${{ needs.preflight.outputs.oxide_environment }}/plan.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+  # Steps 1 to 3 of the resolver's bring-up in one job, so that no other run removes its bootstrap host in between.
+  # A resolver that is already bootstrapped passes through.
+  resolver_foundation:
+    name: Bring up the resolver foundation
+    needs: preflight
+    runs-on: ubuntu-24.04
+    environment: oxide-periphery-${{ inputs.target }}
+    timeout-minutes: 120
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    env:
+      TARGET_ENVIRONMENT: ${{ needs.preflight.outputs.oxide_environment }}
+      NAMES_DIR: ${{ github.workspace }}/packages/tooling/l1-deployer/out/names
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: "false"
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+      - name: Build the deployer and the contracts it reads
+        run: pnpm bootstrap build:l1-deployer
+      - name: Check the environment's role, region and ref
+        run: |
+          set -euo pipefail
+          profile="$DEPLOYER/environments/profiles/$TARGET_ENVIRONMENT.json"
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .accountId "$profile")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
+          [[ $AWS_REGION == "$(jq -er .region "$profile")" ]]
+          bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+      - name: Load deployment settings
+        run: |
+          cd "$DEPLOYER"
+          node dist/cli.js load_aws_params --github-env NAMES_RELEASE_BUCKET=RELEASE_BUCKET \
+            ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_API_KEY
+          mkdir -p "$NAMES_DIR/plans"
+          echo "NAMES_PLAN_DIR=$NAMES_DIR/plans" >> "$GITHUB_ENV"
+      - name: Bootstrap the database and retire the bootstrap host
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          node dist/cli.js prepare_foundation "$TARGET_ENVIRONMENT" "$OPERATOR_ID" "$NAMES_DIR"
+          node dist/cli.js bootstrap_resolver_foundation "$NAMES_DIR/foundation.tfvars.json" \
+            "$NAMES_DIR/resolver-foundation.json" "$NAMES_DIR/db-bootstrap.json"
+      - name: Configure the database URL
+        run: cd "$DEPLOYER" && node dist/cli.js configure_resolver_db_url "$NAMES_DIR/resolver-foundation.json"
+      - name: Export the bootstrap receipt
+        id: receipt
+        run: bash "$DEPLOYER/bash/shared/write_ref_output.sh" "$NAMES_DIR/bootstrap-ref.json" ref
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: oxide-periphery-resolver-foundation-${{ inputs.target }}-${{ github.run_id }}
+          path: |
+            ${{ env.NAMES_DIR }}/*-ref.json
+            ${{ env.NAMES_DIR }}/resolver-foundation.json
+            ${{ env.NAMES_DIR }}/plans/*-ref.json
+          if-no-files-found: ignore
+
+  # Step 4 of the bring-up, and every later gateway release: the image, the gateway, and the operator's entry on chain.
+  operator:
+    name: Deploy the resolver operator
+    needs: [preflight, root, resolver_foundation]
+    runs-on: ubuntu-24.04
+    environment: oxide-periphery-${{ inputs.target }}
+    timeout-minutes: 120
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    env:
+      TARGET_ENVIRONMENT: ${{ needs.preflight.outputs.oxide_environment }}
+      NAMES_DIR: ${{ github.workspace }}/packages/tooling/l1-deployer/out/names
+      ACCOUNTS_REFERENCE: ${{ needs.root.outputs.accounts_ref }}
+      NAME_CORE_REFERENCE: ${{ needs.root.outputs.name_core_ref }}
+      FORWARDING_TABLE_REFERENCE: ${{ needs.root.outputs.forwarding_table_ref }}
+      CHANNEL_REFERENCE: ${{ needs.root.outputs.channel_ref }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: "false"
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Build the deployer and the contracts it reads
+        run: pnpm bootstrap build:l1-deployer
+      - name: Check the environment's role, region and ref
+        run: |
+          set -euo pipefail
+          profile="$DEPLOYER/environments/profiles/$TARGET_ENVIRONMENT.json"
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .accountId "$profile")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
+          [[ $AWS_REGION == "$(jq -er .region "$profile")" ]]
+          bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+      - name: Load deployment settings
+        run: |
+          cd "$DEPLOYER"
+          node dist/cli.js load_aws_params --github-env NAMES_RELEASE_BUCKET=RELEASE_BUCKET \
+            ETH_RPC_URL=L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_API_KEY
+      - name: Write the unit references and select their L2
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          mkdir -p "$NAMES_DIR/plans"
+          echo "NAMES_PLAN_DIR=$NAMES_DIR/plans" >> "$GITHUB_ENV"
+          write_ref() { printf '%s' "$2" | jq -e '{path, sha256}' > "$NAMES_DIR/$1-ref.json"; }
+          write_ref accounts "$ACCOUNTS_REFERENCE"
+          write_ref name-core "$NAME_CORE_REFERENCE"
+          write_ref forwarding-table "$FORWARDING_TABLE_REFERENCE"
+          write_ref channel "$CHANNEL_REFERENCE"
+          node dist/cli.js select_l2 --github-env "$NAMES_RELEASE_BUCKET" "$NAMES_DIR/forwarding-table-ref.json"
+      - name: Prepare the operator inputs and read the foundation
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          node dist/cli.js prepare_operator "$NAMES_DIR/accounts-ref.json" "$NAMES_DIR/name-core-ref.json" \
+            "$NAMES_DIR/forwarding-table-ref.json" "$NAMES_DIR/channel-ref.json" \
+            "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$OPERATOR_ID" "$NAMES_DIR"
+          node dist/cli.js read_resolver_foundation "$NAMES_DIR/resolver-foundation.json"
+      - name: Build, smoke test and publish the resolver image
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          node dist/cli.js build_resolver_image "$NAMES_DIR/resolver-image-build.json"
+          repository=$(jq -er '.repository_url.value' "$NAMES_DIR/resolver-foundation.json")
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${repository%%/*}"
+          node dist/cli.js publish_resolver_image "$NAMES_DIR/resolver-image-build.json" \
+            "$repository" "${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "$NAMES_DIR/resolver-image.json"
+          node dist/cli.js publish_operator_image "$NAMES_DIR/resolver-image.json" \
+            "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$OPERATOR_ID" "$NAMES_DIR/image-ref.json"
+      - name: Release the gateway
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          node dist/cli.js read_resolver_operator_account "$NAMES_DIR/resolver-foundation.json" \
+            > "$NAMES_DIR/operator-account.json"
+          node dist/cli.js apply_resolver_runtime "$NAMES_DIR/gateway.json" "$NAMES_DIR/resolver-image.json" \
+            "$NAMES_DIR/resolver-runtime.json"
+          node dist/cli.js check_operator_runtime "$NAMES_DIR/resolver-runtime.json" static
+      - name: Point the operator entry at the gateway
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          export UNIT_ID=$OPERATOR_ID
+          source bash/shared/load_deploy_env.sh RESOLVER_PRIVATE_KEY \
+            OWNER_KEYSTORE_JSON=RESOLVER_OPERATOR_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=RESOLVER_OPERATOR_KEYSTORE_PASSWORD
+          OPERATOR_PRIVATE_KEY=$(bash bash/shared/decrypt_keystore.sh)
+          echo "::add-mask::$OPERATOR_PRIVATE_KEY"
+          export OPERATOR_PRIVATE_KEY
+          node dist/cli.js set_operator_entry "$NAMES_DIR" "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$OPERATOR_ID"
+      - name: Publish the operator
+        run: |
+          cd "$DEPLOYER"
+          node dist/cli.js publish_operator "$NAMES_DIR" "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$OPERATOR_ID" \
+            > "$NAMES_DIR/unit-ref.json"
+      - name: Export the operator receipt
+        id: receipt
+        run: bash "$DEPLOYER/bash/shared/write_ref_output.sh" "$NAMES_DIR/unit-ref.json" ref
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: oxide-periphery-operator-${{ inputs.target }}-${{ github.run_id }}
+          path: |
+            ${{ env.NAMES_DIR }}/*-ref.json
+            ${{ env.NAMES_DIR }}/resolver-runtime.json
+            ${{ env.NAMES_DIR }}/operator-entry.json
+            ${{ env.NAMES_DIR }}/plans/*-ref.json
+          if-no-files-found: ignore
+
+  # The app deployment's entry, and with publication manifest its app manifest on the tier's config CDN. The first
+  # manifest of an environment copies the bytes that Oxide last published, checked against oxide_manifest_sha256.
+  compose:
+    name: Compose the app deployment
+    needs: [preflight, root, operator]
+    if: ${{ inputs.publication != 'plan' }}
+    runs-on: ubuntu-24.04
+    environment: oxide-periphery-${{ inputs.target }}
+    timeout-minutes: 60
+    env:
+      TARGET_ENVIRONMENT: ${{ needs.preflight.outputs.oxide_environment }}
+      COMPOSE_DIR: ${{ github.workspace }}/packages/tooling/l1-deployer/out/compose
+      MAJOR_VERSION: ${{ vars.OXIDE_MAJOR_VERSION || '6' }}
+      VERSION_BUMP: ${{ inputs.version_bump }}
+      PUBLICATION: ${{ inputs.publication }}
+      OXIDE_MANIFEST_SHA256: ${{ inputs.oxide_manifest_sha256 }}
+      BRIDGE_REFS: ${{ needs.root.outputs.bridge_refs }}
+      FEATURE_REFS: ${{ needs.root.outputs.feature_refs }}
+      CHANNEL_REF: ${{ needs.root.outputs.channel_ref }}
+      ACCOUNTS_REF: ${{ needs.root.outputs.accounts_ref }}
+      NAME_CORE_REF: ${{ needs.root.outputs.name_core_ref }}
+      FORWARDING_TABLE_REF: ${{ needs.root.outputs.forwarding_table_ref }}
+      OPERATOR_REF: ${{ needs.operator.outputs.ref }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: "false"
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
+      - name: Build the deployer and the contracts it reads
+        run: pnpm bootstrap build:l1-deployer
+      - name: Check the environment's role, region and ref
+        run: |
+          set -euo pipefail
+          profile="$DEPLOYER/environments/profiles/$TARGET_ENVIRONMENT.json"
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .accountId "$profile")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
+          [[ $AWS_REGION == "$(jq -er .region "$profile")" ]]
+          bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+      - name: Load deployment settings
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          node dist/cli.js load_aws_params --github-env RELEASE_BUCKET L1_RPC_URL ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_API_KEY
+          source bash/lib/targets.sh
+          tier=$(target_field "$TARGET_ENVIRONMENT" tier)
+          bucket=$(aws ssm get-parameter --name "/obsidion/$tier/facts/config-service/bucket" --query Parameter.Value --output text)
+          [[ $bucket != NONE ]] || { echo "The $tier tier has no config-service bucket" >&2; exit 1; }
+          echo "MANIFEST_BUCKET=$bucket" >> "$GITHUB_ENV"
+      - name: Compose and publish the entry
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          mkdir -p "$COMPOSE_DIR/refs"
+          write() { printf '%s' "$2" | jq -e . > "$COMPOSE_DIR/refs/$1.json"; }
+          write bridges "$BRIDGE_REFS"
+          if [[ -n $FEATURE_REFS ]]; then write features "$FEATURE_REFS"; else echo '{}' > "$COMPOSE_DIR/refs/features.json"; fi
+          write channel "$CHANNEL_REF"
+          write accounts "$ACCOUNTS_REF"
+          write name-core "$NAME_CORE_REF"
+          write forwarding-table "$FORWARDING_TABLE_REF"
+          write operator "$OPERATOR_REF"
+          node dist/cli.js compose_deployment publish "$DEPLOYMENT_ID" oxide-app "$COMPOSE_DIR/out" "$RELEASE_BUCKET" \
+            --bridges "$COMPOSE_DIR/refs/bridges.json" --channel "$COMPOSE_DIR/refs/channel.json" \
+            --accounts "$COMPOSE_DIR/refs/accounts.json" --name-core "$COMPOSE_DIR/refs/name-core.json" \
+            --forwarding-table "$COMPOSE_DIR/refs/forwarding-table.json" --operator "$COMPOSE_DIR/refs/operator.json" \
+            --features "$COMPOSE_DIR/refs/features.json" --run-smoke "$COMPOSE_DIR/smoke"
+      - name: Publish the app manifest
+        if: ${{ inputs.publication == 'manifest' }}
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          if [[ -n $OXIDE_MANIFEST_SHA256 ]]; then
+            read -ra pins <<< "${OXIDE_MANIFEST_SHA256//,/ }"
+            node dist/cli.js copy_oxide_manifest "$TARGET_ENVIRONMENT" "$MAJOR_VERSION" "$MANIFEST_BUCKET" \
+              --sha256 "${pins[@]}"
+          fi
+          node dist/cli.js publish_deployment_manifest "$DEPLOYMENT_ID" "$MAJOR_VERSION" "$RELEASE_BUCKET" \
+            "$MANIFEST_BUCKET" "$TARGET_ENVIRONMENT" --bump "$VERSION_BUMP"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: oxide-periphery-compose-${{ inputs.target }}-${{ github.run_id }}
+          path: ${{ env.COMPOSE_DIR }}
+          if-no-files-found: ignore
