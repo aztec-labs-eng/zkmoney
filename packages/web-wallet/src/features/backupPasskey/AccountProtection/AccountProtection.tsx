@@ -1,6 +1,8 @@
 import { ProtectionCard } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
-import { useProtection, type Protection } from "../useProtection"
+import levels from "../protectionLevels.copy"
+import type { Protection } from "../protection"
+import { useProtection } from "../useProtection"
 import copy from "./AccountProtection.copy"
 
 function sentence({ level, passkeys, manager, securityKey }: Protection): string {
@@ -20,7 +22,7 @@ export function AccountProtection({ passkeys }: { passkeys: number }) {
     <ProtectionCard
       level={protection.level}
       title={copy.title}
-      levelLabel={copy.levels[protection.level]}
+      levelLabel={levels[protection.level]}
       defaultOpen
       testId="account-protection"
     >
