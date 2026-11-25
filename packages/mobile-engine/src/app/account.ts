@@ -1,6 +1,7 @@
 // Accounts over the booted wallet: what sign-in reads the chain through, the account in the PXE,
 // its token, the deposits it replays and what it pays.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { loadOxideDeployment, type PinnedOxideDeployment } from "@obsidion/core/oxide"
@@ -26,6 +27,7 @@ import {
   within,
   type Database,
   type QueryFactory,
+  type ReadonlyStore,
   type SipaRow,
 } from "@obsidion/front-core/headless"
 import {
@@ -76,6 +78,11 @@ export interface WalletContext {
 export interface PageDeps {
   query: QueryFactory
   now: () => number
+  pace: Pace
+  /** Whether the app is in front: the page's polls pause while it is not. */
+  visible: ReadonlyStore<boolean>
+  /** The domain the account's passkeys belong to. */
+  rpId: string
   sign?: NativeSign
   /** Hears the account's signer, which moves the payment's stage. */
   payment: Pick<PaymentStage, "hear">
