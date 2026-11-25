@@ -1,6 +1,6 @@
 import { createAztecNodeClient, type AztecNode } from "@aztec-labs/aztec.js/node"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
-import { defaultFetch } from "@aztec-labs/foundation/json-rpc/client"
+import { makeFetch } from "@aztec-labs/foundation/json-rpc/client"
 import { AZTEC_API_KEY_HEADER } from "@obsidion/core/constants"
 
 /**
@@ -71,9 +71,11 @@ function withNodeMemo(node: AztecNode): AztecNode {
  * key produces a plain unauthenticated client, which is what an open node (sandbox) wants.
  */
 export function createNode(url: string, apiKey?: string, batchWindowMS?: number): AztecNode {
-  const fetch: typeof defaultFetch | undefined = apiKey
-    ? (host, body, extraHeaders = {}, noRetry = false) =>
-        defaultFetch(host, body, { ...extraHeaders, [AZTEC_API_KEY_HEADER]: apiKey }, noRetry)
+  // The fetch the node client uses when it is given none: it retries network errors and 5xx.
+  const retried = makeFetch([1, 2, 3], false)
+  const fetch: typeof retried | undefined = apiKey
+    ? (host, body, extraHeaders = {}, noRetry) =>
+        retried(host, body, { ...extraHeaders, [AZTEC_API_KEY_HEADER]: apiKey }, noRetry)
     : undefined
 
   return withNodeMemo(createAztecNodeClient(url, { fetch, batchWindowMS }))
