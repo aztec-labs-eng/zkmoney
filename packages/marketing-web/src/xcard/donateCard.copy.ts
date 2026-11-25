@@ -1,6 +1,7 @@
 export default {
   brand: "zk.money",
   subtitle: "Private by default",
+  // Proposed copy, pending review.
   verified: "Verified by zk.money",
   unverified: (address: string) => `Unverified · ${address}`,
   live: "Live",
