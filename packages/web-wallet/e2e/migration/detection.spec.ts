@@ -35,6 +35,7 @@ import {
   pollBalance,
   waitForDepositAddress,
   waitForDepositPool,
+  openCreatePaymentLink,
 } from "../support/wallet"
 
 // Same-rollup portal migration, end to end in the browser against REAL rolls of the sandbox
@@ -104,10 +105,10 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     // link create follows.
     await fundWalletBalance(page, address, FUND_AMOUNT)
 
-    await page.getByRole("button", { name: "Create payment link" }).click()
+    await openCreatePaymentLink(page)
     await page.getByLabel("Amount", { exact: true }).fill("5")
     await page.getByRole("button", { name: "Next" }).click()
-    await page.getByRole("button", { name: "Confirm" }).click()
+    await page.getByRole("button", { name: "Review" }).click()
     await expect(page.getByText("Recipient", { exact: true })).toBeVisible()
     // The CTA reads "Connecting…" until the background TEE signer connect lands; bound that wait.
     await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
@@ -124,7 +125,10 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
       .poll(
         async () => {
           await mineCreate()
-          const rows = await readAccountRecords<{ kind?: string; status: string }>(page, "transfers")
+          const rows = await readAccountRecords<{ kind?: string; status: string }>(
+            page,
+            "transfers",
+          )
           return rows.find((row) => row.kind === "paylink-create")?.status
         },
         { timeout: 600_000, intervals: CHAIN_READ_POLL.intervals },
@@ -316,7 +320,7 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     await page.reload()
     await unlockIfLocked(page, page.getByRole("button", { name: "Notifications" }), 240_000)
     await page.getByRole("button", { name: "Notifications" }).click()
-    await expect(page.getByText("Funds on an old version")).toBeVisible({ timeout: 240_000 })
+    await expect(page.getByText("Money on an old version")).toBeVisible({ timeout: 240_000 })
     await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
   } finally {
     for (const relayer of relayers) {

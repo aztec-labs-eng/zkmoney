@@ -155,7 +155,7 @@ export function DesktopSettingsScreen({
   if (!state) {
     return (
       <main className="ww-dsettings">
-        <h1>zk.money Desktop — endpoint settings</h1>
+        <h1>zk.money Desktop: endpoint settings</h1>
         <p data-testid="dsettings-missing">
           Open this page from the zk.money Desktop menu: Endpoint Settings….
         </p>
@@ -208,6 +208,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
     } catch {
       return "no-answer"
     }
+    // eslint-disable-next-line local/no-swallow -- ZKM-1671
     const payload = (await response.json().catch(() => ({}))) as {
       error?: string
       status?: string
@@ -281,7 +282,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
 
   return (
     <main className="ww-dsettings">
-      <h1>zk.money Desktop — endpoint settings</h1>
+      <h1>zk.money Desktop: endpoint settings</h1>
       {banners(state, saved.shipped)}
       <p>
         Settings apply to this computer only and survive app updates. Leave a field blank to use the
@@ -292,7 +293,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
 
       <h2>Contract configuration</h2>
       <p className="ww-dsettings__hint">
-        The configuration is the list of contracts the wallet sends funds to. The app fetches it
+        The configuration is the list of contracts the wallet sends money to. The app fetches it
         from zk.money each time it starts, unless it's overridden by the settings below.
       </p>
       <div className="ww-dsettings__tablewrap">
@@ -333,7 +334,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         <input
           id="config-profile-url"
           type="url"
-          className="ww-endpoints__input"
+          className="zkm-field-focus ww-endpoints__input"
           placeholder={
             !state.profile.overridden && state.profile.url
               ? `${state.profile.url} (default)`
@@ -363,8 +364,8 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         </p>
         <div className="ww-dsettings__danger" data-testid="dsettings-fund-warning">
           <strong>Only use a URL you are sure of.</strong> The document at that URL decides which
-          contracts the wallet sends funds to, so one written by an attacker points the wallet at
-          contracts the attacker controls, and funds sent to them are gone.
+          contracts the wallet sends money to, so one written by an attacker points the wallet at
+          contracts the attacker controls, and money sent to them is gone.
           <br />
           <br />
           Never use a URL a stranger sent you, and treat a message saying the wallet is broken and
@@ -408,9 +409,9 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         <br />
         On the shipped copy the wallet uses the contracts from{" "}
         {baked ? formatUtcDate(baked.publishedAt) : "the release date"}. If zk.money has moved
-        since, transactions may fail, deposits can land in a retired portal, and if those contracts
-        were retired for a fault your funds could be exposed. Confirm through a source you trust
-        before sending funds.
+        since, payments may fail, deposits can land in a retired portal, and if those contracts were
+        retired for a fault your money could be at risk. Confirm through a source you trust before
+        you send money.
       </p>
       {state.sources.bootFromBakedProfile === "env" && (
         <EnvWarning name={ENV_NAMES.bootFromBakedProfile} />
@@ -423,13 +424,13 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
           disabled={busy || relaunching}
           onClick={reset}
         >
-          Reset all to defaults
+          Reset to defaults
         </button>
         <p className="ww-dsettings__hint">
           Reset only clears the fields. Nothing changes until you save and relaunch.
         </p>
         <PrimaryGradientButton
-          title="Save & relaunch wallet"
+          title="Save and relaunch"
           isLoading={busy}
           isDisabled={!canSave}
           onClick={() => void save()}

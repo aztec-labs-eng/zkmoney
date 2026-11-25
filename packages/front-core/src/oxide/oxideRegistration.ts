@@ -50,14 +50,14 @@ import {
   type PendingRegistrationRecord,
   type RegistrationRoute,
   type RegistrationTerms,
-} from "../engine/registrationRecord"
+} from "../engine/registration/registrationRecord"
 import {
   currentRegistration,
   latestRegistration,
   type RegistrationEvent,
   type RegistrationStore,
-} from "../engine/registrations"
-import { loadRecords } from "../engine/persistentStore"
+} from "../engine/registration/registrations"
+import { loadRecords } from "../engine/store/persistentStore"
 import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
 import type { AccountServiceClient } from "./accountServiceClient"
 import {
@@ -70,9 +70,9 @@ import { deriveBootstrapKey, type FieldLike } from "./oxideAccountKeys"
 import { credentialIdToMetadata } from "./oxideWebAuthn"
 import { consentDigest } from "./oxideRegistrationData"
 import { signAccountDigest, type AccountPasskey } from "./accountSignature"
-import type { SipaOrigin } from "../engine/sipaDeposits"
+import type { SipaOrigin } from "../engine/deposits/sipaDeposits"
 import { WalletError, bestEffort } from "../engine/errors"
-import type { Turn } from "../engine/turns"
+import type { Turn } from "../engine/store/turns"
 import { logger } from "../utils/logger"
 
 /**

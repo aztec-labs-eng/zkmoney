@@ -1,0 +1,28 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+  width: 100%;
+  max-width: var(--shell-content-width);
+}
+/* The Popover anchors under its trigger, so the row must not stretch it. */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.handle {
+  align-self: center;
+  margin-bottom: var(--space-16);
+}
+.sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--space-8) var(--space-4) 0;
+}

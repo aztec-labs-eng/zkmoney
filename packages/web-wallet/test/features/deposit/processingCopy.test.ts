@@ -4,7 +4,7 @@ import {
   capacityAmount,
   heldDepositLine,
   processingCopy,
-} from "../../../src/features/deposit/processingCopy"
+} from "@obsidion/wallet-features/deposit/processingCopy"
 
 const E18 = 10n ** 18n
 const AT = Date.UTC(2026, 8, 25, 12)
@@ -104,7 +104,7 @@ describe("processingCopy", () => {
       "DAI",
     )
     expect(copy.lines.at(-1)).toBe(
-      "Network capacity was insufficient when last checked, so the manual sweep stays unavailable until a new reading shows enough.",
+      "Network capacity was insufficient when last checked, so finishing it yourself stays unavailable until a new reading shows enough.",
     )
   })
 
@@ -117,7 +117,7 @@ describe("processingCopy", () => {
         },
         "DAI",
       )
-      expect(copy.lines.at(-1)).toMatch(/so the manual sweep stays unavailable\.$/)
+      expect(copy.lines.at(-1)).toMatch(/so finishing it yourself stays unavailable\.$/)
       expect(copy.lines.at(-1)).not.toContain("new reading")
     }
   })

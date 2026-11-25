@@ -114,7 +114,9 @@ describe("CameraSession", () => {
     const f = fixture()
     f.decoder.decode.mockResolvedValue("@alice")
     let stoppedAtHandoff = 0
-    f.onPayload.mockImplementation(() => { stoppedAtHandoff = f.track.stop.mock.calls.length })
+    f.onPayload.mockImplementation(() => {
+      stoppedAtHandoff = f.track.stop.mock.calls.length
+    })
     const camera = new CameraSession(f.options)
     await camera.start()
     await vi.advanceTimersByTimeAsync(2_000)
@@ -137,7 +139,11 @@ describe("CameraSession", () => {
     const f = fixture()
     let playback: object | undefined
     f.video.play = vi.fn(async () => {
-      playback = { muted: f.video.muted, playsInline: f.video.playsInline, inlineAttribute: f.video.hasAttribute("playsinline") }
+      playback = {
+        muted: f.video.muted,
+        playsInline: f.video.playsInline,
+        inlineAttribute: f.video.hasAttribute("playsinline"),
+      }
     })
     const camera = new CameraSession(f.options)
     await camera.start()
@@ -146,7 +152,9 @@ describe("CameraSession", () => {
   })
   it("does not misreport a playback rejection as camera permission denied", async () => {
     const f = fixture()
-    f.video.play = vi.fn(async () => { throw new DOMException("Playback refused", "NotAllowedError") })
+    f.video.play = vi.fn(async () => {
+      throw new DOMException("Playback refused", "NotAllowedError")
+    })
     await new CameraSession(f.options).start()
     expect(f.onState).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "unavailable" }))
     expect(f.track.stop).toHaveBeenCalledOnce()
@@ -228,7 +236,9 @@ describe("CameraSession", () => {
     await camera.start()
     f.track.applyConstraints.mockRejectedValueOnce(new Error("unsupported"))
     expect(await camera.setTorch(true)).toBe(false)
-    expect(f.onState).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "active", torch: false, torchOn: false }))
+    expect(f.onState).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "active", torch: false, torchOn: false }),
+    )
     expect(f.track.stop).not.toHaveBeenCalled()
     expect(f.video.srcObject).toBe(f.stream)
     await vi.advanceTimersByTimeAsync(500)

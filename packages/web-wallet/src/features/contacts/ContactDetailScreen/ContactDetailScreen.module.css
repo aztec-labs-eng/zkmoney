@@ -1,50 +1,105 @@
+/* A contact's page: the header bar, the thread that scrolls, and the actions at its foot. */
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-20);
+  width: 100%;
+  max-width: var(--shell-content-width);
+  min-height: 0;
+}
+/* The page ends at the window, so only its thread scrolls, under a header and above actions that
+   sit on the page's own background (Figma 2643:55394). */
+:global(.ww-content):has(> .page) {
+  height: 100%;
+}
 @media (max-width: 640px) {
-  :global(.ww-chat__head) .chatWho {
-    overflow-wrap: anywhere;
+  :global(.ww-content):has(> .page) {
+    padding-bottom: max(var(--space-28), var(--ww-safe-area-bottom));
   }
 }
-.chatWho {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-}
-.chatWho > span:last-child {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-.chatHeadActions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.chatUnsaved {
+.bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 40px;
-  border-bottom: 1px solid rgba(var(--ink-rgb), 0.1);
-  background: rgba(var(--ink-rgb), 0.06);
-  font-size: 13px;
-  color: var(--text-secondary);
+  gap: var(--space-12);
+  padding-bottom: var(--space-16);
+  border-bottom: 1px solid var(--border-hairline);
 }
-:global(.ww-shell) .chatUnsavedAdd {
-  flex-shrink: 0;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 9999px;
-  border: 1px solid rgba(var(--ink-rgb), 0.1);
-  background: rgba(var(--ink-rgb), 0.1);
-  font-family: var(--font-display);
-  font-size: 14px;
+.who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.barActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+}
+.missingTitle {
+  font-size: var(--font-size-16);
   font-weight: 600;
-  color: var(--ink);
+  color: var(--text-primary);
 }
-:global(.ww-shell) .chatUnsavedAdd:disabled {
-  opacity: 0.5;
-  cursor: default;
+/* The thread reaches past the messages into the gutter, so its scrollbar sits just outside them:
+   14px clear of them on a desktop (Figma 2643:54663), at the window's edge on a phone (2643:55394). */
+.thread {
+  --thread-out: var(--space-20);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-height: 0;
+  margin-right: calc(-1 * var(--thread-out));
+  padding: var(--space-8) var(--thread-out) var(--space-8) 0;
+  overflow-y: auto;
+}
+@media (max-width: 640px) {
+  .thread {
+    --thread-out: calc(var(--ww-page-x) + var(--ww-safe-area-right));
+  }
+}
+/* A mouse's scrollbar takes room: it is kept, out of the gutter, so the messages never shift. */
+@media (hover: hover) and (pointer: fine) {
+  .thread {
+    scrollbar-gutter: stable;
+    padding-right: calc(var(--thread-out) - var(--scrollbar-size));
+  }
+}
+/* The thread fades out under the actions rather than ending in a hard edge. */
+@media (min-width: 641px) {
+  .thread {
+    mask-image: linear-gradient(to bottom, black calc(100% - var(--space-24)), transparent);
+    padding-bottom: var(--space-24);
+  }
+}
+/* A short thread sits at the foot, by the actions, as a chat does. */
+.thread > :first-child {
+  margin-top: auto;
+}
+.empty {
+  flex: 1;
+}
+.foot {
+  display: flex;
+  gap: var(--space-12);
+}
+.foot:empty {
+  display: none;
+}
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding: var(--space-12) var(--space-16) var(--space-24);
+}
+@media (max-width: 640px) {
+  .bar {
+    padding-bottom: 0;
+    border-bottom: none;
+  }
 }
 .chatUnsavedError {
   margin: 8px 40px 0;
@@ -53,7 +108,7 @@
   line-height: 1.5;
 }
 :global(.zkm-two-party-card).chatRequestCardError {
-  box-shadow: inset 0 0 0 1px var(--accent-pink);
+  --field-edge: var(--accent-pink);
 }
 .chatCatchup {
   display: flex;
@@ -63,16 +118,6 @@
   padding-top: 12px;
   font-size: 13px;
   color: var(--text-secondary);
-}
-.chatDate {
-  font-size: 12px;
-  font-weight: 500;
-  text-align: center;
-  color: var(--text-secondary);
-}
-/* Stacked request cards hold bare inputs, so the card carries the focus ring. */
-.requestCard:focus-within {
-  box-shadow: inset 0 0 0 1px var(--purple-400), 0 0 22.4px rgba(0, 0, 0, 0.05);
 }
 .chatNotUpgraded {
   flex: 1;

@@ -25,7 +25,65 @@ export async function depositRecords(page: Page): Promise<StoredDepositRecord[]>
  * four labels, and an unscoped "Deposit" matches both.
  */
 export async function navigateTo(page: Page, label: string) {
-  await page.getByRole("navigation").getByRole("button", { name: label, exact: true }).click()
+  // A phone has the tab bar and no side navigation: its top bar starts with the account button.
+  const phone = await page.locator(".ww-topbar").isVisible()
+  // Deposit, Send and Withdraw left the navigation for the Payments page's list, which a phone
+  // reaches only through the Wallet page's own actions.
+  if (["Deposit", "Send", "Withdraw"].includes(label)) {
+    await navigateTo(page, phone ? "Wallet" : "Payments")
+    await page
+      .getByTestId(phone ? "wallet" : "payments")
+      .getByRole("button", { name: new RegExp(`^${label}\\b`) })
+      .first()
+      .click()
+    return
+  }
+  // Settings opens from the account menu; on a phone, so does Contacts.
+  if (label === "Settings" || (phone && label === "Contacts")) {
+    await page.getByRole("button", { name: /^Account menu/ }).click()
+    await page.getByRole("menuitem", { name: label, exact: true }).click()
+    return
+  }
+  // Home is the Wallet page now; Portfolio owns `/`.
+  const name = label === "Home" ? "Wallet" : label
+  await page.getByRole("navigation").getByRole("button", { name, exact: true }).click()
+}
+
+/**
+ * Log out and wait for the /claim page it loads: from the account menu, under the account pill on a
+ * desktop and the account button on a phone, then through the confirmation.
+ */
+export async function logOut(page: Page) {
+  await page.getByRole("button", { name: /^Account menu/ }).click()
+  await page.getByRole("menuitem", { name: "Log out", exact: true }).click()
+  await page.getByRole("button", { name: "Log out" }).last().click()
+  await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
+}
+
+/** Home's landmark: the Wallet page's balance label, or Portfolio's total, which owns `/`. */
+export const homeScreen = (page: Page) =>
+  page
+    .getByText(/^(Balance|Main account)$/i)
+    .or(page.getByTestId("portfolio-total"))
+    .first()
+
+/** The signed-in tag in the shell: the desktop account pill shows the bare handle, other places @handle. */
+export const shownTag = (page: Page, handle: string) =>
+  page
+    .getByText(`@${handle}`)
+    .or(page.getByText(handle, { exact: true }))
+    .first()
+
+/** Opens the payment link sheet from the Payments page's "Send by paylink" card. */
+export async function openCreatePaymentLink(page: Page) {
+  await navigateTo(page, "Payments")
+  await page.getByTestId("payments").getByRole("button", { name: "Create paylink" }).click()
+}
+
+/** The balance helpers read the Wallet page, so leave Portfolio for it. */
+async function leavePortfolio(page: Page) {
+  // Portfolio's Wallet row carries wallet-balance too, so test for Portfolio first.
+  if ((await page.getByTestId("portfolio").count()) > 0) await navigateTo(page, "Home")
 }
 
 /**
@@ -153,7 +211,7 @@ export async function continueToReview(
   await expect(gasContinue.or(confirm).first()).toBeVisible({ timeout })
   if (await gasContinue.isVisible()) {
     await sheet
-      .getByRole("group", { name: "ETH for gas" })
+      .getByRole("group", { name: "ETH for network fees" })
       .getByRole("button", { name: gas })
       .click()
     await expect(gasContinue).toBeEnabled({ timeout })
@@ -165,6 +223,7 @@ export async function continueToReview(
 
 /** The home screen's balance, in whole dollars. Home is where it renders, so go there first. */
 export async function walletBalance(page: Page): Promise<number> {
+  await leavePortfolio(page)
   const text = await page.getByTestId("wallet-balance").innerText()
   return Number.parseFloat(text.replace(/[^0-9.]/g, "")) || 0
 }
@@ -189,6 +248,7 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
       // A fresh-device catch-up deliberately leaves the balance as a skeleton. Do not let the
       // locator's action timeout escape the poll on its first sample; NaN fails the numeric matcher
       // and lets expect.poll keep sampling within the chain-specific timeout.
+      await leavePortfolio(page)
       if ((await page.getByTestId("wallet-balance").count()) === 0) return Number.NaN
       return walletBalance(page)
     },
@@ -270,14 +330,13 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
   await navigateTo(page, "Home")
   await pollBalance(page).toBeGreaterThan(before)
   // The balance counts a deposit while its claim is still crediting; it is spendable once that ends.
-  await expect(page.getByText("Crediting", { exact: true }).filter({ visible: true })).toHaveCount(
-    0,
-    { timeout: 300_000 },
-  )
+  await expect(
+    page.getByText("Updating balance", { exact: true }).filter({ visible: true }),
+  ).toHaveCount(0, { timeout: 300_000 })
   return sipa
 }
 
-/** Sends Settings' Recover a Deposit form for `sipa` and `token`. */
+/** Sends Settings' Recover a deposit form for `sipa` and `token`. */
 export async function recoverFromSettings(
   page: Page,
   sipa: string,
@@ -285,7 +344,7 @@ export async function recoverFromSettings(
   opts?: { previousVersion: true },
 ) {
   await navigateTo(page, "Settings")
-  await page.getByText("Recover a Deposit", { exact: true }).click()
+  await page.getByText("Recover a deposit", { exact: true }).click()
   const form = page.getByRole("dialog", { name: "Recover a deposit token" })
   await form.getByLabel("Deposit address").fill(sipa)
   await form.getByLabel("Token address").fill(token)

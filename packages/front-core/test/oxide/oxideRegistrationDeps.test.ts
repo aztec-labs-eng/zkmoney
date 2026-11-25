@@ -33,10 +33,10 @@ import {
 } from "../../src/oxide/oxideRegistrationDeps"
 import { deploymentScans } from "../../src/oxide/resolverOperatorRecords"
 import { createPace } from "@obsidion/core/cadence"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { queries } from "../../src/engine/query"
-import { memoryStore } from "../../src/engine/store"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { queries } from "../../src/engine/runtime/query"
+import { memoryStore } from "../../src/engine/store/store"
 
 const QUERY = queries({
   pace: createPace(),

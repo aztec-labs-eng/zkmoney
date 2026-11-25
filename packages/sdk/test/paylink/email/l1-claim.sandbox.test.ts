@@ -57,7 +57,7 @@ import {
   DEFAULT_CONTRACTS,
   TokenService,
   paylinkL1Caller,
-  plainUserPayload,
+  stablecoinUserPayload,
 } from "../../../src/index.js"
 import { PaylinkService, type PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
@@ -112,12 +112,12 @@ describe("PaylinkEmail: claim_to_l1", () => {
 
     // One-off proofs bound to the L1 payout. Never persisted: the shared fixture stays bound
     // to the L2 account the other email suites claim from.
-    const executor = sandbox.withdrawal.tuple?.plainWithdrawalExecutor
+    const executor = sandbox.withdrawal.tuple?.stablecoinWithdrawalExecutor
     if (!executor)
-      throw new Error("The sandbox withdrawal deployment has no plain withdrawal executor")
+      throw new Error("The sandbox withdrawal deployment has no stablecoin withdrawal executor")
     caller = await paylinkL1Caller({
       executor: EthAddress.fromString(executor),
-      userPayload: plainUserPayload(L1_RECIPIENT),
+      userPayload: stablecoinUserPayload(L1_RECIPIENT),
     })
     fixture = await generateZkJwtFixtureForCaller(caller.toString(), { persist: false })
     staleFixture = await generateZkJwtFixtureForCaller(caller.toString(), {

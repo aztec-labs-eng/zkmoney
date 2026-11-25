@@ -1,10 +1,14 @@
 import { FactBox, InfoBox, KeyStatusRow, SheetCard, SheetShell } from "@obsidion/web-ds"
 import { usdFromCents } from "../../../../ui/format"
-import { addCost } from "../../backupCost"
-import { failureLine } from "../../backupFailure"
-import { relandingCopy } from "../../backupPasskeyCopy"
-import type { BackupKey, BackupSaved, BackupScreenProps } from "../../backupScreen"
-import copy from "./DoneScreen.copy"
+import { addCost } from "@obsidion/wallet-features/backupPasskey/backupCost"
+import { failureLine } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import type {
+  BackupKey,
+  BackupSaved,
+  BackupScreenProps,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/DoneScreen/DoneScreen.copy"
 
 const ROLE = { "sign-up": copy.signUp, "backup": copy.backup, "unknown": copy.other } as const
 

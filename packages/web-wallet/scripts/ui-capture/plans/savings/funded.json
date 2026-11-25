@@ -13,18 +13,9 @@
     {
       "action": "screenshot",
       "file": "savings-cards.png",
-      "state": "The cards under the Savings card"
+      "state": "Transactions under the position"
     },
     { "action": "scroll", "selector": ".ww-main", "top": 0 },
-    { "action": "click", "role": "button", "name": "Select account", "exact": true },
-    { "action": "screenshot", "file": "accounts.png", "state": "Account menu with both balances" },
-    {
-      "action": "press",
-      "role": "button",
-      "name": "Select account",
-      "exact": true,
-      "key": "Escape"
-    },
     { "action": "click", "role": "button", "name": "Add to Savings", "exact": true },
     { "action": "fill", "label": "Amount to move", "value": "1" },
     { "action": "waitFor", "selector": "dialog button:has-text(\"Review\"):enabled" },

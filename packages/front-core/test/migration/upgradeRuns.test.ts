@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { SIPADepositPhase } from "@obsidion/core/types"
-import type { ActivityItem } from "../../src/engine/feedRules"
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import type { ActivityItem } from "../../src/engine/feed/feedRules"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import {
   upgradeBatchStatus,
@@ -105,7 +105,7 @@ describe("upgrade runs", () => {
       ["funded", "Receiving"],
       ["broadcast", "Receiving"],
       ["sweeping", "Receiving"],
-      ["pendingClaim", "Crediting"],
+      ["pendingClaim", "Updating balance"],
       ["claimed", "Completed"],
       ["recoverable", "Needs recovery"],
       ["recovered", "Recovered"],

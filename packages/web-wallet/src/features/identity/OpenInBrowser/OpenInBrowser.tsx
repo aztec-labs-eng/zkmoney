@@ -8,12 +8,12 @@ import {
   currentAppDropsOpenLink,
   currentOpenInBrowserHref,
 } from "@obsidion/passkey-web"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { useCopy } from "../../../ui/hooks"
-import words from "./OpenInBrowser.copy"
+import words from "@obsidion/wallet-features/identity/OpenInBrowser/OpenInBrowser.copy"
 import styles from "./OpenInBrowser.module.css"
-import { hasConnectStash } from "../../contacts/connectReceive"
-import { peekClaimStash } from "../../paylink/claimStash"
+import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
+import { peekClaimStash } from "@obsidion/front-core"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { useSession } from "../../../session/session"
 import { stampLandingSource, withLandingSource } from "../../../lib/trafficSource"
@@ -74,14 +74,14 @@ export function OpenInBrowser({
   const latestCopy = useRef(0)
   const counted = telemetry && way.kind !== "none" ? telemetry : undefined
   // Routing may have dropped the landing's stamp; the app's own menu opens the address bar.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (way.kind !== "none") stampLandingSource()
   }, [way.kind])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (counted) inAppCardShown(counted)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 once per card and screen
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1944 once per card and screen
   }, [counted?.when, counted?.screen])
 
   const copyLink = async (url: string) => {
@@ -122,7 +122,7 @@ export function OpenInBrowser({
           ) : way.kind === "link" ? (
             <>
               <a
-                className={`zkm-pressable zkm-primary-btn zkm-primary-btn--gradient ${styles.open}`}
+                className={`zkm-pressable zkm-primary-btn zkm-gradient-button ${styles.open}`}
                 data-testid="open-in-browser-link"
                 href={way.href}
                 onClick={() => counted && inAppCardTapped(counted, "open_link")}
@@ -145,14 +145,14 @@ export function OpenInBrowser({
           {mode === "leave-or-update" && (
             <p className={styles.hint}>
               {UPDATE.maybeBefore}
-              <a
-                className="ww-invite__link"
-                data-testid="update-chrome-maybe"
+              <TextLink
+                testId="update-chrome-maybe"
                 href={PLAY_STORE_CHROME_URL}
                 onClick={() => counted && inAppCardTapped(counted, "update_link")}
+                inline
               >
                 {UPDATE.maybeLink}
-              </a>
+              </TextLink>
               {UPDATE.maybeAfter}
             </p>
           )}

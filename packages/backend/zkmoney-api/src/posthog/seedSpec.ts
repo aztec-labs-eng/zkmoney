@@ -97,7 +97,6 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
-  "paylink_landing_view",
   "marketing_landing_view",
   "marketing_cta_clicked",
   "marketing_film_opened",
@@ -223,7 +222,6 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "named",
   "outcome",
   "page",
-  "path",
   "phase",
   "pooled",
   "address_source",
@@ -1540,7 +1538,7 @@ group by week order by week desc`,
   {
     name: "Paylink",
     description:
-      "Data sources that are never joined (docs/analytics/dashboards.md §5). The delayed panels read paylink_funnel: one event per link stage, about 24 hours late, under a hashed link id, dated to its UTC day and with no platform, so a Today or platform=web filter hides them. The device events are live. Both need analytics consent. Landing page views carry no identifier and need no consent. Exact numbers are in the Postgres k=5 views.",
+      "Data sources that are never joined (docs/analytics/dashboards.md §5). The delayed panels read paylink_funnel: one event per link stage, about 24 hours late, under a hashed link id, dated to its UTC day and with no platform, so a Today or platform=web filter hides them. The device events are live. Both need analytics consent. Exact numbers are in the Postgres k=5 views.",
     insights: [
       {
         name: "Lifecycle funnel (delayed)",
@@ -1632,14 +1630,6 @@ group by week order by week desc`,
         query: trends([ev("paylink_ticket_paused", { label: "Paused ticket signups" })], {
           interval: "week",
           dateFrom: "-90d",
-        }),
-      },
-      {
-        name: "Landing page views (request and legacy claim links)",
-        description:
-          "Views of the paylink-web landing page; they carry no identifier. /request is payment requests; /claim is older paylinks shared through the landing page. Current paylinks open at the wallet's /link and never reach this page, so do not use it to count paylink opens.",
-        query: trends([ev("paylink_landing_view", { label: "Landing views" })], {
-          breakdown: ["path"],
         }),
       },
       {
@@ -1788,7 +1778,7 @@ order by week desc`,
   {
     name: "Wallet geography",
     description:
-      "Country and first-level region of consented wallet events (docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, paylink page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
+      "Country and first-level region of consented wallet events (docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, marketing page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
     insights: [
       {
         name: "Active wallet devices by country",

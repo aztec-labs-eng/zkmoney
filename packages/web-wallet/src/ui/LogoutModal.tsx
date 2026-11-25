@@ -1,6 +1,6 @@
 import { Modal } from "./Modal"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { useLeavingLosesTransaction } from "../features/operations/operations"
+import { useLeavingLosesTransaction } from "../features/operations/useOperations"
 
 export function LogoutModal({
   onClose,
@@ -20,7 +20,7 @@ export function LogoutModal({
         <Icon name="logout" size={32} color="#fff" />
       </div>
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-        {losesTransaction ? "A transaction is still being sent" : "Log out of zk.money?"}
+        {losesTransaction ? "A payment is still being sent" : "Log out of zk.money?"}
       </GradientText>
       {losesTransaction && (
         <p className="ww-logout__body">

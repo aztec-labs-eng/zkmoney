@@ -182,10 +182,10 @@ test("shared dialog traps focus, keeps nested Escape local, and restores focus a
       assert.equal(await amount.evaluate((node) => node === document.activeElement), true, "an explicit Amount autofocus survives native dialog opening")
       await amount.evaluate((node) => node.blur())
       // Programmatic click preserves the non-focusing tap behavior seen on phone buttons.
-      await page.getByRole("button", { name: "MAX", exact: true }).evaluate((node) => node.click())
+      await page.getByRole("button", { name: "Max", exact: true }).evaluate((node) => node.click())
       assert.equal(await amount.evaluate((node) => node === document.activeElement), false, "ordinary form updates must not refocus a deliberately blurred field")
       await amount.fill("24")
-      await page.getByRole("button", { name: "Send funds", exact: true }).click()
+      await page.getByRole("button", { name: "Send money", exact: true }).click()
       const send = page.locator('dialog[aria-label="Send"]')
       await page.locator(".ww-pay__summary").waitFor()
       await send.evaluate((node) => node.close())
@@ -206,7 +206,7 @@ test("shared dialog traps focus, keeps nested Escape local, and restores focus a
 
 function claimNotification(page, title) {
   return page.getByRole("dialog", { name: "Notifications", exact: true })
-    .locator(`.ww-notifications__item:has(.ww-notifications__title:text-is("${title}"))`)
+    .locator(`.zkm-notification-row:has(.zkm-notification-row__title:text-is("${title}"))`)
 }
 
 /** The claim's sheet closes into the bell; open it once the claim's row reaches `status`. */
@@ -257,7 +257,7 @@ test("phone claim notification opens the stored claim transaction, including no-
           const { demoClaimFragments } = await import("/src/dev/demoFixtures.ts")
           const { decodeLink } = await import("/scripts/ui-capture/fixtures/paylinks.ts")
           const { captureSession } = await import("/scripts/ui-capture/fixtures/control.ts")
-          return decodeLink(captureSession().page.config, demoClaimFragments().direct).txHash
+          return decodeLink(captureSession().page, demoClaimFragments().direct).txHash
         })
         await prompt.getByRole("button", { name: "Accept", exact: true }).click()
         const working = page.getByRole("dialog", { name: "Claiming payment", exact: true })
@@ -273,8 +273,8 @@ test("phone claim notification opens the stored claim transaction, including no-
         assert.equal(rows[0].amount, 100)
         assert.match(rows[0].txHash, /^0x[0-9a-f]{64}$/)
         assert.notEqual(rows[0].txHash, fundingHash, "claim result must not reuse its funding hash")
-        await assertNotificationBounds(page, viewport, received.locator(".ww-notifications__row"))
-        await received.locator(".ww-notifications__row").click()
+        await assertNotificationBounds(page, viewport, received.locator(".zkm-notification-row__open"))
+        await received.locator(".zkm-notification-row__open").click()
         await page.getByRole("dialog", { name: "Notifications", exact: true }).waitFor({ state: "detached" })
         const detail = page.locator(".ww-txd")
         await detail.waitFor()
@@ -325,8 +325,8 @@ test("claim signing, pending and failure fixtures preserve notification and busy
           await page.getByRole("button", { name: "Notifications, keep this tab open", exact: true }).click()
           const item = claimNotification(page, "Receiving")
           await item.waitFor()
-          assert.equal(await item.locator(".ww-notifications__dismiss").count(), 0)
-          await assertNotificationBounds(page, viewport, item.locator(".ww-notifications__row"))
+          assert.equal(await item.locator(".zkm-notification-row__dismiss").count(), 0)
+          await assertNotificationBounds(page, viewport, item.locator(".zkm-notification-row__open"))
           const rows = await capturedPaylinkRows(page)
           assert.equal(rows.length, 1)
           assert.equal(rows[0].status, "pending")
@@ -356,7 +356,7 @@ test("claim signing, pending and failure fixtures preserve notification and busy
           assert.equal(rows.length, 1)
           assert.equal(rows[0].status, "failed")
           assert.equal(rows[0].txHash, "")
-          const dismiss = item.locator(".ww-notifications__dismiss")
+          const dismiss = item.locator(".zkm-notification-row__dismiss")
           await assertNotificationBounds(page, viewport, dismiss)
           await dismiss.click()
           await item.waitFor({ state: "detached" })
@@ -403,7 +403,7 @@ test("prepared creator link opens pending details and settles in the same sheet"
       const preparedHash = await page.evaluate(async (url) => {
         const { decodeLink } = await import("/scripts/ui-capture/fixtures/paylinks.ts")
         const { captureSession } = await import("/scripts/ui-capture/fixtures/control.ts")
-        return decodeLink(captureSession().page.config, new URL(url).hash.slice(1)).txHash
+        return decodeLink(captureSession().page, new URL(url).hash.slice(1)).txHash
       }, pending.paylink)
       assert.equal(preparedHash, undefined)
       await page.waitForFunction(async () => (await (await import("/scripts/ui-capture/fixtures/paylinks.ts")).capturePaylinkRows()).some((row) => row.kind === "paylink-create" && row.status === "success"))

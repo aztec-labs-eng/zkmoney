@@ -1,5 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import type { PaylinkLifecycleEvent } from "@obsidion/front-core"
 import { isDemoMode } from "../dev/demoFlag"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { removeOlderAnalyticsIds } from "../platform/storage/storageMigrations/analyticsIds"
@@ -175,6 +176,9 @@ export type OnboardingEvent =
   // load per moment, and each control tapped.
   | "onboarding_in_app_shown"
   | "onboarding_in_app_exit"
+  // The all-user daily count (app/walletOpenedReport.ts): at most one per browser per UTC day, once
+  // a wallet's account opens. No props.
+  | "wallet_opened"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
@@ -190,9 +194,9 @@ export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefine
 /**
  * Opt-in consent gate. Fails closed: until App.tsx binds the config-backed getter AND the user has
  * granted consent (local config `analyticsConsent`), no event leaves the device. Three things do not
- * pass through it: an onboarding event and a passkey result the signup flow opened, which carry no
- * identifier (see `fireSignupEvent`), and a report the user submits by hand, which is its own
- * consent.
+ * pass through it: an onboarding event, the daily wallet ping among them, and a passkey result the
+ * signup flow opened, which carry no identifier (see `fireSignupEvent`), and a report the user
+ * submits by hand, which is its own consent.
  */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let consentGranted: () => boolean = () => false
@@ -207,12 +211,11 @@ export function analyticsEnabled(): boolean {
 }
 
 /**
- * Consent disclosure. Paylink events carry amount ranges and a hashed link identifier (derived from
- * the link's tagging public key), so it may not promise that amounts are never sent — "anonymized
- * link identifier" is the honest phrasing. It names the onboarding counts, which no answer turns off.
+ * Consent prompt. What a yes shares and what no answer turns off (the onboarding counts and the daily
+ * wallet count) are spelled out under the Settings toggle and on the docs privacy page. Paylink events
+ * carry amount ranges and a hashed link identifier, so no copy may promise that amounts are never sent.
  */
-export const ANALYTICS_CONSENT_COPY =
-  "Share anonymous data on how you use the wallet — like timings and paylink activity shown in amount ranges (e.g., “under $50”) linked to an anonymized ID. Exact amounts, addresses, or tags are never shared. Signup and login steps are always counted, with no ID. You can update this anytime in settings."
+export const ANALYTICS_CONSENT_COPY = "Help us improve zk.money by sharing usage data."
 
 const BASE_ID_KEY = "zkm_bid"
 
@@ -320,7 +323,9 @@ function postJson(path: string, body: Record<string, unknown>): void {
       keepalive: true,
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     }).catch(() => {})
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Never let analytics break the app.
   }
@@ -335,7 +340,9 @@ function postWithoutCookies(path: string, body: Record<string, unknown>): void {
       credentials: "omit",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     }).catch(() => {})
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Never let analytics break the app.
   }
@@ -350,9 +357,9 @@ const SIGNUP_FLOWS: ReadonlySet<string> = new Set(["onboarding"])
 export type SignupEvent = { event: "passkey_ceremony" | OnboardingEvent; props?: AnalyticsProps }
 
 /**
- * An event the signup flow sends before it can ask for consent, on the footing the campaign's
- * pings have always used: no session id, no viewport, no cookie, and no consent answer consulted.
- * The build version rides along and the API keeps it off the export.
+ * An event the signup flow sends before it can ask for consent, or the daily wallet ping, on the
+ * footing the campaign's pings have always used: no session id, no viewport, no cookie, and no
+ * consent answer consulted. The build version rides along and the API keeps it off the export.
  */
 export function fireSignupEvent({ event, props }: SignupEvent): void {
   try {
@@ -363,6 +370,7 @@ export function fireSignupEvent({ event, props }: SignupEvent): void {
       app_version: appVersion,
       props,
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Optional analytics must never break the wallet action that fired it.
   }
@@ -418,90 +426,10 @@ export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
       app_version: appVersion,
       props: { viewport: viewportBucket(), ...props },
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Optional analytics must never break the wallet action that fired it.
   }
-}
-
-/** Ascending ladder; anything at or above the last threshold clamps to ">=1k". */
-const AMOUNT_BUCKETS: [bigint, AmountRange][] = [
-  [5n, "<5"],
-  [10n, "<10"],
-  [50n, "<50"],
-  [100n, "<100"],
-  [500n, "<500"],
-  [1000n, "<1k"],
-]
-
-export type AmountRange = "<5" | "<10" | "<50" | "<100" | "<500" | "<1k" | ">=1k"
-
-/** Compares in atomic units — an exact amount never becomes a float and never leaves the device. */
-export function amountBucket(amount: bigint, decimals: number): AmountRange {
-  const scale = 10n ** BigInt(decimals)
-  for (const [threshold, label] of AMOUNT_BUCKETS) if (amount < threshold * scale) return label
-  return ">=1k"
-}
-
-/** Bucket for a display-unit USD amount; 0 means an any-amount request link. */
-export function requestAmountBucket(amount: number): string {
-  if (!Number.isFinite(amount) || amount <= 0) return "any"
-  return amountBucket(BigInt(Math.floor(amount)), 0)
-}
-
-const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v3\0"
-
-export type PaylinkFlavor = "direct" | "email" | "zk"
-
-const ROLLUP_ADDRESS_BYTES = 20
-const SECRET_BYTES = 32
-
-/**
- * Funnel join key, client stage. Creator and claimant both hold the link's secret (it rides the
- * bearer fragment and never appears on-chain), so both derive the same value — and only link
- * holders can. The secret already separates flavors, since flavor is an input to its derivation;
- * the rollup address is mixed in because the same secret could recur across networks. This stage
- * keeps the secret off the wire; the server's pepper breaks the stored pid back to this hash.
- */
-export async function paylinkPh(input: {
-  /** Active network's rollup address, `0x` + 40 hex. */
-  rollupAddress: string
-  /** The link's escrow secret, a 32-byte field. */
-  secret: { toBuffer(): Uint8Array }
-}): Promise<string> {
-  const addr = input.rollupAddress.toLowerCase()
-  if (!/^0x[0-9a-f]{40}$/.test(addr)) throw new Error("malformed rollup address")
-  const keyBytes = input.secret.toBuffer()
-  if (keyBytes.length !== SECRET_BYTES) {
-    throw new Error("paylink secret must be a 32-byte field")
-  }
-  const prefix = new TextEncoder().encode(PAYLINK_PH_DOMAIN)
-  const bytes = new Uint8Array(prefix.length + ROLLUP_ADDRESS_BYTES + SECRET_BYTES)
-  bytes.set(prefix)
-  for (let i = 0; i < ROLLUP_ADDRESS_BYTES; i++) {
-    bytes[prefix.length + i] = parseInt(addr.slice(2 + 2 * i, 4 + 2 * i), 16)
-  }
-  bytes.set(keyBytes, prefix.length + ROLLUP_ADDRESS_BYTES)
-  const digest = await crypto.subtle.digest("SHA-256", bytes)
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")
-}
-
-/** A range, or `unknown` when this device could not read the amount — never a guessed range. */
-export type PaylinkAmountBucket = AmountRange | "unknown"
-
-export function paylinkAmountBucket(
-  amount: bigint | undefined,
-  decimals: number,
-): PaylinkAmountBucket {
-  return amount === undefined ? "unknown" : amountBucket(amount, decimals)
-}
-
-export interface PaylinkEvent {
-  // `link_opened` is the funnel top: any /link mount by a link holder, claimed or not. `claimed`
-  // is the escrow spent on L2, into an account or to Ethereum; the L1 payout is not part of it.
-  stage: "created" | "link_opened" | "claimed" | "refunded"
-  flavor: PaylinkFlavor
-  amount_bucket: PaylinkAmountBucket
-  paylink_ph: string
 }
 
 /**
@@ -509,10 +437,11 @@ export interface PaylinkEvent {
  * peppered pid column, so a paylink hash landing there would be chain-joinable. No session id —
  * the pid is the only join, deliberately.
  */
-export function firePaylinkEvent(event: PaylinkEvent) {
+export function firePaylinkEvent(event: PaylinkLifecycleEvent) {
   try {
     if (!analyticsEnabled()) return
     postJson("/paylink-events", { ...event, app_version: appVersion })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Same guarantee as fireEvent.
   }

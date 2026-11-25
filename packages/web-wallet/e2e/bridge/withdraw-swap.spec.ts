@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url"
 import { expect, test } from "../support/test"
 import {
   createPublicClient,
-  erc20Abi,
   getAbiItem,
   http,
   parseAbi,
@@ -20,6 +19,7 @@ import {
   continueToReview,
   fillWithdrawalAddress,
   leaveWithdrawalStatus,
+  navigateTo,
   startExistingWithdrawal,
 } from "../support/wallet"
 import {
@@ -64,7 +64,6 @@ const SWAP_ESCROW_FACTORY_ABI = parseAbi([
   "function IMPLEMENTATION() view returns (address)",
   "event EscrowExecuted(address indexed escrow, address tipRecipient)",
 ])
-const SWAP_ESCROW_ABI = parseAbi(["function USDC() view returns (address)"])
 const TRANSFER = parseAbiItem(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
 )
@@ -85,30 +84,18 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   forwardBrowserProblems(page)
   await addVirtualAuthenticator(context, page)
 
-  // The recipient's USDC balance before, so the payout can be measured exactly afterwards. The
-  // sandbox mock USDC is read off the escrow implementation, the way the wallet reads it.
+  // The recipient's ETH balance before, so the payout can be measured exactly afterwards.
   const l1 = createPublicClient({ transport: http(L1_RPC) })
   const deployment = await pinnedDeployment()
   const factory = deployment.swapEscrowFactoryV2 as Address | undefined
   expect(factory, "the pinned sandbox deployment must publish a swapEscrowFactoryV2").toBeTruthy()
-  const implementation = await l1.readContract({
-    address: factory!,
-    abi: SWAP_ESCROW_FACTORY_ABI,
-    functionName: "IMPLEMENTATION",
-  })
-  const usdc = await l1.readContract({
-    address: implementation,
-    abi: SWAP_ESCROW_ABI,
-    functionName: "USDC",
-  })
-  const usdcBalance = () =>
-    l1.readContract({ address: usdc, abi: erc20Abi, functionName: "balanceOf", args: [RECIPIENT] })
-  const usdcBefore = await usdcBalance()
+  const ethBalance = () => l1.getBalance({ address: RECIPIENT })
+  const ethBefore = await ethBalance()
 
   const handle = suiteHandle("ws")
   await onboard(page, handle, FLOW_TIMEOUT)
 
-  await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
+  await navigateTo(page, "Withdraw")
   const sheet = await startExistingWithdrawal(page)
   await fillWithdrawalAddress(sheet, RECIPIENT)
   await continueToAmount(sheet)
@@ -117,7 +104,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   const receiveAs = sheet.getByTestId("withdraw-to").getByTestId("transfer-asset")
   await expect(receiveAs).toHaveText(/DAI/, { timeout: 30_000 })
   await receiveAs.click()
-  await sheet.getByTestId("picker-USDC").click()
+  await sheet.getByTestId("picker-ETH").click()
   await sheet.getByTestId("withdraw-amount").fill(WITHDRAW_AMOUNT)
   // The route is priced once an amount is in: the fee note under To carries a figure.
   await expect(sheet.getByTestId("withdraw-receive")).not.toHaveValue("", { timeout: 60_000 })
@@ -203,7 +190,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
 
   // What L1 paid, against what the wallet simulated. The execution log names the tip recipient;
   // the escrow's DAI transfer to it in that tx is the tip, and it must be the committed one — the
-  // relayer takes nothing more, and a self-run takes exactly the same. The recipient's USDC gain is
+  // relayer takes nothing more, and a self-run takes exactly the same. The recipient's ETH gain is
   // the simulated output: the simulation ran the executed route on the same pools.
   const [executed] = await l1.getLogs({
     address: factory!,
@@ -222,5 +209,5 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   )
   expect(tipTransfer, "the escrow must have paid its tip recipient in DAI").toBeTruthy()
   expect(tipTransfer!.args.value).toBe(BigInt(swap!.swapRelayerTip!))
-  expect((await usdcBalance()) - usdcBefore).toBe(BigInt(swap!.swapEstimatedOut!))
+  expect((await ethBalance()) - ethBefore).toBe(BigInt(swap!.swapEstimatedOut!))
 })

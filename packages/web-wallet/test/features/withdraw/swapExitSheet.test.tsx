@@ -9,13 +9,16 @@ import { createRoot, type Root } from "react-dom/client"
 import type { Address, Hex } from "viem"
 import {
   passThroughScreener,
-  ScreeningProvider,
   type MoveQuote,
   type MoveRecord,
   type WithdrawalRecord,
+  type Session,
 } from "@obsidion/front-core"
-import { l1ExitChannel, type MoveSendWatch } from "../../../src/features/withdraw/swapRecovery"
-import type { Session } from "../../../src/session/session"
+import { ScreeningProvider } from "@obsidion/front-core/react"
+import {
+  l1ExitChannel,
+  type MoveSendWatch,
+} from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { moveRecord } from "../../support/moves"
 import { testScreenings } from "../../support/page"
@@ -39,8 +42,10 @@ vi.mock("../../../src/session/useL1Wallet", () => ({
     switchNetwork: vi.fn(),
   }),
 }))
-vi.mock("../../../src/features/withdraw/swapRecovery", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/withdraw/swapRecovery")>()),
+vi.mock("../../../../wallet-features/src/flows/withdraw/swapRecovery", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@obsidion/wallet-features/flows/withdraw/swapRecovery")
+  >()),
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,
 }))
@@ -52,6 +57,28 @@ vi.mock("../../../src/lib/analytics", () => ({
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
+  TextLink: ({
+    children,
+    href,
+    onClick,
+    disabled,
+    testId,
+  }: {
+    children?: React.ReactNode
+    href?: string
+    onClick?: () => void
+    disabled?: boolean
+    testId?: string
+  }) =>
+    href ? (
+      <a href={href} data-testid={testId} onClick={onClick}>
+        {children}
+      </a>
+    ) : (
+      <button type="button" data-testid={testId} disabled={disabled} onClick={onClick}>
+        {children}
+      </button>
+    ),
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       {label}
@@ -192,16 +219,16 @@ describe("SwapExitModal", () => {
     beforeEach(() => render("stuck"))
 
     it("runs the swap from the button and says the recipient was paid", async () => {
-      await act(async () => button(/^Run the swap now$/)!.click())
+      await act(async () => button(/^Run swap now$/)!.click())
       expect(h.executeSwapWithdrawal).toHaveBeenCalledWith(record, expect.anything())
       expect(container.textContent).toContain("Swap complete")
       expect(container.textContent).toMatch(/Swapped to USDC and sent to/)
     })
 
     it("withdraws the swap once the tracker parks the escrow as unfillable", async () => {
-      expect(button(/^Run the swap now$/)).toBeTruthy()
+      expect(button(/^Run swap now$/)).toBeTruthy()
       await render("stuck", { ...record, phase: "recoverable" })
-      expect(button(/^Run the swap now$/)).toBeUndefined()
+      expect(button(/^Run swap now$/)).toBeUndefined()
       expect(container.textContent).toContain("Recover withdrawal")
       expect(button(/^Recover DAI to/)).toBeTruthy()
     })
@@ -216,21 +243,21 @@ describe("SwapExitModal", () => {
             return new Promise<never>((_, reject) => Object.assign(held, { reject }))
           },
         )
-        await act(async () => button(/^Run the swap now$/)!.click())
+        await act(async () => button(/^Run swap now$/)!.click())
         expect(container.textContent).toContain("Approve the swap in your wallet")
         await act(async () => vi.advanceTimersByTime(30_000))
         const note = container.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')!
         expect(note.textContent).toContain("Still waiting for your wallet.")
         await act(async () => note.querySelector("button")!.click())
-        expect(button(/^Run the swap now$/)!.disabled).toBe(false)
-        await act(async () => button(/^Run the swap now$/)!.click())
+        expect(button(/^Run swap now$/)!.disabled).toBe(false)
+        await act(async () => button(/^Run swap now$/)!.click())
         expect(h.executeSwapWithdrawal).toHaveBeenCalledTimes(1)
         expect(container.querySelector('[data-testid="swap-exit-refused"]')?.textContent).toBe(
           "Your wallet still has the previous request open. Approve or reject it there first.",
         )
         await act(async () => held.reject(new Error("wallet closed")))
         expect(h.showReportableError).not.toHaveBeenCalled()
-        expect(button(/^Run the swap now$/)!.disabled).toBe(false)
+        expect(button(/^Run swap now$/)!.disabled).toBe(false)
       } finally {
         vi.useRealTimers()
       }
@@ -245,11 +272,11 @@ describe("SwapExitModal", () => {
           return new Promise<never>(() => {})
         },
       )
-      await act(async () => button(/^Run the swap now$/)!.click())
+      await act(async () => button(/^Run swap now$/)!.click())
       expect(slotOpen()).toBe("true")
       await act(async () => stage("confirming"))
       expect(slotOpen()).toBe("false")
-      expect(button(/^Run the swap now$/)).toBeUndefined()
+      expect(button(/^Run swap now$/)).toBeUndefined()
     })
 
     it("starts the recovery destination at the withdrawal's recipient and lets it be changed", async () => {
@@ -285,16 +312,16 @@ describe("SwapExitModal", () => {
 
     it("offers the run first, and recovery to an address the user types", () => {
       expect(container.textContent).toContain("Move taking too long")
-      expect(container.textContent).toMatch(/the funds go on to Main Account/)
+      expect(container.textContent).toMatch(/the money goes on to Main Account/)
       expect(container.textContent).toContain("$105.00")
-      expect(button(/^Run the move now$/)).toBeTruthy()
+      expect(button(/^Run move now$/)).toBeTruthy()
       expect(
         container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!.value,
       ).toBe("")
     })
 
     it("runs the escrow from the button and says where the funds went", async () => {
-      await act(async () => button(/^Run the move now$/)!.click())
+      await act(async () => button(/^Run move now$/)!.click())
       expect(h.runMove).toHaveBeenCalledWith(move.id, expect.anything())
       expect(h.executeSwapWithdrawal).not.toHaveBeenCalled()
       expect(container.textContent).toContain("Move sent on")
@@ -303,7 +330,7 @@ describe("SwapExitModal", () => {
 
     it("offers only recovery once the relayer dropped a move this device did not burn", async () => {
       await render("stuck", undefined, { record: move, run: false })
-      expect(button(/^Run the move now$/)).toBeUndefined()
+      expect(button(/^Run move now$/)).toBeUndefined()
       expect(button(/^Recover DAI/)).toBeTruthy()
     })
 
@@ -331,7 +358,7 @@ describe("SwapExitModal", () => {
         watch?.onHelperOpened?.(page)
         return new Promise<never>(() => {})
       })
-      await act(async () => button(/^Run the move now$/)!.click())
+      await act(async () => button(/^Run move now$/)!.click())
       expect(container.textContent).toContain(page)
     })
 
@@ -349,7 +376,7 @@ describe("SwapExitModal", () => {
         const channel = await l1ExitChannel(session, "Run", paid, watch)
         return channel.sendTransaction(escrow!, "0x")
       })
-      await act(async () => button(/^Run the move now$/)!.click())
+      await act(async () => button(/^Run move now$/)!.click())
       vi.unstubAllGlobals()
       expect(shown[0]).toContain([burn.amount, burn.tokenSymbol].join(" "))
     })

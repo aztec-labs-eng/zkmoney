@@ -11,7 +11,7 @@ import {
   wipeBrowserData,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { depositIntoWallet, navigateTo } from "../support/wallet"
+import { depositIntoWallet, navigateTo, homeScreen } from "../support/wallet"
 
 /**
  * Savings moves never make a balance jump. A claimed move's funds show in its destination as it
@@ -61,7 +61,7 @@ interface Sample {
 
 type Figure = "main" | "savings" | "earned"
 
-/** Page-clock times: Home's first figure of Main, whether it showed as syncing, and the settle. */
+/** Page-clock times: the landing page's first balance figure (Portfolio's total, or Home's Main), whether it showed as syncing, and the settle. */
 type BootOrder = { figure?: { at: number; busy: boolean }; settled?: number }
 
 test("savings: a recovered wallet climbs to its balances without jumping", async ({
@@ -85,7 +85,7 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
     ...(await move(page, "out", "2", log)),
   ]
 
-  await page.getByRole("button", { name: "Select account" }).click()
+  await navigateTo(page, "Accounts")
   const before = await watchFigures(page, BEFORE_WIPE_WATCH_MS)
   const mainBefore = last(before, "main")!
   const savingsBefore = last(before, "savings")!
@@ -96,10 +96,10 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   await page.addInitScript(recordBootOrder)
   await page.goto("/enter")
   await continueSignIn(page, 180_000)
-  await afterOnePrompt(page, page.getByText(/^(Balance|Main account)$/i), 180_000)
+  await afterOnePrompt(page, homeScreen(page), 180_000)
 
-  // The account menu lists both balances; it stays open until something outside it is pressed.
-  await page.getByRole("button", { name: "Select account" }).click()
+  // Portfolio lists both accounts' balances.
+  await navigateTo(page, "Accounts")
   const samples = await watchFigures(
     page,
     RECOVERY_WATCH_MS,
@@ -142,11 +142,12 @@ async function move(
   const claimed = async () =>
     (await moves(page)).filter((m) => m.direction === direction && m.phase === "claimed").length
   const claimedBefore = await claimed()
+  await navigateTo(page, "Savings")
   await page
-    .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Main Account" })
+    .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Wallet" })
     .first()
     .click()
-  const sheet = page.getByRole("dialog", { name: "Move funds" })
+  const sheet = page.getByRole("dialog", { name: "Move money" })
   await sheet.getByRole("textbox", { name: "Amount to move" }).fill(typed)
   await sheet.getByRole("button", { name: "Review" }).click()
   if (direction === "in")
@@ -165,7 +166,7 @@ async function move(
   }
 
   // The relayer releases the burn and runs the escrow; the settle pass claims the deposit.
-  await page.getByRole("button", { name: "Select account" }).click()
+  await navigateTo(page, "Accounts")
   const mine = pacedMiner()
   const samples = await watchFigures(page, CLAIM_WATCH_MS, async () => {
     await mine()
@@ -185,13 +186,24 @@ async function move(
 
 const moves = (page: Page): Promise<StoredMove[]> => readAccountRecords<StoredMove>(page, "moves")
 
-const text = async (page: Page, selector: string): Promise<string | null> => {
-  const node = page.locator(selector).first()
-  return (await node.count()) ? await node.innerText().catch(() => null) : null
+/**
+ * Runs in the page: Portfolio's figures and whether its total shows as syncing, at one instant.
+ * Read in separate calls, a figure that settles just as the syncing ends reads as changing after it.
+ * Portfolio lists both accounts' figures but not what Savings has earned.
+ */
+function readFigures(): Omit<Sample, "at"> {
+  const text = (selector: string) =>
+    document.querySelector<HTMLElement>(selector)?.innerText ?? null
+  return {
+    main: text('[data-testid="wallet-balance"]'),
+    savings: text('[data-testid="savings-balance"]'),
+    earned: null,
+    busy: document.querySelector('[data-testid="portfolio-total"][aria-busy="true"]') !== null,
+  }
 }
 
 /**
- * What Home shows, every {@link SAMPLE_MS}, for `ms`; with `until`, from now until `ms` after it
+ * What Portfolio shows, every {@link SAMPLE_MS}, for `ms`; with `until`, from now until `ms` after it
  * holds, checked about once a second. A figure not on screen reads null.
  */
 async function watchFigures(
@@ -205,20 +217,8 @@ async function watchFigures(
   let checked = 0
   while (Date.now() < end) {
     if (Date.now() > start + CLAIM_TIMEOUT_MS) throw new Error("the move was never claimed")
-    const menu = page.getByRole("listbox", { name: "Accounts" })
-    const [main, savings, earned] = (await menu.count())
-      ? await Promise.all([
-          text(page, '[role="option"]:has-text("Main Account") strong'),
-          text(page, '[role="option"]:has-text("Savings") strong'),
-          text(page, ".ww-home__earned b"),
-        ])
-      : await Promise.all([
-          text(page, '[data-testid="wallet-balance"]'),
-          text(page, '[data-testid="savings-balance"]'),
-          text(page, ".ww-home__earned b"),
-        ])
-    const busy = (await page.locator('.ww-home__balance-value[aria-busy="true"]').count()) > 0
-    samples.push({ at: Date.now() - start, main, savings, earned, busy })
+    const figures = await page.evaluate(readFigures)
+    samples.push({ at: Date.now() - start, ...figures })
     if (until && end === Infinity && Date.now() - checked >= UNTIL_CHECK_MS) {
       checked = Date.now()
       if (await until()) end = Date.now() + ms
@@ -239,7 +239,9 @@ function recordBootOrder() {
     log(...args)
   }
   new MutationObserver((_, observer) => {
-    const node = document.querySelector('[data-testid="wallet-balance"]')
+    const node = document.querySelector(
+      '[data-testid="wallet-balance"], [data-testid="portfolio-total"]',
+    )
     if (!node?.textContent || node.textContent === "—") return
     const busy = node.getAttribute("aria-busy") === "true"
     order.figure = { at: performance.now(), busy }

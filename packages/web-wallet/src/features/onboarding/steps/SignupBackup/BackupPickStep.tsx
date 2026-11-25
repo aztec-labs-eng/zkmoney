@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from "react"
-import { UNREAD, useStore } from "@obsidion/front-core"
+import { UNREAD } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   BACKUP_ADD_SHEET_COPY,
   currentDevicePosture,
@@ -10,7 +11,7 @@ import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { backupAddSheetOptions } from "../../../identity/backupAddOptions"
 import { OnboardingCard } from "../../OnboardingCard"
-import type { SignupPasskey } from "../../OnboardingScreen/signupTransition"
+import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import copy from "./SignupBackup.copy"
 import styles from "./SignupBackup.module.css"
 import { signupPasskeyManager } from "./signupPasskeyRow"

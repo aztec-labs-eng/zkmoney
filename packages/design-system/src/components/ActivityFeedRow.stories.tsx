@@ -1,0 +1,162 @@
+import type { Meta, StoryObj } from "@storybook/react-vite"
+import { ActivityFeedRow, ActivityFeedSkeleton, SectionHeader } from "@obsidion/web-ds"
+
+const meta = {
+  title: "Rows & Lists/ActivityFeedRow",
+  component: ActivityFeedRow,
+} satisfies Meta<typeof ActivityFeedRow>
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+export const Sent: Story = {
+  args: {
+    title: "Paylink",
+    subtitle: "11:58",
+    amount: "-$1,000.02",
+    icon: "arrow-right-up-line",
+  },
+}
+
+export const Sending: Story = {
+  args: {
+    title: "@cyphergirl",
+    subtitle: "Sending…",
+    amount: "-$45.00",
+    amountTone: "muted",
+    icon: "arrow-right-up-line",
+    badge: "progress",
+    badgeLabel: "In progress",
+  },
+}
+
+export const Received: Story = {
+  args: {
+    title: "Paylink",
+    subtitle: "11:20",
+    amount: "+$34.65",
+    amountTone: "in",
+    icon: "arrow-left-down-line",
+    tone: "in",
+  },
+}
+
+export const Move: Story = {
+  args: {
+    title: "USDS vault",
+    subtitle: "Moving from Wallet · About 25 min left",
+    amount: "$2,000.00",
+    icon: "arrow-left-right-fill",
+    tone: "move",
+    badge: "progress",
+  },
+}
+
+export const Failed: Story = {
+  args: {
+    title: "@nightowl",
+    subtitle: "Failed · 09:12",
+    amount: "-$120.00",
+    amountTone: "failed",
+    icon: "arrow-right-up-line",
+    badge: "failed",
+    badgeLabel: "Failed",
+  },
+}
+
+export const WithAction: Story = {
+  args: {
+    title: "Ethereum",
+    subtitle: "Taking longer than usual",
+    amount: "-$75.00",
+    amountTone: "muted",
+    icon: "expand-right-line",
+    badge: "progress",
+    actions: [{ title: "Finalize manually", actionStyle: "gradient" }],
+  },
+}
+
+/** A deposit that waits on a manual sweep: a small button before the amount. */
+export const SweepNeeded: Story = {
+  args: {
+    title: "Ethereum",
+    subtitle: "Sweep needed · 0x8d2F…41c9 · 09:30",
+    amount: "+$120.00",
+    amountTone: "in",
+    icon: "arrow-down-line",
+    tone: "wait",
+    badge: "waiting",
+    badgeLabel: "Sweep needed",
+    trailingActions: [{ title: "Sweep", actionStyle: "gradient" }],
+  },
+}
+
+/** An unclaimed paylink with two actions: the second in the quiet style. */
+export const TwoActions: Story = {
+  args: {
+    title: "Paylink",
+    subtitle: "Not claimed yet · 11:02",
+    amount: "-$1,000.02",
+    icon: "arrow-right-up-line",
+    tone: "out",
+    trailingActions: [
+      { title: "Copy link", actionStyle: "gradient" },
+      { title: "Cancel link", actionStyle: "neutral" },
+    ],
+  },
+}
+
+/** An unclaimed paylink on the Paylinks page: its Cancel and Copy link after the amount. */
+export const PaylinkActions: Story = {
+  args: {
+    title: "Paylink",
+    subtitle: "Unclaimed · 12 Nov, 10:24",
+    amount: "$25.00",
+    icon: "link",
+    tone: "wait",
+    badge: "waiting",
+    badgeLabel: "Unclaimed",
+    trailingActionsPlacement: "afterAmount",
+    trailingActions: [
+      { title: "Cancel", actionStyle: "neutral" },
+      { title: "Copy link", actionStyle: "gradient" },
+    ],
+  },
+}
+
+/** The same deposit on a phone, with the button under it. */
+export const SweepNeededPhone: Story = {
+  args: {
+    ...(SweepNeeded.args as Story["args"]),
+    trailingActions: undefined,
+    actions: [{ title: "Sweep", actionStyle: "gradient" }],
+  },
+}
+
+/** Rows grouped under date labels, as the Activity page lists them. */
+export const Grouped: Story = {
+  args: Sent.args as Story["args"],
+  render: () => (
+    <div style={{ display: "flex", flexDirection: "column", gap: 24, maxWidth: 820 }}>
+      <section>
+        <SectionHeader title="Today" tone="muted" as="h3" />
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <ActivityFeedRow {...(Sending.args as Story["args"])} />
+          <ActivityFeedRow {...(Sent.args as Story["args"])} />
+        </div>
+      </section>
+      <section>
+        <SectionHeader title="30 November" tone="muted" as="h3" />
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <ActivityFeedRow {...(Received.args as Story["args"])} />
+          <ActivityFeedRow {...(Failed.args as Story["args"])} />
+        </div>
+      </section>
+    </div>
+  ),
+}
+
+export const Loading: Story = {
+  args: { title: "", subtitle: "", amount: "" },
+  render: () => <ActivityFeedSkeleton rows={4} />,
+}

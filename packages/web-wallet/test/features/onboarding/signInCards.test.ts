@@ -2,12 +2,14 @@
 // The sign-in cards a browser earns: a Windows manager's advice, and an app's built-in browser.
 import { afterEach, describe, expect, it } from "vitest"
 import { DeviceBoundPasskeyError, NoPrfError } from "@obsidion/passkey-web"
-import copy from "../../../src/features/onboarding/EnterAppScreen/EnterAppScreen.copy"
+import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import {
   classifyEntryFailure,
   type SignInKind,
-} from "../../../src/features/onboarding/EnterAppScreen/signInSettle"
+} from "@obsidion/wallet-features/flows/onboarding/signInSettle"
+import { browserHost } from "../../../src/app/browserHost"
 import { walletInAppUpFront } from "../../../src/features/identity/inAppUpFront"
+import { browserAuthErrors } from "../../../src/platform/browserPlatform"
 import { committed, seedDeviceKeys } from "../../support/page"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
 import { remember } from "../../support/signIn"
@@ -30,7 +32,9 @@ const UA = {
   iosInstagram:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
 }
-const classify = (e: unknown, kind: SignInKind = "enter") => classifyEntryFailure(e, kind, "alice")
+const platform = { ...browserHost(), authErrors: browserAuthErrors }
+const classify = (e: unknown, kind: SignInKind = "enter") =>
+  classifyEntryFailure(platform, e, kind, "alice")
 const closed = () => new DOMException("closed", "NotAllowedError")
 const unsupported = () =>
   new DOMException("Error connecting to Web Authentication service", "NotSupportedError")

@@ -26,6 +26,7 @@ export function PickerList({
   onPick,
   searchLabel,
   section,
+  label,
   inPane = false,
 }: {
   items: readonly PickerItem[]
@@ -35,6 +36,8 @@ export function PickerList({
   searchLabel?: string
   /** A label over the rows; a function gets the count of rows the search leaves. */
   section?: string | ((shown: number) => string)
+  /** The list's name for a screen reader, in place of `section` or `searchLabel`. */
+  label?: string
   /** Sits in a flow's pane. */
   inPane?: boolean
 }) {
@@ -57,7 +60,7 @@ export function PickerList({
   return (
     <div className={inPane ? `${styles.list} ${styles.pane}` : styles.list}>
       {searchLabel && (
-        <label className={styles.search}>
+        <label className={`${styles.search} zkm-field-focus`}>
           <Icon name="search" size={18} />
           <input
             type="search"
@@ -87,7 +90,7 @@ export function PickerList({
           {fmt(copy.noResults, { query: query.trim() })}
         </p>
       ) : (
-        <div className={styles.rows} role="listbox" aria-label={heading ?? searchLabel}>
+        <div className={styles.rows} role="listbox" aria-label={label ?? heading ?? searchLabel}>
           {heading && <span className={styles.section}>{heading}</span>}
           {shown.map((item) => (
             <button

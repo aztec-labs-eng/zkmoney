@@ -4,12 +4,12 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 
 vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", () => ({}))
-vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({}))
-vi.mock("../../../../src/features/withdraw/oldVersionWithdrawals", () => ({}))
+vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
+vi.mock("../../../../../wallet-features/src/flows/migration/oldVersionWithdraw", () => ({}))
+vi.mock("../../../../../wallet-features/src/flows/withdraw/oldVersionWithdrawals", () => ({}))
 
 const { selfRefundOldVersionWithdrawal } = await import(
-  "../../../../src/features/withdraw/oldVersionSelfRefund"
+  "@obsidion/wallet-features/flows/withdraw/oldVersionSelfRefund"
 )
 
 const TO = `0x${"f1".repeat(20)}`
@@ -110,7 +110,7 @@ describe("processing an old-version refund from the user's wallet", () => {
 
   it.each([
     ["a relayer ran it meanwhile", true, /A relayer sent this withdrawal first/],
-    ["nothing ran", false, /reverted, so nothing moved/],
+    ["nothing ran", false, /didn't go through, so nothing moved/],
   ])("explains a reverted transaction when %s", async (_, ran, message) => {
     channel.waitForReceipt.mockImplementationOnce(async () => {
       ranOnL1 = ran

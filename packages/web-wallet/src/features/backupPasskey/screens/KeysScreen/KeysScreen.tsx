@@ -10,11 +10,14 @@ import { backupPasskeySettingsEnabled } from "../../../../config/features"
 import { fmt } from "../../../../lib/fmt"
 import { usdFromCents } from "../../../../ui/format"
 import { AccountProtection } from "../../../identity/AccountProtection/AccountProtection"
-import { addCost } from "../../backupCost"
+import { addCost } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { reportAddTapped } from "../../backupFunnel"
-import { panelCopy } from "../../backupPasskeyCopy"
-import type { BackupKey, BackupScreenProps } from "../../backupScreen"
-import copy from "./KeysScreen.copy"
+import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import type {
+  BackupKey,
+  BackupScreenProps,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import styles from "./KeysScreen.module.css"
 
 /**

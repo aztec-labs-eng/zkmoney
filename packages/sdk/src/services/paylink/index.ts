@@ -26,6 +26,7 @@ export {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
   readPaylinkEscrowNote,
+  registerEscrow,
   type PaylinkExitArgs,
   type PaylinkVoucherDeps,
 } from "./claim/paylinkVoucher.js"

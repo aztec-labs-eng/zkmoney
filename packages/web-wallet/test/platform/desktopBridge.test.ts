@@ -5,13 +5,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  DESKTOP_REQUEST_SUPERSEDED,
   DesktopBridgeUpdateRequiredError,
   DesktopRecheckTimeoutError,
   DesktopSendOpenError,
   DesktopSendUnresolvedError,
   getDesktopSettingsPath,
+  RECHECK_BUDGET_MS,
   submitViaDesktopBridge,
 } from "../../src/platform/desktopBridge"
+import { PROCEED_READ_WAIT_MS } from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
 
 const PATH = "/desktop/l1-submit"
 const ID = "ab".repeat(16)
@@ -117,11 +120,15 @@ describe("submitViaDesktopBridge without a recheck", () => {
     statuses = [{ state: "superseded" }]
     const error = await settle(submitViaDesktopBridge(params)).catch((e: unknown) => e)
     expect(error).not.toBeInstanceOf(DesktopSendUnresolvedError)
-    expect((error as Error).message).toBe("This transaction request was replaced by a newer one")
+    expect((error as Error).message).toBe(DESKTOP_REQUEST_SUPERSEDED)
   })
 })
 
 describe("submitViaDesktopBridge with a recheck", () => {
+  it("leaves the deposit's capacity check room to give up inside the recheck budget", () => {
+    expect(PROCEED_READ_WAIT_MS).toBeLessThan(RECHECK_BUDGET_MS)
+  })
+
   beforeEach(() => launcher(["recheck"]))
 
   it("answers each helper check once and returns the hash the helper reports", async () => {

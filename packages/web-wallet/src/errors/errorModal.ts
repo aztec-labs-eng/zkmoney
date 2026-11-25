@@ -1,6 +1,7 @@
 import { type PasskeyReportEnv, isWedgedTabError, passkeyReportEnvFor } from "@obsidion/passkey-web"
+import { LIMITS_DOCS_URL } from "../lib/links"
 import { passkeyTelemetry } from "../lib/passkeyTelemetry"
-import { sponsorshipErrorCopy } from "../features/allowance/sponsorshipError"
+import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { errorCopy } from "./catalog"
 
@@ -85,7 +86,8 @@ export function showReportableError(
   }
   const sponsorship = sponsorshipErrorCopy(raw, context)
   if (sponsorship) {
-    showErrorModal({ ...sponsorship, context })
+    const { link, ...words } = sponsorship
+    showErrorModal({ ...words, ...(link && { link: { ...link, href: LIMITS_DOCS_URL } }), context })
     return
   }
   if (isWedgedTabError(raw)) {

@@ -17,7 +17,7 @@ import {
 import { logger } from "../../../utils/logger"
 import { bestEffort } from "../../../engine/errors"
 import { notElsewhere } from "../../../types/networkStamp"
-import type { Notifications } from "../../../engine/notifications"
+import type { Notifications } from "../../../engine/notifications/notifications"
 import type {
   PendingPaylinkMigrationStore,
   PendingPaylinkMigrationRecord,
@@ -57,6 +57,7 @@ function exclusive<T>(store: PendingPaylinkMigrationStore, work: () => Promise<T
   const run = (storeWork.get(store) ?? Promise.resolve()).then(work, work)
   storeWork.set(
     store,
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     run.catch(() => {}),
   )
   return run

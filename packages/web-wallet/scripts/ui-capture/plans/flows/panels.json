@@ -37,7 +37,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Send funds",
+      "name": "Send money",
       "exact": true
     },
     {
@@ -101,7 +101,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-settings__user"
+      "selector": "[data-testid=settings]"
     },
     {
       "action": "screenshot",

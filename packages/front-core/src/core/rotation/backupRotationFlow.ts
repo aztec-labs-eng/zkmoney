@@ -18,7 +18,7 @@ import {
   type TxHashCallback,
 } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
-import { WalletError } from "../../engine/errors"
+import { bestEffort, WalletError } from "../../engine/errors"
 import { INCLUDED_TIERS, type ReorgTxReceiptLike } from "../services/chain/receiptTypes"
 import {
   fundingLanding,
@@ -43,8 +43,7 @@ import {
   type MoveRun,
   type MoveSend,
   type TokenAmount,
-} from "../../engine/backupRotations"
-import { bestEffort } from "../../engine/errors"
+} from "../../engine/backup/backupRotations"
 import { planMove, spentShape, type MoveDeposits } from "./planMove"
 
 export const PUBLISH_INTERVAL_MS = 24 * 60 * 60 * 1000
@@ -665,13 +664,17 @@ export async function fundRotation(
     try {
       await deps.tracker.stamp(entry.localId, txHash)
     } catch (err) {
-      await save(deps, seeded, (c) =>
-        pending(c)
-          ? {
-              ...(c.phase === "funded" ? { phase: "published" } : {}),
-              fundings: withEntry(c, { outcome: "never-sent" }),
-            }
-          : null,
+      await save(
+        deps,
+        seeded,
+        (c) =>
+          pending(c)
+            ? {
+                ...(c.phase === "funded" ? { phase: "published" } : {}),
+                fundings: withEntry(c, { outcome: "never-sent" }),
+              }
+            : null,
+        // eslint-disable-next-line local/no-swallow -- ZKM-1671
       ).catch(() => undefined)
       throw new FundingCheckpointError(err)
     }
@@ -685,6 +688,7 @@ export async function fundRotation(
       if (sent && !sent.txHash && sent.outcome === "pending") {
         await patchEntry({ outcome: "never-sent" })
       }
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     } catch {
       // The entry stays pending; a resume ends it.
     }
@@ -1187,6 +1191,7 @@ async function sendNextChunk(
     await patchHeld(
       { ...replanned, claim: undefined },
       declined ? { declined: true } : undefined,
+      // eslint-disable-next-line local/no-swallow -- ZKM-1671
     ).catch(() => undefined)
     if (rejected) {
       await save(deps, record, (c) =>
@@ -1224,8 +1229,11 @@ async function readSentChunk(deps: RotationFlowDeps, record: BackupRotationRecor
   if (!stored || sent?.state !== "submitted" || !sent.txHash) return
   const [seen] = await readSends(deps, [sent], replanChunk)
   if (!seen || !sendDone(seen)) return
-  await save(deps, stored, (c) =>
-    c.phase === stored.phase && sameRuns(c, stored) ? runsWith(c, at, seen) : null,
+  await save(
+    deps,
+    stored,
+    (c) => (c.phase === stored.phase && sameRuns(c, stored) ? runsWith(c, at, seen) : null),
+    // eslint-disable-next-line local/no-swallow -- ZKM-1671
   ).catch(() => undefined)
 }
 
@@ -1357,18 +1365,23 @@ async function sendNextRefund(
         ? { link, state: "skipped" as const }
         : { state: "planned" as const, ...(auth && { preauth: undefined }) }
     await patchHeld({ ...next, claim: undefined }, declined ? { declined: true } : undefined).catch(
+      // eslint-disable-next-line local/no-swallow -- ZKM-1671
       () => undefined,
     )
     if (rejected) {
-      await save(deps, current, (c) =>
-        c.refunds?.links[at]?.txHash === sent
-          ? refundsWith(c, at, {
-              ...next,
-              txHash: undefined,
-              expiresAtMs: undefined,
-              submittedAt: undefined,
-            })
-          : null,
+      await save(
+        deps,
+        current,
+        (c) =>
+          c.refunds?.links[at]?.txHash === sent
+            ? refundsWith(c, at, {
+                ...next,
+                txHash: undefined,
+                expiresAtMs: undefined,
+                submittedAt: undefined,
+              })
+            : null,
+        // eslint-disable-next-line local/no-swallow -- ZKM-1671
       ).catch(() => undefined)
     }
     if (isSpendEnvelopeRefusal(err)) {

@@ -1,12 +1,12 @@
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { BrandLockup } from "../../../../ui/BrandLockup"
 import { PRIVACY_URL, TERMS_URL } from "../../../../lib/links"
 import type { InviteNotice } from "../../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { LandingFeatureCards, useLandingRate } from "../LandingFeatureCards"
-import type { LandingRate } from "../../../savings/landingRate"
+import type { LandingRate } from "@obsidion/front-core"
 import { useSession } from "../../../../session/session"
 import { BootSplash } from "../../../../ui/PxeBoot"
-import copy from "./CreateWalletStep.copy"
+import copy from "@obsidion/wallet-features/onboarding/steps/CreateWalletStep/CreateWalletStep.copy"
 import styles from "./CreateWalletStep.module.css"
 
 type CreateWalletProps = {
@@ -74,26 +74,16 @@ export function CreateWalletLanding({
         ) : loginFirst ? (
           <p className="ww-invite__footer">
             {copy.newHere}{" "}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={onCreate}
-              data-testid="create-wallet"
-            >
+            <TextLink onClick={onCreate} testId="create-wallet" inline>
               {copy.create}
-            </button>
+            </TextLink>
           </p>
         ) : (
           <p className="ww-invite__footer">
             {copy.haveAccount}{" "}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={onLogIn}
-              data-testid="have-wallet"
-            >
+            <TextLink onClick={onLogIn} testId="have-wallet" inline>
               {copy.logIn}
-            </button>
+            </TextLink>
           </p>
         )}
         <nav className={styles.legal}>

@@ -1,8 +1,8 @@
-import { Spinner } from "@obsidion/web-ds"
-import { tagError } from "../tagError"
-import { nameIsUnavailable, type NameAvailability } from "../nameAvailability"
+import { Spinner, TextLink } from "@obsidion/web-ds"
+import { tagError } from "@obsidion/wallet-features/registration/tagError"
+import { nameIsUnavailable, normalizeTag, type NameAvailability } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
-import copy from "./TagAvailabilityNotes.copy"
+import copy from "@obsidion/wallet-features/registration/TagAvailabilityNotes/TagAvailabilityNotes.copy"
 
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
 
@@ -49,7 +49,7 @@ export function TagAvailabilityNotes({
       )}
       {typed && !valid && !notice && (
         <p className="ww-invite__error" role="alert">
-          {tagError(typed)}
+          {tagError(typed, normalizeTag(typed))}
         </p>
       )}
       {!notice && grantBound && <p className="ww-invite__checking">{copy.grantBound}</p>}
@@ -60,14 +60,9 @@ export function TagAvailabilityNotes({
           ) : (
             <>
               {fmt(copy.reserved, { tag: typed })}{" "}
-              <a
-                className="ww-invite__link"
-                href={RESERVED_NAMES_URL}
-                target="_blank"
-                rel="noreferrer"
-              >
+              <TextLink href={RESERVED_NAMES_URL} inline>
                 {copy.learnMore}
-              </a>
+              </TextLink>
             </>
           )}
         </p>
@@ -95,9 +90,9 @@ export function TagAvailabilityNotes({
             <>
               {" "}
               {copy.yours}{" "}
-              <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+              <TextLink onClick={onLogIn} inline>
                 {copy.logIn}
-              </button>
+              </TextLink>
               {copy.period}
             </>
           )}

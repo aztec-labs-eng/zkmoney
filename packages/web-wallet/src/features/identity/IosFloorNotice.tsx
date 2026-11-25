@@ -1,4 +1,5 @@
-import { memoryStore, useStore } from "@obsidion/front-core"
+import { memoryStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   IOS_FLOOR_COPY,
   currentDevicePosture,

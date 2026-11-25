@@ -1,7 +1,9 @@
 import { useState } from "react"
+import { approvalWaiting } from "@obsidion/front-core"
 import { PasskeysSheet } from "../../ui/PasskeysSheet/PasskeysSheet"
-import { moveCopy } from "./backupPasskeyCopy"
-import { approvalWaiting, useRotationDrives } from "./rotationDrive"
+import { moveCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import { useRotationDrives } from "./rotationDrive"
+import { TextLink } from "@obsidion/web-ds"
 
 /** Home's line while a rotation's move waits for the user's tap; the tap itself is in Settings. */
 export function RotationApprovalLine() {
@@ -19,13 +21,9 @@ export function RotationApprovalLine() {
             <span className="ww-banner__title">{moveCopy.home}</span>
             <span className="ww-banner__body">{moveCopy.homeDetail}</span>
           </span>
-          <button
-            type="button"
-            className="zkm-btn-reset ww-deposit__link"
-            onClick={() => setSheet(true)}
-          >
+          <TextLink onClick={() => setSheet(true)} inline>
             {moveCopy.resume}
-          </button>
+          </TextLink>
         </div>
       )}
       {sheet && <PasskeysSheet from="home_card" onClose={() => setSheet(false)} />}

@@ -14,6 +14,7 @@ import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { defaultConfig } from "../../support/page"
+import { STAGE_LABEL } from "../../../src/features/withdraw/ManualExitSheet"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
@@ -26,7 +27,12 @@ const l1 = vi.hoisted(() => ({
   switchNetwork: vi.fn(),
 }))
 
-vi.mock("../../../src/features/withdraw/selfFinalize", () => ({ selfFinalize: h.selfFinalize }))
+vi.mock("../../../../wallet-features/src/flows/withdraw/selfFinalize", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@obsidion/wallet-features/flows/withdraw/selfFinalize")
+  >()),
+  selfFinalize: h.selfFinalize,
+}))
 vi.mock("../../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   failureCode: () => "x",
@@ -42,6 +48,28 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
+  TextLink: ({
+    children,
+    href,
+    onClick,
+    disabled,
+    testId,
+  }: {
+    children?: React.ReactNode
+    href?: string
+    onClick?: () => void
+    disabled?: boolean
+    testId?: string
+  }) =>
+    href ? (
+      <a href={href} data-testid={testId} onClick={onClick}>
+        {children}
+      </a>
+    ) : (
+      <button type="button" data-testid={testId} disabled={disabled} onClick={onClick}>
+        {children}
+      </button>
+    ),
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       {label}
@@ -283,7 +311,7 @@ describe("WithdrawalExitModal", () => {
     it("offers a way back after 30 seconds, and a late rejection reports nothing", async () => {
       const held = atPrompt()
       await finalize()
-      expect(container.textContent).toContain("Approve the transaction in your wallet")
+      expect(container.textContent).toContain(STAGE_LABEL.signing)
       await act(async () => vi.advanceTimersByTime(29_999))
       expect(note()).toBeNull()
       await act(async () => vi.advanceTimersByTime(1))
@@ -366,5 +394,26 @@ describe("WithdrawalExitModal", () => {
       expect.objectContaining({ node: {}, signer }),
       expect.objectContaining({ tuple }),
     )
+  })
+
+  it("finalizes a link's burn from the request its record kept, with no account, as a visitor does", async () => {
+    closeSession()
+    openTestSession({
+      config: { ...defaultConfig, l1ChainId: sepolia.id, l1Chain: sepolia },
+      wallet: { node: {} },
+      teeSigner: {},
+    })
+    const link = {
+      ...record,
+      source: "paylink",
+      finalizationRequest: `0x${"ab".repeat(80)}`,
+    } as WithdrawalRecord
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await act(async () => {
+      root.render(<WithdrawalExitModal record={link} onClose={vi.fn()} />)
+    })
+    await act(async () => button("Finalize this withdrawal")!.click())
+    expect(h.selfFinalize).toHaveBeenCalledWith(link, { node: {}, signer: {} }, expect.anything())
   })
 })

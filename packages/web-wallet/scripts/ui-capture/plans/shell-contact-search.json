@@ -1,6 +1,6 @@
 {
   "scenario": "contact-search",
-  "path": "/",
+  "path": "/wallet",
   "ready": {
     "testId": "wallet-balance"
   },
@@ -43,7 +43,7 @@
     },
     {
       "action": "waitFor",
-      "text": "User not found",
+      "text": "No one found",
       "exact": true
     },
     {

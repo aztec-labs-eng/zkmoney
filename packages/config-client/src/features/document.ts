@@ -14,7 +14,7 @@ import { FEATURES } from "./registry.js"
 
 /**
  * The wallet features built on top of the deployment one profile pins, served at
- * `features/<generation>/current.json` beside it. A feature never overrides a profile value.
+ * `features/<generation>/current.json` beside it. A feature never overrides a profile value, except `v5Snapshot`'s node for a retired version.
  */
 
 export const FEATURES_DOCUMENT_SCHEMA_VERSION = "1"

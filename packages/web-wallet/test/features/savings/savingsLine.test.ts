@@ -31,14 +31,15 @@ import {
   selectSavingsLine,
   selectSavingsListed,
   selectBackupShares,
+  selectOfferedRate,
   selectSavingsRate,
   selectSavingsTokens,
   selectVaultSwappable,
-} from "../../../src/features/savings/savingsLine"
-import { selectHoldingRows } from "../../../src/features/savings/holdingRows"
+  selectHoldingRows,
+} from "@obsidion/front-core"
 import prodReleases from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import { moveRecord } from "../../support/moves"
-import type { SavingsPrice, SavingsPriceRead } from "../../../src/session/pageChain"
+import type { SavingsPrice, SavingsPriceRead } from "@obsidion/front-core"
 
 const SCOPE = "sandbox:0xacc"
 const WAD = 10n ** 18n
@@ -184,6 +185,17 @@ describe("selectSavingsLine", () => {
       expect(selectSavingsEarned(unpriced)).toBeUndefined()
     })
 
+    it("gives each vault's row what that vault earned, and none while its cost is unknown", () => {
+      const rows = selectHoldingRows(lines([put, listedPut]), {})
+      expect(rows.map((r) => [r.id, r.earned])).toEqual([
+        [LISTED.id, 2n * WAD],
+        [HELD.id, 2n * WAD],
+      ])
+      const [listed, unlisted] = selectHoldingRows(lines([put]), {})
+      expect(listed).not.toHaveProperty("earned")
+      expect(unlisted).toMatchObject({ earned: 2n * WAD })
+    })
+
     it("adds what a carried value gained to what the value read had earned", () => {
       const carried = selectSavingsEarned(lines([put, listedPut]), (p) => p.value + WAD)
       expect(carried).toBe(6n * WAD)
@@ -275,10 +287,18 @@ describe("a vault's line beside Sky's", () => {
     const savings = select(held(5n * WAD, 100n * WAD))
     expect(moveLine(savings, "in", VAULT.id)?.line.id).toBe(VAULT.id)
     expect(moveLine(savings, "out", LISTED.id)?.line.id).toBe(LISTED.id)
-    expect(moveLine(savings, "in")?.line.id).toBe(LISTED.id)
     const delisted = select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id])
     expect(moveLine(delisted, "out", LISTED.id)?.line.id).toBe(LISTED.id)
     expect(moveLine(delisted, "out")?.line.id).toBe(VAULT.id)
+  })
+
+  it("sends a move in with nothing picked to the listed line with the highest rate", () => {
+    // Sky at 4% is listed first and is all the account holds; the vault at 8% is listed second.
+    expect(moveLine(select(held(5n * WAD, 0n)), "in")?.line.id).toBe(VAULT.id)
+    const { rate: _, ...unrated } = vaultPrice()
+    const { rate: __, ...skyUnrated } = skyPrice
+    const noRates = select(held(5n * WAD, 0n), [skyUnrated, unrated])
+    expect(moveLine(noRates, "in")?.line.id).toBe(LISTED.id)
   })
 
   it("never swaps a picked vault for another: one that cannot take the move is no line", () => {
@@ -329,6 +349,29 @@ describe("a vault's line beside Sky's", () => {
     expect(unread.hydrated).toBe(false)
     // An empty line is worth nothing at any price.
     expect(savingsTotal(select(held(5n * WAD, 0n), failed))).toBe(10n * WAD)
+  })
+
+  it("reads an account on a deployment that lists no line as loaded with nothing held", () => {
+    const pending = { status: "pending", refreshing: false } as const
+    const none = selectSavingsLine(
+      [],
+      ready(holdings),
+      pending,
+      held(undefined, undefined),
+      SCOPE,
+      [],
+      [],
+    )
+    expect(none.lines).toEqual([])
+    expect(none.hydrated).toBe(true)
+    const unreadDeployment = selectSavingsLine([], pending, pending, balances, SCOPE, [], [])
+    expect(unreadDeployment.hydrated).toBe(false)
+    const noAccount = selectSavingsLine([], ready(holdings), pending, balances, undefined, [], [])
+    expect(noAccount.hydrated).toBe(false)
+    const noHoldings = { holdings: [], rejected: [] }
+    expect(
+      selectSavingsLine([], ready(noHoldings), pending, balances, undefined, [], []).hydrated,
+    ).toBe(true)
   })
 
   describe("the rate Savings shows", () => {
@@ -385,6 +428,25 @@ describe("a vault's line beside Sky's", () => {
         expect(selectSavingsRate(savings)).toBe(savings.lines[0]!.position?.rate)
       }
       expect(cases.slice(0, 3).map((s) => selectSavingsRate(s))).toEqual(Array(3).fill(odd.rate))
+    })
+  })
+
+  describe("the rate Savings advertises", () => {
+    it("is the highest rate a listed line earns, not the rate of what the account holds", () => {
+      // Sky at 4% is all the account holds, and the vault at 8% is listed.
+      expect(selectOfferedRate(select(held(5n * WAD, 0n)))).toBe(rate(8n))
+      const higher = { ...skyPrice, rate: rate(9n) }
+      expect(selectOfferedRate(select(held(5n * WAD, 0n), [higher, vaultPrice()]))).toBe(rate(9n))
+    })
+
+    it("leaves out an exit-only line and a line without a rate, and is none with no rate", () => {
+      expect(selectOfferedRate(select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id]))).toBe(
+        rate(4n),
+      )
+      const { rate: _, ...unrated } = vaultPrice()
+      expect(selectOfferedRate(select(held(5n * WAD, 0n), [skyPrice, unrated]))).toBe(rate(4n))
+      const { rate: __, ...skyUnrated } = skyPrice
+      expect(selectOfferedRate(select(held(5n * WAD, 0n), [skyUnrated, unrated]))).toBeUndefined()
     })
   })
 })
@@ -545,7 +607,7 @@ describe("what the feed counts in each holding", () => {
       const tokens = selectSavingsTokens(holdings, listed)
       for (const holding of [first, second])
         expect(tokens?.get(holding.held.underlying.toLowerCase())).toBe(holding.id)
-      expect(selectSavingsTokens({ status: "pending" }, listed)).toBeUndefined()
+      expect(selectSavingsTokens({ status: "pending", refreshing: false }, listed)).toBeUndefined()
     })
 
     it("counts a claimed move once: it stops arriving when its own holding is read", () => {
@@ -654,6 +716,6 @@ describe("on production's deployment", () => {
     expect(selectSavingsListed(ready(PROD), undefined)).toBe(true)
     expect(selectSavingsListed(ready(PROD), ["fea-sky-v6"])).toBe(true)
     expect(selectSavingsListed(ready(PROD), [])).toBe(false)
-    expect(selectSavingsListed({ status: "pending" }, undefined)).toBe(false)
+    expect(selectSavingsListed({ status: "pending", refreshing: false }, undefined)).toBe(false)
   })
 })

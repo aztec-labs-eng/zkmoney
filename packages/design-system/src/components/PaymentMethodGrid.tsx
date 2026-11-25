@@ -28,7 +28,9 @@ export function PaymentMethodGrid({ methods, columns = 3, className }: PaymentMe
         <button
           key={m.label}
           type="button"
-          className={`zkm-btn-reset zkm-pressable zkm-method-tile${m.disabled ? " zkm-method-tile--disabled" : ""}`}
+          className={`zkm-btn-reset zkm-pressable zkm-method-tile${
+            m.disabled ? " zkm-method-tile--disabled" : ""
+          }`}
           onClick={m.onClick}
           disabled={m.disabled}
         >

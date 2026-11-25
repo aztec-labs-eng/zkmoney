@@ -1,14 +1,14 @@
 import type { ReactNode } from "react"
 import type { AddressShareDecision } from "@obsidion/front-core"
 import { FundingCapacityPanel } from "./FundingCapacityPanel"
-import type { FundingCapacityView } from "./fundingCapacity"
+import type { FundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
 
 /** Said on every Copy and Show QR while capacity is zero or not confirmed. It is never hidden. */
 export const CAPACITY_SHARE_WARNING: Record<"warn-zero" | "warn-unknown", string> = {
   "warn-zero":
-    "No network capacity is available right now. A deposit sent to this address will wait for capacity before it is processed. The funds stay at the address while they wait.",
+    "No network capacity is available right now. A deposit sent to this address will wait for capacity before it is processed. The money stays at the address while it waits.",
   "warn-unknown":
-    "Network capacity for this address isn't confirmed. A deposit sent to it may wait for capacity before it is processed. The funds stay at the address while they wait.",
+    "Network capacity for this address isn't confirmed. A deposit sent to it may wait for capacity before it is processed. The money stays at the address while it waits.",
 }
 
 /** The warning to repeat on Copy and Show QR, if the share decision calls for one. */

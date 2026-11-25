@@ -35,7 +35,13 @@ function Sheet({
       <div className="ww-modal__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
-      <GradientText className="ww-feedback__title" gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+      <GradientText
+        className="ww-feedback__title"
+        gradient="title"
+        size={24}
+        weight={700}
+        style={{ textAlign: "center" }}
+      >
         {title}
       </GradientText>
       {children}
@@ -48,7 +54,7 @@ function Thanks({ onClose }: { onClose: () => void }) {
     <>
       <div className="ww-feedback__thanks" role="status">
         <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
-        <span>Got it.</span>
+        <span>Sent. Thank you.</span>
       </div>
       <PrimaryGradientButton title="Done" onClick={onClose} />
     </>
@@ -58,7 +64,7 @@ function Thanks({ onClose }: { onClose: () => void }) {
 function SendFailed() {
   return (
     <p className="ww-feedback__error" role="alert">
-      Couldn't send — please try again.
+      Couldn't send. Try again.
     </p>
   )
 }
@@ -128,7 +134,7 @@ export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void }
             </Field>
             <Field label="What other feedback do you have?">
               <textarea
-                className="ww-feedback__textarea"
+                className="ww-feedback__textarea zkm-field-focus"
                 placeholder="A feature you want, something that felt slow or confusing, or anything that would make zk.money better."
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -162,7 +168,7 @@ export function BugReportModal({ onClose, ...usageData }: { onClose: () => void 
           <div className="ww-feedback__body">
             <Field label="Describe the bug">
               <textarea
-                className="ww-feedback__textarea"
+                className="ww-feedback__textarea zkm-field-focus"
                 placeholder={copy.bugPlaceholder}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -186,7 +192,7 @@ export function BugReportModal({ onClose, ...usageData }: { onClose: () => void 
           </div>
           {status === "failed" && <SendFailed />}
           <PrimaryGradientButton
-            title="Submit"
+            title="Send report"
             isLoading={status === "sending"}
             isDisabled={!text.trim()}
             onClick={submit}

@@ -12,7 +12,13 @@ import {
 } from "../support/browser"
 import { L1_RPC } from "../support/l1"
 import { onboard, pendingRegistrationRecord } from "../support/onboarding"
-import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../support/wallet"
+import {
+  depositIntoWallet,
+  navigateTo,
+  pollBalance,
+  walletBalance,
+  homeScreen,
+} from "../support/wallet"
 
 /**
  * Paying a person by @tag — the wallet's reason to exist, and the one rail no other spec touches.
@@ -43,7 +49,7 @@ async function sendToTag(page: Page, tag: string, amount: number) {
   // The row is a live Registry resolution the first time ("Not a contact" — picking it saves the
   // contact) and a saved contact after that: a wiped browser re-adopts past recipients from its own
   // Transfer events on rescan. Either row opens their chat.
-  await page.getByPlaceholder("Search @tag").fill(tag)
+  await page.getByLabel("Search @tag").fill(tag)
   await page
     .getByRole("region", { name: "Contact search results" })
     .getByText(`@${tag}`, { exact: true })
@@ -55,8 +61,8 @@ async function sendToTag(page: Page, tag: string, amount: number) {
   await page.getByRole("main").getByRole("button", { name: "Send", exact: true }).click()
   await page.getByLabel("Amount", { exact: true }).fill(String(amount))
   await page.getByLabel("Add note (optional)").fill("e2e dinner")
-  await page.getByRole("button", { name: "Send funds" }).click()
-  const confirm = page.getByRole("button", { name: "Confirm & send" })
+  await page.getByRole("button", { name: "Send money" }).click()
+  const confirm = page.getByRole("dialog").getByRole("button", { name: "Send", exact: true })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
 }
@@ -94,7 +100,7 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
 
   // ...and the feed carries one outgoing row, for that person and that amount.
   await navigateTo(page, "Activity")
-  const rows = page.getByRole("main").getByRole("button", { name: "Open transaction details" })
+  const rows = page.getByRole("main").getByRole("button", { name: "Open payment details" })
   await expect(rows.filter({ hasText: recipientTag })).toContainText(`-$${SEND_AMOUNT}.00`, {
     timeout: 60_000,
   })
@@ -113,14 +119,14 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
     if (msg.text().includes("installed passkey key:")) installedKeyWarnings.push(msg.text())
   }
   page.on("console", onConsole)
-  const home = page.getByText(/^(Balance|Main account)$/i)
+  const home = homeScreen(page)
   try {
     await page.goto("/enter")
     await continueSignIn(page, 180_000)
     await afterApprovingAgain(page, home, 180_000)
   } finally {
     page.off("console", onConsole)
-    await hidden.restore()
+    hidden.restore()
   }
   // The fallback came from the hidden account, not from a slow or failed read.
   expect(hidden.deployed, "the sender's L1 account code read was not rewritten").toContain(

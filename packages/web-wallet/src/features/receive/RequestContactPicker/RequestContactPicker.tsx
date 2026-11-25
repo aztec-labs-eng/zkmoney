@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react"
-import { normalizeTag, useStore } from "@obsidion/front-core"
+import { normalizeTag } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
-import { ContactRow, TextField, avatarColors } from "@obsidion/web-ds"
-import { filterContacts } from "../../contacts/contactsView"
-import { recentPeople } from "../../contacts/recentPeople"
+import { ContactRow, EmptyState, TextField, avatarColors } from "@obsidion/web-ds"
+import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
+import { recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import { useSession } from "../../../session/session"
 import styles from "./RequestContactPicker.module.css"
-import copy from "./RequestContactPicker.copy"
+import copy from "@obsidion/wallet-features/receive/RequestContactPicker/RequestContactPicker.copy"
 
 const RECENT_COUNT = 4
 
@@ -51,7 +52,7 @@ export function RequestContactPicker({
         onClick={() => !sending && onRequest(target)}
         trailing={
           <span
-            className={`zkm-on-brand ${styles.requestPickAsk}`}
+            className={`zkm-gradient-button ${styles.requestPickAsk}`}
             data-dimmed={dimmed || undefined}
           >
             {sending === target ? copy.sending : copy.request}
@@ -67,13 +68,13 @@ export function RequestContactPicker({
       {!query.trim() && people.length > 0 && (
         <span className="ww-contacts__label">{copy.recent}</span>
       )}
-      <div className="ww-contacts__group">
-        {people.map((c) => row(c.tag, c.name, c.id))}
-        {offerTyped && row(typed)}
-      </div>
-      {!query.trim() && people.length === 0 && (
-        <span className="ww-contacts__label ww-contacts__empty">{copy.empty}</span>
+      {(people.length > 0 || offerTyped) && (
+        <div className="ww-contacts__group">
+          {people.map((c) => row(c.tag, c.name, c.id))}
+          {offerTyped && row(typed)}
+        </div>
       )}
+      {!query.trim() && people.length === 0 && <EmptyState body={copy.empty} />}
     </div>
   )
 }

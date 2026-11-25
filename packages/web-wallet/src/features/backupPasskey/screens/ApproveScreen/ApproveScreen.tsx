@@ -2,13 +2,13 @@ import { useRef } from "react"
 import { InfoBox, KeyStatusRow, SheetCard, SheetShell, type SheetAction } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useDomLayoutEffect } from "../../../../ui/useDomEffect"
-import type { BackupScreenProps } from "../../backupScreen"
+import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import { AddTracker, retryAction } from "../AddTracker/AddTracker"
 import { stepCounter } from "../AddTracker/trackerSteps"
 import { MoveFundsSheet } from "../MoveFundsScreen/MoveFundsScreen"
 import moveCopy from "../MoveFundsScreen/MoveFundsScreen.copy"
-import trackerCopy from "../AddTracker/AddTracker.copy"
-import copy from "./ApproveScreen.copy"
 
 /**
  * B6: step 2 approves the backup; B8, on the same step, then pays for it and authorizes the move. C3 is a
@@ -53,7 +53,7 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
         title={fmt(copy.title, { kind })}
         lead={failure?.kind === "declined" ? copy.closed : copy.lead}
         primary={{
-          label: fmt(copy.confirm, { kind }),
+          label: copy.confirm,
           onClick: actions.approve,
           loading: busy,
           testId: "backup-approve",

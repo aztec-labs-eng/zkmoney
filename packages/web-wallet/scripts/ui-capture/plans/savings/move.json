@@ -40,7 +40,7 @@
     { "action": "screenshot", "file": "move-in-review.png", "state": "Move in to Sky, review" },
     { "action": "goto", "path": "/savings?demo=fresh&flowFixture=success&savingsFixture=exit" },
     { "action": "waitFor", "testId": "savings-balance" },
-    { "action": "click", "role": "button", "name": "Move to Main Account", "exact": true },
+    { "action": "click", "role": "button", "name": "Move to Wallet", "exact": true },
     { "action": "fill", "label": "Amount to move", "value": "1" },
     { "action": "waitFor", "selector": "dialog button:has-text(\"Review\"):enabled" },
     {
@@ -53,7 +53,7 @@
     { "action": "screenshot", "file": "move-out-review.png", "state": "Move out, review" },
     { "action": "goto", "path": "/savings?demo=fresh&flowFixture=success&savingsFixture=exit" },
     { "action": "waitFor", "testId": "savings-balance" },
-    { "action": "click", "role": "button", "name": "Move to Main Account", "exact": true },
+    { "action": "click", "role": "button", "name": "Move to Wallet", "exact": true },
     { "action": "fill", "label": "Amount to move", "value": "400" },
     { "action": "waitFor", "testId": "move-other-vault" },
     {

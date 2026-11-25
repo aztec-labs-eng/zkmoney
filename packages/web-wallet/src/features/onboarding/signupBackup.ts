@@ -2,22 +2,18 @@ import {
   createOxideL1Reader,
   deriveBootstrapKey,
   registrationInstallsBackup,
+  stageTicketSignupAccount,
   WalletError,
+  type OnboardingKeys,
+  type Session,
 } from "@obsidion/front-core"
 import { recordProtection, type BackupAddChoice } from "@obsidion/passkey-web"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { passkeySetRecords } from "../../platform/auth/passkeySetRecords"
+import { passkeySetRecords } from "@obsidion/wallet-features/flows/backupPasskey/passkeySetRecords"
+import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { backupAddTracker, backupCreator, sealBackup } from "../identity/backupPasskeyCreation"
-import type { SignupPasskey } from "./OnboardingScreen/signupTransition"
-import type { OnboardingKeys } from "../../session/account"
-import {
-  activeNamespace,
-  handOffAccount,
-  signedInAccount,
-  type Session,
-} from "../../session/session"
-import { stageTicketSignupAccount } from "../paylink/ticketSignupAccount"
+import { activeNamespace, handOffAccount, signedInAccount } from "../../session/session"
 
 /** Whether the registration controller installs a backup passkey beside the sign-up one. */
 export async function signupOffersBackup(session: Pick<Session, "page">): Promise<boolean> {

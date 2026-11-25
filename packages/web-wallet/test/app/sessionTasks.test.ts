@@ -6,19 +6,21 @@ import {
   fixed,
   memoryBackend,
   openDatabase,
+  openSession,
   registrationId,
+  type SessionDeps,
+  type SessionFeatures,
+  stashClaimLink,
 } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import type { WebWalletConfig } from "../../src/config/env"
-import { sessionTasks } from "../../src/app/sessionTasks"
 import { setUpgradeStatus } from "../../src/features/migration/migrationDialog"
-import { checkUpgradeLock } from "../../src/features/migration/upgradeLock"
-import { stashClaimLink } from "../../src/features/paylink/claimStash"
-import { linkIdentity } from "../../src/features/paylink/linkIdentity"
-import { TICKET_CLAIM_IO } from "../../src/features/paylink/ticketClaim"
+import { checkUpgradeLock } from "@obsidion/wallet-features/flows/migration/upgradeLock"
+import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
+import { TICKET_CLAIM_IO } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
+import { platformStorage } from "../../src/platform/storage/platformStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
-import { openSession, type SessionDeps } from "../../src/session/session"
-import { PAYLINK_FRAGMENT } from "../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../wallet-features/test/fixtures/scanPayloads"
 import { testPage } from "../support/page"
 import { pendingRecord } from "../support/registrationFixtures"
 
@@ -35,8 +37,8 @@ afterEach(() => {
 
 /** An account's session whose wallet, account and token are ready, running only `names`. */
 function open(names: string[], over: Partial<Core> = {}, sessionOver: Partial<SessionDeps> = {}) {
-  let services: ReturnType<typeof sessionTasks>["services"] | undefined
-  let tasks: ReturnType<typeof sessionTasks>["tasks"] = []
+  let services: SessionFeatures["parts"] | undefined
+  let tasks: SessionFeatures["tasks"] = []
   const features = (core: Core) => {
     const ready = {
       ...core,
@@ -44,8 +46,8 @@ function open(names: string[], over: Partial<Core> = {}, sessionOver: Partial<Se
       token: fixed("token", {}),
       ...over,
     }
-    const real = sessionTasks(ready as unknown as Core)
-    services = real.services
+    const real = page.features(ready as unknown as Core)
+    services = real.parts
     tasks = real.tasks.filter((t) => names.includes(t.name))
     return { ...real, tasks }
   }
@@ -65,7 +67,9 @@ function open(names: string[], over: Partial<Core> = {}, sessionOver: Partial<Se
     ...sessionOver,
   }
   const activeSince = vi.spyOn(deps.page.activeSince, "get").mockReturnValue(5)
-  const getSecretKey = vi.spyOn(deps.auth, "getSecretKey").mockResolvedValue(undefined as never)
+  const getSecretKey = vi
+    .spyOn(deps.page.auth, "getSecretKey")
+    .mockResolvedValue(undefined as never)
   const session = openSession(deps)
   ends.push(session.close)
   return { session, services: services!, tasks, previous, activeSince, getSecretKey }
@@ -95,7 +99,8 @@ describe("an account session's tasks", () => {
     [
       "the account's upgrade lock is read",
       true,
-      (config: WebWalletConfig) => checkUpgradeLock(config, L2_ADDRESS),
+      (config: WebWalletConfig) =>
+        checkUpgradeLock({ config, platform: { storage: platformStorage } }, L2_ADDRESS),
     ],
     [
       "the upgrade check ends",

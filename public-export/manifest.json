@@ -25,6 +25,7 @@
     "@obsidion/oxide-build",
     "@obsidion/passkey-web",
     "@obsidion/sdk",
+    "@obsidion/wallet-features",
     "@obsidion/web-ds",
     "@obsidion/web-wallet"
   ],

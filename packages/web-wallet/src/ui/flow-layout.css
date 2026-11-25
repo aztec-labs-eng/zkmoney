@@ -26,8 +26,10 @@ body:has(dialog.ww-modal-overlay[open]) {
 body:has(dialog.ww-modal-overlay[open]) .ww-main {
   overflow: hidden;
 }
+/* The page keeps its scroll bar's room while a sheet hides the bar, so nothing behind it moves (ZKM-2181). */
 .ww-main {
   overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
 }
 
 @media (max-width: 640px) {
@@ -71,8 +73,47 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   }
   .ww-modal.ww-deposit-warning,
   .ww-modal.ww-feedback {
+    --sheet-pad-top: 32px;
     gap: 24px;
-    padding-top: 32px;
+    padding-top: var(--sheet-pad-top);
+  }
+  /* The header stays put while the body scrolls, as it does when a picker's list hangs past the
+     content (ZKM-2199). The corner buttons are fixed at their static place, 24px in: a fixed box
+     does not move with the card's scroll, and while the card slides in its transform makes it
+     their containing block, so they ride in with it. */
+  .ww-modal.ww-modal > :is(.ww-deposit-warning__close, .ww-deposit-warning__back) {
+    position: fixed;
+    top: auto;
+    z-index: 4;
+    margin-top: calc(24px - var(--sheet-pad-top, var(--space-24)));
+  }
+  /* The heading the sheet opens on sticks with the padding above it, and the body fades out under
+     it. The margin cancels the padding, so a sheet that does not scroll lays out as before; the
+     inset cancels it too, since a sticky box keeps clear of its scroll box's padding. */
+  .ww-modal.ww-modal:not(.ww-modal--page)
+    > :is(.ww-deposit-sheet__head, .ww-modal__head):nth-child(
+      1 of :not(.ww-deposit-warning__close, .ww-deposit-warning__back)
+    ) {
+    position: sticky;
+    top: calc(-1 * var(--sheet-pad-top, var(--space-24)));
+    z-index: 3;
+    align-self: stretch;
+    margin-top: calc(-1 * var(--sheet-pad-top, var(--space-24)));
+    padding-top: var(--sheet-pad-top, var(--space-24));
+    background: var(--surface-sheet);
+  }
+  .ww-modal.ww-modal:not(.ww-modal--page)
+    > :is(.ww-deposit-sheet__head, .ww-modal__head):nth-child(
+      1 of :not(.ww-deposit-warning__close, .ww-deposit-warning__back)
+    )::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: 0;
+    height: 16px;
+    background: linear-gradient(var(--surface-sheet), transparent);
+    pointer-events: none;
   }
   .ww-modal .ww-pay__head,
   .ww-modal .ww-create-modal__head,
@@ -139,38 +180,25 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   .ww-shell .ww-panel .ww-noncontacts__decline-all {
     padding: 8px 16px;
   }
-  /* The description also uses the toggle's column; otherwise the label column is a few words wide. */
-  .ww-settings__described.zkm-settings-row--described {
-    grid-template-areas:
-      "leading label trailing"
-      "leading description description";
-  }
   .ww-panel .ww-bubble {
     min-width: 0;
     max-width: min(240px, calc(100% - 36px));
     box-sizing: border-box;
     overflow-wrap: anywhere;
   }
-  .ww-panel.ww-deposit {
-    padding: 24px 16px;
-  }
-  .ww-panel .ww-deposit__stealth {
-    flex: none;
-    overflow: visible;
-    padding: 24px 16px;
-  }
-  .ww-panel .ww-deposit__fact {
+  .ww-deposit .ww-deposit__fact {
     height: auto;
     min-height: 24px;
     gap: 12px;
   }
-  .ww-panel .ww-deposit__fact b {
+  .ww-deposit .ww-deposit__fact b {
     min-width: 0;
     overflow-wrap: anywhere;
     text-align: right;
   }
   .ww-invite .ww-invite__topbar {
-    padding: calc(20px + var(--ww-safe-area-top)) calc(16px + var(--ww-safe-area-right)) 20px calc(16px + var(--ww-safe-area-left));
+    padding: calc(20px + var(--ww-safe-area-top)) calc(16px + var(--ww-safe-area-right)) 20px
+      calc(16px + var(--ww-safe-area-left));
     gap: 12px;
     flex-wrap: wrap;
   }
@@ -179,7 +207,8 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     flex-wrap: wrap;
   }
   .ww-invite .ww-invite__center {
-    padding: 24px calc(16px + var(--ww-safe-area-right)) calc(24px + var(--ww-safe-area-bottom)) calc(16px + var(--ww-safe-area-left));
+    padding: 24px calc(16px + var(--ww-safe-area-right)) calc(24px + var(--ww-safe-area-bottom))
+      calc(16px + var(--ww-safe-area-left));
   }
   .ww-invite .ww-invite__content--landing {
     min-width: 0;
@@ -197,23 +226,33 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   :is(.ww-shell, .ww-invite) dialog.ww-modal-overlay > .ww-modal.ww-notifications {
     --flow-pad-x: 0px;
     --sheet-pad-bottom: 8px;
-    position: static;
+    position: relative;
+    inset: auto;
+    isolation: isolate;
     width: 100%;
-    max-height: min(92dvh, calc(100dvh - var(--ww-safe-area-top)));
-    border-radius: var(--radius-32) var(--radius-32) 0 0;
-    padding-top: 0;
+    height: var(--ww-visible-height, 100dvh);
+    max-height: none;
+    border-radius: 0;
+    padding-top: var(--ww-safe-area-top);
+    background: var(--surface-dark);
+    box-shadow: none;
   }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__row {
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row {
+    --zkm-notification-row-pad-x: var(--space-12);
+    padding: var(--space-12);
+    border-radius: var(--radius-16);
+    background: rgba(var(--ink-rgb), 0.04);
+    box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  }
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row__open {
     flex-wrap: wrap;
   }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__title {
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row__text {
+    flex-basis: 150px;
+  }
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row__title {
     white-space: normal;
     overflow: visible;
     overflow-wrap: anywhere;
-  }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__dismiss {
-    width: 32px;
-    height: 44px;
-    opacity: 1;
   }
 }

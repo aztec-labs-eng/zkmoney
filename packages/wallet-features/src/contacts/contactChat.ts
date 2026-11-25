@@ -1,0 +1,139 @@
+// hermes-check: skipped until S9 -- ZKM-2271
+/**
+ * The contact page's thread: who it is with, each chat item as a bubble's words, and the day
+ * labels between them.
+ */
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
+import {
+  contactRowFromEntry,
+  formatDateLabel,
+  formatTimeLabel,
+  isPaymentContactEntry,
+  type ChatContact,
+  type ChatItem,
+  type ChatRole,
+  type Contact,
+} from "@obsidion/front-core/headless"
+import { fmt } from "../fmt"
+import { usdCents } from "../money"
+import copy from "./contactChat.copy"
+
+/** One chat bubble. */
+export interface ChatMessage {
+  id: string
+  /** The day it falls on, as "Today" or "03 February". */
+  dateLabel: string
+  /** "11:15". */
+  time: string
+  /** Signed dollars, as "+$25.23", or the copy for an amount not read yet. */
+  amount: string
+  role: ChatRole
+  status?: ChatItem["status"]
+  memo?: string
+  item: ChatItem
+}
+
+/** Chat identity for a stored contact. A pending handshake has no payable address yet. */
+export function chatContactOf(entry: Contact): ChatContact {
+  if (isPaymentContactEntry(entry)) {
+    const row = contactRowFromEntry(entry)
+    return {
+      tag: row.tag,
+      address: row.address,
+      retiredAddresses: entry.retiredAddresses,
+      addressKind: row.addressKind,
+    }
+  }
+  return { tag: entry.tag ?? entry.name, addressKind: "aztec-l2" }
+}
+
+export function chatMessageOf(item: ChatItem): ChatMessage {
+  return {
+    id: item.id,
+    dateLabel: formatDateLabel(item.ts),
+    time: formatTimeLabel(item.ts),
+    amount:
+      item.amount === "detecting"
+        ? copy.detecting
+        : `${item.amount.sign}${usdCents(item.amount.money)}`,
+    role: item.role,
+    status: item.status,
+    memo: item.memo,
+    item,
+  }
+}
+
+/** What a `PaymentBubble` says for one message. */
+export interface BubbleView {
+  side: "out" | "in"
+  label: string
+  amount: string
+  meta: string
+  metaTone: "default" | "error"
+  struck: boolean
+}
+
+/**
+ * A message's bubble. `name` is how the thread names the contact, as "@alex" or "Rainbow"; on an
+ * Ethereum address's thread a send is a withdrawal to it and a receive a deposit from it. Only a
+ * deposit keeps its "+", as the thread shows funds arriving from outside zk.money.
+ */
+export function bubbleOf(message: ChatMessage, name: string, onchain: boolean): BubbleView {
+  const { role, time, status } = message
+  const { label, meta } = copy
+  const plain = message.amount.replace(/^[+-]/, "")
+  const base = { metaTone: "default" as const, struck: false, amount: plain }
+  if (role === "request-in")
+    return {
+      ...base,
+      side: "in",
+      label: fmt(label.requested, { name }),
+      meta: fmt(meta.unpaid, { time }),
+    }
+  if (role === "request-paid")
+    return {
+      ...base,
+      side: "in",
+      label: fmt(label.requested, { name }),
+      meta: fmt(meta.paid, { time }),
+    }
+  if (role === "request-out")
+    return { ...base, side: "out", label: label.youRequested, meta: fmt(meta.unpaid, { time }) }
+  if (role === "request-declined")
+    return {
+      ...base,
+      side: "out",
+      label: label.youRequested,
+      meta: fmt(meta.declined, { time }),
+      metaTone: "error",
+      struck: true,
+    }
+  const out = role.startsWith("sent-")
+  const side = out ? "out" : "in"
+  const words = onchain
+    ? fmt(out ? label.withdrawal : label.deposit, { name })
+    : out
+    ? label.youSent
+    : fmt(label.sentYou, { name })
+  const amount = onchain && !out ? message.amount : plain
+  const bubble = { ...base, side, label: words, amount } as const
+  if (status === "failed" || status === "cancelled")
+    return { ...bubble, meta: fmt(meta[status], { time }), metaTone: "error", struck: true }
+  if (status === "proving" || status === "pending")
+    return { ...bubble, meta: out ? meta.sending : meta.arriving }
+  if (status) return { ...bubble, meta: meta[status] }
+  return { ...bubble, meta: time }
+}
+
+export type ThreadEntry =
+  | { kind: "day"; key: string; label: string }
+  | { kind: "message"; key: string; message: ChatMessage }
+
+/** The messages in order, with the day's label before the first message of each day. */
+export function withDays(messages: readonly ChatMessage[]): ThreadEntry[] {
+  return messages.flatMap((message, i): ThreadEntry[] => {
+    const entry: ThreadEntry = { kind: "message", key: `${message.id}-${i}`, message }
+    if (i > 0 && messages[i - 1]!.dateLabel === message.dateLabel) return [entry]
+    return [{ kind: "day", key: `day-${i}`, label: message.dateLabel }, entry]
+  })
+}

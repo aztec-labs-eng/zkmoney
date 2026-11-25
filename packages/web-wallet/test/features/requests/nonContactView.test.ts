@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { requestMeta, requestersSummary } from "../../../src/features/requests/nonContactView"
 import { relativeTimeLabel } from "../../../src/ui/format"
+import { fmt } from "../../../src/lib/fmt"
+import copy from "../../../src/features/requests/NonContactRequestsScreen.copy"
 
 const NOW = Date.UTC(2026, 8, 1, 12)
 const MINUTE = 60_000
@@ -11,18 +13,18 @@ describe("requestersSummary", () => {
   const from = (...tags: string[]) => tags.map((contactTag) => ({ contactTag }))
 
   it("names one or two requesters, then counts the rest", () => {
-    expect(requestersSummary(from("mina"))).toBe("@mina.zk.money requested funds from you.")
+    expect(requestersSummary(from("mina"))).toBe(fmt(copy.summary.one, { first: "@mina.zk.money" }))
     expect(requestersSummary(from("mina", "paul"))).toBe(
-      "@mina.zk.money and @paul.zk.money requested funds from you.",
+      fmt(copy.summary.two, { first: "@mina.zk.money", second: "@paul.zk.money" }),
     )
     expect(requestersSummary(from("mina", "paul", "jj", "kai"))).toBe(
-      "@mina.zk.money, @paul.zk.money and 2 more requested funds from you.",
+      fmt(copy.summary.more, { first: "@mina.zk.money", second: "@paul.zk.money", more: 2 }),
     )
   })
 
   it("counts people, not requests", () => {
     expect(requestersSummary(from("mina", "mina", "paul"))).toBe(
-      "@mina.zk.money and @paul.zk.money requested funds from you.",
+      fmt(copy.summary.two, { first: "@mina.zk.money", second: "@paul.zk.money" }),
     )
   })
 })

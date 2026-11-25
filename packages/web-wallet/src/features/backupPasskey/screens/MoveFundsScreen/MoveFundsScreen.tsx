@@ -3,10 +3,10 @@ import {
   backupFundingQuote,
   savingsTotal,
   untippedFunding,
-  useStore,
   type BackupFundingQuote,
   type BalanceView,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { FactBox, SheetShell, type SheetAction } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
@@ -19,10 +19,13 @@ import {
   type SpeedOutcome,
 } from "../../../withdraw/speedChoice"
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
-import { addCost, feeSplit } from "../../backupCost"
+import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
+import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import type {
+  BackupPayFacts,
+  BackupScreenProps,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { reportPaySubmitted } from "../../backupFunnel"
-import { costCopy, holdCopy } from "../../backupPasskeyCopy"
-import type { BackupPayFacts, BackupScreenProps } from "../../backupScreen"
 import { minutes } from "../AddTracker/AddTracker"
 import { stepCounter } from "../AddTracker/trackerSteps"
 import copy from "./MoveFundsScreen.copy"

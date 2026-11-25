@@ -1,6 +1,6 @@
 import { KeyStatusRow, SheetCard, SheetShell } from "@obsidion/web-ds"
 import { OnboardingCard } from "../../OnboardingCard"
-import type { SignupPasskey } from "../../OnboardingScreen/signupTransition"
+import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import copy from "./SignupBackup.copy"
 import { signupPasskeyRow } from "./signupPasskeyRow"
 

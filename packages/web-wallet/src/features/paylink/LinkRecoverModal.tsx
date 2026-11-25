@@ -24,10 +24,14 @@ import {
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { whenLabel } from "../../ui/detailRows"
-import { PAYLINK_WINDOW_MESSAGE } from "./claimWindow"
+import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import type { CreatorLinkAction } from "@obsidion/front-core"
-import { recoverSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
-import { useBusyLabel, useUserFlowActive } from "../operations/operations"
+import {
+  recoverSponsoredLink,
+  type SponsoredPaylinkDeps,
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 
 const ALREADY_SPENT_TITLE = "Already claimed"
@@ -42,16 +46,16 @@ const COPY: Record<
   }
 > = {
   reclaim: {
-    title: "Reclaim funds",
+    title: "Reclaim money",
     explainer:
-      "The claim window on this link has closed and nobody claimed it. Reclaim it and the funds come back to your balance. If a claim landed in the final moments, this fails harmlessly and those funds stay with whoever claimed them.",
-    cta: "Reclaim funds",
+      "The claim window on this link has closed and nobody claimed it. Reclaim it and the money comes back to your balance. If someone claimed it in the final moments, nothing happens and the money stays with them.",
+    cta: "Reclaim money",
     windowLabel: "Claim window closed",
   },
   cancel: {
     title: "Cancel link",
     explainer:
-      "Nobody has claimed this link yet. Cancel it and the funds come back to your balance.",
+      "Nobody has claimed this link yet. Cancel it and the money comes back to your balance.",
     cta: "Cancel link",
     windowLabel: "Cancellable until",
   },
@@ -85,7 +89,7 @@ export function LinkRecoverModal({
 }) {
   const copy = COPY[action]
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working">("form")
   const left = useRef(false)
@@ -124,7 +128,7 @@ export function LinkRecoverModal({
       } else if (isPaylinkWindowRevert(e)) {
         showErrorModal({
           title: "Window closed",
-          message: PAYLINK_WINDOW_MESSAGE,
+          message: claimWindowCopy.windowClosed,
           context: ACTION_TAG[action],
         })
       } else {

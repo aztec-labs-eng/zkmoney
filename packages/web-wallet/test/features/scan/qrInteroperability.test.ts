@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { encode } from "uqr"
 import { decodeQrImage } from "../../../src/features/scan/decodeQrImage"
-import { walletQrCorpus } from "../../fixtures/scanPayloads"
+import { walletQrCorpus } from "../../../../wallet-features/test/fixtures/scanPayloads"
 
 const corpus = await walletQrCorpus()
 
@@ -30,8 +30,14 @@ describe("bundled decoder with wallet QR payloads", () => {
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         random = (Math.imul(random, 1664525) + 1013904223) >>> 0
-        const value = kind === "gradient" ? Math.round(x / size * 255)
-          : kind === "stripes" ? (x % 16 < 8 ? 255 : 0) : random >>> 24
+        const value =
+          kind === "gradient"
+            ? Math.round((x / size) * 255)
+            : kind === "stripes"
+            ? x % 16 < 8
+              ? 255
+              : 0
+            : random >>> 24
         pixels.set([value, kind === "gradient" ? 200 : value, value, 255], (y * size + x) * 4)
       }
     }

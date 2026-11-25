@@ -1,7 +1,7 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "../support/test"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
-import type { Address } from "viem"
+import { parseAbiItem, parseEventLogs, type Address } from "viem"
 import { mineBlocks, warpChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
@@ -14,10 +14,18 @@ import {
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
 import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
+import { openCreatePaymentLink } from "../support/wallet"
+
+const ESCROW_EXECUTED = parseAbiItem(
+  "event EscrowExecuted(address indexed escrow, address tipRecipient)",
+)
+const TRANSFER = parseAbiItem(
+  "event Transfer(address indexed from, address indexed to, uint256 value)",
+)
 
 // Two real, onboarded browser accounts. The running relayer must finalize the burn AND execute
 // the advertised swap. There is deliberately no manual escrow deployment/release fallback.
-test("account holder withdraws a direct paylink as USDC through the relayer", async ({
+test("account holder withdraws a direct paylink as ETH through the relayer", async ({
   browser,
   context,
   page,
@@ -25,7 +33,7 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
   test.setTimeout(2 * FLOW_TIMEOUT)
   const sandbox = await liveSwapSandbox()
   const payout = privateKeyToAccount(generatePrivateKey()).address
-  const balanceBefore = await sandbox.balance(sandbox.usdc, payout)
+  const balanceBefore = await sandbox.client.getBalance({ address: payout })
   await addVirtualAuthenticator(context, page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
   forwardBrowserProblems(page, "creator")
@@ -38,10 +46,10 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
     forwardBrowserProblems(recipient, "recipient")
     await onboard(recipient, `${handle}r`, FLOW_TIMEOUT)
     await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
-    await page.getByRole("button", { name: "Create payment link" }).click()
+    await openCreatePaymentLink(page)
     await page.getByLabel("Amount", { exact: true }).fill("20")
     await page.getByRole("button", { name: "Next" }).click()
-    await page.getByRole("button", { name: "Confirm", exact: true }).click()
+    await page.getByRole("button", { name: "Review", exact: true }).click()
     await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
     await page.getByTestId("paylink-create").click()
     await raceErrorModal(page, "Date created")
@@ -61,8 +69,8 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
       .click({ timeout: 180_000 })
     await recipient.getByPlaceholder("Paste an address").fill(payout)
     await recipient.getByRole("button", { name: "Token" }).click()
-    await recipient.getByRole("option", { name: /USDC/ }).click()
-    await expect(recipient.locator('[data-quote-state="ready"]')).toContainText("USDC", {
+    await recipient.getByRole("option", { name: /ETH/ }).click()
+    await expect(recipient.locator('[data-quote-state="ready"]')).toContainText("ETH", {
       timeout: 60_000,
     })
     await recipient.getByRole("button", { name: "Claim", exact: true }).click()
@@ -75,11 +83,12 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
         swapOutput?: string
         swapEscrow?: string
         swapEstimatedOut?: string
+        swapRelayerTip?: string
         txHash?: string
       }>(await walletEntries(recipient), "withdrawals")
       return records.find((r) => r.recipient.toLowerCase() === payout.toLowerCase()) ?? null
     }
-    await expect.poll(readSwap, { timeout: 180_000 }).toMatchObject({ swapOutput: "USDC" })
+    await expect.poll(readSwap, { timeout: 180_000 }).toMatchObject({ swapOutput: "ETH" })
     const swap = (await readSwap())!
     expect(swap.swapEscrow).toMatch(/^0x[0-9a-fA-F]{40}$/)
     expect(swap.swapEstimatedOut).toMatch(/^[1-9][0-9]*$/)
@@ -88,12 +97,30 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
       .poll(
         async () => {
           await mineBlocks(1)
-          return (await sandbox.balance(sandbox.usdc, payout)) - balanceBefore
+          return (await sandbox.client.getBalance({ address: payout })) - balanceBefore
         },
         { timeout: 240_000, intervals: [10_000] },
       )
       .toBe(expectedOutput)
     expect(await sandbox.balance(sandbox.token, swap.swapEscrow as Address)).toBe(0n)
+    // The link pays for its own swap: the escrow tips the relayer exactly the committed DAI.
+    expect(swap.swapRelayerTip).toMatch(/^[1-9][0-9]*$/)
+    const [executed] = await sandbox.client.getLogs({
+      address: sandbox.factory,
+      event: ESCROW_EXECUTED,
+      args: { escrow: swap.swapEscrow as Address },
+      fromBlock: 0n,
+    })
+    expect(executed, "EscrowExecuted must have fired for the record's escrow").toBeTruthy()
+    const receipt = await sandbox.client.getTransactionReceipt({ hash: executed!.transactionHash })
+    const tip = parseEventLogs({ abi: [TRANSFER], logs: receipt.logs }).find(
+      (log) =>
+        log.address.toLowerCase() === sandbox.token.toLowerCase() &&
+        log.args.from.toLowerCase() === swap.swapEscrow!.toLowerCase() &&
+        log.args.to.toLowerCase() === executed!.args.tipRecipient!.toLowerCase(),
+    )
+    expect(tip, "the escrow must have paid its tip recipient in DAI").toBeTruthy()
+    expect(tip!.args.value).toBe(BigInt(swap.swapRelayerTip!))
     await expect.poll(readSwap, { timeout: 60_000 }).toMatchObject({ phase: "done" })
     await recipient.evaluate((href) => {
       history.pushState(null, "", href)

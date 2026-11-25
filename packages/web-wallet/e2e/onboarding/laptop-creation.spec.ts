@@ -12,6 +12,7 @@ import {
   writeWalletKey,
 } from "../support/browser"
 import { expectRegistrationSheet, FIRST_LOAD_MS, onboard } from "../support/onboarding"
+import { homeScreen } from "../support/wallet"
 
 /**
  * Laptop creation on a real Chromium ceremony. A Windows laptop whose Chrome answers Client Hints
@@ -30,7 +31,7 @@ type IdentityMap = {
   entries: Record<string, { prfSlot?: string; isMskRoot?: boolean; authenticatorType?: string }>
 }
 
-const home = (page: Page) => page.getByText(/^(Balance|Main account)$/i)
+const home = (page: Page) => homeScreen(page)
 
 /** This browser's record of the active passkey. */
 async function activeRecord(page: Page) {
@@ -43,7 +44,7 @@ async function activeRecord(page: Page) {
 /** The claim wizard up to the creation sheet, on a laptop the policy lets create here. */
 async function toCreationSheet(page: Page, handle: string): Promise<void> {
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "You're in" })).toBeVisible({
     timeout: FIRST_LOAD_MS,
   })
   await page.getByTestId("unlock-access").click()

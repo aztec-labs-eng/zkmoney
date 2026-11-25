@@ -4,7 +4,7 @@
  */
 import { parseUnits, type Address } from "viem"
 import type { SipaPortalTerms } from "@obsidion/sdk"
-import type { SipaDeposit } from "../engine/sipaDeposits"
+import type { SipaDeposit } from "../engine/deposits/sipaDeposits"
 import type { SipaProcessingReason } from "../core/services/deposits/sipaProcessing"
 import type { CapacityEligibility, RequiredCredit } from "./portalCapacityEligibility"
 

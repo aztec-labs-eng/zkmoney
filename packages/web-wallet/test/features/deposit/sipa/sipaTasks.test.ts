@@ -15,7 +15,7 @@ import {
   openDatabase,
   startRuntime,
 } from "@obsidion/front-core"
-import { sipaPipeline } from "../../../../src/features/deposit/sipaTasks"
+import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
 
 const BACKOFF_MS = 12_000
 const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms)
@@ -56,7 +56,7 @@ function start() {
     refreshBalance: async () => {},
     wakeBroadcasts: () => {},
     upgrades: { directBatches: async () => [] },
-    page: {} as never,
+    page: { now: () => Date.now() } as never,
   })
   const runtime = startRuntime([pipeline.check, pipeline.scan], {
     db,

@@ -5,7 +5,6 @@
  * commit surfaces as staleRollup instead of persisting the stale record.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { testChain } from "../../support/query"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const METADATA_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f56360"
@@ -146,9 +145,9 @@ async function loadBinder() {
     },
     fetchImpl: serveProfile(),
   })
-  const { createPageChain } = await import("../../../src/app/pageChain")
-  const page = { config, chain: createPageChain(config, testChain()) }
-  const binder = await import("../../../src/features/contacts/registryResolution")
+  const { testPageChain } = await import("../../support/pageChain")
+  const page = { config, chain: testPageChain(config) }
+  const binder = await import("@obsidion/wallet-features/flows/contacts/registryResolution")
   return {
     resolveTagViaRegistry: (tag: string) => binder.resolveTagViaRegistry(page, tag),
     resolveTagForCommit: (tag: string) => binder.resolveTagForCommit(page, tag),
@@ -162,7 +161,7 @@ async function loadBinder() {
 // evaluates a fresh graph (loadBinder).
 beforeAll(async () => {
   await import("../../../src/config/env")
-  await import("../../../src/features/contacts/registryResolution")
+  await import("@obsidion/wallet-features/flows/contacts/registryResolution")
 })
 
 beforeEach(() => {

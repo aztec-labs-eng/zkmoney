@@ -140,12 +140,6 @@
     "phase": "ordinary"
   },
   {
-    "id": "bridge-withdraw-fresh",
-    "runner": "playwright",
-    "path": "bridge/withdraw-fresh.spec.ts",
-    "phase": "ordinary"
-  },
-  {
     "id": "savings-balances",
     "runner": "playwright",
     "path": "savings/balances.spec.ts",

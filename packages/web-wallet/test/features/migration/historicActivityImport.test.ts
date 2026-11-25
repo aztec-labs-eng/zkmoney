@@ -14,7 +14,7 @@ import {
 import {
   historicImports,
   importHistoricActivityOnce,
-} from "../../../src/features/migration/historicActivityImport"
+} from "@obsidion/wallet-features/flows/migration/historicActivityImport"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"

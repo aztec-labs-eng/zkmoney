@@ -10,13 +10,13 @@ export type PayWorkingBeat = "preparing" | "signing" | "proving"
 /** The warning every working beat shows, as its two lines. Nothing is sent while it shows. */
 export const WORKING_WARNING = [
   "Keep this tab open until it's sent.",
-  "Closing it stops the transaction. Your funds stay where they are.",
+  "Closing it stops the payment. Your money stays where it is.",
 ] as const
 
 const LABEL: Record<PayWorkingBeat, string> = {
-  preparing: "Preparing transaction…",
+  preparing: "Preparing your payment…",
   signing: "Confirm with passkey…",
-  proving: "Proving privately…",
+  proving: "Making it private…",
 }
 
 /**

@@ -14,10 +14,16 @@ import { useState } from "react"
 import exitCopy from "./SwapExitModal.copy"
 import { isAddress, type Address, type Hex } from "viem"
 import {
+  escrowLeg,
+  isBridgeRefund,
   truncateMiddle,
   WalletError,
   type MoveRecord,
   type WithdrawalRecord,
+  waitingSince,
+  withdrawalOutput,
+  type L1ExitStage,
+  withdrawKind,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -33,7 +39,6 @@ import { showReportableError } from "../../errors/errorModal"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { withdrawKind } from "./withdrawFunnel"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
@@ -42,19 +47,22 @@ import { waitedLabel } from "../deposit/DepositExitModal/DepositExitModal"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
-import type { L1ExitStage } from "../sipa/l1ExitChannels"
-import {
-  useWalletPrompt,
-  useWalletPromptStall,
-  WalletPromptOpenError,
-} from "../../session/walletPrompt"
-import type { WalletPromptToken } from "../../session/walletPrompt"
+import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPrompt"
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
-import { executeSwapWithdrawal, recoverSwapWithdrawal, type MoveSendWatch } from "./swapRecovery"
+import {
+  executeSwapWithdrawal,
+  recoverStablecoinPayout,
+  recoverSwapWithdrawal,
+  type MoveSendWatch,
+} from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
 import type { SwapExitReason } from "@obsidion/front-core"
-import { escrowHeldSymbol, unswappableCopy } from "./unswappableCopy"
+import {
+  escrowHeldSymbol,
+  unswappableCopy,
+} from "@obsidion/wallet-features/withdraw/unswappableCopy"
 import { fmt } from "../../lib/fmt"
+import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
 
 /** Which exit the user is running. */
 type ExitAction = "execute" | "recover"
@@ -73,7 +81,7 @@ const stageLabel = (run: string): Record<ExitAction, Record<L1ExitStage, string>
 })
 
 const EXECUTE_COPY =
-  "No relayer has run this swap. You can run it yourself: the recipient is paid in the asset you chose, the tip this withdrawal set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything."
+  "No relayer has run this swap. You can run it yourself: the recipient is paid in the token you chose, the tip this withdrawal set aside for whoever runs it comes back to your wallet, and you pay only the network fee. If a relayer gets there first, your run completes without doing anything."
 
 const RECOVER_SECONDARY_COPY = "Or send the DAI to an Ethereum address instead of swapping it."
 
@@ -117,7 +125,8 @@ export function SwapExitModal({
   const moveTo = moved?.direction === "in" ? "Savings" : "Main Account"
   const moveValue = moved && (moved.direction === "in" ? moved.amount : moved.quote?.expectedOut)
   const moveEscrow = moved?.rail === "skyEscrow" ? moved.escrow.address : undefined
-  const held = swap ? escrowHeldSymbol(swap) : "DAI"
+  const escrow = swap && { bridgeRefund: isBridgeRefund(swap), recoverable: !!escrowLeg(swap) }
+  const held = swap && escrow ? escrowHeldSymbol(swap, escrow) : "DAI"
 
   const [destination, setDestination] = useState<string>(swap?.recipient ?? "")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
@@ -143,12 +152,12 @@ export function SwapExitModal({
     ? `${swap.amount} ${displayTokenSymbol(swap.tokenSymbol)}`
     : moveValue !== undefined
     ? usdAtomicFloor(moveValue)
-    : "the move's funds"
+    : "the move's money"
   const connected = bridgeMode || (!!l1.account && !l1.wrongChain)
   const readyToExecute = connected
   const readyToRecover = connected && !!target && cleared
   const startedAt = record?.startTime ?? moved?.startTime ?? 0
-  const enteredAt = record?.phaseEnteredAt ?? startedAt
+  const enteredAt = record ? waitingSince(record) : startedAt
 
   /**
    * The move's run or recovery, with the account's keys; each opens its own L1 channel, which
@@ -168,6 +177,7 @@ export function SwapExitModal({
   }
 
   const send = (next: ExitAction, opts: Parameters<typeof executeSwapWithdrawal>[1]) => {
+    if (swap?.stablecoinPayout) return recoverStablecoinPayout(swap, { ...opts, session })
     if (swap)
       return next === "recover"
         ? recoverSwapWithdrawal(swap, opts)
@@ -189,7 +199,6 @@ export function SwapExitModal({
     const elapsed = lapTimer()
     let request: WalletPromptToken | undefined
     const opts = {
-      wagmi: l1.wagmi,
       destination: target ?? undefined,
       from: l1.account ?? undefined,
       linkFragment,
@@ -269,7 +278,7 @@ export function SwapExitModal({
                 ? move.run
                   ? fmt(exitCopy.moveRun, { to: moveTo })
                   : exitCopy.moveRecover
-                : swap && (canExecute ? EXECUTE_COPY : unswappableCopy(swap))}
+                : swap && escrow && (canExecute ? EXECUTE_COPY : unswappableCopy(swap, escrow))}
             </p>
 
             {!bridgeMode && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
@@ -295,7 +304,7 @@ export function SwapExitModal({
               {swap ? (
                 <ConfirmationSheetDetailRow
                   label="Recipient"
-                  value={`${swap.swapOutput} to ${
+                  value={`${withdrawalOutput(swap)} to ${
                     swap.recipientAlias ?? truncateMiddle(swap.recipient, 12)
                   }`}
                 />
@@ -331,8 +340,8 @@ export function SwapExitModal({
               error={destination && !typedValid ? "That isn't a valid Ethereum address" : undefined}
             />
             <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-              Anyone can submit the transaction, but only this address receives the {held}, so check
-              it carefully.
+              Anyone can submit it, but only this address receives the {held}, so check it
+              carefully.
             </span>
             {target && !cleared && (
               <ScreeningNotice
@@ -406,7 +415,7 @@ export function SwapExitModal({
                   : `${amount} sent to ${target ? shortL1Addr(target) : "the address you chose"}.`}
               </p>
             </div>
-            {txHash && <HashRow label="Transaction ID" hash={txHash} url={l1TxUrl(txHash)} />}
+            {txHash && <HashRow label="Ethereum ID" hash={txHash} url={l1TxUrl(txHash)} />}
             <PrimaryGradientButton title="Done" onClick={onClose} />
           </div>
         )}

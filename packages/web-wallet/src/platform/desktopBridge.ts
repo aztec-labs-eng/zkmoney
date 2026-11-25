@@ -9,6 +9,7 @@
  * MetaMask lives), and the app polls until the helper reports the tx hash.
  */
 import type { Hex } from "viem"
+import type { HelperPageTransfer } from "@obsidion/front-core"
 
 /** Where the launcher serves its settings page, which a desktop build renders from its own code. */
 export const DESKTOP_SETTINGS_PATH = "/desktop-settings"
@@ -37,10 +38,13 @@ interface SubmissionStatus {
   check?: number
 }
 
+/** Shown when zk.money Desktop replaced this request with a newer one. */
+export const DESKTOP_REQUEST_SUPERSEDED = "This request was replaced by a newer one."
+
 /** The launcher predates the send check that this transfer requires. */
 export class DesktopBridgeUpdateRequiredError extends Error {
   constructor() {
-    super("Update zk.money Desktop to send this transfer from your browser wallet.")
+    super("Update zk.money Desktop to send this payment from your browser wallet.")
     this.name = "DesktopBridgeUpdateRequiredError"
   }
 }
@@ -49,7 +53,7 @@ export class DesktopBridgeUpdateRequiredError extends Error {
 export class DesktopSendOpenError extends Error {
   constructor() {
     super(
-      "zk.money Desktop is still waiting on an earlier transfer from your browser wallet. Finish or cancel it there. If your wallet no longer shows it, restart zk.money Desktop.",
+      "zk.money Desktop is still waiting on an earlier payment from your browser wallet. Finish or cancel it there. If your wallet no longer shows it, restart zk.money Desktop.",
     )
     this.name = "DesktopSendOpenError"
   }
@@ -58,7 +62,7 @@ export class DesktopSendOpenError extends Error {
 /** The injected recheck did not settle within its budget; the send was refused. */
 export class DesktopRecheckTimeoutError extends Error {
   constructor() {
-    super("Checking this transfer took too long.")
+    super("Checking this payment took too long.")
     this.name = "DesktopRecheckTimeoutError"
   }
 }
@@ -70,7 +74,7 @@ export class DesktopRecheckTimeoutError extends Error {
  */
 export class DesktopSendUnresolvedError extends Error {
   constructor(cause: unknown) {
-    super("Your browser wallet may still send this transfer. If it does, zk.money detects it.", {
+    super("Your browser wallet may still send this payment. If it does, zk.money detects it.", {
       cause,
     })
     this.name = "DesktopSendUnresolvedError"
@@ -110,42 +114,15 @@ export function isDesktopL1SubmitActive(): boolean {
   return getDesktopL1Bridge() !== null && typeof window.ethereum === "undefined"
 }
 
-export interface DesktopL1SubmitParams {
-  /** `from` makes the helper page refuse any other account. */
-  tx: { from?: Hex; to: Hex; data: Hex; value?: Hex; chainId: number }
-  /** Human-readable summary rendered on the helper page (labels and values). */
-  display: { title: string; lines: [string, string][] }
-  /** Called with the helper page's URL once it has been opened — shown to the
-   *  user both as orientation and as the manual fallback if no page appeared. */
-  onHelperOpened?: (submitUrl: string) => void
-  timeoutMs?: number
-  /**
-   * Runs each time the helper asks to send, right before it opens the user's wallet. Resolving
-   * approves that send; rejecting, or not settling within 15 s (`DesktopRecheckTimeoutError`),
-   * refuses it. The helper sends only after an approval, so until one is given every rejection of
-   * `submitViaDesktopBridge` means nothing was sent. After one, every rejection is
-   * `DesktopSendUnresolvedError`, including a later refusal, which rejects at once; the launcher
-   * still records a hash the earlier prompt reports. Requires the launcher's `recheck` capability.
-   */
-  recheck?: () => Promise<void>
-  /**
-   * Runs once `recheck` passed in time, inside the same budget, so a caller can durably record that
-   * a send may follow; the approval is posted only after it resolves. It gets the submission id, the
-   * same for every approval of this transfer. Rejecting refuses that send. It can still finish after
-   * the budget or the clock refused the send; if this call then rejects with anything but
-   * `DesktopSendUnresolvedError`, nothing was approved and the caller may drop what it recorded.
-   */
-  beforeApprove?: (submission: string) => Promise<void>
-}
-
 /**
  * Hand the prepared transaction to the launcher (which opens the helper page)
  * and wait for the reported tx hash. A timeout here does NOT strand funds: an
  * approval that lands after we stop polling is still an ordinary transfer to
  * the deposit address, which SIPA discovery credits on a later sync.
  */
-export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Promise<Hex> {
+export async function submitViaDesktopBridge(params: HelperPageTransfer): Promise<Hex> {
   const bridge = getDesktopL1Bridge()
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!bridge) throw new Error("Desktop L1 bridge is not available")
   // An older launcher would ignore `recheck` and let the helper send unchecked.
   if (params.recheck && !bridge.capabilities.includes("recheck")) {
@@ -163,6 +140,7 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
   })
   if (createResponse.status === 409) throw new DesktopSendOpenError()
   if (!createResponse.ok) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`Desktop bridge refused the transaction: ${await createResponse.text()}`)
   }
   const { id, submitUrl } = (await createResponse.json()) as { id: string; submitUrl?: string }
@@ -178,6 +156,7 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
       if (Date.now() >= deadline) break
       const status = await byDeadline(deadline, async (signal) => {
         const response = await fetch(`${bridge.l1SubmitPath}/${id}`, { signal })
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         if (!response.ok) throw new Error("The transaction request expired — try again")
         return (await response.json()) as SubmissionStatus
       })
@@ -204,15 +183,19 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
         continue
       }
       if (status.state === "refused") {
-        throw new Error(status.message ?? "This transaction request was stopped — try again")
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
+        throw new Error(status.message ?? "This request was stopped. Try again.")
       }
       if (status.state === "superseded") {
-        throw new Error("This transaction request was replaced by a newer one")
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
+        throw new Error(DESKTOP_REQUEST_SUPERSEDED)
       }
       if (status.state === "error") {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error(status.message ?? "The browser page reported an error")
       }
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "Timed out waiting for the transaction from your browser. If you have already approved it, the deposit will still be detected automatically and will appear in your wallet.",
     )
@@ -263,13 +246,16 @@ async function answerCheck(
   onApprove: () => void,
 ): Promise<CheckAnswer> {
   const post = (body: object) =>
-    byDeadline(deadline, (signal) =>
-      fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ check, ...body }),
-        signal,
-      }),
+    byDeadline(
+      deadline,
+      (signal) =>
+        fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ check, ...body }),
+          signal,
+        }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     ).catch(() => {})
   let timer: ReturnType<typeof setTimeout> | undefined
   const budget = new Promise<CheckAnswer>((resolve) => {

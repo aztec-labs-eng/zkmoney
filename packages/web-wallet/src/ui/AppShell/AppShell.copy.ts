@@ -1,15 +1,21 @@
 export default {
   nav: {
-    home: "Home",
-    savings: "Savings",
-    deposit: "Deposit",
-    send: "Send",
+    // Proposed copy, pending review.
+    portfolio: "Accounts",
+    wallet: "Wallet",
+    walletToggle: "Show or hide Wallet's pages",
+    payments: "Payments",
     requests: "Requests",
-    withdraw: "Withdraw",
+    // Proposed copy, pending review.
+    requestsCount: "{count} waiting on you",
+    savings: "Savings",
+    invest: "Invest",
     activity: "Activity",
+    contacts: "Contacts",
     settings: "Settings",
+    comingSoon: "Coming soon",
+    feedback: "Give feedback",
   },
-  scanLocked: "Unlock your registered wallet to scan a code.",
   identity: {
     tag: "@{handle}.zk.money",
     unnamed: "{address}… no name yet",
@@ -17,17 +23,10 @@ export default {
     noName: "no name yet",
   },
   receiveCode: "Receive code",
-  home: "Home, {identity}",
   primaryNav: "Primary navigation",
-  closeMenu: "Close menu",
   logOut: "Log out",
-  /** The theme control names the theme it switches to. */
-  theme: {
-    light: "Switch to light theme",
-    dark: "Switch to dark theme",
-  },
-  accountSettings: "Account settings, {identity}",
+  accountMenu: "Account",
+  accountMenuButton: "Account menu, {identity}",
   quickNav: "Quick navigation",
-  search: "tag",
-  openMenu: "Open menu",
+  searchNav: "Search",
 } as const

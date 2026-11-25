@@ -9,7 +9,7 @@ import coinLogo from "../../assets/receive/coin.webp"
 import { requestAmountLabel } from "../../ui/format"
 import { StyledQr } from "../../ui/StyledQr"
 import type { ReceiveCode } from "@obsidion/front-core"
-import type { CodePayment } from "./useReceiveCode"
+import type { CodePayment } from "@obsidion/wallet-features/flows/receive/watchRequestPayment"
 
 export const CODE_LOGO = coinLogo
 
@@ -35,7 +35,7 @@ export function ReceiveCodeCard({
       )}
       {code?.note && <span className="ww-receive__muted">{code.note}</span>}
       <span className="ww-receive__qr">
-        {code && url && <StyledQr value={url} icon={CODE_LOGO} busy={busy} label="Your pay code" />}
+        {code && url && <StyledQr value={url} icon={CODE_LOGO} busy={busy} label="Your QR code" />}
       </span>
       <b className="ww-receive__tag">@{tag}</b>
     </div>

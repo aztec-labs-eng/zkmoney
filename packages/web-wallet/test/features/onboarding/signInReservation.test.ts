@@ -41,7 +41,7 @@ describe("the reservation step", () => {
     expect(flow.state.get()).toMatchObject({ confirming: true, reserved: { tag: "" } })
     flow.confirm("cris")
     await flush()
-    expect(io.claimTag.mock.calls[0]![1]).toBe("cris")
+    expect(io.claimTag.mock.calls[0]![2]).toBe("cris")
     expect(flow.state.get().refusal).toMatchObject({
       name: "ReservedRegistrationError",
       resumeTag: "cris",
@@ -59,14 +59,14 @@ describe("the reservation step", () => {
     expect(io.claimTag).not.toHaveBeenCalled()
     flow.confirm("cris.zk.money")
     await flush()
-    expect(io.claimTag.mock.calls[0]![1]).toBe("cris")
+    expect(io.claimTag.mock.calls[0]![2]).toBe("cris")
     expect(navigate).not.toHaveBeenCalled()
   })
 
   it("the link's tag that names the claim skips the step, not the card", async () => {
     const { flow, io } = await arrive("handle=cris")
     expect(flow.state.get().confirming).toBe(false)
-    expect(io.claimTag.mock.calls[0]![1]).toBe("cris")
+    expect(io.claimTag.mock.calls[0]![2]).toBe("cris")
     expect(flow.state.get().refusal?.resumeTag).toBe("cris")
   })
 
@@ -138,7 +138,7 @@ describe("between attempts", () => {
     flow.confirm("cris")
     await flush()
     expect(io.confirmTag).not.toHaveBeenCalled()
-    expect(io.claimTag.mock.calls[0]![1]).toBe("cris")
+    expect(io.claimTag.mock.calls[0]![2]).toBe("cris")
     flow.resume("cris")
     expect(navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
     expect(await savedIdentity()).toBeNull()

@@ -5,11 +5,12 @@
 import { useState, type ReactNode } from "react"
 import type { SipaProcessingState } from "@obsidion/front-core"
 import { whenLabel } from "../../../ui/detailRows"
-import { processingCopy } from "../processingCopy"
+import { processingCopy } from "@obsidion/wallet-features/deposit/processingCopy"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import copy from "./DepositProcessingNotice.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositProcessingNotice/DepositProcessingNotice.copy"
 import styles from "./DepositProcessingNotice.module.css"
+import { TextLink } from "@obsidion/web-ds"
 
 export function DepositProcessingNotice({
   sipaAddress,
@@ -60,14 +61,9 @@ export function DepositProcessingNotice({
         </>
       )}
       {notice.canCheckAgain && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit__link"
-          disabled={checking}
-          onClick={() => void checkAgain()}
-        >
+        <TextLink disabled={checking} onClick={() => void checkAgain()} inline>
           {checking ? copy.checking : copy.checkAgain}
-        </button>
+        </TextLink>
       )}
     </div>
   )

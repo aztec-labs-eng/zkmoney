@@ -1,17 +1,27 @@
-import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
+import {
+  Icon,
+  IconCircle,
+  PrimaryGradientButton,
+  Spinner,
+  StatusBadge,
+  TextLink,
+} from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { backupPasskeySettingsEnabled } from "../../config/features"
 import { useL1Links, whenLabel } from "../../ui/detailRows"
 import { shortAddr, toCents, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
-import { failureLine, type BackupFailure } from "./backupFailure"
+import {
+  failureLine,
+  type BackupFailure,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import { formatDai } from "@obsidion/wallet-features/flows/backupPasskey/fundingFigures"
 import {
   approveCopy,
   attentionLine,
   costCopy,
   entryCopy,
-  formatDai,
   fundCopy,
   moveCopy,
   panelCopy,
@@ -20,8 +30,13 @@ import {
   stepDetail,
   stepIndex,
   type NamedLine,
-} from "./backupPasskeyCopy"
-import type { BackupActions, BackupPayFacts, BackupScreen, RotationScreen } from "./backupScreen"
+} from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import type {
+  BackupActions,
+  BackupPayFacts,
+  BackupScreen,
+  RotationScreen,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { IntroScreen } from "./screens/IntroScreen/IntroScreen"
 import { KeysLoading, KeysScreen } from "./screens/KeysScreen/KeysScreen"
 import { PlaceScreen } from "./screens/PlaceScreen/PlaceScreen"
@@ -175,7 +190,7 @@ function CardAction({
     <div className="zkm-activity-row__actions">
       <button
         type="button"
-        className="zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--gradient"
+        className="zkm-btn-reset zkm-pressable zkm-activity-action zkm-gradient-button"
         disabled={busy}
         aria-busy={busy || undefined}
         aria-label={busy ? label : undefined}
@@ -272,15 +287,9 @@ function RecoveryCard({
           ) : (
             recoveryCopy.later
           )}{" "}
-          <button
-            type="button"
-            className="zkm-btn-reset ww-deposit__link"
-            onClick={onRecover}
-            disabled={busy}
-            data-testid="backup-recover-later"
-          >
+          <TextLink onClick={onRecover} disabled={busy} testId="backup-recover-later" inline>
             {recoveryCopy.checkAddress}
-          </button>
+          </TextLink>
         </p>
       )}
       {state === "recovered" && (
@@ -431,13 +440,9 @@ function RotationStandIn({
           {error ? (
             <>
               {error}{" "}
-              <button
-                type="button"
-                className="zkm-btn-reset ww-deposit__link"
-                onClick={actions.check}
-              >
+              <TextLink onClick={actions.check} inline>
                 {panelCopy.tryAgain}
-              </button>
+              </TextLink>
             </>
           ) : (
             entryCopy.checking
@@ -556,14 +561,13 @@ export function BackupStandIn({
       return (
         <p className="ww-sheet__note" aria-live="polite">
           {entryCopy.unreadable}{" "}
-          <button
-            type="button"
-            className="zkm-btn-reset ww-deposit__link"
+          <TextLink
             onClick={() => actions.retryRead(screen.read)}
-            data-testid={screen.read === "records" ? "backup-store-retry" : "backup-deps-retry"}
+            testId={screen.read === "records" ? "backup-store-retry" : "backup-deps-retry"}
+            inline
           >
             {panelCopy.tryAgain}
-          </button>
+          </TextLink>
         </p>
       )
     case "approve":

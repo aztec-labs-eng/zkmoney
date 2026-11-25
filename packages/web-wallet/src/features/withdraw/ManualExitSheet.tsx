@@ -15,19 +15,15 @@ import { useCopy } from "../../ui/hooks"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
-import type { L1ExitStage } from "../sipa/l1ExitChannels"
-import {
-  useWalletPrompt,
-  useWalletPromptStall,
-  WalletPromptOpenError,
-} from "../../session/walletPrompt"
-import type { WalletPromptToken } from "../../session/walletPrompt"
+import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPrompt"
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
+import type { L1ExitStage } from "@obsidion/front-core"
+import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
 
-const STAGE_LABEL: Record<L1ExitStage, string> = {
-  "signing": "Approve the transaction in your wallet",
-  "awaiting-browser": "Approve the transaction in your browser",
+export const STAGE_LABEL: Record<L1ExitStage, string> = {
+  "signing": "Approve it in your wallet",
+  "awaiting-browser": "Approve it in your browser",
   "confirming": "Waiting for Ethereum confirmation",
 }
 
@@ -237,7 +233,7 @@ export function ManualExitSheet({
             </p>
           </div>
           {hashes.map((hash) => (
-            <HashRow key={hash} label="Transaction ID" hash={hash} url={l1TxUrl(hash)} />
+            <HashRow key={hash} label="Ethereum ID" hash={hash} url={l1TxUrl(hash)} />
           ))}
           <PrimaryGradientButton title="Done" onClick={onClose} />
         </div>

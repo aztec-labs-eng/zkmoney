@@ -37,6 +37,7 @@ export {
   type StatusBadgeProps,
   type StatusBadgeStyle,
 } from "./components/StatusPill"
+export { AlertBadge, type AlertBadgeProps } from "./components/AlertBadge"
 export {
   TransactionKindChip,
   type TransactionKind,
@@ -53,6 +54,7 @@ export {
 export {
   SettingsRow,
   ContactRow,
+  contactRowLabels,
   SearchResultRow,
   ListRow,
   ComingSoonPill,
@@ -128,14 +130,14 @@ export { TextField, type TextFieldProps } from "./components/TextField"
 export { GradientHeroCard, type GradientHeroCardProps } from "./components/GradientHeroCard"
 export { NumberedStepRow, type NumberedStepRowProps } from "./components/NumberedStepRow"
 export {
+  SheetActions,
   SheetShell,
   SheetCard,
-  SheetLink,
   type SheetAction,
   type SheetHero,
+  type SheetActionsProps,
   type SheetShellProps,
   type SheetCardProps,
-  type SheetLinkProps,
 } from "./components/SheetShell"
 export {
   StepTracker,
@@ -167,3 +169,153 @@ export {
   type ProtectionCardProps,
   type ProtectionLevel,
 } from "./components/ProtectionCard"
+export { BREAKPOINTS, atOrBelow, type Breakpoint } from "./tokens"
+
+// ---- Contacts (New UI 3.0) ----
+export {
+  PrivacyRing,
+  PrivacyRating,
+  type PrivacyTone,
+  type PrivacyRingProps,
+  type PrivacyRatingProps,
+} from "./components/PrivacyRating"
+export { ContactAvatar, type ContactAvatarProps } from "./components/ContactAvatar"
+export { IdentityPill, type IdentityPillProps } from "./components/IdentityPill"
+export {
+  PaymentBubble,
+  type PaymentBubbleAction,
+  type PaymentBubbleProps,
+} from "./components/PaymentBubble"
+export { DateDivider, type DateDividerProps } from "./components/DateDivider"
+// ---- end contacts ----
+
+// ---- Shell navigation (New UI 3.0) ----
+export {
+  SideNav,
+  SideNavItem,
+  SideNavGroupLabel,
+  SideNavExpandable,
+  useSideNavExpanded,
+  SideNavFooterCard,
+  SearchField,
+  type SideNavProps,
+  type SideNavItemProps,
+  type SideNavExpandableProps,
+  type SideNavFooterCardProps,
+  type SearchFieldProps,
+} from "./components/SideNav"
+export { TopBar, AccountPill, type TopBarProps, type AccountPillProps } from "./components/TopBar"
+export {
+  DropdownMenu,
+  DropdownMenuList,
+  type DropdownMenuItem,
+  type DropdownMenuListProps,
+  type DropdownMenuProps,
+} from "./components/DropdownMenu"
+export type { TopNavIconButtonProps } from "./components/NavBars"
+
+// ---- end shell navigation ----
+
+// (spacer between the navigation and content exports)
+
+// ---- Shell content (New UI 3.0) ----
+export { PageHeader, type PageHeaderProps } from "./components/PageHeader"
+export { BackButton, type BackButtonProps } from "./components/BackButton"
+export { SecondaryPage, type SecondaryPageProps } from "./components/SecondaryPage"
+export { TextLink, type TextLinkProps, type TextLinkSize } from "./components/TextLink"
+export { ActionPill } from "./components/ActionPill"
+export { BalanceHeroCard, type BalanceHeroCardProps } from "./components/BalanceHeroCard"
+export { InviteCard, type InviteCardProps } from "./components/InviteCard"
+export { QrShareCard, type QrShareCardProps } from "./components/QrShareCard"
+export {
+  MenuList,
+  MenuListRow,
+  type MenuListProps,
+  type MenuListRowProps,
+} from "./components/MenuList"
+export { Section } from "./components/Section"
+export { EntryTiles } from "./components/EntryTiles"
+export { SectionHeader, type SectionHeaderProps } from "./components/SectionHeader"
+export { AvatarStack, type AvatarStackProps } from "./components/AvatarStack"
+export { CountBadge, type CountBadgeProps } from "./components/CountBadge"
+export { NotificationRow, type NotificationRowProps } from "./components/NotificationRow"
+export { PillButton, type PillButtonProps } from "./components/PillButton"
+export {
+  PromoCarousel,
+  PromoCard,
+  type PromoCarouselProps,
+  type PromoCardProps,
+} from "./components/PromoCarousel"
+export {
+  FeatureCard,
+  FeatureCardRow,
+  type FeatureCardProps,
+  type FeatureCardRowProps,
+} from "./components/FeatureCard"
+export { ComingSoonCard, type ComingSoonCardProps } from "./components/ComingSoonCard"
+export { EmptyState, type EmptyStateProps } from "./components/EmptyState"
+export {
+  SegmentedControl,
+  type SegmentedControlOption,
+  type SegmentedControlProps,
+} from "./components/SegmentedControl"
+export { FilterChips, type FilterChipOption, type FilterChipsProps } from "./components/FilterChips"
+export {
+  ActivityFeedRow,
+  ActivityFeedSkeleton,
+  type ActivityFeedRowProps,
+  type ActivityAmountTone,
+  type ActivityTileTone,
+} from "./components/ActivityFeedRow"
+export { TileBadge, type TileBadgeProps, type TileBadgeState } from "./components/TileBadge"
+
+// ---- end shell content ----
+
+// ---- Activity date range (MonthCalendar, DateRangeFields) ----
+export {
+  addDays,
+  addMonths,
+  addMonthsToDay,
+  clampDay,
+  compareDays,
+  daysInMonth,
+  firstDayOfMonth,
+  isInRange,
+  isoWeekday,
+  monthGrid,
+  monthOfDay,
+  nextRange,
+  type CalendarDay,
+  type CalendarMonth,
+  type DateRange,
+} from "./calendarRange"
+export { MonthCalendar, type MonthCalendarProps } from "./components/MonthCalendar"
+export {
+  DateRangeFields,
+  type DateRangeEnd,
+  type DateRangeFieldsProps,
+} from "./components/DateRangeFields"
+// ---- Activity filters ----
+export { Popover, type PopoverProps } from "./components/Popover"
+export type {
+  FilterChipsSingleProps,
+  FilterChipsDeselectProps,
+  FilterChipsMultiProps,
+} from "./components/FilterChips"
+export { FilterSection, type FilterSectionProps } from "./components/FilterSection"
+export { FilterPanel, type FilterPanelProps } from "./components/FilterPanel"
+export {
+  ActiveFilters,
+  type ActiveFilter,
+  type ActiveFiltersProps,
+} from "./components/ActiveFilters"
+// ---- Savings ----
+export { VaultCard, type VaultCardProps } from "./components/VaultCard"
+export {
+  StackedBarChart,
+  chartTicks,
+  type StackedBar,
+  type StackedBarChartProps,
+  type StackedBarSeries,
+} from "./components/StackedBarChart"
+export { StepperField, type StepperFieldProps } from "./components/StepperField"

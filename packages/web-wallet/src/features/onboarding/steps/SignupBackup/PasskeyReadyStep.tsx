@@ -3,7 +3,7 @@ import { Icon, KeyStatusRow, ProtectionCard, SheetShell } from "@obsidion/web-ds
 import protectionCopy from "../../../identity/AccountProtection/AccountProtection.copy"
 import { protectionSentence } from "../../../identity/AccountProtection/AccountProtection"
 import { OnboardingCard } from "../../OnboardingCard"
-import type { SignupPasskey } from "../../OnboardingScreen/signupTransition"
+import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import copy from "./SignupBackup.copy"
 import styles from "./SignupBackup.module.css"
 import { signupPasskeyManager, signupPasskeyRow } from "./signupPasskeyRow"

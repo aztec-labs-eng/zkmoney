@@ -7,39 +7,54 @@
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegisteredTeeSigner } from "@obsidion/sdk"
+import type { Address } from "viem"
 import {
   truncateMiddle,
   withdrawalRecipients,
   type WithdrawalRecord,
   NO_SERVICE,
   serviceStatus,
-  useStore,
+  withdrawKind,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { withdrawKind } from "./withdrawFunnel"
+import { isDemoMode } from "../../dev/demoFlag"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { ManualExitSheet } from "./ManualExitSheet"
-import { selfFinalize } from "./selfFinalize"
+import {
+  finalizeWalletFor,
+  selfFinalize,
+  type FinalizationBuilder,
+} from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
 import { useSession } from "../../session/session"
 
 const WALLET_LEAD = "This withdrawal has already been deducted from your Aztec balance. "
-const PAYLINK_LEAD = "The link's funds have already left Aztec. "
+const PAYLINK_LEAD = "The link's money has already left Aztec. "
 
 const EXPLAINER =
-  "All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas, the tip this withdrawal set aside for whoever sends it comes back to your wallet, and the funds go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
+  "All that's left is one Ethereum step that sends the money to the recipient, and you can send it yourself. You pay the network fee, the tip this withdrawal set aside for whoever sends it comes back to your wallet, and the money goes to the address the withdrawal already named, so nobody can redirect it. If a relayer gets there first, yours fails without moving anything and the withdrawal still finishes."
 
 // The desktop helper page picks its account after the calldata is built, so the tip goes to the recipient.
 const DESKTOP_EXPLAINER =
-  "All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas; the funds, and the tip this withdrawal set aside for whoever sends it, go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
+  "All that's left is one Ethereum step that sends the money to the recipient, and you can send it yourself. You pay the network fee; the money, and the tip this withdrawal set aside for whoever sends it, go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, yours fails without moving anything and the withdrawal still finishes."
 
 // A swap withdrawal burned to a counterfactual escrow, so this transaction releases DAI THERE, not
 // to the recipient and not in the asset they chose. A separate L1 operation deploys the escrow and
 // runs the swap; finalizing here does not do it.
 const SWAP_EXPLAINER =
-  "All that's left is one Ethereum transaction, and you can send it yourself. It releases the DAI to the swap escrow this withdrawal committed to — not to your recipient directly. The swap into your chosen asset is a separate step a relayer runs once the escrow is funded, so the recipient is paid after that, not by this transaction."
+  "All that's left is one Ethereum step, and you can send it yourself. It releases the DAI to the swap escrow this withdrawal committed to, not to your recipient directly. The swap into your chosen token is a separate step a relayer runs once the escrow is funded, so the recipient is paid after that, not by this step."
+
+/**
+ * The dev demo's calldata, which has no node or enclave to derive it from. `import.meta.env.DEV` is
+ * a build-time literal, so a production build drops this body and the dynamic import with it.
+ */
+async function demoFinalizationStub(portal: Address): Promise<FinalizationBuilder | undefined> {
+  if (!import.meta.env.DEV || !isDemoMode()) return undefined
+  return (await import("../../dev/demoFinalization")).demoFinalizationBuilder(portal)
+}
 
 export function WithdrawalExitModal({
   record,
@@ -91,31 +106,23 @@ export function WithdrawalExitModal({
         </>
       }
       buttonTitle="Finalize this withdrawal"
-      run={async ({ wagmi, from, onHelperOpened, onStage }) => {
+      run={async ({ from, onHelperOpened, onStage }) => {
         // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
         // the dev demo, whose stubbed builder needs no wallet at all.
         const own = deployment ? await deployment() : undefined
-        const { account } = session
-        const wallet =
-          walletBuilt && unlocked && account && (own?.signer || signerBuilt)
-            ? await Promise.all([
-                session.wallet.ready(),
-                account.ready(),
-                own?.signer ?? session.teeSigner.ready(),
-              ]).then(([built, unlockedAccount, signer]) => ({
-                node: built.node,
-                signer,
-                wallet: built,
-                owner: unlockedAccount.getAddress(),
-              }))
-            : null
+        const wallet = await finalizeWalletFor(
+          session,
+          record,
+          { wallet: walletBuilt, account: unlocked, signer: signerBuilt },
+          own,
+        )
         return await selfFinalize(record, wallet, {
-          wagmi,
           tuple: own?.tuple,
           session,
           from,
           onHelperOpened,
           onStage,
+          stubBuilder: demoFinalizationStub,
         })
       }}
       // Timing only — the recipient is as identifying as the withdrawal itself.

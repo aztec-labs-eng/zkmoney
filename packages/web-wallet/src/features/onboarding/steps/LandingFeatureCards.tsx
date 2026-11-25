@@ -5,8 +5,8 @@ import withdrawArt from "../../../assets/onboarding/landing-withdraw.webp"
 import chainsArt from "../../../assets/onboarding/landing-withdraw-chains.webp"
 import paylinksArt from "../../../assets/onboarding/landing-paylinks.webp"
 import { apyPercent } from "../../savings/EarningsCalculator"
-import { useStore } from "@obsidion/front-core"
-import type { LandingRate } from "../../savings/landingRate"
+import { useStore } from "@obsidion/front-core/react"
+import type { LandingRate } from "@obsidion/front-core"
 import { useDomEffect } from "../../../ui/useDomEffect"
 
 const CARDS: {
@@ -19,7 +19,7 @@ const CARDS: {
   {
     eyebrow: "SAVINGS",
     title: "Daily rewards",
-    body: "Rewards tick into your balance every day. Move funds back to your spending account any time.",
+    body: "Rewards tick into your balance every day. Move money back to your spending account any time.",
     art: [{ src: savingsArt, width: 417 }],
   },
   {
@@ -35,7 +35,7 @@ const CARDS: {
     ],
   },
   {
-    eyebrow: "GET PAID",
+    eyebrow: "RECEIVE",
     title: "Paylinks",
     body: "A link, a QR code or your @tag. Anyone can pay you without ever seeing an address.",
     art: [{ src: paylinksArt, width: 299 }],
@@ -61,7 +61,8 @@ export function useLandingRate(landing: LandingRate): { ready: boolean; apy: big
 
 /**
  * Desktop landing's feature column: auto-advancing cards, with the indicator as the hold timer.
- * `apy` is Sky's live rate; without one the Savings card names the reward, not a figure.
+ * `apy` is the highest live rate Savings offers; without one the Savings card names the reward, not
+ * a figure.
  */
 export function LandingFeatureCards({ apy }: { apy: bigint | undefined }) {
   // Unbounded so each step slides one card in the same direction, wrapping included.

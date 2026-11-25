@@ -1,17 +1,29 @@
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { ContactRow as ContactRowData } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
-import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
-import { PaylinkInfoModal, shownVariant } from "../../paylink/PaylinkInfoModal"
-import { voucherAvailable } from "../../paylink/sponsoredPaylink"
+import { normalizeTag } from "@obsidion/front-core"
+import {
+  avatarColors,
+  ContactRow,
+  EmptyState,
+  Icon,
+  RowChevron,
+  SecondaryPage,
+  TextField,
+  TextLink,
+} from "@obsidion/web-ds"
+import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
+import { PaylinkInfoModal } from "../../paylink/PaylinkInfoModal"
+import { voucherAvailable } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "../../paylink/usePaylinkDeps"
 import { StableCopy } from "../../../ui/StableCopy"
-import { holdOrder, recentPeople } from "../recentPeople"
+import { holdOrder, recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import { useSession } from "../../../session/session"
+import { useBack } from "../../../ui/hooks"
 import styles from "./SendScreen.module.css"
-import copy from "./SendScreen.copy"
+import copy from "@obsidion/wallet-features/contacts/SendScreen/SendScreen.copy"
 
 const RECENT_COUNT = 4
 const SEND_LINE = [copy.paylinkLine.account, copy.paylinkLine.anyone]
@@ -20,10 +32,18 @@ const NO_ROWS: readonly ContactRowData[] = []
 /** Send entry: paylink shortcut or pick someone recent. */
 export function SendScreen() {
   const navigate = useNavigate()
+  const back = useBack("/")
   const { contacts, hydrated, failed } = useContactDirectory()
   const session = useSession()
-  const { contactActivity, device } = session
+  const { contactActivity, device, identity } = session
   const sources = useStore(contactActivity)
+  const ownTag = useStore(identity, (s) => s.value?.handle)
+  const [query, setQuery] = useState("")
+  const searching = !!query.trim()
+  const found = useMemo(() => filterContacts(contacts, query), [contacts, query])
+  const typed = normalizeTag(query)
+  const offerTyped =
+    searching && !!typed && typed !== ownTag && !found.some((c) => normalizeTag(c.tag) === typed)
   const latest = useMemo(() => recentPeople(contacts, sources, RECENT_COUNT), [contacts, sources])
   const ready = (hydrated || failed) && !!sources.hydrated
   // The first complete order stays for this visit, though discovery finds more while it is open.
@@ -40,7 +60,7 @@ export function SendScreen() {
   const deps = usePaylinkDeps()
   // Undefined while the allowance read is in flight.
   const [voucher, setVoucher] = useState<boolean>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     setVoucher(undefined)
     if (!deps) return
@@ -51,77 +71,81 @@ export function SendScreen() {
     }
   }, [deps])
 
+  // An Ethereum contact opens its page; everyone else, a typed @tag included, opens Send to them.
+  const person = (id: string, tag: string, name: string | undefined, l1 = false) => {
+    const base = `/contacts/${encodeURIComponent(id)}`
+    return (
+      <ContactRow
+        key={id}
+        tag={tag}
+        name={name}
+        isL1={l1}
+        colors={avatarColors(tag)}
+        onClick={() => navigate(l1 ? base : `${base}/send`)}
+      />
+    )
+  }
+
   return (
-    <div className={`ww-panel ${styles.panelEntry}`}>
-      <div className="ww-panel__head">
-        <GradientText size={24} weight={700}>
-          {copy.title}
-        </GradientText>
-      </div>
-      <div className="ww-panel__scroll">
-        <div className={styles.sendPaylink}>
-          <button
-            type="button"
-            className="zkm-btn-reset ww-send-option"
-            onClick={() => (device.get().hidePaylinkInfo ? newLink() : setInfo("first-use"))}
-          >
-            <span className={styles.sendOptionBody}>
-              <span className="ww-send-option__icon">
-                <Icon name="link" size={24} color="#fff" />
-              </span>
-              <span className="ww-send-option__text">
-                <span>{copy.paylink}</span>
-                <StableCopy variants={SEND_LINE} shown={shownVariant(voucher)} />
-              </span>
+    <SecondaryPage title={copy.title} back={{ label: copy.back, onClick: back }} width="form">
+      <div className={styles.sendPaylink}>
+        <button
+          type="button"
+          className="zkm-btn-reset ww-send-option"
+          onClick={() => (device.get().hidePaylinkInfo ? newLink() : setInfo("first-use"))}
+        >
+          <span className={styles.sendOptionBody}>
+            <span className="ww-send-option__icon">
+              <Icon name="link" size={24} color="#fff" />
             </span>
-            <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-          </button>
-          <button
-            type="button"
-            className={`zkm-btn-reset ${styles.sendHowto}`}
-            onClick={() => setInfo("explain")}
-          >
-            {copy.howto}
-            <span className={styles.sendHowtoCta}>{copy.open}</span>
-          </button>
-        </div>
+            <span className="ww-send-option__text">
+              <span>{copy.paylink}</span>
+              {/* The wording needs no read: it names the voucher until a read says there is none. */}
+              <StableCopy variants={SEND_LINE} shown={voucher === false ? 0 : 1} />
+            </span>
+          </span>
+          <RowChevron />
+        </button>
+        <button
+          type="button"
+          className={`zkm-btn-reset ${styles.sendHowto}`}
+          onClick={() => setInfo("explain")}
+        >
+          {copy.howto}
+          <span className={styles.sendHowtoCta}>{copy.open}</span>
+        </button>
+      </div>
 
-        <div className={styles.sendOr}>
-          <hr className="ww-divider" />
-          <span>{copy.or}</span>
-          <hr className="ww-divider" />
-        </div>
+      <div className={styles.sendOr}>
+        <hr className="ww-divider" />
+        <span>{copy.or}</span>
+        <hr className="ww-divider" />
+      </div>
 
-        <div className="ww-contacts__section">
-          <span className="ww-contacts__label">{copy.recent}</span>
-          {recent.length === 0 ? (
-            <span className={`ww-contacts__label ww-contacts__empty ${pending}`}>{copy.empty}</span>
-          ) : (
-            <div className={`ww-contacts__group ${pending}`}>
-              {recent.map((c) => {
-                const l1 = c.addressKind === "ethereum-l1"
-                const base = `/contacts/${encodeURIComponent(c.id)}`
-                return (
-                  <ContactRow
-                    key={c.id}
-                    tag={c.tag}
-                    name={c.name}
-                    isL1={l1}
-                    colors={avatarColors(c.tag)}
-                    onClick={() => navigate(l1 ? base : `${base}/send`)}
-                  />
-                )
-              })}
+      <div className="ww-contacts__section">
+        <TextField value={query} onChange={setQuery} placeholder={copy.search} />
+        {searching ? (
+          (found.length > 0 || offerTyped) && (
+            <div className="ww-contacts__group">
+              {found.map((c) => person(c.id, c.tag, c.name, c.addressKind === "ethereum-l1"))}
+              {offerTyped && person(typed, typed, undefined)}
             </div>
-          )}
-          <button
-            type="button"
-            className={`zkm-btn-reset ${styles.sendAll} ${pending}`}
-            onClick={() => navigate("/contacts")}
-          >
-            {copy.viewAll}
-          </button>
-        </div>
+          )
+        ) : (
+          <span className="ww-contacts__label">{copy.recent}</span>
+        )}
+        {searching ? null : recent.length === 0 ? (
+          <div className={pending}>
+            <EmptyState body={copy.empty} />
+          </div>
+        ) : (
+          <div className={`ww-contacts__group ${pending}`}>
+            {recent.map((c) => person(c.id, c.tag, c.name, c.addressKind === "ethereum-l1"))}
+          </div>
+        )}
+        <TextLink className={`${styles.sendAll} ${pending}`} onClick={() => navigate("/contacts")}>
+          {copy.viewAll}
+        </TextLink>
       </div>
       {info && (
         <PaylinkInfoModal
@@ -134,6 +158,6 @@ export function SendScreen() {
           }}
         />
       )}
-    </div>
+    </SecondaryPage>
   )
 }

@@ -77,6 +77,7 @@ export async function recordPasskeyEnvironment(
       if (previous.transports !== undefined) record.transports = previous.transports
     }
     await store.save(record)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Collection is best-effort by design.
   }

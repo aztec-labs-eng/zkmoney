@@ -1,144 +1,14 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react"
-import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { WalletError } from "@obsidion/core/errors"
-import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { NO_SERVICE, serviceStatus, signerKitOf } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
+import { type LinkKey, randomLinkKey, shortLinksEnabled } from "@obsidion/sdk"
+import { shortRequestUrl } from "@obsidion/wallet-features/flows/shortLinks"
+import { useSession } from "../../session/session"
 import {
-  requestLinkOperationId,
-  trackSubmission,
-  TxInFlightError,
-  NO_SERVICE,
-  serviceStatus,
-  useStore,
-} from "@obsidion/front-core"
-import {
-  base64UrlToBytes,
-  buildClaimSponsorPayload,
-  buildClaimSubscribePayload,
-  bytesToBase64Url,
-  claimFpcSponsoredFee,
-  findLinkPayloads,
-  linkAnnounceInteraction,
-  type LinkKey,
-  LinkKind,
-  type LinkLocatorClasses,
-  MAX_LINK_PAYLOAD_BYTES,
-  randomLinkKey,
-  shortLinksEnabled,
-} from "@obsidion/sdk"
-import { requestAmountLabel } from "../../ui/format"
-import { runOperation, type OperationHandle } from "../operations/operations"
-import {
-  claimSponsorContext,
-  noteSubscribed,
-  type ClaimSponsorDeps,
-} from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
-import { shortRequestUrl } from "../shortLinks"
-import { signerKitOf, useSession, type Session } from "../../session/session"
-import type { Operations, ReceiveCode } from "@obsidion/front-core"
-
-/** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
-export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">
-
-/** A code's fragment as the bytes its short link announces, or undefined when they don't fit. */
-export function codePayload(code: ShareableRequest): Uint8Array | undefined {
-  const fragment = code.url.slice(code.url.indexOf("#") + 1)
-  const bytes = base64UrlToBytes(fragment)
-  return bytes.length > 0 && bytes.length <= MAX_LINK_PAYLOAD_BYTES ? bytes : undefined
-}
-
-/**
- * Publish a code signed by its short link's key: one sponsored call, no passkey. The FPC
- * subscription pays, folded into this tx when the account has none yet.
- */
-export async function announceCode(
-  deps: ClaimSponsorDeps,
-  key: LinkKey,
-  bytes: Uint8Array,
-  op: OperationHandle,
-) {
-  const { operationId } = op
-  const { wallet, account, contractService } = deps
-  const user = account.getAddress()
-  const { fpcAddress, fpcArtifact, railId, policy, subscribe } = await claimSponsorContext(
-    deps,
-    RAIL_REGISTERED,
-  )
-  const announce = await linkAnnounceInteraction(
-    wallet,
-    contractService,
-    LinkKind.Request,
-    key,
-    bytes,
-  )
-  const innerCalls = (await announce.request()).calls
-  // The locator matches the rail's `ByAny` entry: no class witness.
-  const common = { fpcAddress, fpcArtifact, railId, policy, user, innerCalls, classWitnesses: [] }
-  const payload = subscribe
-    ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
-    : await buildClaimSponsorPayload(common)
-  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
-  try {
-    // The user tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
-    await wallet.sendTx(payload, {
-      from: NO_FROM,
-      sendMessagesAs: user,
-      additionalScopes: [user],
-      fee: claimFpcSponsoredFee(policy, innerCalls),
-      operationId,
-      // The operation is this tx's only record: one that did not save the hash sends nothing.
-      onTxHash: op.sent,
-    })
-  } catch (e) {
-    const inFlight = await submission.survived(wallet.node)
-    if (inFlight) throw new TxInFlightError(inFlight, e)
-    throw e
-  } finally {
-    submission.stop()
-  }
-  if (subscribe) noteSubscribed({ session: deps.session, account }, fpcAddress, railId)
-}
-
-/** Resolves once the chain settles a sent operation; rejects once it fails. */
-function chainOutcome(operations: Operations, operationId: string): Promise<void> {
-  const { view } = operations
-  return new Promise((resolve, reject) => {
-    const check = () => {
-      const record = view.get().records.find((r) => r.operationId === operationId)
-      if (record?.state === "settled") resolve()
-      else if (!record || record.state === "failed")
-        reject(new WalletError("tx.failed", record?.error ?? "dropped"))
-      else return
-      off()
-    }
-    const off = view.subscribe(check)
-    check()
-  })
-}
-
-/** Publish a code as an operation the bell lists; resolves once the chain includes it. */
-export async function publishCode(
-  session: Pick<Session, "operations" | "page">,
-  deps: ClaimSponsorDeps,
-  requestId: string,
-  key: LinkKey,
-  bytes: Uint8Array,
-  amount: number,
-): Promise<void> {
-  const operationId = requestLinkOperationId(requestId)
-  const summary = `Request for ${amount > 0 ? requestAmountLabel(amount) : "any amount"}`
-  const { operations } = session
-  try {
-    await runOperation(session, { operationId, flow: "request-link", summary }, async (op) => {
-      // No screen waits on it, so the bell reports how it ends.
-      await operations.apply(operationId, { type: "handedOff", at: Date.now() })
-      await announceCode(deps, key, bytes, op)
-    })
-  } catch (e) {
-    if (!(e instanceof TxInFlightError)) throw e
-    await chainOutcome(operations, operationId)
-  }
-}
+  codePayload,
+  publishCode,
+  type ShareableRequest,
+} from "@obsidion/wallet-features/flows/requests/shortRequest"
 
 /** `idle` until handed out; `failed` already holds the fresh key the next hand-out publishes. */
 export type ShortLinkStatus = "idle" | "publishing" | "ready" | "failed"
@@ -167,7 +37,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
   const contracts = useStore(session.contractService, serviceStatus) === "ready"
   const [, rerender] = useReducer((n: number) => n + 1, 0)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     listeners.add(rerender)
     return () => void listeners.delete(rerender)
@@ -182,7 +52,9 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
     link = links.get(code.requestId) ?? { key: randomLinkKey(), status: "idle" }
     links.set(code.requestId, link)
   }
-  const url = link ? shortRequestUrl(link.key.seed, session.network) : code?.url
+  const url = link
+    ? shortRequestUrl(session.page.platform.links, link.key.seed, session.network)
+    : code?.url
   const status = link?.status ?? "idle"
   const qrUrl = status === "ready" ? url : code?.url
 
@@ -206,7 +78,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
             .then(() =>
               session.requests.setShortLink(
                 requestId,
-                shortRequestUrl(current.key.seed, session.network),
+                shortRequestUrl(session.page.platform.links, current.key.seed, session.network),
               ),
             )
             .catch((e: unknown) => console.warn("[request] short link not saved:", e))
@@ -227,7 +99,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
 function useShortLinksEnabled(contracts: boolean): boolean {
   const { contractService } = useSession()
   const [enabled, setEnabled] = useState(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     if (!contracts) return
     let stopped = false
@@ -240,17 +112,4 @@ function useShortLinksEnabled(contracts: boolean): boolean {
     }
   }, [contracts, contractService])
   return enabled
-}
-
-/**
- * The fragment a short request link stands for, or undefined until its announce tx lands. Only
- * what the link's key signed counts, so a link holder cannot redirect it.
- */
-export async function resolveShortRequest(
-  node: Pick<AztecNode, "getPrivateLogsByTags">,
-  contractService: LinkLocatorClasses,
-  seed: Uint8Array,
-): Promise<string | undefined> {
-  const [first] = await findLinkPayloads(node, contractService, LinkKind.Request, seed)
-  return first && bytesToBase64Url(first.bytes)
 }

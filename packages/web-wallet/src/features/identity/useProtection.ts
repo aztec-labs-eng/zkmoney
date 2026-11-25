@@ -1,4 +1,4 @@
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   protectionLevel,
   providerNameFor,

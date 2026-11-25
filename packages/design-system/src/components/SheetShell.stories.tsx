@@ -11,7 +11,7 @@ import {
   NextSteps,
   ProtectionCard,
   SheetCard,
-  SheetLink,
+  TextLink,
   SheetShell,
   StepTracker,
   TopNavIconButton,
@@ -204,7 +204,9 @@ function PlaceChoices() {
         label="This Mac"
         description="Only works if this Mac syncs passkeys to your other devices."
       />
-      <SheetLink label="Which passkey managers work?" onClick={noop} />
+      <TextLink size={13} onClick={noop}>
+        Which passkey managers work?
+      </TextLink>
     </>
   )
 }
@@ -375,6 +377,23 @@ export const Protected: Story = {
         <FactBox facts={[{ label: "Cost", value: "$0.84" }]} />
       </>
     ),
+  },
+}
+
+/** Contacts › 5 · Add contact › 3 Contact added */
+export const ContactAdded: Story = {
+  args: {
+    hero: "added",
+    title: "Contact added",
+    lead: "@theo is now in your contacts.",
+  },
+}
+
+/** Contacts › 5 · Add contact › 1 Choose type: a step with no hero mark. */
+export const NoHero: Story = {
+  args: {
+    title: "Add contact",
+    lead: "Who do you want to add?",
   },
 }
 

@@ -10,7 +10,7 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr, Point } from "@aztec-labs/aztec.js/fields"
 import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
-import { deriveStealthKey, isSettledSipaPhase } from "@obsidion/front-core"
+import { deriveStealthKey, isSettledSipaPhase, STUCK_SWEEP_MS } from "@obsidion/front-core"
 import type {
   BridgeInRecord,
   Contact,
@@ -24,7 +24,6 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple, OxideFeature } from "@obsidion/core/types"
 import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
-import { STUCK_SWEEP_MS } from "../features/deposit/recovery/sipaRecovery"
 import { DEMO_PENDING_BRIDGE_IN } from "./fakeBridgeIn"
 import { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN, DEMO_PORTAL, DEMO_WITHDRAWAL_FEE } from "./fakeL1Rpc"
 export { DEMO_L1_TOKEN }
@@ -93,12 +92,6 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   // Shows the bridge-out banner over the demo features' bridge.
   features: [DEMO_ACROSS_EXIT],
 }
-
-/** The demo's Across exit: its feature, in the deployment that holds the demo bridge. */
-export const demoAcrossExit = () => ({
-  feature: DEMO_ACROSS_EXIT,
-  pinnedBridges: new Set([DEMO_ACROSS_EXIT.bridges.dai!]),
-})
 
 /** The demo's deployment: one bridge, {@link DEMO_OXIDE_TUPLE}'s. */
 export const DEMO_OXIDE_DEPLOYMENT: PinnedOxideDeployment = (() => {
@@ -298,6 +291,13 @@ export function demoContacts(): Contact[] {
       address: "0x5a7e0000000000000000000000000000000e71a1",
       addressKind: "ethereum-l1",
       l1Wallet: { provider: "metamask", provenance: "saved-recipient" },
+    },
+    // The ether.fi Cash address withdrawals went to: an app contact with its logo.
+    {
+      name: "ether.fi Cash",
+      address: l1Recipient("bb"),
+      addressKind: "ethereum-l1",
+      l1Wallet: { provider: "etherfi", provenance: "saved-recipient" },
     },
   ]
 }

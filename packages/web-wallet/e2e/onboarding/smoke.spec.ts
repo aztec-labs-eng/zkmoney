@@ -132,7 +132,7 @@ test("a passkey without a completed claim also redirects to the claim page", asy
 
 test("claim landing renders without waiting for the PXE", async ({ page }) => {
   await page.goto("/claim/smoketest")
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "You're in" })).toBeVisible({
     timeout: FIRST_LOAD_MS,
   })
   // The claim-link handle prefills the input, so the valid check and the CTA are live.

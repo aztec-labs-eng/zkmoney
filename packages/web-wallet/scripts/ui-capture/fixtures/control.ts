@@ -1,8 +1,9 @@
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { ProvingStage } from "@obsidion/core/types"
-import type { Prover } from "@obsidion/front-core"
-import { runOperation, type OperationFlow, type OperationHandle } from "../../../src/features/operations/operations"
-import { activeNamespace, type Session } from "../../../src/session/session"
+import type { Prover, Session } from "@obsidion/front-core"
+import { runOperation, type OperationFlow, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import { activeNamespace } from "../../../src/session/session"
 import type { Page } from "../../../src/app/sessionDeps"
 import { TX_HASH } from "./data"
 
@@ -52,6 +53,7 @@ export function inOperation<T>(
   const operationId = `capture-op-${++operationSequence}`
   return runOperation(
     session,
+    flowCancelled(session.page.platform),
     { operationId, flow, summary },
     async (op) => {
       current = { operationId, operations: session.operations, prover: session.page.prover }

@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import type { WebWalletConfig } from "../config/env"
-import { useLeavingLosesTransaction } from "../features/operations/operations"
+import { useLeavingLosesTransaction } from "../features/operations/useOperations"
 import type { EndpointKind } from "../config/endpointOverrides"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { EndpointFields, defaultHost, useEndpointEditor } from "./endpointsEditor"
@@ -12,8 +12,7 @@ export { customEndpointsLabel } from "./endpointsEditor"
 
 /** The config field each dialed default comes from; the old network's node shows no host. */
 const CONFIG_KEYS = { node: "nodeUrl", l1Rpc: "l1RpcUrl", enclave: "enclaveUrl" } as const
-const BUSY =
-  "A transaction is still being sent, and saving reloads the wallet. Wait for it to finish."
+const BUSY = "A payment is still being sent, and saving reloads the wallet. Wait for it to finish."
 
 type EndpointsModalProps = { config: WebWalletConfig; onClose: () => void; reload?: () => void }
 

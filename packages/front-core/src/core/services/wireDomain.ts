@@ -20,7 +20,9 @@ export function composeWireNameHash(bareTag: string, ensDomain: string): Hex {
 
 function wireNode(tag: string, ensDomain: string): Hex {
   const domain = ensDomain.trim()
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!tag) throw new Error("composeWireNameHash: empty tag")
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!domain) throw new Error("composeWireNameHash: empty ensDomain")
   const suffix = `.${domain}`
   const fqdn = tag.endsWith(suffix) ? tag : `${tag}${suffix}`

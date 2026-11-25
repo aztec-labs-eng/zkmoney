@@ -1,5 +1,6 @@
 import { fmt } from "../../../lib/fmt"
-import copy from "./WalletPromptNote.copy"
+import copy from "@obsidion/wallet-features/deposit/WalletPromptNote/WalletPromptNote.copy"
+import { TextLink } from "@obsidion/web-ds"
 
 /** The stall note under a sheet's wallet stage, with the way back to its form. */
 export function WalletPromptNote({
@@ -15,9 +16,9 @@ export function WalletPromptNote({
       {onCancel && (
         <>
           {" "}
-          <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={onCancel}>
+          <TextLink onClick={onCancel} inline>
             {copy.cancel}
-          </button>
+          </TextLink>
         </>
       )}
     </p>

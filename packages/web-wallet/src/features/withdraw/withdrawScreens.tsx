@@ -11,7 +11,7 @@ import {
   withdrawChoiceCopy as choiceCopy,
   withdrawDoneCopy as doneCopy,
   withdrawingCopy as copy,
-} from "../cutover/cutoverCopy"
+} from "@obsidion/wallet-features/cutover/cutoverCopy"
 import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import {
@@ -24,8 +24,8 @@ import {
   Title,
   type Step,
 } from "../cutover/parts"
-import type { L1ExitStage } from "../sipa/l1ExitChannels"
-import type { ZkMoneyExitStage } from "./zkMoneyExit"
+import type { ZkMoneyExitStage } from "@obsidion/wallet-features/flows/withdraw/zkMoneyExit"
+import type { L1ExitStage } from "@obsidion/front-core"
 
 export type WithdrawRoute = "zk-money" | "wallet"
 
@@ -84,7 +84,7 @@ export function WithdrawChoice(props: {
   const usd = (amount?: bigint) => (amount === undefined ? "…" : usdAtomicFloor(amount))
   const balance = usd(props.total)
   const fee = usd(props.zkMoneyFee)
-  const walletFee = props.walletFee === undefined ? "gas" : `~${usd(props.walletFee)}`
+  const walletFee = props.walletFee === undefined ? "network" : `~${usd(props.walletFee)}`
   const low =
     props.total !== undefined && props.zkMoneyFee !== undefined && props.zkMoneyFee >= props.total
   const { waiting } = props

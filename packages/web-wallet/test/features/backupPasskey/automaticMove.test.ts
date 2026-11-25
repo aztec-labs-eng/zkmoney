@@ -7,8 +7,8 @@ import {
   promptsLeft,
   selectBackupScreen,
   type BackupScreen,
-} from "../../../src/features/backupPasskey/backupScreen"
-import { sent, signedRecord, word } from "../../support/backupAdd"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import { BACKUP_PASSKEY, sent, signedRecord, word } from "../../support/backupAdd"
 
 const PREAUTH: MovePreauth = {
   funding: "attempt-1",
@@ -30,6 +30,7 @@ const run = (chunks: MoveChunkRecord[]) => ({
 const screenOf = (record: BackupRotationRecord, wait?: "approval"): BackupScreen =>
   selectBackupScreen({
     keys: { keys: [], count: 0 },
+    passkey: BACKUP_PASSKEY,
     saved: record,
     drive: { record, resume: wait ? { wait } : {}, approving: false },
     deps: "ready",

@@ -21,6 +21,7 @@ import {
   type TokenTransaction,
   type Transaction,
   type WithdrawalRecord,
+  type Session,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import type { WebBootConfig } from "../config/env"
@@ -32,7 +33,7 @@ import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, type Page, type PageScreens } from "../app/sessionDeps"
 import { devMockRoute } from "../app/devRoutes"
-import type { PrimedReads } from "../app/pageChain"
+import type { PrimedReads } from "@obsidion/front-core"
 import {
   activeNamespace,
   closeSession,
@@ -40,7 +41,6 @@ import {
   sessionLoaded,
   signedInAccount,
 } from "../session/session"
-import type { Session } from "../session/session"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,
@@ -48,6 +48,7 @@ import {
   type DemoScenario,
 } from "./demoFlag"
 import { acrossBridge } from "../session/walletChains"
+import { shortAddr, usdAtomic } from "../ui/format"
 import {
   activityDeposits,
   demoBridgeIns,
@@ -70,7 +71,7 @@ import {
   DEMO_PASSKEY_PUBKEY_HEX,
   DEMO_SIGNING_KEY_HEX,
 } from "./demoFixtures"
-import { longDemoContacts } from "./contactDemo"
+import { demoContactResolution, longDemoContacts } from "./contactDemo"
 import { installFakeEthereum } from "./fakeEthereum"
 import { fakeL1Wallet } from "./fakeL1Wallet"
 import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
@@ -173,7 +174,8 @@ async function seedTransactions(session: Session, rows: Transaction[]): Promise<
       const { token, to = "", toTag } = row as TokenTransaction
       const operationId = row.operationId ?? `demo-${row.txHash}`
       const payload = { networkId: DEMO_NETWORK_ID, token, amountAtomic: String(row.amountAtomic) }
-      await operations.begin({ operationId, flow: "send", summary: "" }, row.timestamp)
+      const summary = `${usdAtomic(row.amountAtomic)} to ${toTag ? `@${toTag}` : shortAddr(to)}`
+      await operations.begin({ operationId, flow: "send", summary }, row.timestamp)
       await operations.apply(operationId, {
         type: "transfer",
         transfer: { kind: "send", payload: { ...payload, to, toTag } },
@@ -263,7 +265,11 @@ export async function seedDemo(
     pace,
     ...(mock && { screens }),
     bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(Date.now),
-    loaders: { bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask), ...mock?.loaders },
+    loaders: {
+      bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask),
+      resolveTag: (tag, { fresh }) => demoContactResolution(tag, fresh),
+      ...mock?.loaders,
+    },
     l1Wallet: (deps) =>
       fakeL1Wallet(deps, {
         chainId: config.l1ChainId,

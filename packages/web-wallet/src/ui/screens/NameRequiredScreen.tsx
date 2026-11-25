@@ -16,7 +16,7 @@ export function NameRequiredScreen({ pending }: { pending?: boolean }) {
       title={pending ? "Finishing your registration" : "Register a name first"}
       message={
         pending
-          ? "Sending, withdrawing and payment links unlock as soon as your registration reaches the network. This takes a few minutes."
+          ? "Sending, withdrawing and paylinks unlock as soon as your registration reaches the network. This takes a few minutes."
           : "Sending, depositing and withdrawing are paid for by your registration. Register a name to unlock them."
       }
       action={

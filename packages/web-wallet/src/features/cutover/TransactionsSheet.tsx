@@ -1,10 +1,11 @@
+import { EmptyState } from "@obsidion/web-ds"
 /**
  * The Choose page's transactions sheet (Figma 489:38896): everything on the balance before the
  * upgrade, as the wallet's own activity rows grouped by day. Presentational: the groups come in.
  */
 import type { ReactNode } from "react"
 import { ActivityListSkeleton } from "../../ui/Skeletons"
-import { transactionsCopy as copy } from "./cutoverCopy"
+import { transactionsCopy as copy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import { Badge, CutoverSheet, Lead, SheetTitle } from "./parts"
 
 export interface TransactionGroup {
@@ -41,9 +42,7 @@ export function TransactionsSheet({
         <Lead>{copy.body}</Lead>
         <div className="ww-cutover__txns">
           {!hydrated && <ActivityListSkeleton rows={4} />}
-          {hydrated && groups.length === 0 && (
-            <span className="ww-cutover__txns-empty">{copy.empty}</span>
-          )}
+          {hydrated && groups.length === 0 && <EmptyState body={copy.empty} />}
           {hydrated &&
             groups.map((group) => (
               <div key={group.label} className="ww-cutover__txns-day">

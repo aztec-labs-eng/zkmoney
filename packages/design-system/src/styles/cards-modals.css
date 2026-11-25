@@ -252,6 +252,9 @@
 .zkm-confirm-detail-row__label {
   font-family: var(--font-body);
   font-size: 14px;
+  /* Whole pixels like the value, so a row is a whole number of pixels tall and the card that
+     holds the rows rounds alike with the sheet as it finishes opening (ZKM-2220). */
+  line-height: 20px;
   color: var(--text-secondary);
   flex: none;
 }
@@ -264,6 +267,9 @@
   min-width: 0;
   text-align: right;
   overflow-wrap: anywhere;
+  /* Whole pixels, so an icon in the value sits a whole number of pixels from its text and the two
+     round alike wherever the sheet rests (ZKM-2220). */
+  line-height: 20px;
 }
 
 /* ============================================================
@@ -284,16 +290,13 @@
 }
 
 .zkm-bg--aurora {
-  background:
-    radial-gradient(480px at 55% 5%, rgba(153, 7, 255, 0.5), transparent 70%),
+  background: radial-gradient(480px at 55% 5%, rgba(153, 7, 255, 0.5), transparent 70%),
     radial-gradient(480px at 50% 30%, rgba(83, 73, 255, 0.4), transparent 70%),
-    radial-gradient(480px at 45% 55%, rgba(3, 150, 255, 0.25), transparent 70%),
-    var(--surface-dark);
+    radial-gradient(480px at 45% 55%, rgba(3, 150, 255, 0.25), transparent 70%), var(--surface-dark);
 }
 
 .zkm-bg--modal {
-  background:
-    radial-gradient(
+  background: radial-gradient(
       620px at 19% 0%,
       rgba(99, 58, 255, 0.7),
       rgba(99, 58, 255, 0.5) 25%,
@@ -420,6 +423,30 @@
     transform: translateX(200%);
   }
 }
+/* A figure still being read: its glyphs, muted, with a light sweeping through them. Static and
+   muted under reduced motion. --glyph-shimmer-base sets the muted color. */
+.zkm-glyph-shimmer {
+  --glyph-shimmer-base: rgba(var(--ink-rgb), 0.55);
+  width: fit-content;
+  color: transparent;
+  background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--text-primary) 50%,
+      transparent 100%
+    ),
+    linear-gradient(var(--glyph-shimmer-base), var(--glyph-shimmer-base));
+  background-size: 55% 100%, 100% 100%;
+  background-position: -123% 0, 0 0;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .zkm-glyph-shimmer {
+    animation: zkm-shimmer-sweep 1.4s linear infinite;
+  }
+}
 /* The glyph-clipped shimmer can only move its background: a 55% band maps position % to the
    remaining 45%, so -123% parks it fully off-left, 223% fully off-right. */
 @keyframes zkm-shimmer-sweep {
@@ -523,6 +550,11 @@
 .zkm-sheet-shell__key--protected {
   background: linear-gradient(135deg, var(--accent-green) 0%, #0099ff 100%);
 }
+.zkm-sheet-shell--title-inset .zkm-sheet-shell__title {
+  padding-inline: 32px;
+  font-size: 24px;
+  text-wrap: pretty;
+}
 .zkm-sheet-shell__titles {
   display: flex;
   flex-direction: column;
@@ -553,7 +585,7 @@
 .zkm-sheet-shell__body:empty {
   display: none;
 }
-.zkm-sheet-shell__body > .zkm-sheet-link {
+.zkm-sheet-shell__body > .zkm-text-link {
   align-self: center;
 }
 /* Sticks to the host's bottom edge, over its padding, while the sheet scrolls under it. */
@@ -613,7 +645,6 @@
   opacity: 0.4;
 }
 .zkm-sheet-shell__secondary:focus-visible,
-.zkm-sheet-link:focus-visible,
 .zkm-fact-hint__button:focus-visible,
 .zkm-nudge-card__action:focus-visible,
 .zkm-nudge-card__dismiss:focus-visible,
@@ -649,18 +680,6 @@
   font-weight: 600;
   line-height: normal;
   color: var(--text-secondary);
-}
-
-.zkm-sheet-link {
-  flex: none;
-  font-family: var(--font-body);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: normal;
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-position: from-font;
-  white-space: nowrap;
 }
 
 /* Step tracker */
@@ -993,6 +1012,14 @@
   font-size: 13px;
   line-height: 1.4;
   color: rgba(var(--ink-rgb), 0.85);
+}
+.zkm-info-box--success {
+  border-color: var(--accent-green);
+  background: color-mix(in srgb, var(--accent-green) 6%, transparent);
+}
+.zkm-info-box--success .zkm-info-box__icon,
+.zkm-info-box--success .zkm-info-box__title {
+  color: var(--accent-green);
 }
 
 /* Choice card */
@@ -1360,4 +1387,2419 @@
   background: color-mix(in srgb, currentColor 10%, transparent);
   font-size: 13px;
   font-weight: 700;
+}
+
+/* ============================================================
+   Shell navigation: SideNav, TopBar and their parts (New UI 3.0)
+   ============================================================ */
+
+/* No token covers this: the neutral coming-soon pill's vertical padding. */
+:root {
+  --space-3: 3px;
+}
+
+/* ---- SideNav ---- */
+.zkm-side-nav {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  width: var(--shell-nav-width);
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-24);
+  background: var(--surface-card);
+  border-right: 1px solid var(--border-panel);
+  font-family: var(--font-body);
+}
+.zkm-side-nav__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+/* On a short window the rail scrolls the entries and the bottom group as one column, so the bottom
+   gives way first. Brand and search stay outside it, so the search popover can leave the column. */
+.zkm-side-nav--rail .zkm-side-nav__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* Room for the entries' focus rings inside the scroller, and a gutter for the bar out in the
+     rail's padding, so the entries keep their width whether or not it shows. */
+  margin: calc(-1 * var(--space-4));
+  margin-right: calc(-1 * (var(--space-4) + var(--scrollbar-size)));
+  padding: var(--space-4);
+  scrollbar-gutter: stable;
+}
+.zkm-side-nav--drawer {
+  width: 100%;
+  overflow-y: auto;
+  border-right: none;
+}
+.zkm-side-nav__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  flex: none;
+}
+.zkm-side-nav__rule {
+  flex: none;
+  width: 100%;
+  margin: 0;
+  border: none;
+  border-top: 1px solid var(--border-accent);
+}
+.zkm-side-nav__items,
+.zkm-side-nav__bottom {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+.zkm-side-nav__bottom {
+  margin-top: auto;
+}
+
+/* ---- SideNavItem ---- */
+.zkm-side-nav-item {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-12);
+  border-radius: var(--radius-12);
+  color: var(--text-secondary);
+  transition: background-color 0.15s ease;
+}
+.zkm-side-nav-item__label {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-14);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.zkm-side-nav-item:hover,
+.zkm-side-nav-expandable__header:hover,
+.zkm-side-nav-footer:hover {
+  background: rgba(var(--ink-rgb), 0.03);
+}
+/* Ink 5% equals --surface-card on the dark theme and stays visible on the light one. */
+.zkm-side-nav-item--selected,
+.zkm-side-nav-item--selected:hover {
+  background: rgba(var(--ink-rgb), 0.05);
+  color: var(--text-primary);
+}
+
+/* ---- SideNavGroupLabel ---- */
+.zkm-side-nav-label {
+  margin-top: var(--space-4);
+  padding: 0 var(--space-16);
+  color: var(--text-label);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.43;
+}
+
+/* ---- SideNavExpandable ---- */
+/* Figma 2841:724: the header is a 44px entry like any other, with a 12px chevron 12px from its
+   end; the sub-entries carry their own indent. Leila, 23 Nov: the first sits as close under the
+   header as the sub-entries sit to each other, 4px, not the frame's 12px. */
+.zkm-side-nav-expandable {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.zkm-side-nav-expandable__header {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: var(--radius-12);
+  color: var(--text-secondary);
+  transition: background-color 0.15s ease;
+}
+/* After the header's own rule, so the selected header takes the primary text color like any
+   selected entry. */
+.zkm-side-nav-expandable__header--selected,
+.zkm-side-nav-expandable__header--selected:hover {
+  background: rgba(var(--ink-rgb), 0.05);
+  color: var(--text-primary);
+}
+.zkm-side-nav-expandable__select {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-12);
+  align-self: stretch;
+  padding: 0 0 0 var(--space-12);
+  border-radius: var(--radius-12);
+}
+.zkm-side-nav-expandable__toggle {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-12);
+}
+.zkm-side-nav-expandable__items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.zkm-side-nav-expandable__items[hidden] {
+  display: none;
+}
+
+/* ---- SideNavItem: sub-entry and count ---- */
+.zkm-side-nav-item--sub {
+  min-height: 36px;
+  padding: 0 var(--space-12) 0 calc(var(--space-12) + var(--space-24));
+  border-radius: var(--radius-10);
+}
+.zkm-side-nav-item--sub .zkm-side-nav-item__label {
+  font-weight: 500;
+  line-height: 1.2;
+}
+/* Holds the row's CountBadge out of the accessibility tree: countLabel describes the row instead. */
+.zkm-side-nav-item__count {
+  display: contents;
+}
+
+/* ---- SideNavFooterCard ---- */
+.zkm-side-nav-footer {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  padding: var(--space-12);
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--border-panel);
+  color: var(--text-primary);
+}
+.zkm-side-nav-footer__tile {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-8);
+  background: var(--gradient-brand);
+  box-shadow: none;
+}
+.zkm-side-nav-footer__label {
+  flex: 1;
+  font-size: var(--font-size-14);
+  font-weight: 600;
+  line-height: 1.43;
+  text-align: left;
+}
+.zkm-side-nav-footer__arrow {
+  flex: none;
+  color: var(--text-primary);
+}
+
+/* ---- SearchField ---- */
+.zkm-search-field {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  height: 44px;
+  flex: none;
+  padding: 0 var(--space-16);
+  /* Its edge and focus ring are the shared input edge (styles.css, "The one input edge"). */
+  --field-edge: var(--border-field);
+  border-radius: var(--radius-12);
+  background: var(--surface-faint);
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  cursor: text;
+}
+.zkm-search-field__glyph {
+  flex: none;
+  opacity: 0.9;
+}
+.zkm-search-field__input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.43;
+}
+.zkm-search-field__input::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.9;
+}
+.zkm-search-field__suffix {
+  flex: none;
+  margin-left: var(--space-4);
+  color: var(--text-secondary);
+  opacity: 0.5;
+  font-size: var(--font-size-14);
+  font-weight: 500;
+}
+
+/* ---- ComingSoonPill tone="neutral" ---- */
+/* The pill sits in the on-brand list, which pins white ink; the neutral tone takes the theme's back. */
+.zkm-coming-soon.zkm-coming-soon--neutral {
+  --ink-rgb: inherit;
+  --ink: inherit;
+  --text-primary: inherit;
+  flex: none;
+  padding: var(--space-3) var(--space-8);
+  background: var(--surface-chip);
+  box-shadow: none;
+  color: var(--text-primary);
+  font-size: var(--font-size-10);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* ---- TopBar ---- */
+.zkm-top-bar {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  min-height: var(--shell-topbar-height);
+  padding: var(--space-16) var(--top-bar-inline, var(--space-40));
+}
+.zkm-top-bar__leading {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-right: auto;
+}
+/* Figma 2601:39014's action-frame: the bell, the code button and the account pill 16px apart. */
+.zkm-top-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  margin-left: auto;
+}
+/* Laid out from the end, so the banner takes only the room left of the actions and wraps below
+   them, never they below it. It centers its content in that room and hangs it from the bar's top
+   edge; its minimum is its content's, below which it takes its own line under the actions. */
+.zkm-top-bar--banner {
+  flex-flow: row-reverse wrap;
+}
+.zkm-top-bar--banner > .zkm-top-bar__actions {
+  margin-left: 0;
+}
+.zkm-top-bar__banner {
+  order: 1;
+  display: flex;
+  flex: 1 1 0;
+  align-self: stretch;
+  align-items: flex-start;
+  justify-content: center;
+  max-width: 100%;
+  margin-top: calc(-1 * var(--space-16));
+}
+.zkm-top-bar__banner:first-child {
+  margin-left: calc(var(--space-24) - var(--space-40));
+}
+.zkm-top-bar--banner-wrapped > .zkm-top-bar__banner {
+  margin-top: 0;
+}
+.zkm-top-bar--banner > .zkm-top-bar__leading {
+  order: 2;
+}
+
+/* ---- TopNavIconButton ---- */
+.zkm-top-nav-icon {
+  position: relative;
+  width: 40px;
+  height: 40px;
+}
+/* The 13 November frames draw it as a rounded square: 12px radius, 5% fill, 10% outline. */
+.zkm-top-nav-icon--outline {
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--border-panel);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.zkm-top-nav-icon__overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.zkm-top-nav-icon__badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  transform: translate(25%, -25%);
+}
+
+/* ---- AccountPill ---- */
+.zkm-account-pill {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-4);
+  height: 40px;
+  padding: 0 var(--space-12) 0 var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--surface-faint);
+  box-shadow: 0 0 0 1.5px var(--border-card);
+  font-family: var(--font-body);
+}
+.zkm-account-pill__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-align: left;
+}
+.zkm-account-pill__name {
+  color: var(--text-primary);
+  font-size: var(--font-size-14);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+.zkm-account-pill__domain {
+  color: var(--text-secondary);
+  font-size: var(--font-size-11);
+  font-weight: 400;
+  line-height: 1.2;
+}
+.zkm-account-pill__chevron {
+  flex: none;
+  margin-left: var(--space-12);
+  color: var(--text-secondary);
+}
+.zkm-account-pill--plain {
+  gap: 0;
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-12);
+  background: var(--surface-icon);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.zkm-account-pill--plain .zkm-account-pill__text {
+  flex-direction: row;
+  align-items: baseline;
+}
+.zkm-account-pill--plain .zkm-account-pill__name {
+  letter-spacing: 0;
+}
+.zkm-account-pill--plain .zkm-account-pill__domain {
+  font-size: var(--font-size-14);
+}
+
+/* ---- DropdownMenu ---- */
+.zkm-dropdown {
+  position: relative;
+  display: inline-flex;
+}
+.zkm-dropdown__menu {
+  position: absolute;
+  top: calc(100% + var(--space-8));
+  right: 0;
+  z-index: 40;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 210px;
+  padding: var(--space-8);
+  border: 1px solid var(--border-solid);
+  border-radius: var(--radius-12);
+  background: var(--surface-menu);
+  box-shadow: var(--shadow-menu);
+}
+.zkm-dropdown__menu--start {
+  right: auto;
+  left: 0;
+}
+.zkm-dropdown__item {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-12);
+  border-radius: var(--radius-12);
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+.zkm-dropdown__item:hover,
+.zkm-dropdown__item:focus-visible {
+  background: rgba(var(--ink-rgb), 0.05);
+  color: var(--text-primary);
+}
+.zkm-dropdown__item:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: -2px;
+}
+.zkm-dropdown__label {
+  font-size: var(--font-size-14);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.zkm-side-nav-item:focus-visible,
+.zkm-side-nav-expandable__select:focus-visible,
+.zkm-side-nav-expandable__toggle:focus-visible,
+.zkm-side-nav-footer:focus-visible,
+.zkm-top-nav-icon:focus-visible,
+.zkm-account-pill:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+
+/* Phone (--breakpoint-phone): tighter bar, and the account pill shows only its avatar. */
+@media (max-width: 640px) {
+  .zkm-top-bar {
+    gap: var(--space-12);
+    padding: var(--space-16);
+  }
+  .zkm-top-bar__leading {
+    flex: 1;
+  }
+  .zkm-top-bar__actions {
+    gap: var(--space-12);
+  }
+  .zkm-account-pill:not(.zkm-account-pill--plain) {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .zkm-account-pill:not(.zkm-account-pill--plain) .zkm-account-pill__text,
+  .zkm-account-pill:not(.zkm-account-pill--plain) .zkm-account-pill__chevron {
+    display: none;
+  }
+}
+
+/* end of shell navigation */
+
+/* ------------------------------------------------------------
+   (spacer between the navigation and content sections)
+   ------------------------------------------------------------ */
+
+/* ============================================================
+   Shell content: page header, balance hero, menu list, section
+   header, promo carousel, coming-soon card (New UI 3.0)
+   ============================================================ */
+
+/* Tokens the shell content needs that styles.css does not declare yet. */
+:root {
+  --font-size-12: 12px; /* the shell's small capsules */
+  --font-size-15: 15px; /* the coming-soon card's body */
+  --font-size-20: 20px; /* a feature card's title */
+  --font-size-22: 22px; /* the coming-soon card's title */
+  --space-5: 5px; /* a brand segment's vertical padding */
+  --space-6: 6px; /* inside the shell's small capsules */
+  --space-10: 10px;
+  --space-14: 14px; /* between the invite card's glyph and its text */
+  --surface-icon-strong: rgba(var(--ink-rgb), 0.2); /* the invite card's glyph disc */
+  --space-48: 48px;
+  --space-64: 64px;
+  --qr-surface: #ffffff; /* a QR code's tile: white in every theme, so any camera reads it */
+  --size-qr-card-code: 160px; /* QrShareCard's code tile */
+  --size-qr-card-code-phone: 132px; /* the same tile on a phone */
+  --shadow-tile: 0 0 22px rgba(0, 0, 0, 0.05); /* a large quick-action tile */
+  --shadow-promo: 0 12px 32px rgba(0, 0, 0, 0.55); /* the golden ticket card */
+  /* Promo card palettes: the same in every theme. */
+  --promo-gold-1: #ffeba6;
+  --promo-gold-2: #e3c258;
+  --promo-gold-3: #fffae7;
+  --promo-gold-4: #b9922c;
+  --promo-gold-glow-rgb: 202, 157, 38;
+  --promo-gold-shade: #3a2a00;
+  --promo-gold-core: #1a1400;
+  --promo-core: #121619; /* the dark corner of the violet and green glows */
+  --promo-violet-base: #90cfff;
+  --promo-violet-glow: #5d2fdd;
+  --promo-violet-shade: #261851;
+  --promo-green-base: #b1fed7;
+  --promo-green-glow: #218260;
+  --promo-green-shade: #103221;
+}
+:root[data-theme="light"] {
+  --shadow-tile: 0 0 22px rgba(60, 40, 120, 0.06);
+  --shadow-promo: 0 12px 32px -8px rgba(60, 40, 120, 0.35);
+}
+
+/* ---- PageHeader ---- */
+.zkm-page-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.zkm-page-header__heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  line-height: 1.2;
+}
+.zkm-page-header__title {
+  overflow: hidden;
+  font-size: var(--font-size-26);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.zkm-page-header__currency {
+  font-size: var(--font-size-24);
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.zkm-page-header__toggle {
+  display: inline-flex;
+  flex: none;
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
+}
+.zkm-page-header__trailing {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+/* The back button, the title and the trailing control share one vertical center, whatever a
+   control's own alignment, as a PillButton's flex-start. */
+.zkm-page-header > *,
+.zkm-page-header__trailing > * {
+  align-self: center;
+}
+.zkm-page-header--back {
+  gap: var(--space-16);
+}
+/* Figma 586:37217 and 2637:51110: a titled subpage's title is 20px at every width. */
+.zkm-page-header--back .zkm-page-header__title {
+  font-size: var(--font-size-20);
+}
+/* At or below --breakpoint-compact (960px) a subpage's trailing control takes its own line under
+   the title, so a long title is never cut short beside it. */
+@media (max-width: 960px) {
+  .zkm-page-header--back:has(.zkm-page-header__trailing) {
+    flex-wrap: wrap;
+  }
+  .zkm-page-header--back .zkm-page-header__heading {
+    flex: 1 1 0;
+  }
+  .zkm-page-header--back .zkm-page-header__trailing {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
+/* ---- SecondaryPage ---- */
+/* A page reached from another: the title row, then the content, with no card around them. */
+.zkm-secondary-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: var(--shell-content-width);
+}
+.zkm-secondary-page__body {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  width: 100%;
+  min-width: 0;
+}
+/* A form reads down one narrow column, centered under the title row, which keeps the left edge
+   (Paper MPM-0). */
+.zkm-secondary-page--form > .zkm-secondary-page__body {
+  max-width: var(--page-form-width);
+  align-self: center;
+}
+
+/* ---- TextLink ---- */
+/* "View all contacts": the medium weight in the primary text color, its icons at the label's size. */
+.zkm-text-link,
+.zkm-btn-reset.zkm-text-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-4);
+  font-family: var(--font-body);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+  text-decoration: none;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.zkm-text-link--12 {
+  font-size: var(--font-size-12);
+}
+.zkm-text-link--13 {
+  font-size: var(--font-size-13);
+}
+.zkm-text-link--14 {
+  font-size: var(--font-size-14);
+}
+.zkm-text-link--16 {
+  font-size: var(--font-size-16);
+}
+/* In a sentence: the sentence's size and line height, and no box around it. */
+.zkm-btn-reset.zkm-text-link--inline {
+  display: inline;
+  padding: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.zkm-text-link--inline > svg {
+  display: inline;
+  vertical-align: -0.125em;
+}
+.zkm-text-link:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+}
+.zkm-text-link:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .zkm-text-link:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+}
+
+/* ---- EntryTiles ---- */
+.zkm-entry-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-12);
+}
+.zkm-entry-tiles > .zkm-menu-list > .zkm-menu-list__item {
+  display: flex;
+  flex: 1;
+}
+.zkm-entry-tiles > .zkm-menu-list > .zkm-menu-list__item > .zkm-menu-row {
+  flex: 1;
+}
+
+/* ---- BackButton ---- */
+/* Figma 586:37217 and 2637:51110: a 40px disc, a 1px ring, a 16px left arrow in the secondary color. */
+.zkm-back-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-full);
+  background: var(--surface-faint);
+  color: var(--text-secondary);
+}
+.zkm-back-button:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+
+/* ---- ActionPill ---- */
+/* Figma 2643:55394's contact-actions: one glass pill, 4px in, its buttons 36px circles 2px apart. */
+.zkm-action-pill {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-full);
+  background: rgba(var(--ink-rgb), 0.06);
+}
+.zkm-action-pill > .zkm-top-nav-icon,
+.zkm-action-pill > .zkm-privacy-rating--pill {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* ---- QrShareCard ---- */
+.zkm-qr-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-20);
+  padding: var(--space-16);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-qr-card__code {
+  flex: none;
+  width: var(--size-qr-card-code);
+  height: var(--size-qr-card-code);
+  box-sizing: border-box;
+  padding: var(--space-8);
+  border-radius: var(--radius-12);
+  background: var(--qr-surface);
+  line-height: 0;
+  cursor: zoom-in;
+}
+.zkm-qr-card__code > svg,
+.zkm-qr-card__code > * {
+  width: 100%;
+  height: 100%;
+}
+.zkm-qr-card__code--pending {
+  cursor: default;
+  animation: zkm-qr-card-pulse 1.8s ease-in-out infinite;
+}
+@keyframes zkm-qr-card-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zkm-qr-card__code--pending {
+    animation: none;
+  }
+}
+.zkm-qr-card__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-6);
+  min-width: 0;
+}
+.zkm-qr-card__title {
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.zkm-qr-card__body {
+  font-size: var(--font-size-14);
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.zkm-qr-card__expand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding-top: var(--space-4);
+  font-size: var(--font-size-13);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.zkm-qr-card__expand:disabled {
+  opacity: 0.5;
+}
+.zkm-qr-card__code:focus-visible,
+.zkm-qr-card__expand:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+:root[data-theme="light"] .zkm-qr-card__code {
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+}
+@media (max-width: 640px) {
+  .zkm-qr-card {
+    gap: var(--space-14);
+  }
+  .zkm-qr-card__code {
+    width: var(--size-qr-card-code-phone);
+    height: var(--size-qr-card-code-phone);
+  }
+}
+
+/* ---- HomeQuickActionsRow size="lg" ---- */
+.zkm-quick-actions--lg {
+  gap: var(--space-20);
+  width: auto;
+}
+.zkm-quick-actions--lg .zkm-quick-action {
+  flex: none;
+  min-width: 70px;
+}
+.zkm-quick-actions--lg .zkm-quick-action__tile {
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  box-shadow: var(--shadow-tile), var(--shadow-raised);
+}
+.zkm-quick-actions--lg .zkm-quick-action__caption {
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* ---- BalanceHeroCard ---- */
+.zkm-balance-hero {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  padding: var(--space-24);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+/* The amount and the action tiles share a row while both fit whole; else the tiles wrap below. */
+.zkm-balance-hero__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-24);
+}
+.zkm-balance-hero__stats {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.zkm-balance-hero__amount {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  transition: opacity 0.2s ease;
+}
+.zkm-balance-hero__amount.zkm-glyph-shimmer > * {
+  color: transparent;
+}
+.zkm-balance-hero__placeholder {
+  width: 220px;
+  height: calc(var(--font-size-48) * 1.2);
+}
+.zkm-balance-hero__whole {
+  font-size: var(--font-size-48);
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-balance-hero__fraction {
+  font-size: var(--font-size-17);
+  line-height: 1.2;
+  color: var(--text-muted);
+}
+.zkm-balance-hero__caption {
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+.zkm-balance-hero__caption--positive {
+  color: var(--accent-green);
+}
+/* Narrower than the amount and three tiles need side by side, measured on the card itself: the
+   phone's column, not the desktop card that shares its row with Invite friends. */
+@container (max-width: 440px) {
+  .zkm-balance-hero__row {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+  .zkm-balance-hero__stats {
+    align-items: center;
+    text-align: center;
+  }
+  .zkm-balance-hero__actions {
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+  /* Five tiles share the card: each shrinks to its share, the tile stays square. */
+  .zkm-balance-hero__actions .zkm-quick-action {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .zkm-balance-hero__actions .zkm-quick-action__tile {
+    width: 100%;
+    max-width: 64px;
+    height: auto;
+    aspect-ratio: 1;
+  }
+  .zkm-balance-hero__actions .zkm-quick-action__caption {
+    font-size: var(--font-size-12);
+  }
+}
+
+/* ---- InviteCard ---- */
+.zkm-invite-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-16);
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--space-16);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-invite-card__info {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-14);
+}
+.zkm-invite-card__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--surface-icon-strong);
+  color: var(--text-primary);
+}
+.zkm-invite-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.zkm-invite-card__title {
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.zkm-invite-card__body {
+  font-size: var(--font-size-12);
+  line-height: 1.33;
+  color: var(--text-secondary);
+}
+.zkm-invite-card__actions {
+  display: flex;
+  gap: var(--space-8);
+}
+.zkm-invite-card__action {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  /* Figma 2601:39557: a 30px capsule, 6px over and under an 18px line, 20px either side. */
+  padding: var(--space-6) var(--space-20);
+  border-radius: var(--radius-full);
+  background: var(--surface-icon);
+  color: var(--text-primary);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.zkm-invite-card__action-icon {
+  color: var(--text-secondary);
+}
+.zkm-invite-card--row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.zkm-invite-card--row .zkm-invite-card__info {
+  flex: 1 1 240px;
+  align-items: center;
+  min-width: 0;
+}
+.zkm-invite-card--row .zkm-invite-card__actions {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.zkm-invite-card--row .zkm-invite-card__action:first-child {
+  min-width: 0;
+}
+.zkm-invite-card__link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 640px) {
+  .zkm-invite-card--row .zkm-invite-card__actions {
+    flex-basis: 100%;
+  }
+}
+.zkm-invite-card__action:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+
+/* ---- MenuList ---- */
+.zkm-menu-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-menu-list__item + .zkm-menu-list__item {
+  border-top: 1px solid var(--border-card);
+}
+.zkm-menu-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  padding: var(--space-16);
+}
+.zkm-menu-row__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-full);
+  background: var(--surface-icon);
+  color: var(--text-primary);
+}
+.zkm-menu-row__icon--brand {
+  border-radius: var(--radius-8);
+  background: var(--gradient-brand);
+}
+.zkm-menu-row__labels {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.zkm-menu-row__title,
+.zkm-menu-row__subtitle {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.zkm-menu-row__title {
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-menu-row__subtitle {
+  font-size: var(--font-size-13);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+.zkm-menu-row__subtitle--positive {
+  color: var(--accent-green);
+}
+.zkm-menu-row__subline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.zkm-menu-row__subline > .zkm-coming-soon {
+  flex: none;
+}
+.zkm-menu-row__value {
+  flex: none;
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-menu-row__chevron {
+  flex: none;
+  color: var(--text-primary);
+}
+.zkm-menu-row--dimmed .zkm-menu-row__labels,
+.zkm-menu-row__value.zkm-glyph-shimmer {
+  color: transparent;
+}
+.zkm-menu-row__placeholder {
+  flex: none;
+  width: 72px;
+}
+.zkm-menu-row--dimmed .zkm-menu-row__value {
+  opacity: 0.6;
+}
+/* Figma 2601:39086 draws Invest and Pots with their labels at 60%; the icon and pill stay full. */
+.zkm-menu-row--coming-soon .zkm-menu-row__labels,
+.zkm-menu-row--coming-soon .zkm-menu-row__value {
+  opacity: 0.6;
+}
+
+/* ---- SectionHeader, and the small capsule it shares with FeatureCard ---- */
+.zkm-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  margin-bottom: var(--section-title-gap);
+}
+/* A page's section: its SectionHeader sets the title's gap, so the section adds none of its own. */
+.zkm-section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.zkm-section-header__lead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.zkm-section-header__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-18);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-shell-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-8) var(--space-4) var(--space-10);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-full);
+  background: var(--surface-card);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  font-family: var(--font-body);
+  font-size: var(--font-size-12);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-shell-pill--leading {
+  padding: var(--space-4) var(--space-10) var(--space-4) var(--space-8);
+}
+.zkm-shell-pill--plain {
+  padding-inline: var(--space-10);
+}
+.zkm-shell-pill--icon,
+.zkm-shell-pill--icon.zkm-shell-pill--leading {
+  padding: var(--space-6);
+}
+.zkm-section-header .zkm-shell-pill {
+  align-self: center;
+}
+.zkm-section-header--muted {
+  margin-bottom: var(--space-10);
+}
+.zkm-section-header--muted .zkm-section-header__title {
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.zkm-menu-row--tight {
+  gap: var(--space-12);
+}
+.zkm-menu-row--tight > .zkm-menu-row__icon {
+  margin-right: var(--space-2);
+}
+
+/* ---- MenuListRow wrap ---- */
+.zkm-menu-row--wrap .zkm-menu-row__title,
+.zkm-menu-row--wrap .zkm-menu-row__subtitle {
+  overflow: visible;
+  white-space: normal;
+}
+.zkm-menu-row--wrap .zkm-menu-row__subline {
+  align-items: flex-start;
+}
+.zkm-menu-row__control {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+}
+.zkm-menu-row__footer {
+  display: flex;
+  margin-top: var(--space-8);
+}
+.zkm-menu-row--footer {
+  align-items: flex-start;
+}
+.zkm-menu-row--footer .zkm-menu-row__control {
+  align-self: center;
+}
+.zkm-menu-row__external {
+  color: var(--text-primary);
+}
+
+/* ---- MenuList density="compact": the settings list ---- */
+.zkm-menu-list--compact .zkm-menu-row {
+  min-height: 64px;
+  flex-wrap: wrap;
+}
+/* A title keeps its longest word whole: past that, the control drops under it to the right. */
+.zkm-menu-list--compact .zkm-menu-row__labels {
+  min-width: min-content;
+}
+.zkm-menu-list--compact .zkm-menu-row__control {
+  margin-left: auto;
+}
+.zkm-menu-list--compact .zkm-menu-row__icon {
+  width: 32px;
+  height: 32px;
+  background: var(--surface-disc);
+  box-shadow: var(--shadow-disc);
+}
+.zkm-menu-list--compact .zkm-menu-row__icon svg {
+  width: 16px;
+  height: 16px;
+}
+.zkm-menu-list--compact .zkm-menu-row__title {
+  font-family: var(--font-body);
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: normal;
+}
+.zkm-menu-list--compact .zkm-menu-row__subtitle {
+  font-size: var(--font-size-11);
+  line-height: 1.3;
+}
+.zkm-menu-list--compact .zkm-menu-row__value {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-body);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+}
+.zkm-menu-list--compact .zkm-menu-row__chevron:not(.zkm-menu-row__external) {
+  width: 16px;
+  height: 16px;
+}
+.zkm-menu-list--compact .zkm-menu-row--wrap .zkm-menu-row__subtitle {
+  max-width: 444px;
+}
+
+/* ---- AvatarStack ---- */
+.zkm-avatar-stack {
+  display: flex;
+  flex: none;
+}
+.zkm-avatar-stack > * {
+  flex: none;
+  box-shadow: 0 0 0 2px var(--border-panel);
+}
+.zkm-avatar-stack > * + * {
+  margin-left: calc(-1 * var(--space-12));
+}
+
+/* ---- CountBadge ---- */
+/* Figma 2841:7527's count on the side navigation's Requests row: a flat indigo pill, 20px tall. */
+.zkm-count-badge {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-full);
+  background: var(--accent-indigo);
+  color: var(--on-brand-text-primary);
+  font-family: var(--font-body);
+  font-size: var(--font-size-11);
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- NotificationRow ---- */
+/* Figma 2685:43538: a full-width row, 12px 20px, 12px between the 36px brand disc, the text and the
+   meta; the meta is the 11px time, then 8px to the 6px green unread dot or the spinner, which end at
+   the row's padding. Leila, 24 Nov: the clear button shows only while the pointer is on the dot,
+   in its place, with no fill: a 24px target centered on the status box. */
+.zkm-notification-row {
+  --zkm-notification-row-pad-x: var(--space-20);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--zkm-notification-row-pad-x);
+  transition: background-color 0.15s ease;
+}
+.zkm-notification-row:hover {
+  background: rgba(var(--ink-rgb), 0.03);
+}
+.zkm-notification-row__open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-12);
+  text-align: left;
+}
+.zkm-notification-row__glyph {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  background: var(--gradient-brand);
+}
+.zkm-notification-row__text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.zkm-notification-row__title {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A failure reason has to be readable: wrap to three lines rather than clip to one. */
+.zkm-notification-row__desc {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--text-secondary);
+  font-size: var(--font-size-12);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.zkm-notification-row__meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+}
+.zkm-notification-row__time {
+  color: var(--text-secondary);
+  font-size: var(--font-size-11);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+/* The spinner's 12px box holds the dot too, so the dot and the spinner share a center and the time
+   never moves. */
+.zkm-notification-row__status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  color: var(--text-secondary);
+}
+.zkm-notification-row__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent-green);
+}
+.zkm-notification-row__dismiss {
+  position: absolute;
+  top: 50%;
+  right: calc(var(--zkm-notification-row-pad-x) - 6px);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+}
+.zkm-notification-row__dismiss:is(:hover, :focus-visible) {
+  color: var(--text-primary);
+  opacity: 1;
+}
+.zkm-notification-row:has(.zkm-notification-row__dismiss:is(:hover, :focus-visible))
+  .zkm-notification-row__dot {
+  opacity: 0;
+}
+/* No pointer to rest on the dot: the clear button stays in its place. */
+@media (hover: none) {
+  .zkm-notification-row__dismiss {
+    opacity: 1;
+  }
+  .zkm-notification-row:has(.zkm-notification-row__dismiss) .zkm-notification-row__dot {
+    opacity: 0;
+  }
+}
+.zkm-notification-row__open:focus-visible,
+.zkm-notification-row__dismiss:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+/* ---- TileBadge ---- */
+/* Figma 2601:52619: an 18px disc in a 2px ring outside it, 2px past the 44px tile's corner. */
+.zkm-tile-badge {
+  box-sizing: content-box;
+  position: absolute;
+  right: calc(-1 * var(--space-4));
+  bottom: calc(-1 * var(--space-4));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--badge-ring);
+  border-radius: var(--radius-full);
+  color: var(--on-brand-text-primary);
+}
+.zkm-tile-badge--progress {
+  background: var(--badge-progress);
+}
+.zkm-tile-badge--failed {
+  background: var(--badge-failed);
+}
+.zkm-tile-badge--waiting {
+  background: var(--badge-waiting);
+  color: var(--tile-wait);
+}
+.zkm-tile-badge--brand {
+  background: var(--gradient-brand);
+}
+@media (prefers-reduced-motion: reduce) {
+  .zkm-tile-badge .zkm-spinner-icon {
+    animation: none;
+  }
+}
+
+/* ---- PillButton size="md" ---- */
+.zkm-shell-pill--md,
+.zkm-shell-pill--md.zkm-shell-pill--leading,
+.zkm-shell-pill--md.zkm-shell-pill--plain {
+  /* Figma's Button (2601:39557, 3297:4729): 6px over and under, 20px either side, 8px gap. */
+  gap: var(--space-8);
+  padding: var(--space-6) var(--space-20);
+  font-family: var(--font-display);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+/* ---- FeatureCard ---- */
+.zkm-feature-card-row {
+  display: grid;
+  /* Two columns while each gets 314px, so the row stacks below --breakpoint-phone (640px). */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 314px), 1fr));
+  gap: var(--space-12);
+}
+.zkm-feature-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-12);
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--space-24);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-feature-card--button {
+  width: 100%;
+  transition: background 0.15s ease;
+}
+.zkm-feature-card--button:hover {
+  background: var(--surface-card);
+}
+.zkm-feature-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.zkm-feature-card__title {
+  font-family: var(--font-display);
+  font-size: var(--font-size-20);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.zkm-feature-card__body {
+  font-size: var(--font-size-14);
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.zkm-feature-card__art {
+  display: flex;
+  align-items: center;
+}
+.zkm-feature-card .zkm-shell-pill {
+  margin-top: var(--space-8);
+}
+.zkm-feature-card--icon {
+  flex-direction: row;
+  align-items: center;
+  padding: var(--space-16);
+  border-color: var(--border-card);
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+  text-align: left;
+}
+.zkm-feature-card--icon.zkm-feature-card--button:hover {
+  background: rgba(var(--ink-rgb), 0.08);
+}
+.zkm-feature-card__tile {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-8);
+  background: var(--gradient-brand);
+}
+.zkm-feature-card--icon .zkm-feature-card__text {
+  flex: 1;
+  gap: var(--space-2);
+}
+.zkm-feature-card--icon .zkm-feature-card__title {
+  align-self: flex-start;
+  background: var(--gradient-title);
+  -webkit-background-clip: text;
+  background-clip: text;
+  font-size: var(--font-size-16);
+  line-height: 1.5;
+  color: transparent;
+}
+.zkm-feature-card--icon .zkm-feature-card__body {
+  font-size: var(--font-size-12);
+  line-height: 1.2;
+}
+.zkm-feature-card__chevron {
+  flex: none;
+  color: var(--text-primary);
+}
+
+/* ---- PromoCarousel and PromoCard ---- */
+.zkm-promo-carousel {
+  position: relative;
+  min-width: 0;
+}
+.zkm-promo-carousel__track {
+  display: flex;
+  gap: var(--space-12);
+  /* Room inside the scroller for the cards' glow, lift and focus ring, which it would clip. */
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) calc(-1 * var(--space-32));
+  padding: var(--space-4) var(--space-4) var(--space-32);
+  scroll-padding-inline: var(--space-4);
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.zkm-promo-carousel__track[data-dragging] {
+  cursor: grabbing;
+  scroll-snap-type: none;
+  user-select: none;
+}
+.zkm-promo-carousel__track::-webkit-scrollbar {
+  display: none;
+}
+.zkm-promo-carousel__item {
+  display: flex;
+  flex: none;
+  scroll-snap-align: start;
+}
+/* Reaches out over the track's side padding, so it ends at the edge where the track clips. */
+.zkm-promo-carousel__fade {
+  position: absolute;
+  top: calc(-1 * var(--space-4));
+  bottom: 0;
+  width: calc(var(--space-80) + var(--space-4));
+  pointer-events: none;
+}
+.zkm-promo-carousel__fade--next {
+  right: calc(-1 * var(--space-4));
+  background: linear-gradient(to right, rgba(var(--canvas-rgb), 0), rgb(var(--canvas-rgb)));
+}
+.zkm-promo-carousel__fade--previous {
+  left: calc(-1 * var(--space-4));
+  background: linear-gradient(to left, rgba(var(--canvas-rgb), 0), rgb(var(--canvas-rgb)));
+}
+
+.zkm-promo-card {
+  --ink-rgb: var(--on-brand-ink-rgb);
+  --ink: rgb(var(--ink-rgb));
+  --text-primary: var(--on-brand-text-primary);
+  --text-secondary: var(--on-brand-text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  width: 300px;
+  height: 87px;
+  padding: var(--space-12) var(--space-16);
+  overflow: hidden;
+  border-radius: var(--radius-12);
+  color: var(--text-primary);
+  text-align: left;
+}
+.zkm-promo-card--button {
+  position: relative;
+  padding-right: var(--space-40);
+}
+.zkm-promo-card__chevron {
+  position: absolute;
+  top: 50%;
+  right: var(--space-16);
+  margin-top: -10px;
+  color: var(--text-primary);
+}
+.zkm-promo-card__title {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.zkm-promo-card__body {
+  max-width: 162px;
+  font-size: var(--font-size-11);
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.zkm-promo-card__art {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
+  font-size: var(--font-size-12);
+  color: var(--text-secondary);
+}
+.zkm-promo-card--gold {
+  --glow-base: var(--shadow-promo);
+  --glow-color: rgb(var(--promo-gold-glow-rgb));
+  border-radius: var(--radius-16);
+  /* The Figma's blurred ellipses, fitted to its render as one glow from the top-left corner. */
+  background: radial-gradient(
+      340px 150px at 0 -20px,
+      var(--promo-gold-core) 22%,
+      var(--promo-gold-shade) 50%,
+      rgba(var(--promo-gold-glow-rgb), 0.7) 80%,
+      transparent 110%
+    ),
+    linear-gradient(
+      281deg,
+      var(--promo-gold-1) 0%,
+      var(--promo-gold-2) 17%,
+      var(--promo-gold-3) 33%,
+      var(--promo-gold-4) 48%
+    );
+}
+/* Zero specificity, so a button's zkm-glow adds its glow on top. */
+:where(.zkm-promo-card--gold) {
+  box-shadow: var(--glow-base);
+}
+.zkm-promo-card--violet {
+  --glow-color: var(--promo-violet-glow);
+  background: radial-gradient(
+      360px 150px at 0 -20px,
+      var(--promo-core) 30%,
+      var(--promo-violet-shade) 55%,
+      var(--promo-violet-glow) 85%,
+      transparent 120%
+    ),
+    var(--promo-violet-base);
+}
+.zkm-promo-card--green {
+  --glow-color: var(--promo-green-glow);
+  background: radial-gradient(
+      360px 150px at 0 -20px,
+      var(--promo-core) 30%,
+      var(--promo-green-shade) 55%,
+      var(--promo-green-glow) 85%,
+      transparent 120%
+    ),
+    var(--promo-green-base);
+}
+
+/* ---- ComingSoonCard ---- */
+.zkm-coming-soon-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--space-64) var(--space-48);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+  text-align: center;
+}
+.zkm-coming-soon-card__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-full);
+  background: var(--gradient-brand);
+  color: var(--on-brand-text-primary);
+}
+.zkm-coming-soon-card__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-22);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-coming-soon-card__body {
+  max-width: 324px;
+  margin: 0;
+  font-size: var(--font-size-15);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+/* ---- EmptyState ---- */
+.zkm-empty-state {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-48) var(--space-24);
+  border-radius: var(--radius-16);
+  background: var(--surface-empty);
+  text-align: center;
+}
+/* Figma's 6px dashes and gaps, which border-style: dashed cannot set. The 2px stroke is half
+   clipped by the box, leaving a 1px line; the token colors it through the mask. */
+.zkm-empty-state::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--border-empty);
+  pointer-events: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='100%25' height='100%25' rx='16' ry='16' fill='none' stroke='%23000' stroke-width='2' stroke-dasharray='6 6'/%3E%3C/svg%3E");
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='100%25' height='100%25' rx='16' ry='16' fill='none' stroke='%23000' stroke-width='2' stroke-dasharray='6 6'/%3E%3C/svg%3E");
+}
+.zkm-empty-state__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: var(--space-8);
+  border-radius: var(--radius-full);
+  background: var(--surface-empty-icon);
+  color: var(--text-secondary);
+}
+.zkm-empty-state__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-18);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-empty-state__body {
+  max-width: 400px;
+  margin: 0;
+  font-size: var(--font-size-14);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+/* ---- Focus ---- */
+:root {
+  --focus-ring: 2px solid var(--blue-400);
+}
+.zkm-page-header__toggle:focus-visible,
+.zkm-shell-pill:focus-visible,
+.zkm-feature-card--button:focus-visible,
+.zkm-promo-card:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+/* Inside the list's clipped corners, the ring sits within the row and follows the card's rounding. */
+.zkm-menu-row--button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+.zkm-menu-list__item:first-child > .zkm-menu-row {
+  border-top-left-radius: calc(var(--radius-16) - 1px);
+  border-top-right-radius: calc(var(--radius-16) - 1px);
+}
+.zkm-menu-list__item:last-child > .zkm-menu-row {
+  border-bottom-left-radius: calc(var(--radius-16) - 1px);
+  border-bottom-right-radius: calc(var(--radius-16) - 1px);
+}
+
+/* end of shell content */
+
+/* ---- SegmentedControl ---- */
+.zkm-segmented {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--surface-segment);
+}
+.zkm-segmented__segment {
+  padding: var(--space-4) var(--space-12);
+  border-radius: var(--radius-full);
+  font-family: var(--font-body);
+  font-size: var(--font-size-12);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-secondary);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.zkm-segmented__segment[aria-selected="true"] {
+  background: var(--surface-segment-selected);
+  color: var(--text-primary);
+}
+.zkm-segmented__segment {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+.zkm-segmented--brand {
+  gap: 0;
+  padding: var(--space-2);
+  background: var(--surface-icon);
+}
+.zkm-segmented--brand .zkm-segmented__segment {
+  padding: var(--space-5) var(--space-12);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.3;
+}
+.zkm-segmented--brand .zkm-segmented__segment[aria-selected="true"] {
+  background: var(--gradient-brand);
+  color: var(--on-brand-text-primary);
+}
+.zkm-segmented--fill {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+}
+.zkm-segmented--fill .zkm-segmented__segment {
+  flex: 1;
+  justify-content: center;
+}
+.zkm-segmented--brand.zkm-segmented--fill .zkm-segmented__segment {
+  padding: var(--space-8) var(--space-12);
+  line-height: 1.4;
+}
+.zkm-segmented__segment:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 1px;
+}
+
+/* ---- FilterChips ---- */
+.zkm-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+.zkm-filter-chip {
+  padding: var(--space-6) var(--space-12);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-full);
+  background: var(--surface-segment);
+  font-family: var(--font-body);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-secondary);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.zkm-filter-chip[aria-pressed="true"] {
+  background: var(--surface-segment-selected);
+  color: var(--text-primary);
+}
+
+/* ---- ActivityFeedRow ---- */
+.zkm-feed-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-12);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-12);
+  background: var(--surface-faint);
+}
+.zkm-feed-skeleton__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.zkm-feed-row__main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  min-width: 0;
+  text-align: start;
+}
+.zkm-feed-row__line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-14);
+  min-width: 0;
+}
+.zkm-feed-row__line > .zkm-feed-row__main {
+  flex: 1 1 0;
+}
+.zkm-feed-row__line > button.zkm-feed-row__main::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.zkm-feed-row__pills {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  gap: var(--space-8);
+}
+.zkm-feed-row__pills--after {
+  margin-left: var(--space-2);
+}
+.zkm-feed-row__pills--after .zkm-activity-action {
+  flex: none;
+  padding-inline: var(--space-24);
+  font-weight: 500;
+}
+.zkm-feed-row__tile-wrap {
+  position: relative;
+  display: flex;
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.zkm-feed-row__tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-full);
+}
+.zkm-feed-row__tile--out {
+  background: var(--tile-out-bg);
+  color: var(--tile-out);
+}
+.zkm-feed-row__tile--in {
+  background: var(--tile-in-bg);
+  color: var(--tile-in);
+}
+.zkm-feed-row__tile--move {
+  background: var(--tile-move-bg);
+  color: var(--tile-move);
+}
+.zkm-feed-row__tile--wait {
+  background: var(--tile-wait-bg);
+  color: var(--tile-wait);
+}
+.zkm-feed-row__text {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.zkm-feed-row__title {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zkm-feed-row__subtitle {
+  overflow: hidden;
+  font-family: var(--font-body);
+  font-size: var(--font-size-12);
+  line-height: 1.3;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zkm-feed-row__amount {
+  flex: none;
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.zkm-feed-row__amount--in {
+  color: var(--accent-green);
+}
+.zkm-feed-row__amount--muted,
+.zkm-feed-row__amount--failed {
+  color: var(--text-secondary);
+}
+.zkm-feed-row__amount--failed {
+  text-decoration: line-through;
+}
+
+/* ---- MonthCalendar, DateRangeFields ---- */
+.zkm-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  font-family: var(--font-body);
+}
+.zkm-calendar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  height: var(--space-24);
+}
+.zkm-calendar__nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-24);
+  height: var(--space-24);
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
+}
+.zkm-calendar__next-glyph {
+  transform: scaleX(-1);
+}
+.zkm-calendar__nav:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.zkm-calendar__title {
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.zkm-calendar__grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.zkm-calendar__row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.zkm-calendar__weekday {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--calendar-day-height);
+  font-size: var(--font-size-11);
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.zkm-calendar__cell {
+  min-height: var(--calendar-day-height);
+}
+.zkm-calendar__day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: var(--calendar-day-height);
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-13);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+  transition: background 0.15s ease;
+}
+.zkm-calendar__day:hover:not([aria-disabled="true"], .zkm-calendar__day--end) {
+  background: var(--surface-segment);
+}
+.zkm-calendar__cell[aria-selected="true"] .zkm-calendar__day:not(.zkm-calendar__day--end) {
+  background: var(--surface-icon);
+}
+.zkm-calendar__day--end {
+  background: var(--gradient-brand);
+  color: var(--on-brand-text-primary);
+}
+.zkm-calendar__day[aria-disabled="true"] {
+  color: var(--text-secondary);
+  opacity: 0.4;
+  cursor: default;
+}
+.zkm-calendar__nav:focus-visible,
+.zkm-calendar__day:focus-visible,
+.zkm-date-range-field:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 1px;
+}
+.zkm-date-range-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+.zkm-date-range-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-12);
+  background: var(--surface-segment);
+  font-family: var(--font-body);
+  text-align: start;
+  transition: border-color 0.15s ease;
+}
+.zkm-date-range-field--active {
+  border-color: var(--border-active);
+}
+.zkm-date-range-field__label {
+  font-size: var(--font-size-11);
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.zkm-date-range-field__value {
+  min-height: 1.3em;
+  overflow: hidden;
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Popover, FilterChips outline, FilterSection, FilterPanel, ActiveFilters, PillButton control + count ---- */
+.zkm-popover {
+  position: relative;
+  display: inline-flex;
+}
+.zkm-popover__panel {
+  position: absolute;
+  top: calc(100% + var(--space-8));
+  right: 0;
+  z-index: 40;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--popover-width), calc(100vw - var(--space-32)));
+  max-height: calc(100dvh - var(--zkm-popover-top) - var(--space-16));
+  overflow-y: auto;
+  padding: var(--space-20);
+  border: 1px solid var(--border-solid);
+  border-radius: var(--radius-16);
+  background: var(--surface-menu);
+  box-shadow: var(--shadow-menu);
+}
+
+.zkm-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+.zkm-filter-chips--outline .zkm-filter-chip {
+  padding: var(--space-6) var(--space-14);
+  line-height: 1.3;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.zkm-filter-chips--outline .zkm-filter-chip[aria-pressed="true"] {
+  border-color: var(--border-selected);
+}
+.zkm-filter-chip__icon {
+  color: var(--text-secondary);
+}
+
+.zkm-filter-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+.zkm-filter-section__label {
+  font-family: var(--font-body);
+  font-size: var(--font-size-12);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.zkm-filter-section--nested {
+  gap: var(--space-8);
+  padding-left: var(--space-12);
+  border-left: 2px solid var(--border-panel);
+}
+.zkm-filter-section--nested .zkm-filter-section__label {
+  font-weight: 400;
+}
+
+.zkm-filter-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-20);
+  min-height: 0;
+}
+.zkm-filter-panel__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+}
+.zkm-filter-panel__back {
+  display: inline-flex;
+  margin-left: calc(-1 * var(--space-4));
+  border-radius: var(--radius-full);
+  color: var(--text-primary);
+}
+.zkm-filter-panel__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.zkm-filter-panel__action {
+  border-radius: var(--radius-4);
+  font-family: var(--font-body);
+  font-size: var(--font-size-12);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+/* Padded so focus rings at the edges survive the scroll clip. */
+.zkm-filter-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-20);
+  min-height: 0;
+  margin: calc(-1 * var(--space-4));
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+.zkm-filter-panel__footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
+.zkm-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+.zkm-active-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-10) var(--space-6) var(--space-14);
+  border-radius: var(--radius-full);
+  background: var(--surface-icon);
+  font-family: var(--font-body);
+  font-size: var(--font-size-13);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.zkm-active-filter__icon {
+  color: var(--text-secondary);
+}
+.zkm-active-filters__clear {
+  border-radius: var(--radius-4);
+  font-family: var(--font-body);
+  font-size: var(--font-size-13);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+
+.zkm-shell-pill--control,
+.zkm-shell-pill--control.zkm-shell-pill--leading {
+  padding: var(--space-6) var(--space-14) var(--space-6) var(--space-12);
+  background: var(--surface-segment-selected);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.3;
+}
+.zkm-shell-pill--control.zkm-shell-pill--plain {
+  padding-inline: var(--space-14);
+}
+.zkm-shell-pill--control.zkm-shell-pill--icon {
+  padding: var(--space-7);
+}
+.zkm-count-badge--neutral {
+  background: var(--surface-icon);
+  color: var(--text-secondary);
+}
+/* The notification panel's "4 new" (Figma 2685:43542): the brand gradient, 8px either side. */
+.zkm-count-badge--gradient {
+  padding: 0 var(--space-8);
+  background: var(--gradient-brand);
+}
+.zkm-count-badge--sm {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--space-4);
+}
+
+.zkm-filter-chip:focus-visible,
+.zkm-filter-panel__back:focus-visible,
+.zkm-filter-panel__action:focus-visible,
+.zkm-active-filter:focus-visible,
+.zkm-active-filters__clear:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
 }

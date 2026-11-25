@@ -1,7 +1,7 @@
 import { useRef, useState } from "react"
-import { GradientSpinner, Icon } from "@obsidion/web-ds"
+import { GradientSpinner, Icon, TextLink } from "@obsidion/web-ds"
 import { L1AddressText } from "../../../ui/L1AddressText"
-import copy from "./PastUserAddressInput.copy"
+import copy from "@obsidion/wallet-features/registration/PastUserAddressInput/PastUserAddressInput.copy"
 
 export type LookupState =
   | { kind: "idle" }
@@ -57,7 +57,7 @@ export function PastUserAddressInput(props: {
       <p className="ww-verify-field__label">
         {state.kind === "found" ? copy.label.found : copy.label.check}
       </p>
-      <div className="ww-verify-field__input" data-error={bad || undefined}>
+      <div className="ww-verify-field__input zkm-field-focus" data-error={bad || undefined}>
         {showRaw ? (
           <input
             ref={inputRef}
@@ -114,14 +114,9 @@ export function PastUserAddressInput(props: {
       {state.kind === "error" && (
         <p className="ww-verify-field__error">
           {copy.error}{" "}
-          <button
-            type="button"
-            className="zkm-btn-reset ww-invite__link"
-            data-testid="past-user-retry"
-            onClick={props.onRetry}
-          >
+          <TextLink testId="past-user-retry" onClick={props.onRetry} inline>
             {copy.tryAgain}
-          </button>
+          </TextLink>
         </p>
       )}
       {state.kind === "found" && (

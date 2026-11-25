@@ -9,10 +9,15 @@ const h = vi.hoisted(() => ({
   fireEvent: vi.fn(),
 }))
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useScreener: () => ({ screen: async () => ({ compliant: true }) }),
-}))
+async function reactMock(
+  importOriginal: () => Promise<typeof import("@obsidion/front-core/react")>,
+) {
+  return {
+    ...(await importOriginal()),
+    useScreener: () => ({ screen: async () => ({ compliant: true }) }),
+  }
+}
+vi.mock("@obsidion/front-core/react", reactMock) // debt-check-ignore: the root mock, moved with useScreener
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({ readContract: async () => 0n }),
@@ -36,7 +41,8 @@ vi.mock("../../../src/lib/analytics", () => ({
   failureCode: () => "err",
 }))
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about what mounts.
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   DoubleCheckIcon: () => null,
   Icon: () => null,
   Spinner: () => null,

@@ -1,9 +1,9 @@
 import type { ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon, TextLink } from "@obsidion/web-ds"
 import { InfoButton } from "../../ui/InfoButton/InfoButton"
-import type { FundingCapacityView } from "./fundingCapacity"
-import { CAPACITY_CHECKING } from "../limits/limitsCopy"
-import copy from "./FundingCapacityPanel.copy"
+import type { FundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
+import { CAPACITY_CHECKING } from "@obsidion/wallet-features/limits/limitsCopy"
+import copy from "@obsidion/wallet-features/deposit/FundingCapacityPanel.copy"
 
 const TONE_ICON: Record<FundingCapacityView["tone"], string | undefined> = {
   ok: "check-circle",
@@ -42,7 +42,7 @@ export function FundingCapacityPanel({
   return (
     <section
       className={`ww-capacity ww-capacity--${view.tone}${shown ? "" : " ww-capacity--quiet"}`}
-      aria-label="Network capacity"
+      aria-label={copy.region}
       data-testid="funding-capacity-panel"
       data-tone={view.tone}
     >
@@ -66,24 +66,18 @@ export function FundingCapacityPanel({
           {(view.offerRetry || useAvailable) && (
             <div className="ww-capacity__actions">
               {view.offerRetry && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-deposit__link"
-                  onClick={onRetry}
-                  data-testid="funding-capacity-retry"
-                >
-                  Check again
-                </button>
+                <TextLink onClick={onRetry} testId="funding-capacity-retry" inline>
+                  {copy.checkAgain}
+                </TextLink>
               )}
               {useAvailable && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-deposit__link"
+                <TextLink
                   onClick={() => onUseAvailable(view.availableAmount!)}
-                  data-testid="funding-capacity-use-available"
+                  testId="funding-capacity-use-available"
+                  inline
                 >
-                  Use available amount
-                </button>
+                  {copy.useAvailable}
+                </TextLink>
               )}
             </div>
           )}

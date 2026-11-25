@@ -5,14 +5,15 @@ import {
   PrimaryGradientButton,
   Spinner,
   TopNavIconButton,
+  TextLink,
 } from "@obsidion/web-ds"
 import { Modal } from "../../../ui/Modal"
 import { usePickerDismiss } from "../../../ui/usePickerDismiss"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { useSession } from "../../../session/session"
-import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
-import copy from "./DepositCoinModal.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositCoinModal/DepositCoinModal.copy"
 import styles from "./DepositCoinModal.module.css"
+import type { DepositTokenOption } from "@obsidion/front-core"
 
 /** The coin the user sends, with what the deposit costs and its least amount, before the address. */
 export function DepositCoinModal({
@@ -156,14 +157,9 @@ export function DepositTokensStatus({ failed, onRetry }: { failed: boolean; onRe
       <b>{copy.tokensFailed}</b>
       <p>{copy.tokensFailedBody}</p>
       <div className="ww-deposit__unresolved-actions">
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit__link"
-          data-testid="deposit-tokens-retry"
-          onClick={onRetry}
-        >
+        <TextLink testId="deposit-tokens-retry" onClick={onRetry} inline>
           {copy.retry}
-        </button>
+        </TextLink>
       </div>
     </div>
   ) : (

@@ -1,20 +1,36 @@
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
+import {
+  ACTIVITY_PATH,
+  CONTACTS_PATH,
+  INVEST_PATH,
+  PAYMENTS_PATH,
+  PORTFOLIO_PATH,
+  POTS_PATH,
+  SAVINGS_PATH,
+  WALLET_PATH,
+} from "../navPaths"
 
-/** The nav item a route belongs to, lit on the sidebar, the phone menu and the tab bar. */
+/** The flows Payments lists light it. */
+const PAYMENT_FLOWS = ["/deposit", "/send", "/links", "/withdraw"]
+
+/** The nav entry a route belongs to, lit on the side navigation, the phone menu and the tab bar. */
 export function activePath(pathname: string): string {
-  // Receive and Contacts have no nav item: Requests and Send are the ways in.
+  // A new request (/receive) belongs with Requests, a contact's page with Contacts.
   if (pathname.startsWith("/receive") || pathname.startsWith(REQUESTS_PATH)) return REQUESTS_PATH
-  if (pathname.startsWith("/contacts") || pathname.startsWith("/connect")) return "/send"
+  if (pathname.startsWith(CONTACTS_PATH) || pathname.startsWith("/connect")) return CONTACTS_PATH
+  // Paylinks opens from the Wallet page and has no entry of its own in the navigation.
+  if (pathname.startsWith("/paylinks")) return WALLET_PATH
   for (const p of [
-    "/savings",
-    "/activity",
+    WALLET_PATH,
+    PAYMENTS_PATH,
+    SAVINGS_PATH,
+    INVEST_PATH,
+    POTS_PATH,
+    ACTIVITY_PATH,
     "/settings",
-    "/deposit",
-    "/withdraw",
-    "/send",
-    "/links",
   ]) {
     if (pathname.startsWith(p)) return p
   }
-  return "/"
+  if (PAYMENT_FLOWS.some((p) => pathname.startsWith(p))) return PAYMENTS_PATH
+  return PORTFOLIO_PATH
 }

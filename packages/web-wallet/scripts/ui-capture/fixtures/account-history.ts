@@ -1,7 +1,7 @@
 import { WalletError } from "@obsidion/front-core"
 import { isDemoMode } from "../../../src/dev/demoFlag"
-import * as actual from "../../../src/features/backupPasskey/accountHistory"
-export * from "../../../src/features/backupPasskey/accountHistory"
+import * as actual from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
+export * from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
 
 const EARLIER = `0x${"0a".repeat(32)}`
 const CENT = 10n ** 16n

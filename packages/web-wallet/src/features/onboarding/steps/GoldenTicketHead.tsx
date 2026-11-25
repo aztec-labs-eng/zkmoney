@@ -3,7 +3,7 @@ import { createPortal } from "react-dom"
 import { floorToCents } from "../../../ui/format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
-import { senderLine } from "../../paylink/senderLine"
+import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import { useDomLayoutEffect } from "../../../ui/useDomEffect"
 
 /** `25.00`: a ticket amount floored to cents, so it never shows more than the link pays. */
@@ -67,7 +67,7 @@ export function GoldenTicketHead({
 }) {
   return (
     <div className="ww-ticket-head">
-      <span className="ww-ticket-head__badge">{paid ? "Payment link" : "Golden ticket"}</span>
+      <span className="ww-ticket-head__badge">{paid ? "Paylink" : "Golden ticket"}</span>
       <h2 className="ww-ticket-head__title">{paid ? "Pick any name" : "Pick any name, free"}</h2>
       {amount !== undefined && (
         <TicketPaymentCard
@@ -128,21 +128,22 @@ export function GoldenTicketIntro({
     if (matches("(prefers-reduced-motion: reduce)")) gone()
     else setState((now) => (now === "shown" ? "leaving" : now))
   }
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (state === "gone") return
     if (state === "leaving") {
       // The animation's end dismisses the intro; a stylesheet that runs none never fires it.
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1944
       const timer = setTimeout(gone, LEAVE_FALLBACK_MS)
       return () => clearTimeout(timer)
     }
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
     const timer = setTimeout(open, INTRO_MS)
     return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1944
   }, [state])
   // Past the art breakpoint the intro is hidden and nothing it waits for happens: hand back now.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (typeof matchMedia !== "function") return
     const wide = matchMedia("(min-width: 960px)")
@@ -151,6 +152,7 @@ export function GoldenTicketIntro({
     }
     wide.addEventListener("change", widened)
     return () => wide.removeEventListener("change", widened)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1944
   }, [])
   // Inside the sheet, a fixed intro takes the sheet's box until its slide-in ends, then jumps to the
   // screen's: it renders in the dialog itself, which never moves, so it covers the screen from its
@@ -186,7 +188,7 @@ function GoldenTicket({ amount, tokenDecimals, tokenSymbol, senderTag, tag, paid
   return (
     <div className="ww-golden-ticket">
       <div className="ww-golden-ticket__top">
-        <span className="ww-golden-ticket__kicker">{paid ? "Payment link" : "Golden ticket"}</span>
+        <span className="ww-golden-ticket__kicker">{paid ? "Paylink" : "Golden ticket"}</span>
         <span className="ww-golden-ticket__admit">Admit one</span>
       </div>
       <div className="ww-golden-ticket__body">

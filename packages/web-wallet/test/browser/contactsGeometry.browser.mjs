@@ -82,21 +82,10 @@ for (const { width, height, insets } of cases) {
       await page.locator(".ww-shell").waitFor({ state: "visible" })
       await page.goto(`${base.origin}/contacts`, { waitUntil: "domcontentloaded" })
       await page.locator(".ww-contacts").waitFor({ state: "visible" })
-      const longRow = page.locator(".zkm-contact-row", { hasText: LONG_STALE_TAG }).first()
-      await longRow.locator(".ww-contacts__trailing").waitFor({ state: "visible" })
       await settle(page)
       const screenshot = `${name}.png`
       const pixels = await page.screenshot({ path: path.join(output, screenshot), animations: "disabled" })
       report.screenshot = { file: screenshot, sha256: hash(pixels) }
-      report.longTag = await longRow.evaluate((row) => {
-        const title = row.querySelector(".zkm-contact-row__text > .zkm-gradient-text")
-        const r = title.getBoundingClientRect()
-        return {
-          right: r.right,
-          badgeLeft: row.querySelector(".ww-contacts__trailing").getBoundingClientRect().left,
-          height: r.height,
-        }
-      })
       report.geometry = await page.evaluate(() => {
         const rect = (selector) => {
           const e = document.querySelector(selector)
@@ -115,15 +104,26 @@ for (const { width, height, insets } of cases) {
         }
         for (const sheet of document.styleSheets) walk(sheet.cssRules)
         return {
-          head: rect(".ww-contacts__head"), back: rect(".ww-contacts__back"),
+          head: rect(".ww-contacts__head"), pageHeader: rect(".ww-contacts .zkm-page-header"), back: rect(".ww-contacts__back"),
           title: rect(".ww-contacts__head > .zkm-gradient-text"),
           disc: rect(".ww-contacts__back-disc"), search: rect(".ww-contacts__search"),
           input: rect(".ww-contacts__search .ww-search"), scan: rect(".ww-contacts__search-action"),
-          desktopSearch: rect(".ww-topbar .ww-search"), suffix: rect(".ww-search__suffix"),
+          desktopSearch: rect(".ww-sidebar .ww-search-field"), suffix: rect(".ww-search__suffix"),
           directChild: !!document.querySelector(".ww-content > .ww-contacts"),
           searchCount: document.querySelectorAll('input[aria-label="Search @tag"]').length,
           scrollWidth: document.documentElement.scrollWidth,
           hasFlowHeaderRule: selectors.includes(".ww-panel .ww-panel__head"),
+        }
+      })
+      const longRow = page.locator(".zkm-menu-row", { hasText: LONG_STALE_TAG }).first()
+      await longRow.locator(".zkm-menu-row__value .zkm-status-badge").waitFor({ state: "visible" })
+      report.longTag = await longRow.evaluate((row) => {
+        const title = row.querySelector(".zkm-menu-row__title")
+        const r = title.getBoundingClientRect()
+        return {
+          right: r.right,
+          badgeLeft: row.querySelector(".zkm-menu-row__value").getBoundingClientRect().left,
+          height: r.height,
         }
       })
       const g = report.geometry
@@ -157,12 +157,13 @@ for (const { width, height, insets } of cases) {
         near(g.scan.width, 44, "Scan target")
         near(g.scan.x - g.input.x - g.input.width, 8, "input to Scan gap")
       } else {
-        assert.equal(g.head.padding, "40px 40px 0px", "desktop panel padding remains unchanged")
+        assert.equal(g.head, null, "desktop titles the page with the shell's page header")
+        assert.ok(g.pageHeader, "desktop page header")
         assert.equal(g.back, null)
         assert.equal(g.search, null)
         assert.equal(g.scan, null)
-        near(g.desktopSearch.width, 434, "desktop search width")
-        assert.notEqual(g.suffix.display, "none")
+        near(g.desktopSearch.width, 251, "desktop search width")
+        assert.equal(g.suffix, null)
       }
       assert.deepEqual(verificationErrors(report), [])
       report.ok = true

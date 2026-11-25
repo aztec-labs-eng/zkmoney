@@ -4,7 +4,7 @@
  * person's address once they upgrade.
  */
 import type { IStorageAdapter } from "../storages/adapter"
-import { storedContacts, type Contact, type Contacts } from "../../engine/contacts"
+import { storedContacts, type Contact, type Contacts } from "../../engine/contacts/contacts"
 import type { RetiredDatabase } from "./historicActivityImport"
 
 export const HISTORIC_CONTACTS_IMPORTED_KEY = "@obsidion/historic-contacts/imported/v1"
@@ -30,6 +30,7 @@ export async function importHistoricContacts(
   const books = await deps.readOtherDatabases((db) => storedContacts(db))
   const writes = async () => {
     if (deps.ownsStorage && !deps.ownsStorage()) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("the account changed during the import")
     }
     const added = await deps.contacts.importContacts(books.flat().filter(carriesOver))

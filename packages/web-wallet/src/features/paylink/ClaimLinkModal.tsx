@@ -11,24 +11,24 @@ import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
-import { closedLinkMessage, LINK_STATUS_LABEL } from "./claimWindow"
-import type { CreateStage, LinkStatus, PaymentLink } from "./types"
-import type { EmailClaimStage } from "./emailClaim"
-import { useBusyLabel, useUserFlowActive } from "../operations/operations"
+import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
+import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
+import type { LinkStatus, PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { WORKING_WARNING } from "../contacts/PayWorking"
-import { actionUpgradeTitle, claimUpgradeLead } from "../migration/upgradeCopy"
+import {
+  actionUpgradeTitle,
+  claimUpgradeLead,
+} from "@obsidion/wallet-features/migration/upgradeCopy"
+import type { ClaimBeat } from "@obsidion/wallet-features/flows/paylink/claimFlow"
 import copy from "./ClaimLinkModal.copy"
-
-export type ClaimStage = CreateStage | EmailClaimStage
-
-/** The beats the claim sheet holds the user for before the passkey. */
-export type ClaimBeat = EmailClaimStage | "building"
 
 const BEAT_LABEL: Record<ClaimBeat, string> = {
   "signing-in": "Signing in with Google…",
-  "proving-jwt": "Proving your email — this can take a minute",
-  "building": "Preparing transaction…",
+  "proving-jwt": "Checking your email. This can take a minute.",
+  "building": "Preparing your claim…",
 }
 const SIGNING_LABEL = "Confirm with passkey…"
 
@@ -78,14 +78,14 @@ export function ClaimLinkModal({
   const { config } = useSession().page
   const closed = closedLinkMessage(link.status)
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const timingPending = claimWait === undefined
   return (
     <Modal variant="create" label="Claim your payment" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-claim-modal__head">
           <StatusBadge
-            label={LINK_STATUS_LABEL[link.status]}
+            label={claimWindowCopy.status[link.status]}
             badgeStyle={BADGE_STYLE[link.status]}
           />
           {loading ? (
@@ -103,8 +103,8 @@ export function ClaimLinkModal({
                 : waiting
                 ? waiting
                 : link.flavor === "email"
-                ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
-                : "Accept to receive funds in your account"}
+                ? `Confirm ${link.email ?? "your email"} to receive the money in your account`
+                : "Accept to receive the money in your account"}
             </span>
           </div>
         </div>
@@ -118,7 +118,7 @@ export function ClaimLinkModal({
           <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
           {link.txHash && (
             <ConfirmationSheetDetailRow
-              label="Tx hash"
+              label="Payment ID"
               value={
                 <a
                   className="ww-request-detail__hash"
@@ -184,7 +184,7 @@ export function ClaimLinkModal({
             )}
             <button
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
+              className="zkm-btn-reset zkm-pressable zkm-gradient-button ww-brand-claim-btn"
               disabled={busy || timingPending || !link.commitment}
               onClick={onClaim}
             >

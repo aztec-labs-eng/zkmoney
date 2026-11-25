@@ -13,6 +13,11 @@
  */
 export const emailLockedLinksEnabled = import.meta.env.VITE_EMAIL_LOCKED_LINKS === "true"
 
+/** E2e-only: a new payment link's grace window in seconds (`VITE_E2E_PAYLINK_GRACE_SECONDS`); unset keeps the default. */
+export const e2ePaylinkGraceSeconds = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as
+  | string
+  | undefined
+
 /**
  * The sdk's `[Perf][ProveTx]` console line per transaction (`VITE_PROVE_TX_PERF_LOGS`): request
  * build, simulation, app and kernel witness, proof and total times, for reading a device's proving

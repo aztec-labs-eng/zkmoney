@@ -1,9 +1,10 @@
-/** Settings' Light mode switch is a view over the page theme, the Store the shell's control writes. */
+/** Settings' Appearance control is a view over the page theme, the Store the phone menu's control writes. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { closeSession, type Session } from "../../../src/session/session"
+import { closeSession } from "../../../src/session/session"
+import type { Session } from "@obsidion/front-core"
 import { SettingsScreen } from "../../../src/ui/screens/SettingsScreen"
 import copy from "../../../src/ui/screens/SettingsScreen.copy"
 import { openTestSession } from "../../support/session"
@@ -12,11 +13,14 @@ let host: HTMLDivElement
 let root: Root
 let session: Session
 
-const lightMode = () =>
-  [...host.querySelectorAll(".zkm-settings-row")]
-    .find((row) => row.querySelector(".zkm-settings-row__label")?.textContent === copy.lightMode)
-    ?.querySelector<HTMLButtonElement>('[role="switch"]')
-const on = () => lightMode()?.getAttribute("aria-checked")
+const segment = (label: string) =>
+  [
+    ...host.querySelectorAll<HTMLButtonElement>(
+      `[role="tablist"][aria-label="${copy.appearance}"] [role="tab"]`,
+    ),
+  ].find((tab) => tab.textContent === label)!
+const selected = () =>
+  [copy.light, copy.dark].find((label) => segment(label).getAttribute("aria-selected") === "true")
 
 beforeEach(async () => {
   host = document.body.appendChild(document.createElement("div"))
@@ -37,21 +41,21 @@ afterEach(() => {
   closeSession()
 })
 
-describe("Light mode switch", () => {
+describe("Appearance control", () => {
   it("turns the page theme light and back to dark", () => {
-    expect(on()).toBe("false")
-    act(() => lightMode()!.click())
+    expect(selected()).toBe(copy.dark)
+    act(() => segment(copy.light).click())
     expect(session.page.theme.current.get()).toBe("light")
-    expect(on()).toBe("true")
-    act(() => lightMode()!.click())
+    expect(selected()).toBe(copy.light)
+    act(() => segment(copy.dark).click())
     expect(session.page.theme.current.get()).toBe("dark")
-    expect(on()).toBe("false")
+    expect(selected()).toBe(copy.dark)
   })
 
-  it("follows the theme set from elsewhere, such as the shell's control", () => {
+  it("follows the theme set from elsewhere, such as the phone menu's control", () => {
     act(() => session.page.theme.set("light"))
-    expect(on()).toBe("true")
+    expect(selected()).toBe(copy.light)
     act(() => session.page.theme.set("dark"))
-    expect(on()).toBe("false")
+    expect(selected()).toBe(copy.dark)
   })
 })

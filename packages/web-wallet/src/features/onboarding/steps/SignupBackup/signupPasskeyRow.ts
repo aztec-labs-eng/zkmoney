@@ -1,5 +1,5 @@
 import { providerNameFor, providerSlugFor } from "@obsidion/passkey-web"
-import type { SignupPasskey } from "../../OnboardingScreen/signupTransition"
+import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import copy from "./SignupBackup.copy"
 
 /** A signup passkey as a row names it: where it lives, then how far it reaches. */

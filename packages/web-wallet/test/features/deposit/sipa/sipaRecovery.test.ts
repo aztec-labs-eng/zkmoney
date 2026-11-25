@@ -8,6 +8,8 @@ import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { zeroAddress, type Address, type Hex } from "viem"
 import {
+  depositAmounts,
+  isNativeEth,
   sipaDepositTransition,
   type SipaDeposit,
   type SipaDepositEvent,
@@ -34,14 +36,12 @@ vi.mock("../../../../src/platform/desktopBridge", () => ({
   ...bridge,
 }))
 
-const { recoverSipaDeposit } = await import(
-  "../../../../src/features/deposit/recovery/sipaRecovery"
-)
+const { recoverSipaDeposit } = await import("@obsidion/wallet-features/flows/deposit/sipaRecovery")
 const { desktopBridgeChannel, injectedWalletChannel } = await import(
   "../../../../src/features/sipa/l1ExitChannels"
 )
-type L1ExitStage = import("../../../../src/features/sipa/l1ExitChannels").L1ExitStage
-const { unsweepableCopy } = await import("../../../../src/features/deposit/unsweepableCopy")
+type L1ExitStage = import("@obsidion/front-core").L1ExitStage
+const { unsweepableCopy } = await import("@obsidion/wallet-features/deposit/unsweepableCopy")
 const { closeSession } = await import("../../../../src/session/session")
 afterEach(closeSession)
 
@@ -403,7 +403,14 @@ describe("desktopBridgeChannel", () => {
 describe("unsweepableCopy", () => {
   const ONE_DAI = "1000000000000000000"
   const TX_AMOUNT_CAP = 5166n * 10n ** 18n
-  const copy = (patch: Partial<SipaDeposit>) => unsweepableCopy(record(patch), TX_AMOUNT_CAP)
+  const copy = (patch: Partial<SipaDeposit>) => {
+    const r = record(patch)
+    return unsweepableCopy(r, {
+      amounts: depositAmounts(r),
+      nativeEth: isNativeEth(r.tokenAddress),
+      txAmountCap: TX_AMOUNT_CAP,
+    })
+  }
 
   it("names the fee when the deposit is at or below the floor", () => {
     for (const amount of ["0.4", "1"]) {
@@ -411,7 +418,7 @@ describe("unsweepableCopy", () => {
       expect(text).toContain("at or below the network's deposit fee (1 DAI)")
       expect(text).toContain("holds more than 1 DAI in total")
       // Two ways out, read as a choice.
-      expect(text).toContain("Alternatively, you can recover the funds")
+      expect(text).toMatch(/Alternatively, you can recover the money/)
     }
   })
 
@@ -421,7 +428,7 @@ describe("unsweepableCopy", () => {
     expect(over).toContain("Waiting won't change this.")
     expect(over).not.toContain("deposit fee (")
     expect(over).not.toContain("same deposit address")
-    expect(over).toContain("You can recover the funds")
+    expect(over).toMatch(/You can recover the money/)
     // The pool keeps the fee, so a gross of exactly ceiling + fee forwards exactly the ceiling.
     expect(copy({ amount: "5167", fee: ONE_DAI })).not.toContain("larger than the network")
     expect(copy({ amount: "5168", fee: ONE_DAI })).toContain("larger than the network")
@@ -429,7 +436,9 @@ describe("unsweepableCopy", () => {
     expect(copy({ amount: "5166" })).not.toContain("larger than the network")
     expect(copy({ amount: "5167" })).toContain("larger than the network")
     // An unread cap names no cause at that end.
-    expect(unsweepableCopy(record({ amount: "8400", fee: ONE_DAI }))).not.toContain(
+    const r = record({ amount: "8400", fee: ONE_DAI })
+    const amounts = depositAmounts(r)
+    expect(unsweepableCopy(r, { amounts, nativeEth: isNativeEth(r.tokenAddress) })).not.toContain(
       "larger than the network",
     )
   })
@@ -460,7 +469,7 @@ describe("unsweepableCopy", () => {
     expect(text).toContain("can't be moved into your private balance")
     expect(text).not.toContain("deposit fee (")
     expect(text).not.toContain("larger than the network")
-    expect(text).toContain("recover the funds")
+    expect(text).toMatch(/recover the money/)
   })
 
   it("promises no recovery to a deposit discovered without its note secret", () => {

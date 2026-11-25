@@ -31,6 +31,11 @@ export const WithChange: Story = {
   },
 }
 
+/** The choice open under the card. */
+export const Expanded: Story = {
+  args: { ...WithChange.args, expanded: true },
+}
+
 /** One holding to choose from: no control. */
 export const Only: Story = {
   args: { ...WithChange.args, onChange: undefined },

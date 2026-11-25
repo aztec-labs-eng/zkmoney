@@ -50,6 +50,7 @@ export class PendingPaylinkMigrationStore {
   static get(storage?: IStorageAdapter): PendingPaylinkMigrationStore {
     if (!PendingPaylinkMigrationStore.instance) {
       if (!storage) {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error(
           "First call to PendingPaylinkMigrationStore.get() requires a storage adapter",
         )
@@ -57,10 +58,6 @@ export class PendingPaylinkMigrationStore {
       PendingPaylinkMigrationStore.instance = new PendingPaylinkMigrationStore(storage)
     }
     return PendingPaylinkMigrationStore.instance
-  }
-
-  static resetForTests(): void {
-    PendingPaylinkMigrationStore.instance = null
   }
 
   async load(): Promise<void> {

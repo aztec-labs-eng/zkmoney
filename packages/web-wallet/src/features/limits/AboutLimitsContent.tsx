@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon, TextLink } from "@obsidion/web-ds"
 import {
   aboutLimitsView,
   type AboutLimitsFacts,
@@ -7,10 +7,10 @@ import {
   type LimitsRow,
   type LimitsSectionView,
   type LimitsTopic,
-} from "./aboutLimitsView"
+} from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { LIMITS_DOCS_URL } from "../../lib/links"
 import { CheckAgainPill } from "../../ui/CheckAgainPill/CheckAgainPill"
-import * as copy from "./limitsCopy"
+import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 import { useDomEffect } from "../../ui/useDomEffect"
 import "./aboutLimits.css"
 
@@ -227,16 +227,10 @@ export function AboutLimitsContent({
   return (
     <div className="ww-about-limits">
       {order.map(section)}
-      <a
-        className="ww-about-limits__more"
-        href={LIMITS_DOCS_URL}
-        target="_blank"
-        rel="noreferrer"
-        data-testid="about-limits-more"
-      >
+      <TextLink href={LIMITS_DOCS_URL} testId="about-limits-more" size={14}>
         {copy.MORE_INFO}
         <Icon name="link" size={14} />
-      </a>
+      </TextLink>
     </div>
   )
 }

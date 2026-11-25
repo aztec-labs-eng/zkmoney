@@ -13,7 +13,8 @@ const m = vi.hoisted(() => ({
   networkReady: true,
   refundable: 10n * 10n ** 18n,
 }))
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: (p: { children: React.ReactNode }) => <h2>{p.children}</h2>,
   Icon: () => null,
   TopNavIconButton: () => null,
@@ -49,39 +50,43 @@ vi.mock("../../../../src/session/useL1Wallet", () => ({
   useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
 }))
-vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", () => ({}))
-vi.mock("../../../../src/features/identity/logout", () => ({ logout: vi.fn() }))
-vi.mock("../../../../src/features/registration/webRegistration", () => ({
-  isLogoutBlockedByRegistration: () => false,
-}))
+vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
+vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
 vi.mock("../../../../src/features/migration/migrationDialog", () => ({
   openMigrationDialog: vi.fn(),
 }))
-vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({
-  noteOldVersionWithdrawn: vi.fn(),
-  openOldVersionExit: async (_: unknown, ws: { savings: boolean; source: { portal: string } }) => {
-    if (ws.source.portal === "0xdown") throw new Error("savings node down")
-    return { runtime: { candidates: async () => ({}) }, symbol: ws.savings ? "sUSDS" : "DAI" }
-  },
-  skipUnrefundableSource: vi.fn(),
-  useWithdrawableSources: () => [m.source, ...m.extra],
-}))
-vi.mock("../../../../src/features/operations/operations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/operations/operations")>()),
-  isFlowCancelled: () => false,
-  runOperation: (_ops: unknown, _op: unknown, fn: () => Promise<unknown>) => fn(),
-}))
-vi.mock("../../../../src/features/withdraw/frozenExitRun", () => ({
+vi.mock("../../../../../wallet-features/src/flows/migration/oldVersionWithdraw", () => {
+  // One list for each `m.extra`, as the store keeps one until it changes.
+  const lists = new WeakMap<unknown[], unknown[]>()
+  return {
+    noteOldVersionWithdrawn: vi.fn(),
+    openOldVersionExit: async (
+      _: unknown,
+      ws: { savings: boolean; source: { portal: string } },
+    ) => {
+      if (ws.source.portal === "0xdown") throw new Error("savings node down")
+      return { runtime: { candidates: async () => ({}) }, symbol: ws.savings ? "sUSDS" : "DAI" }
+    },
+    skipUnrefundableSource: vi.fn(),
+    withdrawableSources: {
+      subscribe: () => () => {},
+      get: () => lists.get(m.extra) ?? lists.set(m.extra, [m.source, ...m.extra]).get(m.extra),
+    },
+  }
+})
+vi.mock("../../../../../wallet-features/src/flows/withdraw/frozenExitRun", () => ({
   frozenExitSummary: () => ({ refundable: m.refundable, links: 0n, waiting: 0n }),
   runFrozenExit: vi.fn(),
 }))
-vi.mock("../../../../src/features/withdraw/zkMoneyExit", () => ({ zkMoneyExit: () => m.zk }))
+vi.mock("../../../../../wallet-features/src/flows/withdraw/zkMoneyExit", () => ({
+  zkMoneyExit: () => m.zk,
+}))
 vi.mock("../../../../src/features/cutover/networkReady", () => ({
   useNetworkReady: () => m.networkReady,
 }))
 
 const { reviewCopy, withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
-  "../../../../src/features/cutover/cutoverCopy"
+  "@obsidion/wallet-features/cutover/cutoverCopy"
 )
 const { shortL1Addr } = await import("../../../../src/ui/format")
 const { OldVersionWithdrawScreen } = await import(

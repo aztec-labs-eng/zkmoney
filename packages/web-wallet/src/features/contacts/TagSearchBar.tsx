@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { normalizeTag } from "@obsidion/front-core"
 import { useContactDirectory } from "../../session/contacts"
@@ -9,12 +9,13 @@ import {
   IconCircle,
   ListRow,
   RowChevron,
+  SearchField,
   avatarColors,
 } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
-import { filterContacts } from "./contactsView"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
 import { useInlineContactSearch } from "./useInlineContactSearch"
 
 /**
@@ -27,11 +28,14 @@ export function TagSearchBar({
   onDismiss,
   initialQuery = "",
   placeholder = "Search @tag",
+  field = false,
 }: {
   autoFocus?: boolean
   onDismiss?: () => void
   initialQuery?: string
   placeholder?: string
+  /** The design system's search field with no suffix: the side navigation's, and the phone top bar's. */
+  field?: boolean
 } = {}) {
   const phone = usePhoneLayout()
   const navigate = useNavigate()
@@ -52,7 +56,7 @@ export function TagSearchBar({
   const dismissRef = useRef(dismiss)
   dismissRef.current = dismiss
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) dismissRef.current()
@@ -61,7 +65,7 @@ export function TagSearchBar({
     return () => document.removeEventListener("pointerdown", onDown)
   }, [])
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     const state = location.state as Record<string, unknown> | null
     const seed = typeof state?.searchTag === "string" ? state.searchTag : undefined
@@ -103,47 +107,54 @@ export function TagSearchBar({
   const panel = inline.panel
   const open = focused && (filtered.length > 0 || panel.kind !== "none")
 
+  const inputProps = {
+    "type": "search",
+    "aria-label": "Search @tag",
+    "aria-controls": open ? resultId : undefined,
+    autoFocus,
+    placeholder,
+    "inputMode": "search",
+    "autoComplete": "off",
+    "autoCorrect": "off",
+    "autoCapitalize": "none",
+    "spellCheck": false,
+    "value": query,
+    "onChange": (e) => {
+      setQuery(e.target.value)
+      setFocused(true)
+    },
+    "onFocus": () => setFocused(true),
+    "onKeyDown": (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation()
+        dismiss()
+        onDismiss?.()
+      }
+    },
+  } satisfies InputHTMLAttributes<HTMLInputElement>
+
   return (
     <div
-      className="ww-search"
+      className={field ? "ww-search-field" : "ww-search"}
       ref={root}
       onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node))
           dismiss()
       }}
     >
-      {phone ? (
-        <PhoneIcon name="search-field" size={18} color="var(--text-primary)" />
+      {field ? (
+        <SearchField ref={input} {...inputProps} />
       ) : (
-        <Icon name="search" size={18} />
+        <>
+          {phone ? (
+            <PhoneIcon name="search-field" size={18} color="var(--text-primary)" />
+          ) : (
+            <Icon name="search" size={18} />
+          )}
+          <input ref={input} {...inputProps} />
+          <span className="ww-search__suffix">.zk.money</span>
+        </>
       )}
-      <input
-        ref={input}
-        type="search"
-        aria-label="Search @tag"
-        aria-controls={open ? resultId : undefined}
-        autoFocus={autoFocus}
-        placeholder={placeholder}
-        inputMode="search"
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value)
-          setFocused(true)
-        }}
-        onFocus={() => setFocused(true)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.stopPropagation()
-            dismiss()
-            onDismiss?.()
-          }
-        }}
-      />
-      <span className="ww-search__suffix">.zk.money</span>
       {open && (
         <div
           className="ww-search__results"
@@ -200,8 +211,8 @@ export function TagSearchBar({
           {panel.kind === "no-user-found" && (
             <ListRow
               className="ww-search__row ww-search__row--static"
-              title="User not found"
-              subtitle="To find a user type full @tag"
+              title="No one found"
+              subtitle="Type their full @tag to find them"
               leading={<IconCircle name="user-unfollow" glyphSize={24} />}
             />
           )}

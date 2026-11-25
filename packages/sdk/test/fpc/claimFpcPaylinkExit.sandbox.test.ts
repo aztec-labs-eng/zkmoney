@@ -81,7 +81,7 @@ import {
   paylinkL1Caller,
   type PaylinkL1Proof,
 } from "../../src/services/paylink/claim/paylinkL1Claim.js"
-import { plainUserPayload } from "../../src/services/withdrawal/plainWithdrawal.js"
+import { stablecoinUserPayload } from "../../src/services/withdrawal/plainWithdrawal.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -98,6 +98,8 @@ import {
 import { withRecordedSends } from "../utils/claimFpc/claimFpcGasRecorder.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { readEscrowL1Claim } from "../utils/paylink/paylinkL1Claim.js"
+import { finalizePaylinkWithdrawal } from "../utils/paylink/finalizePaylinkWithdrawal.js"
+import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const PAYLINK_AMOUNT = 10n ** 18n
@@ -240,7 +242,13 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   function exit(
     holder: ObsidionWalletTest,
     params: PaylinkParams,
-    opts: { flavor?: string; proverTip?: bigint; zkProof?: PaylinkL1Proof } = {},
+    opts: {
+      flavor?: string
+      proverTip?: bigint
+      zkProof?: PaylinkL1Proof
+      /** Receives the finalization requests the burn reports before the node takes it. */
+      onRequests?: (requests: readonly Hex[] | undefined) => void
+    } = {},
   ) {
     const run = () =>
       exitPaylinkWithVoucher({
@@ -254,6 +262,10 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         l1Recipient: L1_RECIPIENT,
         zkProof: opts.zkProof,
         ...(opts.proverTip !== undefined ? { proverTip: opts.proverTip } : {}),
+        ...(opts.onRequests && {
+          onTxHash: async (_hash: string, tx: { finalizationRequests?: readonly Hex[] }) =>
+            opts.onRequests!(tx.finalizationRequests),
+        }),
       })
     return opts.flavor ? withRecordedSends(holder, opts.flavor, run) : run()
   }
@@ -267,9 +279,11 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       const holder = await linkHolder()
       expect(await usesOf(holder, params)).toBe(1)
 
+      let requests: readonly Hex[] | undefined
       const result = await exit(holder, params, {
         flavor:
           "sponsor[paylink_direct.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+        onRequests: (reported) => (requests = reported),
       })
       const published = await readEscrowL1Claim(
         sandbox,
@@ -291,6 +305,16 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       // The voucher is spent with the escrow; nothing is left to pay a second attempt.
       expect(await usesOf(holder, params)).toBe(0)
       await expect(exit(holder, params)).rejects.toThrow()
+
+      // The request the burn reported releases it, with no wallet and no link keys.
+      expect(requests).toHaveLength(1)
+      await finalizePaylinkWithdrawal(
+        sandbox,
+        result.txHash as Hex,
+        requests![0]!,
+        L1_RECIPIENT.toString() as Hex,
+        PAYLINK_AMOUNT - HARNESS_WITHDRAWAL_FEE - WITHDRAW_RELAYER_TIP,
+      )
     },
     TIMEOUT * 3,
   )
@@ -786,8 +810,8 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
 
   it("gifts and redeems an email voucher, then supports an unvouchered registered email exit", async () => {
     const caller = await paylinkL1Caller({
-      executor: EthAddress.fromString(sandbox.withdrawal.tuple!.plainWithdrawalExecutor!),
-      userPayload: plainUserPayload(L1_RECIPIENT),
+      executor: EthAddress.fromString(sandbox.withdrawal.tuple!.stablecoinWithdrawalExecutor!),
+      userPayload: stablecoinUserPayload(L1_RECIPIENT),
     })
     emailFixture = await generateZkJwtFixtureForCaller(caller.toString(), { persist: false })
     const registryServer = new OidcKeyRegistryServer(

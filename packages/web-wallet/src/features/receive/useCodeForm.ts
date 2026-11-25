@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react"
 import { amountError, decimalInput } from "../../ui/format"
-import { useLookup } from "@obsidion/front-core"
-import type { ReceiveCode } from "@obsidion/front-core"
+import { useLookup } from "@obsidion/front-core/react"
+import { parseRequestAmount, type ReceiveCode } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
-import type { CodeForm } from "./receiveCode"
-import { parseRequestAmount } from "./receiveView"
+import type { CodeForm } from "@obsidion/wallet-features/receive/receiveCode"
 
 /** Typing settles for this long before the code is minted again. */
 const SETTLE_MS = 800
@@ -32,7 +31,7 @@ export function useCodeForm(
   const applied = useRef(keyOf(0, ""))
 
   // A code from elsewhere (a fresh visit, the next one after a payment) resets the form.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     if (!code) return
     const key = keyOf(code.amount, code.note ?? "")
@@ -79,8 +78,6 @@ export function useCodeForm(
     setAmount: (value) => setAmount(decimalInput(value)),
     setNote,
     amountError: amountError(amount.trim()),
-    error: failed
-      ? "Your pay QR code didn't update. Edit the amount or note to try again."
-      : undefined,
+    error: failed ? "Your QR code didn't update. Edit the amount or note to try again." : undefined,
   }
 }

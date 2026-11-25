@@ -1,11 +1,12 @@
 import { Icon } from "@obsidion/web-ds"
+import { useStore } from "@obsidion/front-core/react"
 import { usdAtomicFloor } from "../../ui/format"
-import type { OldVersionLeftovers } from "./oldVersionLeftovers"
-import { useWithdrawableSources } from "./oldVersionWithdraw"
+import type { OldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
+import { withdrawableSources } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 
 /** Names what an old version still holds that Home's balances leave out, and what can move it. */
 export function OldVersionLeftoversNotice({ left }: { left: OldVersionLeftovers }) {
-  const withdrawable = useWithdrawableSources().some(
+  const withdrawable = useStore(withdrawableSources).some(
     (source) => left.deposited[source.savings ? "savings" : "main"],
   )
   if (!left.savings && !left.links) return null
@@ -21,7 +22,7 @@ export function OldVersionLeftoversNotice({ left }: { left: OldVersionLeftovers 
       <Icon name="information-line" size={16} />
       {`Still on the old version: ${parts.join(" and ")}. `}
       {withdrawable
-        ? "Withdraw sends the Savings move's funds to an Ethereum address."
+        ? "Withdraw sends the Savings move's money to an Ethereum address."
         : "They are safe there, but this version can't move them yet."}
     </p>
   )

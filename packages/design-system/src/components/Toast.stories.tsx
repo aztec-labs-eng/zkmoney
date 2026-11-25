@@ -25,3 +25,16 @@ export const Progress: Story = {
     onAction: () => {},
   },
 }
+
+/** A failed publish as the bell reports it, capped at the panel's 344px: the message wraps inside. */
+export const LongMessage: Story = {
+  decorators: [(Story) => <div style={{ width: 344 }}>{Story()}</div>],
+  args: {
+    kind: "error",
+    message:
+      "Request link not published: $25.00 request link. It didn't go through. Share again for a new link.",
+    actionLabel: "Open",
+    onAction: () => {},
+    onDismiss: () => {},
+  },
+}

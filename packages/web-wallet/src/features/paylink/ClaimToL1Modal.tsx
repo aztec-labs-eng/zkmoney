@@ -4,8 +4,21 @@ import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "vi
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { memoryStore, useLookup, useStore, type AddressScreener } from "@obsidion/front-core"
-import type { PaylinkL1Proof } from "@obsidion/sdk"
+import {
+  type EmailClaimStage,
+  emailL1Caller,
+  type FasterWithdrawal,
+  memoryStore,
+  obtainEmailL1Proof,
+  type SavedL1Wallet,
+  swapFloorAtomic,
+  withdrawalFeeDisplay,
+  type WithdrawalPayout,
+  type WithdrawalQuoteState,
+  paylinkWindowRevert,
+} from "@obsidion/front-core"
+import { useLookup, useStore } from "@obsidion/front-core/react"
+import type { PaylinkL1Proof, SwappedStablecoinPayout } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
@@ -20,65 +33,58 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
-import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
-import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
 import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
-import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
-import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
+import {
+  withdrawalReceiveAsset,
+  type WithdrawalReceiveAsset,
+} from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
+import {
+  isStablecoinLeg,
+  type PlannedLeg,
+  type SwapCommit,
+  type WithdrawStage,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import {
   FEE_UNAVAILABLE_COPY,
-  swapFloorAtomic,
   useSwapSimulation,
   WithdrawalEstimate,
-  withdrawalFeeDisplay,
-  type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
-import { paylinkTuple } from "./paylinkSource"
-import { requireTupleField } from "../../config/oxideTuple"
-import { claimWindowRevertCopy } from "./claimWindow"
-import type { PaymentLink } from "./types"
-import { closedLinkMessage } from "./claimWindow"
-import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
-import { useBusyLabel, useUserFlowActive } from "../operations/operations"
+import { paylinkTuple } from "@obsidion/wallet-features/flows/paylink/paylinkSource"
+import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
+import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { Warning } from "../../ui/Warning"
 import { LimitReason } from "../limits/publicLimit"
-import { withdrawalLimitProblem, withdrawalLimitRefusal } from "../limits/withdrawalLimit"
+import {
+  withdrawalLimitProblem,
+  withdrawalLimitRefusal,
+} from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { useTxAmountCap } from "../token/useTxAmountCap"
 import { ChainIcon } from "../../ui/ChainIcon/ChainIcon"
 import { PickerList } from "../../ui/PickerList/PickerList"
 import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
+import type { ClaimToL1Choice } from "@obsidion/wallet-features/flows/paylink/claimFlow"
 import claimCopy from "./ClaimToL1Modal.copy"
-import withdrawCopy from "../withdraw/WithdrawFlow/WithdrawFlow.copy"
+import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"
-import type { BridgeOutChoice } from "../withdraw/bridgeOut"
-import type { BridgeOutChain } from "../withdraw/bridgeOutQuote"
-import { openClaimRouteFlow } from "./claimRouteFlow"
-import { claimBridgeChoice, claimBridgeCovers, selectClaimBridge } from "./claimBridgeView"
+import type { BridgeOutChoice } from "@obsidion/wallet-features/flows/withdraw/bridgeOut"
+import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { openClaimRouteFlow } from "@obsidion/wallet-features/flows/paylink/claimRouteFlow"
+import {
+  claimBridgeChoice,
+  claimBridgeCovers,
+  selectClaimBridge,
+} from "@obsidion/wallet-features/flows/paylink/claimBridgeView"
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
 const UNREAD = memoryStore<undefined>(undefined).readonly
-
-/** What the caller needs to run `claimLinkToL1` once the user confirms. */
-export interface ClaimToL1Choice {
-  recipient: Address
-  screener: AddressScreener
-  walletName?: string
-  /** DAI burns straight to the recipient; anything else routes through oxide's swap escrow. */
-  receiveAsset: WithdrawalReceiveAsset
-  /** Confirm-time swap quote, persisted for the detail sheet; absent on the direct route. */
-  quote?: SwapCommit
-  zkProof?: PaylinkL1Proof
-  /** Email swap route: the leg the proof was bound to, planned before verification. */
-  swap?: SwapLeg
-  /** Another chain: the burn pays an Across escrow for the recipient there. */
-  bridge?: BridgeOutChoice
-  /** Paid to the first prover of the burn's checkpoint, out of the burn. */
-  proverTip: bigint
-}
 
 /**
  * Claim a paylink straight to an external Ethereum wallet: the address form (connected wallet,
@@ -88,10 +94,11 @@ export interface ClaimToL1Choice {
  * needing the user: past it `OperationHandOff` hands the burn to the bell. A visitor signs no
  * passkey, so theirs hands off once the proof starts.
  *
- * An email link's zkJWT proof binds the executor and the payload paying the burn destination, and on
- * a swap route that is the escrow, whose address the plan fixes. So the swap leg is planned here,
- * before the Google popup, once per address and asset, and the burn pays the fee that plan was
- * quoted on. The binding is hashed ahead of the click too: the popup must open before any await.
+ * An email link's zkJWT proof binds the executor and the payload paying the burn destination, which
+ * a swap route's plan fixes: the escrow's address, or a payout's minimum and recovery. So the leg
+ * is planned here, before the Google popup, once per address and asset, and the burn pays the fee
+ * that plan was quoted on. The binding is hashed ahead of the click too: the popup must open
+ * before any await.
  */
 export function ClaimToL1Modal({
   link,
@@ -121,7 +128,7 @@ export function ClaimToL1Modal({
     quote: SwapCommit,
     amount: bigint,
     proverTip: bigint,
-  ) => Promise<SwapLeg | undefined>
+  ) => Promise<PlannedLeg | undefined>
   /** The fee-free route: claim into a zk.money account instead. */
   onClaimInstead?: () => void
   /** Prices the faster option; without it the review offers no speed choice. */
@@ -129,7 +136,7 @@ export function ClaimToL1Modal({
 }) {
   const txAmountCap = useTxAmountCap()
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const { page } = useSession()
   const { config, chain } = page
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -158,14 +165,20 @@ export function ClaimToL1Modal({
   // Editing the form cancels email verification, but an unchanged destination can retain its plan.
   const planningAttempt = useRef(0)
   const [swapLeg, setSwapLeg] = useState<{
-    leg: SwapLeg
+    leg: PlannedLeg
     quote: SwapCommit
     display: WithdrawalQuoteState
     proverTip: bigint
     /** The offer a tipped leg was planned on. */
     offer?: FasterWithdrawal
   }>()
-  const [emailCaller, setEmailCaller] = useState<{ payee: Address; caller: Fr }>()
+  // The caller an email proof binds, with the payee, payout and planned terms it was hashed from.
+  const [emailCaller, setEmailCaller] = useState<{
+    payee: Address
+    payout: WithdrawalPayout
+    terms?: SwappedStablecoinPayout
+    caller: Fr
+  }>()
   const isEmail = link.flavor === "email"
   // Another chain, for a direct link: its proof binds nothing, so the leg is planned at the burn.
   const routesRead = useLookup(
@@ -183,7 +196,7 @@ export function ClaimToL1Modal({
     { chainId: route.kind === "bridge" ? route.chainId : undefined, debounceMs: 300 },
   )
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     emailAbort.current?.abort()
     attempt.current++
@@ -195,7 +208,9 @@ export function ClaimToL1Modal({
     setEmailStage(undefined)
     setEmailError(undefined)
     return () => {
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
       attempt.current++
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
       planningAttempt.current++
       emailAbort.current?.abort()
     }
@@ -261,6 +276,7 @@ export function ClaimToL1Modal({
   const overLimit = limitProblem !== undefined
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const readSource = useCallback(async () => {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!link.tokenAddress) throw new Error("The link token is not available yet")
     return paylinkTuple({ config, chain }, link.tokenAddress)
   }, [link.tokenAddress, config, chain])
@@ -302,6 +318,9 @@ export function ClaimToL1Modal({
     executor: link.tokenAddress ? chain.paylinkExecutor(link.tokenAddress) : null,
     proverTip: speedChoice.pricedTip,
   })
+  // What the link's own deployment can pay out, which the claim burns on.
+  const sourceRead = useStore(link.tokenAddress ? chain.paylinkTuple(link.tokenAddress) : UNREAD)
+  const sourceTuple = sourceRead?.status === "ready" ? sourceRead.value : null
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that
   // leg was planned on; a fresher simulation would show figures the burn does not commit to.
   const displayQuote = swapLeg?.display ?? quote
@@ -323,6 +342,7 @@ export function ClaimToL1Modal({
     !receiveOption.direct &&
     amountAtomic !== undefined &&
     amountAtomic <= swapMinimumAtomic
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
   const swapCommit =
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
       ? { relayerTip: quote.fee.swapRelayerTip, ...quote.estimate }
@@ -336,34 +356,50 @@ export function ClaimToL1Modal({
       displayQuote.fee?.proverTip === burnTip
 
   // Who the burn pays: the recipient, or the planned escrow on a swap route.
+  const plannedLeg = swapLeg?.leg
+  const escrowLeg = plannedLeg && !isStablecoinLeg(plannedLeg) ? plannedLeg : undefined
+  const payoutTerms = plannedLeg && isStablecoinLeg(plannedLeg) ? plannedLeg.payout : undefined
   const emailPayee =
     isEmail && valid
-      ? swapLeg?.leg.plan.escrow ?? (receiveOption.direct ? getAddress(recipient) : undefined)
+      ? escrowLeg?.plan.escrow ??
+        (plannedLeg || receiveOption.direct ? getAddress(recipient) : undefined)
       : undefined
-  const caller = emailCaller && emailCaller.payee === emailPayee ? emailCaller.caller : undefined
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  const emailPayout = escrowLeg ? "plain" : "stablecoin"
+  // A replan to the same payee moves the terms, so only the caller hashed from this plan's binds.
+  const caller =
+    emailCaller &&
+    emailCaller.payee === emailPayee &&
+    emailCaller.payout === emailPayout &&
+    emailCaller.terms === payoutTerms
+      ? emailCaller.caller
+      : undefined
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!emailPayee) return
     let live = true
     readSource()
-      .then((tuple) =>
-        emailL1Caller(requireTupleField(tuple, "plainWithdrawalExecutor") as Address, emailPayee),
-      )
+      .then((tuple) => emailL1Caller(tuple, emailPayee, emailPayout, payoutTerms))
       .then((hashed) => {
-        if (live) setEmailCaller({ payee: emailPayee, caller: hashed })
+        if (live)
+          setEmailCaller({
+            payee: emailPayee,
+            payout: emailPayout,
+            terms: payoutTerms,
+            caller: hashed,
+          })
       })
       .catch((e) => {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1806
+        // eslint-disable-next-line local/message-in-state -- ZKM-1942
         if (live) setEmailError(e instanceof Error ? e.message : "Email verification failed")
       })
     return () => {
       live = false
     }
-  }, [emailPayee, readSource])
+  }, [emailPayee, emailPayout, payoutTerms, readSource])
 
   // A speed choice that changes the tip moves the escrow, so its plan and the proof bound to it go.
   const replan = !!swapLeg && (speedChoice.held ? speed === "standard" : proverTip > 0n)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!replan) return
     emailAbort.current?.abort()
@@ -378,7 +414,7 @@ export function ClaimToL1Modal({
 
   // A failed plan stays failed until the address or asset changes: re-planning on every quote
   // refresh would loop on a persistent error.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
     if (!swapCommit || belowSwapFloor || amountAtomic === undefined || overLimit) return
@@ -395,7 +431,7 @@ export function ClaimToL1Modal({
       })
       .catch((e) => {
         if (planningAttempt.current === owned)
-          // eslint-disable-next-line local/message-in-state -- ZKM-1806
+          // eslint-disable-next-line local/message-in-state -- ZKM-1942
           setEmailError(e instanceof Error ? e.message : "Swap unavailable")
       })
   }, [
@@ -497,7 +533,7 @@ export function ClaimToL1Modal({
         return
       }
       outcome.finish()
-      const windowCopy = claimWindowRevertCopy(e)
+      const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
       if (windowCopy) showErrorModal({ ...windowCopy, context: "paylink:claim-l1" })
       else showReportableError(e, "paylink:claim-l1")
       setPhase("confirm")
@@ -630,6 +666,7 @@ export function ClaimToL1Modal({
       ) : phase === "recipient" ? (
         <WithdrawalAssetPicker
           label={claimCopy.token}
+          tuple={sourceTuple}
           value={receiveAsset}
           onChange={(asset) => routeFlow.choose({ kind: "ethereum", asset })}
         />
@@ -638,7 +675,7 @@ export function ClaimToL1Modal({
           <span>Token</span>
           <b>
             <img
-              src={bridge ? withdrawalReceiveAsset(bridge.token).icon : receiveOption.icon}
+              src={receiveAssetIcon(bridge ? bridge.token : receiveOption.id)}
               alt=""
               width={16}
               height={16}
@@ -756,7 +793,7 @@ export function ClaimToL1Modal({
           <div className="ww-fund__fields">
             <label className="ww-withdraw__field">
               <span>Claim manually</span>
-              <span className="ww-withdraw__box">
+              <span className="ww-withdraw__box zkm-field-focus">
                 <input
                   placeholder="Paste an address"
                   spellCheck={false}
@@ -888,7 +925,7 @@ export function ClaimToL1Modal({
             <p role="status" aria-live="polite">
               {emailStage === "signing-in"
                 ? "Verify your email in the Google window"
-                : "Proving your email — this can take a minute"}
+                : "Checking your email. This can take a minute."}
             </p>
           )}
           {emailError && <p role="alert">{emailError}</p>}

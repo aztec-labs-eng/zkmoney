@@ -40,7 +40,7 @@ vi.mock("../../../../src/session/l1Wallet", async (importOriginal) => ({
     chain: { id: 11155111 },
   }),
 }))
-vi.mock("../../../../src/features/deposit/l1DepositTokenBalance", () => ({
+vi.mock("../../../../../front-core/src/engine/deposits/l1DepositTokenBalance", () => ({
   readL1DepositTokenBalance: async () => ({
     raw: 1_000n * 10n ** 18n,
     display: "1000 DAI",
@@ -57,6 +57,28 @@ vi.mock("../../../../src/errors/errorModal", () => ({
 }))
 vi.mock("../../../../src/ui/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn() }) }))
 vi.mock("@obsidion/web-ds", () => ({
+  TextLink: ({
+    children,
+    href,
+    onClick,
+    disabled,
+    testId,
+  }: {
+    children?: React.ReactNode
+    href?: string
+    onClick?: () => void
+    disabled?: boolean
+    testId?: string
+  }) =>
+    href ? (
+      <a href={href} data-testid={testId} onClick={onClick}>
+        {children}
+      </a>
+    ) : (
+      <button type="button" data-testid={testId} disabled={disabled} onClick={onClick}>
+        {children}
+      </button>
+    ),
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
   Spinner: () => <span data-testid="spinner" />,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -83,7 +105,7 @@ vi.mock("../../../../src/config/env", () => ({
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
-vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken, usdcFeeTokens } = await import(
     "../../../support/depositTokens"
   )
@@ -146,6 +168,13 @@ let root: Root
 let el: HTMLDivElement
 let sequence = 0
 let props: Parameters<typeof DepositPayBlock>[0]
+let session: ReturnType<typeof openTestSession>
+const openSession = async () => {
+  session = openTestSession({ config: { ...defaultConfig, l1ChainId: 11155111 } })
+  await session.registrations.ready
+}
+/** Reads the accepted tokens again, as the page does once they change. */
+const readTokens = () => act(async () => session.page.depositTokens("registration").refresh())
 
 const row = () => el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
 const note = () => el.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')
@@ -191,7 +220,7 @@ beforeEach(async () => {
   }
   await seedDeviceKeys({ storageId: "a1" })
   await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: true })
-  await openTestSession({ config: { ...defaultConfig, l1ChainId: 11155111 } }).registrations.ready
+  await openSession()
   await seedRegistration(pendingRecord({ sipaAddress: props.address }))
   el = document.createElement("div")
   document.body.appendChild(el)
@@ -239,6 +268,7 @@ it("offers a way back after 30 seconds; Cancel closes the sheet and holds the ro
 
 it("pays a USDC fee token in USDC and names no DAI", async () => {
   h.tokens = "usdc"
+  await readTokens()
   await render()
   await act(async () => row().click())
   const dialog = el.querySelector("dialog")!
@@ -250,11 +280,15 @@ it("pays a USDC fee token in USDC and names no DAI", async () => {
 
 it("holds the payment and says so until the accepted tokens are read", async () => {
   h.tokens = "unread"
+  // A page that has not read them yet.
+  closeSession()
+  await openSession()
   await render()
   expect(row().disabled).toBe(true)
   expect(el.querySelector('[data-testid="deposit-tokens-loading"]')).not.toBeNull()
   expect(el.textContent).not.toContain("DAI")
   h.failed = true
+  await readTokens()
   await render()
   expect(el.querySelector('[data-testid="deposit-tokens-failed"]')).not.toBeNull()
   await act(async () =>

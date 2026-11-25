@@ -1,41 +1,42 @@
 import { useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, PHONE_STEPS_COPY } from "@obsidion/passkey-web"
-import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TopNavIconButton, TextLink } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useSession } from "../../../session/session"
+import { signInDeps } from "../../identity/signInDeps"
 import { EndpointsModal } from "../../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { useCeremonyGate } from "../../identity/ceremonyGate"
+import { useCeremonyGate } from "../../identity/useCeremonyGate"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
+import { PasskeyRefusal, promptCauses } from "../../identity/PasskeyRefusal"
 import {
   GRANTED_REGISTRATION,
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
-  PasskeyRefusal,
   SET_UNREAD,
   STORED_ADDRESS_MISMATCH,
-  promptCauses,
-} from "../../identity/PasskeyRefusal"
+} from "@obsidion/front-core"
 import { GateStep } from "../../identity/PhoneSteps"
-import { hasConnectStash } from "../../contacts/connectReceive"
-import { peekClaimStash } from "../../paylink/claimStash"
+import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
+import { peekClaimStash } from "@obsidion/front-core"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { InvitationChrome } from "../InvitationChrome"
 import { OnboardingSpinnerBody } from "../OnboardingCard"
 import { ConfirmTagModal } from "../steps/ConfirmTagModal/ConfirmTagModal"
 import { CreateWalletStep } from "../steps/CreateWalletStep/CreateWalletStep"
-import copy from "./EnterAppScreen.copy"
+import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import styles from "./EnterAppScreen.module.css"
-import { openSignInFlow } from "./signInFlow"
-import type { ConfirmError } from "./signInTransition"
+import { openSignInFlow } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
+import { askRules } from "../../registration/askRules"
+import type { ConfirmError } from "@obsidion/wallet-features/flows/onboarding/signInTransition"
 
 /** The refusal for a passkey that opens no wallet: `NoWalletForPasskeyError`'s name. */
 const NO_WALLET = "NoWalletForPasskeyError"
@@ -83,7 +84,17 @@ export function EnterAppScreen() {
   })
   const flow = useScreenFlow(
     { navigate, params, nextRoute, gate: { gate, cancel: cancelGate } },
-    (latest) => openSignInFlow({ session: opened, origin: location.origin }, latest),
+    (latest) =>
+      openSignInFlow(
+        {
+          session: opened,
+          signIn: signInDeps(opened),
+          origin: location.origin,
+          rules: askRules,
+          dev: import.meta.env.DEV,
+        },
+        latest,
+      ),
   )
   const s = useStore(flow.state)
   const { refusal, confirming, reserved, shown: start, busy } = s
@@ -200,15 +211,10 @@ export function EnterAppScreen() {
                       onClick={showPasskeys}
                     />
                   )}
-                  <button
-                    type="button"
-                    className={`zkm-btn-reset ww-invite__link ${styles.otherTag}`}
-                    data-testid="enter-back"
-                    onClick={back}
-                  >
+                  <TextLink testId="enter-back" onClick={back} inline className={styles.otherTag}>
                     {/* Other cards' text says "go back", so only this one names the tag. */}
                     {noWallet ? copy.otherTag : copy.back}
-                  </button>
+                  </TextLink>
                 </>
               )
             }

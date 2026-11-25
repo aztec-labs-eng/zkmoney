@@ -19,6 +19,8 @@ export interface Fact {
   hint?: FactHint
   /** What the value is made of, in a box under the row that its chevron folds; open at first. */
   breakdown?: { label: string; value: string }[]
+  /** A line under the fact, across the box, as what a fee includes. */
+  note?: ReactNode
 }
 
 export interface FactBoxProps {
@@ -27,6 +29,8 @@ export interface FactBoxProps {
   head?: ReactNode
   /** `columns` sets each value beside its label, for facts that read as sentences. */
   layout?: "split" | "columns"
+  /** Facts under the others, past a divider, such as the total a move costs. */
+  summary?: Fact[]
 }
 
 /**
@@ -168,48 +172,70 @@ function BreakdownFact({
 }
 
 /** Label and value lines in a bordered box: cost, time, what was charged. */
-export function FactBox({ facts, head, layout = "split" }: FactBoxProps) {
+export function FactBox({ facts, head, layout = "split", summary }: FactBoxProps) {
   const columns = layout === "columns" ? " zkm-fact-box--columns" : ""
-  const rows = facts.map((fact, i) =>
-    fact.breakdown ? (
-      <BreakdownFact key={i} fact={{ ...fact, breakdown: fact.breakdown }} />
-    ) : (
-      <div key={i} className="zkm-fact-box__row">
-        <dt className="zkm-fact-box__label">
-          {fact.label}
-          {fact.hint && <FactHintButton hint={fact.hint} />}
-        </dt>
-        <dd className="zkm-fact-box__value">{fact.value}</dd>
-      </div>
-    ),
-  )
-  if (head === undefined) return <dl className={`zkm-sheet-card zkm-fact-box${columns}`}>{rows}</dl>
+  const rowsOf = (list: Fact[]) =>
+    list.map((fact, i) =>
+      fact.breakdown ? (
+        <BreakdownFact key={i} fact={{ ...fact, breakdown: fact.breakdown }} />
+      ) : (
+        <div
+          key={i}
+          className={
+            fact.note === undefined
+              ? "zkm-fact-box__row"
+              : "zkm-fact-box__row zkm-fact-box__row--noted"
+          }
+        >
+          <dt className="zkm-fact-box__label">
+            {fact.label}
+            {fact.hint && <FactHintButton hint={fact.hint} />}
+          </dt>
+          <dd className="zkm-fact-box__value">{fact.value}</dd>
+          {fact.note !== undefined && <dd className="zkm-fact-box__note">{fact.note}</dd>}
+        </div>
+      ),
+    )
+  const rows = rowsOf(facts)
+  if (head === undefined && summary === undefined)
+    return <dl className={`zkm-sheet-card zkm-fact-box${columns}`}>{rows}</dl>
   return (
     <div className="zkm-sheet-card zkm-fact-box">
-      {head}
-      <hr className="zkm-fact-box__divider" />
+      {head !== undefined && (
+        <>
+          {head}
+          <hr className="zkm-fact-box__divider" />
+        </>
+      )}
       <dl className={`zkm-fact-box__list${columns}`}>{rows}</dl>
+      {summary !== undefined && summary.length > 0 && (
+        <>
+          <hr className="zkm-fact-box__divider" />
+          <dl className={`zkm-fact-box__list${columns}`}>{rowsOf(summary)}</dl>
+        </>
+      )}
     </div>
   )
 }
 
 export interface InfoBoxProps {
+  /** Omit for a note that is one paragraph, as the explainer over a list. */
   title?: string
   children: ReactNode
-  /** note = something to know; alert = something went wrong and needs another try. */
-  tone?: "note" | "alert"
+  /** success = a check that passed, as a pasted address; alert = something went wrong. */
+  tone?: "info" | "success" | "alert"
 }
 
-/** A boxed note under a sheet's lead: calm blue-gray, or pink when something went wrong. */
-export function InfoBox({ title, children, tone = "note" }: InfoBoxProps) {
-  const alert = tone === "alert"
+/**
+ * A boxed note: calm blue-gray, green for a check that passed, or pink when something went wrong.
+ */
+export function InfoBox({ title, tone = "info", children }: InfoBoxProps) {
+  const toneClass = tone === "info" ? "" : ` zkm-info-box--${tone}`
+  const icon =
+    tone === "success" ? "check-circle" : tone === "alert" ? "alert-fill" : "information-fill"
   return (
-    <div className={alert ? "zkm-info-box zkm-info-box--alert" : "zkm-info-box"} role="note">
-      <Icon
-        name={alert ? "alert-fill" : "information-fill"}
-        size={16}
-        className="zkm-info-box__icon"
-      />
+    <div className={`zkm-info-box${toneClass}`} role="note">
+      <Icon name={icon} size={16} className="zkm-info-box__icon" />
       <div className="zkm-info-box__text">
         {title && <div className="zkm-info-box__title">{title}</div>}
         <div className="zkm-info-box__body">{children}</div>
@@ -229,7 +255,7 @@ export interface ChoiceCardProps {
   /** Pill after the label, e.g. "Recommended". */
   badge?: string
   disabled?: boolean
-  /** Help under the description, e.g. a `SheetLink`; its controls don't pick the card. */
+  /** Help under the description, e.g. a `TextLink`; its controls don't pick the card. */
   children?: ReactNode
 }
 

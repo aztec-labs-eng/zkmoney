@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
-import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core"
+import { ContactRow, Icon, NumberedStepRow, RowChevron, SecondaryPage } from "@obsidion/web-ds"
+import { useBack } from "../../../ui/hooks"
+import { isEtherfiContact, UNREAD } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
@@ -13,22 +15,27 @@ import { MethodOption } from "../../../ui/MethodOption/MethodOption"
 import { shortL1Addr } from "../../../ui/format"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
-import { PrivacyBadge, PrivacyPopover, PrivacyRatedModal } from "../PrivacyBadge/PrivacyBadge"
-import { useWalletPrivacy } from "../useWalletPrivacy"
-import { isEtherfiContact, useSavedL1WalletList } from "../../../session/savedL1Wallets"
-import { WITHDRAWAL_RECEIVE_ASSETS } from "../withdrawAssets"
-import type { BridgeOutChain } from "../bridgeOutQuote"
-import { UNREAD } from "../../fees/highFees"
-import { preferredBridgeChain } from "../../deposit/bridgeChains"
+import {
+  PrivacyBadge,
+  PrivacyPopover,
+  PrivacyRatedModal,
+} from "../../../ui/PrivacyBadge/PrivacyBadge"
+import { useWalletPrivacy } from "../../../session/useWalletPrivacy"
+import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
+import { WITHDRAWAL_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
+import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { preferredBridgeChain } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { useOxideTuple } from "../useOxideTuple"
-import { useFreshAddressAvailable } from "../freshAddressAvailability"
-import { useEtherfiAvailable } from "../etherfi"
-import etherfiCopy from "../etherfi.copy"
+import { useFreshAddressAvailable } from "../useSwapAvailability"
+import { useEtherfiAvailable } from "../useEtherfi"
+import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { WithdrawFlow } from "../WithdrawFlow/WithdrawFlow"
-import type { WithdrawFlowEntry, WithdrawLocationState } from "../../../session/routeStates"
-import type { WithdrawStart } from "../WithdrawFlow/withdrawStart"
-import { connectedRecipient } from "../WithdrawFlow/walletRecipient"
-import copy from "./WithdrawMethodScreen.copy"
+import type { WithdrawLocationState } from "../../../session/routeStates"
+import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
+import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
+import { connectedRecipient } from "@obsidion/wallet-features/flows/withdraw/walletRecipient"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.copy"
 import chainsCopy from "../../../ui/chains.copy"
 
 /** How to add a history-free account in the wallets users most often already hold. */
@@ -102,7 +109,7 @@ function FreshAddressHowTo() {
             ))}
           </div>
           <p className="ww-sheet__note">
-            A new account in a wallet you already own is fine: onchain it has no history. Your main
+            A new account in a wallet you already own is fine: onchain it has no activity. Your main
             account does.
           </p>
         </div>
@@ -115,7 +122,7 @@ function FreshAddressHowTo() {
 function useReportPickerOpened() {
   const atPicker = useMatch("/withdraw") !== null
   const reported = useRef(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (!atPicker || reported.current) return
     reported.current = true
@@ -176,6 +183,7 @@ export function WithdrawMethodScreen({
   )
   const location = useLocation()
   const navigate = useNavigate()
+  const back = useBack("/")
   const requested = (location.state as WithdrawLocationState | null)?.withdraw
   const [flow, setFlow] = useState<WithdrawFlowEntry | undefined>(start?.entry ?? requested)
   const segment = useMatch("/withdraw/:entry")?.params.entry
@@ -240,8 +248,12 @@ export function WithdrawMethodScreen({
   )
 
   return (
-    <div className="ww-move-landing ww-move-landing--withdraw">
-      <h1>{copy.title}</h1>
+    <SecondaryPage
+      title={copy.title}
+      back={{ label: copy.back, onClick: back }}
+      width="wide"
+      className="ww-move-landing ww-move-landing--withdraw"
+    >
       {available !== undefined && etherfi !== undefined && (
         <>
           {(available || routes.length > 0) && (
@@ -257,7 +269,11 @@ export function WithdrawMethodScreen({
                   >
                     <IconStack front>
                       {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
-                        <CoinIcon key={asset.id} token={asset} size={26} />
+                        <CoinIcon
+                          key={asset.id}
+                          token={{ icon: receiveAssetIcon(asset.id) }}
+                          size={26}
+                        />
                       ))}
                     </IconStack>
                   </MethodOption>
@@ -393,6 +409,6 @@ export function WithdrawMethodScreen({
         </>
       )}
       {ratedOpen && <PrivacyRatedModal onClose={() => setRatedOpen(false)} />}
-    </div>
+    </SecondaryPage>
   )
 }

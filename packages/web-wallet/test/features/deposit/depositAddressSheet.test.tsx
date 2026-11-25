@@ -3,9 +3,12 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
+import { passThroughScreener } from "@obsidion/front-core"
+import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
+import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
 import { fmt } from "../../../src/lib/fmt"
+import sheetCopy from "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
 import { testScreenings } from "../../support/page"
 
@@ -31,9 +34,7 @@ const capacity = vi.hoisted(() => ({
 vi.mock("../../../src/features/deposit/depositArrival", () => ({
   useDepositArrivalMinutes: () => 5,
 }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
-)
+const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
@@ -44,7 +45,7 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 }))
 vi.mock("../../../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => false }))
 // The mainnet coin list: DAI settles, USDC and USDT are swapped into it.
-vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { MAINNET_DAI, mainnetTokens, mockLoadDepositFacts } = await import(
     "../../support/depositTokens"
   )
@@ -70,9 +71,9 @@ const { openDepositSheet, depositAddressSheet } = await import("../../support/de
 const { forceSipaDeposit } = await import("../../support/sipaDeposits")
 const { MAINNET_DAI } = await import("../../support/depositTokens")
 const { default: addressCopy } = await import(
-  "../../../src/features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
+  "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
 )
-const { default: sendCopy } = await import("../../../src/features/deposit/sendFromWallet.copy")
+const { default: sendCopy } = await import("@obsidion/wallet-features/deposit/sendFromWallet.copy")
 
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)
 const button = (text: string) =>
@@ -85,8 +86,12 @@ const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
-    openTestSession({ wallet: aztec.obsidionWallet, contractService: {}, sipaAddresses: gateway })
-      .registrations.ready,
+    openTestSession({
+      capacity: capacityFake,
+      wallet: aztec.obsidionWallet,
+      contractService: {},
+      sipaAddresses: gateway,
+    }).registrations.ready,
 )
 afterEach(closeSession)
 
@@ -108,6 +113,8 @@ describe("DepositScreen with the address sheet", () => {
   const openCoin = openDepositSheet
   const closeSheet = () =>
     act(async () => sheet()!.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click())
+  // The copied note ends on the first Page clock second past COPIED_MS, so a wait past it ticks a
+  // second more.
   const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 
   beforeEach(async () => {
@@ -138,7 +145,7 @@ describe("DepositScreen with the address sheet", () => {
     await render()
     await openCoin("DAI")
     await act(async () => byTestId("deposit-copy")!.click())
-    await tick(2000)
+    await tick(COPIED_MS + 1_000)
     held.mockResolvedValue(50n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 
@@ -160,7 +167,7 @@ describe("DepositScreen with the address sheet", () => {
     await render()
     await openCoin("DAI")
     await act(async () => byTestId("deposit-copy")!.click())
-    await tick(2000)
+    await tick(COPIED_MS + 1_000)
     held.mockResolvedValue(50n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
     expect(shownBlock()!.textContent).toContain(sendCopy.arriving.chip)
@@ -186,10 +193,10 @@ describe("DepositScreen with the address sheet", () => {
     await render()
     await openCoin("USDC")
     await act(async () => byTestId("deposit-copy")!.click())
-    expect(byTestId("deposit-copy")!.textContent).toBe("Address copied!")
+    expect(byTestId("deposit-copy")!.textContent).toBe(sheetCopy.copiedCta)
     await closeSheet()
     await openCoin("USDC")
-    await tick(2000)
+    await tick(COPIED_MS + 1_000)
     expect(sheet()!.textContent).toContain("Send USDC to this address")
     expect(sheet()!.textContent).not.toContain("Waiting for your USDC")
     expect(byTestId("deposit-copy")).not.toBeNull()
@@ -200,7 +207,7 @@ describe("DepositScreen with the address sheet", () => {
     await render()
     await openCoin("USDC")
     await act(async () => byTestId("deposit-copy")!.click())
-    await tick(2000)
+    await tick(COPIED_MS + 1_000)
 
     held.mockRejectedValueOnce(new Error("rpc down"))
     await act(async () => byTestId("deposit-check-again")!.click())
@@ -224,7 +231,7 @@ describe("DepositScreen with the address sheet", () => {
     await render()
     await openCoin("DAI")
     await act(async () => byTestId("deposit-copy")!.click())
-    await tick(2000)
+    await tick(COPIED_MS + 1_000)
     held.mockResolvedValue(BigInt(LIMIT + 100) * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 

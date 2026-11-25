@@ -37,9 +37,9 @@ const FIELDS: Field[] = [
     short: "node",
     placeholder: BUILT_IN,
     hints: [
-      "How the wallet reads the Aztec Network and sends transactions. Any node serving the same network works.",
-      "The node's operator sees your IP address and can tell which transactions your wallet sends and receives, but not what is in them.",
-      "Switching starts a fresh sync of your history for this node. Your history on the default node is kept.",
+      "How the wallet reads the Aztec Network and sends payments. Any node serving the same network works.",
+      "The node's operator sees your IP address and can tell which payments your wallet sends and receives, but not what is in them.",
+      "Switching starts a fresh sync of your activity for this node. Your activity on the default node is kept.",
     ],
   },
   {
@@ -48,8 +48,8 @@ const FIELDS: Field[] = [
     short: "old node",
     placeholder: CONFIGURED,
     hints: [
-      "Only used to upgrade funds from the old network: how the wallet reads the version being retired. Any node serving that network works.",
-      "Switching starts a fresh sync of your history on the old network for this node.",
+      "Only used to upgrade money from the old network: how the wallet reads the version being retired. Any node serving that network works.",
+      "Switching starts a fresh sync of your activity on the old network for this node.",
     ],
   },
   {
@@ -236,7 +236,7 @@ export function EndpointFields({
               <input
                 id={id}
                 type="url"
-                className="ww-endpoints__input"
+                className="zkm-field-focus ww-endpoints__input"
                 placeholder={host ? `Default: ${host}` : field.placeholder}
                 value={values[field.kind]}
                 autoComplete="off"
@@ -267,7 +267,7 @@ export function EndpointFields({
                 <input
                   id="endpoint-nodeApiKey"
                   type="text"
-                  className="ww-endpoints__input ww-endpoints__input--secret"
+                  className="zkm-field-focus ww-endpoints__input ww-endpoints__input--secret"
                   placeholder="Leave blank if your node needs no key"
                   value={apiKey}
                   autoComplete="off"

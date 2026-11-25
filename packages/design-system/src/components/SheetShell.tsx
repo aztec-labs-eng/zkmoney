@@ -13,16 +13,18 @@ export interface SheetAction {
 
 /**
  * key = a step of a flow; ready = a step done, the flow going on; protected = an account's
- * passkeys in place; warning = a wait or a fix; error = a failure; success = done.
+ * passkeys in place; warning = a wait or a fix; error = a failure; success = done;
+ * added = something saved, as a new contact.
  */
-export type SheetHero = "key" | "ready" | "protected" | "warning" | "error" | "success"
+export type SheetHero = "key" | "ready" | "protected" | "warning" | "error" | "success" | "added"
 
 const HERO_BADGE = { key: "key-fill", ready: "check" } as const
 
 export interface SheetShellProps {
   /** Small caps line above the hero, e.g. "Step 2 of 4". */
   eyebrow?: string
-  hero: SheetHero
+  /** Omit for a step that opens on its title alone. */
+  hero?: SheetHero
   title: string
   lead?: ReactNode
   /** Boxes under the lead, stacked 12px apart. */
@@ -35,6 +37,8 @@ export interface SheetShellProps {
   note?: string
   /** A quiet line under the primary, e.g. that a payment is final. */
   footnote?: string
+  /** Keeps the title clear of the host's back and close buttons on its row. */
+  titleInset?: boolean
   ref?: Ref<HTMLDivElement>
 }
 
@@ -59,6 +63,12 @@ function SheetHeroMark({ hero }: { hero: SheetHero }) {
       return <Icon name="x-mark" size={48} color="var(--accent-pink)" />
     case "success":
       return <Icon name="check-micro" size={48} color="var(--accent-green)" />
+    case "added":
+      return (
+        <span className="zkm-sheet-shell__key" aria-hidden>
+          <Icon name="check" size={28} color="#fff" />
+        </span>
+      )
   }
 }
 
@@ -76,13 +86,17 @@ export function SheetShell({
   secondary,
   note,
   footnote,
+  titleInset = false,
   ref,
 }: SheetShellProps) {
   return (
-    <div className="zkm-sheet-shell" ref={ref}>
+    <div
+      className={titleInset ? "zkm-sheet-shell zkm-sheet-shell--title-inset" : "zkm-sheet-shell"}
+      ref={ref}
+    >
       <div className="zkm-sheet-shell__head">
         {eyebrow && <p className="zkm-sheet-shell__eyebrow">{eyebrow}</p>}
-        <SheetHeroMark hero={hero} />
+        {hero && <SheetHeroMark hero={hero} />}
         <div className="zkm-sheet-shell__titles">
           <h2 className="zkm-gradient-text zkm-gradient-text--title zkm-sheet-shell__title">
             {title}
@@ -92,7 +106,7 @@ export function SheetShell({
       </div>
       {children && <div className="zkm-sheet-shell__body">{children}</div>}
       {(primary || secondary) && (
-        <div className="zkm-sheet-shell__actions">
+        <SheetActions>
           {note && <p className="zkm-sheet-shell__note">{note}</p>}
           {primary && (
             <PrimaryGradientButton
@@ -116,8 +130,27 @@ export function SheetShell({
               {secondary.label}
             </button>
           )}
-        </div>
+        </SheetActions>
       )}
+    </div>
+  )
+}
+
+export interface SheetActionsProps {
+  children: ReactNode
+  className?: string
+}
+
+/**
+ * A sheet's actions, pinned to the bottom of its scrolling card while the content scrolls under
+ * them. The host sets `--sheet-actions-inset` to its bottom padding.
+ */
+export function SheetActions({ children, className }: SheetActionsProps) {
+  return (
+    <div
+      className={className ? `zkm-sheet-shell__actions ${className}` : "zkm-sheet-shell__actions"}
+    >
+      {children}
     </div>
   )
 }
@@ -137,28 +170,5 @@ export function SheetCard({ label, children }: SheetCardProps) {
       <h3 className="zkm-sheet-card-group__label">{label}</h3>
       {box}
     </section>
-  )
-}
-
-export interface SheetLinkProps {
-  label: string
-  /** Opens in a new tab, so the flow underneath survives. */
-  href?: string
-  onClick?: () => void
-}
-
-/** Underlined text link on a sheet. */
-export function SheetLink({ label, href, onClick }: SheetLinkProps) {
-  if (href) {
-    return (
-      <a className="zkm-sheet-link" href={href} target="_blank" rel="noreferrer" onClick={onClick}>
-        {label}
-      </a>
-    )
-  }
-  return (
-    <button type="button" className="zkm-btn-reset zkm-sheet-link" onClick={onClick}>
-      {label}
-    </button>
   )
 }

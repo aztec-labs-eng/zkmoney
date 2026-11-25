@@ -1,6 +1,7 @@
 /**
- * The shell's Log out refuses while a registration claim is in flight, and its theme control writes
- * the page theme. The view decides both, so they are pinned here.
+ * The shell's Log out, in the phone account menu, refuses while a registration claim is in flight,
+ * and its tab bar switches tabs through the press guard, even while the upgrade check runs. The view
+ * decides both, so they are pinned here.
  */
 import { act, type ReactNode } from "react"
 import { seedDeviceKeys, testPage, testCore } from "../support/page"
@@ -13,7 +14,6 @@ const state = vi.hoisted(() => ({
   unlocked: true,
   handle: "alice" as string | undefined,
   owed: false,
-  blocked: false,
   onboarded: true,
   launcher: false,
   phone: true,
@@ -22,26 +22,39 @@ const state = vi.hoisted(() => ({
   /** Actions that must wait for the upgrade, and every action a press asked for. */
   upgrade: new Set<string>(),
   asked: [] as string[],
+  /** Presses go through the real press guard, which reads the session's upgrade check. */
+  realGuard: false,
+  /** How many times the upgrade sheet was asked for, as of the last render. */
+  sheets: 0,
   /** The tab bar's change handler from the last render. */
   onTabChange: null as ((name: string, change: { replace: boolean }) => boolean | void) | null,
   /** The router's path from the last render, and a Back press. */
   path: "",
   back: null as (() => void) | null,
+  go: null as ((to: string) => void) | null,
 }))
-vi.mock("../../src/features/actionGate", () => ({
-  useActionGuard: () => (action: string, run: () => void) => {
-    state.asked.push(action)
-    if (!state.upgrade.has(action)) run()
-  },
-}))
+vi.mock("../../src/features/actionGate", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../src/features/actionGate")>()
+  return {
+    ...real,
+    useActionGuard: (): ReturnType<typeof real.useActionGuard> => {
+      const guard = real.useActionGuard()
+      return (action, run, options) => {
+        state.asked.push(action)
+        if (state.realGuard) guard(action, run, options)
+        else if (!state.upgrade.has(action)) run()
+      }
+    },
+  }
+})
 vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
-  openRegistration: () => null,
   useRegistrationTagChangeable: () => false,
   useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => state.owed,
 }))
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientInitialAvatar: () => null,
   Icon: () => null,
   Toast: ({ message, onDismiss }: { message: string; onDismiss: () => void }) => (
@@ -73,11 +86,7 @@ vi.mock("../../src/features/scan/ScannerModal", () => ({
   ),
 }))
 vi.mock("../../src/features/scan/scanPayload", () => ({ scanPayload: vi.fn() }))
-vi.mock("../../src/features/identity/logout", () => ({ logout: state.logout }))
-vi.mock("../../src/features/registration/webRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/registration/webRegistration")>()),
-  isLogoutBlockedByRegistration: () => state.blocked,
-}))
+vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
 vi.mock("../../src/features/contacts/TagSearchBar", () => ({
   TagSearchBar: ({
     autoFocus,
@@ -111,20 +120,21 @@ vi.mock("../../src/ui/LogoutBlockedModal", () => ({
   ),
 }))
 import { SidebarLayout } from "../../src/ui/AppShell/AppShell"
-import {
-  activeNamespace,
-  closeSession,
-  openedSession,
-  switchSession,
-} from "../../src/session/session"
+import { activeNamespace, closeSession, switchSession } from "../../src/session/session"
 import shellCopy from "../../src/ui/AppShell/AppShell.copy"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
+import { pendingRecord, seedRegistration } from "../support/registrationFixtures"
+import { ESCALATION_MAX_AGE_MS } from "@obsidion/front-core"
+import { REQUESTS_PATH } from "../../src/features/requests/nonContactView"
+import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
+
+const ADDRESS = "0x123"
 
 /** The session's identity, and the passkey record that entered it while `state.onboarded`. */
 async function seedIdentityState() {
-  const identity = { handle: state.handle, address: "0x123" }
+  const identity = { handle: state.handle, address: ADDRESS }
   if (state.onboarded) return seedOnboarded(identity, "localhost")
   await setIdentity(identity)
   await seedDeviceKeys({ passkeyMap: null })
@@ -144,10 +154,20 @@ const click = (label: string) =>
     button(label).click()
   })
 const menu = () => host.querySelector<HTMLDialogElement>("dialog")
+/** The phone top bar's account button, which opens the account menu. */
+const openAccountMenu = () =>
+  act(() => {
+    const prefix = shellCopy.accountMenuButton.split("{")[0]
+    ;[...host.querySelectorAll<HTMLButtonElement>("button")]
+      .find((b) => b.getAttribute("aria-label")?.startsWith(prefix))!
+      .click()
+  })
 function Location() {
   const navigate = useNavigate()
   state.path = useLocation().pathname
   state.back = () => navigate(-1)
+  state.go = (to) => navigate(to)
+  state.sheets = useMigrationDialogRequest()
   return null
 }
 const render = () =>
@@ -169,11 +189,11 @@ beforeEach(async () => {
   await saveSetting(deviceDb, "analyticsConsent", false)
   state.upgrade = new Set()
   state.asked = []
+  state.realGuard = false
   state.phone = true
   state.unlocked = true
   state.handle = "alice"
   state.owed = false
-  state.blocked = false
   state.onboarded = true
   state.launcher = false
   state.listeners.clear()
@@ -220,9 +240,17 @@ afterEach(() => {
 describe("logout gate", () => {
   const dialog = (label: string) => host.querySelector(`[role="dialog"][aria-label="${label}"]`)
   const openLogout = () => {
-    click("Open menu")
-    click("Log out")
+    openAccountMenu()
+    click(shellCopy.logOut)
   }
+  /** A claim for the signed-in account under another tag, opened now: it holds logout. */
+  const claimInFlight = () => act(() => seedRegistration(pendingRecord({ l2Address: ADDRESS })))
+  /** The claim confirms, which the shell re-renders on. */
+  const claimSettles = () =>
+    act(() => seedRegistration(pendingRecord({ l2Address: ADDRESS, phase: "confirmed" })))
+  /** The claim outlives its retries and no longer holds logout, which nothing re-renders on. */
+  const claimEscalates = () => vi.setSystemTime(Date.now() + ESCALATION_MAX_AGE_MS + 1)
+  afterEach(() => vi.useRealTimers())
 
   it("confirms and logs out when no claim is in flight", () => {
     render()
@@ -234,9 +262,9 @@ describe("logout gate", () => {
     expect(state.logout).toHaveBeenCalledTimes(1)
   })
 
-  it("refuses while a claim is in flight and never reaches logout", () => {
-    state.blocked = true
+  it("refuses while a claim is in flight and never reaches logout", async () => {
     render()
+    await claimInFlight()
     openLogout()
     expect(menu()).toBeNull()
     expect(dialog("Registration in progress")).not.toBeNull()
@@ -246,24 +274,25 @@ describe("logout gate", () => {
     expect(state.logout).not.toHaveBeenCalled()
   })
 
-  it("reads the claim at the click, not at the last render", () => {
+  it("reads the claim at the click, not at the last render", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
     render()
-    click("Open menu")
-    state.blocked = true
+    openAccountMenu()
+    await claimInFlight()
     click("Log out")
     expect(dialog("Registration in progress")).not.toBeNull()
     click("OK")
-    click("Open menu")
-    state.blocked = false
+    openAccountMenu()
+    claimEscalates()
     click("Log out")
     expect(dialog("Log out")).not.toBeNull()
   })
 
-  it("keeps the open popup when the claim settles underneath it", () => {
-    state.blocked = true
+  it("keeps the open popup when the claim settles underneath it", async () => {
     render()
+    await claimInFlight()
     openLogout()
-    state.blocked = false
+    await claimSettles()
     render()
     expect(dialog("Registration in progress")).not.toBeNull()
     expect(dialog("Log out")).toBeNull()
@@ -272,26 +301,14 @@ describe("logout gate", () => {
     expect(dialog("Log out")).not.toBeNull()
   })
 
-  it("leaves a locked wallet's Log out alone even with a claim in flight", () => {
+  it("leaves a locked wallet's Log out alone even with a claim in flight", async () => {
     state.unlocked = false
-    state.blocked = true
     render()
+    await claimInFlight()
     openLogout()
     expect(dialog("Log out")).not.toBeNull()
     click("Confirm logout")
     expect(state.logout).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe("theme control", () => {
-  it("switches the page theme from the phone menu, naming the theme it switches to", () => {
-    render()
-    const theme = openedSession.get()!.page.theme.current
-    click(shellCopy.openMenu)
-    click(shellCopy.theme.light)
-    expect(theme.get()).toBe("light")
-    click(shellCopy.theme.dark)
-    expect(theme.get()).toBe("dark")
   })
 })
 
@@ -307,37 +324,66 @@ describe("tab bar", () => {
   const back = () => act(() => state.back!())
 
   it("counts a tab change only when the guard lets it through", () => {
-    state.upgrade.add("withdraw")
+    state.upgrade.add("requests")
     render()
-    expect(change("/send")).toBe(true)
-    expect(change("/withdraw")).toBe(false)
-    expect(state.asked).toEqual(["send", "withdraw"])
+    expect(change("/wallet")).toBe(true)
+    expect(change("/requests")).toBe(false)
+    expect(state.asked).toEqual(["requests"])
   })
 
   it("counts the activation gate's redirect to Deposit only when it leaves another tab", () => {
     state.owed = true
     render()
-    expect(change("/send")).toBe(true)
-    expect(change("/withdraw")).toBe(false)
+    expect(change("/requests")).toBe(true)
+    expect(change("/requests")).toBe(false)
   })
 
   it("leaves one history entry per drag, through the guard and a plain navigation", () => {
     render()
-    change("/send")
+    change("/wallet")
     change("/requests", true)
     change("/", true)
-    expect(state.asked).toEqual(["send", "requests"])
+    expect(state.asked).toEqual(["requests"])
     back()
     expect(state.path).toBe("/")
+  })
+
+  it("switches tabs before the upgrade check answers, while a Receive press waits in the sheet", () => {
+    state.realGuard = true
+    render()
+    const before = state.sheets
+    click(shellCopy.receiveCode)
+    expect(state.path).toBe("/")
+    expect(state.sheets).toBe(before + 1)
+    expect(change(REQUESTS_PATH)).toBe(true)
+    expect(state.path).toBe(REQUESTS_PATH)
+    expect(state.sheets).toBe(before + 1)
   })
 
   it("leaves one history entry per drag that the activation gate redirects", () => {
     state.owed = true
     render()
-    change("/send")
-    change("/withdraw", true)
+    change("/wallet")
+    change("/requests", true)
     expect(state.path).toBe("/deposit")
     back()
     expect(state.path).toBe("/")
+  })
+})
+
+describe("page scroll", () => {
+  const go = (to: string) => act(() => state.go!(to))
+  const scroller = () => host.querySelector<HTMLElement>(".ww-main")!
+
+  it("opens a new page at its top, and keeps the place on a change within the page", () => {
+    state.phone = false
+    render()
+    go("/settings")
+    scroller().scrollTop = 400
+    go("/activity")
+    expect(scroller().scrollTop).toBe(0)
+    scroller().scrollTop = 400
+    go("/activity?filter=sent")
+    expect(scroller().scrollTop).toBe(400)
   })
 })

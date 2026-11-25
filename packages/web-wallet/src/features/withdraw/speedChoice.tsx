@@ -3,18 +3,11 @@
  * choice, prices its fee with `pricedTip`, then settles the tip it burns against what it can afford.
  */
 import { useState } from "react"
-import {
-  fasterIsWorthIt,
-  useFasterWithdrawal,
-  type FasterWithdrawal,
-  type WithdrawalEta,
-} from "./useFasterWithdrawal"
-import {
-  WithdrawalSpeedChecking,
-  WithdrawalSpeedPicker,
-  type WithdrawalSpeed,
-} from "./WithdrawalSpeedPicker"
-import { formatPublicLimit } from "../limits/publicLimit"
+import { fasterIsWorthIt, type FasterWithdrawal, type WithdrawalEta } from "@obsidion/front-core"
+import { useFasterWithdrawal } from "./useFasterWithdrawal"
+import { WithdrawalSpeedChecking, WithdrawalSpeedPicker } from "./WithdrawalSpeedPicker"
+import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 export const FASTER_BLOCKED_COPY = "The amount can't cover the tip"
 /** Why Faster is refused where the tip rides on top of the amount. */

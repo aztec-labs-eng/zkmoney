@@ -17,16 +17,16 @@ import {
 } from "@obsidion/passkey-web"
 import { APPLE_ICLOUD_AAGUID } from "@obsidion/core/constants"
 import { EcdsaK256AlphaAuthProvider, pubkeyHexOf, RotationRouteNotLiveError } from "@obsidion/sdk"
+import type { EntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import type { Address, Hex } from "viem"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { DEMO_SIGNING_KEY_HEX } from "../../../src/dev/demoFixtures"
-import type { EntryFacts } from "../../../src/features/backupPasskey/backupPasskeyFacts"
 import { CAPTURE_OFFER } from "./faster-offer"
 import type {
   BackupScreenId,
   BackupScreenInput,
   EntryInput,
-} from "../../../src/features/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 
 /*
  * `?backupFixture=<name>` opens the Passkeys sheet on one screen of the backup passkey flow. Each

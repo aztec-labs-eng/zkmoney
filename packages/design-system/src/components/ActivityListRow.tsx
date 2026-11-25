@@ -43,7 +43,7 @@ export const STATUS_STYLE = {
   "Deposit failed": "failed",
   "Expired": "failed",
   "Needs recovery": "failed",
-  "Funds not sent": "failed",
+  "Money not sent": "failed",
   "Cancelled": "cancelled",
   "Recovered": "cancelled",
   "Reclaimed": "cancelled",
@@ -66,9 +66,9 @@ export const STATUS_STYLE = {
   "Waiting for approval": "pending",
   "Approved": "pending",
   // A deposit on its way in.
-  "Awaiting funds": "pending",
+  "Waiting for deposit": "pending",
   "Receiving": "pending",
-  "Crediting": "pending",
+  "Updating balance": "pending",
   // A paylink refund on its way back to the creator.
   "Cancelling": "pending",
   "Reclaiming": "pending",
@@ -178,8 +178,10 @@ export function ActivityListRow({
             <button
               key={a.title}
               type="button"
-              className={`zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--${
-                a.actionStyle ?? "neutral"
+              className={`zkm-btn-reset zkm-pressable zkm-hover zkm-activity-action ${
+                a.actionStyle === "gradient"
+                  ? "zkm-gradient-button"
+                  : "zkm-activity-action--neutral"
               }`}
               disabled={a.isLoading || a.isDisabled}
               aria-busy={a.isLoading || undefined}

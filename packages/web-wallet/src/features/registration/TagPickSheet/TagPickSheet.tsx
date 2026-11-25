@@ -1,13 +1,17 @@
 import type { ReactNode } from "react"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { useSession } from "../../../session/session"
 import { Modal } from "../../../ui/Modal"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { TagAvailabilityNotes } from "../TagAvailabilityNotes/TagAvailabilityNotes"
-import { openTagPickFlow, type TagPickDeps } from "../tagPickFlow"
-import copy from "./TagPickSheet.copy"
+import {
+  openTagPickFlow,
+  type TagPickDeps,
+} from "@obsidion/wallet-features/flows/registration/tagPickFlow"
+import { fireOnboardingEvent } from "../../../lib/analytics"
+import copy from "@obsidion/wallet-features/registration/TagPickSheet/TagPickSheet.copy"
 import styles from "./TagPickSheet.module.css"
 
 type Flow = ReturnType<typeof openTagPickFlow>
@@ -33,7 +37,9 @@ export function TagPickSheet(props: {
   children: (view: View) => ReactNode
 }) {
   const { page } = useSession()
-  const flow = useScreenFlow(undefined, () => openTagPickFlow({ ...props.flow, page }))
+  const flow = useScreenFlow(undefined, () =>
+    openTagPickFlow({ ...props.flow, page, fire: fireOnboardingEvent }),
+  )
   const state = useStore(flow.view)
   const { typed, name, status, checking, available, busy, error } = state
   const errorNote = error !== undefined && (
@@ -55,7 +61,7 @@ export function TagPickSheet(props: {
       </GradientText>
       <Field className={styles.name}>
         {props.fieldLabel && <span className="ww-invite-field__label">{props.fieldLabel}</span>}
-        <span className={`ww-invite-field__input ${styles.field}`}>
+        <span className={`ww-invite-field__input zkm-field-focus ${styles.field}`}>
           <span>{copy.at}</span>
           <input
             aria-label={props.input.label}

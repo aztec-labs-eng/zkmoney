@@ -47,6 +47,7 @@ import {
   recoverFromSettings,
   waitForDepositAddress,
   walletBalance,
+  openCreatePaymentLink,
 } from "../support/wallet"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
@@ -710,7 +711,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
         description: tinyLine,
       })
     await bell.click()
-    await page.locator(".ww-notifications__row", { hasText: tinyLine }).click()
+    await page.locator(".zkm-notification-row__open", { hasText: tinyLine }).click()
     const list = page.getByTestId("migration-residuals-modal")
     await expect(list).toContainText("can't be moved now")
     // Past the sheet's entry animation.
@@ -790,10 +791,10 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
 
 /** Creates a payment link for `amount` dollars from Home and waits for it to land on chain. */
 async function createPaylink(page: Page, amount: string): Promise<void> {
-  await page.getByRole("button", { name: "Create payment link" }).click()
+  await openCreatePaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill(amount)
   await page.getByRole("button", { name: "Next" }).click()
-  await page.getByRole("button", { name: "Confirm" }).click()
+  await page.getByRole("button", { name: "Review" }).click()
   await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
     timeout: 180_000,
   })
@@ -832,11 +833,11 @@ function watchAnalyticsPrompt(page: Page, seen: Page[]): () => void {
   return () => clearInterval(timer)
 }
 
-/** The "Funds on an old version" entry, as the bell lists it; a dismissed entry is not listed. */
+/** The "Money on an old version" entry, as the bell lists it; a dismissed entry is not listed. */
 async function residualsRow(
   page: Page,
 ): Promise<{ title: string; description: string } | undefined> {
-  return (await bellEntries(page)).find((entry) => entry.title === "Funds on an old version")
+  return (await bellEntries(page)).find((entry) => entry.title === "Money on an old version")
 }
 
 interface RunRecord {
@@ -1020,16 +1021,16 @@ async function sweepByHand(page: Page, l1: PublicClient, sipa: Address) {
   await page.keyboard.press("Escape")
   await navigateTo(page, "Activity")
   // Activity lists the newest row first, once the sync sees the funds.
-  const sweepManually = page.getByRole("button", { name: "Sweep manually" })
+  const sweepManually = page.getByRole("button", { name: "Add to balance" })
   await expect(async () => {
     if (await page.getByRole("dialog").count()) await page.keyboard.press("Escape")
     await page.getByRole("button", { name: "Open deposit details" }).first().click()
     await expect(sweepManually).toBeVisible({ timeout: 5_000 })
   }).toPass({ timeout: 300_000, intervals: [5_000] })
   await sweepManually.click()
-  const sheet = page.getByRole("dialog").filter({ hasText: "Sweep now" }).last()
+  const sheet = page.getByRole("dialog").filter({ hasText: "Finish deposit" }).last()
   await connectInjectedWallet(page, sheet)
-  await sheet.getByRole("button", { name: "Sweep now" }).click({ timeout: 120_000 })
+  await sheet.getByRole("button", { name: "Finish deposit" }).click({ timeout: 120_000 })
   await expect
     .poll(async () => (await sweeps(l1, sipa)).length, { timeout: 300_000, intervals: [2_000] })
     .toBe(1)

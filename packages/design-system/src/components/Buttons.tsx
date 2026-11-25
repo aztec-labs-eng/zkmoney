@@ -83,7 +83,7 @@ export function PrimaryGradientButton({
         tabIndex={disabled ? -1 : 0}
         aria-disabled={disabled || undefined}
         className={[
-          "zkm-btn-reset zkm-pressable zkm-primary-btn",
+          "zkm-btn-reset zkm-pressable zkm-hover zkm-primary-btn",
           `zkm-primary-btn--${buttonStyle}`,
           disabled ? "zkm-primary-btn--disabled" : "",
           className,
@@ -91,7 +91,7 @@ export function PrimaryGradientButton({
           .filter(Boolean)
           .join(" ")}
         // Glass pins display:inline-block inline; restore the class's flex centering via the style prop.
-        style={{ display: "flex", background: glass.tint, ...style }}
+        style={{ display: "flex", backgroundColor: glass.tint, ...style }}
         optics={glass.optics}
         onClick={disabled ? undefined : onClick}
         onKeyDown={(e) => {
@@ -110,8 +110,8 @@ export function PrimaryGradientButton({
       type="button"
       data-testid={testId}
       className={[
-        "zkm-btn-reset zkm-pressable zkm-primary-btn",
-        `zkm-primary-btn--${buttonStyle}`,
+        "zkm-btn-reset zkm-pressable zkm-hover zkm-primary-btn",
+        buttonStyle === "gradient" ? "zkm-gradient-button" : `zkm-primary-btn--${buttonStyle}`,
         disabled ? "zkm-primary-btn--disabled" : "",
         className,
       ]
@@ -160,16 +160,19 @@ export interface GradientToggleProps {
   isOn: boolean
   onChange?: (on: boolean) => void
   className?: string
+  /** Names the switch when no visible label is tied to it, as the label of the row it ends. */
+  ariaLabel?: string
 }
 
-/** Pill on/off toggle — brand-gradient track when on. 64x28 track, 24px knob. */
-export function GradientToggle({ isOn, onChange, className }: GradientToggleProps) {
+/** Pill on/off toggle — brand-gradient track when on. 64x28 track, 39x24 knob. */
+export function GradientToggle({ isOn, onChange, className, ariaLabel }: GradientToggleProps) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={isOn}
-      className={["zkm-btn-reset zkm-toggle", isOn ? "zkm-toggle--on" : "", className]
+      aria-label={ariaLabel}
+      className={["zkm-btn-reset zkm-hover zkm-toggle", isOn ? "zkm-toggle--on" : "", className]
         .filter(Boolean)
         .join(" ")}
       onClick={() => onChange?.(!isOn)}
@@ -190,13 +193,19 @@ export interface HomeQuickAction {
 
 export interface HomeQuickActionsRowProps {
   actions: HomeQuickAction[]
+  /** "md" (default) shares the row's width; "lg" is a fixed 64px tile in a 70px column. */
+  size?: "md" | "lg"
   className?: string
 }
 
 /** Home-screen quick-action tiles: icon tile + caption below, equal widths. */
-export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowProps) {
+export function HomeQuickActionsRow({ actions, size = "md", className }: HomeQuickActionsRowProps) {
   return (
-    <div className={["zkm-quick-actions", className].filter(Boolean).join(" ")}>
+    <div
+      className={["zkm-quick-actions", size === "lg" && "zkm-quick-actions--lg", className]
+        .filter(Boolean)
+        .join(" ")}
+    >
       {actions.map((a) => (
         <button
           key={a.title}
@@ -211,7 +220,7 @@ export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowP
           <span className="zkm-quick-action__tile">
             <Icon
               name={a.icon}
-              size={26}
+              size={size === "lg" ? 32 : 26}
               color={a.disabled ? "rgba(var(--ink-rgb), 0.35)" : "var(--text-secondary)"}
             />
           </span>

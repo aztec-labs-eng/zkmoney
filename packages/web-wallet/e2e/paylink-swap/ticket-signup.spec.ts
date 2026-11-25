@@ -18,7 +18,7 @@ import {
   storedRegistrationTerms,
 } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
-import { walletBalance } from "../support/wallet"
+import { walletBalance, homeScreen, openCreatePaymentLink } from "../support/wallet"
 
 type StoredBurn = { recipient: string; phase: string; l2TxHash?: string; error?: string }
 
@@ -37,11 +37,11 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
   forwardBrowserProblems(page, "creator")
   const creatorAddress = await onboard(page, suiteHandle("gtc"), FLOW_TIMEOUT)
   await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
-  await page.getByRole("button", { name: "Create payment link" }).click()
+  await openCreatePaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill("20")
   await page.getByLabel("Add note (optional)").fill("golden ticket")
   await page.getByRole("button", { name: "Next" }).click()
-  await page.getByRole("button", { name: "Confirm", exact: true }).click()
+  await page.getByRole("button", { name: "Review", exact: true }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
   await raceErrorModal(page, "Date created")
@@ -79,7 +79,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     await expect(visitor.getByTestId("phone-steps")).toBeVisible({ timeout: 60_000 })
     await expect(visitor.getByRole("heading", { name: "Get instant access" })).toHaveCount(0)
     // Continue opens the browser's prompt with no second sheet between.
-    await expect(visitor.getByRole("button", { name: "Create account with passkey" })).toHaveCount(
+    await expect(visitor.getByRole("button", { name: "Create account", exact: true })).toHaveCount(
       0,
     )
     await continuePastPhoneSteps(visitor)
@@ -87,7 +87,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
 
     // The reservation is the wizard's last step: "All set!" (transient), then Home, with nothing
     // to review and no deposit asked.
-    await expect(visitor.getByText(/^(Balance|Main account)$/i)).toBeVisible({
+    await expect(homeScreen(visitor)).toBeVisible({
       timeout: 300_000,
     })
     expect(await visitor.getByRole("button", { name: "Claim", exact: true }).count()).toBe(0)
@@ -124,8 +124,13 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
       .toMatch(/^0x/)
     expect(await visitor.getByRole("button", { name: "Claim", exact: true }).count()).toBe(0)
     // The feed explains the balance: the slice that pays for the name shows as what left.
+    // The feed is on the Wallet page; the analytics question over Portfolio blocks a nav click.
+    await visitor.evaluate(() => {
+      history.pushState(null, "", "/wallet")
+      dispatchEvent(new PopStateEvent("popstate"))
+    })
     await expect(
-      visitor.locator(".zkm-activity-row").filter({ hasText: "Registration" }),
+      visitor.locator(".zkm-feed-row").filter({ hasText: "Registration" }),
     ).toContainText(/-\$\d/, { timeout: 120_000 })
 
     // The relayer finalizes the burn and sweeps the address; the registration settles behind the

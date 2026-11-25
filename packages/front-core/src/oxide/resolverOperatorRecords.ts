@@ -13,10 +13,10 @@ import {
   type SipaResolverOperatorEvent,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
-import type { Database } from "../engine/database"
-import { persistentStore } from "../engine/persistentStore"
-import type { QueryFactory } from "../engine/query"
-import { keyedService } from "../engine/service"
+import type { Database } from "../engine/store/database"
+import { persistentStore } from "../engine/store/persistentStore"
+import type { QueryFactory } from "../engine/runtime/query"
+import { keyedService } from "../engine/runtime/service"
 import { deploymentStartBlock } from "./deploymentScanRange"
 
 /** How long one read answers for; a record written after it shows in the next. */

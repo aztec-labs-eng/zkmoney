@@ -2,7 +2,7 @@
   "scenario": "contacts",
   "path": "/contacts",
   "ready": {
-    "selector": ".ww-panel"
+    "selector": "[data-testid=\"contacts\"]"
   },
   "steps": [
     {

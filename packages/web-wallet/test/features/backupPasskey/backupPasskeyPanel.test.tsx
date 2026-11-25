@@ -11,6 +11,7 @@ import {
   memoryStore,
   queries,
   type BackupRotationRecord,
+  fasterOffers,
 } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -73,21 +74,17 @@ import {
   holdCopy,
   panelCopy,
   recoveryCopy,
-} from "../../../src/features/backupPasskey/backupPasskeyCopy"
-import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
+} from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import moveCopy from "../../../src/features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
-import type { BackupActions } from "../../../src/features/backupPasskey/backupScreen"
+import type { BackupActions } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/features/withdraw/speedChoice"
-import {
-  etaLabel,
-  type WithdrawalSpeed,
-} from "../../../src/features/withdraw/WithdrawalSpeedPicker"
-import speedCopy from "../../../src/features/withdraw/WithdrawalSpeedPicker.copy"
-import { fasterOffers } from "../../../src/features/withdraw/fasterOffers"
+import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
 import { fmt } from "../../../src/lib/fmt"
-import { EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
-import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
+import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
+import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
@@ -408,12 +405,12 @@ describe("BackupPasskeyScreens", () => {
     expect(badge()).toBe("Needs recovery")
     // What reached the address, not the 2.00 DAI sent: the withdrawal kept its charges.
     expect(row("Funding")).toBe("1.80 DAI")
-    await click("Recover funds")
+    await click(recoveryCopy.recover)
     expect(made.deps.strandedDeposit).toHaveBeenCalledTimes(1)
     await click("Recover 1.4 DAI")
     await untilText("Recovery sent.")
     expect(badge()).toBe("Recovering")
-    expect(button("Recover funds")).toBeUndefined()
+    expect(button(recoveryCopy.recover)).toBeUndefined()
     expect(await made.store.get(OWNER)).toMatchObject({
       phase: "attention",
       recovery: { txHash: `0x${"ab".repeat(32)}` },
@@ -429,7 +426,7 @@ describe("BackupPasskeyScreens", () => {
       recipient: SIPA,
     })
     await untilPhase(made.store, "recovered")
-    await untilText("Your funds were sent back.")
+    await untilText(recoveryCopy.line.recovered)
     expect(badge()).toBe("Recovered")
     expect(container.querySelector(".ww-backup__step")).toBeNull()
     await click("Done")
@@ -447,10 +444,10 @@ describe("BackupPasskeyScreens", () => {
     )
     await flush(2)
     vi.mocked(held.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
-    await click("Recover funds")
+    await click(recoveryCopy.recover)
     expect(errorText()).toBe("")
     expect(text()).toContain("Nothing at the deposit address right now. This updates shortly.")
-    expect(button("Recover funds")).toBeDefined()
+    expect(button(recoveryCopy.recover)).toBeDefined()
     await act(async () => root.unmount())
     container.remove()
 
@@ -491,7 +488,7 @@ describe("BackupPasskeyScreens", () => {
     const made = await mount(stranded("attempt-1"), { world: pending }, NO_POLL)
     await flush(2)
     vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
-    await click("Recover funds")
+    await click(recoveryCopy.recover)
     expect(text()).toContain(recoveryCopy.nothingYet)
     await act(async () => void (await made.store.put(stranded("attempt-2"))))
     await flush(2)

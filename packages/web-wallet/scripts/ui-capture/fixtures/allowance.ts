@@ -1,4 +1,4 @@
-import * as actual from "../../../src/features/allowance/readAllowance"
+import * as actual from "../../../../front-core/src/engine/sponsorship/readAllowance"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
 import { DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
 import { fixtureState } from "./control"

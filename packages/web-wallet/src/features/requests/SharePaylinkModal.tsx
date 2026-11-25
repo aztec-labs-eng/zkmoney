@@ -10,9 +10,13 @@ import {
 import { requestAmountLabel, rowTimestamp } from "../../ui/format"
 import { useLinkSharing } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
-import { linkExpiryLabel, requestShareStatus, requestShareText } from "./shareView"
+import {
+  linkExpiryLabel,
+  requestShareStatus,
+  requestShareText,
+} from "@obsidion/wallet-features/requests/shareView"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
-import { requestLinkOrigin } from "./requestLinkCreation"
+import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import { useSession } from "../../session/session"
 import { useShortRequestLink } from "./shortRequestLink"
 import paylinkCopy from "./SharePaylinkModal.copy"
@@ -39,7 +43,9 @@ export function SharePaylinkModal({
   onClose: () => void
 }) {
   const { network } = useSession()
-  const full = buildRequestShareUrl(request, requesterTag, requestLinkOrigin(network)) ?? undefined
+  const full =
+    buildRequestShareUrl(request, requesterTag, requestLinkOrigin(location.origin, network)) ??
+    undefined
   // A request with no short link yet publishes one on its first share, as Receive does.
   const unpublished = useMemo(
     () =>
@@ -50,7 +56,7 @@ export function SharePaylinkModal({
   )
   const short = useShortRequestLink(unpublished)
   const url = request.shortLink ?? short.url
-  const sharing = useLinkSharing(url, "Payment request", requestShareText(request.amount))
+  const sharing = useLinkSharing(url, "Request link", requestShareText(request.amount))
   const { copied } = sharing
   const copy = () => {
     short.publish()
@@ -98,14 +104,14 @@ export function SharePaylinkModal({
                 onClick={onCancel}
               />
               <PrimaryGradientButton
-                title={copied ? "Copied!" : phone ? "Share" : "Copy link"}
+                title={copied ? "Copied" : phone ? "Share" : "Copy link"}
                 onClick={() => void (phone ? share() : copy())}
               />
             </div>
           ) : url ? (
             <div className="ww-share-modal__buttons">
               <PrimaryGradientButton
-                title={copied ? "Copied!" : "Copy link"}
+                title={copied ? "Copied" : "Copy link"}
                 buttonStyle="secondary"
                 onClick={() => void copy()}
               />

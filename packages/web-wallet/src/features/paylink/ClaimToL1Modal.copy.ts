@@ -6,6 +6,6 @@ export default {
   quoting: "…",
   bridgeTitle: "Claim to a wallet on {chain}",
   searchChains: "Search chains",
-  chainsSection: "Where the funds land",
-  directDetail: "Direct withdrawal · no bridge fee",
+  chainsSection: "Where the money goes",
+  directDetail: "Direct withdrawal · no extra fee",
 } as const

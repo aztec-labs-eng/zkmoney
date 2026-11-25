@@ -11,6 +11,7 @@ import {
   readWalletKey,
 } from "./browser"
 import { fundRegistrationDeposit } from "./l1"
+import { homeScreen } from "./wallet"
 
 /** The durable registration record's fields the e2e asserts on. */
 export interface StoredRegistrationRecord {
@@ -107,7 +108,7 @@ export async function onboard(
   },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "You're in" })).toBeVisible({
     timeout: FIRST_LOAD_MS,
   })
   // The claim-link handle prefills the input; Unlock access adopts it directly and the claim
@@ -145,7 +146,7 @@ export async function onboard(
   await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
   // Once the deposit is seen the deposit screen hands back to Home — before the relayer's sweep.
   // Home's balance label: the word, or the account pill where the profile lists a savings asset.
-  await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: 180_000 })
+  await expect(homeScreen(page)).toBeVisible({ timeout: 180_000 })
   const address = (
     JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as { address: string }
   ).address
@@ -169,7 +170,7 @@ export async function onboard(
   await expect(consent).toBeVisible({ timeout: flowTimeout })
   await page
     .getByRole("button", {
-      name: (opts?.consent ?? "decline") === "grant" ? "Share anonymous data" : "No thanks",
+      name: (opts?.consent ?? "decline") === "grant" ? "Share usage data" : "No thanks",
     })
     .click()
   // The dialog closes once the answer is stored; a reload before that loses it.

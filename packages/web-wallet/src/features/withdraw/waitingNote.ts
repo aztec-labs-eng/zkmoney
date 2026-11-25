@@ -7,36 +7,48 @@
  * relayer.
  */
 import {
+  canRecoverStablecoinPayout,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
+  escrowLeg,
+  isBridgeRefund,
   isWithdrawalDelayed,
+  withdrawalOutput,
   WITHDRAWAL_TERMINAL_PHASES,
   type WithdrawalRecord,
   type WithdrawalReleaseEta,
 } from "@obsidion/front-core"
 import { fmt } from "../../lib/fmt"
 import chainsCopy from "../../ui/chains.copy"
-import copy from "./waitingNote.copy"
-import { unswappableCopy } from "./unswappableCopy"
-import { etaLabel } from "./WithdrawalSpeedPicker"
-import { withdrawalFailureText } from "./withdrawalFailure"
+import copy from "@obsidion/wallet-features/withdraw/waitingNote.copy"
+import { unswappableCopy } from "@obsidion/wallet-features/withdraw/unswappableCopy"
+import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
+
+const stuckCopy = (record: WithdrawalRecord) =>
+  unswappableCopy(record, {
+    bridgeRefund: isBridgeRefund(record),
+    recoverable: !!escrowLeg(record),
+  })
 
 const PROVING =
-  "Your device is proving this withdrawal privately. The amount is still in your balance."
+  "Your device is making this withdrawal private. The amount is still in your balance."
 
 const SUBMITTING =
-  "Waiting for the Aztec transaction to be mined. The amount is still in your balance until then."
+  "Waiting for the Aztec network to confirm it. The amount is still in your balance until then."
 
 const RELEASING =
-  "The amount has been deducted from your balance. This withdrawal is being released to {chain}, which can take up to 40 minutes. Once {chain} accepts it, a relayer sends the funds to the recipient."
+  "The amount has been deducted from your balance. This withdrawal is being released to {chain}, which can take up to 40 minutes. Once {chain} accepts it, a relayer sends the money to the recipient."
 
 const AWAITING_RELAYER =
-  "The amount has been deducted from your balance and Ethereum has accepted this withdrawal. Waiting for a relayer to send the transaction that pays the recipient."
+  "The amount has been deducted from your balance and Ethereum has accepted this withdrawal. Waiting for a relayer to pay the recipient."
 
-const SEND_IT_YOURSELF = "It's taking longer than usual, so you can send that transaction yourself."
+const SEND_IT_YOURSELF = "It's taking longer than usual, so you can send it yourself."
+
+const TAKE_IT_AS_DAI = "It's taking longer than usual, so you can take it as DAI."
 
 const AWAITING_OWN_FINALIZATION =
-  "Your finalization transaction has been sent. Waiting for it to confirm and for the funds to reach the recipient."
+  "Your finalization has been sent. Waiting for it to confirm and for the money to reach the recipient."
 
 const AWAITING_SWAP =
   "The DAI has been released to the swap escrow. Waiting for a relayer to run the swap that pays the recipient."
@@ -44,7 +56,7 @@ const AWAITING_SWAP =
 const RUN_IT_YOURSELF = "It's taking longer than usual, so you can run the swap yourself."
 
 const AWAITING_OWN_SWAP =
-  "Your swap transaction has been sent. Waiting for it to confirm and for the recipient to be paid."
+  "Your swap has been sent. Waiting for it to confirm and for the recipient to be paid."
 
 /** Undefined where there is no wait left to explain: a released withdrawal, or one with no error to show. */
 export function waitingNote(record: WithdrawalRecord): string | undefined {
@@ -63,6 +75,8 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
       return withSwapLeg(
         canSelfFinalizeWithdrawal(record)
           ? `${AWAITING_RELAYER} ${SEND_IT_YOURSELF}`
+          : canRecoverStablecoinPayout(record)
+          ? `${AWAITING_RELAYER} ${TAKE_IT_AS_DAI}`
           : AWAITING_RELAYER,
         record,
       )
@@ -72,7 +86,7 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
     case "bridging":
       return copy.awaitingBridge
     case "recoverable":
-      return unswappableCopy(record)
+      return stuckCopy(record)
     case "failed":
       return withdrawalFailureText(record)
     case "done":
@@ -82,15 +96,15 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
 }
 
 const RELEASES_ON_ITS_OWN =
-  "Ethereum releases the funds on its own. Reopen this link to check on it."
+  "Ethereum releases the money on its own. Reopen this link to check on it."
 /** "…, about 12 min left." once the burn has landed; "…, usually in about 25 min." before. */
 const releasesIn = (eta: WithdrawalReleaseEta) => {
   const about = etaLabel(eta.seconds).replace(/^About/, "about")
   const when = eta.remaining ? `${about} left` : `usually in ${about}`
-  return `Ethereum releases the funds on its own, ${when}. Reopen this link to check on it.`
+  return `Ethereum releases the money on its own, ${when}. Reopen this link to check on it.`
 }
 const RELEASE_DELAYED = "This is taking longer than usual."
-const RELEASE_IT_YOURSELF = `${RELEASE_DELAYED} No relayer has released it, so you can send the Ethereum transaction that does it yourself.`
+const RELEASE_IT_YOURSELF = `${RELEASE_DELAYED} No relayer has released it, so you can release it yourself.`
 const SWAP_IT_YOURSELF = `${RELEASE_DELAYED} No relayer has run the swap, so you can run it yourself.`
 
 /**
@@ -103,7 +117,7 @@ export function releaseNote(
   /** The release's timing where the page has it; the note names no wait without one. */
   eta?: WithdrawalReleaseEta,
 ): string | undefined {
-  if (record.phase === "recoverable") return unswappableCopy(record)
+  if (record.phase === "recoverable") return stuckCopy(record)
   if (!record.l2TxHash || WITHDRAWAL_TERMINAL_PHASES.has(record.phase)) return
   if (canSelfFinalizeWithdrawal(record, now)) return withSwapLeg(RELEASE_IT_YOURSELF, record)
   if (canSelfExecuteSwap(record, now)) return SWAP_IT_YOURSELF
@@ -111,9 +125,13 @@ export function releaseNote(
   return withSwapLeg(eta ? releasesIn(eta) : RELEASES_ON_ITS_OWN, record)
 }
 
-// The release pays a swap escrow, not the recipient — say so wherever a note promises the release.
-function withSwapLeg(note: string, record: Pick<WithdrawalRecord, "swapOutput">): string {
-  return record.swapOutput
-    ? `${note} The released funds are swapped to ${record.swapOutput} before they reach the recipient.`
+// The released DAI is swapped before it reaches the recipient — say so wherever a note promises the release.
+function withSwapLeg(
+  note: string,
+  record: Pick<WithdrawalRecord, "swapOutput" | "stablecoinPayout">,
+): string {
+  const output = withdrawalOutput(record)
+  return output
+    ? `${note} The released money is swapped to ${output} before they reach the recipient.`
     : note
 }

@@ -1,26 +1,33 @@
 /**
- * The fresh-address withdrawal: one burn to one swap escrow that lands the funds as the picked asset
- * and swaps the gas share to ETH, its route floor on top of what the recipient should receive.
+ * The fresh-address withdrawal: one burn whose payout lands the funds as the picked asset and the gas
+ * share as ETH, its route floor on top of what the recipient should receive. The stablecoin
+ * withdrawal executor swaps the gas share; the ETH route's escrow takes none.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { assignReads } from "../../../support/fakeReads"
+import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
-import type { AccountKit } from "../../../../src/session/session"
+import type { AccountKit } from "@obsidion/front-core"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { SwapRoute } from "@oxide/l1-contracts"
+import { stablecoinPayoutMinOut } from "@obsidion/sdk"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 
 const BURN_TX = `0x${"0b".repeat(32)}` as Hex
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 const RECIPIENT = getAddress(`0x${"dd".repeat(20)}`) as Address
 const ACCOUNT = getAddress(`0x${"ac".repeat(20)}`)
+const PORTAL = `0x${"70".repeat(20)}`
+// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+const EXECUTORS = fakeExecutors(PORTAL)
 const SWAP_TUPLE = {
   swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
   accountFactory: `0x${"af".repeat(20)}`,
-  portal: `0x${"70".repeat(20)}`,
+  portal: PORTAL,
   token: `0x${"da".repeat(20)}`,
   l2Broadcaster: `0x${"1b".repeat(32)}`,
+  ...EXECUTORS.tuple,
+  l2Token: `0x${"2a".repeat(32)}`,
 }
 
 const QUOTE = {
@@ -42,14 +49,6 @@ const INPUT = {
   quote: QUOTE,
 }
 
-// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
-vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
-  withdrawalExecutorFee: async () => 0n,
-  activeWithdrawalFee: async () => 0n,
-  activeWithdrawalExecutor: async () => ({ fee: 0n }),
-  withdrawalExecutor: async () => ({ fee: 0n }),
-  useActiveWithdrawalFee: () => 0n,
-}))
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
   l1Transport: () => ({}),
@@ -57,29 +56,29 @@ vi.mock("../../../../src/config/env", async (importOriginal) => ({
 const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
   functionName === "predictAccountAddress" ? ACCOUNT : undefined,
 )
+const getCode = vi.fn(async (): Promise<Hex | undefined> => undefined)
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
-  l1PublicClient: () => ({ readContract }),
+  l1PublicClient: () => ({ readContract, getCode }),
 }))
 const claimSponsorContext = vi.fn(async () => ({ fpcAddress: {}, policy: {} }))
-vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: (...args: unknown[]) => claimSponsorContext(...(args as [])),
-  noteSubscribed: vi.fn(),
-}))
 const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
 const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 
 const { submitFreshAddressWithdrawal } = await import(
-  "../../../../src/features/withdraw/freshAddressGateway"
+  "@obsidion/wallet-features/flows/withdraw/freshAddressGateway"
 )
-const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../../src/session/session"
+)
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(() => {
   const page = testPage(fakeAuth())
   assignReads(page.chain, {
     oxideTuple: async () => ({ ...SWAP_TUPLE }),
     currentTxAmountCap: async () => TX_AMOUNT_CAP,
+    withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
   })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
@@ -88,7 +87,7 @@ const withdrawals = () => openTestSession().withdrawals
 
 type ExitOpts = {
   useRawAmount?: boolean
-  withdrawal: { swap?: { escrowArgs: { route: number; daiForGas: bigint } } }
+  withdrawal: { swap?: { escrowArgs: { route: number; daiForGas: bigint } }; stablecoin?: unknown }
   proverTip?: bigint
 }
 type ExitCall = [{ toString(): string }, string, unknown, ExitOpts]
@@ -114,7 +113,11 @@ const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) => {
       exitToL1PrivateSponsored: exitMock(),
     },
   }
-  const session = openTestSession({ ...kit, token: kit.tokenService })
+  const session = openTestSession({
+    ...kit,
+    token: kit.tokenService,
+    sponsors: { context: claimSponsorContext as never },
+  })
   return {
     ...kit,
     screener: { screen: vi.fn(screen) },
@@ -131,7 +134,7 @@ beforeEach(async () => {
 })
 
 describe("submitFreshAddressWithdrawal", () => {
-  it("burns once to an escrow that lands the funds and swaps the gas share to ETH", async () => {
+  it("burns once to the address, whose payout swaps the gas share to ETH before its route", async () => {
     const d = deps()
     const onStage = vi.fn()
     const record = await submitFreshAddressWithdrawal(d, INPUT, onStage)
@@ -143,26 +146,27 @@ describe("submitFreshAddressWithdrawal", () => {
       recipient: RECIPIENT,
       recipientAlias: "Fresh",
       rawAmount: BURN.toString(),
-      swapOutput: "USDC",
-      swapEscrowLayout: "v2",
-      swapDaiForGas: GAS.toString(),
-      swapRelayerTip: QUOTE.relayerTip.toString(),
-      swapEstimatedOut: QUOTE.amountOut.toString(),
-      swapEstimatedGasOut: QUOTE.gasOut.toString(),
     })
+    expect(record.swapEscrow).toBeUndefined()
     expect(record.groupId).toBeUndefined()
+    const nonce = record.stablecoinPayout!.nonce
+    expect(record.stablecoinPayout).toEqual({
+      output: "USDC",
+      minOut: stablecoinPayoutMinOut(QUOTE.amountOut).toString(),
+      daiForGas: GAS.toString(),
+      nonce,
+      estimatedOut: QUOTE.amountOut.toString(),
+      estimatedGasOut: QUOTE.gasOut.toString(),
+    })
     const [[to, amount, , opts]] = exitCalls(d)
     expect(exitCalls(d)).toHaveLength(1)
-    expect(to.toString().toLowerCase()).toBe(record.swapEscrow!.toLowerCase())
+    expect(to.toString().toLowerCase()).toBe(RECIPIENT.toLowerCase())
     expect(amount).toBe(BURN.toString())
     expect(opts.useRawAmount).toBe(true)
-    expect(opts.withdrawal.swap!.escrowArgs).toMatchObject({
-      route: SwapRoute.USDC,
-      daiForGas: GAS,
-    })
+    expect(opts.withdrawal.stablecoin).toMatchObject({ route: "USDC", daiForGas: GAS, nonce })
   })
 
-  it("lands DAI with a gas share through an escrow on the DAI route", async () => {
+  it("lands DAI with a gas share as a payout the wallet can recover, with no minimum", async () => {
     const d = deps()
     const quote = { ...QUOTE, amountOut: parseUnits("120", 18), decimals: 18 }
     const record = await submitFreshAddressWithdrawal(
@@ -170,14 +174,19 @@ describe("submitFreshAddressWithdrawal", () => {
       { ...INPUT, fundsAsset: "DAI", quote },
       vi.fn(),
     )
-    expect(record).toMatchObject({ swapOutput: "DAI", swapDaiForGas: GAS.toString() })
-    expect(exitCalls(d)[0]![3].withdrawal.swap!.escrowArgs).toMatchObject({
-      route: SwapRoute.DAI,
+    expect(record.stablecoinPayout).toMatchObject({
+      output: "DAI",
+      minOut: "0",
+      daiForGas: GAS.toString(),
+    })
+    expect(exitCalls(d)[0]![3].withdrawal.stablecoin).toMatchObject({
+      route: "DAI",
+      minOut: 0n,
       daiForGas: GAS,
     })
   })
 
-  it("adds the gas share to the ETH route, which already pays ETH", async () => {
+  it("takes no gas share on the ETH route, which already pays ETH", async () => {
     const d = deps()
     const quote = { ...QUOTE, amountOut: parseUnits("0.04", 18), decimals: 18, gasOut: undefined }
     const record = await submitFreshAddressWithdrawal(
@@ -218,6 +227,16 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(to.toString().toLowerCase()).toBe(RECIPIENT.toLowerCase())
     expect(amount).toBe((parseUnits("120", 18) + quote.floorAtomic).toString())
     expect(opts.withdrawal.swap).toBeUndefined()
+  })
+
+  it("refuses a gas share to an address with code, which the subsidy will not pay, before signing", async () => {
+    getCode.mockResolvedValueOnce("0x6080")
+    const d = deps()
+    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toMatchObject({
+      code: "withdraw.gasShareToContract",
+    })
+    expect(exitCalls(d)).toHaveLength(0)
+    expect(withdrawals().list.get().records).toHaveLength(0)
   })
 
   const blocked = async () => ({ compliant: false, reason: { message: "Sanctioned address" } })

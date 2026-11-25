@@ -1,7 +1,10 @@
-import { Icon, Toast } from "@obsidion/web-ds"
+import { Toast, TopNavIconButton } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { fmt } from "../../lib/fmt"
-import { useOperationsInProgress, useTabBoundOperation } from "../../features/operations/operations"
+import {
+  useOperationsInProgress,
+  useTabBoundOperation,
+} from "../../features/operations/useOperations"
 import type { TabPlace } from "../../features/operations/TabLine"
 import {
   NotificationsPanel,
@@ -15,10 +18,11 @@ import {
 } from "../NotificationsPanel/NotificationsPanel"
 import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
+import { useDomLayoutEffect } from "../useDomEffect"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { acrossBridge } from "../../session/walletChains"
-import { PhoneIcon } from "../PhoneIcon"
-import { usePhoneLayout } from "../usePhoneLayout"
 import styles from "./NotificationsBell.module.css"
 
 function BellButton({
@@ -34,19 +38,16 @@ function BellButton({
   unread: boolean
   onClick: () => void
 }) {
-  const phone = usePhoneLayout()
   return (
-    <button
-      type="button"
-      className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
-      aria-label={label}
-      aria-expanded={expanded}
+    <TopNavIconButton
+      variant="outline"
+      icon="notification-2-line"
+      ariaLabel={label}
+      expanded={expanded}
       onClick={onClick}
-    >
-      {ring && <span className={`ww-notifications__bell-ring ${ring}`} />}
-      {phone ? <PhoneIcon name="bell" color="var(--ink)" /> : <Icon name="bell" size={24} />}
-      {unread && <span className={styles.notificationsBellDot} />}
-    </button>
+      overlay={ring && <span className={`ww-notifications__bell-ring ${ring}`} />}
+      badge={unread && <span className={styles.notificationsBellDot} />}
+    />
   )
 }
 
@@ -75,7 +76,7 @@ export function NotificationsBell({
   const hasPending = entries.some((e) => e.pending)
   const spinning = running || hasPending
   const wasOpen = useRef(open)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (wasOpen.current && !open) markAllRead()
     wasOpen.current = open
@@ -91,10 +92,10 @@ export function NotificationsBell({
   if (next !== toasts) setToasts(next)
   const toast = next.queue[0] ?? null
   const dropToast = useCallback(() => setToasts((t) => ({ ...t, queue: t.queue.slice(1) })), [])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!toast) return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
     const t = setTimeout(dropToast, 8000)
     return () => clearTimeout(t)
   }, [toast, dropToast])
@@ -105,7 +106,36 @@ export function NotificationsBell({
     opener(toast)?.()
   }
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // The popover hangs from the bell's right edge but keeps between the page's content edge and the top
+  // bar's last control, so it never runs under the side rail: narrowed to fit, then shifted right.
+  useDomLayoutEffect(() => {
+    const anchor = anchorRef.current
+    if (!anchor || !(open || toast)) return
+    const fit = () => {
+      const pop = anchor.querySelector<HTMLElement>(
+        ":scope > .ww-notifications, :scope > .ww-notifications__toast",
+      )
+      const bar = anchor.closest<HTMLElement>(".zkm-top-bar, .ww-topbar, .ww-invite__topbar")
+      if (!pop || !bar) return
+      const box = bar.getBoundingClientRect()
+      const page = anchor.closest<HTMLElement>(".ww-content")
+      const left = page
+        ? page.getBoundingClientRect().left + parseFloat(getComputedStyle(page).paddingLeft)
+        : box.left
+      const right = box.right - parseFloat(getComputedStyle(bar).paddingRight)
+      anchor.style.setProperty("--ww-notifications-room", `${right - left}px`)
+      const edge = anchor.getBoundingClientRect().right
+      anchor.style.setProperty(
+        "--ww-notifications-shift",
+        `${Math.max(0, left - (edge - pop.offsetWidth))}px`,
+      )
+    }
+    fit()
+    window.addEventListener("resize", fit)
+    return () => window.removeEventListener("resize", fit)
+  }, [open, toast])
+
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {

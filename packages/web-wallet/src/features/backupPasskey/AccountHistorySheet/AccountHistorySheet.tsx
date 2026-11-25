@@ -1,23 +1,30 @@
 import { useEffect, useRef } from "react"
 import {
   ConfirmationSheetDetailRow,
+  EmptyState,
   GradientSpinner,
   GradientText,
   Icon,
   IconCircle,
   PrimaryGradientButton,
 } from "@obsidion/web-ds"
-import { WalletError, useStore, serviceStatus, bestEffort } from "@obsidion/front-core"
+import { WalletError, serviceStatus, bestEffort } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
 import { approvalsLeft, MoveSteps, type MoveStepRow } from "../../../ui/MoveSteps/MoveSteps"
 import stepsCopy from "../../../ui/MoveSteps/MoveSteps.copy"
-import { selectHeldTotal, type CheckStatus, type MoveRowView } from "../accountHistory"
+import {
+  selectHeldTotal,
+  type CheckStatus,
+  type MoveRowView,
+} from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
 import { reportHistoryChecked, reportMoveEnded } from "../backupFunnel"
-import { getPreviousAccountWatcher, type MoveForecast } from "../previousAccountWatcher"
-import copy from "./AccountHistorySheet.copy"
+import { getPreviousAccountWatcher } from "../previousAccount"
+import type { MoveForecast } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
+import copy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import styles from "./AccountHistorySheet.module.css"
 
 /**
@@ -32,7 +39,7 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const hideBal = useStore(session.device, (s) => s.hideBalances)
   const leave = useRef<AbortController | undefined>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     const controller = new AbortController()
     leave.current = controller
@@ -82,7 +89,7 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
             <Status status={history.status} check={check} move={move} amount={amount} />
           </>
         ) : (
-          <p className={`ww-sheet__note ${styles.note}`}>{copy.empty}</p>
+          <EmptyState body={copy.empty} />
         )}
       </div>
     </Modal>
