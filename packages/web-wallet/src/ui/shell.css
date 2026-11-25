@@ -2873,48 +2873,7 @@ dialog.ww-modal-overlay[data-closing] {
   color: var(--text-secondary);
 }
 
-/* Requests from non-contacts: the Contacts entry and the inbox page. */
-.ww-shell .ww-noncontacts-entry {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 12px;
-  border-radius: 12px;
-  background: rgba(var(--ink-rgb), 0.05);
-  text-align: left;
-}
-.ww-noncontacts-entry__avatars {
-  display: flex;
-  flex: none;
-}
-.ww-noncontacts-entry__avatars > * {
-  flex: none;
-  box-shadow: 0 0 0 2px rgba(var(--ink-rgb), 0.1);
-}
-.ww-noncontacts-entry__avatars > * + * {
-  margin-left: -12px;
-}
-.ww-noncontacts-entry__text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  line-height: 1.3;
-}
-.ww-noncontacts-entry__title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-noncontacts-entry__summary {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-.ww-noncontacts-entry > svg {
-  flex: none;
-}
+/* Requests from non-contacts: the inbox page. */
 .ww-noncontacts__head {
   display: flex;
   align-items: center;

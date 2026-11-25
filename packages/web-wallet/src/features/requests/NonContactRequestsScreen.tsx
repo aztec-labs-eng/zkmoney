@@ -30,6 +30,7 @@ import {
   requestersSummary,
 } from "./nonContactView"
 import { useNonContactRequests } from "./useNonContactRequests"
+import styles from "./NonContactRequestsScreen.module.css"
 
 /** Link into the non-contact requests inbox; nothing while it is empty or turned off. */
 export function NonContactRequestsEntry({
@@ -46,19 +47,19 @@ export function NonContactRequestsEntry({
   return (
     <button
       type="button"
-      className={["zkm-btn-reset zkm-pressable zkm-hover ww-noncontacts-entry", className]
+      className={["zkm-btn-reset zkm-pressable zkm-hover", styles.entry, className]
         .filter(Boolean)
         .join(" ")}
       onClick={() => navigate(NON_CONTACT_REQUESTS_PATH)}
     >
-      <span className="ww-noncontacts-entry__avatars" aria-hidden>
+      <span className={styles.avatars} aria-hidden>
         {tags.slice(0, 3).map((tag) => (
           <GradientInitialAvatar key={tag} name={tag} colors={avatarColors(tag)} size={40} />
         ))}
       </span>
-      <span className="ww-noncontacts-entry__text">
-        <span className="ww-noncontacts-entry__title">{title}</span>
-        <span className="ww-noncontacts-entry__summary">{requestersSummary(requests)}</span>
+      <span className={styles.text}>
+        <span className={styles.title}>{title}</span>
+        <span className={styles.summary}>{requestersSummary(requests)}</span>
       </span>
       <CountBadge
         count={requests.length}
