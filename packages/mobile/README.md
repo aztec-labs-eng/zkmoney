@@ -222,7 +222,7 @@ Google Play takes an Android App Bundle (AAB) signed with the app's upload key. 
    pnpm exec expo prebuild --platform android --clean
    ```
 
-3. Name the key. A release build signs with it once all four settings are set, as Gradle properties (in `~/.gradle/gradle.properties`, or with `-P`) or as environment variables. With none of them set, it signs with the debug key. With only some, Gradle stops and names the missing ones.
+3. Name the key. A release build signs with it once all four settings are set, as Gradle properties in `~/.gradle/gradle.properties` or as environment variables. With none of them set, it signs with the debug key. With only some, Gradle stops and names the missing ones.
 
    ```properties
    ZKM_RELEASE_STORE_FILE=/Users/you/zkmoney-keys/zkmoney-staging.jks
