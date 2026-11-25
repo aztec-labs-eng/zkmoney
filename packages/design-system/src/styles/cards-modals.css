@@ -621,8 +621,6 @@
 .zkm-sheet-shell__secondary:focus-visible,
 .zkm-sheet-link:focus-visible,
 .zkm-fact-hint__button:focus-visible,
-.zkm-nudge-card__action:focus-visible,
-.zkm-nudge-card__dismiss:focus-visible,
 .zkm-holding-row--button:focus-visible,
 .zkm-holding-select__change:focus-visible {
   outline: 2px solid var(--blue-400);
@@ -1183,84 +1181,6 @@
   border-radius: var(--radius-full);
   background: var(--accent-green);
   color: var(--surface-canvas);
-}
-
-/* Nudge card */
-.zkm-nudge-card {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid color-mix(in srgb, var(--accent-gold) 35%, transparent);
-  border-radius: var(--radius-16);
-  background: color-mix(in srgb, var(--accent-gold) 14%, transparent);
-  font-family: var(--font-body);
-}
-.zkm-nudge-card__icon {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-}
-.zkm-nudge-card__content {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  min-width: 0;
-}
-.zkm-nudge-card--dismissible .zkm-nudge-card__text {
-  padding-right: 30px;
-}
-.zkm-nudge-card__text {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.zkm-nudge-card__title {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--text-primary);
-}
-.zkm-nudge-card__body {
-  font-size: 12px;
-  line-height: 1.3;
-  color: var(--text-secondary);
-}
-/* The canvas color reads on the gold in both themes. */
-.zkm-nudge-card__action {
-  align-self: flex-end;
-  padding: 8px 16px;
-  border-radius: var(--radius-full);
-  background: var(--accent-warning);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 19px;
-  color: var(--surface-canvas);
-}
-.zkm-nudge-card__dismiss {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: var(--radius-full);
-  background: rgba(var(--ink-rgb), 0.12);
-  color: rgba(var(--ink-rgb), 0.6);
-}
-/* A 16px circle is too small to tap; the hit area reaches 8px past it. */
-.zkm-nudge-card__dismiss::after {
-  content: "";
-  position: absolute;
-  inset: -8px;
 }
 
 .zkm-protection {

@@ -44,7 +44,7 @@ import {
   type MoveSend,
   type TokenAmount,
 } from "../../engine/backup/backupRotations"
-import { bestEffort } from "../../engine/errors"
+import { bestEffort, toFailure, type Failure } from "../../engine/errors"
 import { planMove, spentShape, type MoveDeposits } from "./planMove"
 
 export const PUBLISH_INTERVAL_MS = 24 * 60 * 60 * 1000
@@ -975,11 +975,35 @@ async function sendAuth(
   }
 }
 
-/** The covered transfers of `token` no chunk rides yet, in plan order. */
+/**
+ * The failure of a covered send when it means the cover is spent or wrong. Any other failure leaves
+ * the cover in place for the next try.
+ */
+function spentCover(auth: SendAuth | undefined, err: unknown): Failure | undefined {
+  const failure = auth && toFailure(err)
+  return failure?.code === "backupPasskey.coverSpent" ? failure : undefined
+}
+
+/** The cover with its send at `index` refused under `failure`, so no send rides it again. */
+const coverRefused = (
+  c: BackupRotationRecord,
+  index: number | undefined,
+  failure: Failure | undefined,
+): Partial<BackupRotationRecord> =>
+  c.preauth && index !== undefined && failure
+    ? {
+        preauth: {
+          ...c.preauth,
+          sends: c.preauth.sends.map((s, i) => (i === index ? { ...s, failure } : s)),
+        },
+      }
+    : {}
+
+/** The covered transfers of `token` no chunk rides yet and the node has not refused, in plan order. */
 function unusedTransfers(record: BackupRotationRecord, token: string) {
   const used = new Set(coveredSends(record).map((s) => s.preauth))
   return (record.preauth?.sends ?? []).flatMap((send, index) =>
-    send.token === token && send.amount !== undefined && !used.has(index)
+    send.token === token && send.amount !== undefined && !send.failure && !used.has(index)
       ? [{ index, amount: BigInt(send.amount) }]
       : [],
   )
@@ -1135,10 +1159,14 @@ async function sendNextChunk(
    * Writes `fields` on the chunk, and `runFields` on its run, while this send still holds the chunk,
    * over the rest as it reads now.
    */
-  const patchHeld = (fields: Partial<MoveChunkRecord>, runFields?: Partial<MoveRun>) =>
+  const patchHeld = (
+    fields: Partial<MoveChunkRecord>,
+    runFields?: Partial<MoveRun>,
+    spent?: Failure,
+  ) =>
     save(deps, claimed, (c) =>
       c.move?.runs.at(-1)?.chunks[at]?.claim?.id === claim.id
-        ? runsWith(c, at, fields, runFields)
+        ? { ...runsWith(c, at, fields, runFields), ...coverRefused(c, chunk.preauth, spent) }
         : null,
     )
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
@@ -1152,17 +1180,19 @@ async function sendNextChunk(
     // The screen the tap came from closed before the passkey answered: the chunk waits for the next tap.
     withdrawn = !auth && !!signal?.aborted && err === signal.reason
     const declined = !auth && !withdrawn && deps.move.declined(err)
-    // A chunk that got its hash is past the claim; the write over it declines. A covered send that
-    // failed asks for an approval from then on.
+    const spent = spentCover(auth, err)
+    // A chunk that got its hash is past the claim; the write over it declines. A chunk whose cover
+    // the node refused asks for an approval from then on, the refusal kept on the cover's send.
     await patchHeld(
-      { state: "planned", claim: undefined, ...(auth && { preauth: undefined }) },
+      { state: "planned", claim: undefined, ...(spent && { preauth: undefined }) },
       declined ? { declined: true } : undefined,
+      spent,
       // eslint-disable-next-line local/no-swallow -- ZKM-1671
     ).catch(() => undefined)
     if (isSpendEnvelopeRefusal(err)) {
       return { record: await save(deps, record, (c) => attention(c, "move")) }
     }
-    if (!declined && !withdrawn && !auth) throw err
+    if (!declined && !withdrawn && !spent) throw err
   }
   await readSentChunk(deps, record, at)
   const after = await deps.store.get(record.owner)
@@ -1253,7 +1283,7 @@ async function takeBackLinks(
  * The next planned refund, after a link spent another way is skipped and one too close to its
  * expiry waits for it. A refund that fails over a link spent meanwhile is skipped too. A spend no
  * checkpoint holds yet waits, since its link reopens if a reorg drops it. A refund the pay's
- * approval covers asks for nothing; one that fails asks for an approval from then on.
+ * approval covers asks for nothing; one whose cover the node refuses asks for an approval from then on.
  */
 async function sendNextRefund(
   deps: RotationFlowDeps,
@@ -1287,9 +1317,15 @@ async function sendNextRefund(
     sameRefunds(c, current) ? refundsWith(c, at, { state: "claimed", claim }) : null,
   )
   /** Writes `fields` on the link, and `extra` on the list, while this send still holds it. */
-  const patchHeld = (fields: Partial<LinkRefundRecord>, extra?: Partial<LinkRefunds>) =>
+  const patchHeld = (
+    fields: Partial<LinkRefundRecord>,
+    extra?: Partial<LinkRefunds>,
+    spent?: Failure,
+  ) =>
     save(deps, claimed, (c) =>
-      c.refunds?.links[at]?.claim?.id === claim.id ? refundsWith(c, at, fields, extra) : null,
+      c.refunds?.links[at]?.claim?.id === claim.id
+        ? { ...refundsWith(c, at, fields, extra), ...coverRefused(c, preauth, spent) }
+        : null,
     )
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
     await patchHeld({ state: "submitted", claim: undefined, txHash: txHash as Hex, expiresAtMs })
@@ -1305,17 +1341,19 @@ async function sendNextRefund(
     const refundable =
       withdrawn || declined ? "now" : await deps.move.refundable(link).catch(() => "now" as const)
     later = refundable === "later"
+    const spent = spentCover(auth, err)
     await patchHeld(
       refundable === "spent"
         ? { link, state: "skipped", claim: undefined }
-        : { state: "planned", claim: undefined, ...(auth && { preauth: undefined }) },
+        : { state: "planned", claim: undefined, ...(spent && { preauth: undefined }) },
       declined ? { declined: true } : undefined,
+      spent,
       // eslint-disable-next-line local/no-swallow -- ZKM-1671
     ).catch(() => undefined)
     if (isSpendEnvelopeRefusal(err)) {
       return { record: await save(deps, current, (c) => attention(c, "move")) }
     }
-    if (!declined && !withdrawn && !auth && refundable === "now") throw err
+    if (!declined && !withdrawn && !spent && refundable === "now") throw err
   }
   const after = await deps.store.get(record.owner)
   if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")

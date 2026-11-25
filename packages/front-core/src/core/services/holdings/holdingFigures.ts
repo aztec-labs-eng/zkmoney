@@ -69,27 +69,6 @@ export const holdingUsd = (shares: bigint, price: HoldingPrice): bigint =>
 export const assetUsd = (assets: bigint, price: Pick<HoldingPrice, "assetDecimals">): bigint =>
   rescale(assets, price.assetDecimals, DEFAULT_DECIMALS)
 
-/** What a position's assets are worth, at `DEFAULT_DECIMALS`. */
-const positionUsd = (position: { value: bigint } & Pick<HoldingPrice, "assetDecimals">) =>
-  assetUsd(position.value, position)
-
-/**
- * What Savings is worth, at `DEFAULT_DECIMALS`: every line's shares at their own vault's price,
- * each valued by `usdOf`. Undefined until every line's shares are read and one line is priced, and
- * while a line with shares is unpriced, since its shares must never count as nothing.
- */
-export function savingsTotal<P extends { value: bigint } & Pick<HoldingPrice, "assetDecimals">>(
-  savings: { lines: readonly { shares?: bigint; position: P | null }[] },
-  usdOf: (position: P) => bigint = positionUsd,
-): bigint | undefined {
-  let total: bigint | undefined
-  for (const { shares, position } of savings.lines) {
-    if (position) total = (total ?? 0n) + usdOf(position)
-    else if (shares !== 0n) return undefined
-  }
-  return total
-}
-
 /** A vault with no code at the block read: it is younger than the window. */
 const unborn = (err: unknown) =>
   !!(err as Partial<BaseError>).walk?.((e) => e instanceof ContractFunctionZeroDataError)

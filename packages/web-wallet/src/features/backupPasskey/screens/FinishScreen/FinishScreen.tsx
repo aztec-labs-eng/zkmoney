@@ -107,10 +107,13 @@ function movingLine({ rows = [] }: Finish["progress"]): StepLine | undefined {
   const funds =
     names.length < 2
       ? names[0]
-      : fmt(auto.and, { a: names.slice(0, -1).join(", "), b: names.at(-1)! })
+      : fmt(auto.and, {
+          a: names.slice(1, -1).reduce<string>((a, b) => fmt(auto.list, { a, b }), names[0]!),
+          b: names.at(-1)!,
+        })
   const count = rows.find((row) => row.kind === "links")?.count ?? 0
   const links = count === 0 ? undefined : count === 1 ? auto.link : fmt(auto.links, { count })
-  const detail = [funds, links].filter(Boolean).join(" · ")
+  const detail = funds && links ? fmt(auto.fundsAndLinks, { funds, links }) : funds ?? links
   return detail ? { detail } : undefined
 }
 
