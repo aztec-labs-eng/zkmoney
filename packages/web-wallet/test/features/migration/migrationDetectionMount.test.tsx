@@ -141,6 +141,11 @@ vi.mock("../../../src/session/session", async () => {
       now: () => Date.now(),
       config: h.config,
       liveProfilePortal: h.live,
+      // Read at each render, so a test sets whether the network has proven a checkpoint.
+      networkReady: {
+        get: () => ({ status: "ready" as const, refreshing: false, value: h.networkReady }),
+        subscribe: () => () => {},
+      },
       platform: {
         passkey: { isCancelled: (await import("@obsidion/passkey-web")).isPasskeyCancelled },
         storage: (await import("../../../src/platform/storage/platformStorage")).platformStorage,
@@ -244,9 +249,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   TokenService: { create: h.tokenCreate },
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../../../src/features/cutover/networkReady", () => ({
-  useNetworkReady: () => h.networkReady,
-}))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),

@@ -80,9 +80,6 @@ vi.mock("../../../../../wallet-features/src/flows/withdraw/frozenExitRun", () =>
 vi.mock("../../../../../wallet-features/src/flows/withdraw/zkMoneyExit", () => ({
   zkMoneyExit: () => m.zk,
 }))
-vi.mock("../../../../src/features/cutover/networkReady", () => ({
-  useNetworkReady: () => m.networkReady,
-}))
 
 const { reviewCopy, withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
   "@obsidion/wallet-features/cutover/cutoverCopy"
@@ -147,6 +144,8 @@ let session: ReturnType<typeof openTestSession>
 beforeEach(async () => {
   session = openTestSession({
     primed: { tuple: { withdrawalSubsidy: "0xsubsidy" } as never },
+    // Built, so the screen reads whether the network has proven a checkpoint.
+    wallet: {},
     savingsLine: memoryStore({
       lines: [
         { line: { held: { underlying: "0xOther" } }, price: { sharePrice: 3n * 10n ** 18n } },
@@ -166,7 +165,12 @@ beforeEach(async () => {
     sharePrice,
   }))
   const savingsPrices = memoryStore({ status: "ready", refreshing: false, value }).readonly
-  const page = { ...session.page, chain: { ...session.page.chain, savingsPrices } }
+  // Read at each render, so a test sets whether the network has proven a checkpoint.
+  const networkReady = {
+    get: () => ({ status: "ready" as const, refreshing: false, value: m.networkReady }),
+    subscribe: () => () => {},
+  }
+  const page = { ...session.page, chain: { ...session.page.chain, savingsPrices }, networkReady }
   Object.defineProperty(session, "page", { configurable: true, value: page })
   await setIdentity({ handle: "brave-otter-42" })
 })
