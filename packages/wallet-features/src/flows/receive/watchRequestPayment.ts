@@ -1,11 +1,14 @@
 import {
+  isUnfundedSipaDeposit,
   loadRecords,
+  payerAddedToContacts,
   receivesForRequest,
   payerForPaidLink,
   type ContactRow,
   type ReceiveCode,
   type Requests,
   type Session,
+  type SipaDeposit,
 } from "@obsidion/front-core/headless"
 
 export interface CodePayment {
@@ -21,6 +24,25 @@ export interface CodePayment {
 
 /** A payment as saved: `added` is read from the payer's contact as it changes. */
 export type PaidCode = Omit<CodePayment, "added"> & { payerId?: string }
+
+/** The payment as Receive shows it: `added` is read from the payer's contact as it is now. */
+export function shownPayment(
+  paid: PaidCode | undefined,
+  contacts: readonly ContactRow[],
+): CodePayment | undefined {
+  if (!paid) return undefined
+  const { payerId, ...shown } = paid
+  return { ...shown, added: payerAddedToContacts(contacts.find((c) => c.id === payerId)) }
+}
+
+/** A funded rail record for the code's address pays the code on Ethereum. */
+export function ethereumPayment(
+  code: ReceiveCode | undefined,
+  record: SipaDeposit | undefined,
+): Omit<PaidCode, "hadAddress"> | undefined {
+  if (!code?.address || !record || isUnfundedSipaDeposit(record)) return undefined
+  return { via: "ethereum", amount: Number(record.amount) }
+}
 
 /**
  * Calls `onPaid` once, when the code's request reads paid: by a receive carrying its id, else by a

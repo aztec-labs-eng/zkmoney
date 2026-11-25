@@ -40,14 +40,14 @@ import { useCopy } from "../../../ui/hooks"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
 import type { DepositStage } from "@obsidion/wallet-features/deposit/depositStart"
-import { useL1TokenBalance } from "../useL1TokenBalance"
+import { useL1TokenBalance } from "@obsidion/wallet-features/flows/deposit/useL1TokenBalance"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
-import { useFundingCapacity } from "../useFundingCapacity"
+import { useFundingCapacity } from "@obsidion/wallet-features/flows/deposit/useFundingCapacity"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
-import { useRowTxAmountCap } from "../../token/useTxAmountCap"
+import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import type { FundStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { CarriedAmount } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
@@ -61,7 +61,7 @@ import {
   selectFeeChanged,
   selectShortfall,
 } from "@obsidion/wallet-features/deposit/fundFromWalletView"
-import { useDepositTokens } from "../../sipa/useDepositTokens"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 import {
   usdFigureGrouped,
@@ -185,9 +185,10 @@ export function DepositFromWalletModal({
   start?: FundStart
 }) {
   // The picked token's row: its cap, its capacity bucket and the token it credits.
-  const txAmountCap = useRowTxAmountCap(token.settlesIn)
-  const depositTokens = useDepositTokens()
-  const { page } = useSession()
+  const session = useSession()
+  const txAmountCap = useRowTxAmountCap(session, token.settlesIn)
+  const depositTokens = useDepositTokens(session)
+  const { page } = session
   const { config } = page
   const isSandbox = config.network === Network.SANDBOX
   // The amount that lands, as typed or MAX; a typed From sets it instead.
@@ -203,7 +204,6 @@ export function DepositFromWalletModal({
   // Desktop launcher: no wallet extension in its profile, the transfer is approved in the default
   // browser, so there is no connected account to screen or to check a balance against.
   const bridgeMode = isDesktopL1SubmitActive()
-  const session = useSession()
 
   // Filled below once this render's figures are known: the flow reads it when Send is pressed.
   const inputs = {} as FundInputs
@@ -228,7 +228,7 @@ export function DepositFromWalletModal({
   const { phase, stage, submitUrl } = s
   const account = phase === "depositing" && s.sendingFrom !== undefined ? s.sendingFrom : l1.account
   // Read through the app's own L1 node, so the wallet's current chain does not matter.
-  const balance = useL1TokenBalance({ account, token: token.address })
+  const balance = useL1TokenBalance(session, { account, token: token.address })
   const { verdict, cleared, rescreen } = useScreenedAddress(account, "deposit")
   const stalled = useWalletPromptStall(phase === "depositing" && stage === "sending")
 
@@ -305,7 +305,7 @@ export function DepositFromWalletModal({
   const settlement = depositTokens ? settlementOf(depositTokens, token) : token
   const capacitySymbol = exactCredit ? token.symbol : settlement.symbol
   const capacitySource = { kind: "active", token: token.settlesIn } as const
-  const capacity = useFundingCapacity({
+  const capacity = useFundingCapacity(session, {
     rowToken: token.settlesIn,
     amountAtomic,
     decimals: token.decimals,

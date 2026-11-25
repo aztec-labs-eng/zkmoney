@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import { SETTLED_BLOCKS } from "@obsidion/sdk"
-import { createPageReads } from "../../src/app/pageChain"
+import { createPageReads } from "@obsidion/wallet-features/flows/pageChain"
 import type { WebWalletConfig } from "../../src/config/env"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtures"
 import { testPageChain } from "../support/pageChain"
@@ -12,7 +12,10 @@ import { testChain, testQuery } from "../support/query"
 const DEPLOYED = 1_000n
 const SEAL = "0x12f61AB980C463C3eCf53fAD0611eA385d15B866"
 const config = {
-  oxideProfile: { manifestUrl: "https://oxide.example/donation.json", portal: DEMO_OXIDE_TUPLE.portal },
+  oxideProfile: {
+    manifestUrl: "https://oxide.example/donation.json",
+    portal: DEMO_OXIDE_TUPLE.portal,
+  },
   network: Network.TESTNET,
   l1RpcUrl: "http://l1.test",
   features: {},

@@ -69,13 +69,16 @@ const faster = vi.hoisted(() => ({
     | undefined,
   loading: false,
 }))
-vi.mock("../../../../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../../src/features/withdraw/useFasterWithdrawal")
-  >()),
-  useFasterWithdrawal: ({ active }: { active: boolean }) =>
-    active ? { offer: faster.offer, current: true, loading: faster.loading } : { loading: false },
-}))
+vi.mock(
+  "../../../../../wallet-features/src/flows/withdraw/useFasterWithdrawal",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../../wallet-features/src/flows/withdraw/useFasterWithdrawal")
+    >()),
+    useFasterWithdrawal: (_session: unknown, { active }: { active: boolean }) =>
+      active ? { offer: faster.offer, current: true, loading: faster.loading } : { loading: false },
+  }),
+)
 
 const { ClaimToL1Modal } = await import("../../../../src/features/paylink/ClaimToL1Modal")
 const recipient = `0x${"11".repeat(20)}`

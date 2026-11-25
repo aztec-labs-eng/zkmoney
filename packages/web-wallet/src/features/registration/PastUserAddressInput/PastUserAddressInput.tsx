@@ -2,18 +2,7 @@ import { useRef, useState } from "react"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { L1AddressText } from "../../../ui/L1AddressText"
 import copy from "@obsidion/wallet-features/registration/PastUserAddressInput/PastUserAddressInput.copy"
-
-export type LookupState =
-  | { kind: "idle" }
-  | { kind: "loading" }
-  | { kind: "not-found" }
-  | { kind: "found" }
-  /** Text that can no longer become an address. */
-  | { kind: "invalid" }
-  /** The lookup itself failed; editing or re-pasting the address retries. */
-  | { kind: "error" }
-
-export const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
+import { ADDRESS_RE, type LookupState } from "@obsidion/wallet-features/registration/pastUser"
 
 /** Truncated address, MetaMask's ends in bold (0x19E7a…Aff2A). */
 function FormattedAddress({ address }: { address: string }) {

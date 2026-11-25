@@ -25,7 +25,7 @@ import { useSession } from "../../../session/session"
 import { BrandLockup } from "../../../ui/BrandLockup"
 import { Modal } from "../../../ui/Modal"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { useTxAmountCap } from "../../token/useTxAmountCap"
+import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { WithdrawFlow } from "../../withdraw/WithdrawFlow/WithdrawFlow"
 import copy from "./DonateScreen.copy"
 import styles from "./DonateScreen.module.css"
@@ -48,13 +48,14 @@ export function DonateScreen({
   /** A visitor's page; each takes the whole dollars chosen. */
   visitor?: { onLogIn: (dollars: bigint) => void; onCreate: (dollars: bigint) => void }
 }) {
-  const { page } = useSession()
+  const session = useSession()
+  const { page } = session
   const [search] = useSearchParams()
   const { title } = link
   const total = useStore(page.donationTotal(link.recipient))
   const maxAtomic = selectDonationMax(
     useStore(page.activeExecutorTerms),
-    useTxAmountCap(),
+    useTxAmountCap(session),
     decimals,
   )
   const limits: DonateLimits = { terms: !!link.terms, maxAtomic }

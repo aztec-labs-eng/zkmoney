@@ -14,14 +14,22 @@ const faster = vi.hoisted(() => ({
     | undefined,
   loading: false,
 }))
-vi.mock("../../../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/withdraw/useFasterWithdrawal")>()),
-  useFasterWithdrawal: () => ({ offer: faster.offer, current: true, loading: faster.loading }),
-}))
+vi.mock(
+  "../../../../wallet-features/src/flows/withdraw/useFasterWithdrawal",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../wallet-features/src/flows/withdraw/useFasterWithdrawal")
+    >()),
+    useFasterWithdrawal: () => ({ offer: faster.offer, current: true, loading: faster.loading }),
+  }),
+)
 
 const { useSpeedChoice, useSpeedOutcome } = await import(
-  "../../../src/features/withdraw/speedChoice"
+  "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 )
+const { FASTER_BLOCKED_COPY } = await import("../../../src/features/withdraw/speedChoice")
+const { openTestSession } = await import("../../support/session")
+const { closeSession, useSession } = await import("../../../src/session/session")
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -47,12 +55,12 @@ describe("useSpeedChoice + useSpeedOutcome", () => {
 
   type Props = { initial?: "standard" | "faster"; covers?: boolean; amount?: bigint }
   function Harness({ initial, covers, amount = AMOUNT }: Props) {
-    const choice = useSpeedChoice({
+    const choice = useSpeedChoice(useSession(), {
       active: true,
       amount,
       initialSpeed: initial,
     })
-    const outcome = useSpeedOutcome(choice, covers)
+    const outcome = useSpeedOutcome(choice, covers, FASTER_BLOCKED_COPY)
     seen = { speed: choice.speed, pricedTip: choice.pricedTip, ...outcome }
     choose = choice.setSpeed
     return null
@@ -62,11 +70,13 @@ describe("useSpeedChoice + useSpeedOutcome", () => {
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     faster.offer = OFFER
+    openTestSession()
     container = document.createElement("div")
     root = createRoot(container)
   })
   afterEach(async () => {
     await act(async () => root.unmount())
+    closeSession()
   })
 
   it("starts on Faster and burns the tip it can cover", async () => {
