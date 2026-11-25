@@ -1,31 +1,35 @@
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import type { Address } from "viem"
 import {
   derived,
   isEtherfiContact,
   memoryStore,
   type QueryState,
-  type ReadonlyStore,
-} from "@obsidion/front-core"
+  type SavedL1Wallet,
+  type Session,
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
-import { useDepositFunders } from "./useAddressFacts"
+import { useDepositFunders, type AddressReadsPage } from "./useAddressFacts"
 import { useWithdrawals } from "./useWithdrawals"
-import type { SavedL1Wallet } from "@obsidion/front-core"
-import {
-  rateWallets,
-  type WalletPrivacy,
-  type WalletReads,
-} from "@obsidion/wallet-features/withdraw/walletPrivacy"
+import { rateWallets, type WalletPrivacy, type WalletReads } from "../../withdraw/walletPrivacy"
 
 /**
  * Rates each saved wallet from its L1 activity and, but for an ether.fi address, its ENS name. Each
  * rating shows once both read and the deposits load; a new mount reads the activity again.
  */
-export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPrivacy> {
-  const { page } = useSession()
-  const { records } = useWithdrawals()
-  const funders = useDepositFunders()
+export function useWalletPrivacy(
+  session: Pick<
+    Session,
+    "page" | "withdrawals" | "wake" | "tasks" | "sipaDeposits" | "bridgeIns"
+  > & {
+    page: AddressReadsPage
+  },
+  wallets: SavedL1Wallet[],
+): Map<string, WalletPrivacy> {
+  const { page } = session
+  const { records } = useWithdrawals(session)
+  const funders = useDepositFunders(session)
+  const [etherfiName] = useState(noEtherfiName)
   const asked = wallets.map((w) => `${w.address}:${isEtherfiContact(w.entry)}`).join(",")
   const reads = useMemo(() => {
     const entries = asked
@@ -36,13 +40,13 @@ export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPr
         return derived(
           [
             page.l1AddressActivity(address),
-            etherfi === "true" ? ETHERFI_NAME : page.chain.ensName(address),
+            etherfi === "true" ? etherfiName : page.chain.ensName(address),
           ],
           (activity, name) => ({ activity, name }),
         )
       })
     return derived(entries, (...states: readonly WalletReads[]) => states)
-  }, [page, asked])
+  }, [page, asked, etherfiName])
   const states = useStore(reads)
   return useMemo(
     () =>
@@ -60,7 +64,7 @@ export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPr
   )
 }
 
-/** An ether.fi address reads no name: the app names it. */
-const ETHERFI_NAME: ReadonlyStore<QueryState<string | null>> = memoryStore<
-  QueryState<string | null>
->({ status: "ready", value: null, refreshing: false }).readonly
+/** An ether.fi address reads no name: the app names it. Built per mount. */
+const noEtherfiName = () =>
+  memoryStore<QueryState<string | null>>({ status: "ready", value: null, refreshing: false })
+    .readonly

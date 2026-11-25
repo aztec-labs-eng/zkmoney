@@ -62,7 +62,7 @@ import {
   openFundFitFlow,
   type FundFit,
 } from "@obsidion/wallet-features/flows/backupPasskey/fundFitFlow"
-import { useFasterWithdrawal } from "../../withdraw/useFasterWithdrawal"
+import { useFasterWithdrawal } from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
 import {
   entryShows,
   pendingRecord,
@@ -250,7 +250,7 @@ export function BackupPasskeyScreens({
     fundingBlock(funding),
   )
   // The intro's figures are for the speed the pay step opens on, so it reads the same offer.
-  const { offer } = useFasterWithdrawal({ active: !record && start !== undefined })
+  const { offer } = useFasterWithdrawal(session, { active: !record && start !== undefined })
   // What the taps found belongs to the attempt they ran on: another attempt, or none, starts clean.
   const attempt = record?.attemptId ?? null
   const [shown, setShown] = useState(attempt)

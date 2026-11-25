@@ -77,7 +77,7 @@ import iosApp from "../../../assets/home/ios-app.webp"
 import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
 import shareTag from "../../../assets/home/share-tag.webp"
-import { useFreshAddressAvailable } from "../../../features/withdraw/useSwapAvailability"
+import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import { useCopy, useLinkSharing } from "../../hooks"
@@ -120,8 +120,8 @@ function QuickActions() {
   const navigate = useNavigate()
   const guard = useActionGuard()
   const row = useRef<HTMLDivElement>(null)
-  const fresh = useFreshAddressAvailable() === true
   const session = useSession()
+  const fresh = useFreshAddressAvailable(session) === true
   const savings = useSavings(session)
   const apy = selectOfferedRate(savings)
   const slides = [

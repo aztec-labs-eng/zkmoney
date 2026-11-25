@@ -1,7 +1,6 @@
 import { useCallback } from "react"
 import { useStore } from "@obsidion/front-core/react"
-import type { WithdrawalRecord } from "@obsidion/front-core"
-import { useSession } from "../../session/session"
+import type { Session, WithdrawalRecord } from "@obsidion/front-core/headless"
 
 export interface WithdrawalsState {
   records: readonly WithdrawalRecord[]
@@ -12,8 +11,9 @@ export interface WithdrawalsState {
 }
 
 /** Live view over the persisted withdrawal records. The session runs the tracker. */
-export function useWithdrawals(): WithdrawalsState {
-  const session = useSession()
+export function useWithdrawals(
+  session: Pick<Session, "withdrawals" | "wake" | "tasks">,
+): WithdrawalsState {
   const { records, hydrated } = useStore(session.withdrawals.list)
 
   const checkAgain = useCallback(() => session.wake(session.tasks.withdrawalTracker), [session])

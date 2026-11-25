@@ -87,7 +87,6 @@ import {
   chainFunding,
   broadcastState,
   fasterOffers,
-  type FasterOffer,
   loadFasterWithdrawal,
   rotationView,
   savedRotations,
@@ -1054,7 +1053,6 @@ declare module "@obsidion/front-core" {
     oweRegistrationBroadcast: NonNullable<OxideResumeDeps["oweBroadcast"]>
     holdBroadcast: (address: string) => () => void
     registrationFront: RegistrationRebuildFront
-    fasterOffer: FasterOffer
     moveQuote: ReturnType<typeof moveQuotes> | null
     vaultSwapQuote: ReturnType<typeof vaultSwapQuotes> | null
     vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>

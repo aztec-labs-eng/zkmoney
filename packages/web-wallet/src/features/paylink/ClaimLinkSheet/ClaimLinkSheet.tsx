@@ -12,7 +12,7 @@ import { balanceMovingCopy } from "@obsidion/wallet-features/backupPasskey/backu
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
 import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
-import { useActiveWithdrawalFee } from "../../withdraw/useActiveWithdrawalFee"
+import { useActiveWithdrawalFee } from "@obsidion/wallet-features/flows/withdraw/useActiveWithdrawalFee"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { usePolledChainSeconds } from "../chainTime"
 import { ClaimLinkModal, ClaimProvingModal } from "../ClaimLinkModal"
@@ -159,6 +159,7 @@ export function ClaimLinkSheet({
   const reviewRecord = continuation?.record
   const reviewTerms = useRegistrationTerms(session, reviewRecord?.account, reviewRecord?.tag)
   const liveFee = useActiveWithdrawalFee(
+    session,
     quoting || (reviewing && reviewTerms?.withdrawalFee === undefined),
   )
   const reviewSpeed = useRegistrationSpeed({
@@ -175,7 +176,7 @@ export function ClaimLinkSheet({
   // page's deadline.
   const voucher = useLinkVoucher(unfunded ? link : null, { deadlineMs: DETECT_BUDGET_MS })
   const fundSchedule = unfunded?.schedule
-  const fundFee = useActiveWithdrawalFee(!!unfunded)
+  const fundFee = useActiveWithdrawalFee(session, !!unfunded)
   const fundSpeed = useRegistrationSpeed({
     active: !!unfunded && voucher.uses !== 0,
     noteAmount: paylinkAmount,

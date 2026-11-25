@@ -90,24 +90,27 @@ import type {
 import { bridgeOutDecimals } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { verdictFromFacts } from "@obsidion/wallet-features/withdraw/addressFacts"
-import { useAddressFacts } from "../useAddressFacts"
+import { useAddressFacts } from "@obsidion/wallet-features/flows/withdraw/useAddressFacts"
 import {
   ETHERFI_RECEIVE_ASSETS,
   etherfiRoutes,
   ETHERFI_SHARE_ADDRESS_URL,
 } from "@obsidion/wallet-features/withdraw/etherfi"
-import { useSavedEtherfiAddress } from "../useEtherfi"
+import { useSavedEtherfiAddress } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
 import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/flows/withdraw/etherfiContact"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
-import { useEtherfiAddressVerdict } from "../useEtherfiAddressVerdict"
+import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
 import { networkHasSwapStack } from "@obsidion/front-core"
-import { useFreshAddressAvailable, useSwapEscrowAvailable } from "../useSwapAvailability"
+import {
+  useFreshAddressAvailable,
+  useSwapEscrowAvailable,
+} from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
 import privacyCopy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
 import type { PrivacyRing } from "@obsidion/wallet-features/withdraw/privacyRing"
 import { FASTER_BLOCKED_COPY, type SpeedChoice, type SpeedOutcome } from "../speedChoice"
-import { useFasterWithdrawal } from "../useFasterWithdrawal"
-import { useWithdrawals } from "../useWithdrawals"
+import { useFasterWithdrawal } from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
+import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
 import { ratePrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
@@ -119,7 +122,7 @@ import {
   WITHDRAWAL_RECEIVE_ASSETS,
   type WithdrawalReceiveAsset,
 } from "@obsidion/wallet-features/withdraw/withdrawAssets"
-import { useOxideTuple } from "../useOxideTuple"
+import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
 import { breakdown, FeeInfoButton } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import type { FeeRow } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import {
@@ -235,16 +238,16 @@ export function WithdrawFlow({
   const wallet = useStore(session.balances.view)
   const txAmountCap = useTxAmountCap()
   const saved = useSavedL1Wallets(Infinity)
-  const swapReady = useSwapEscrowAvailable() === true
-  const gasReady = useFreshAddressAvailable() === true
-  const tuple = useOxideTuple()
+  const swapReady = useSwapEscrowAvailable(session) === true
+  const gasReady = useFreshAddressAvailable(session) === true
+  const tuple = useOxideTuple(session)
   const stablecoinSwaps = !!tuple && stablecoinSwapsOffered(tuple)
   const identity = useStore(session.identity).value
   const handle = identity?.handle
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const busy = useUserFlowActive()
   const busyLabel = busyLabelOf(useCurrentOperation())
-  const { records } = useWithdrawals()
+  const { records } = useWithdrawals(session)
   const outcome = useProvingOutcome("withdraw")
   const handOff = useRef<OperationHandOffHandle>(null)
 
@@ -277,7 +280,7 @@ export function WithdrawFlow({
   const onEtherfi = step === "etherfi"
   const choosingAddress = step === "address" || onEtherfi
 
-  const savedEtherfi = useSavedEtherfiAddress()
+  const savedEtherfi = useSavedEtherfiAddress(session)
   // Typing a new ether.fi address over the saved one.
   const [replacing, setReplacing] = useState(false)
   const [keep, setKeep] = useState(true)
@@ -305,7 +308,7 @@ export function WithdrawFlow({
     debounceMs: 300,
     waitMs: READ_WAIT_MS,
   })
-  const factsRead = useAddressFacts(recipient, READ_WAIT_MS)
+  const factsRead = useAddressFacts(session, recipient, READ_WAIT_MS)
   const read = factsRead
   const facts = read.kind === "read" ? read.facts : undefined
   const freshRead =
@@ -316,6 +319,7 @@ export function WithdrawFlow({
       : read.kind
   // The ether.fi step asks ether.fi even about a saved Cash address.
   const etherfiCheck = useEtherfiAddressVerdict(
+    session,
     etherfiContact && !onEtherfi ? null : recipient,
     READ_WAIT_MS,
   )
@@ -352,7 +356,7 @@ export function WithdrawFlow({
   }
 
   const connected = l1.account
-  const faster = useFasterWithdrawal({ active: !choosingAddress })
+  const faster = useFasterWithdrawal(session, { active: !choosingAddress })
 
   // Cash credits only its own assets, from its top-up chains.
   const ethCoins: readonly WithdrawalReceiveAsset[] = etherfiCash

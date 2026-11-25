@@ -87,7 +87,7 @@ import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/us
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
 import { useHoldingPrices } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
-import { useWithdrawals } from "../../../features/withdraw/useWithdrawals"
+import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitModal"
 import { writeClipboard } from "../../hooks"
 import { usdFigure } from "../../format"
@@ -274,7 +274,7 @@ export function ActivityDetailHost({
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps()
-  const { checkAgain } = useWithdrawals()
+  const { checkAgain } = useWithdrawals(session)
   const savingsLine = useStore(session.savingsLine)
   const holdingPrices = useHoldingPrices(session)
   const movePrice = (holdingId: string | undefined) =>

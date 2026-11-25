@@ -4,7 +4,8 @@
  */
 import { useState } from "react"
 import { fasterIsWorthIt, type FasterWithdrawal, type WithdrawalEta } from "@obsidion/front-core"
-import { useFasterWithdrawal } from "./useFasterWithdrawal"
+import { useSession } from "../../session/session"
+import { useFasterWithdrawal } from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
 import { WithdrawalSpeedChecking, WithdrawalSpeedPicker } from "./WithdrawalSpeedPicker"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
@@ -57,7 +58,7 @@ export function useSpeedChoice({
   held?: FasterWithdrawal
 }): SpeedChoice {
   const [chosen, setSpeed] = useState<WithdrawalSpeed | undefined>(initialSpeed)
-  const live = useFasterWithdrawal({ active, answerWithinMs })
+  const live = useFasterWithdrawal(useSession(), { active, answerWithinMs })
   const offer = held ?? live.offer
   // Fixed by the first settled offer, so re-quotes around the limit never flip it; reopened with
   // the flow.
