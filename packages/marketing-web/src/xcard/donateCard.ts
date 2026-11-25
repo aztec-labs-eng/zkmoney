@@ -80,16 +80,20 @@ export function mountDonateCard(options: DonateCardOptions): void {
   let shown: Shown | undefined
 
   const title = el("div", "title", link ? copy.donateTo(link.title) : copy.brand)
+  const subtitle = !link
+    ? el("div", "subtitle", copy.subtitle)
+    : link.verified
+    ? el("div", "subtitle verified", copy.verified)
+    : el(
+        "div",
+        "subtitle unverified",
+        copy.unverified(`${link.recipient.slice(0, 6)}…${link.recipient.slice(-4)}`),
+      )
   const live = el("div", "live", el("span", "live-dot"), copy.live)
   const header = el(
     "div",
     "top",
-    el(
-      "div",
-      "identity",
-      svg(SHIELD),
-      el("div", "names", title, el("div", "subtitle", copy.subtitle)),
-    ),
+    el("div", "identity", svg(SHIELD), el("div", "names", title, subtitle)),
   )
   const totals = el("div", "total")
   const actions = el("div", "actions")

@@ -1,5 +1,7 @@
 export default {
   donateTo: "Donate to {title}",
+  verified: "Verified by zk.money",
+  unverified: "Unverified recipient. Check the address before you donate.",
   donate: "Donate",
   donateAmount: "Donate {amount}",
   zero: "$0",

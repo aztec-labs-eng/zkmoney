@@ -76,6 +76,14 @@ body {
   font: 14px/18px var(--sen);
 }
 
+.subtitle.verified {
+  color: #56e79d;
+}
+
+.subtitle.unverified {
+  color: #ffc400;
+}
+
 .live {
   display: flex;
   align-items: center;

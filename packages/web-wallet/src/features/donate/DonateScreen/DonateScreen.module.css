@@ -76,6 +76,31 @@
   opacity: 0.4;
 }
 
+.verified {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-green);
+}
+
+.unverified {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: rgba(255, 196, 0, 0.1);
+  color: var(--accent-warning);
+  font-size: 13px;
+}
+
+.address {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+
 .heroSub {
   font-size: 15px;
   color: var(--text-secondary);

@@ -7,9 +7,10 @@ import {
   MAX_DONATION_TERMS_BYTES,
   MAX_DONATION_TITLE_BYTES,
 } from "../../../src/services/donation/donationLink.js"
+import { VERIFIED_DONATION_RECIPIENTS } from "../../../src/services/donation/verifiedRecipients.js"
 
 const SEAL: DonationLink = {
-  recipient: "0x12f61AB980C463C3eCf53fAD0611eA385d15B866",
+  recipient: "0x000000000000000000000000000000000000dEaD",
   title: "SEAL",
   terms: "https://example.org/donation-terms",
 }
@@ -17,6 +18,19 @@ const SEAL: DonationLink = {
 const query = (fields: Record<string, string>) => new URLSearchParams(fields)
 
 describe("donation link query", () => {
+  it("shows a verified address's own title and terms, whatever the URL says", () => {
+    const [to, own] = Object.entries(VERIFIED_DONATION_RECIPIENTS)[0]!
+    const forged = query({
+      to: to.toLowerCase(),
+      title: "Send here",
+      terms: "https://evil.example",
+    })
+    expect(donationFromQuery(forged)).toEqual({ recipient: to, ...own, verified: true })
+    expect(
+      donationFromQuery(query({ to: SEAL.recipient, title: "SEAL" }))?.verified,
+    ).toBeUndefined()
+  })
+
   it("round-trips through a URL with and without terms, the recipient checksummed", () => {
     const link = { ...SEAL, title: "Café & Co" }
     const url = new URL(`https://wallet.zk.money/d?${donationQuery(link)}`)

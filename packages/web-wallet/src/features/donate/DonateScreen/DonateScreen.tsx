@@ -86,6 +86,14 @@ export function DonateScreen({
             <Icon name="shield-check" size={36} />
           </span>
           <span className={styles.heroTitle}>{fmt(copy.donateTo, { title })}</span>
+          {link.verified ? (
+            <span className={styles.verified}>{copy.verified}</span>
+          ) : (
+            <span className={styles.unverified} data-testid="donate-unverified">
+              {copy.unverified}
+              <span className={styles.address}>{link.recipient}</span>
+            </span>
+          )}
           {total.status === "failed" ? (
             <span className={styles.heroSub}>{copy.totalUnavailable}</span>
           ) : (

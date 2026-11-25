@@ -1,6 +1,8 @@
 export default {
   brand: "zk.money",
   subtitle: "Private by default",
+  verified: "Verified by zk.money",
+  unverified: (address: string) => `Unverified · ${address}`,
   live: "Live",
   raised: "Raised with zk.money",
   donations: (count: number) =>
