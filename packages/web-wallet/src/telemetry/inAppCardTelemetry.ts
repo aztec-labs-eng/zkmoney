@@ -4,7 +4,8 @@
  * counts again, and leaving through the app's own menu sends nothing.
  */
 import { currentAppDropsOpenLink, currentUserAgentInfoSync } from "@obsidion/passkey-web"
-import { fireOnboardingEvent } from "../../lib/analytics"
+import { fireOnboardingEvent } from "../lib/analytics"
+import type { BrowserTelemetry } from "../platform/browserPlatform"
 
 /** The surfaces that count the card; any other report context sends nothing. */
 export const IN_APP_CARD_SCREENS = ["enter", "onboarding"] as const
@@ -37,13 +38,12 @@ export function currentInAppBrowser(): InAppBrowser {
   return x ? "android_x" : "android_other"
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const shown = new Set<InAppCardWhen>()
-
 /** The card's way out rendered. Once per page load per moment: a re-render or a second screen adds nothing. */
-export function inAppCardShown(context: InAppCardContext): void {
-  if (shown.has(context.when)) return
-  shown.add(context.when)
+export function inAppCardShown(
+  telemetry: Pick<BrowserTelemetry, "firstInPage">,
+  context: InAppCardContext,
+): void {
+  if (!telemetry.firstInPage(`onboarding_in_app_shown:${context.when}`)) return
   fireOnboardingEvent("onboarding_in_app_shown", {
     when: context.when,
     screen: context.screen,

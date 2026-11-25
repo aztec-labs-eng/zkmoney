@@ -32,15 +32,16 @@ import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"
 import {
+  backupPasskeySettingsEnabled,
   e2ePaylinkGraceSeconds,
   emailLockedLinksEnabled,
   zkMoneyLinkHostEnabled,
 } from "../config/features"
 import { errorCopy, errorMessage } from "../errors/catalog"
 import { showErrorModal, showReportableError } from "../errors/errorModal"
-import { noteBackupSignIn, type BackupSignInFacts } from "../features/identity/backupSignIn"
-import { PasskeyMismatchError } from "../features/identity/passkeyMismatch"
-import { PHONE_CREATION, signUpSheetOptions } from "../features/identity/signUpSheetOptions"
+import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSignIn"
+import { PasskeyMismatchError } from "../platform/auth/passkeyMismatch"
+import { PHONE_CREATION, signUpSheetOptions } from "../platform/auth/signUpSheetOptions"
 import { desktopBridgeChannel, injectedWalletChannel } from "../features/sipa/l1ExitChannels"
 import { backupRefusal } from "../platform/auth/backupCreation"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
@@ -99,13 +100,15 @@ import { WalletPromptOpenError } from "@obsidion/front-core"
  * called, so a suite that mocks or spies on that module after the page opens is the one it calls.
  */
 export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
+  const askedThisPage = new Set<string>()
   return {
     passkey: {
       unprobed: { reach: "unknown", creation: PHONE_CREATION },
       mayStartLaptopCeremony,
       phoneUnreachable: () => new PhoneUnreachableError(),
       routeForChoice,
-      sheetOptions: signUpSheetOptions,
+      sheetOptions: (input) =>
+        signUpSheetOptions({ ...input, backupAddable: backupPasskeySettingsEnabled }),
       isCancelled: (error) => isPasskeyCancelled(error),
       isRefusal: (error): error is Error => isPasskeyPolicyError(error),
       passkeyTelemetry: { begin: (context) => passkeyTelemetry.begin(context) },
@@ -178,6 +181,11 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       landing: (...args: Parameters<typeof reportLanding>) => reportLanding(...args),
       failureCode: (error) => failureCode(error),
       firstInTab: (name) => firstInTab(name),
+      firstInPage: (name) => {
+        if (askedThisPage.has(name)) return false
+        askedThisPage.add(name)
+        return true
+      },
       lapTimer: () => lapTimer(),
       signingFlow: (flow) => holdSigningFlow(flow),
       backupSignIn: (outcome, facts) => noteBackupSignIn(outcome, facts),

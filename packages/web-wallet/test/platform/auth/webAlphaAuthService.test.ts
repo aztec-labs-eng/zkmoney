@@ -61,7 +61,7 @@ import type { WebSignIn } from "../../../src/features/identity/signInDeps"
 const deviceDb = testPage().database
 
 const h = vi.hoisted(() => ({ noteBackupSignIn: vi.fn() }))
-vi.mock("../../../src/features/identity/backupSignIn", () => ({
+vi.mock("../../../src/telemetry/backupSignIn", () => ({
   noteBackupSignIn: h.noteBackupSignIn,
 }))
 

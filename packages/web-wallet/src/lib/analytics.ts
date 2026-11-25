@@ -174,7 +174,7 @@ export type OnboardingEvent =
   | "registration_deposit_funded"
   | "registration_deposit_swept"
   | "registration_lapsed"
-  // The in-app browser card (features/identity/inAppCardTelemetry.ts): its first display per page
+  // The in-app browser card (telemetry/inAppCardTelemetry.ts): its first display per page
   // load per moment, and each control tapped.
   | "onboarding_in_app_shown"
   | "onboarding_in_app_exit"

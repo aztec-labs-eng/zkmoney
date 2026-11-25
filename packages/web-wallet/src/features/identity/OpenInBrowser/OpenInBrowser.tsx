@@ -17,7 +17,11 @@ import { peekClaimStash } from "@obsidion/front-core"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { useSession } from "../../../session/session"
 import { stampLandingSource, withLandingSource } from "../../../lib/trafficSource"
-import { inAppCardShown, inAppCardTapped, type InAppCardContext } from "../inAppCardTelemetry"
+import {
+  inAppCardShown,
+  inAppCardTapped,
+  type InAppCardContext,
+} from "../../../telemetry/inAppCardTelemetry"
 
 const REOPEN = "Open the link you were sent again, in your phone's browser."
 const REOPEN_AFTER_HINT = "Or open the link you were sent again, in your phone's browser."
@@ -65,7 +69,7 @@ export function OpenInBrowser({
   telemetry?: InAppCardContext
 }) {
   const { state } = useLocation()
-  const { signup } = useSession()
+  const { signup, page } = useSession()
   const way = wayOut(path, state, signup.pageGrantToken(new URL(window.location.href)))
   const linkDropped = currentAppDropsOpenLink()
   const { copied, copy } = useCopy()
@@ -80,7 +84,7 @@ export function OpenInBrowser({
   }, [way.kind])
   // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
-    if (counted) inAppCardShown(counted)
+    if (counted) inAppCardShown(page.platform.telemetry, counted)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1944 once per card and screen
   }, [counted?.when, counted?.screen])
 

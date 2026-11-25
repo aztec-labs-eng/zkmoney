@@ -1,6 +1,6 @@
 /** The document mark that lets the styles keep an app's own bar clear. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { markInAppBrowser } from "../../../src/features/identity/inAppHost"
+import { markInAppBrowser } from "../../src/platform/inAppHost"
 
 const UA = {
   iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",

@@ -10,9 +10,7 @@ import {
   passkeyExtensionFor,
   signUpOptionsFor,
 } from "@obsidion/passkey-web"
-import type { IconName } from "@obsidion/web-ds"
-import { backupPasskeySettingsEnabled } from "../../config/features"
-import { localRefusalsOverLimit } from "../../platform/auth/localRefusals"
+import { localRefusalsOverLimit } from "./localRefusals"
 
 /**
  * The laptop sign-up sheet's options for what the probes said, with this page's own reads taken
@@ -25,6 +23,8 @@ export function signUpSheetOptions(input: {
   reopened?: SheetReopen
   /** The device's `localRefusals`. */
   refusals: number
+  /** Whether the front lets the account add a backup passkey once it is in. */
+  backupAddable: boolean
 }): SignUpOptions {
   const extension = passkeyExtensionFor()
   const ua = currentUserAgentInfoSync()
@@ -36,18 +36,8 @@ export function signUpSheetOptions(input: {
     refusedOften: localRefusalsOverLimit(extension !== "none", refusals),
     ignoresHints: ignoresHintsFor(ua),
     os: ua.osFamily,
-    backupAddable: backupPasskeySettingsEnabled,
   })
 }
 
 /** What a sign-in, a phone, or a failed probe says about this laptop creating: it doesn't. */
 export const PHONE_CREATION: LaptopCreation = { local: false, chromeTip: false }
-
-export const SIGN_UP_ICONS: Readonly<Record<SignUpChoice, IconName>> = {
-  "computer": "fingerprint",
-  "1password": "lock",
-  "proton": "lock",
-  "phone": "qr-code",
-  "phone-or-key": "qr-code",
-  "key": "key",
-}

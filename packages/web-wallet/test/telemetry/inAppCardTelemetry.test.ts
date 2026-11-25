@@ -29,7 +29,10 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
-const load = () => import("../../../src/features/identity/inAppCardTelemetry")
+const load = () => import("../../src/telemetry/inAppCardTelemetry")
+/** A page load's telemetry, as the page's browser host builds it once. */
+const pageTelemetry = async () =>
+  (await import("../../src/app/browserHost")).browserHost().telemetry
 const as = (userAgent: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
 const sent = () =>
   fetchSpy.mock.calls.map(([url, init]) => ({
@@ -41,11 +44,11 @@ const sent = () =>
 describe("in-app card telemetry", () => {
   it("posts a display through the sign-up channel: no identifier, no cookie, whatever consent says", async () => {
     as(UA.iosX)
-    const { bindAnalyticsConsent } = await import("../../../src/lib/analytics")
+    const { bindAnalyticsConsent } = await import("../../src/lib/analytics")
     const consent = vi.fn(() => false)
     bindAnalyticsConsent(consent)
     const { inAppCardShown } = await load()
-    inAppCardShown(UP_FRONT)
+    inAppCardShown(await pageTelemetry(), UP_FRONT)
     expect(sent()).toEqual([
       {
         url: `${API}/events`,
@@ -67,23 +70,22 @@ describe("in-app card telemetry", () => {
   ])("names the app %s from the user agent", async (expected, userAgent) => {
     as(userAgent)
     const { inAppCardShown } = await load()
-    inAppCardShown(UP_FRONT)
+    inAppCardShown(await pageTelemetry(), UP_FRONT)
     expect(sent()[0].body.props.in_app).toBe(expected)
   })
 
   it("counts the first display per page load per moment", async () => {
     as(UA.iosX)
-    let telemetry = await load()
-    telemetry.inAppCardShown(UP_FRONT)
-    telemetry.inAppCardShown({ when: "up_front", screen: "enter" })
+    const { inAppCardShown } = await load()
+    const page = await pageTelemetry()
+    inAppCardShown(page, UP_FRONT)
+    inAppCardShown(page, { when: "up_front", screen: "enter" })
     expect(sent()).toHaveLength(1)
-    telemetry.inAppCardShown({ when: "after_miss", screen: "onboarding" })
+    inAppCardShown(page, { when: "after_miss", screen: "onboarding" })
     expect(sent().map((s) => s.body.props.when)).toEqual(["up_front", "after_miss"])
 
-    // A reload is a new page load.
-    vi.resetModules()
-    telemetry = await load()
-    telemetry.inAppCardShown(UP_FRONT)
+    // A reload is a new page load, with its own telemetry.
+    inAppCardShown(await pageTelemetry(), UP_FRONT)
     expect(sent()).toHaveLength(3)
   })
 
@@ -113,7 +115,7 @@ describe("in-app card telemetry", () => {
     as(UA.iosX)
     window.history.replaceState(null, "", "/?demo=activity")
     const { inAppCardShown, inAppCardTapped } = await load()
-    inAppCardShown(UP_FRONT)
+    inAppCardShown(await pageTelemetry(), UP_FRONT)
     inAppCardTapped(UP_FRONT, "copy_link")
     expect(fetchSpy).not.toHaveBeenCalled()
   })

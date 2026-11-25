@@ -17,7 +17,7 @@ import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal
 import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { signInDeps } from "../../identity/signInDeps"
-import { useCeremonyGate } from "../../identity/useCeremonyGate"
+import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { askedTotal } from "../../registration/askRules"
@@ -45,7 +45,7 @@ export function RegistrationRefundAction({
 }) {
   const session = useSession()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const { gate, state, cancel } = useCeremonyGate()
+  const { gate, state, cancel } = useCeremonyGate(session)
   const recovered = useRegistrationRefunded(record)
   const restart = !holdsFunds && (recovered || unfunded)
   const earnedAsk = formatDepositDue(

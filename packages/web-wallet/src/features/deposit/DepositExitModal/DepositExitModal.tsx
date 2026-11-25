@@ -39,7 +39,7 @@ import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../../../ui/detailRows"
 import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
-import { useCeremonyGate } from "../../identity/useCeremonyGate"
+import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { PasskeyRefusal } from "../../identity/PasskeyRefusal"
 import { GateStep } from "../../identity/PhoneSteps"
 import { useL1Wallet } from "../../../session/useL1Wallet"
@@ -127,7 +127,7 @@ export function DepositExitModal({
     : registrationRecordForSipa(session.registrations, record.sipaAddress)
 
   const [destination, setDestination] = useState("")
-  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate(session)
   const [nudged, setNudged] = useState(false)
   const {
     state: processingState,
