@@ -227,11 +227,13 @@ function oxide_dests {
     echo "vendor/oxide/yarn-project/$d/dest"
   done
 }
-# The vendored oxide packages the workspace imports (packages/oxide-build): the L1 contracts and their ABIs, each
+# The vendored oxide packages the workspace imports (packages/oxide-build): the L1 contracts, their ABIs and the pinned
+# Solidity repositories they compile against (.deps, which the forge suites read with no network), each
 # package's dest, and the frozen-source refund circuits. They change only with the pin, so most runs restore them.
 function oxide_build_outputs {
   local d
   echo vendor/oxide/l1-contracts/node_modules vendor/oxide/dist/l1_contracts
+  echo vendor/oxide/l1-contracts/.deps
   echo vendor/oxide/yarn-project/l1-contracts/src/abis
   oxide_dests
   for d in frozen_notes_refund frozen_deposits_refund unprocessed_deposit_refund; do
