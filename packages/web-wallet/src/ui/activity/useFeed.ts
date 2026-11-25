@@ -25,7 +25,7 @@ import { isDemoMode } from "../../dev/demoFlag"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
-import { feedSources } from "./feedSources"
+import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
 export function feedRows(

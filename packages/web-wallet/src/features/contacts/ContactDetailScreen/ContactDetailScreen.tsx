@@ -40,7 +40,7 @@ import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { peerRows } from "../../../ui/activity/feedSources"
+import { peerRows } from "@obsidion/wallet-features/flows/feedSources"
 import { useFeed } from "../../../ui/activity/useFeed"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import {
@@ -51,7 +51,7 @@ import {
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "../ChatBubble/ChatBubble"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
-import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { TxDetailModal } from "../../../ui/screens/TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
 import {

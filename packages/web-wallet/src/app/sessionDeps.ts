@@ -93,7 +93,7 @@ import {
 } from "../session/session"
 import { browserHost, browserL1Exits, browserL1Wallet } from "./browserHost"
 import { depositProcessing } from "./depositProcessing"
-import { sessionFront } from "./sessionTasks"
+import { webFront } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device, type DeviceState } from "../platform/storage/deviceKeys"
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
@@ -409,7 +409,7 @@ export const pageSessionDeps =
       },
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
-      features: sessionTasks(page, sessionFront),
+      features: sessionTasks(page, webFront(page)),
       page,
       rollup: page.rollup,
       ...(namespace.id

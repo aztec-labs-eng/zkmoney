@@ -36,7 +36,7 @@ const { useBalanceMovingPause } = await import(
   "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 )
 const { setUpgradeStatus } = await import(
-  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+  "@obsidion/wallet-features/flows/migration/upgradeStatus"
 )
 const { checkUpgradeLock } = await import("@obsidion/wallet-features/flows/migration/upgradeLock")
 type Action = Parameters<typeof ActionGate>[0]["action"]

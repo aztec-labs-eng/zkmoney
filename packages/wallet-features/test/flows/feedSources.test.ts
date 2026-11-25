@@ -13,7 +13,7 @@ import {
   type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { contactActivity } from "../../../src/ui/activity/feedSources"
+import { contactActivity } from "../../src/flows/feedSources"
 
 const set = <R>(records: R[], loaded = true) => ({ records, loaded, failed: false })
 const row = (id: string) => ({ id } as Transaction)
@@ -52,7 +52,11 @@ describe("contactActivity", () => {
     ["every source is read", all, true],
     ["reads failed", { ...all, transfers: failed, deposits: failed }, true],
     ["transfers load", { ...all, transfers: unread }, false],
-    ["this device's transfers failed and the rest load", { ...all, own: failed, transfers: unread }, false],
+    [
+      "this device's transfers failed and the rest load",
+      { ...all, own: failed, transfers: unread },
+      false,
+    ],
     ["deposits load", { ...all, deposits: unread }, false],
     ["requests load", { ...all, requests: false }, false],
     ["withdrawals load", { ...all, burns: false }, false],
