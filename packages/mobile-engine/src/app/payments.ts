@@ -1,14 +1,11 @@
 // What a signed-in account sends: a payment to a name, a paylink and a request link
 // (docs/mobile/README.md, "Paying and requesting").
-import type { Pace } from "@obsidion/core/cadence"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   mintRequestLink,
   normalizeTag,
   randomCodeRequestId,
   RequestLinkMintError,
-  type OperationRecord,
-  type ReadonlyStore,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
 import {
@@ -19,6 +16,7 @@ import {
   createSponsoredLink,
   type CreateLinkSession,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import { operationEnded, until } from "@obsidion/wallet-features/operations/operations"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import {
   encodeLinkFragment,
@@ -46,8 +44,6 @@ export interface PaymentsDeps {
   prepare(): Promise<unknown>
   /** Reads the account a name in its registered form is registered to. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
-  /** What the page's waits run on. */
-  pace: Pick<Pace, "wait">
   /** The account's name, which a payment carries and a request link asks for. */
   tag: string
   /** What a link names its rollup by. */
@@ -75,32 +71,6 @@ export interface Payments {
 // ponytail: the app draws no token logo; the wallet token is a dollar.
 const WALLET_ASSET = { logo: "", price: 1 }
 
-/** The first value `pick` reads from `store`, unless `stop` settles first. */
-function until<T, R>(
-  store: ReadonlyStore<T>,
-  pick: (value: T) => R | undefined,
-  stop?: Promise<unknown>,
-): Promise<R> {
-  return new Promise((resolve) => {
-    // A store may call back inside `subscribe`, before its `off` exists.
-    let off = () => {}
-    const read = () => {
-      const found = pick(store.get())
-      if (found === undefined) return
-      off()
-      resolve(found)
-    }
-    off = store.subscribe(read)
-    read()
-    void stop?.then(off, off)
-  })
-}
-
-const ENDINGS: Partial<Record<OperationRecord["state"], Ending>> = {
-  settled: "mined",
-  failed: "failed",
-}
-
 /** A link's address: the short form when the create announced it, else the whole link. */
 export const paylinkUrl = (origin: string, link: PaylinkParams) =>
   `${origin}/link#${
@@ -111,18 +81,19 @@ export function openPayments(deps: PaymentsDeps): Payments {
   const { session } = deps
   const { operations } = session
 
-  const watch = (txHash: string) =>
-    until(operations.view, ({ records }) => {
-      const record = records.find((r) => r.txHash === txHash)
-      return record && ENDINGS[record.state]
-    })
+  const ended = (txHash: string, signal?: AbortSignal) =>
+    operationEnded(operations, (r) => r.txHash === txHash, signal).then(({ state }) =>
+      state === "settled" ? ("mined" as const) : ("failed" as const),
+    )
 
-  /** "unknown" once five minutes pass by the clock: a wake ends a wait early. */
-  const givenUp = async () => {
-    const started = deps.now()
-    for (let left = INCLUDED_WAIT_MS; left > 0; left = INCLUDED_WAIT_MS - (deps.now() - started))
-      await deps.pace.wait(left)
-    return "unknown" as const
+  /** "unknown" once five minutes pass on the Page's clock. */
+  const givenUp = (signal: AbortSignal) => {
+    const by = deps.now() + INCLUDED_WAIT_MS
+    return until(
+      session.page.wallClock,
+      (t) => (t >= by ? ("unknown" as const) : undefined),
+      signal,
+    )
   }
 
   /**
@@ -133,27 +104,32 @@ export function openPayments(deps: PaymentsDeps): Payments {
   const pay = async (flow: () => Promise<{ txHash: string }>): Promise<Paid<Sent>> => {
     await deps.prepare()
     const before = operations.live.get()
+    const flowEnded = new AbortController()
     const running = flow()
-    const txHash = await Promise.race([
-      // This page's own Operation: a `sent` one an earlier page left is no live one here.
-      until(
-        operations.view,
-        ({ records }) => {
-          const live = operations.live.get()
-          return records.find(
-            (r) =>
-              !r.background &&
-              live.has(r.operationId) &&
-              !before.has(r.operationId) &&
-              r.state === "sent",
-          )?.txHash
-        },
-        running,
-      ),
-      running.then((made) => made.txHash),
-    ])
+    void running.then(
+      () => flowEnded.abort(),
+      () => flowEnded.abort(),
+    )
+    // This page's own Operation: a `sent` one an earlier page left is no live one here.
+    const txHash = await until(
+      operations.view,
+      ({ records }) => {
+        const live = operations.live.get()
+        return records.find(
+          (r) =>
+            !r.background &&
+            live.has(r.operationId) &&
+            !before.has(r.operationId) &&
+            r.state === "sent",
+        )?.txHash
+      },
+      flowEnded.signal,
+    ).catch(() => running.then((made) => made.txHash))
     void bestEffort("unknown", running)
-    return { txHash, included: Promise.race([watch(txHash), givenUp()]) }
+    const waiting = new AbortController()
+    const included = Promise.race([ended(txHash, waiting.signal), givenUp(waiting.signal)])
+    void included.finally(() => waiting.abort())
+    return { txHash, included }
   }
 
   return {
@@ -226,6 +202,6 @@ export function openPayments(deps: PaymentsDeps): Payments {
       }
     },
 
-    watch,
+    watch: (txHash) => ended(txHash),
   }
 }

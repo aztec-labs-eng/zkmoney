@@ -4,6 +4,7 @@ import {
   createOperations,
   decodeRequestInline,
   memoryBackend,
+  memoryStore,
   openDatabase,
   type OperationEvent,
   type RegistryTagResolution,
@@ -42,7 +43,6 @@ function payments(over: Partial<PaymentsDeps> = {}) {
     prepare: () => Promise.resolve(),
     resolveTag: (tag) =>
       Promise.resolve(tag === "bob" ? resolved(BOB) : ({ status: "notFound" } as const)),
-    pace: { wait: () => new Promise(() => {}) },
     tag: "ada",
     networkId: ROLLUP,
     linkOrigin: ORIGIN,
@@ -88,26 +88,17 @@ describe("finding a name", () => {
 describe("a payment's reply", () => {
   const EARLIER = `0x${"0e".repeat(32)}`
 
-  it("carries this page's Operation's hash, not one an earlier page left sent, and gives up by the clock", async () => {
-    let clock = NOW
-    const waits: number[] = []
-    let woken = false
-    const { deps, operations } = payments({
-      now: () => clock,
-      // The first wait ends on a wake, as the app's return to the foreground ends it.
-      pace: {
-        wait: (ms) => {
-          waits.push(ms)
-          if (woken) clock += ms
-          woken = true
-          return Promise.resolve()
-        },
-      },
-    })
+  it("carries this page's Operation's hash, not one an earlier page left sent, and gives up on the Page's clock", async () => {
+    const { deps, operations } = payments()
     await operations.begin({ operationId: "earlier", flow: "send", summary: "$1 to @bob" })
     await operations.apply("earlier", { type: "sent", txHash: EARLIER })
     operations.release("earlier")
-    const page = { platform: { passkey: { isCancelled: () => false } }, now: () => NOW }
+    const wallClock = memoryStore(NOW)
+    const page = {
+      platform: { passkey: { isCancelled: () => false } },
+      now: () => NOW,
+      wallClock: wallClock.readonly,
+    }
     // The proof never runs: the test stands in for the flow once its Operation begins.
     const session = {
       operations,
@@ -122,9 +113,10 @@ describe("a payment's reply", () => {
     await operations.apply(mine!, { type: "sent", txHash: SENT })
     const { txHash, included } = await replied
     expect(txHash).toBe(SENT)
+    wallClock.set(NOW + 5 * 60_000 - 1)
+    expect(await Promise.race([included, Promise.resolve("waiting")])).toBe("waiting")
+    wallClock.set(NOW + 5 * 60_000)
     expect(await included).toBe("unknown")
-    expect(clock - NOW).toBe(5 * 60_000)
-    expect(waits).toEqual([5 * 60_000, 5 * 60_000])
   })
 })
 

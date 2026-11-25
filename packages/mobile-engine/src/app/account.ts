@@ -256,7 +256,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       token: main,
       session,
       prepare: connected,
-      pace: wallet.pace,
       resolveTag,
       tag,
       networkId: wallet.networkId,

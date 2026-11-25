@@ -516,7 +516,6 @@ describe("engine sign-in with a passkey that carries no tag", () => {
       session: {} as PaymentsDeps["session"],
       prepare: () => Promise.resolve(),
       resolveTag: () => Promise.resolve({ status: "notFound" }),
-      pace: { wait: () => Promise.resolve() },
       tag,
       networkId: ROLLUP,
       linkOrigin: "https://wallet.test",
