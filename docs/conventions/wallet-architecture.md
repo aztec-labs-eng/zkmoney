@@ -774,8 +774,8 @@ Every string the wallet shows was written or vetted by a human. Copy moves verba
 and it is NEVER reworded as a side effect of a change. A new state that needs new text gets a new
 string, which is flagged as proposed in the PR so a human can approve it.
 
-Copy follows [the repo's style rules](../../CLAUDE.md#style): "funds", not "money", US spelling, and
-"reverted" for an undone transaction.
+Copy follows [the repo's style rules](../../CLAUDE.md#style): "money", never "funds", US spelling,
+and "reverted" for an undone transaction.
 
 Background work shows in the notification area. A change follows the design mockups and adds no new
 surface (a banner, a floating bar, a new modal) that the mockups don't have.

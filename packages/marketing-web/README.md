@@ -14,7 +14,7 @@ pnpm typecheck  # tsc --noEmit
 
 ## What the test pins
 
-`test/page.test.ts` reads `index.html` filled with its copy and checks that every outbound link is https to a known zk.money host or GitHub, every in-page anchor resolves, every primary button opens the wallet, every referenced image and font exists in `public/`, the social card metadata is absolute, and the copy keeps the repository's spelling and "funds" rules.
+`test/page.test.ts` reads `index.html` filled with its copy and checks that every outbound link is https to a known zk.money host or GitHub, every in-page anchor resolves, every primary button opens the wallet, every referenced image and font exists in `public/`, the social card metadata is absolute, and the copy keeps the repository's spelling and "money" rules.
 
 ## Assets
 
