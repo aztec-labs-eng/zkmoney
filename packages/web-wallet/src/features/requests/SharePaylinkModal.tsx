@@ -18,7 +18,7 @@ import {
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import { useSession } from "../../session/session"
-import { useShortRequestLink } from "./shortRequestLink"
+import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import paylinkCopy from "./SharePaylinkModal.copy"
 
 /**
@@ -42,7 +42,8 @@ export function SharePaylinkModal({
   onCancel?: () => void
   onClose: () => void
 }) {
-  const { network } = useSession()
+  const session = useSession()
+  const { network } = session
   const full =
     buildRequestShareUrl(request, requesterTag, requestLinkOrigin(location.origin, network)) ??
     undefined
@@ -54,7 +55,7 @@ export function SharePaylinkModal({
         : undefined,
     [full, request.shortLink, request.id, request.amount],
   )
-  const short = useShortRequestLink(unpublished)
+  const short = useShortRequestLink(session, unpublished)
   const url = request.shortLink ?? short.url
   const sharing = useLinkSharing(url, "Payment request", requestShareText(request.amount))
   const { copied } = sharing

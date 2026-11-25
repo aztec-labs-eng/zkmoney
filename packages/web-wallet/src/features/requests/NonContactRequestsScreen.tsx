@@ -13,6 +13,7 @@ import { useBack } from "../../ui/hooks"
 import { relativeTimeLabel, requestAmountLabel } from "../../ui/format"
 import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useSession } from "../../session/session"
+import { useContactDirectory } from "../../session/contacts"
 import { IncomingRequestDetailModal } from "./IncomingRequestDetailModal"
 import { RequestsUnavailableNotice } from "./RequestsUnavailableNotice/RequestsUnavailableNotice"
 import {
@@ -21,8 +22,13 @@ import {
   requesterHandle,
   requestersSummary,
 } from "@obsidion/wallet-features/requests/nonContactView"
-import { useNonContactRequests } from "./useNonContactRequests"
+import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
 import { isDemoMode } from "../../dev/demoFlag"
+
+/** The non-contact inbox over the account's contact book. */
+export function useNonContactInbox() {
+  return useNonContactRequests(useSession(), useContactDirectory())
+}
 
 /** Link into the non-contact requests inbox; nothing while it is empty or turned off. */
 export function NonContactRequestsEntry({
@@ -33,7 +39,7 @@ export function NonContactRequestsEntry({
   title?: string
 }) {
   const navigate = useNavigate()
-  const { requests } = useNonContactRequests()
+  const { requests } = useNonContactInbox()
   if (requests.length === 0) return null
   const tags = [...new Set(requests.map((r) => r.contactTag))]
   return (
@@ -116,7 +122,7 @@ export function NonContactRequestsScreen() {
   const session = useSession()
   const guard = useActionGuard(session, isDemoMode())
   const back = useBack("/contacts")
-  const { requests, allowed, unavailable } = useNonContactRequests()
+  const { requests, allowed, unavailable } = useNonContactInbox()
   const [detailId, setDetailId] = useState<string | null>(null)
   // Closes when the request leaves the list: expired, answered, declined, or no longer checkable.
   const detail = requests.find((r) => r.id === detailId)

@@ -67,6 +67,7 @@ import {
   type SipaProcessingState,
   type Service,
   type SponsoredAllowance,
+  type SponsorParts,
   type UpgradePricing,
   valueOf,
   fundingTransfers,
@@ -146,6 +147,7 @@ import {
 import { bridgeFillDetectors } from "../session/bridgeFillDetectors"
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
+import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
 import { historicImports } from "@obsidion/wallet-features/flows/migration/historicActivityImport"
 import { upgradeStatusStore } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { upgradeLockReads } from "@obsidion/wallet-features/flows/migration/upgradeLock"
@@ -251,7 +253,7 @@ function accountHistory(session: Core): ReadonlyStore<AccountHistory> {
 }
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
-function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
+function views(session: Core & SponsorParts, pricing: ReadonlyStore<UpgradePricing>) {
   const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = session
   const processing = session.sipaProcessingObserver()?.states ?? NOTHING_WAITS
   const reads = activityReads(transfers, paylinks, session.operations)
@@ -304,6 +306,7 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
   let history: ReadonlyStore<AccountHistory> | undefined
   return {
     requests,
+    shortLinks: sessionShortLinks(session, requests),
     reads,
     base,
     homeRows,
@@ -1009,6 +1012,10 @@ export function sessionFront(
       backupNudges: signIn && backupPasskeySettingsEnabled ? createBackupNudges({ db }) : null,
       get requests() {
         return open().requests
+      },
+      /** Each request's short link and its one announce. */
+      get shortLinks() {
+        return open().shortLinks
       },
       /** What every activity feed reads beside its rows. */
       get feedBase() {

@@ -33,8 +33,11 @@ const { decodeLinkFragment } = await import("@obsidion/sdk")
 const { requestLinkOrigin } = await import(
   "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 )
-const { useShortRequestLink } = await import("../../../src/features/requests/shortRequestLink")
-const { closeSession } = await import("../../../src/session/session")
+const { useShortRequestLink } = await import(
+  "@obsidion/wallet-features/flows/requests/useShortRequestLink"
+)
+const { sessionShortLinks } = await import("@obsidion/wallet-features/flows/requests/shortLinks")
+const { closeSession, useSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
 let CODE = {
@@ -56,7 +59,7 @@ const roots: ReturnType<typeof createRoot>[] = []
 async function mount() {
   let seen: ReturnType<typeof useShortRequestLink> | undefined
   const Probe = () => {
-    seen = useShortRequestLink(CODE)
+    seen = useShortRequestLink(useSession(), CODE)
     return null
   }
   const root = createRoot(document.createElement("div"))
@@ -74,12 +77,17 @@ describe("useShortRequestLink", () => {
     h.announced.length = 0
     h.sendTx.mockReset()
     h.enabled = true
-    const { page } = openTestSession({
+    const session = openTestSession({
       wallet,
       account,
       contractService: {},
       sponsors: { context: async () => ({ fpcAddress: "0xfpc", railId: 1, policy: {} } as never) },
     })
+    // The session builds its short links over its own services: these are swapped in after.
+    Object.defineProperty(session, "shortLinks", {
+      value: sessionShortLinks(session, session.requests),
+    })
+    const { page } = session
     // Request links open on the production wallet's origin, as a deploy there mints them.
     page.platform.links.requestOrigin = (network) =>
       requestLinkOrigin("https://wallet.zk.money", network)
