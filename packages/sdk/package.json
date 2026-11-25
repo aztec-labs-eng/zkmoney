@@ -11,12 +11,6 @@
       "import": "./dist/index.js",
       "require": "./dist/index.js"
     },
-    "./donation": {
-      "source": "./src/donation.ts",
-      "types": "./dist/donation.d.ts",
-      "import": "./dist/donation.js",
-      "require": "./dist/donation.js"
-    },
     "./test": {
       "source": "./src/test.ts",
       "import": "./dist/test.js",

@@ -92,8 +92,6 @@ One-time setup:
   `VERCEL_TOKEN_<ACTOR>` required handing `toJSON(secrets)` — the whole repository secret store — to
   the deploy job, which is not a trade worth a display name on the Vercel dashboard. The GitHub
   Deployment record and the run link already identify who deployed.
-- Vercel environment variable, optional: `VITE_XCARD_L1_RPC_URL` points the donation card's total at
-  another Ethereum RPC than the default gateway (`src/xcard/cardConfig.ts`).
 
 ## Routing and the sidebar
 

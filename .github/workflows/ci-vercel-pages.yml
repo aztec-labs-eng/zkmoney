@@ -3,11 +3,9 @@ name: CI — Vercel Pages
 # Builds the static Vercel-hosted desktop download page from PR code and uploads its bundle as an
 # artifact.
 #
-# This workflow references NO secrets and requests no write permissions. It checks out unreviewed
-# PR code and runs `pnpm install`, whose lifecycle scripts are attacker-controlled on any
-# same-repository PR, so a job that does that must have nothing worth stealing. The build job
-# attaches the variables-only `preview-prod` environment for one public value: the mainnet node
-# key the prod-preview wallet already ships in its bundle, which fork PRs never get. The deploy
+# This workflow deliberately holds NO secrets and requests no write permissions. It checks out
+# unreviewed PR code and runs `pnpm install`, whose lifecycle scripts are attacker-controlled on
+# any same-repository PR — a job that does that must have nothing worth stealing. The deploy
 # workflows consume these artifacts over `workflow_run`, which always runs the DEFAULT branch's
 # copy of the deploy file, so a PR can neither edit the deploy logic nor run code beside the
 # Vercel token.
@@ -19,15 +17,6 @@ on:
       - "packages/desktop-download-web/**"
       # The page bundles the design-system CSS (and Sen) through relative imports.
       - "packages/design-system/**"
-      # The donation card bundles these sources (src/xcard/cardSource.ts).
-      - "packages/sdk/package.json"
-      - "packages/sdk/src/donation.ts"
-      - "packages/sdk/src/oxide/withdrawal/donationTotal.ts"
-      - "packages/sdk/src/services/paylink/link/**"
-      - "packages/core/package.json"
-      - "packages/core/src/oxide/**"
-      - "packages/core/src/constants/**"
-      - "packages/config-client/**"
       # desktop-download-web/src/docs.ts bundles the desktop user docs verbatim.
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -52,11 +41,6 @@ jobs:
       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name,
       'vercel-deploy'))
     runs-on: ubuntu-latest
-    # Variables only, as in CI — Web Wallet Preview: the mainnet node key the prod-preview wallet
-    # already bakes into its public bundle, for the donation card. No deployment is recorded.
-    environment:
-      name: preview-prod
-      deployment: false
     strategy:
       fail-fast: false
       matrix:
@@ -92,15 +76,6 @@ jobs:
           # Render draft FAQ entries with a label on PR previews only. The production/staging
           # builds run under `vercel build` in the deploy workflow without it.
           VITE_DOCS_SHOW_DRAFTS: "true"
-          # The donation card's Donate opens this PR's wallet preview (api/donation-card.ts).
-          XCARD_PR_NUMBER: ${{ github.event.pull_request.number }}
-          # The card's ?demo=1 and ?fixture= states on PR previews only (src/xcard/main.ts).
-          VITE_XCARD_FIXTURES: "true"
-          # The prod-preview wallet's public mainnet node key, so a same-repo PR's card reads real
-          # links (src/xcard/cardSource.ts).
-          VITE_XCARD_NODE_API_KEY:
-            ${{ github.event.pull_request.head.repo.full_name == github.repository &&
-            vars.WEB_WALLET_PREVIEW_NODE_API_KEY || '' }}
         run: pnpm --filter "${{ matrix.pkg }}" build
 
       - name: Upload bundle
