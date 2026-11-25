@@ -442,6 +442,7 @@
   "packages/web-wallet/src/features/limits/aboutLimitsView.ts",
   "packages/web-wallet/src/features/limits/capacitySources.ts",
   "packages/web-wallet/src/features/limits/limitsCopy.ts",
+  "packages/web-wallet/src/features/limits/useAboutLimitsCapacity.ts",
   "packages/web-wallet/src/features/limits/withdrawalLimit.ts",
   "packages/web-wallet/src/features/migration/MigrationDetectionMount/MigrationDetectionMount.copy.ts",
   "packages/web-wallet/src/features/migration/approvalGate.ts",

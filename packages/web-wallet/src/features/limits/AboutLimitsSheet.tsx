@@ -7,7 +7,7 @@ import { useSession } from "../../session/session"
 import { AboutLimitsContent, type LimitsDetails } from "./AboutLimitsContent"
 import { sourceFromSipaKey } from "@obsidion/wallet-features/limits/capacitySources"
 import type { CapacitySource } from "@obsidion/wallet-features/limits/capacitySources"
-import { useAboutLimitsCapacity } from "./useAboutLimitsCapacity"
+import { useAboutLimitsCapacity } from "@obsidion/wallet-features/flows/limits/useAboutLimitsCapacity"
 import {
   productLimitFacts,
   sponsorshipFacts,
@@ -85,7 +85,7 @@ function PolicyAndCapacitySheet({
   const depositTokens = useDepositTokens(session)
   const symbol = settlementSymbol ?? depositTokens?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   // An unresolved source reads no store.
-  const shared = useAboutLimitsCapacity(capacity || { kind: "unresolved" }, symbol)
+  const shared = useAboutLimitsCapacity(useSession(), capacity || { kind: "unresolved" }, symbol)
   const facts: AboutLimitsFacts = {
     product: productLimitFacts(),
     capacity: capacity ? shared.facts : undefined,

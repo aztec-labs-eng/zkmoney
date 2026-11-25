@@ -63,7 +63,7 @@ export function flowFixturePlugin(walletDir) {
       "app/pageChain.ts",
       "../../wallet-features/src/flows/deposit/useTargetCapacity.ts",
       "../../wallet-features/src/flows/deposit/useFundingCapacity.ts",
-      "features/limits/useAboutLimitsCapacity.ts",
+      "../../wallet-features/src/flows/limits/useAboutLimitsCapacity.ts",
     ].map((file) => path.join(walletDir, "src", file)),
   )
   const rotationReaders = new Set(
