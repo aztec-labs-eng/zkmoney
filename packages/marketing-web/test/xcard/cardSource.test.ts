@@ -71,21 +71,13 @@ const OXIDE_MANIFEST = {
 
 const PROFILE_URL = "https://cdn.example/profiles/v6/current.json"
 
-/** The profile and its manifest, and the features document beside them when one is given. */
-const fakeFetch = (features?: object) =>
-  (async (input: string | URL) => {
-    const url = String(input)
-    if (url === PROFILE_URL) return Response.json(PROFILE)
-    if (url === MANIFEST) return Response.json(OXIDE_MANIFEST)
-    if (features && url === "https://cdn.example/features/v6/current.json")
-      return Response.json({
-        schemaVersion: "1",
-        profileId: PROFILE.profileId,
-        network: PROFILE.network,
-        features,
-      })
-    return new Response("", { status: 403 })
-  }) as typeof globalThis.fetch
+/** The profile and its manifest. */
+const fakeFetch = (async (input: string | URL) => {
+  const url = String(input)
+  if (url === PROFILE_URL) return Response.json(PROFILE)
+  if (url === MANIFEST) return Response.json(OXIDE_MANIFEST)
+  return new Response("", { status: 404 })
+}) as typeof globalThis.fetch
 
 /** An L1 at `head` with one $5 donation in each block of `donations`, recording each Transfer range. */
 function fakeL1(state: { head: bigint; donations: bigint[] }) {
@@ -116,31 +108,22 @@ function fakeL1(state: { head: bigint; donations: bigint[] }) {
 }
 
 describe("the card's source", () => {
-  it("without a build RPC or features document, reads a minute apart in 10,000-block spans on the profile's RPC", async () => {
+  it("reads a minute apart in 10,000-block spans through the build's RPC, else the profile's", async () => {
     const gateway = fakeL1({ head: DEPLOYED + 25_000n + SETTLED_BLOCKS, donations: [] })
     const rpcs: string[] = []
     const source = await cardSource(LINK, PROFILE_URL, {
-      fetch: fakeFetch(),
+      fetch: fakeFetch,
       l1: (url) => (rpcs.push(url), gateway.l1),
     })
     expect(source.decimals).toBe(6)
     expect(source.refreshMs).toBe(60_000)
     await source.total()
     expect(gateway.ranges).toHaveLength(3)
-    expect(rpcs).toEqual([PROFILE.versions["0.0.1"].l1RpcUrl])
-  })
-
-  it("reads logs through the build's RPC, with refresh and span from the features document", async () => {
-    const gateway = fakeL1({ head: DEPLOYED + 25_000n + SETTLED_BLOCKS, donations: [] })
-    const rpcs: string[] = []
-    const source = await cardSource(LINK, PROFILE_URL, {
+    await cardSource(LINK, PROFILE_URL, {
       l1RpcUrl: "https://keyed.example",
-      fetch: fakeFetch({ donationCard: { refreshSeconds: 120, logWindowBlocks: 50_000 } }),
+      fetch: fakeFetch,
       l1: (url) => (rpcs.push(url), gateway.l1),
     })
-    expect(source.refreshMs).toBe(120_000)
-    await source.total()
-    expect(gateway.ranges).toHaveLength(1)
-    expect(rpcs).toEqual(["https://keyed.example"])
+    expect(rpcs).toEqual([PROFILE.versions["0.0.1"].l1RpcUrl, "https://keyed.example"])
   })
 })

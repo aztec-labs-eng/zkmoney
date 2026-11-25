@@ -2,10 +2,5 @@
   "schemaVersion": "1",
   "profileId": "staging-v6",
   "network": "testnet",
-  "features": {
-    "donationCard": {
-      "refreshSeconds": 60,
-      "logWindowBlocks": 10000
-    }
-  }
+  "features": {}
 }

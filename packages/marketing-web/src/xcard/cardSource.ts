@@ -1,15 +1,8 @@
 /**
  * Where the card reads a donation link's total: the tier's config profile names the pinned oxide
- * deployment, whose withdrawal executors pay every donation out on Ethereum, and the features
- * document beside it may tune the card's reads.
+ * deployment, whose withdrawal executors pay every donation out on Ethereum.
  */
-import {
-  featuresUrl,
-  fetchConfigProfile,
-  fetchFeaturesDocument,
-  resolveVersion,
-  type Features,
-} from "@obsidion/config-client"
+import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
 import type { Network } from "@obsidion/core/constants"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 import {
@@ -21,8 +14,8 @@ import {
 import { createPublicClient, erc20Abi, http, type PublicClient } from "viem"
 
 /** The span most public RPCs allow one log read. */
-const LOG_WINDOW_BLOCKS = 10_000
-const REFRESH_SECONDS = 60
+const LOG_WINDOW_BLOCKS = 10_000n
+const REFRESH_MS = 60_000
 
 export interface CardSource {
   /** The withdrawal token's decimals. */
@@ -48,16 +41,6 @@ export async function cardSource(
   const fetchImpl = deps.fetch ?? fetch
   const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
   const { version } = resolveVersion(profile)
-  const expected = { profileId: profile.profileId, network: profile.network }
-  // The card runs on its defaults when the tier has no features document.
-  const features: Features = await fetchFeaturesDocument(featuresUrl(profileUrl), {
-    expected,
-    fetchImpl,
-  }).then(
-    (served) => served.features,
-    () => ({}),
-  )
-  const tuning = features.donationCard
   const tuple = await loadOxideManifestTuple({
     manifestUrl: version.oxide.manifestUrl,
     portal: version.oxide.portal,
@@ -71,11 +54,11 @@ export async function cardSource(
   const decimals =
     tuple.l2TokenImmutables?.decimals ??
     (await l1.readContract({ address: source.token, abi: erc20Abi, functionName: "decimals" }))
-  const window = BigInt(tuning?.logWindowBlocks ?? LOG_WINDOW_BLOCKS)
   let tally: DonationTally | undefined
   return {
     decimals,
-    refreshMs: (tuning?.refreshSeconds ?? REFRESH_SECONDS) * 1000,
-    total: () => (tally ??= donationTally(l1, source, link.recipient, { window })).read(),
+    refreshMs: REFRESH_MS,
+    total: () =>
+      (tally ??= donationTally(l1, source, link.recipient, { window: LOG_WINDOW_BLOCKS })).read(),
   }
 }

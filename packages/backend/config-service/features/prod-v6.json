@@ -311,10 +311,6 @@
           ]
         }
       ]
-    },
-    "donationCard": {
-      "refreshSeconds": 60,
-      "logWindowBlocks": 10000
     }
   }
 }
