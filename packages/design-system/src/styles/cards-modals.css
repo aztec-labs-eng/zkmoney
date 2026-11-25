@@ -1869,8 +1869,16 @@
   min-width: 0;
   max-width: var(--shell-content-width);
 }
-/* A form reads down one narrow column in the middle of the content area. */
-.zkm-secondary-page--form {
+.zkm-secondary-page__body {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  width: 100%;
+  min-width: 0;
+}
+/* A form reads down one narrow column, centered under the title row, which keeps the left edge
+   (Paper MPM-0). */
+.zkm-secondary-page--form > .zkm-secondary-page__body {
   max-width: var(--page-form-width);
   align-self: center;
 }
