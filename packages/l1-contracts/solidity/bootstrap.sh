@@ -21,7 +21,7 @@ build() {
 # The build-local resolver verifier, from the resolver circuit's vk. The deployed verifier is the committed
 # src/pinned/PinnedResolverVerifier.sol.
 generate() {
-  local vk="${1:-../../../vendor/oxide/noir-projects/resolver_circuit/target/keys/vk}"
+  local vk="${1:-../../contracts/src/artifacts/target/resolver_circuit/vk}"
   [ -f "$vk" ] || { echo "Missing resolver vk $vk; build the resolver circuit first" >&2; return 1; }
   aztec-bb write_solidity_verifier -k "$vk" -o src/generated/ResolverVerifier.sol -t evm
 }
@@ -34,11 +34,12 @@ format() {
   fi
 }
 
-# What CI checks besides the tests: the formatting, that the subsidy check's generated tests are current, and that
-# ZkMoneyConstants still matches the Oxide constants it copies.
+# What CI checks besides the tests: the formatting, the subsidy check, and that ZkMoneyConstants still matches the
+# Oxide constants it copies.
 check() {
+  deps
   forge fmt --check
-  python3 -I subsidy-check/gen.py --check
+  subsidy-check/check.sh
   node ../scripts/check-constants.mjs
 }
 
