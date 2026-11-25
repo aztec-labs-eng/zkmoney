@@ -1,7 +1,8 @@
 import react from "@vitejs/plugin-react-swc"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { defineConfig, type Plugin } from "vite"
+import { defaultClientConditions, defineConfig, type Plugin } from "vite"
+import { walletOriginFor } from "./api/donation-card"
 import { prerender } from "./src/prerenderPlugin"
 import { findReviewComments, reviewGuardApplies, reviewGuardMessage } from "./src/reviewComments"
 
@@ -32,5 +33,19 @@ export default defineConfig({
     // The network the enclave-images table reads (src/enclaveImages.ts). Same signal as the review
     // guard: only the production slot's `vercel build --target=production` reads mainnet.
     __ENCLAVE_NETWORK__: JSON.stringify(reviewGuardApplies(process.env) ? "mainnet" : "testnet"),
+    // The wallet the donation card's Donate opens, as the share page picks it (api/donation-card.ts).
+    __XCARD_WALLET_ORIGIN__: JSON.stringify(walletOriginFor("", process.env)),
   },
+  // The donation card X frames is its own page, apart from the React site.
+  build: {
+    rollupOptions: {
+      input: {
+        main: join(__dirname, "index.html"),
+        xcard: join(__dirname, "xcard/donate/index.html"),
+      },
+    },
+  },
+  // The card and its tests read workspace packages from source, so they need no workspace build.
+  resolve: { conditions: ["source", ...defaultClientConditions] },
+  ssr: { resolve: { conditions: ["source"], externalConditions: ["source"] } },
 })
