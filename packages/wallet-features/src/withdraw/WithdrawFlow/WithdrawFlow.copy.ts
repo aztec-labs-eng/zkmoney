@@ -145,7 +145,7 @@ export default {
     feeBreakdown: {
       withdrawal: "Withdrawal fee",
       fast: "Speed-up fee",
-      gas: "ETH for network fees",
+      gas: "Fee for adding ETH",
       bridge: "Cross-chain fee",
     },
     speedLabel: "Speed",

@@ -29,7 +29,7 @@ export default {
     eth: "{amount} ETH",
   },
   bridgeIn: {
-    filled: "Deposit complete",
+    filled: "Deposit reached Ethereum",
     filledDescription: "Your {amount} reached Ethereum and is on its way to your private balance.",
     refunded: "Money back in your wallet",
     refundedDescription: "Your {amount} is back in your wallet on {network}.",

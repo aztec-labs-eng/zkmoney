@@ -30,7 +30,6 @@
       "action": "click",
       "role": "button",
       "name": "Send",
-      "exact": true,
       "exact": true
     },
     {
