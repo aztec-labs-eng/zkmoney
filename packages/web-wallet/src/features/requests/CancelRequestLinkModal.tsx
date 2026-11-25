@@ -5,7 +5,7 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { Modal } from "../../ui/Modal"
 import { cancelRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useSession } from "../../session/session"
-import copy from "./CancelRequestLinkModal.copy"
+import copy from "@obsidion/wallet-features/requests/CancelRequestLinkModal/CancelRequestLinkModal.copy"
 
 /**
  * Cancel an unpaid request link. Nothing on chain is revoked: a minted link stays payable until it

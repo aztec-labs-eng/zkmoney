@@ -28,7 +28,7 @@ import {
 } from "@obsidion/wallet-features/migration/upgradeCopy"
 import type { ClaimBeat } from "@obsidion/wallet-features/flows/paylink/claimFlow"
 import { fmt } from "../../lib/fmt"
-import copy from "./ClaimLinkModal.copy"
+import copy from "@obsidion/wallet-features/paylink/ClaimLinkModal/ClaimLinkModal.copy"
 
 const BEAT_LABEL: Record<ClaimBeat, string> = {
   "signing-in": copy.beats.signingIn,

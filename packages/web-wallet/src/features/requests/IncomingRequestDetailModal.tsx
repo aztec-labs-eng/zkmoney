@@ -10,7 +10,7 @@ import { whenLabel } from "../../ui/detailRows"
 import { requestAmountLabel } from "../../ui/format"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { fmt } from "../../lib/fmt"
-import copy from "./IncomingRequestDetailModal.copy"
+import copy from "@obsidion/wallet-features/requests/IncomingRequestDetailModal/IncomingRequestDetailModal.copy"
 
 /**
  * "You owe" sheet for a pending incoming request: Decline or go pay it. A request from outside the

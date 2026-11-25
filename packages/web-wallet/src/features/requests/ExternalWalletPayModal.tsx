@@ -74,7 +74,7 @@ import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAm
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { openPayFlow } from "@obsidion/wallet-features/flows/requests/payFlow"
 import { payFixedAmounts } from "@obsidion/wallet-features/flows/requests/payTransition"
-import payCopy from "./ExternalWalletPayModal.copy"
+import payCopy from "@obsidion/wallet-features/requests/ExternalWalletPayModal/ExternalWalletPayModal.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"

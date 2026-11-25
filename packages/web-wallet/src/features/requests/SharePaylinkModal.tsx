@@ -20,7 +20,7 @@ import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requ
 import { useSession } from "../../session/session"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import { fmt } from "../../lib/fmt"
-import paylinkCopy from "./SharePaylinkModal.copy"
+import paylinkCopy from "@obsidion/wallet-features/requests/SharePaylinkModal/SharePaylinkModal.copy"
 
 /**
  * Share step of the request-paylink flow (ULT-671), doubling as the detail sheet for a persisted

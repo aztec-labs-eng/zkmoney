@@ -11,7 +11,7 @@
 import type { Pace } from "@obsidion/core/cadence"
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import { useState } from "react"
-import exitCopy from "./SwapExitModal.copy"
+import exitCopy from "@obsidion/wallet-features/withdraw/SwapExitModal/SwapExitModal.copy"
 import { isAddress, type Address, type Hex } from "viem"
 import {
   escrowLeg,

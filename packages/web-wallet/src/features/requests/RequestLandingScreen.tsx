@@ -69,7 +69,7 @@ import { useShortLinkLookup } from "@obsidion/wallet-features/flows/useShortLink
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { errorMessage } from "../../errors/catalog"
 import { fmt } from "../../lib/fmt"
-import copy from "./RequestLandingScreen.copy"
+import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { useOpened } from "../../ui/useScreenFlow"
 
