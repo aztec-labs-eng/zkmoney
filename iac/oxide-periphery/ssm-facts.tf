@@ -1,6 +1,6 @@
 # Non-secret outputs on the facts bus (iac/zkmoney-app/ssm-facts.tf), so the Oxide periphery's
-# pipeline finds its backend without reading this root's state. The environment's secrets go under
-# /obsidion/<tier>/oxide-periphery/<environment>/ instead (iac/secrets/README.md).
+# pipeline finds its backend without reading this root's state. The target's secrets go under
+# /obsidion/<tier>/oxide-periphery/<target>/ instead (iac/secrets/README.md).
 
 locals {
   ssm_facts = {

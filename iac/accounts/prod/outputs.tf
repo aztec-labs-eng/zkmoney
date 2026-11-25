@@ -54,6 +54,6 @@ output "maintenance_role_arn" {
 }
 
 output "oxide_periphery_deploy_role_arns" {
-  description = "Set each as the AWS_DEPLOYMENT_ROLE_ARN variable in its GitHub environment (oxide-periphery-v6-prod)."
+  description = "Set each as the AWS_DEPLOYMENT_ROLE_ARN variable in its GitHub environment (oxide-periphery-prod)."
   value       = { for environment, role in module.oxide_periphery_deploy : environment => role.role_arn }
 }
