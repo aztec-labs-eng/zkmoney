@@ -67,6 +67,7 @@ runs:
           vendor/oxide/yarn-project/l1-contracts/dest
           vendor/oxide/yarn-project/refund-proof/dest
           vendor/oxide/yarn-project/oxide-client/dest
+          vendor/oxide/yarn-project/telemetry/dest
           vendor/oxide/noir-projects/frozen_notes_refund/target
           vendor/oxide/noir-projects/frozen_deposits_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
