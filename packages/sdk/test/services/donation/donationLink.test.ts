@@ -17,19 +17,15 @@ const SEAL: DonationLink = {
 const query = (fields: Record<string, string>) => new URLSearchParams(fields)
 
 describe("donation link query", () => {
-  it("round-trips with and without terms, the recipient checksummed", () => {
-    expect(donationFromQuery(donationQuery(SEAL))).toEqual(SEAL)
+  it("round-trips through a URL with and without terms, the recipient checksummed", () => {
+    const link = { ...SEAL, title: "Café & Co" }
+    const url = new URL(`https://wallet.zk.money/d?${donationQuery(link)}`)
+    expect(donationFromQuery(url.searchParams)).toEqual(link)
     const lower = query({ to: SEAL.recipient.toLowerCase(), title: "Security Alliance" })
     expect(donationFromQuery(lower)).toEqual({
       recipient: SEAL.recipient,
       title: "Security Alliance",
     })
-  })
-
-  it("survives a URL: a title with spaces, ampersands and non-ASCII", () => {
-    const link = { ...SEAL, title: "Café & Co" }
-    const url = new URL(`https://wallet.zk.money/d?${donationQuery(link)}`)
-    expect(donationFromQuery(url.searchParams)).toEqual(link)
   })
 
   it("keeps a link at its largest", () => {

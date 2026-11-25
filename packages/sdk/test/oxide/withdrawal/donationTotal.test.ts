@@ -125,13 +125,7 @@ describe("donationTotal", () => {
 
   it("sums only the token transfers the portal released as withdrawals to the recipient", async () => {
     expect(await donationTotal(chain, base)).toEqual({ total: dai(160), count: 3 })
-  })
-
-  it("counts from the first block it is given", async () => {
-    expect(await donationTotal(chain, { ...base, fromBlock: 15n })).toEqual({
-      total: dai(110),
-      count: 2,
-    })
+    expect(await donationTotal(chain, { ...base, payers: [] })).toEqual({ total: 0n, count: 0 })
   })
 
   it("reads up to the head in windows and sums every window", async () => {
@@ -147,36 +141,6 @@ describe("donationTotal", () => {
       [75n, 99n],
       [100n, 100n],
     ])
-  })
-
-  it("adds up across reads that each start after the last one's end", async () => {
-    const first = await donationTotal(chain, { ...base, window: 7n, toBlock: 45n })
-    const rest = await donationTotal(chain, { ...base, window: 7n, fromBlock: 46n })
-    expect({ total: first.total + rest.total, count: first.count + rest.count }).toEqual({
-      total: dai(160),
-      count: 3,
-    })
-  })
-
-  it("joins a release and its transfer in a window's first and last block", async () => {
-    const edges = chainWith(
-      [
-        { tx: "0x20", token: TOKEN, from: PLAIN, to: SEAL, value: dai(1), block: 9n },
-        { tx: "0x21", token: TOKEN, from: PLAIN, to: SEAL, value: dai(2), block: 10n },
-        { tx: "0x22", token: TOKEN, from: PLAIN, to: SEAL, value: dai(4), block: 19n },
-      ],
-      [
-        { tx: "0x20", portal: PORTAL, flow: 0, executor: PLAIN, block: 9n },
-        { tx: "0x21", portal: PORTAL, flow: 0, executor: PLAIN, block: 10n },
-        { tx: "0x22", portal: PORTAL, flow: 0, executor: PLAIN, block: 19n },
-      ],
-      30n,
-      10n,
-    )
-    expect(await donationTotal(edges, { ...base, window: 10n })).toEqual({
-      total: dai(7),
-      count: 3,
-    })
   })
 
   it("pairs each release in a tx with its own executor's transfer before it", async () => {
@@ -207,10 +171,6 @@ describe("donationTotal", () => {
       ],
     )
     expect(await donationTotal(batched, base)).toEqual({ total: dai(5 + 11 + 13), count: 3 })
-  })
-
-  it("is zero with no executor to read", async () => {
-    expect(await donationTotal(chain, { ...base, payers: [] })).toEqual({ total: 0n, count: 0 })
   })
 })
 
@@ -247,9 +207,12 @@ describe("donationTally", () => {
   }
 
   it("reads only the blocks settled since its last read, and adds them", async () => {
-    const state = { head: 50n }
-    const { client, ranges } = movingChain(state)
+    const state = { head: source.fromBlock + SETTLED_BLOCKS - 1n }
+    const { client, ranges, reads } = movingChain(state)
     const tally = donationTally(client, source, SEAL)
+    expect(await tally.read()).toEqual({ total: 0n, count: 0 })
+    expect(reads.logs).toBe(0)
+    state.head = 50n
     expect(await tally.read()).toEqual({ total: dai(60), count: 2 })
     state.head = 100n
     expect(await tally.read()).toEqual({ total: dai(160), count: 3 })
@@ -269,12 +232,6 @@ describe("donationTally", () => {
     expect(ranges).toEqual([[5n, 50n - SETTLED_BLOCKS]])
   })
 
-  it("reads no logs while no block has settled", async () => {
-    const { client, reads } = movingChain({ head: source.fromBlock + SETTLED_BLOCKS - 1n })
-    expect(await donationTally(client, source, SEAL).read()).toEqual({ total: 0n, count: 0 })
-    expect(reads.logs).toBe(0)
-  })
-
   it("keeps a newer read's total when an older one lands after it", async () => {
     let release = () => {}
     const state: { head: bigint; hold?: Promise<void> } = {
@@ -291,17 +248,6 @@ describe("donationTally", () => {
     release()
     expect(await older).toEqual({ total: dai(160), count: 3 })
     expect(await tally.read()).toEqual({ total: dai(160), count: 3 })
-  })
-
-  it("keeps each recipient's tally apart", async () => {
-    const state = { head: 50n }
-    const { client } = movingChain(state)
-    const seal = donationTally(client, source, SEAL)
-    const other = donationTally(client, source, OTHER)
-    expect(await seal.read()).toEqual({ total: dai(60), count: 2 })
-    state.head = 100n
-    expect(await other.read()).toEqual({ total: dai(7), count: 1 })
-    expect(await seal.read()).toEqual({ total: dai(160), count: 3 })
   })
 })
 

@@ -1,12 +1,11 @@
-// Proposed copy, pending review.
 export default {
   brand: "zk.money",
   subtitle: "Private by default",
   live: "Live",
   raised: "Raised with zk.money",
   donations: (count: number) =>
-    `${count.toLocaleString("en-US")} donation${count === 1 ? "" : "s"} · donors stay private`,
-  totalUnavailable: "Total unavailable right now",
+    `${count.toLocaleString("en-US")} donation${count === 1 ? "" : "s"} · Private by default`,
+  totalUnavailable: "Total not available right now",
   other: "Other",
   otherLabel: "Amount in dollars",
   presets: "Choose a set amount",
@@ -23,6 +22,6 @@ export default {
     `We opened zk.money in a new tab so you can confirm your ${amount} donation with your passkey.`,
   openWallet: "Open zk.money",
   missingTitle: "Donation link not found",
-  missingBody: "Check the link you followed, or try again in a minute.",
+  missingBody: "Check the link you followed.",
   passed: (milestone: string) => `Passed ${milestone}`,
 } as const

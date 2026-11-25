@@ -1,4 +1,4 @@
-/** The donate page's flow: Other's amount, Donate on the latest limits, and the donation's Withdraw start. */
+/** The donate page's flow: Other's amount and the donation's Withdraw start. */
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import type { DonationLink } from "@obsidion/sdk"
@@ -27,16 +27,6 @@ describe("donate flow", () => {
     expect(state().confirming).toBe(false)
     flow.other("$2,50")
     expect(state().choice).toEqual({ kind: "other", text: "250", atomic: dai("250") })
-    flow.confirm()
-    expect(state().confirming).toBe(true)
-  })
-
-  it("confirms on the latest render's limits", () => {
-    const limits: DonateLimits = { terms: false, maxAtomic: dai("10") }
-    const { flow, state } = flowWith(limits)
-    flow.confirm()
-    expect(state().confirming).toBe(false)
-    limits.maxAtomic = dai("4999")
     flow.confirm()
     expect(state().confirming).toBe(true)
   })

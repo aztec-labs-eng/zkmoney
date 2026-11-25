@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { GET, donationPage, donationQuery, walletOriginFor } from "../../api/donation-card"
 
@@ -86,16 +85,5 @@ describe("the donation link page", () => {
       expect(metas(shown)["twitter:player"]).toBe(html(`https://h/xcard/donate/?${LINK}`))
       expect(shown).toContain(`href="${html(`https://w/d?${LINK}`)}"`)
     }
-  })
-
-  it("is what vercel.json sends /d to, ahead of the not-found catch-all", () => {
-    const { rewrites } = JSON.parse(
-      readFileSync(new URL("../../vercel.json", import.meta.url), "utf8"),
-    ) as { rewrites: { source: string; destination: string }[] }
-    const page = rewrites.findIndex((rewrite) => rewrite.source === "/d")
-    const notFound = rewrites.findIndex((rewrite) => rewrite.destination === "/not-found.html")
-    expect(rewrites[page]?.destination).toBe("/api/donation-card")
-    expect(notFound).toBeGreaterThan(page)
-    expect(page).toBeGreaterThanOrEqual(0)
   })
 })

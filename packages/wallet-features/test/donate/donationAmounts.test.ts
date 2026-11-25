@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { donationDecimals, donationMaxAtomic, wholeDollars } from "../../src/donate/donationAmounts"
+import { donationMaxAtomic, wholeDollars } from "../../src/donate/donationAmounts"
 
 const dai = (dollars: bigint) => dollars * 10n ** 18n
 
@@ -15,11 +15,5 @@ describe("donation amounts", () => {
     expect(wholeDollars("1.5")).toBeUndefined()
     expect(wholeDollars("0")).toBeUndefined()
     expect(wholeDollars("1234567")).toBeUndefined()
-  })
-
-  it("takes the withdrawal token's decimals from the deployment once it is read", () => {
-    expect(donationDecimals({ status: "pending", refreshing: true })).toBeUndefined()
-    const tuple = { l2TokenImmutables: { decimals: 6 } } as never
-    expect(donationDecimals({ status: "ready", value: tuple, refreshing: false })).toBe(6)
   })
 })

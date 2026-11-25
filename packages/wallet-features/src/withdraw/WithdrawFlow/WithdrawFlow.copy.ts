@@ -155,16 +155,13 @@ export default {
     confirm: "Withdraw privately",
     connecting: "Connecting…",
     feeChanged: "The fee changed. Check the new amounts before confirming.",
-    // Proposed copy, pending review.
     donateTitle: "Donate to {title}",
-    // Proposed copy, pending review.
     donate: "Donate",
   },
   status: {
     label: "Withdrawing",
     title: "Withdrawing to {chain}",
     releasing: "Releasing to {chain}",
-    // Proposed copy, pending review.
     donating: "Donation sent to {title}",
     chip: "Releasing",
     /** The release landed and the bridge's leg runs. */
@@ -188,9 +185,7 @@ export default {
     note: "You can find it in {activity}.",
     activity: "Activity",
     done: "Done",
-    // Proposed copy, pending review.
     donated: "Donated {amount} to {title}.",
-    // Proposed copy, pending review.
     donationSees: "{title} sees the amount, not who sent it.",
   },
   failed: {

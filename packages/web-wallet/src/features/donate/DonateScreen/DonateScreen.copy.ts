@@ -1,4 +1,3 @@
-// Proposed copy, pending review.
 export default {
   donateTo: "Donate to {title}",
   donate: "Donate",
@@ -11,7 +10,7 @@ export default {
   otherLabel: "Amount in dollars",
   otherPlaceholder: "Enter an amount",
   otherHelper: "Up to {max} per donation",
-  otherOver: "Enter {max} or less.",
+  otherOver: "Enter up to {max}",
   accept: "I agree to the {terms}",
   terms: "Donation terms",
   choose: "Donate with zk.money",

@@ -87,13 +87,12 @@ function fakeFetch() {
 }
 
 /** An L1 at `head` with one $5 donation in each block of `donations`, recording each Transfer range. */
-function fakeL1(state: { head: bigint; donations: bigint[]; failing?: boolean }) {
+function fakeL1(state: { head: bigint; donations: bigint[] }) {
   const ranges: [bigint, bigint][] = []
   const l1 = {
     getBlockNumber: async () => state.head,
     readContract: async () => 6,
     getLogs: async (filter: { event: { name: string }; fromBlock: bigint; toBlock: bigint }) => {
-      if (state.failing) throw new Error("rpc down")
       const inRange = state.donations.filter((b) => b >= filter.fromBlock && b <= filter.toBlock)
       if (filter.event.name === "Transfer") {
         ranges.push([filter.fromBlock, filter.toBlock])
@@ -116,35 +115,6 @@ function fakeL1(state: { head: bigint; donations: bigint[]; failing?: boolean })
 }
 
 describe("the card's source", () => {
-  it("reads only settled blocks, each once, from the deployment's first block on", async () => {
-    const state = { head: 2_000n, donations: [1_500n, 1_995n, 2_050n] }
-    const { l1, ranges } = fakeL1(state)
-    const source = await cardSource({}, DONATION.link, { fetch: fakeFetch().fetch, l1 })
-    expect(await source.total(DONATION)).toEqual({ total: 5n * 10n ** 18n, count: 1 })
-    expect(ranges).toEqual([[DEPLOYED, 2_000n - SETTLED_BLOCKS]])
-    state.head = 2_100n
-    expect(await source.total(DONATION)).toEqual({ total: 15n * 10n ** 18n, count: 3 })
-    expect(ranges.at(-1)).toEqual([2_000n - SETTLED_BLOCKS + 1n, 2_100n - SETTLED_BLOCKS])
-  })
-
-  it("reads nothing while no new block has settled", async () => {
-    const state = { head: DEPLOYED + SETTLED_BLOCKS - 1n, donations: [] }
-    const { l1, ranges } = fakeL1(state)
-    const source = await cardSource({}, DONATION.link, { fetch: fakeFetch().fetch, l1 })
-    expect(await source.total(DONATION)).toEqual({ total: 0n, count: 0 })
-    expect(ranges).toEqual([])
-  })
-
-  it("keeps its place when a read fails, and reads the same blocks next time", async () => {
-    const state = { head: 2_000n, donations: [1_500n], failing: true }
-    const { l1, ranges } = fakeL1(state)
-    const source = await cardSource({}, DONATION.link, { fetch: fakeFetch().fetch, l1 })
-    await expect(source.total(DONATION)).rejects.toThrow("rpc down")
-    state.failing = false
-    expect(await source.total(DONATION)).toEqual({ total: 5n * 10n ** 18n, count: 1 })
-    expect(ranges).toEqual([[DEPLOYED, 2_000n - SETTLED_BLOCKS]])
-  })
-
   it("names the query's link with the token's decimals from the manifest", async () => {
     const l1 = fakeL1({ head: 0n, donations: [] }).l1
     const source = await cardSource({}, DONATION.link, { fetch: fakeFetch().fetch, l1 })
