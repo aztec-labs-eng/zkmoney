@@ -89,6 +89,7 @@ const config: ExpoConfig = {
     ],
     "./plugins/withLaunchScreen",
     "./plugins/withAndroidRelease",
+    "./plugins/withAndroidLargeScreens",
   ],
 }
 
