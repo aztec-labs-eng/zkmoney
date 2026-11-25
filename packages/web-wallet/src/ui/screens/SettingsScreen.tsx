@@ -110,13 +110,12 @@ export function SettingsScreen() {
     | "passkeys"
     | "history"
   >()
-  // The bell's move entry lands here with the sheet to open, once per navigation.
-  const location = useLocation()
-  const routed = (location.state as { openAccountHistory?: string } | null)?.openAccountHistory
-  const [openedFor, setOpenedFor] = useState<string>()
-  if (routed && openedFor !== location.key) {
-    setOpenedFor(location.key)
-    setModal("history")
+  // The bell's move entry opens Account history through the router; closing it consumes the link.
+  const routed = !!(useLocation().state as { openAccountHistory?: string } | null)
+    ?.openAccountHistory
+  const closeHistory = () => {
+    setModal(undefined)
+    if (routed) navigate(".", { replace: true, state: null })
   }
   const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
@@ -398,7 +397,7 @@ export function SettingsScreen() {
       {modal === "passkeys" && (
         <PasskeysSheet from="settings_row" onClose={() => setModal(undefined)} />
       )}
-      {modal === "history" && <AccountHistorySheet onClose={() => setModal(undefined)} />}
+      {(modal === "history" || routed) && <AccountHistorySheet onClose={closeHistory} />}
       {modal === "allowance" && (
         <WalletAboutLimitsSheet
           topic="sponsorship"
