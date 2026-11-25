@@ -366,7 +366,7 @@ export function WithdrawFlow({
     routes: etherfiCash ? etherfiRoutes(routes) : routes,
     ethCoins,
     // The subsidy pays no gas share to an address with code, so a failed code read offers none.
-    gasOffered: gasReady && !etherfiCash && facts?.code === false,
+    gasOffered: gasReady && !etherfiCash && facts?.code === false && !s.donation,
     contract,
     hasEth: (privacy?.balance ?? 0n) > 0n,
     fresh: freshRead === "fresh",
@@ -952,8 +952,8 @@ export function WithdrawFlow({
         }}
         receive={{
           who,
-          onPickWho: walletId ? openWalletPicker : undefined,
-          whoTestId: walletId ? "withdraw-change-wallet" : undefined,
+          onPickWho: walletId && !s.donation ? openWalletPicker : undefined,
+          whoTestId: walletId && !s.donation ? "withdraw-change-wallet" : undefined,
           testId: "withdraw-to",
           inputTestId: "withdraw-receive",
           approx: s.amount.side === "from" && !v.direct,
@@ -981,7 +981,7 @@ export function WithdrawFlow({
             icon: <CoinIcon token={coinLogo} size={32} badge={coinBadge} />,
             symbol: coin,
             detail: network.name,
-            onPick: openPicker,
+            onPick: s.donation ? undefined : openPicker,
           },
         }}
         disabledHint={
@@ -1002,7 +1002,7 @@ export function WithdrawFlow({
           onClick: () => (v.gasStep ? flow.go("gas") : flow.enterReview()),
         }}
       />,
-      true,
+      s.history.length > 1,
       styles.amountStep,
     )
 
@@ -1183,6 +1183,16 @@ export function WithdrawFlow({
             arrivesInMinutes: v.arrivesIn,
           }}
         />
+        {s.donation?.terms && (
+          <a
+            className={styles.terms}
+            href={s.donation.terms}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {copy.review.terms}
+          </a>
+        )}
         {blockers}
         {s.review.changed && (
           <Warning title={copy.review.feeChanged} testId="withdraw-fee-changed" />
@@ -1325,7 +1335,9 @@ export function WithdrawFlow({
       },
       {
         key: "done",
-        title: fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
+        title: s.donation
+          ? fmt(copy.done.donated, { amount: dollars(p.receivedAtomic), title: s.donation.title })
+          : fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
         line: doneLine(arrived ?? exact ?? estimate),
         // Linked only while shown; a hidden block only reserves space.
         note: fmtNodes(copy.done.note, {

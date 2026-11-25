@@ -10,21 +10,17 @@ import {
 } from "../../../src/flows/donate/donateTransition"
 
 const dai = (amount: string) => parseUnits(amount, 18)
-const VISITOR: DonateLimits = { terms: false, maxAtomic: dai("4999") }
-const OK: DonateLimits = {
-  ...VISITOR,
-  account: { feeAtomic: dai("0.5"), balanceAtomic: dai("1000") },
-}
+const OK: DonateLimits = { terms: false, maxAtomic: dai("4999") }
 const OVER: DonateLimits = { ...OK, maxAtomic: dai("10") }
+const UNPRICED: DonateLimits = { ...OK, maxAtomic: undefined }
+const TERMS: DonateLimits = { ...OK, terms: true }
 
 const idle = donateStart(undefined, 18)
 const STATES: Record<string, DonateState> = {
   idle,
   noAmount: { ...idle, choice: { kind: "other", text: "" } },
+  accepted: { ...idle, accepted: true },
   confirming: { ...idle, confirming: true },
-  building: { ...idle, confirming: true, stage: "building" },
-  failed: { ...idle, failure: { code: "unknown" } },
-  donated: { ...idle, donated: dai("50") },
 }
 
 const PRESET = { kind: "preset", atomic: dai("10") } as const
@@ -34,39 +30,24 @@ const EVENTS: Record<string, DonateEvent> = {
   other: { type: "pick", choice: OTHER },
   accept: { type: "accept", accepted: true },
   confirm: { type: "confirm", limits: OK },
-  confirmAsVisitor: { type: "confirm", limits: VISITOR },
   confirmOver: { type: "confirm", limits: OVER },
+  confirmUnpriced: { type: "confirm", limits: UNPRICED },
+  confirmTerms: { type: "confirm", limits: TERMS },
   close: { type: "close" },
-  send: { type: "send", limits: OK },
-  sendOver: { type: "send", limits: OVER },
-  sendAsVisitor: { type: "send", limits: VISITOR },
-  staged: { type: "staged", stage: "submitting" },
-  donated: { type: "donated", atomic: dai("50") },
-  failed: { type: "failed", failure: { code: "timeout" } },
-  cancelled: { type: "cancelled" },
 }
 
-/** What the amount and the terms box change while nothing is under way. */
 const EDITS = { preset: { choice: PRESET }, other: { choice: OTHER }, accept: { accepted: true } }
-const OPENS = { confirm: { confirming: true }, confirmAsVisitor: { confirming: true } }
 
 /** What each event changes in each state; absent means it leaves the state as it is. */
 const CHANGES: Record<string, Partial<Record<string, Partial<DonateState>>>> = {
-  idle: { ...EDITS, ...OPENS },
+  idle: { ...EDITS, confirm: { confirming: true } },
   noAmount: EDITS,
-  confirming: { ...EDITS, ...OPENS, close: { confirming: false }, send: { stage: "building" } },
-  building: {
-    staged: { stage: "submitting", confirming: false },
-    donated: { stage: undefined, confirming: false, donated: dai("50") },
-    failed: { stage: undefined, confirming: false, failure: { code: "timeout" } },
-    cancelled: { stage: undefined, confirming: true },
-  },
-  failed: {
+  accepted: {
     ...EDITS,
-    confirm: { confirming: true, failure: undefined },
-    confirmAsVisitor: { confirming: true, failure: undefined },
+    confirm: { confirming: true },
+    confirmTerms: { confirming: true },
   },
-  donated: {},
+  confirming: { ...EDITS, close: { confirming: false } },
 }
 
 describe("donateTransition", () => {
@@ -75,7 +56,7 @@ describe("donateTransition", () => {
       it(`${eventName} in ${stateName}`, () => {
         const next = donateTransition(state, event)
         const change = CHANGES[stateName]![eventName]
-        if (!change) expect(next).toBe(state)
+        if (!change) expect(next).toEqual(state)
         else expect(next).toEqual({ ...state, ...change })
       })
 

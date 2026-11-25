@@ -178,6 +178,10 @@ const WITHDRAW_MOCKS = {
   "review-dai": { group: "Review", about: "DAI direct, Standard" },
   "review-bridge": { group: "Review", about: "USDC on Base, no gas" },
   "review-fee-changed": { group: "Review", about: "Review: the fee changed before confirming" },
+  "review-donation": {
+    group: "Review",
+    about: "A $50 donation to SEAL: address, network and coin locked",
+  },
   "status-building": { group: "Status", about: "Building the proof: the keep-open banner" },
   "status-passkey": {
     group: "Status",
@@ -228,11 +232,7 @@ const DONATE_MOCKS = {
   "page": { group: DONATE, about: "Account: $50 picked, $12,480 raised" },
   "page-other": { group: DONATE, about: "Other: $250 typed" },
   "page-over": { group: DONATE, about: "Other: over the per-donation limit" },
-  "page-short": { group: DONATE, about: "A $20 balance: Add money" },
-  "confirm": { group: DONATE, about: "Confirm sheet: Donate $50 to SEAL?" },
-  "sending": { group: DONATE, about: "Making your donation private" },
-  "done": { group: DONATE, about: "Donated $50 to SEAL" },
-  "failed": { group: DONATE, about: "Donation not sent: Try again" },
+  "page-terms": { group: DONATE, about: "Account: terms ticked, Donate $50" },
   "creator": { group: DONATE, about: "New link: three saved links, one of each state" },
 } satisfies Record<string, MockListing>
 

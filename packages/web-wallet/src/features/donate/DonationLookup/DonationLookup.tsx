@@ -20,7 +20,7 @@ export function DonationLookup({
 }: {
   /** A dev mock's code; the route's `:code` otherwise. */
   code?: string
-  children: (found: { link: DonationLink; seed: Uint8Array; decimals: number }) => ReactNode
+  children: (found: { link: DonationLink; decimals: number }) => ReactNode
 }) {
   const { page } = useSession()
   const route = useParams().code
@@ -35,5 +35,5 @@ export function DonationLookup({
       </div>
     )
   if (link.status !== "ready" || !link.value || decimals === undefined) return <BootSplash />
-  return children({ link: link.value, seed, decimals })
+  return children({ link: link.value, decimals })
 }

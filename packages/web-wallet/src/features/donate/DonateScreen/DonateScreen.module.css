@@ -25,27 +25,13 @@
   justify-content: space-between;
 }
 
-.balance {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.status,
+/* The X card's look: the brand colors as a faint wash in the corners, so the words stay on near-black. */
 .hero {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
   text-align: center;
-}
-
-.status {
-  padding-top: 24px;
-}
-
-/* The X card's look: the brand colors as a faint wash in the corners, so the words stay on near-black. */
-.hero {
   padding: 28px 20px 24px;
   border-radius: var(--radius-24, 24px);
   background-color: rgba(255, 255, 255, 0.03);
@@ -62,26 +48,16 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 
-.badge,
-.badgeSmall {
+.badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   color: var(--text-primary);
   background: var(--gradient-brand);
-}
-
-.badge {
   width: 72px;
   height: 72px;
   border-radius: var(--radius-16);
-}
-
-.badgeSmall {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-12);
 }
 
 .heroTitle {
@@ -110,14 +86,6 @@
   color: var(--text-muted);
 }
 
-.body {
-  max-width: 320px;
-  margin: 4px 0 0;
-  font-size: 15px;
-  line-height: 22px;
-  color: var(--text-secondary);
-}
-
 .amounts,
 .actions {
   display: flex;
@@ -140,47 +108,6 @@
   white-space: nowrap;
 }
 
-.cost {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 12px 16px;
-  border-radius: var(--radius-16);
-  background: var(--surface-card);
-}
-
-.row {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  font-size: 14px;
-}
-
-.row dt,
-.confirmRow dt {
-  color: var(--text-muted);
-}
-
-.row dd {
-  margin: 0;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.row .costTotal {
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.note {
-  margin: 0;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--text-secondary);
-  text-align: center;
-}
-
 .accept {
   align-self: center;
   font-size: 13px;
@@ -194,159 +121,9 @@
   text-underline-offset: 3px;
 }
 
-.sees {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.sheetHead {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
 .sheetTitle {
   margin: 0;
   font-size: 22px;
   font-weight: 700;
   line-height: 28px;
-}
-
-.rows {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-}
-
-.confirmRow {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding-block: 14px;
-  border-bottom: 1px solid var(--surface-card);
-  font-size: 15px;
-}
-
-.confirmRow dd {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  margin: 0;
-  text-align: right;
-  font-weight: 600;
-}
-
-.confirmRow small {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--text-muted);
-}
-
-.pair {
-  display: grid;
-  grid-template-columns: 1fr 2fr;
-  gap: 12px;
-}
-
-.passkey {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-muted);
-  text-align: center;
-}
-
-.terms {
-  align-self: center;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.progressCard,
-.receipt {
-  display: flex;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--surface-card);
-  border-radius: var(--radius-16);
-  background: var(--surface-card);
-}
-
-.progressCard {
-  flex-direction: column;
-}
-
-.progressCard p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.track {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--surface-card);
-  overflow: hidden;
-}
-
-.track span {
-  display: block;
-  height: 100%;
-  border-radius: 3px;
-  background: var(--gradient-brand);
-  transition: width 600ms ease;
-}
-
-.check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 132px;
-  height: 132px;
-  border-radius: 50%;
-  color: var(--accent-green);
-  background: var(--surface-strong);
-}
-
-.doneTitle {
-  margin: 8px 0 0;
-  font-size: 26px;
-  font-weight: 800;
-  line-height: 32px;
-}
-
-.spacer {
-  flex: 1;
-}
-
-.receipt {
-  align-items: center;
-}
-
-.receiptText {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  gap: 2px;
-  font-size: 15px;
-}
-
-.receiptText small {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.receiptAmount {
-  font-size: 15px;
-  font-weight: 700;
 }

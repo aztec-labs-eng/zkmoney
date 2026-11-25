@@ -37,7 +37,9 @@ import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/wit
 import type { WithdrawSent } from "@obsidion/wallet-features/flows/withdraw/withdrawTransition"
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { donationWithdraw } from "@obsidion/wallet-features/flows/donate/donateFlow"
 import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE } from "../demoFixtures"
+import { SEAL_LINK } from "../mockDonate"
 import { playJourney, savedWallet, seedSavedWallets, type DemoMock } from "../demoMock"
 import type { WithdrawMockName } from "../../app/devRoutes"
 
@@ -480,6 +482,10 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
   },
   "review-bridge": {
     start: bridged({ history: ["address", "amount", "review"], speed: "standard" }),
+  },
+  "review-donation": {
+    start: (_routes, l1ChainId) =>
+      donationWithdraw(SEAL_LINK, dai("50"), DEFAULT_DECIMALS, l1ChainId),
   },
   "review-fee-changed": {
     start: amount({

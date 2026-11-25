@@ -155,6 +155,8 @@ export default {
     confirm: "Withdraw privately",
     connecting: "Connecting…",
     feeChanged: "The fee changed. Check the new amounts before confirming.",
+    // Proposed copy, pending review.
+    terms: "Donation terms",
   },
   status: {
     label: "Withdrawing",
@@ -182,6 +184,8 @@ export default {
     note: "You can find it in {activity}.",
     activity: "Activity",
     done: "Done",
+    // Proposed copy, pending review.
+    donated: "Donated {amount} to {title}.",
   },
   failed: {
     withdrawTitle: "Withdrawal didn't complete",
