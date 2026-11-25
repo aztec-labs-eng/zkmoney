@@ -47,11 +47,12 @@ function withSmoke(config) {
   ]
   const upstream = config.resolver.resolveRequest
   config.resolver.resolveRequest = (context, moduleName, platform) => {
-    // bb.js's react-native build is the app's link; labs' node_modules has the published one.
-    const origin =
-      moduleName === "@aztec-foundation/bb.js" || moduleName.startsWith("@aztec-foundation/bb.js/")
-        ? { ...context, originModulePath: appEntry }
-        : context
+    // From the app: bb.js's react-native build is the app's link, where labs' node_modules has the
+    // published one, and op-sqlite's JavaScript must be the copy whose native module the app links.
+    const fromApp = ["@aztec-foundation/bb.js", "@op-engineering/op-sqlite"].some(
+      (pkg) => moduleName === pkg || moduleName.startsWith(`${pkg}/`),
+    )
+    const origin = fromApp ? { ...context, originModulePath: appEntry } : context
     return upstream(origin, moduleName, platform)
   }
   return require("@aztec-foundation/react-native/metro").withAztec(config)
