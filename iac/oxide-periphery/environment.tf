@@ -1,10 +1,5 @@
 locals {
-  tier = {
-    "v6-dev"     = "dev"
-    "devnext"    = "dev"
-    "v6-staging" = "staging"
-    "v6-prod"    = "prod"
-  }[var.environment]
+  tier = var.environment == "devnext" ? "dev" : var.environment
 
   account_id = {
     dev     = "537528034684"
@@ -18,7 +13,7 @@ data "aws_caller_identity" "current" {
   lifecycle {
     postcondition {
       condition     = self.account_id == local.account_id
-      error_message = "Credentials are for account ${self.account_id}, not the ${local.tier} account that ${var.environment} lives in."
+      error_message = "Credentials are for account ${self.account_id}, not the ${local.tier} account for target ${var.environment}."
     }
   }
 }

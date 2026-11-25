@@ -22,7 +22,7 @@ Account-level setup for the staging AWS account: the `staging.zk.money` and `pre
 | `github-actions-marketing-web-staging` | Publish the canonical staging apex site, read two hosting facts, invalidate staging distributions | `environment:marketing-staging` | `AWS_MARKETING_ROLE_ARN` variable in `marketing-staging` |
 | `github-actions-maintenance-staging` | Swap wallet pages, read two hosting facts, invalidate staging distributions | `environment:maintenance-staging` | `AWS_MAINTENANCE_ROLE_ARN` variable in `maintenance-staging` |
 | `github-actions-feature-config-staging` | Publish `features/v6/current.json`, read two config-store facts, invalidate staging distributions | `environment:cdn-staging` | `AWS_ROLE_ARN` secret in `cdn-staging` |
-| `github-actions-oxide-periphery-v6-staging` | AdministratorAccess, 2 h sessions | `environment:oxide-periphery-v6-staging` | `AWS_DEPLOYMENT_ROLE_ARN` variable in `oxide-periphery-v6-staging` ([Oxide periphery](../../oxide-periphery/README.md#set-up-the-github-environment)) |
+| `github-actions-oxide-periphery-staging` | AdministratorAccess, 2 h sessions | `environment:oxide-periphery-staging` | `AWS_DEPLOYMENT_ROLE_ARN` variable in `oxide-periphery-staging` ([Oxide periphery](../../oxide-periphery/README.md#set-up-the-github-environment)) |
 
 The plan role can be assumed by any pull request, so it is read-only. Its plan runs without the state lock, and it reads only the `facts/` parameters; explicit denies block secret reads and state writes. It carries no environment: an `environment:` claim would replace the `pull_request` subject and break the trust.
 
@@ -57,7 +57,7 @@ AWS_PROFILE=zkmoney-staging terraform apply
 | `marketing_role_arn` | Set variable `AWS_MARKETING_ROLE_ARN` in GitHub environment `marketing-staging` |
 | `maintenance_role_arn` | Set variable `AWS_MAINTENANCE_ROLE_ARN` in GitHub environment `maintenance-staging` |
 | `feature_config_publish_role_arn` | Set secret `AWS_ROLE_ARN` in GitHub environment `cdn-staging` |
-| `oxide_periphery_deploy_role_arns` | Set variable `AWS_DEPLOYMENT_ROLE_ARN` in GitHub environment `oxide-periphery-v6-staging` |
+| `oxide_periphery_deploy_role_arns` | Set variable `AWS_DEPLOYMENT_ROLE_ARN` in GitHub environment `oxide-periphery-staging` |
 | `preview_zone_name_servers` | Must match the `preview` NS record in `iac/accounts/prod/dns.tf`. Update and apply prod before applying `iac/zkmoney-app` as staging (its preview certificate validates in this zone) |
 | `ens_anchor_zone_ds_record` | The DS record for `staging.zk.money`. It is hard-coded in `iac/accounts/prod/dns.tf`; if it changes, edit it there and apply prod. Publish it only while prod serves this zone's NS delegation |
 

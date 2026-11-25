@@ -1,9 +1,8 @@
-# The Oxide periphery's pipeline, one role per Oxide environment in this account. Each trusts only its own
-# GitHub environment, whose required reviewers hold every run until that environment's switch-over.
-# AdministratorAccess like the app deploy role: the pipeline also applies the services' Terraform roots.
+# One role per wallet target. The role trusts only that target's GitHub environment.
+# AdministratorAccess like the app deploy role: the pipeline also applies the periphery Terraform root.
 module "oxide_periphery_deploy" {
   source   = "../../modules/lib/github-oidc-role"
-  for_each = toset(["v6-dev", "devnext"])
+  for_each = toset(["dev", "devnext"])
 
   env       = "oxide-periphery-${each.key}"
   role_name = "github-actions-oxide-periphery-${each.key}"

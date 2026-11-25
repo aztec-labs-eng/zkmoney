@@ -1,10 +1,10 @@
 variable "environment" {
-  description = "The Oxide environment this run shapes: v6-dev, devnext, v6-staging or v6-prod. No default."
+  description = "The wallet deployment target. No default."
   type        = string
 
   validation {
-    condition     = contains(["v6-dev", "devnext", "v6-staging", "v6-prod"], var.environment)
-    error_message = "environment must be \"v6-dev\", \"devnext\", \"v6-staging\" or \"v6-prod\"."
+    condition     = contains(["dev", "devnext", "staging", "prod"], var.environment)
+    error_message = "environment must be dev, devnext, staging, or prod."
   }
 }
 
