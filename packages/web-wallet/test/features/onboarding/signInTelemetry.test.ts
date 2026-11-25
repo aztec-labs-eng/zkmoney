@@ -10,7 +10,7 @@ import {
 } from "@obsidion/passkey-web"
 import { openSignInFlow, signInIo } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
 import { browserHost } from "../../../src/app/browserHost"
-import { signInDeps } from "../../../src/features/identity/signInDeps"
+import { signInDeps } from "../../../src/app/signInDeps"
 import { passkeyTelemetry } from "../../../src/lib/passkeyTelemetry"
 import { browserIdentityMap } from "../../../src/platform/browserPlatform"
 import { seedDeviceKeys } from "../../support/page"

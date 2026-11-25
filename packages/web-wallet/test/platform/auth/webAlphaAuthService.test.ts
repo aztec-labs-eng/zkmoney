@@ -56,7 +56,7 @@ import { adoptRecoveredAccount } from "@obsidion/wallet-features/flows/identity/
 import { recordingAccounts } from "../../support/accountRecord"
 import { sessionPage } from "../../support/session"
 import { commitSecret, handOffAccount } from "../../../src/session/session"
-import type { WebSignIn } from "../../../src/features/identity/signInDeps"
+import type { WebSignIn } from "../../../src/app/signInDeps"
 
 const deviceDb = testPage().database
 

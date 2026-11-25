@@ -131,6 +131,8 @@ import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
+import { signInDeps } from "./signInDeps"
+import { signupFront } from "./signupFront"
 import type { L1Wallet } from "@obsidion/front-core"
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
@@ -145,6 +147,10 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   sessionLock: SessionLock
   /** This tab's signup before its passkey. */
   signup: SignupStash
+  /** What a sign-in takes of the session it starts in. */
+  signInDeps: typeof signInDeps
+  /** What this build hands a signup on a page that no platform member answers. */
+  signupFront: typeof signupFront
   pastUser: PastUser
   claims: Claims
   /** A tag's registry binding over a fresh manifest. */
@@ -283,6 +289,8 @@ export function openPage(
     ...core,
     auth,
     signup: createSignupStash(tabStash),
+    signInDeps,
+    signupFront,
     pastUser: createPastUser(tabStash, wagmi, auth, config, platform.errors, platform.l1Wallet),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),

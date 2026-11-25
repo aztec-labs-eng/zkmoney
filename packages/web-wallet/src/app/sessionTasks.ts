@@ -123,7 +123,7 @@ import {
 import { getPreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
-import { signInDeps } from "../features/identity/signInDeps"
+import { signInDeps } from "./signInDeps"
 import {
   oweRegistrationBroadcast,
   registrationExecutor,

@@ -38,6 +38,8 @@ import {
 } from "../../src/platform/browserPlatform"
 import { browserGoogleSignIn } from "../../src/platform/googleRelay"
 import type { Page } from "../../src/app/sessionDeps"
+import { signInDeps } from "../../src/app/signInDeps"
+import { signupFront } from "../../src/app/signupFront"
 import { isWalletRejection, openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
@@ -193,6 +195,8 @@ export function testPage(
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
+    signInDeps,
+    signupFront,
     pastUser: createPastUser(
       tabStash,
       testWagmi,
