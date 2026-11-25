@@ -435,10 +435,10 @@ export interface BackupRotationRecord {
     rebound?: boolean
     receiveCode?: boolean
     /**
-     * What the one-key account held per move token, read just before the switch; a token whose
-     * read failed there is read again while a paylink refund holds the first run. Home counts it
-     * until the first run
-     * names what is left to move: the session then runs on the two-key account, whose balance
+     * What the one-key account held per move token: read just before the switch, and read again
+     * while a paylink refund holds the first run, since a refund that lands pays the one-key
+     * account. A token whose read fails keeps its earlier figure. Home counts it until the first
+     * run names what is left to move: the session then runs on the two-key account, whose balance
      * leaves it out.
      */
     oneKeyBalances?: TokenAmount[]
