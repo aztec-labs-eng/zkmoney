@@ -14,6 +14,7 @@ import {
 } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import {
   createSponsoredLink,
+  voucherAvailable,
   type CreateLinkSession,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { operationEnded, until } from "@obsidion/wallet-features/operations/operations"
@@ -165,13 +166,16 @@ export function openPayments(deps: PaymentsDeps): Payments {
     async createPaylink({ amount, note }) {
       // The create names the link before its passkey prompt, so it exists once the hash does.
       let link: PaymentLink | undefined
-      const sent = await pay(() =>
-        createSponsoredLink({ rollupAddress: deps.networkId, session }, amount, undefined, {
+      const sent = await pay(async () => {
+        const linkDeps = { rollupAddress: deps.networkId, session }
+        // As the web's review sheet: the link carries a voucher whenever the allowance covers one.
+        return createSponsoredLink(linkDeps, amount, undefined, {
           ...(note && { memo: note }),
           senderTag: deps.tag,
           onLink: (made) => (link = made),
-        }),
-      )
+          voucher: await voucherAvailable(linkDeps),
+        })
+      })
       if (!link) throw new WalletError("invariant", "the paylink create named no link")
       return { ...sent, url: link.url }
     },

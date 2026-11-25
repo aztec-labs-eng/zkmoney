@@ -708,7 +708,7 @@ async function linkVoucher(
  * voucher is still a link.
  */
 export async function voucherAvailable(
-  input: SponsoredPaylinkDeps,
+  input: SponsoredPaylinkDeps<CreateLinkSession>,
   readAllowance = readClaimFpcAllowance,
 ): Promise<boolean> {
   try {
