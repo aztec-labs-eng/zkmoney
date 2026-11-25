@@ -3,9 +3,11 @@ name: CI — Vercel Pages
 # Builds the static Vercel-hosted desktop download page from PR code and uploads its bundle as an
 # artifact.
 #
-# This workflow deliberately holds NO secrets and requests no write permissions. It checks out
-# unreviewed PR code and runs `pnpm install`, whose lifecycle scripts are attacker-controlled on
-# any same-repository PR — a job that does that must have nothing worth stealing. The deploy
+# This workflow references NO secrets and requests no write permissions. It checks out unreviewed
+# PR code and runs `pnpm install`, whose lifecycle scripts are attacker-controlled on any
+# same-repository PR, so a job that does that must have nothing worth stealing. The build job
+# attaches the variables-only `preview-prod` environment for one public value: the mainnet node
+# key the prod-preview wallet already ships in its bundle, which fork PRs never get. The deploy
 # workflows consume these artifacts over `workflow_run`, which always runs the DEFAULT branch's
 # copy of the deploy file, so a PR can neither edit the deploy logic nor run code beside the
 # Vercel token.
