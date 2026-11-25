@@ -7,22 +7,22 @@ import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor, usdFromCents } from "../../../../ui/format"
 import { useDomLayoutEffect } from "../../../../ui/useDomEffect"
 import { BroadcastStatusRow } from "../../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
+import { BALANCE_TIP_BLOCKED_COPY } from "../../../withdraw/speedChoice"
 import {
-  BALANCE_TIP_BLOCKED_COPY,
   useSpeedChoice,
   useSpeedOutcome,
   type SpeedChoice,
   type SpeedOutcome,
-} from "../../../withdraw/speedChoice"
+} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
 import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
-import { reportPaySubmitted } from "../../backupFunnel"
+import { reportPaySubmitted } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupPayFacts,
   BackupScreenProps,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { mainBalance } from "../../useBackupNudge"
+import { mainBalance } from "@obsidion/wallet-features/backupPasskey/backupReminder"
 import { AddTracker, approverOf, minutes, retryAction } from "../AddTracker/AddTracker"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 
@@ -136,7 +136,7 @@ function PaySheet({
   const balance = useStore(session.balances.view, mainBalance)
   const hidden = useStore(session.device, (s) => s.hideBalances)
   const base = untippedFunding(pay.plan)
-  const live = useSpeedChoice({
+  const live = useSpeedChoice(session, {
     active: !busy,
     amount: base,
     initialSpeed: "faster",
@@ -189,7 +189,7 @@ function PaySheet({
         label: fmt(copy.pay.pay, { amount }),
         onClick: () => {
           setSent({ choice, outcome })
-          reportPaySubmitted({
+          reportPaySubmitted(session.page.platform.telemetry, {
             speed: choice.speed,
             faster: !offer ? "none" : outcome.blocked ? "blocked" : "offered",
             fee: cost.fee,

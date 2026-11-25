@@ -64,16 +64,16 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys })
-vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
-  buildBackupAddDeps: h.buildBackupAddDeps,
-  buildBackupFlowDeps: async () => {
+/** The session's backup deps: the add's are counted, and the flow's are the test's. */
+const backupPasskeyDeps = {
+  add: h.buildBackupAddDeps,
+  flow: async () => {
     h.depsBuilt++
     return h.flowDeps
   },
-}))
+}
 
 import { memoryBackend, RootPasskeyRequiredError, type BackupRotations } from "@obsidion/front-core"
-import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import {
   OWNER,
   createdRecord,
@@ -85,10 +85,13 @@ import {
   word,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
+import { openedSession } from "../../../src/session/session"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 
 const ROOT_KEY = { qx: `0x${"10".repeat(32)}`, qy: `0x${"11".repeat(32)}` }
 const FUNDED = () => signedRecord({ phase: "funded", ...sent(1) })
+/** The open session's rotation driver, which the wallet's mount starts. */
+const sessionDriver = () => openedSession.get()!.rotationDriver
 
 let root: Root
 let container: HTMLDivElement
@@ -126,7 +129,7 @@ const rename = () => byTestId("passkey-rename")
 
 beforeEach(() => {
   rotations = testRotations()
-  openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations })
+  openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations, backupPasskeyDeps })
   localStorage.clear()
   h.depsBuilt = 0
   h.resolveOxideIdentity.mockResolvedValue({
@@ -153,7 +156,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
-  getRotationDriver().stop()
+  openedSession.get()?.rotationDriver.stop()
   await act(async () => root.unmount())
   container.remove()
   vi.clearAllMocks()
@@ -174,7 +177,7 @@ describe("the Passkeys modal with the backup flag off", () => {
   it("shows a funded rotation and keeps driving it, with no new entry", async () => {
     await rotations.put(FUNDED())
     // The wallet's mount starts the session's driver whatever the flag; it does the driving.
-    getRotationDriver().start({
+    sessionDriver().start({
       store: rotations,
       deps: async () => flow.deps,
       owns: () => true,
@@ -206,7 +209,7 @@ describe("the Passkeys modal with the backup flag off", () => {
       JSON.stringify({ ...FUNDED(), phase: "typo" }),
     )
     rotations = testRotations(backend)
-    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations })
+    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations, backupPasskeyDeps })
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).toBeNull()
     expect(entry()).toBeNull()

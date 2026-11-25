@@ -16,14 +16,14 @@ import { savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-c
 import { useStore } from "@obsidion/front-core/react"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { l1PublicClient } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
+import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../../ui/format"
 import { useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
-import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
+import { desktopBridgeChannel, injectedWalletChannel } from "../../session/l1ExitChannels"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
@@ -31,7 +31,7 @@ import {
   withdrawableSources,
   type WithdrawableSource,
 } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
-import { openMigrationDialog } from "../migration/migrationDialog"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {
@@ -48,8 +48,8 @@ import {
   withdrawDoneCopy,
   withdrawingCopy,
 } from "@obsidion/wallet-features/cutover/cutoverCopy"
-import { useNetworkReady } from "../cutover/networkReady"
-import { notifyIfArmed } from "../cutover/notify"
+import { useNetworkReady } from "@obsidion/wallet-features/flows/cutover/useNetworkReady"
+import { notifyIfArmed } from "../../platform/notify"
 import { TextButton } from "../cutover/parts"
 import { WINDOW_ENDS } from "../../upgradeFreeze"
 import { DestinationSheet, ReviewSheet } from "../cutover/withdrawSheets"
@@ -153,7 +153,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const sourceUsd = (source: WithdrawableSource, amount: bigint) =>
     source.savings ? shareUsd(amount) : amount
   const home = () => navigate("/")
-  const networkReady = useNetworkReady()
+  const networkReady = useNetworkReady(session)
   const funds = scanned?.funds
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1625

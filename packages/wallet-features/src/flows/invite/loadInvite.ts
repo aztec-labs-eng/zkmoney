@@ -7,7 +7,7 @@ export interface Invite {
 }
 
 /** What the invite read takes of a session: its key, and the account-service its page names. */
-type InviteSession = {
+export type InviteSession = {
   auth: { getSecretKey(): Promise<Fr | undefined> }
   page: Pick<Page, "config">
 }

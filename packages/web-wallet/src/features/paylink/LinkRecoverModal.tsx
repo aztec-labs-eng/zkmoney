@@ -30,7 +30,12 @@ import {
   recoverSponsoredLink,
   type SponsoredPaylinkDeps,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
+import {
+  useCurrentOperation,
+  useUserFlowActive,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useStore } from "@obsidion/front-core/react"
+import { openedSession, useSession } from "../../session/session"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 
@@ -88,8 +93,8 @@ export function LinkRecoverModal({
   onClose: () => void
 }) {
   const copy = COPY[action]
-  const busy = useUserFlowActive()
-  const busyLabel = busyLabelOf(useCurrentOperation())
+  const busy = useUserFlowActive(useSession())
+  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working">("form")
   const left = useRef(false)

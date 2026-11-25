@@ -1,7 +1,7 @@
 /** Process manually: the user sends an old-version withdrawal's refund no relayer sent. */
 import type { OldVersionRefund, OldVersionWithdrawal } from "@obsidion/front-core"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
-import { l1ChainFor } from "../../config/env"
+import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"

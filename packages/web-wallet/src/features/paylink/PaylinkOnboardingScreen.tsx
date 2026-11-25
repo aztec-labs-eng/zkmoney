@@ -5,7 +5,7 @@ import {
   type OnboardingScreenProps,
 } from "../onboarding/OnboardingScreen/OnboardingScreen"
 import { pendingTicketRegistration } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
-import { usePaylinkKit } from "./usePaylinkDeps"
+import { usePaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { useSession } from "../../session/session"
 
 /**
@@ -14,7 +14,7 @@ import { useSession } from "../../session/session"
  * wizard runs without them.
  */
 export function PaylinkOnboardingScreen(props: Omit<OnboardingScreenProps, "paylinkKit">) {
-  const kit = usePaylinkKit()
+  const kit = usePaylinkKit(useSession())
   return <OnboardingScreen {...props} paylinkKit={kit} />
 }
 

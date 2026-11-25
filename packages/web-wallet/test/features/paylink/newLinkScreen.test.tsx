@@ -27,7 +27,9 @@ vi.mock("../../../src/ui/PayModalChrome", () => ({
     onBack ? <button onClick={onBack}>Back</button> : null,
 }))
 const deps = {}
-vi.mock("../../../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => deps }))
+vi.mock("../../../../wallet-features/src/flows/paylink/usePaylinkDeps", () => ({
+  usePaylinkDeps: () => deps,
+}))
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 
 type Stage = (s: string) => void
@@ -62,7 +64,7 @@ vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => 
 const ticket = vi.hoisted(() => ({
   offer: null as { threshold: string; schedule: { fee: string; minDeposit: string } } | null,
 }))
-vi.mock("../../../src/features/paylink/goldenTicketOffer", () => ({
+vi.mock("../../../../wallet-features/src/flows/paylink/useGoldenTicketOffer", () => ({
   useGoldenTicketOffer: () => ({ offer: ticket.offer, failed: false, retry: () => {} }),
 }))
 

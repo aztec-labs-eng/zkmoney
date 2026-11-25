@@ -2,7 +2,7 @@ import { amountError, decimalInput, parseAmount } from "../../../ui/format"
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import type { Address } from "viem"
-import { useActionGuard } from "../../actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import {
   requestAmountBucket,
   accountContacts,
@@ -40,7 +40,7 @@ import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { peerRows } from "../../../ui/activity/feedSources"
+import { peerRows } from "@obsidion/wallet-features/flows/feedSources"
 import { useFeed } from "../../../ui/activity/useFeed"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import {
@@ -51,7 +51,7 @@ import {
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "../ChatBubble/ChatBubble"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
-import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { TxDetailModal } from "../../../ui/screens/TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
 import {
@@ -73,14 +73,15 @@ import {
   declineRequestById,
   resolveXmtpAddress,
 } from "@obsidion/wallet-features/flows/contacts/requestActions"
-import { REMIND_TITLE, useRemind } from "../useRemind"
+import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
+import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
 import {
   announceOutgoingRequest,
   newOutgoingRequest,
 } from "@obsidion/wallet-features/flows/contacts/requestFlow"
 import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { useRecipientUpgraded } from "../useRecipientUpgraded"
+import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
 import {
   lookUpUnsavedContact,
   saveUnsavedContact,
@@ -89,6 +90,7 @@ import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactDetailScreen/ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
+import { isDemoMode } from "../../../dev/demoFlag"
 import { useDomEffect } from "../../../ui/useDomEffect"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
@@ -108,7 +110,7 @@ export function ContactDetailScreen() {
 function ContactDetail() {
   const session = useSession()
   const navigate = useNavigate()
-  const guard = useActionGuard()
+  const guard = useActionGuard(session, isDemoMode())
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
@@ -139,6 +141,7 @@ function ContactDetail() {
   // A person still on an older zk.money keeps their history here but can't be paid or asked. A
   // request waits for the answer, and a form opened before it closes.
   const upgraded = useRecipientUpgraded(
+    session,
     entry?.addressKind === "ethereum-l1" ? undefined : entry?.tag,
   )
   const notUpgraded = upgraded === false
@@ -361,7 +364,11 @@ function ContactDetail() {
     )
   }
 
-  const { remind, stateOf: remindStateOf } = useRemind(tokenAddress)
+  const { remind, stateOf: remindStateOf } = useRemind(
+    session,
+    tokenAddress,
+    import.meta.env.DEV && isDemoMode(),
+  )
 
   // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {
@@ -405,7 +412,7 @@ function ContactDetail() {
           onClick: () => setRequestDetail({ id: m.id, step: "confirm" }),
         },
         {
-          label: REMIND_TITLE[state],
+          label: remindCopy[state],
           loading: state === "sending",
           disabled: state === "sent",
           onClick: () => remind(m.id),
@@ -788,6 +795,7 @@ function ContactDetail() {
       )}
       {depositDetail && (
         <DepositDetailModal
+          session={session}
           readsFills={readsBridgeFills(session.page.config)}
           record={depositDetail.record}
           onClose={() => setDepositDetail(undefined)}
