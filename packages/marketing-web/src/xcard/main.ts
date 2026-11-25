@@ -36,9 +36,13 @@ const copyText = async (text: string) => {
     const area = Object.assign(document.createElement("textarea"), { value: text, readOnly: true })
     document.body.append(area)
     area.select()
-    const done = document.execCommand("copy")
-    area.remove()
-    return done
+    try {
+      return document.execCommand("copy")
+    } catch {
+      return false
+    } finally {
+      area.remove()
+    }
   }
 }
 
