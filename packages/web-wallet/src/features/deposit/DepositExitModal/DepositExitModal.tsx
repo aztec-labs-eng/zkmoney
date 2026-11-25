@@ -64,7 +64,7 @@ import {
 } from "@obsidion/wallet-features/flows/deposit/depositExitFlow"
 import { signInDeps } from "../../identity/signInDeps"
 import { askRules } from "../../registration/askRules"
-import { useDepositTokens } from "../../sipa/useDepositTokens"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
   sweep: {
@@ -110,14 +110,14 @@ export function DepositExitModal({
   onRecovered?: (hash: Hex) => void
   onClose: () => void
 }) {
-  const { config } = useSession().page
+  const session = useSession()
+  const { config } = session.page
   const { l1TxUrl } = l1Links(config)
-  const depositTokens = useDepositTokens()
+  const depositTokens = useDepositTokens(session)
   const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const session = useSession()
   const { copied, copy: copyLink } = useCopy()
   // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ. The
   // submit reads the records again, and holds while they cannot be read.

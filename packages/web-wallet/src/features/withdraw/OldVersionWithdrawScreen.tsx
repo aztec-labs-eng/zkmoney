@@ -23,7 +23,7 @@ import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../../ui/format"
 import { useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
-import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
+import { desktopBridgeChannel, injectedWalletChannel } from "../../session/l1ExitChannels"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,

@@ -28,7 +28,7 @@ export function flowFixturePlugin(walletDir) {
         "../../wallet-features/src/flows/registration/registrationDetection.ts",
         "registration-detection.ts",
       ],
-      ["features/sipa/useDepositWatch.ts", "registration-deposit.ts"],
+      ["../../wallet-features/src/flows/sipa/useDepositWatch.ts", "registration-deposit.ts"],
       ["../../wallet-features/src/flows/onboarding/tagClaim.ts", "registration-account.ts"],
       ["../../wallet-features/src/flows/identity/passkeyAccount.ts", "passkey-account.ts"],
       ["../../front-core/src/engine/registration/nameAvailability.ts", "name-availability.ts"],

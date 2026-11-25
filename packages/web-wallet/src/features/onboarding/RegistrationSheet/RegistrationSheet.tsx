@@ -34,7 +34,8 @@ import ethIcon from "../../../assets/deposit/ethereum.webp"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/RegistrationSheet/RegistrationSheet.copy"
 import styles from "./RegistrationSheet.module.css"
-import { useDepositTokens } from "../../sipa/useDepositTokens"
+import { useSession } from "../../../session/session"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { depositTokenIcon } from "../../../ui/CoinIcon/coinIcons"
 
 /** The caller's check of the registration, run from the pill under the address. */
@@ -177,7 +178,8 @@ function RegistrationSheetPayment({
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
   const { total, sweepFee, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
-  const fundingTokens = useDepositTokens("registration")
+  const session = useSession()
+  const fundingTokens = useDepositTokens(session, "registration")
   const address = reserved
   const free = kind === "earned_tag"
   const figure = (v: bigint) => formatDepositAmount(v, tokenDecimals)

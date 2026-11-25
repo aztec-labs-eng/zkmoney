@@ -22,7 +22,7 @@ import {
 import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { useRegistrationStage } from "../../registration/openRegistration"
-import { useSipaRecord } from "../../sipa/useDepositWatch"
+import { useSipaRecord } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import {
   ConfirmationSheetDetailRow,
   StatusBadge,
@@ -78,7 +78,7 @@ import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsVi
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
-import { useDepositTokens } from "../../sipa/useDepositTokens"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
@@ -98,7 +98,8 @@ export function registrationDepositStatus(
 
 /** The sweep that emptied the SIPA: the record's, else the one the rail saw. */
 function useSweepTx(record: PendingRegistrationRecord) {
-  const rail = useSipaRecord(record.sipaAddress)
+  const session = useSession()
+  const rail = useSipaRecord(session, record.sipaAddress)
   return record.sweepTxHash ?? rail?.sweepTxHash
 }
 
@@ -151,7 +152,9 @@ export function RegistrationDepositDetailModal({
   onClose: () => void
 }) {
   const { l1TxUrl } = useL1Links()
-  const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
+  const session = useSession()
+  const feeSymbol =
+    useDepositTokens(session, "registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const depositAdmitted = useDepositAdmission(record)
   const seen = useDepositShown(record)
   const refunded = useRegistrationRefunded(record)
@@ -167,7 +170,6 @@ export function RegistrationDepositDetailModal({
     ? { label: copy.status.refund, badge: "pending" as const }
     : stage && registrationDepositStatus(record.tag, stage)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
-  const session = useSession()
   const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
   // The manual sweep's passkey attempt: closing the modal is the user's cancel of it.
@@ -322,9 +324,10 @@ function PayAtAddress({
     terms?: DepositTerms
   }
 }) {
-  const { network } = useSession().page.config
+  const session = useSession()
+  const { network } = session.page.config
   const decimals = tokenDecimalsForNetwork(network)
-  const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? pay.tokenSymbol
+  const feeSymbol = useDepositTokens(session, "registration")?.settlement.symbol ?? pay.tokenSymbol
   const overLimit = registrationOverLimit({
     token: pay.token,
     chainId: pay.chainId,
@@ -398,8 +401,9 @@ export function ManualSweepAction({
   /** Whether to say why the sweep is held; false where the surface already states the reason. */
   showReason?: boolean
 }) {
-  const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const session = useSession()
+  const feeSymbol =
+    useDepositTokens(session, "registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate(session)

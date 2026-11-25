@@ -41,7 +41,7 @@ import { DepositFact } from "../DepositFact"
 import { DepositHashFact } from "../DepositHashFact"
 import { DepositStatusValue } from "../DepositStatusValue"
 import { useRowTxAmountCap } from "../../../features/token/useTxAmountCap"
-import { useDepositTokens } from "../../../features/sipa/useDepositTokens"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 /** The sheet's badge per phase; the word is front-core's `DEPOSIT_PHASE_COPY`. */
 const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
@@ -77,7 +77,7 @@ export function DepositDetailModal({
 }: {
   /** Full text of the notification that opened this detail. */
   notice?: string
-  session: Parameters<typeof useSipaProcessing>[0]
+  session: Parameters<typeof useSipaProcessing>[0] & Parameters<typeof useDepositTokens>[0]
   record: SipaDeposit
   /** Whether the profile reads deposits' funding for bridge fills. */
   readsFills: boolean
@@ -92,7 +92,7 @@ export function DepositDetailModal({
   onClose: () => void
 }) {
   const { l1TxUrl, l1AddressUrl } = useL1Links()
-  const depositTokens = useDepositTokens()
+  const depositTokens = useDepositTokens(session)
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
   const amounts = depositAmounts(record, rowDecimals)

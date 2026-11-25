@@ -19,7 +19,7 @@ import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/deposit/recovery/FrozenDepositRefundModal.copy"
 import { refundFrozenDeposit } from "@obsidion/wallet-features/flows/deposit/frozenDepositRefund"
 import type { StrandedFrozenDeposit } from "@obsidion/wallet-features/flows/deposit/strandedToken"
-import { desktopBridgeChannel, injectedWalletChannel } from "../../sipa/l1ExitChannels"
+import { desktopBridgeChannel, injectedWalletChannel } from "../../../session/l1ExitChannels"
 
 /** Refunds a previous version's deposit stuck in its frozen portal, or hands it to the upgrade. */
 export function FrozenDepositRefundModal({

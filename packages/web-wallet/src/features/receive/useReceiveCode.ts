@@ -10,7 +10,7 @@ import { useContactDirectory } from "../../session/contacts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { useSession } from "../../session/session"
-import { useDepositWatch } from "../sipa/useDepositWatch"
+import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import {
   clearCode,
   codeIsStale,
@@ -150,7 +150,7 @@ export function useReceiveCode(enabled: boolean) {
 
   // Ethereum: the rail's record of the address. A funded record is the payment.
   const demo = import.meta.env.DEV && isDemoMode()
-  const watched = useDepositWatch(code?.address && !payment && !demo ? code.address : null)
+  const watched = useDepositWatch(session, code?.address && !payment && !demo ? code.address : null)
   const { record } = watched
   // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {

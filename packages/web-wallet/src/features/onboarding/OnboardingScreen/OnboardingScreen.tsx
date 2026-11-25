@@ -76,7 +76,7 @@ import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
 import { TicketPaymentCard, ticketClaimLabel } from "../steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
 import { WelcomeStep } from "../steps/WelcomeStep"
-import { useDepositWatch } from "../../sipa/useDepositWatch"
+import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import {
   depositChainLabel,
   PAYLINK_TICKET_PAUSED_MESSAGE,
@@ -107,7 +107,7 @@ import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { signupFront } from "./signupFront"
 import type { InviteNote } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { useDepositTokens } from "../../sipa/useDepositTokens"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 // Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
@@ -203,13 +203,13 @@ export function OnboardingScreen({
   // because registration hashes a tag as typed while every resolver folds first, then dropped if it
   // still cannot be claimed, so the wizard falls back to asking for one.
   const { handle: routeParam } = useParams()
-  const registrationTokens = useDepositTokens("registration")
+  const rendered = useSession()
+  const registrationTokens = useDepositTokens(rendered, "registration")
   const routeHandle = (routeParam === undefined ? null : normalizeTag(routeParam)) ?? undefined
   const { pathname, state: location } = useLocation()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const next = useNextRoute()
-  const rendered = useSession()
   const { config } = rendered.page
   const { pastUser, device } = rendered
   const {
@@ -410,6 +410,7 @@ export function OnboardingScreen({
   // The deposit shows as received the moment it lands. A funded record is watched too, while
   // unswept: its refund action reads what the address holds now.
   const watchedDeposit = useDepositWatch(
+    rendered,
     openPending && !mock && record && canManualRegistrationSweep(record)
       ? (record.sipaAddress as Address)
       : null,

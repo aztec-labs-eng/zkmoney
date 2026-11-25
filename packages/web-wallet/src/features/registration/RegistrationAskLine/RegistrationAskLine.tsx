@@ -16,7 +16,7 @@ import {
   formatDepositDue,
   formatDepositSeen,
 } from "@obsidion/wallet-features/registration/depositAmounts"
-import { useDepositWatch } from "../../sipa/useDepositWatch"
+import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import { useDepositShown } from "../admission"
 import { useRegistrationPublishStalled } from "../webRegistration"
 import { fmt } from "../../../lib/fmt"
@@ -47,7 +47,8 @@ export function useRegistrationAsk(): RegistrationAsk | null {
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
   const readSchedule = record !== null && unsignedFallback
   const chainAmounts = useRegistrationPricing(readSchedule, readSchedule).schedule
-  const watch = useDepositWatch(record ? (record.sipaAddress as Address) : null)
+  const session = useSession()
+  const watch = useDepositWatch(session, record ? (record.sipaAddress as Address) : null)
   const stalled = useRegistrationPublishStalled(record)
   const recorded = useDepositShown(record)
   if (!record || stalled) return null

@@ -16,7 +16,7 @@ import { useRegistrationTerms } from "../registration/registrationTerms"
 import { admissionRules, askRules } from "../registration/askRules"
 import { useRegistrationPricing } from "../registration/registrationPricing"
 import { formatTokenAmount } from "../deposit/DepositTermsRows/DepositTermsRows"
-import { useDepositWatch } from "../sipa/useDepositWatch"
+import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import { useRegistrationStage } from "../registration/openRegistration"
 
 /** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */
@@ -60,6 +60,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   // Before the sweep the address still holds the deposit; after it, the SIPA record or the funding
   // transfer do.
   const watch = useDepositWatch(
+    session,
     record && stage != null && depositOwed(stage) ? (record.sipaAddress as never) : null,
   )
   const live = watch.balance

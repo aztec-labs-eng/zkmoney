@@ -80,7 +80,7 @@ import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCap
 import { pickAccount, savedInWallet } from "../../../session/l1Wallet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { ChangeWalletPicker, ConnectedTrailing } from "../ChangeWalletPicker/ChangeWalletPicker"
-import { NEVER_READ, useDepositWatch } from "../../sipa/useDepositWatch"
+import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { OneTimeAddressPoints, type OneTimeAddressPoint } from "../OneTimeAddressWarning"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPrivacyDisclaimer"
@@ -132,7 +132,7 @@ import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/Deposit
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import styles from "./DepositScreen.module.css"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
-import { useDepositTokensRead } from "../../sipa/useDepositTokens"
+import { useDepositTokensRead } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { depositCreditNote } from "@obsidion/wallet-features/sipa/depositCredit"
 import {
   formatPublicLimit,
@@ -207,7 +207,8 @@ export function DepositScreen(props: {
   const known = open === null || open.stage !== undefined
   // A registration settles on the fee token's row.
   const intent = owed ? "registration" : "deposit"
-  const { tokens, failed, retry } = useDepositTokensRead(intent)
+  const session = useSession()
+  const { tokens, failed, retry } = useDepositTokensRead(session, intent)
   if (known && tokens?.offered.length)
     return <DepositScreenBody {...props} tokens={tokens} intent={intent} />
   const title = owed ? depositCopy.titleActivate : depositCopy.title
@@ -288,7 +289,7 @@ function DepositScreenBody({
         platform: session.page.platform,
         clock: session.page,
         records: session.sipaDeposits.view,
-        passedAt: session.sipaPipeline?.passedAt ?? NEVER_READ,
+        passedAt: session.sipaPipeline?.passedAt,
         owed: registrationOwed(session),
         friendlyError,
         // Over Home the flow opens at once; on the page a card opens it. A registration skips the
@@ -682,7 +683,7 @@ function DepositScreenBody({
   // sheet to spotted, and the sweep credits it. The demo's fake L1 reports a balance for every
   // address, which would read as an instant external send; the connected-wallet path is tracked by
   // its own detail sheet.
-  const watched = useDepositWatch((steps.watched() as Address | undefined) ?? null)
+  const watched = useDepositWatch(session, (steps.watched() as Address | undefined) ?? null)
 
   /** A check, on demand. */
   const refresh = () => {

@@ -57,7 +57,7 @@ import {
   type PayInputs,
   type RegistrationFunding,
 } from "@obsidion/wallet-features/flows/onboarding/registrationPayFlow"
-import { useDepositTokensRead } from "../../../sipa/useDepositTokens"
+import { useDepositTokensRead } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { depositTokenIcon } from "../../../../ui/CoinIcon/coinIcons"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 
@@ -230,7 +230,7 @@ function ConnectedWalletPay(target: PayTarget) {
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
   const session = useSession()
   // The fee token, and the tokens the sweep swaps into it. Nothing is paid before they are read.
-  const tokensRead = useDepositTokensRead("registration")
+  const tokensRead = useDepositTokensRead(session, "registration")
   const registrationTokens = tokensRead.tokens
   const feeToken = registrationTokens?.settlement ?? {
     address: token,
