@@ -222,16 +222,16 @@ Google Play takes an Android App Bundle (AAB) signed with the app's upload key. 
    pnpm exec expo prebuild --platform android --clean
    ```
 
-3. Name the key. A release build signs with it once all four settings are set, as Gradle properties in `~/.gradle/gradle.properties` or as environment variables. With none of them set, it signs with the debug key. With only some, Gradle stops and names the missing ones.
+3. Name the key, in the shell that builds. A release build signs with it once all four settings are set. With none of them set, it signs with the debug key. With only some, Gradle stops and names the missing ones.
 
-   ```properties
-   ZKM_RELEASE_STORE_FILE=/Users/you/zkmoney-keys/zkmoney-staging.jks
-   ZKM_RELEASE_KEY_ALIAS=staging
-   ZKM_RELEASE_STORE_PASSWORD=…
-   ZKM_RELEASE_KEY_PASSWORD=…
+   ```sh
+   export ZKM_RELEASE_STORE_FILE="$HOME/zkmoney-keys/zkmoney-staging.jks" ZKM_RELEASE_KEY_ALIAS=staging
+   read -rsp 'Keystore password: ' ZKM_RELEASE_STORE_PASSWORD; echo
+   read -rsp 'Key password: ' ZKM_RELEASE_KEY_PASSWORD; echo
+   export ZKM_RELEASE_STORE_PASSWORD ZKM_RELEASE_KEY_PASSWORD
    ```
 
-   Give the store file as an absolute path. Gradle reads a relative one from `android/app`.
+   Give the store file as an absolute path: Gradle reads a relative one from `android/app`, and expands no `~`. Gradle properties of the same names work too, such as in `~/.gradle/gradle.properties`. But that file keeps the passwords in plain text and applies to every build on the computer, so a store build (`APP_VARIANT=store`) would sign with the staging key too. The store build needs its own upload key.
 
 4. Build the bundle:
 
@@ -241,13 +241,13 @@ Google Play takes an Android App Bundle (AAB) signed with the app's upload key. 
 
    The bundle is `android/app/build/outputs/bundle/release/app-release.aab`.
 
-5. Check the key that signed it. The SHA-256 must be the staging key's, the one in `iac/apex/environment.tf`:
+5. Check the key that signed it. The SHA-256 must be the staging key's, `FA:AA:FD:87:…:CA:D6`, which `iac/apex/environment.tf` lists for `money.zk.mobile.staging`:
 
    ```sh
    keytool -printcert -jarfile app/build/outputs/bundle/release/app-release.aab | grep SHA256
    ```
 
-6. Upload it to the internal testing track in Play Console, which needs no review.
+6. Upload it to the internal testing track in Play Console. Before a new app's first upload, set its app signing key to the staging key: on the Play app signing page, choose Change key, and give Play a copy of the staging key with Google's PEPK tool, as the page says. Play's default is a key Google generates, and it allows the change only until a release reaches open testing or production.
 
 When the key is on another computer than the build, build without it, then sign the bundle where the key is. Remove the debug key's signature first, so that the bundle has one signer:
 

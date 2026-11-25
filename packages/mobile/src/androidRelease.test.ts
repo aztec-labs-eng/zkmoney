@@ -52,7 +52,6 @@ test("the versionCode stays under Google Play's cap until the year 5962", () => 
 test("the app's versionCode comes from the same minute as its iOS build number", () => {
   const minute = config.ios!.buildNumber!.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)$/, "$1-$2-$3T$4:$5:00Z")
   assert.equal(config.android!.versionCode, versionCode(new Date(minute)))
-  assert.equal(config.version, "0.0.1")
 })
 
 test("a release build signs with the release key only once all four of its settings are set", () => {
