@@ -6,13 +6,12 @@ import { memoryStore } from "@obsidion/front-core/headless"
 import { useSyncExternalStore } from "react"
 import type { WalletAction } from "../../actionGate"
 import type { UpgradeStatus } from "../../migration/upgradeState"
+import { upgradeStatusStore } from "./upgradeStatus"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const requests = memoryStore(0)
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let requestReason: MigrationDialogReason | undefined
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-const status = memoryStore<UpgradeStatus>({ state: "checking", registration: false })
 
 /**
  * What asked for the dialog, when it should show that first: the residuals row lists what is left;
@@ -36,20 +35,6 @@ export function useMigrationDialogRequest(): number {
   return useSyncExternalStore(requests.subscribe, requests.get)
 }
 
-export function setUpgradeStatus(next: UpgradeStatus): void {
-  const now = status.get()
-  if (
-    now.state !== next.state ||
-    now.phase !== next.phase ||
-    now.registration !== next.registration
-  ) {
-    status.set(next)
-  }
-}
-
-export const upgradeStatus = (): UpgradeStatus => status.get()
-export const upgradeStatusStore = status.readonly
-
 export function useUpgradeStatus(): UpgradeStatus {
-  return useSyncExternalStore(status.subscribe, status.get)
+  return useSyncExternalStore(upgradeStatusStore.subscribe, upgradeStatusStore.get)
 }

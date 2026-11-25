@@ -159,10 +159,10 @@ import {
 } from "@obsidion/wallet-features/flows/migration/createWebMetadataMigration"
 import {
   migrationDialogReason,
-  setUpgradeStatus,
   useMigrationDialogRequest,
   type MigrationDialogReason,
 } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { setUpgradeStatus } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
 import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
 import {
   oldVersionWithdrawals,

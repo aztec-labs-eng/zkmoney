@@ -149,7 +149,7 @@ import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sip
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
 import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
 import { historicImports } from "@obsidion/wallet-features/flows/migration/historicActivityImport"
-import { upgradeStatusStore } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { upgradeStatusStore } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
 import { upgradeLockReads } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import {
   bell,

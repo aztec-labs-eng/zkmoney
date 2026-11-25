@@ -22,11 +22,8 @@ import { useBalanceMoving, useRerootPending } from "./backupPasskey/useBackupRot
 import { accountCurrent, upgradeLockNow, type UpgradeLockPage } from "./migration/upgradeLock"
 import { useRecordState } from "./migration/useRecordState"
 import { useUpgradeLock } from "./migration/useUpgradeLock"
-import {
-  openMigrationDialog,
-  upgradeStatus,
-  useUpgradeStatus,
-} from "./migration/useMigrationDialog"
+import { openMigrationDialog, useUpgradeStatus } from "./migration/useMigrationDialog"
+import { upgradeStatus } from "./migration/upgradeStatus"
 import { withdrawableSources } from "./migration/oldVersionWithdraw"
 import type { OpenRegistrationReads } from "./registration/openRegistration"
 import { useNameClaimPending, useRegistrationDepositOwed } from "./registration/useOpenRegistration"

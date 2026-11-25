@@ -3,10 +3,8 @@ import { createRoot } from "react-dom/client"
 import { describe, expect, it } from "vitest"
 import { UpgradeBanner } from "../../../../src/features/migration/UpgradeIntro"
 import type { UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeState"
-import {
-  setUpgradeStatus,
-  useMigrationDialogRequest,
-} from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useMigrationDialogRequest } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { setUpgradeStatus } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
 import { finishingCopy, upgradePhaseLabel } from "@obsidion/wallet-features/migration/upgradeCopy"
 
 describe("Home's upgrade banner", () => {

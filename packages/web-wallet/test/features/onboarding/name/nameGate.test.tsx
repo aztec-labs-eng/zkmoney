@@ -17,7 +17,8 @@ vi.mock("../../../../src/features/contacts/SendScreen/SendScreen", () => ({
   SendScreen: () => <div>send list</div>,
 }))
 const { ActionGate, ContactRoute } = await import("../../../../src/App")
-const { migrationDialogReason, setUpgradeStatus, useMigrationDialogRequest } = await import(
+const { setUpgradeStatus } = await import("@obsidion/wallet-features/flows/migration/upgradeStatus")
+const { migrationDialogReason, useMigrationDialogRequest } = await import(
   "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 )
 const { checkUpgradeLock, markCreatedHere } = await import(
