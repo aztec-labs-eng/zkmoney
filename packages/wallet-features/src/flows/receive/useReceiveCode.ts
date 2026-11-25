@@ -1,44 +1,72 @@
 import {
-  isUnfundedSipaDeposit,
-  payerAddedToContacts,
+  type ContactDirectory,
+  type Page,
   type ReceiveCode,
+  type ReceiveCodes,
+  type Requests,
+  type Session,
+  type Task,
   NO_SERVICE,
   serviceStatus,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { useContactDirectory } from "../../session/contacts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { isDemoMode } from "../../dev/demoFlag"
-import { useSession } from "../../session/session"
-import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
+import { useDepositWatch } from "../sipa/useDepositWatch"
 import {
   clearCode,
-  codeIsStale,
+  codeNeedsReplacing,
   currentCode,
   nextCode,
   openCode,
   setCodeAmount,
   type CodeDeps,
   type CodeForm,
-} from "@obsidion/wallet-features/receive/receiveCode"
+} from "../../receive/receiveCode"
 import {
+  ethereumPayment,
+  shownPayment,
   watchRequestPayment,
-  type CodePayment,
   type PaidCode,
-} from "@obsidion/wallet-features/flows/receive/watchRequestPayment"
-import { walletCodeDeps } from "@obsidion/wallet-features/flows/receive/walletCodeDeps"
+} from "./watchRequestPayment"
+import { walletCodeDeps } from "./walletCodeDeps"
 
 /** How often a failed or address-less code is retried. */
 const POLL_MS = 10_000
 
 /**
  * Receive's code and what paid it. Watches the address on Ethereum and the request id on private
- * transfers; a payment moves the code to the next ready address.
+ * transfers; a payment moves the code to the next ready address. The view passes the account's
+ * contacts, and in the dev demo the code that stands in for the wallet's.
  */
-export function useReceiveCode(enabled: boolean) {
-  const identity = useStore(useSession().identity).value
+export function useReceiveCode(
+  session: Pick<
+    Session,
+    | "identity"
+    | "sipaDeposits"
+    | "sipaAddresses"
+    | "receiveCodes"
+    | "token"
+    | "contractService"
+    | "network"
+    | "transfers"
+    | "sipaPipeline"
+    | "wake"
+  > & {
+    page: Pick<Page, "now" | "networkId" | "pace" | "platform">
+    requests: Requests
+    tasks: { sipaCheck: Task | null }
+  },
+  enabled: boolean,
+  {
+    contacts,
+    demo,
+  }: {
+    contacts: ContactDirectory
+    demo?: (tag: string, codes: ReceiveCodes) => Promise<{ deps: CodeDeps; payment?: PaidCode }>
+  },
+) {
+  const identity = useStore(session.identity).value
   const tag = identity?.handle
-  const session = useSession()
   const { now } = session.page
   const rollupAddress = useStore(session.page.networkId)
   const { requests, sipaDeposits, sipaAddresses, receiveCodes, token } = session
@@ -49,17 +77,14 @@ export function useReceiveCode(enabled: boolean) {
   const [code, setCode] = useState<ReceiveCode>()
   const [paidWith, setPayment] = useState<PaidCode>()
   const [failed, setFailed] = useState(false)
-  const contacts = useContactDirectory()
   const directory = useRef(contacts)
   directory.current = contacts
 
   // Approval can land after the receipt shows, so `added` follows the contacts.
-  const payerContact = contacts.contacts.find((c) => c.id === paidWith?.payerId)
-  const payment = useMemo((): CodePayment | undefined => {
-    if (!paidWith) return undefined
-    const { payerId: _, ...shown } = paidWith
-    return { ...shown, added: payerAddedToContacts(payerContact) }
-  }, [paidWith, payerContact])
+  const payment = useMemo(
+    () => shownPayment(paidWith, contacts.contacts),
+    [paidWith, contacts.contacts],
+  )
 
   const walletDeps = useMemo((): CodeDeps | null => {
     if (!enabled || !tag || !rollupAddress || !built) return null
@@ -77,16 +102,16 @@ export function useReceiveCode(enabled: boolean) {
     sipaAddresses,
     receiveCodes,
   ])
-  // Dev demo has no wallet; a production build drops this body and the import with it.
+  // Dev demo has no wallet; a production build passes none.
   const [demoDeps, setDemoDeps] = useState<CodeDeps>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
-    if (!import.meta.env.DEV || !isDemoMode() || !enabled || !tag || !receiveCodes) return
-    void import("../../dev/demoReceiveCode").then(({ demoCodeDeps, demoPayment }) => {
-      setDemoDeps(demoCodeDeps(tag, receiveCodes))
-      setPayment(demoPayment(location.search))
+    if (!demo || !enabled || !tag || !receiveCodes) return
+    void demo(tag, receiveCodes).then(({ deps, payment }) => {
+      setDemoDeps(deps)
+      setPayment(payment)
     })
-  }, [enabled, tag, receiveCodes])
+  }, [demo, enabled, tag, receiveCodes])
   const deps = demoDeps ?? walletDeps
 
   // One write at a time: two mints would show one code and leave the other's request behind.
@@ -149,13 +174,12 @@ export function useReceiveCode(enabled: boolean) {
   )
 
   // Ethereum: the rail's record of the address. A funded record is the payment.
-  const demo = import.meta.env.DEV && isDemoMode()
   const watched = useDepositWatch(session, code?.address && !payment && !demo ? code.address : null)
   const { record } = watched
   // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
-    if (code?.address && record && !isUnfundedSipaDeposit(record))
-      paid(code, { via: "ethereum", amount: Number(record.amount) })
+    const found = ethereumPayment(code, record)
+    if (code && found) paid(code, found)
   }, [code, record, paid])
 
   // A code waiting for an address takes one when ready, and a stale one is replaced.
@@ -163,7 +187,7 @@ export function useReceiveCode(enabled: boolean) {
   useEffect(() => {
     if (!code || payment || demo) return
     const replaceStale = () => {
-      if (!code.address || codeIsStale(code, now(), deps?.requester)) refresh()
+      if (codeNeedsReplacing(code, now(), deps?.requester)) refresh()
     }
     // eslint-disable-next-line local/timer-in-view -- ZKM-1941
     return session.page.pace.every(POLL_MS, replaceStale)
