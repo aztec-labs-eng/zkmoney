@@ -17,6 +17,8 @@ const ROLLUP = "0x00000000000000000000000000000000000000aa"
 const KEY = "07".repeat(32)
 const OTHER_KEY = "09".repeat(32)
 const MARKER = "zkm-plaintext-marker-0123456789"
+// How each store's pool directory starts, under front-core's names.
+const POOL = { pxe: "pxe-", wallet: "wallet_" }
 const TIMEOUT = 120_000
 
 let server
@@ -80,7 +82,7 @@ for (const name of browsers) {
         await call("write", ROLLUP, keys, MARKER)
         const files = await call("files", MARKER)
         const holding = (store) =>
-          files.filter((f) => f.path.startsWith(`/.aztec-kv-${store}-`) && f.size > 0)
+          files.filter((f) => f.path.startsWith(`/.aztec-kv-${POOL[store]}`) && f.size > 0)
         for (const store of ["pxe", "wallet"]) {
           assert.ok(holding(store).length > 0, `the ${store} store wrote no file`)
           assert.equal(
