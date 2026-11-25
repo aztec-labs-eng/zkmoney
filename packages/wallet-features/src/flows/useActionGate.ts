@@ -3,14 +3,8 @@
  * that starts one. The policy is `actionGate`.
  */
 import { useCallback, useEffect, useRef } from "react"
-import {
-  balanceMovingNow,
-  type BackupRotations,
-  type RailQuery,
-  type WalletPlatform,
-} from "@obsidion/front-core/headless"
+import type { RailQuery, WalletPlatform } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import type { AccountRecordState } from "@obsidion/sdk"
 import {
   actionVerdict,
   actionWaitNotice,
@@ -19,11 +13,10 @@ import {
   type WalletAction,
 } from "../actionGate"
 import { useBalanceMoving, useRerootPending } from "./backupPasskey/useBackupRotations"
-import { accountCurrent, upgradeLockNow, type UpgradeLockPage } from "./migration/upgradeLock"
+import { accountCurrent, type UpgradeLockPage } from "./migration/upgradeLock"
 import { useRecordState } from "./migration/useRecordState"
 import { useUpgradeLock } from "./migration/useUpgradeLock"
 import { openMigrationDialog, useUpgradeStatus } from "./migration/useMigrationDialog"
-import { upgradeStatus } from "./migration/upgradeStatus"
 import { withdrawableSources } from "./migration/oldVersionWithdraw"
 import type { OpenRegistrationReads } from "./registration/openRegistration"
 import { useNameClaimPending, useRegistrationDepositOwed } from "./registration/useOpenRegistration"
@@ -55,34 +48,6 @@ export function useActionState(session: ActionSession, demo: boolean): ActionSta
     oldWithdrawable: useStore(withdrawableSources).length > 0,
     moving: useBalanceMoving(session, identity?.address),
   }
-}
-
-/**
- * A claim's verdict outside a render: it waits only on the upgrade and a balance move. `record` is
- * how the account's L1 metadata record names it, when already read.
- */
-export async function claimVerdictNow(
-  page: UpgradeLockPage,
-  account: string,
-  rotations: BackupRotations | null,
-  demo: boolean,
-  record?: AccountRecordState,
-): Promise<ActionVerdict> {
-  const lock = upgradeLockNow(page, demo ? undefined : account)
-  return actionVerdict("claim", {
-    named: true,
-    claimPending: false,
-    depositOwed: false,
-    railPending: false,
-    rerootPending: false,
-    oldWithdrawable: false,
-    upgrade: upgradeStatus().state,
-    current: accountCurrent(lock.state, record),
-    locked: lock.state === "held",
-    lockChecked: lock.checked,
-    demo,
-    moving: await balanceMovingNow(rotations, account),
-  })
 }
 
 export function useActionVerdict(

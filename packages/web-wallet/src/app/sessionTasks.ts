@@ -158,7 +158,7 @@ import {
 } from "@obsidion/wallet-features/notifications/notifications"
 import { claimPublishesAddress } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { TICKET_CLAIM_IO, ticketClaim } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
-import { claimVerdictNow } from "@obsidion/wallet-features/flows/useActionGate"
+import { claimVerdictNow } from "@obsidion/wallet-features/flows/claimVerdict"
 import { isDemoMode } from "../dev/demoFlag"
 import { admissionRules, askRules } from "./askRules"
 import { registrationPricing } from "@obsidion/wallet-features/flows/registration/registrationPricing"
