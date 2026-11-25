@@ -5,6 +5,7 @@ import {
   depositOwed,
   registrationDepositRow,
   registrationForFeed,
+  type fundingTransfers,
   type Page,
   type PendingRegistrationRecord,
   type RegistrationFunding,
@@ -26,13 +27,15 @@ import { useRegistrationPricing } from "../registration/useRegistrationPricing"
 import { useDepositWatch } from "../sipa/useDepositWatch"
 import { useRegistrationStage } from "../registration/useOpenRegistration"
 import type { OpenRegistrationReads } from "../registration/openRegistration"
+import type { RegistrationPricing } from "../registration/registrationPricing"
+import type { sipaPipeline } from "../deposit/sipaTasks"
 
 /** What the entry reads of the session: its own reads and those of the hooks it calls. */
 type DepositEntrySession = OpenRegistrationReads &
-  Pick<
-    Session,
-    "sipaPipeline" | "wake" | "sweepFee" | "registrationSchedule" | "fundingTransfers"
-  > & {
+  Pick<Session, "wake"> &
+  RegistrationPricing & {
+    sipaPipeline: ReturnType<typeof sipaPipeline> | null
+    fundingTransfers: ReturnType<typeof fundingTransfers>
     tasks: { sipaCheck: Task | null }
     page: Pick<Page, "config" | "platform">
   }

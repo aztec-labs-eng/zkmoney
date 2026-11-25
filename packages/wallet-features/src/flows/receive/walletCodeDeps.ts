@@ -7,16 +7,15 @@ import {
 } from "@obsidion/front-core/headless"
 import { createAndStoreRequestLink } from "../requests/requestLinkCreation"
 import { CODE_ADDRESS_MAX_AGE_MS, receiveCodeId, type CodeDeps } from "../../receive/receiveCode"
+import type { SipaAddresses } from "../deposit/sipaAddresses"
 
 /**
  * What Receive's live code reads and writes in the wallet: its saved code, the next ready address,
  * and the request a code mints. Null until the session has its token, SIPA addresses and code store.
  */
 export function walletCodeDeps(
-  session: Pick<
-    Session,
-    "sipaDeposits" | "sipaAddresses" | "receiveCodes" | "token" | "network"
-  > & {
+  session: Pick<Session, "sipaDeposits" | "receiveCodes" | "token" | "network"> & {
+    sipaAddresses: SipaAddresses | null
     requests: Requests
     page: Pick<Page, "platform">
   },

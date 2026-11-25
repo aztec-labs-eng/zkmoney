@@ -2,6 +2,7 @@ import { useState } from "react"
 import type { Address } from "viem"
 import {
   memoryStore,
+  type ReadonlyStore,
   type Session,
   type SipaDeposit,
   type Task,
@@ -36,7 +37,8 @@ export function useSipaRecord(
  * every few seconds, so the screen says "received" within a few seconds of the block.
  */
 export function useDepositWatch(
-  session: Pick<Session, "sipaDeposits" | "sipaPipeline" | "wake"> & {
+  session: Pick<Session, "sipaDeposits" | "wake"> & {
+    sipaPipeline: { observedAt: ReadonlyStore<number | undefined> } | null
     tasks: { sipaCheck: Task | null }
   },
   address: Address | null,

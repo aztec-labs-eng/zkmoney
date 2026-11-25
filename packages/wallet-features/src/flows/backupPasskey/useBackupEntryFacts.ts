@@ -23,8 +23,10 @@ import {
   type ChainReads,
   type EntryFacts,
 } from "./backupPasskeyFacts"
+import type { PaylinkSweep } from "../paylink/paylinkTasks"
 
-type LinksSession = Pick<Session, "paylinkSweep" | "operations"> & {
+type LinksSession = Pick<Session, "operations"> & {
+  paylinkSweep: Omit<PaylinkSweep, "task">
   page: Pick<Page, "networkId" | "wallClock">
   reads: { open: ReadonlyStore<RecordSet<PaylinkRecord>> }
 }

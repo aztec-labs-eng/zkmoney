@@ -3,13 +3,15 @@ import { bestEffort } from "@obsidion/core/errors"
 import {
   backupAddTiming,
   memoryStore,
+  type BackupNudges,
   type Page,
   type ReadonlyStore,
+  type RotationDriver,
   type Session,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { selectMoveUnfinished } from "./accountHistory"
-import { fundingBlock } from "./backupAddTime"
+import { selectMoveUnfinished, type AccountHistory } from "./accountHistory"
+import { fundingBlock, type BackupAddReleases } from "./backupAddTime"
 import { useBackupAddRelease, useFundingRow } from "./useBackupAddTime"
 import { savingsMoving, withdrawalInFlight } from "./backupPasskeyFacts"
 import {
@@ -28,15 +30,17 @@ import { useRotationDrive } from "./useRotationDrive"
 /** The device's keys the nudges read: the session's passkey and the identity map it is recorded in. */
 type NudgeDevice = { credentialId?: string | null; passkeyMap: string | null }
 
-type NudgeSession = Pick<Session, "backupRotations" | "backupNudges"> & {
+type NudgeSession = Pick<Session, "backupRotations"> & {
+  backupNudges: BackupNudges | null
   page: Pick<Page, "platform"> & { backupReminder: BackupReminder }
   device: ReadonlyStore<NudgeDevice>
 }
 
-type AddStepSession = Pick<
-  Session,
-  "backupRotations" | "withdrawals" | "backupAddRelease" | "wallet" | "rotationDriver"
-> & { page: Pick<Page, "wallClock"> }
+type AddStepSession = Pick<Session, "backupRotations" | "withdrawals" | "wallet"> & {
+  backupAddRelease: BackupAddReleases
+  rotationDriver: RotationDriver
+  page: Pick<Page, "wallClock">
+}
 
 function useNudgeFacts(session: NudgeSession): BackupNudgeFacts {
   const saved = useBackupRotation(session)
@@ -83,7 +87,9 @@ function useAddStep(session: AddStepSession, enabled: boolean): AddStep | undefi
 
 /** Home's card for the session's account, and its "Not now". */
 export function useHomeNudge(
-  session: NudgeSession & AddStepSession & Pick<Session, "moves" | "balances" | "accountHistory">,
+  session: NudgeSession &
+    AddStepSession &
+    Pick<Session, "moves" | "balances"> & { accountHistory: ReadonlyStore<AccountHistory> },
 ): { nudge: HomeNudge | undefined; dismiss: () => void } {
   const nudges = session.backupNudges
   const [notPutOff] = useState(() => memoryStore<bigint | null | "unread">(null).readonly)

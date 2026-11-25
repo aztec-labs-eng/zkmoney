@@ -7,13 +7,14 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
+import type { BackupAddReleases } from "./backupAddTime"
 
 /**
  * The release for the funding that landed in `landedBlock`, or for one landing now, while a screen
  * `shows` the add's time and the wallet is up; undefined while it loads or where a read failed.
  */
 export function useBackupAddRelease(
-  session: Pick<Session, "backupAddRelease" | "wallet">,
+  session: Pick<Session, "wallet"> & { backupAddRelease: BackupAddReleases },
   shows: boolean,
   landedBlock: number | undefined,
 ): BackupAddRelease | undefined {
