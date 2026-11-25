@@ -24,7 +24,7 @@ Terraform's [`service-secret`](../modules/lib/service-secret) module only comput
 | `account-service/*`, `zkmoney-api/*` | That service's task role only |
 | `web-wallet/*` | The svc proxy Lambda |
 | `launch-campaign-facts/*` | The campaign's facts forwarder (staging, prod) |
-| `oxide-periphery/<environment>/*` | The Oxide periphery's deploy for that Oxide environment ([`oxide-periphery/base`](../oxide-periphery/base/README.md)) |
+| `oxide-periphery/<environment>/*` | The deploy for that Oxide environment ([`oxide-periphery`](../oxide-periphery/README.md)) |
 
 ## Manifest entries
 

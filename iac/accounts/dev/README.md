@@ -18,7 +18,7 @@ Account-level setup for the dev AWS account: the `dev.zk.money` and `plyg.zk.mon
 | `github-actions-admin-dev` | AdministratorAccess, 2 h sessions | `environment:dev` | `AWS_DEPLOY_ROLE_DEV` secret in `dev` |
 | `github-actions-admin-plyg` | AdministratorAccess, 2 h sessions | `environment:playground` | `AWS_DEPLOY_ROLE_PLYG` secret in `playground` |
 | `github-actions-feature-config-dev` | Publish `features/v6/current.json`, read two config-store facts, invalidate dev distributions | `environment:cdn-dev` | `AWS_ROLE_ARN` secret in `cdn-dev` |
-| `github-actions-oxide-periphery-v6-dev`, `github-actions-oxide-periphery-devnext` | AdministratorAccess, 2 h sessions | `environment:oxide-periphery-v6-dev`, `environment:oxide-periphery-devnext` | `AWS_DEPLOYMENT_ROLE_ARN` variable in each ([Oxide periphery base](../../oxide-periphery/base/README.md#set-up-the-github-environment)) |
+| `github-actions-oxide-periphery-v6-dev`, `github-actions-oxide-periphery-devnext` | AdministratorAccess, 2 h sessions | `environment:oxide-periphery-v6-dev`, `environment:oxide-periphery-devnext` | `AWS_DEPLOYMENT_ROLE_ARN` variable in each ([Oxide periphery](../../oxide-periphery/README.md#set-up-the-github-environment)) |
 
 ## Apply
 

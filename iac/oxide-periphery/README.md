@@ -1,6 +1,6 @@
-# oxide-periphery/base
+# oxide-periphery
 
-The AWS base for the Oxide periphery in one Oxide environment. The Oxide periphery is what zk.money took over from oxide in the repo split: every contract outside oxide's core and slim bridge, plus the relayer, the resolver and the observer. This root holds the Etherplan backend for the deployment's state, and the bucket for the records the deployer publishes. Nothing uses them until that environment's switch-over from oxide, so applying this root changes nothing live.
+The AWS root for one Oxide environment. The Oxide periphery covers every contract outside oxide's core and slim bridge, plus the resolver, relayer and L1 observer. The first apply creates the Etherplan backend and the deployer's records bucket. Apply it before the Etherplan handover. Service modules will use this same root and state at cutover.
 
 ## At a glance
 
@@ -31,9 +31,9 @@ Oxide keeps its own Etherplan backends in the dev account. Every name here start
 
 | Piece | Where |
 | --- | --- |
-| Each environment's deploy role | `oxide_periphery_deploy_role.tf` in [`iac/accounts/<tier>`](../../accounts), applied by hand |
+| Each environment's deploy role | `oxide_periphery_deploy_role.tf` in [`iac/accounts/<tier>`](../accounts), applied by hand |
 | The GitHub environment `oxide-periphery-<environment>` | Repository settings, by hand ([below](#set-up-the-github-environment)) |
-| Secrets | SSM under `/obsidion/<tier>/oxide-periphery/<environment>/`, listed in [`iac/secrets/manifest.json`](../../secrets/README.md) along with the code that reads them |
+| Secrets | SSM under `/obsidion/<tier>/oxide-periphery/<environment>/`, listed in the [secrets manifest](../secrets/README.md) along with the code that reads them |
 | The public app manifest | The tier's config-service bucket under `manifest/v6/<environment>/`, served by its CDN |
 
 ## Apply
@@ -41,7 +41,7 @@ Oxide keeps its own Etherplan backends in the dev account. Every name here start
 Run it from a workstation, once per environment. Each environment keeps its own `TF_DATA_DIR`, so several stay initialized side by side. Take the values from the table above:
 
 ```sh
-cd iac/oxide-periphery/base
+cd iac/oxide-periphery
 ENVIRONMENT=v6-dev TIER=dev STATE_BUCKET=zkmoney-tfstate-dev
 export AWS_PROFILE=zkmoney-$TIER TF_DATA_DIR=.terraform-$ENVIRONMENT
 terraform init -lockfile=readonly \
