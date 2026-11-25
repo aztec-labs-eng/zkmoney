@@ -72,11 +72,14 @@ import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../../ui/flow/AmountStep/AmountStep.copy"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
 import { LimitNotice } from "../../limits/publicLimit"
-import { useCurrentOperation, useUserFlowActive } from "../../operations/useOperations"
+import {
+  useCurrentOperation,
+  useUserFlowActive,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
-import { useTxAmountCap } from "../../token/useTxAmountCap"
+import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import {
   bridgeAsk,
   GAS_CHIPS,
@@ -90,24 +93,31 @@ import type {
 import { bridgeOutDecimals } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { verdictFromFacts } from "@obsidion/wallet-features/withdraw/addressFacts"
-import { useAddressFacts } from "../useAddressFacts"
+import { useAddressFacts } from "@obsidion/wallet-features/flows/withdraw/useAddressFacts"
 import {
   ETHERFI_RECEIVE_ASSETS,
   etherfiRoutes,
   ETHERFI_SHARE_ADDRESS_URL,
 } from "@obsidion/wallet-features/withdraw/etherfi"
-import { useSavedEtherfiAddress } from "../useEtherfi"
+import { useSavedEtherfiAddress } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
 import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/flows/withdraw/etherfiContact"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
-import { useEtherfiAddressVerdict } from "../useEtherfiAddressVerdict"
+import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
 import { networkHasSwapStack } from "@obsidion/front-core"
-import { useFreshAddressAvailable, useSwapEscrowAvailable } from "../useSwapAvailability"
+import {
+  useFreshAddressAvailable,
+  useSwapEscrowAvailable,
+} from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
 import privacyCopy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
 import type { PrivacyRing } from "@obsidion/wallet-features/withdraw/privacyRing"
-import { FASTER_BLOCKED_COPY, type SpeedChoice, type SpeedOutcome } from "../speedChoice"
-import { useFasterWithdrawal } from "../useFasterWithdrawal"
-import { useWithdrawals } from "../useWithdrawals"
+import { FASTER_BLOCKED_COPY } from "../speedChoice"
+import type {
+  SpeedChoice,
+  SpeedOutcome,
+} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
+import { useFasterWithdrawal } from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
+import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
 import { ratePrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
@@ -119,7 +129,7 @@ import {
   WITHDRAWAL_RECEIVE_ASSETS,
   type WithdrawalReceiveAsset,
 } from "@obsidion/wallet-features/withdraw/withdrawAssets"
-import { useOxideTuple } from "../useOxideTuple"
+import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
 import { breakdown, FeeInfoButton } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import type { FeeRow } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import {
@@ -138,7 +148,7 @@ import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalan
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import brandCopy from "../../../ui/brand/brand.copy"
-import chainsCopy from "../../../ui/chains.copy"
+import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import styles from "./WithdrawFlow.module.css"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
@@ -233,18 +243,18 @@ export function WithdrawFlow({
     useStore(session.contractService, serviceStatus),
   ]
   const wallet = useStore(session.balances.view)
-  const txAmountCap = useTxAmountCap()
+  const txAmountCap = useTxAmountCap(session)
   const saved = useSavedL1Wallets(Infinity)
-  const swapReady = useSwapEscrowAvailable() === true
-  const gasReady = useFreshAddressAvailable() === true
-  const tuple = useOxideTuple()
+  const swapReady = useSwapEscrowAvailable(session) === true
+  const gasReady = useFreshAddressAvailable(session) === true
+  const tuple = useOxideTuple(session)
   const stablecoinSwaps = !!tuple && stablecoinSwapsOffered(tuple)
   const identity = useStore(session.identity).value
   const handle = identity?.handle
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const busy = useUserFlowActive()
-  const busyLabel = busyLabelOf(useCurrentOperation())
-  const { records } = useWithdrawals()
+  const busy = useUserFlowActive(session)
+  const busyLabel = busyLabelOf(useCurrentOperation(session))
+  const { records } = useWithdrawals(session)
   const outcome = useProvingOutcome("withdraw")
   const handOff = useRef<OperationHandOffHandle>(null)
 
@@ -277,7 +287,7 @@ export function WithdrawFlow({
   const onEtherfi = step === "etherfi"
   const choosingAddress = step === "address" || onEtherfi
 
-  const savedEtherfi = useSavedEtherfiAddress()
+  const savedEtherfi = useSavedEtherfiAddress(session)
   // Typing a new ether.fi address over the saved one.
   const [replacing, setReplacing] = useState(false)
   const [keep, setKeep] = useState(true)
@@ -305,7 +315,7 @@ export function WithdrawFlow({
     debounceMs: 300,
     waitMs: READ_WAIT_MS,
   })
-  const factsRead = useAddressFacts(recipient, READ_WAIT_MS)
+  const factsRead = useAddressFacts(session, recipient, READ_WAIT_MS)
   const read = factsRead
   const facts = read.kind === "read" ? read.facts : undefined
   const freshRead =
@@ -314,14 +324,16 @@ export function WithdrawFlow({
       : read.kind === "timeout"
       ? "unknown"
       : read.kind
-  // The ether.fi step asks ether.fi even about a saved Cash address.
+  // The ether.fi step asks ether.fi even about a saved Cash address. A donation stays DAI on
+  // Ethereum, so it asks nothing.
   const etherfiCheck = useEtherfiAddressVerdict(
-    etherfiContact && !onEtherfi ? null : recipient,
+    session,
+    s.donation || (etherfiContact && !onEtherfi) ? null : recipient,
     READ_WAIT_MS,
   )
   const etherfiRead = etherfiCheck.kind
   const privacy = facts && ratePrivacy(facts, etherfiContact)
-  const etherfiCash = etherfiContact || isEtherfiCash(etherfiRead)
+  const etherfiCash = !s.donation && (etherfiContact || isEtherfiCash(etherfiRead))
   if (
     step === "address" &&
     etherfiCash &&
@@ -352,7 +364,7 @@ export function WithdrawFlow({
   }
 
   const connected = l1.account
-  const faster = useFasterWithdrawal({ active: !choosingAddress })
+  const faster = useFasterWithdrawal(session, { active: !choosingAddress })
 
   // Cash credits only its own assets, from its top-up chains.
   const ethCoins: readonly WithdrawalReceiveAsset[] = etherfiCash
@@ -366,7 +378,7 @@ export function WithdrawFlow({
     routes: etherfiCash ? etherfiRoutes(routes) : routes,
     ethCoins,
     // The subsidy pays no gas share to an address with code, so a failed code read offers none.
-    gasOffered: gasReady && !etherfiCash && facts?.code === false,
+    gasOffered: gasReady && !etherfiCash && facts?.code === false && !s.donation,
     contract,
     hasEth: (privacy?.balance ?? 0n) > 0n,
     fresh: freshRead === "fresh",
@@ -952,8 +964,8 @@ export function WithdrawFlow({
         }}
         receive={{
           who,
-          onPickWho: walletId ? openWalletPicker : undefined,
-          whoTestId: walletId ? "withdraw-change-wallet" : undefined,
+          onPickWho: walletId && !s.donation ? openWalletPicker : undefined,
+          whoTestId: walletId && !s.donation ? "withdraw-change-wallet" : undefined,
           testId: "withdraw-to",
           inputTestId: "withdraw-receive",
           approx: s.amount.side === "from" && !v.direct,
@@ -981,7 +993,7 @@ export function WithdrawFlow({
             icon: <CoinIcon token={coinLogo} size={32} badge={coinBadge} />,
             symbol: coin,
             detail: network.name,
-            onPick: openPicker,
+            onPick: s.donation ? undefined : openPicker,
           },
         }}
         disabledHint={
@@ -1002,7 +1014,7 @@ export function WithdrawFlow({
           onClick: () => (v.gasStep ? flow.go("gas") : flow.enterReview()),
         }}
       />,
-      true,
+      s.history.length > 1,
       styles.amountStep,
     )
 
@@ -1121,13 +1133,16 @@ export function WithdrawFlow({
     }
     const speedName = v.fast ? copy.review.fast : copy.review.standard
     const eta = v.etaMinutes
+    const reviewTitle = s.donation
+      ? fmt(copy.review.donateTitle, { title: s.donation.title })
+      : copy.title
     return card(
-      copy.title,
+      reviewTitle,
       <>
         <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
           <CoinIcon token={coinLogo} badge={coinBadge} />
           <GradientText size={24} weight={700}>
-            {copy.title}
+            {reviewTitle}
           </GradientText>
         </div>
         <MoveReview
@@ -1189,7 +1204,15 @@ export function WithdrawFlow({
         )}
         <LocalPasskeyHint />
         <PrimaryGradientButton
-          title={busy ? busyLabel : ready ? copy.review.confirm : copy.review.connecting}
+          title={
+            busy
+              ? busyLabel
+              : !ready
+              ? copy.review.connecting
+              : s.donation
+              ? copy.review.donate
+              : copy.review.confirm
+          }
           testId="withdraw-confirm"
           isDisabled={!ready || !v.valid || busy}
           onClick={() => void flow.submit()}
@@ -1316,17 +1339,25 @@ export function WithdrawFlow({
               : fmt(copy.status.chipAbout, { chip: legChip, minutes: legMinutes }),
           tone: "live",
         },
-        title: fmt(bridging ? copy.status.bridging : copy.status.releasing, { chain }),
+        title: s.donation
+          ? fmt(copy.status.donating, { title: s.donation.title })
+          : fmt(bridging ? copy.status.bridging : copy.status.releasing, { chain }),
         line: gasFigure
           ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
           : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
-        note: copy.status.note,
+        note: s.donation
+          ? fmt(copy.done.donationSees, { title: s.donation.title })
+          : copy.status.note,
         button: { label: sendCopy.arrived.close, onClick: flow.close },
       },
       {
         key: "done",
-        title: fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
-        line: doneLine(arrived ?? exact ?? estimate),
+        title: s.donation
+          ? fmt(copy.done.donated, { amount: dollars(p.receivedAtomic), title: s.donation.title })
+          : fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
+        line: s.donation
+          ? fmt(copy.done.donationSees, { title: s.donation.title })
+          : doneLine(arrived ?? exact ?? estimate),
         // Linked only while shown; a hidden block only reserves space.
         note: fmtNodes(copy.done.note, {
           activity:

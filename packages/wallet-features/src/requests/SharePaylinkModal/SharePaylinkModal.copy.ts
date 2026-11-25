@@ -1,0 +1,16 @@
+export default {
+  cancelRequest: "Cancel request",
+  shareTitle: "Payment request",
+  ready: "Your request link is ready",
+  title: "Request link",
+  nextStepAmount: "Share it with whoever owes you {amount}.",
+  nextStep: "Share it with whoever owes you.",
+  copied: "Copied!",
+  share: "Share",
+  copyLink: "Copy link",
+  notShareable: "This older request cannot be shared again.",
+  status: "Status",
+  note: "Note",
+  linkExpiry: "Link expiry",
+  paidBy: "Paid by",
+} as const

@@ -24,7 +24,7 @@ const capacity = vi.hoisted(() => ({
   mainnet: false,
 }))
 const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
-vi.mock("../../../src/features/token/useTxAmountCap", () => ({
+vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
   useRowTxAmountCap: () => 5166n * 10n ** 18n,
 }))

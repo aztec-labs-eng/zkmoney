@@ -22,7 +22,7 @@ const fireEvent = vi.fn()
 const fireOnboardingEvent = vi.fn()
 const reportLanding = vi.fn()
 
-vi.mock("../../../../src/features/paylink/usePaylinkDeps", () => ({
+vi.mock("../../../../../wallet-features/src/flows/paylink/usePaylinkDeps", () => ({
   useLinkVoucher: () => voucher,
   useLinkWithdrawal: () => withdrawal.record,
   usePaylinkKit: () => undefined,
@@ -37,7 +37,7 @@ const offer: {
   failed: false,
   retry: vi.fn(),
 }
-vi.mock("../../../../src/features/paylink/goldenTicketOffer", () => ({
+vi.mock("../../../../../wallet-features/src/flows/paylink/useGoldenTicketOffer", () => ({
   useGoldenTicketOffer: () => ({ offer: offer.value, failed: offer.failed, retry: offer.retry }),
 }))
 /** Whether the link's ticket already bought a registration on this tab. */
@@ -55,7 +55,7 @@ vi.mock("../../../../../wallet-features/src/flows/paylink/ticketContinuation", (
 }))
 /** L2 tip seconds; undefined = the clock has not been read. Links default to an open window. */
 const chain: { now: number | undefined } = { now: 1_000 }
-vi.mock("../../../../src/features/paylink/chainTime", () => ({
+vi.mock("../../../../../wallet-features/src/flows/paylink/usePolledChainSeconds", () => ({
   usePolledChainSeconds: () => chain.now,
 }))
 /** The router state the page opened with: a signup elsewhere may have chosen its account. */

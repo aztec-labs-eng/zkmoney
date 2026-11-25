@@ -54,14 +54,16 @@ const deposit = vi.fn(async (_params: DepositParams) => ({
 const useL1TokenBalance = vi.hoisted(() => vi.fn())
 const TX_AMOUNT_CAP = vi.hoisted(() => 5166n * 10n ** 18n)
 const rowCap = vi.hoisted(() => ({ asked: [] as (string | undefined)[], twoRows: false }))
-vi.mock("../../../src/features/token/useTxAmountCap", () => ({
+vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
   useTxAmountCap: () => TX_AMOUNT_CAP,
-  useRowTxAmountCap: (rowToken?: string) => {
+  useRowTxAmountCap: (_session: unknown, rowToken?: string) => {
     rowCap.asked.push(rowToken)
     return TX_AMOUNT_CAP
   },
 }))
-vi.mock("../../../src/features/deposit/useL1TokenBalance", () => ({ useL1TokenBalance }))
+vi.mock("../../../../wallet-features/src/flows/deposit/useL1TokenBalance", () => ({
+  useL1TokenBalance,
+}))
 vi.mock("../../../src/ui/screening", () => ({
   useScreenedAddress: () => ({ verdict: undefined, cleared: screening.cleared, rescreen: vi.fn() }),
   ScreeningNotice: () => <span>screening-notice</span>,

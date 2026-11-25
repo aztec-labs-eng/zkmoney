@@ -3,6 +3,8 @@
  * escrow note (and on this device's create row). Compare against chain-tip seconds, never the wall
  * clock: the sandbox ticker and `Date.now()` routinely diverge.
  */
+import type { ArrivalGrid, QueryState, ReadonlyStore } from "@obsidion/front-core/headless"
+import { fmt } from "../fmt"
 import copy from "./claimWindow.copy"
 import type { LinkStatus, PaymentLink } from "./types"
 
@@ -64,4 +66,39 @@ export function closedLinkMessage(status: LinkStatus): string | undefined {
   if (status === "unclaimed") return undefined
   const { title, caption } = copy.closed[status]
   return `${title}. ${caption}`
+}
+
+/** The clock a countdown reads: the page's `seconds` while a wait is set, `still` otherwise. */
+export const countdownClock = (
+  wait: number | undefined,
+  seconds: ReadonlyStore<number>,
+  still: ReadonlyStore<number>,
+) => (wait ? seconds : still)
+
+/**
+ * The countdown's label for a positive `claimWait` at device time `now`, in seconds. On the slot
+ * grid it counts toward the block that opens the window, `lead` seconds ahead of the device clock
+ * once measured and "about" until then; off the grid it steps with each block.
+ */
+export function selectClaimCountdown(
+  claimWait: number | undefined,
+  chainNow: number | undefined,
+  now: number,
+  arrival: QueryState<ArrivalGrid>,
+  lead: number | undefined,
+): string | undefined {
+  if (!claimWait || chainNow === undefined) return undefined
+  const grid: SlotGrid | undefined =
+    arrival.status === "ready"
+      ? { genesis: arrival.value.l1GenesisTime, slotDuration: arrival.value.slotDuration }
+      : undefined
+  const onGrid = grid && Math.abs(chainNow - now) < 2 * grid.slotDuration
+  const left = onGrid
+    ? secondsToOpeningBlock(chainNow + claimWait, now, grid, lead ?? 0)
+    : claimWait
+  if (left <= 0) return copy.readyAnyMoment
+  const countdown = formatClaimCountdown(left)
+  return onGrid && lead === undefined
+    ? fmt(copy.readyInAbout, { countdown })
+    : fmt(copy.readyIn, { countdown })
 }

@@ -152,7 +152,7 @@ describe("the wallet's own errors", () => {
     const { PasskeyEnvelopeError, StoredAddressMismatchError } = await import(
       "@obsidion/front-core"
     )
-    const { PasskeyMismatchError } = await import("../../src/features/identity/passkeyMismatch")
+    const { PasskeyMismatchError } = await import("../../src/platform/auth/passkeyMismatch")
     const { HintedKeyMismatchError } = await import("../../src/platform/auth/WebAlphaAuthService")
     const { SignerKeyMismatchError } = await import("../../src/platform/auth/webauthnSigning")
     const { NoPasskeySessionError, SessionChangedError } = await import(

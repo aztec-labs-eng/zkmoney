@@ -13,7 +13,8 @@ import {
   acquireUpgradeLock,
   releaseUpgradeLock,
 } from "@obsidion/wallet-features/flows/migration/upgradeLock"
-import { useOldVersionHoldings } from "../../../../src/features/migration/useOldVersionHoldings"
+import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
+import { useSession } from "../../../../src/session/session"
 import { platformStorage } from "../../../../src/platform/storage/platformStorage"
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"
 import { sandboxConfig } from "../../../support/seedBootConfig"
@@ -57,7 +58,7 @@ it.each([[false, false]])(
     await balances.write(oldVersionScope(page, "0xoldsavings", "0xabc"), "0xshares", 40n * wad)
     let shown!: ReturnType<typeof useOldVersionHoldings>
     function Holdings() {
-      shown = useOldVersionHoldings()
+      shown = useOldVersionHoldings(useSession(), false)
       return null
     }
     const root = createRoot(document.createElement("div"))
@@ -84,7 +85,7 @@ it("counts an upgraded account's old versions again while a later check offers t
   await balances.write(oldVersionScope(page, "0xoldsavings", "0xabc"), "0xshares", 0n)
   let shown!: ReturnType<typeof useOldVersionHoldings>
   function Holdings() {
-    shown = useOldVersionHoldings()
+    shown = useOldVersionHoldings(useSession(), false)
     return null
   }
   const root = createRoot(document.createElement("div"))
@@ -120,7 +121,7 @@ it("waits while the balance store has not read its records, or failed to", async
   Object.defineProperty(session(), "balanceStore", { configurable: true, value: { view } })
   let shown!: ReturnType<typeof useOldVersionHoldings>
   function Holdings() {
-    shown = useOldVersionHoldings()
+    shown = useOldVersionHoldings(useSession(), false)
     return null
   }
   const root = createRoot(document.createElement("div"))
@@ -160,7 +161,7 @@ it.each([
     )
     let shown!: ReturnType<typeof useOldVersionHoldings>
     function Holdings() {
-      shown = useOldVersionHoldings()
+      shown = useOldVersionHoldings(useSession(), false)
       return null
     }
     const root = createRoot(document.createElement("div"))

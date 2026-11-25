@@ -28,12 +28,12 @@ import {
   SettingsBackupNudge,
 } from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { allowanceRowValue } from "@obsidion/wallet-features/allowance/allowanceView"
-import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
+import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
 import { StrandedRecoveryModal } from "../../features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
-import { NON_CONTACT_REQUESTS_PATH } from "../../features/requests/nonContactView"
-import { useNonContactRequests } from "../../features/requests/useNonContactRequests"
+import { NON_CONTACT_REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
+import { useNonContactInbox } from "../../features/requests/NonContactRequestsScreen"
 import { RESET_PATH } from "../ResetScreen"
 import { BUG_REPORTS_PATH } from "../../features/settings/settingsPaths"
 import { fmt } from "../../lib/fmt"
@@ -42,10 +42,10 @@ import {
   FeaturesModal,
   featuresEditorLabel,
 } from "../../dev/ConfigProfileModal"
-import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
+import { useRegistrationTagChangeable } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
-import { askRules } from "../../features/registration/askRules"
+import { askRules } from "../../app/askRules"
 import { selectHistoryRow } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
 import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
 import historyCopy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
@@ -96,7 +96,6 @@ export function SettingsScreen() {
   const consent = useStore(device, (s) => s.analyticsConsent)
   const setConsent = (granted: boolean) => void saveSetting(database, "analyticsConsent", granted)
   const theme = useStore(page.theme.current)
-  const nonContact = useNonContactRequests()
   const reports = useStore(bugReports.list).records
   const fixedReports = reports.filter((report) => report.fixedAt !== undefined).length
   const [modal, setModal] = useState<
@@ -115,9 +114,11 @@ export function SettingsScreen() {
     | "backup"
     | "history"
   >()
-  const tagChangeable = useRegistrationTagChangeable()
-  const allowance = useSponsoredAllowance()
-  const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
+  const session = useSession()
+  const nonContact = useNonContactInbox()
+  const tagChangeable = useRegistrationTagChangeable(session)
+  const allowance = useSponsoredAllowance(session)
+  const historyRow = useStore(session.accountHistory, selectHistoryRow)
 
   return (
     <div className="ww-panel ww-panel--settings">
@@ -318,7 +319,7 @@ export function SettingsScreen() {
             trailing={
               <GradientToggle
                 isOn={nonContact.allowed}
-                onChange={(on) => void nonContact.setAllowed(on)}
+                onChange={(on) => void saveSetting(database, "allowNonContactRequests", on)}
               />
             }
           />
@@ -417,7 +418,7 @@ export function SettingsScreen() {
         <WalletAboutLimitsSheet capacity={false} onClose={() => setModal(undefined)} />
       )}
       {modal === "endpoints" && (
-        <EndpointsModal config={config} onClose={() => setModal(undefined)} />
+        <EndpointsModal session={session} config={config} onClose={() => setModal(undefined)} />
       )}
       {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
         <ConfigProfileModal onClose={() => setModal(undefined)} />

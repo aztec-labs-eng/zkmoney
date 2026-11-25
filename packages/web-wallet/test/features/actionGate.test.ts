@@ -5,24 +5,31 @@ import { setIdentity } from "../support/identity"
 import type { WalletAction as Action } from "@obsidion/wallet-features/actionGate"
 import { memoryStore } from "@obsidion/front-core"
 
-vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
-  useNameClaimPending: () => false,
-  useRegistrationDepositOwed: () => false,
-}))
-vi.mock("../../src/features/registration/sponsoredRailReadiness", () => ({
+vi.mock(
+  "../../../wallet-features/src/flows/registration/useOpenRegistration",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../wallet-features/src/flows/registration/useOpenRegistration")
+    >()),
+    useNameClaimPending: () => false,
+    useRegistrationDepositOwed: () => false,
+  }),
+)
+vi.mock("../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending: () => false,
 }))
 
-const { claimVerdictNow, useActionGuard } = await import("../../src/features/actionGate")
-const { migrationDialogReason, setUpgradeStatus } = await import(
-  "../../src/features/migration/migrationDialog"
+const { useActionGuard } = await import("@obsidion/wallet-features/flows/useActionGate")
+const { claimVerdictNow } = await import("@obsidion/wallet-features/flows/claimVerdict")
+const { setUpgradeStatus } = await import("@obsidion/wallet-features/flows/migration/upgradeStatus")
+const { migrationDialogReason } = await import(
+  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 )
 const { openTestSession } = await import("../support/session")
 const { defaultConfig } = await import("../support/page")
 const { platformStorage } = await import("../../src/platform/storage/platformStorage")
 const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
-const { closeSession } = await import("../../src/session/session")
+const { closeSession, useSession } = await import("../../src/session/session")
 let session: ReturnType<typeof openTestSession>
 beforeEach(async () => {
   session = openTestSession()
@@ -41,7 +48,7 @@ describe("starting an action from a press", () => {
   function press(action: Action, options?: { hold?: boolean }) {
     let guard!: ReturnType<typeof useActionGuard>
     function Probe() {
-      guard = useActionGuard()
+      guard = useActionGuard(useSession(), false)
       return null
     }
     const root = createRoot(document.createElement("div"))
@@ -111,7 +118,7 @@ describe("starting an action from a press", () => {
     "a claim after a failed check, with a record that reads %s, is %s",
     async (record, verdict) => {
       setUpgradeStatus({ state: "failed", registration: false })
-      expect(await claimVerdictNow(lockPage, "0xabc", null, record)).toBe(verdict)
+      expect(await claimVerdictNow(lockPage, "0xabc", null, false, record)).toBe(verdict)
     },
   )
 

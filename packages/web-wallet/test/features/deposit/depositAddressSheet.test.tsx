@@ -30,7 +30,7 @@ const capacity = vi.hoisted(() => ({
   readFails: false,
   epoch: 0,
 }))
-vi.mock("../../../src/features/deposit/depositArrival", () => ({
+vi.mock("../../../../wallet-features/src/flows/deposit/useDepositArrivalMinutes", () => ({
   useDepositArrivalMinutes: () => 5,
 }))
 const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)

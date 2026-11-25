@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { runMetadataMigration } from "../../src/core/migration/runMetadataMigration"
+import { hardHalt, runMetadataMigration } from "../../src/core/migration/runMetadataMigration"
+import type { MetadataMigrationRecord } from "../../src/core/migration/metadataMigrationFlow"
 import type { MetadataMigrationController } from "../../src/core/migration/MetadataMigrationController"
 
 afterEach(() => vi.useRealTimers())
@@ -211,4 +212,18 @@ describe("authorized migration run", () => {
     expect(await run).toEqual(snapshot)
     expect(advance).toHaveBeenCalledTimes(1)
   })
+})
+
+it.each([
+  [{ halt: "reverted" }, true],
+  [{ halt: "recipient" }, true],
+  [{ halt: "account", fundsSent: true }, true],
+  [{ halt: "account", bootstrapTx: "0x1" }, true],
+  // An earlier version's halt for changed deployments, before funds moved, restarts on a start.
+  [{ halt: "account" }, false],
+  [{ halt: "account", bootstrapTx: "0x1", allowance: "registered" }, false],
+  [{ stale: true }, false],
+] as const)("a stop %o is a hard halt: %s", (stop, hard) => {
+  const record = { id: "run", binding: "b", phase: "needsAttention", allowance: "unknown", ...stop }
+  expect(hardHalt(record as MetadataMigrationRecord)).toBe(hard)
 })

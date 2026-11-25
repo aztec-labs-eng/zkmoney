@@ -2,7 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PendingRegistrationRecord, Session } from "@obsidion/front-core"
 import { claimWith } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
-import { chooseOwnName, type ClaimOver } from "../../../src/features/registration/chooseOwnName"
+import {
+  chooseOwnName,
+  type ClaimOver,
+} from "@obsidion/wallet-features/flows/registration/chooseOwnName"
 import { usertagFor } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { savedIdentity, setIdentity } from "../../support/identity"
 import { closeSession } from "../../../src/session/session"

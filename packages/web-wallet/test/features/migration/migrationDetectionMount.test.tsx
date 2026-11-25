@@ -142,9 +142,19 @@ vi.mock("../../../src/session/session", async () => {
       now: () => Date.now(),
       config: h.config,
       liveProfilePortal: h.live,
+      // Read at each render, so a test sets whether the network has proven a checkpoint.
+      networkReady: {
+        get: () => ({ status: "ready" as const, refreshing: false, value: h.networkReady }),
+        subscribe: () => () => {},
+      },
       platform: {
         passkey: { isCancelled: (await import("@obsidion/passkey-web")).isPasskeyCancelled },
         storage: (await import("../../../src/platform/storage/platformStorage")).platformStorage,
+        telemetry: {
+          event: h.event,
+          firstInTab: (await import("../../../src/lib/trafficSource")).firstInTab,
+        },
+        now: () => Date.now(),
       },
       pace: (await import("@obsidion/core/cadence")).createPace(),
       // Savings held at the portals sUSDS sources move into; one sUSDS is worth 1.2 DAI.
@@ -249,9 +259,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   TokenService: { create: h.tokenCreate },
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../../../src/features/cutover/networkReady", () => ({
-  useNetworkReady: () => h.networkReady,
-}))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),
@@ -292,7 +299,7 @@ vi.mock("../../../../wallet-features/src/flows/migration/createWebMetadataMigrat
         : "migration-test"),
   }
 })
-vi.mock("../../../src/features/registration/sponsoredRailReadiness", () => ({
+vi.mock("../../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending: () => h.railPending,
   useSponsoredRailReadFailed: () => h.railReadFailed,
 }))
@@ -318,7 +325,7 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 const { showReportableError } = await import("../../../src/errors/errorModal")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
-await import("../../../src/session/session")
+const { useSession } = await import("../../../src/session/session")
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
 const remove = vi.spyOn(notes.store, "remove")
@@ -332,7 +339,7 @@ const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS, RECORD_CHECK_WAIT_MS }
   "../../../src/features/migration/MigrationDetectionMount/MigrationDetectionMount"
 )
 const { openMigrationDialog, useUpgradeStatus } = await import(
-  "../../../src/features/migration/migrationDialog"
+  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 )
 const { KeepOpenNotice } = await import(
   "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
@@ -341,7 +348,7 @@ const { markOldHoldingsRead, markUpgradeMovesFunds, oldVersionScope } = await im
   "@obsidion/wallet-features/flows/migration/oldVersionBalance"
 )
 const { useOldVersionHoldings } = await import(
-  "../../../src/features/migration/useOldVersionHoldings"
+  "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 )
 const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
 /** The page the upgrade's marks and lock read, over the suite's current config. */
@@ -2600,7 +2607,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     )
   let pending = () => false
   function Waiting() {
-    const { pending: now } = useOldVersionHoldings()
+    const { pending: now } = useOldVersionHoldings(useSession(), h.demo)
     pending = () => now
     return null
   }
