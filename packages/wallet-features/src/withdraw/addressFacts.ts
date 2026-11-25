@@ -8,6 +8,8 @@ import type {
   Contact,
   L1AddressActivity,
   Loaded,
+  Lookup,
+  QueryState,
   RecordSet,
   SipaDeposit,
   WithdrawalRecord,
@@ -114,6 +116,44 @@ export function addressFacts(
     withdrawals: withdrawalsTo(target, withdrawals.records),
     localRead: withdrawals.read && contacts.read && funders.read,
   }
+}
+
+/** Where the facts for an address the view holds stand. */
+export type AddressFactsRead =
+  | { kind: "idle" }
+  | { kind: "checking" }
+  | { kind: "timeout" }
+  | { kind: "read"; facts: AddressFacts }
+
+/**
+ * `idle` while there is no address, `read` once the L1 lookup answers and the name read settles,
+ * `timeout` once the lookup fails or runs late, and `checking` until then.
+ */
+export function selectAddressFactsRead(
+  address: Address | null,
+  lookup: Lookup<L1AddressActivity>,
+  name: QueryState<string | null>,
+  withdrawals: Loaded<WithdrawalRecord>,
+  contacts: RecordSet<Contact>,
+  funders: DepositFunders,
+): AddressFactsRead {
+  if (lookup.status === "idle" || !address) return { kind: "idle" }
+  const named = name.status !== "pending"
+  if (lookup.status === "answered" && named) {
+    const facts = addressFacts(
+      address,
+      lookup.value,
+      name.status === "ready" ? name.value : undefined,
+      { records: withdrawals.records, read: withdrawals.hydrated },
+      { records: contacts.records, read: contacts.loaded && !contacts.failed },
+      funders,
+    )
+    return { kind: "read", facts }
+  }
+  if (lookup.status === "failed" || (lookup.status === "waiting" && lookup.late)) {
+    return { kind: "timeout" }
+  }
+  return { kind: "checking" }
 }
 
 /** Whether the address reads as fresh, or what speaks against it. */

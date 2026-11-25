@@ -4,6 +4,7 @@ import { clearAllEndpointOverrides } from "../config/endpointOverrides"
 import type { WebWalletConfig } from "../config/env"
 import { leavePage, reloadPage } from "../platform/storage/walletStorage"
 import { EndpointsModal, PreWalletEndpointsModal } from "./EndpointsModal"
+import type { OpenSession } from "@obsidion/wallet-features/flows/operations/useOperations"
 import type { BootError } from "./PxeBoot"
 import { RESET_PATH } from "./ResetScreen"
 import { PreviewDraftRecovery } from "../dev/PreviewDraftRecovery"
@@ -23,18 +24,20 @@ export const BOOT_ERROR_LAYOUT = {
 
 /**
  * A boot that stopped: why, a retry, and the ways out the endpoints allow. `walletOpen` is false for
- * a boot that failed before the wallet database opened.
+ * a boot that failed before the wallet database opened; `session` is the session it opened, if any.
  */
 export function BootErrorScreen({
   error,
   onRetry,
   walletOpen,
   config,
+  session,
 }: {
   error?: BootError
   onRetry: () => void
   walletOpen: boolean
   config: WebWalletConfig
+  session: OpenSession
 }) {
   return (
     <div role="alert" data-testid="boot-error" data-kind={error?.kind} style={BOOT_ERROR_LAYOUT}>
@@ -62,7 +65,7 @@ export function BootErrorScreen({
       ) : (
         <>
           <PrimaryGradientButton title="Retry" onClick={onRetry} />
-          <BootRecovery walletOpen={walletOpen} config={config} />
+          <BootRecovery walletOpen={walletOpen} config={config} session={session} />
         </>
       )}
       {import.meta.env.VITE_CONFIG_EDITOR === "true" && <PreviewDraftRecovery />}
@@ -74,7 +77,15 @@ export function BootErrorScreen({
  * The ways out of a boot the endpoints may have caused, since Settings is behind the boot: clear the
  * saved overrides, or open the editor (even with nothing saved, for a dead default node).
  */
-function BootRecovery({ walletOpen, config }: { walletOpen: boolean; config: WebWalletConfig }) {
+function BootRecovery({
+  walletOpen,
+  config,
+  session,
+}: {
+  walletOpen: boolean
+  config: WebWalletConfig
+  session: OpenSession
+}) {
   const [clearError, setClearError] = useState<string>()
   const [editing, setEditing] = useState(false)
   const { endpoints } = config
@@ -90,7 +101,6 @@ function BootRecovery({ walletOpen, config }: { walletOpen: boolean; config: Web
         "The saved endpoints could not be cleared. Clear this site's data in your browser, then reload.",
       )
   }
-  const Editor = walletOpen ? EndpointsModal : PreWalletEndpointsModal
   return (
     <>
       {fromSettings && (
@@ -107,7 +117,12 @@ function BootRecovery({ walletOpen, config }: { walletOpen: boolean; config: Web
         testId="boot-change-endpoints"
         onClick={() => setEditing(true)}
       />
-      {editing && <Editor config={config} onClose={() => setEditing(false)} />}
+      {editing &&
+        (walletOpen ? (
+          <EndpointsModal session={session} config={config} onClose={() => setEditing(false)} />
+        ) : (
+          <PreWalletEndpointsModal config={config} onClose={() => setEditing(false)} />
+        ))}
       {clearError && (
         <span
           className="zkm-type-body-sm"

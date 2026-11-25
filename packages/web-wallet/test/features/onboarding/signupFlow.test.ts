@@ -16,7 +16,6 @@ import {
   openSignupFlow,
   type SignupInputs,
 } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
-import { signupFront } from "../../../src/features/onboarding/OnboardingScreen/signupFront"
 import type { GateResult } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../../src/platform/browserPlatform"
 import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
@@ -31,7 +30,7 @@ import {
 } from "../../support/passkeyTelemetryHarness"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import type { PaylinkKit } from "../../../src/features/paylink/usePaylinkDeps"
+import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { openTestSession } from "../../support/session"
 import { setIdentity } from "../../support/identity"
 
@@ -107,7 +106,7 @@ async function open(
     ...over,
   }
   const flow = openSignupFlow(
-    { session, front: signupFront(session.page), io: io as never },
+    { session, front: session.page.signupFront(session.page), io: io as never },
     () => inputs,
   )
   /** A rerender: a new inputs object, as the screen makes each render. */

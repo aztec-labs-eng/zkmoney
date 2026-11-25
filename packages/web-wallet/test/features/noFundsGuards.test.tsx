@@ -30,7 +30,7 @@ vi.mock("../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
 vi.mock("../../../wallet-features/src/flows/withdraw/withdrawGateway", () => ({
   submitSponsoredWithdrawal: vi.fn(),
 }))
-vi.mock("../../src/features/withdraw/useWithdrawals", () => ({
+vi.mock("../../../wallet-features/src/flows/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ records: [], hydrated: true, checkAgain: vi.fn() }),
 }))
 vi.mock("../../../wallet-features/src/flows/contacts/contactPay", () => ({
@@ -39,8 +39,8 @@ vi.mock("../../../wallet-features/src/flows/contacts/contactPay", () => ({
   RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},
 }))
 vi.mock("../../src/features/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
-vi.mock("../../src/features/actionGate", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/actionGate")>()),
+vi.mock("../../../wallet-features/src/flows/useActionGate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../wallet-features/src/flows/useActionGate")>()),
   useActionVerdict: () => "open",
 }))
 // An offline L1 client, whose portal cap is above every amount here.

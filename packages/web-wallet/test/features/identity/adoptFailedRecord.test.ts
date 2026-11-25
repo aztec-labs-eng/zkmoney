@@ -13,7 +13,7 @@ import {
   openedSession,
   switchSession,
 } from "../../../src/session/session"
-import type { WebSignIn } from "../../../src/features/identity/signInDeps"
+import type { WebSignIn } from "../../../src/app/signInDeps"
 import { testPage } from "../../support/page"
 import { sessionPage } from "../../support/session"
 

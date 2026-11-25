@@ -13,7 +13,7 @@ import {
 } from "@obsidion/front-core"
 import { claimWith, type ClaimRequest } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { hasDepositAdmission } from "@obsidion/wallet-features/registration/admission"
-import { admissionRules } from "../../../src/features/registration/askRules"
+import { admissionRules } from "../../../src/app/askRules"
 import { setIdentity } from "../../support/identity"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"

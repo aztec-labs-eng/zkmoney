@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from "react"
 import { Link } from "react-router-dom"
 import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
-import { useSession } from "../../../session/session"
+import { useSession, openedSession } from "../../../session/session"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
 import { StyledQr } from "../../../ui/StyledQr"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { useTabBoundOperation } from "../../operations/useOperations"
+import { useTabBoundOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useStore } from "@obsidion/front-core/react"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { DepositFact } from "../../../ui/screens/DepositFact"
 import { tokenAmountLabel } from "../AddressLimits"
@@ -247,7 +248,7 @@ export function DepositAddressSheet({
   const { l1Chain } = useSession().page.config
   const phone = usePhoneLayout()
   // The bell's colors: gold while this page runs work that closing would lose, green when closing is safe.
-  const tabBound = !!useTabBoundOperation()
+  const tabBound = !!useTabBoundOperation(useStore(openedSession))
   const [limitsOpen, setLimitsOpen] = useState(false)
   const { symbol, decimals } = token
   const copiedNow = copied && phase === "ready"

@@ -9,7 +9,7 @@ import {
   registrationPricing,
   retryPricing,
 } from "@obsidion/wallet-features/flows/registration/registrationPricing"
-import { askRules } from "../../../src/features/registration/askRules"
+import { askRules } from "../../../src/app/askRules"
 import { closeSession, namespaceOf, switchSession } from "../../../src/session/session"
 import { testPage } from "../../support/page"
 import { PAID } from "../../support/registrationPrices"

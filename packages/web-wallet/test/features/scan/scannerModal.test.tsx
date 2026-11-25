@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { CameraState } from "../../../src/features/scan/cameraSession"
+import type { CameraState } from "../../../src/platform/scan/cameraSession"
 import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
 import { ScannerModal, type ScannerModalProps } from "../../../src/features/scan/ScannerModal"
 

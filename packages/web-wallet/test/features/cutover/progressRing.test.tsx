@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { act } from "react"
 
-vi.mock("../../../src/features/operations/useOperations", () => ({
+vi.mock("../../../../wallet-features/src/flows/operations/useOperations", () => ({
   useLeavingLosesTransaction: () => false,
 }))
 vi.mock("../../../src/ui/Skeletons", () => ({

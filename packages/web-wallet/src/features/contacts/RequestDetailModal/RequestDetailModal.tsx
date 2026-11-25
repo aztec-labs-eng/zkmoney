@@ -15,7 +15,8 @@ import { rowTimestamp, shortAddr, usdBalance } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
 import { cancelRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
-import { REMIND_TITLE, type RemindState } from "../useRemind"
+import type { RemindState } from "@obsidion/wallet-features/contacts/remind"
+import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import styles from "./RequestDetailModal.module.css"
 import copy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
@@ -229,7 +230,7 @@ export function RequestDetailModal({
               onClick={() => setStep("confirm")}
             />
             <PrimaryGradientButton
-              title={REMIND_TITLE[remind]}
+              title={remindCopy[remind]}
               isLoading={remind === "sending"}
               isDisabled={remind === "sent"}
               onClick={onRemind}
