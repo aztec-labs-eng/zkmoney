@@ -45,6 +45,22 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `current` | [`bridge/withdrawals.md`](bridge/withdrawals.md) | Current L2→L1 withdrawals: private burn into the plain withdrawal executor, finalization-request broadcast and owner recovery events, proven-message lifecycle, Oxide-hosted relaying and self-finalization from recovery data, the L1 `TeeRegistry`, client tracking, delays, and freeze/refund paths. |
 | `current` | [`bridge/savings-moves.md`](bridge/savings-moves.md) | Savings moves between the DAI and sUSDS bridges: how the deployment's Sky feature names them, the protocol fee, release tip and escrow tip a move pays, their DAI unit, the executor that takes each fee and where it goes. |
 
+## Oxide periphery
+
+Design documents and scorecards that came from oxide with the code they describe (ZKM-2244). Oxide keeps the documents of the bridges, the TEE and refunds.
+
+| Lifecycle | Document | Scope |
+| --- | --- | --- |
+| `current` | [`oxide-periphery/relayer.md`](oxide-periphery/relayer.md) | Relayer: the L1 operations users broadcast on L2, and how the relayer finds, prices, and executes them. |
+| `current` | [`oxide-periphery/subsidy.md`](oxide-periphery/subsidy.md) | Subsidies: the relayer transaction they pay for, and why liveness and no farming hold. |
+| `current` | [`oxide-periphery/fpc-funding.md`](oxide-periphery/fpc-funding.md) | FPC fee-juice funding through the FPCFunder contract. |
+| `current` | [`oxide-periphery/l1-user-account-management.md`](oxide-periphery/l1-user-account-management.md) | L1 user accounts: NameRegistry, OxideAccount, AccountMetadataRegistry, Resolver, RegistrationController, and NamePortal. |
+| `current` | [`oxide-periphery/resolver-gateway.md`](oxide-periphery/resolver-gateway.md) | Resolver gateway: the versioned gateway deployment, the live alias and the native bb backend. |
+| `contributor` | [`oxide-periphery/migration-tests.md`](oxide-periphery/migration-tests.md) | Inter-rollup migration tests: each pull request moves user funds from every old release to the code under test. |
+| `ops` | [`oxide-periphery/scorecards/oxide-periphery-scorecard.md`](oxide-periphery/scorecards/oxide-periphery-scorecard.md) | Oxide periphery scorecard (L1 and L2): SIPA, pools, account registry, CCIP resolvers, OxideAccount. |
+| `ops` | [`oxide-periphery/scorecards/relayer-scorecard.md`](oxide-periphery/scorecards/relayer-scorecard.md) | Relayer scorecard. |
+| `ops` | [`oxide-periphery/scorecards/resolver-scorecard.md`](oxide-periphery/scorecards/resolver-scorecard.md) | Resolver scorecard. |
+
 ## Fees and sponsorship
 
 | Lifecycle | Document | Scope |
@@ -97,7 +113,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
 | `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned task graph, atomic package scripts, the Oxide build adapter, and graph checks. |
 | `contributor` | [`conventions/public-immutable-reads.md`](conventions/public-immutable-reads.md) | Why the sdk reads a `PublicImmutable` through the node, what it relies on, its parity test and removal condition. |
-| `current` | [`conventions/trust-assumptions.md`](conventions/trust-assumptions.md) | What the wallet assumes to be trusted rather than defends against, cited by ID to use as evidence for ruling bug and security reports out of scope. |
+| `current` | [`conventions/trust-assumptions.md`](conventions/trust-assumptions.md) | What the wallet and the Oxide periphery it runs assume to be trusted rather than defend against, cited by ID to use as evidence for ruling bug and security reports out of scope. |
 | `contributor` | [`conventions/aztec-deploy-plan-patch.md`](conventions/aztec-deploy-plan-patch.md) | Why `@aztec-labs/aztec` is patched with `planDeployment`, what it relies on, its drift guard and removal condition. |
 | `contributor` | [`conventions/dependency-patches.md`](conventions/dependency-patches.md) | Every pnpm patch to a dependency: what it changes, the test-only switch that gates it, its upstream fix, the test that fails without it, and when it goes. |
 | `contributor` | [`conventions/test-all.md`](conventions/test-all.md) | The build and test approach's goals, which every change keeps to; `scripts/test-all.sh`: every test at once, one process per test file, each on its own light node, L1 sim or in-process E2E world; how CI3 runs them. |
