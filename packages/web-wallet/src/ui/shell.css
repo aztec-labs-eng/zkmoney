@@ -3079,7 +3079,7 @@ dialog.ww-modal-overlay[data-closing] {
 }
 
 /* Deposit to activate, a SecondaryPage form: the fields read down the page, with no card. */
-.ww-deposit > .ww-deposit__stealth {
+.ww-deposit .ww-deposit__stealth {
   flex: none;
   overflow: visible;
   padding: 0;

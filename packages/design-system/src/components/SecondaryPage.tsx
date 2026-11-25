@@ -6,8 +6,9 @@ export interface SecondaryPageProps {
   /** The way back to the page it was reached from. */
   back: NonNullable<PageHeaderProps["back"]>
   /**
-   * "form": one centered column at --page-form-width, for a page filled in top to bottom, as New
-   * request and Send. "wide": the primary pages' --shell-content-width, for a page of several
+   * The content's column; the title row always spans the page and starts at its left edge. "form":
+   * one column at --page-form-width, centered under the title row, for a page filled in top to
+   * bottom, as New request and Send. "wide": the full --shell-content-width, for a page of several
    * actions, as Deposit and Withdraw.
    */
   width: "form" | "wide"
@@ -18,7 +19,7 @@ export interface SecondaryPageProps {
   children: ReactNode
 }
 
-/** A page reached from another: its back button and title, then its content at one of two widths. */
+/** A page reached from another: its back button and title on the left, then its content at one of two widths. */
 export function SecondaryPage({
   title,
   back,
@@ -36,7 +37,7 @@ export function SecondaryPage({
       data-testid={testId}
     >
       <PageHeader title={title} back={back} trailing={trailing} />
-      {children}
+      <div className="zkm-secondary-page__body">{children}</div>
     </div>
   )
 }
