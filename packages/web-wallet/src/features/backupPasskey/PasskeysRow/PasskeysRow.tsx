@@ -1,14 +1,15 @@
 import { ProtectionLevelText, RowChevron, SettingsRow, StatusBadge } from "@obsidion/web-ds"
 import { selectAddBadge } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { fmt } from "../../../lib/fmt"
-import { useBackupRotation } from "../backupRotations"
+import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
+import { useSession } from "../../../session/session"
 import levels from "../protectionLevels.copy"
 import { useProtection } from "../useProtection"
 import copy from "./PasskeysRow.copy"
 
 /** Settings' Passkeys row: a saved add's badge, else the account's protection. */
 export function PasskeysRow({ onClick }: { onClick: () => void }) {
-  const addBadge = selectAddBadge(useBackupRotation())
+  const addBadge = selectAddBadge(useBackupRotation(useSession()))
   const protection = useProtection()
   const synced =
     !addBadge && protection?.row === "manager"

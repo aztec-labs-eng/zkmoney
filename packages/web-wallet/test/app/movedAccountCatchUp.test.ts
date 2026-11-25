@@ -33,7 +33,7 @@ import {
   retiredSourceSettled,
 } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
-import { signInDeps } from "../../src/features/identity/signInDeps"
+import { signInDeps } from "../../src/app/signInDeps"
 import { signedInAccount } from "../../src/session/session"
 import { stillCommitted } from "../../src/session/stillCommitted"
 import { giveAccountRecord } from "../support/accountRecord"

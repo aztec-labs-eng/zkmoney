@@ -1,9 +1,10 @@
 import { FactBox, InfoBox, NextSteps, SheetShell, TopNavIconButton } from "@obsidion/web-ds"
 import type { Fact } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
+import { useSession } from "../../../../session/session"
 import { usdFromCents } from "../../../../ui/format"
 import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
-import { reportIntroAnswered } from "../../backupFunnel"
+import { reportIntroAnswered } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import type {
   BackupScreenProps,
   IntroCost,
@@ -37,6 +38,7 @@ function costFacts({ funding, fixed }: IntroCost): Fact[] {
 /** A2: what the add costs and takes, before the first passkey prompt. */
 export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
   const { cost, eta, picker, links, busy } = screen
+  const { telemetry } = useSession().page.platform
   const minutes = eta === undefined ? undefined : Math.ceil(eta / 60)
   const facts: Fact[] = [
     ...(cost ? costFacts(cost) : []),
@@ -52,7 +54,7 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
           icon="chevron-left"
           ariaLabel={copy.back}
           onClick={() => {
-            reportIntroAnswered("back", screen)
+            reportIntroAnswered(telemetry, "back", screen)
             actions.start()
           }}
           disabled={busy}
@@ -66,7 +68,7 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
         primary={{
           label: picker ? copy.choose : copy.continue,
           onClick: () => {
-            reportIntroAnswered("continue", screen)
+            reportIntroAnswered(telemetry, "continue", screen)
             if (picker) actions.start("place")
             else actions.add()
           },

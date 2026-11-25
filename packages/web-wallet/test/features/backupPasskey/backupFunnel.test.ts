@@ -15,8 +15,9 @@ import { createdRecord, sent as funding } from "../../support/backupAdd"
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
 const { bindAnalyticsConsent } = await import("../../../src/lib/analytics")
+const { telemetry } = (await import("../../../src/app/browserHost")).browserHost()
 const { backupTransitions, reportAddTapped, reportDelayed, reportMoveEnded } = await import(
-  "../../../src/features/backupPasskey/backupFunnel"
+  "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 )
 
 /** Each event sent, as `[event, props]`, without the viewport every event carries. */
@@ -130,9 +131,9 @@ describe("reportDelayed", () => {
     const entries = new Map<string, string>()
     const funnel = () => createBackupFunnel({ db: openDatabase(memoryBackend(entries)) })
     const record = at("funded", 2_000)
-    await reportDelayed(funnel(), record, "late")
-    await reportDelayed(funnel(), record, "late")
-    await reportDelayed(funnel(), record, "route")
+    await reportDelayed(telemetry, funnel(), record, "late")
+    await reportDelayed(telemetry, funnel(), record, "late")
+    await reportDelayed(telemetry, funnel(), record, "route")
     expect(sent()).toEqual([
       ["backup_delayed", { delay: "late", phase: "funded" }],
       ["backup_delayed", { delay: "route", phase: "funded" }],
@@ -171,7 +172,7 @@ describe("reportAddTapped", () => {
       { entry: "unavailable", block: "route", blocks: "2" },
     ],
   ])("%s", (_, add, props) => {
-    reportAddTapped(add)
+    reportAddTapped(telemetry, add)
     expect(sent()).toEqual(props ? [["backup_add_tapped", props]] : [])
   })
 })
@@ -194,7 +195,7 @@ describe("reportMoveEnded", () => {
     ["stuck", { kind: "refused", reason: "spend", amount: 1n }, found({ note: "stuck" })],
     ["refused", { kind: "refused", reason: "spend", amount: 1n }, found({ note: "refused" })],
   ])("%s", (ended, outcome, after) => {
-    reportMoveEnded(outcome, after, 2)
+    reportMoveEnded(telemetry, outcome, after, 2)
     expect(sent()).toEqual([["account_history_move_ended", { outcome: ended, approvals: "2-3" }]])
   })
 })

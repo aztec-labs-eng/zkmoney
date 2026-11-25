@@ -5,7 +5,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { startTabBoundOperation } from "../support/operations"
+import { startTabBoundOperation, testSession } from "../support/operations"
 import { BakedProfileNotice } from "../../src/ui/ConfigNotice"
 
 let container: HTMLDivElement
@@ -26,7 +26,13 @@ it("cannot reload over a running proof", async () => {
   const reload = vi.fn()
   const end = await startTabBoundOperation()
   await act(async () => {
-    root.render(<BakedProfileNotice publishedAt="2026-08-12T00:00:00.000Z" reload={reload} />)
+    root.render(
+      <BakedProfileNotice
+        publishedAt="2026-08-12T00:00:00.000Z"
+        reload={reload}
+        session={testSession()}
+      />,
+    )
   })
   const button = container.querySelector("button")!
   expect(button.disabled).toBe(true)

@@ -11,7 +11,11 @@ vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
 const { appVersion, bindAnalyticsConsent } = await import("../../src/lib/analytics")
 const { resetDemoFlagForTests } = await import("../../src/dev/demoFlag")
-const { walletOpenedReport } = await import("../../src/app/walletOpenedReport")
+const { walletOpenedReport } = await import(
+  "@obsidion/wallet-features/flows/identity/walletOpenedReport"
+)
+const { markWalletOpened } = await import("../../src/platform/storage/deviceKeys")
+const { telemetry } = (await import("../../src/app/browserHost")).browserHost()
 
 const ends: (() => void)[] = []
 beforeEach(() => {
@@ -43,6 +47,8 @@ function browser() {
       account: account.service,
       database: openDatabase(backend),
       now: () => clock.now,
+      telemetry,
+      markWalletOpened,
     }),
   )
   const reload = (at?: string) => () => {

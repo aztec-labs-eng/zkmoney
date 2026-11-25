@@ -18,22 +18,22 @@ import {
   type ActivationStep,
 } from "@obsidion/wallet-features/onboarding/activationSteps"
 import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
-import { chooseOwnName } from "../../registration/chooseOwnName"
+import { chooseOwnName } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
-import { usePastUserCheck } from "../../registration/pastUser"
+import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/usePastUserCheck"
 import { useRegistrationAsk } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import {
   formatDepositDue,
   formatDepositSeen,
 } from "@obsidion/wallet-features/registration/depositAmounts"
-import { askedTotal, askRules } from "../../registration/askRules"
+import { askedTotal, askRules } from "../../../app/askRules"
 import { registrationOffer } from "@obsidion/wallet-features/registration/registrationAsk"
-import { useRegistrationTerms } from "../../registration/registrationTerms"
+import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
 import {
   useOpenRegistration,
   useRegistrationTagConfirmed,
-} from "../../registration/openRegistration"
+} from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { SecureNameNoticeCard } from "../SecureNameNoticeCard/SecureNameNoticeCard"
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
@@ -207,8 +207,9 @@ function PasskeyHero(props: { onCreate: () => void }) {
 
 /** The past-user offer beside a step: Verify until the old wallet checks out, then a welcome back. */
 function PastUserBanner(props: { verified: boolean }) {
-  const { pastUser } = useSession()
-  const { step, error } = usePastUserCheck().state
+  const session = useSession()
+  const { pastUser } = session
+  const { step, error } = usePastUserCheck(session).state
   const checking = (step === "sign" || step === "check") && !error
   return (
     // The whole card verifies; the button's click bubbles up and keeps it keyboard reachable.
@@ -327,14 +328,14 @@ export function ActivationDraft(props: {
 
 /** Home's lead while the account is unfunded: the passkey done and the deposit at hand. */
 export function ActivationHome() {
-  const open = useOpenRegistration()
-  const confirmed = useRegistrationTagConfirmed(open?.record ?? null)
-  const ask = useRegistrationAsk()
-  const terms = useRegistrationTerms(open?.record?.account, open?.record?.tag)
   const session = useSession()
+  const open = useOpenRegistration(session)
+  const confirmed = useRegistrationTagConfirmed(session, open?.record ?? null)
+  const ask = useRegistrationAsk()
+  const terms = useRegistrationTerms(session, open?.record?.account, open?.record?.tag)
   const verified = useStore(session.pastUser.state, (s) => s.verified)
   const verifying = useStore(session.pastUser.state, (s) => s.open)
-  const free = usePastUserCheck().state.step === "confirmed"
+  const free = usePastUserCheck(session).state.step === "confirmed"
   const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [own, setOwn] = useState(false)

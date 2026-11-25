@@ -25,6 +25,14 @@ export type BackupAddTracker = <T>(
   run: (ceremony: PasskeyCeremony, observe: CeremonyObserver) => Promise<T>,
 ) => Promise<T>
 
+/** A security key refused the backup passkey for want of PRF, which a phone's passkey has. */
+export const securityKeyWithoutPrf = (error: unknown): boolean =>
+  error instanceof BackupPasskeyRefusedError && error.kind === "key-no-prf"
+
+/** The backup passkey landed in the sign-up passkey's manager, which no retry moves it out of. */
+export const sameManagerRefused = (error: unknown): boolean =>
+  error instanceof BackupPasskeyRefusedError && error.kind === "same-manager"
+
 /** The device's refusal of a backup passkey, in its own words; undefined for any other error. */
 export const backupRefusal = (error: unknown): BackupPasskeyRefusal | undefined =>
   error instanceof BackupPasskeyRefusedError

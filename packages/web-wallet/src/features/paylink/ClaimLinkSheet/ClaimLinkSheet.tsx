@@ -6,18 +6,19 @@ import { useStore } from "@obsidion/front-core/react"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
+import { isDemoMode } from "../../../dev/demoFlag"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { useActionGuard, useActionVerdict } from "../../actionGate"
+import { useActionGuard, useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import { balanceMovingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
-import { useRegistrationPricing } from "../../registration/registrationPricing"
-import { useRegistrationTerms } from "../../registration/registrationTerms"
-import { useActiveWithdrawalFee } from "../../withdraw/useActiveWithdrawalFee"
+import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
+import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
+import { useActiveWithdrawalFee } from "@obsidion/wallet-features/flows/withdraw/useActiveWithdrawalFee"
 import { SpeedRow } from "../../withdraw/speedChoice"
-import { usePolledChainSeconds } from "../chainTime"
+import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { ClaimLinkModal, ClaimProvingModal } from "../ClaimLinkModal"
 import { ClaimToL1Modal } from "../ClaimToL1Modal"
-import { useClaimCountdown } from "../claimWindow"
+import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
 import {
   claimWaitSeconds,
   closedLinkMessage,
@@ -25,7 +26,7 @@ import {
 } from "@obsidion/wallet-features/paylink/claimWindow"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
-import { useRegistrationSpeed } from "../registrationProverTip"
+import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
 import { planLinkClaimSwap } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import {
   bindLinkDeposit,
@@ -35,7 +36,10 @@ import {
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
 import { claimLinkId, claimRefused } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
-import { useLinkVoucher, usePaylinkDeps } from "../usePaylinkDeps"
+import {
+  useLinkVoucher,
+  usePaylinkDeps,
+} from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
 import {
   DETECT_BUDGET_MS,
@@ -70,10 +74,10 @@ export function ClaimLinkSheet({
   onReviewClosed: () => void
 }) {
   const session = useSession()
-  const claimDeps = usePaylinkDeps()
-  const chainNow = usePolledChainSeconds()
-  const guard = useActionGuard()
-  const claimVerdict = useActionVerdict("claim")
+  const claimDeps = usePaylinkDeps(session)
+  const chainNow = usePolledChainSeconds(session)
+  const guard = useActionGuard(session, isDemoMode())
+  const claimVerdict = useActionVerdict(session, "claim", isDemoMode())
   const navigate = useNavigate()
   const decimals = tokenDecimalsForNetwork(session.page.config.network)
   const inputs: ClaimInputs = {
@@ -109,13 +113,13 @@ export function ClaimLinkSheet({
   const refused = useStore(session.operations.view, ({ records }) =>
     claimRefused(records, claimLinkId(fragment)),
   )
-  const { sweepFee } = useRegistrationPricing(continuation !== null || !!unfunded)
+  const { sweepFee } = useRegistrationPricing(session, continuation !== null || !!unfunded)
 
   const loading = !s.readSettled && link?.status === "unclaimed" && link.amount === undefined
   // Grace window: the claim's timestamp check runs at inclusion, so a claim is offered only once
   // the window is known to be open.
   const claimWait = claimWaitSeconds(link?.claimableFrom, chainNow)
-  const countdown = useClaimCountdown(claimWait, chainNow, session.page)
+  const countdown = useClaimCountdown(session, claimWait, chainNow)
   const unreadable = s.readSettled && link?.status === "unclaimed" && link.claimableFrom == null
   // Nothing is offered off this tab's earlier read alone, nor once the reads stopped without the
   // note: only a read here supplies its token, email and commitment.
@@ -157,11 +161,12 @@ export function ClaimLinkSheet({
   // Only the review on screen quotes, and only while nothing burned yet.
   const quoting = reviewing && !!link && !s.l1Open && !running && !submitted
   const reviewRecord = continuation?.record
-  const reviewTerms = useRegistrationTerms(reviewRecord?.account, reviewRecord?.tag)
+  const reviewTerms = useRegistrationTerms(session, reviewRecord?.account, reviewRecord?.tag)
   const liveFee = useActiveWithdrawalFee(
+    session,
     quoting || (reviewing && reviewTerms?.withdrawalFee === undefined),
   )
-  const reviewSpeed = useRegistrationSpeed({
+  const reviewSpeed = useRegistrationSpeed(session, {
     active: quoting,
     noteAmount: paylinkAmount,
     schedule: reviewSchedule,
@@ -173,10 +178,10 @@ export function ClaimLinkSheet({
   // that commits the tip. A link with no voucher, or a note short of the split, claims as any other.
   // The sheet's decision budget bounds the voucher read: a slow phone answers after the visitor
   // page's deadline.
-  const voucher = useLinkVoucher(unfunded ? link : null, { deadlineMs: DETECT_BUDGET_MS })
+  const voucher = useLinkVoucher(session, unfunded ? link : null, { deadlineMs: DETECT_BUDGET_MS })
   const fundSchedule = unfunded?.schedule
-  const fundFee = useActiveWithdrawalFee(!!unfunded)
-  const fundSpeed = useRegistrationSpeed({
+  const fundFee = useActiveWithdrawalFee(session, !!unfunded)
+  const fundSpeed = useRegistrationSpeed(session, {
     active: !!unfunded && voucher.uses !== 0,
     noteAmount: paylinkAmount,
     schedule: fundSchedule,

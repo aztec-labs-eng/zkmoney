@@ -23,11 +23,15 @@ import type {
 } from "@obsidion/passkey-web"
 import type { Network } from "@obsidion/sdk"
 import { HintedKeyMismatchError, mismatchVerdictOf, observedOf } from "./auth/WebAlphaAuthService"
+import { SignerKeyMismatchError } from "./auth/webauthnSigning"
 import {
   authenticatorFor,
+  backupRecordFor,
   hasOpeningBreadcrumb,
   listRetiredUsertagCandidates,
   listUsertagCandidates,
+  rememberUsertag,
+  userHandleFor,
   usertagFor,
   walletKeysFor,
 } from "./auth/WebPasskeyIdentityMap"
@@ -73,11 +77,18 @@ export type BrowserPasskey = {
   reopen: SheetReopen
 }
 
+/** The browser's telemetry, which also knows what this page load has reported. */
+export interface BrowserTelemetry extends PlatformTelemetry {
+  /** True the first time this page load asks for `name`, and false after: a reload asks again. */
+  firstInPage(name: string): boolean
+}
+
 /** The browser's platform, and the page's theme, which only the web wallet's views read. */
 export interface BrowserPlatform extends WalletPlatform {
   theme: PageTheme
   passkey: PasskeyPolicy<BrowserPasskey, Pick<PasskeyTelemetry, "begin">>
   identityMap: IdentityMap<AccountKey>
+  telemetry: BrowserTelemetry
 }
 
 /** What the app composes over its session holder, screens and copy, and hands the platform. */
@@ -94,6 +105,7 @@ export type BrowserHost = Pick<
   | "links"
   | "l1Wallet"
   | "l1"
+  | "registrationAsks"
 >
 
 /** This browser's identity map: the passkeys it opened wallets with, under each rollup. */
@@ -103,7 +115,10 @@ export const browserIdentityMap: IdentityMap<AccountKey> = {
   usertagFor,
   walletKeysFor,
   authenticatorFor,
+  backupRecordFor,
   hasOpeningBreadcrumb,
+  userHandleFor,
+  rememberUsertag,
 }
 
 /** The page's circuit provers, over its witness wasm; a proof reports on `telemetry`. */
@@ -121,6 +136,7 @@ export const browserAuthErrors: AuthErrors = {
   mismatchVerdict: mismatchVerdictOf,
   observed: observedOf,
   isHintedKeyMismatch: (error) => error instanceof HintedKeyMismatchError,
+  isSignerKeyMismatch: (error) => error instanceof SignerKeyMismatchError,
 }
 
 /** The tab's platform on `network`, its polls on `pace`, over the app's `host`. */

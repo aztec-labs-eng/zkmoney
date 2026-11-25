@@ -11,6 +11,7 @@ import {
   type PageChainConfig,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
+import type { AccountRecordState } from "@obsidion/sdk"
 
 /** What the lock reads: the deployment the profile pins, and the device's stores. */
 export interface UpgradeLockPage {
@@ -127,6 +128,19 @@ async function unfinishedRun(page: UpgradeLockPage, account: string): Promise<bo
     if (record && record.phase !== "done") return true
   }
   return false
+}
+
+/**
+ * Whether the account is current on this version: its lock was released in this browser, or no lock
+ * is held and its L1 metadata record names it here. The record stands in for a browser that never
+ * saw the upgrade finish, so an old version this browser cannot read does not hold the account's
+ * actions. A held lock is an upgrade running here, and it still holds them.
+ */
+export function accountCurrent(
+  lock: UpgradeLock["state"],
+  record: AccountRecordState | undefined,
+): boolean {
+  return lock === "released" || (lock === "pending" && record === "current")
 }
 
 /** The account was made here, on this version: it has nothing to upgrade. A held lock stays. */

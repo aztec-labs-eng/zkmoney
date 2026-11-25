@@ -7,7 +7,8 @@ import type { ReactNode } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { upgradingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
-import { armNotify, notifySupported, useNotifyArmed } from "./notify"
+import { armNotify, notifySupported, useNotifyArmed } from "../../platform/notify"
+import type { CutoverAccount } from "@obsidion/wallet-features/flows/cutover/cutoverAccount"
 import {
   Badge,
   Banner,
@@ -17,7 +18,6 @@ import {
   Stepper,
   TextButton,
   Title,
-  type CutoverAccount,
   type DetailRow,
   type Step,
 } from "./parts"
