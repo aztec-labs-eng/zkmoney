@@ -21,6 +21,7 @@ import { TipRow } from "../../ui/TipRow"
 import type { GateState } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../platform/browserPlatform"
 import { PhoneLink } from "./PhoneLink/PhoneLink"
+import type { PhoneLinkTarget } from "./PhoneLink/phoneLinkFor"
 import { SignUpChoiceSelect } from "./SignUpChoiceSelect"
 import { PHONE_CREATION, signUpSheetOptions } from "../../platform/auth/signUpSheetOptions"
 
@@ -232,11 +233,10 @@ export function PhoneSteps({
   /** Why the sheet re-opens after a creation made nothing. */
   reopened?: SheetReopen
   /**
-   * Where this computer reaches no phone, the phone option opens zk.money on the phone by a link
-   * carrying `invite`, the code this visit landed with. Only a plain sign-up passes it: the phone's
-   * own sign-up could not carry a payment link's.
+   * Where this computer reaches no phone, the phone option opens this address on the phone
+   * (`phoneLinkFor`). A sheet that can't hand its sign-up over passes none.
    */
-  phoneLink?: { invite?: string }
+  phoneLink?: PhoneLinkTarget
   /** What the signup commits to, above the picker: a payment's split. */
   details?: ReactNode
   /** Nothing can start: what it would commit to is not priced yet, or cannot be afforded. */
@@ -308,7 +308,7 @@ export function PhoneSteps({
     return (
       <div className={classes} data-testid="phone-steps" data-choice="phone">
         {heading(undefined)}
-        <PhoneLink invite={phoneLink.invite} onBack={() => setLink("closed")} />
+        <PhoneLink target={phoneLink} onBack={() => setLink("closed")} />
         <SheetFoot onCancel={onCancel} cancelLabel={cancelLabel} />
       </div>
     )
@@ -480,7 +480,7 @@ export function GateStep({
   /** A creation's payment split, shown on its sheet. */
   details?: ReactNode
   /** See `PhoneSteps`. */
-  phoneLink?: { invite?: string }
+  phoneLink?: PhoneLinkTarget
   /** Bare tag the passkey is for. */
   tag?: string
   /** The sheet's warning for the run that follows, handed over in the same click as the pick. */

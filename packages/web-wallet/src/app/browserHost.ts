@@ -103,7 +103,8 @@ export function browserHost(
       mayStartLaptopCeremony,
       phoneUnreachable: () => new PhoneUnreachableError(),
       routeForChoice,
-      // Only the ticket sheet's pick is re-checked, and a payment link's sign-up has no phone link.
+      // Only the ticket sheet's pick is re-checked, and a pick never is the phone's link, whose
+      // Continue starts nothing: a phone the gate finds out of reach must not pass as one.
       sheetOptions: (input) =>
         signUpSheetOptions({
           ...input,

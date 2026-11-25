@@ -66,8 +66,7 @@ Safari and Firefox can't be asked to open their prompt on a phone or on a securi
 two are one option, **Your phone or a security key**, and you pick the device in the browser's
 prompt. In Firefox on Windows, after picking **Your phone or a security key**, choose "iPhone, iPad
 or Android device" for your phone, or "Security key", not Windows Hello. Where the computer can't
-reach a phone, the two stay apart and **Your phone** shows zk.money's own QR code, except on a
-sign-up that started from a payment link.
+reach a phone, the two stay apart and **Your phone** shows zk.money's own QR code.
 
 1Password works on the computer through its browser extension: on Windows or Linux in Chrome, Edge,
 Brave or another Chromium browser, and on a Mac in Chrome, Edge, Brave or Safari 26.4 or later (see

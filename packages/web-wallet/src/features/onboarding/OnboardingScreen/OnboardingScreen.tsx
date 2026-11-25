@@ -30,6 +30,7 @@ import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCer
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
+import { phoneLinkFor } from "../../identity/PhoneLink/phoneLinkFor"
 import { inboundInvite } from "@obsidion/wallet-features/flows/invite/inboundInvite"
 import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passkey-web"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
@@ -782,6 +783,12 @@ export function OnboardingScreen({
     s.busyPhase === "passkey" && gateState.kind === "idle" && !resumingTicket
       ? s.creationWarning
       : undefined
+  // Where this computer can't reach a phone, its sheet hands the sign-up, a paylink's included, over.
+  const phoneLink = phoneLinkFor({
+    tab: tabStash,
+    invite: inboundInvite(rendered.page.platform.storage.deviceStash, nowMs),
+    grant: rendered.signup.pageGrantToken(new URL(window.location.href)) !== undefined,
+  })
   // Cancel closes the sheet; a link's signup keeps its own way back.
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
@@ -790,13 +797,7 @@ export function OnboardingScreen({
         details={ticketSplit}
         tag={handle}
         onPick={flow.warn}
-        phoneLink={
-          fromPaylink
-            ? undefined
-            : {
-                invite: inboundInvite(rendered.page.platform.storage.deviceStash, nowMs),
-              }
-        }
+        phoneLink={phoneLink}
       />
     ) : draftBusy ? (
       <PhoneSteps
@@ -813,6 +814,7 @@ export function OnboardingScreen({
       <TicketSheet
         details={ticketSplit}
         tag={handle}
+        phoneLink={phoneLink}
         disabled={!passkeysSupported() || ticketHeld}
         onChoose={flow.chooseOnSheet}
       />
