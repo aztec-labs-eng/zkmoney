@@ -178,6 +178,17 @@ A release build with the native prover's `x86_64` library also reached the sign-
 
 On Théo's Pixel 7a (Android 16, arm64), staging payments have proved through the app's handler with the `arm64-v8a` library, in normal memory mode: in 12.49 seconds on 2026-11-17, the first proof on arm64, and in 10.98 seconds on 2026-11-18. Each downloaded the 16 MiB CRS, and its time includes the download: `proof ok in 10.98 s, normal memory mode, 80096 bytes, 63456 compressed, CRS downloaded 4 files, 16777216 bytes`. Low memory mode has not run on a phone.
 
+## Google Play
+
+Google Play takes the app as a bundle (AAB) and builds each phone's APK from it. It signs that APK with the app's **app signing key**. The bundle itself is signed with the **upload key**, which only shows Play who uploaded it.
+
+- **The staging app's app signing key is the team's staging key.** Staging's Digital Asset Links name that key's fingerprint, so only an app it signs gets staging's passkeys ([signing in](#signing-in)). Play gives a new app keys that Google generates, whose fingerprints staging's file would then need too. So the staging app's key was changed to the staging key on Play's app signing page (Change key), with a copy of the key that Google's PEPK tool encrypts for Play. Play allows that change only until a release reaches open testing or production. The same key is the app's upload key. Android updates an app only with one signed by the same key and only to a higher versionCode, so a build from Play and a staging build signed by hand can replace each other, the higher versionCode replacing the lower.
+- **A release build signs with the key that Gradle is given.** `plugins/withAndroidRelease.js` adds a release signing config to the generated `android/app/build.gradle`. It reads four Gradle properties, or else environment variables, when Gradle runs: `ZKM_RELEASE_STORE_FILE`, `ZKM_RELEASE_STORE_PASSWORD`, `ZKM_RELEASE_KEY_ALIAS` and `ZKM_RELEASE_KEY_PASSWORD`. So no password is written into `android/`. With none of them set, a release build signs with the debug key, as before. With only some, Gradle stops and names the missing ones. The plugin fails the prebuild when Expo's template no longer signs its release build with the debug key.
+- **A build's versionCode is the minute of its prebuild.** Play refuses a versionCode it already has, and Android updates an app only to a higher one. `app.config.ts` sets `android.versionCode` to the whole minutes since 1970 in UTC, from the same minute as iOS's build number, so two prebuilds a minute apart never collide: a prebuild at 10:30 UTC on 2026-11-25 gives 29,926,710. iOS's `YYYYMMDDHHmm` is over Play's cap of 2,100,000,000, while a count of minutes stays under it until the year 5962. `versionName` is the app's `version`, as on iOS. A build from before this rule has versionCode 1, so every later build updates it.
+- **The internal testing track reaches testers within minutes,** and Play may not review its releases. A new app's first bundle is uploaded by hand in Play Console. Testers join through the track's opt-in link.
+
+The app's README has [the steps to build and sign a bundle](../../packages/mobile/README.md#release-it-on-google-play).
+
 ## Run it
 
 The app's README has [the steps to build it for Android](../../packages/mobile/README.md#run-it-on-android).
