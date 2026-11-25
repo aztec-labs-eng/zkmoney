@@ -36,7 +36,10 @@ import { useBack, useProvingOutcome } from "../../../ui/hooks"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../../ui/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
 import { emailLockedLinksEnabled } from "../../../config/features"
-import { useCurrentOperation, useUserFlowActive } from "../../operations/useOperations"
+import {
+  useCurrentOperation,
+  useUserFlowActive,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
@@ -45,7 +48,7 @@ import {
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
 import { paylinkRowUrl } from "@obsidion/wallet-features/flows/shortLinks"
-import { useSession } from "../../../session/session"
+import { useSession, openedSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "@obsidion/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
 import balanceCopy from "../../../ui/balance.copy"
@@ -128,8 +131,8 @@ export function NewLinkScreen() {
   const canConfirm = !protectEnabled || validEmail
   // The token and co-signer connect async after mount; the CTA waits for the full deps set.
   const ready = !!deps
-  const busy = useUserFlowActive()
-  const busyLabel = busyLabelOf(useCurrentOperation())
+  const busy = useUserFlowActive(useSession())
+  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   // Resolved on the review sheet, so the row promises exactly what the create will do.
   // eslint-disable-next-line local/effect-hook -- ZKM-1942

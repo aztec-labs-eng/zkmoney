@@ -54,7 +54,7 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../../session/contacts"
-import { useActionGuard } from "../../../features/actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import type { LinkOrigins } from "@obsidion/front-core"
 import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
@@ -268,8 +268,8 @@ export function ActivityDetailHost({
   rows?: ReadonlyStore<RecordSet<Transaction>>
 }) {
   const navigate = useNavigate()
-  const guard = useActionGuard()
   const session = useSession()
+  const guard = useActionGuard(session, isDemoMode())
   const pauseForMove = useBalanceMovingPause(session)
   const tokenAddress = useStore(session.mainToken)?.address
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"

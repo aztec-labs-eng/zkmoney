@@ -2,13 +2,16 @@
  * The open session's Operations as the views read them: each hook reads the stores through
  * `useStore` and narrows them with wallet-features' Selectors.
  */
+import { useState } from "react"
 import {
   memoryStore,
   userFlowActive,
   type OperationRecord,
   type Operations,
+  type Page,
   type RecordSet,
-} from "@obsidion/front-core"
+  type Session,
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import {
   currentOperation,
@@ -17,11 +20,14 @@ import {
   type KeepOpenNotice,
   type KeepOpenShown,
   type TabLine,
-} from "@obsidion/wallet-features/operations/operations"
-import { useState } from "react"
-import { openedSession, useSession } from "../../session/session"
+} from "../../operations/operations"
 
-const NONE: Pick<Operations, "view" | "live" | "running" | "tabBound"> = {
+type OperationReads = Pick<Operations, "view" | "live" | "running" | "tabBound">
+
+/** The open session, whose operations the hooks read; null before boot opens one. */
+export type OpenSession = { operations: OperationReads } | null
+
+const NONE: OperationReads = {
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
   view: memoryStore<RecordSet<OperationRecord>>({ records: [], loaded: false, failed: false })
     .readonly,
@@ -34,29 +40,31 @@ const NONE: Pick<Operations, "view" | "live" | "running" | "tabBound"> = {
 }
 
 /** The open session's operations; none before boot opens one. */
-const useOperations = () => useStore(openedSession)?.operations ?? NONE
+const operationsOf = (session: OpenSession) => session?.operations ?? NONE
 
-export function useOperationsInProgress(): readonly OperationRecord[] {
-  return useStore(useOperations().running)
+export function useOperationsInProgress(session: OpenSession): readonly OperationRecord[] {
+  return useStore(operationsOf(session).running)
 }
 
-export function useTabBoundOperation(): OperationRecord | undefined {
-  return useStore(useOperations().tabBound)
+export function useTabBoundOperation(session: OpenSession): OperationRecord | undefined {
+  return useStore(operationsOf(session).tabBound)
 }
 
 /** Whether a user flow runs: transaction buttons disable instead of letting `sendTx` throw. */
-export const useUserFlowActive = (): boolean =>
-  useStore(useSession().page.prover.state, userFlowActive)
+export const useUserFlowActive = (session: { page: Pick<Page, "prover"> }): boolean =>
+  useStore(session.page.prover.state, userFlowActive)
 
-export function useLeavingLosesTransaction(): boolean {
-  return !!useTabBoundOperation()
+export function useLeavingLosesTransaction(session: OpenSession): boolean {
+  return !!useTabBoundOperation(session)
 }
 
 const NO_CLOCK = memoryStore(0).readonly
 
 /** {@link selectKeepOpenNotice} over the session, with the time and what it last showed. */
-export function useKeepOpenNotice(): KeepOpenNotice | undefined {
-  const { operations, page } = useSession()
+export function useKeepOpenNotice(
+  session: Pick<Session, "operations"> & { page: Pick<Page, "seconds" | "now"> },
+): KeepOpenNotice | undefined {
+  const { operations, page } = session
   const [shown, show] = useState<KeepOpenShown>()
   const counting = shown?.safeAt !== undefined
   const tick = useStore(counting ? page.seconds : NO_CLOCK)
@@ -70,12 +78,15 @@ export function useKeepOpenNotice(): KeepOpenNotice | undefined {
   return next.notice
 }
 
-export function useTabLine(operationId: string | undefined): TabLine | undefined {
-  const operations = useOperations()
+export function useTabLine(
+  session: OpenSession,
+  operationId: string | undefined,
+): TabLine | undefined {
+  const operations = operationsOf(session)
   return selectTabLine(useStore(operations.view).records, useStore(operations.live), operationId)
 }
 
-export function useCurrentOperation(): OperationRecord | undefined {
-  const operations = useOperations()
+export function useCurrentOperation(session: OpenSession): OperationRecord | undefined {
+  const operations = operationsOf(session)
   return currentOperation(useStore(operations.running), useStore(operations.live))
 }

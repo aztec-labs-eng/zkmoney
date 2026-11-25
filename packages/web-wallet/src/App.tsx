@@ -23,7 +23,7 @@ import { enteredIdentity } from "./session/account"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import { BalanceMovingScreen } from "./features/backupPasskey/BalanceMovingScreen"
 import { LinkWaitsScreen } from "./features/backupPasskey/LinkWaitsScreen"
-import { useActionVerdict } from "./features/actionGate"
+import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { UnlockGate } from "./features/identity/UnlockGate/UnlockGate"
@@ -137,13 +137,22 @@ function useBootReady(): boolean {
 
 /** Holds a surface until the PXE and the contract service are up, starting a boot that waits. */
 export function BootHold() {
-  const { page } = useSession()
+  const session = useSession()
+  const { page } = session
   const { bootStatus, bootError, retryBoot, startBoot } = usePxeBoot(page)
   const ready = useBootReady()
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(startBoot, [startBoot])
   if (bootStatus === "error")
-    return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen config={page.config} />
+    return (
+      <BootErrorScreen
+        error={bootError}
+        onRetry={retryBoot}
+        walletOpen
+        config={page.config}
+        session={session}
+      />
+    )
   if (!ready) return <BootSplash />
   return <Outlet />
 }
@@ -244,7 +253,7 @@ function ClaimPendingGate() {
  * checking on every cold load, so that reads as loading.
  */
 export function ActionGate({ action }: { action: WalletAction }) {
-  const verdict = useActionVerdict(action)
+  const verdict = useActionVerdict(useSession(), action, isDemoMode())
   const { pace } = useSession().page
   switch (verdict) {
     case "open":
@@ -282,7 +291,7 @@ function UpgradeFirst({ action, to }: { action: WalletAction; to: string }) {
 export function ContactRoute() {
   const location = useLocation()
   const from = (location.state as { from?: string } | null)?.from
-  const verdict = useActionVerdict("send")
+  const verdict = useActionVerdict(useSession(), "send", isDemoMode())
   const pay = useOutlet()
   if (pay && verdict === "upgrade")
     return <UpgradeFirst action="send" to={location.pathname.replace(/\/send\/?$/, "")} />
@@ -313,7 +322,8 @@ const failure = (state: ServiceState<unknown>) =>
   state.status === "failed" ? state.error : undefined
 
 export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {
-  const { contractService, device, page } = useSession()
+  const session = useSession()
+  const { contractService, device, page } = session
   const [services] = useState(() => createAppServices(activeTab.node, device, page))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(() => stashInboundConnect(window.location, window.history, tabStash))
@@ -353,6 +363,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                   forced={boot.bakedProfile.forced}
                                   expired={boot.bakedProfile.expired}
                                   settingsPath={getDesktopSettingsPath() ?? undefined}
+                                  session={session}
                                 />
                               ) : boot.customProfileUrl ? (
                                 <CustomProfileNotice

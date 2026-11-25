@@ -31,7 +31,7 @@ import { useProvingOutcome } from "../../ui/hooks"
 import { useScreenFlow } from "../../ui/useScreenFlow"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../../session/useL1Wallet"
-import { useSession } from "../../session/session"
+import { useSession, openedSession } from "../../session/session"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import { FASTER_BLOCKED_COPY, SpeedRow } from "../withdraw/speedChoice"
@@ -59,7 +59,10 @@ import { paylinkTuple } from "@obsidion/wallet-features/flows/paylink/paylinkSou
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
-import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
+import {
+  useCurrentOperation,
+  useUserFlowActive,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
@@ -139,8 +142,8 @@ export function ClaimToL1Modal({
   offersSpeed?: boolean
 }) {
   const txAmountCap = useTxAmountCap(useSession())
-  const busy = useUserFlowActive()
-  const busyLabel = busyLabelOf(useCurrentOperation())
+  const busy = useUserFlowActive(useSession())
+  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
   const { page } = useSession()
   const { config, chain } = page
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })

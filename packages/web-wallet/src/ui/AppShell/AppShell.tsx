@@ -10,7 +10,7 @@ import { useCallback, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
-import { useActionGuard } from "../../features/actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { useTagUnpicked } from "@obsidion/wallet-features/flows/onboarding/useTagUnpicked"
 import { TagSearchBar } from "../../features/contacts/TagSearchBar"
@@ -157,7 +157,7 @@ export function SidebarLayout({
   const { passkeyMap } = useStore(session.device)
   const tagPending = useTagPresentationPending(session)
   const awaitingActivation = useRegistrationDepositOwed(session)
-  const guard = useActionGuard()
+  const guard = useActionGuard(session, isDemoMode())
   // An unpicked drawn tag is never shown: no account button and no share.
   const unpicked = useTagUnpicked(session)
   const active = activePath(location.pathname)

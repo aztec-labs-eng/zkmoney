@@ -156,7 +156,8 @@ import {
 } from "@obsidion/wallet-features/notifications/notifications"
 import { claimPublishesAddress } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { TICKET_CLAIM_IO, ticketClaim } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
-import { claimVerdictNow } from "../features/actionGate"
+import { claimVerdictNow } from "@obsidion/wallet-features/flows/useActionGate"
+import { isDemoMode } from "../dev/demoFlag"
 import { admissionRules, askRules } from "./askRules"
 import { registrationPricing } from "@obsidion/wallet-features/flows/registration/registrationPricing"
 import { registrationRecovery } from "@obsidion/wallet-features/flows/registration/registrationRecovery"
@@ -468,7 +469,10 @@ export function sessionFront(
         open: async (own, address) => {
           const record = metadataRecordState?.().get()
           const named = record?.status === "ready" ? record.value : undefined
-          return (await claimVerdictNow(own.page, address, own.backupRotations, named)) === "open"
+          return (
+            (await claimVerdictNow(own.page, address, own.backupRotations, isDemoMode(), named)) ===
+            "open"
+          )
         },
       },
     )

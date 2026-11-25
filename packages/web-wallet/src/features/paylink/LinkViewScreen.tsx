@@ -26,7 +26,7 @@ import { seededLink, watchLink } from "@obsidion/wallet-features/flows/paylink/l
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import { useShortLinkLookup } from "../shortLinks"
+import { useShortLinkLookup } from "@obsidion/wallet-features/flows/useShortLinkLookup"
 import { useSession } from "../../session/session"
 
 /**

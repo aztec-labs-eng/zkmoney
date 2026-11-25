@@ -72,7 +72,10 @@ import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../../ui/flow/AmountStep/AmountStep.copy"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
 import { LimitNotice } from "../../limits/publicLimit"
-import { useCurrentOperation, useUserFlowActive } from "../../operations/useOperations"
+import {
+  useCurrentOperation,
+  useUserFlowActive,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
@@ -249,8 +252,8 @@ export function WithdrawFlow({
   const identity = useStore(session.identity).value
   const handle = identity?.handle
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const busy = useUserFlowActive()
-  const busyLabel = busyLabelOf(useCurrentOperation())
+  const busy = useUserFlowActive(session)
+  const busyLabel = busyLabelOf(useCurrentOperation(session))
   const { records } = useWithdrawals(session)
   const outcome = useProvingOutcome("withdraw")
   const handOff = useRef<OperationHandOffHandle>(null)

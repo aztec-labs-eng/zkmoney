@@ -392,7 +392,7 @@ export function SettingsScreen() {
         <WalletAboutLimitsSheet capacity={false} onClose={() => setModal(undefined)} />
       )}
       {modal === "endpoints" && (
-        <EndpointsModal config={config} onClose={() => setModal(undefined)} />
+        <EndpointsModal session={session} config={config} onClose={() => setModal(undefined)} />
       )}
       {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
         <ConfigProfileModal onClose={() => setModal(undefined)} />

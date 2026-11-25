@@ -92,13 +92,13 @@ import {
   lockedUntil,
   money,
 } from "@obsidion/wallet-features/flows/migration/residualNotes"
-import { useSession } from "../../../session/session"
+import { useSession, openedSession } from "../../../session/session"
 import { runListedOperation } from "@obsidion/wallet-features/operations/operations"
 import {
   useCurrentOperation,
   useLeavingLosesTransaction,
   useUserFlowActive,
-} from "../../operations/useOperations"
+} from "@obsidion/wallet-features/flows/operations/useOperations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { upgradeVerdict } from "@obsidion/wallet-features/actionGate"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
@@ -278,9 +278,9 @@ export function MigrationDetectionMount() {
   const repointed = useProfileRepoint(session.page)
   const [repointDismissed, setRepointDismissed] = useState(false)
   // Its Reload would end a running proof, so the prompt waits for the transaction to settle.
-  const losesTransaction = useLeavingLosesTransaction()
-  const busy = useUserFlowActive()
-  const busyLabel = busyLabelOf(useCurrentOperation())
+  const losesTransaction = useLeavingLosesTransaction(useStore(openedSession))
+  const busy = useUserFlowActive(useSession())
+  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
   const [resumeSource, setResumeSource] = useState<OxideEnvTuple | null>(null)
   const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
   // The approvals of every run of the upgrade, counted as one; unset, the shown run's own count.

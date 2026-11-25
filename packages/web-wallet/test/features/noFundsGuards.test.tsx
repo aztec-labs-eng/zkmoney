@@ -39,8 +39,8 @@ vi.mock("../../../wallet-features/src/flows/contacts/contactPay", () => ({
   RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},
 }))
 vi.mock("../../src/features/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
-vi.mock("../../src/features/actionGate", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/actionGate")>()),
+vi.mock("../../../wallet-features/src/flows/useActionGate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../wallet-features/src/flows/useActionGate")>()),
   useActionVerdict: () => "open",
 }))
 // An offline L1 client, whose portal cap is above every amount here.

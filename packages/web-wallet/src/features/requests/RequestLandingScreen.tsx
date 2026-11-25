@@ -65,7 +65,7 @@ import {
 } from "@obsidion/wallet-features/flows/requests/requestLink"
 import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
 import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
-import { useShortLinkLookup } from "../shortLinks"
+import { useShortLinkLookup } from "@obsidion/wallet-features/flows/useShortLinkLookup"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { errorMessage } from "../../errors/catalog"
 import { fmt } from "../../lib/fmt"

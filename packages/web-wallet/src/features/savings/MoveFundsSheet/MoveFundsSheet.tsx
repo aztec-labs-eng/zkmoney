@@ -45,7 +45,10 @@ import {
 } from "../../allowance/SponsoredActionNotice"
 import { SavingsTermsAccept } from "../SavingsTerms/SavingsTerms"
 import { failureCodeOf } from "@obsidion/wallet-features/operations/operations"
-import { useCurrentOperation, useUserFlowActive } from "../../operations/useOperations"
+import {
+  useCurrentOperation,
+  useUserFlowActive,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
@@ -73,7 +76,7 @@ import { moveNowEta } from "@obsidion/front-core"
 import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
-import { useSession } from "../../../session/session"
+import { useSession, openedSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "@obsidion/wallet-features/savings/MoveFundsSheet/MoveFundsSheet.copy"
 import { fmt } from "../../../lib/fmt"
@@ -236,8 +239,8 @@ export function MoveFundsSheet({
     records.some((r) => r.operationId === running?.operationId),
   )
   const outcome = useProvingOutcome("savings")
-  const busy = useUserFlowActive()
-  const busyLabel = busyLabelOf(useCurrentOperation())
+  const busy = useUserFlowActive(useSession())
+  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   const timing = useSavingsMoveTiming(session)
 

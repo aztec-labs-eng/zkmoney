@@ -354,8 +354,6 @@ outside config/walletFeatures.ts  # ZKM-1668
 outside desktopSettings/DesktopSettingsScreen.tsx  # ZKM-1668
 outside desktopSettings/index.tsx  # ZKM-1668
 outside desktopSettings/state.ts  # ZKM-1668
-outside features/actionGate.ts  # ZKM-1668
-outside features/shortLinks.ts  # ZKM-1668
 outside lib/analytics.ts  # ZKM-1668
 outside lib/backupPasskeyTelemetry.ts  # ZKM-1668
 outside lib/bootConsent.ts  # ZKM-1668
