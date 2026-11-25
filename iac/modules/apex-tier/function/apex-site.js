@@ -113,6 +113,14 @@ function handler(event) {
   if (request.uri === '/d') {
     const query = donationQuery(request.querystring);
     if (!query) return { statusCode: 404, statusDescription: 'Not Found' };
+    // The card lets only its own host and X frame it, so www sends the page to the apex.
+    if ('https://' + ((request.headers || {}).host || {}).value !== APEX) {
+      return {
+        statusCode: 301,
+        statusDescription: 'Moved Permanently',
+        headers: { location: { value: APEX + '/d?' + query } },
+      };
+    }
     return {
       statusCode: 200,
       headers: {

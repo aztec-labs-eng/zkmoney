@@ -18,11 +18,12 @@ vm.createContext(context)
 vm.runInContext(`${source}\nthis.handler = handler;`, context)
 
 /** The function's answer to `/d` with `fields` in the query, encoded as a browser sends them. */
-function share(fields, method = "GET") {
+function share(fields, method = "GET", host = "staging.zk.money") {
   const querystring = Object.fromEntries(
     Object.entries(fields).map(([name, value]) => [name, { value: encodeURIComponent(value) }]),
   )
-  return context.handler({ request: { method, uri: "/d", querystring, headers: {} } })
+  const headers = { host: { value: host } }
+  return context.handler({ request: { method, uri: "/d", querystring, headers } })
 }
 
 const metas = (html) =>
@@ -40,6 +41,9 @@ test("writes the player card for the link's query, and the wallet link beside it
   assert.equal(card["twitter:image"], `${APEX}/xcard/donate-poster.png`)
   assert.match(response.body, new RegExp(`href="${WALLET}/d\\?${query.replace(/[.?]/g, "\\$&")}"`))
   assert.equal(share({ to: TO, title: "SEAL" }, "HEAD").body, "")
+  const www = share({ to: TO, title: "SEAL" }, "GET", "www.staging.zk.money")
+  assert.equal(www.statusCode, 301)
+  assert.equal(www.headers.location.value, `${APEX}/d?to=${TO}&title=SEAL`)
 })
 
 test("answers 404 to a query that can't be a link, and never templates raw input", () => {
