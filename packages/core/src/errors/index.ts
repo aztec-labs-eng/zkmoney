@@ -147,6 +147,8 @@ export type ErrorCode =
   | "paylink.termsMismatch"
   | "paylink.belowWithdrawalFee"
   | "backupPasskey.changeMismatch"
+  /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
+  | "backupPasskey.upgradeUnfinished"
   | "config.invalid"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"

@@ -16,12 +16,9 @@ import {
 import { DepositReadError } from "../../deposit/depositReadErrors"
 import { panelCopy } from "../../backupPasskey/backupPasskeyCopy"
 
-/**
- * The store already holds an attempt for the account, or an upgrade run has yet to finish. The
- * console shows the code, never the message.
- */
+/** The store already holds an attempt for the account. The console shows the code, never the message. */
 export class BackupStepError extends Error {
-  constructor(readonly code: "pending" | "upgrade", message: string) {
+  constructor(readonly code: "pending", message: string) {
     super(`backup add: ${message}`)
     this.name = "BackupStepError"
   }
@@ -59,6 +56,8 @@ export type BackupFailureKind =
   | "funding-open"
   | "not-cancellable"
   | "deposit-read"
+  /** An upgrade run has yet to finish; the entry's upgrade row says so. */
+  | "upgrade"
   | "unknown"
 
 /** The step whose failure it is; `resume` is the driver's own run. */
@@ -76,10 +75,10 @@ export type BackupStep =
 export type Charged = "nothing" | "funding"
 
 /**
- * Where a failure shows: its own sheet, the network's or the first passkey's sheet, or a line on
- * the screen it happened on.
+ * Where a failure shows: its own sheet, the network's or the first passkey's sheet, a line on the
+ * screen it happened on, or that screen alone, which already says what holds the step.
  */
-export type FailureScreen = "failed" | "unavailable" | "firstPasskey" | "inline"
+export type FailureScreen = "failed" | "unavailable" | "firstPasskey" | "inline" | "entry"
 
 export interface BackupFailure {
   kind: BackupFailureKind
@@ -112,6 +111,7 @@ const SCREENS: Record<BackupFailureKind, (step: BackupStep, charged: Charged) =>
   "funding-open": () => "inline",
   "not-cancellable": () => "inline",
   "deposit-read": () => "inline",
+  "upgrade": () => "entry",
   "unknown": (step, charged) => (charged === "nothing" && OPENING.has(step) ? "failed" : "inline"),
 }
 
@@ -137,6 +137,8 @@ function kindOf(error: unknown, passkey: FailurePasskey): BackupFailureKind {
   if (error instanceof AccountRecordMismatchError || error instanceof BackupSetConflictError)
     return "changed"
   if (error instanceof RootPasskeyRequiredError) return "first-passkey"
+  if (error instanceof WalletError && error.code === "backupPasskey.upgradeUnfinished")
+    return "upgrade"
   if (error instanceof RotationFlowError && error.code === "funding-open") return "funding-open"
   if (error instanceof RotationFlowError && error.code === "not-cancellable")
     return "not-cancellable"

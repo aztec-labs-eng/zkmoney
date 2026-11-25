@@ -853,7 +853,8 @@ function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput):
 
 /**
  * A failure with a sheet of its own, over the screen it stopped. The start screens have no line of
- * their own, so a failure that would sit on its step gets the sheet there.
+ * their own, so a failure that would sit on its step gets the sheet there. One the screen already
+ * says, such as the entry's unfinished upgrade, shows that screen alone.
  */
 function raise(
   under: BackupScreen,
@@ -862,6 +863,8 @@ function raise(
   context: Context,
 ): BackupScreen {
   switch (failureScreen(failure)) {
+    case "entry":
+      return under
     case "unavailable":
       return { id: "unavailable", under, failure }
     case "firstPasskey":

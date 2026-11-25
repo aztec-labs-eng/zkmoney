@@ -10,6 +10,7 @@ import {
   type CeremonyObserver,
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
+import { WalletError } from "@obsidion/core/errors"
 import type { Address } from "viem"
 import type { BackupAddTracker, BackupCreation } from "../../platform/auth/backupCreation"
 import {
@@ -60,7 +61,7 @@ export function startBackupAdd(
   signal?: AbortSignal,
 ): Promise<BackupRotationRecord> {
   if (deps.upgradeUnfinished())
-    return Promise.reject(new BackupStepError("upgrade", "an upgrade run has yet to finish"))
+    return Promise.reject(new WalletError("backupPasskey.upgradeUnfinished"))
   return deps.track(async (ceremony, observe) => {
     const creation = await deps.create(ceremony, observe, signal)
     try {

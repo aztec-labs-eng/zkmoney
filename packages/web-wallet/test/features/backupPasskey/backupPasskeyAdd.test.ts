@@ -45,8 +45,7 @@ describe("starting a backup add", () => {
   it("refuses to start while an upgrade run has yet to finish, before any prompt", async () => {
     const { deps, store, outcomes } = makeBackupAddDeps({ upgradeUnfinished: true })
     await expect(startBackupAdd(deps)).rejects.toMatchObject({
-      name: "BackupStepError",
-      code: "upgrade",
+      code: "backupPasskey.upgradeUnfinished",
     })
     expect(outcomes).toEqual([])
     expect(await store.get(OWNER)).toBeNull()
