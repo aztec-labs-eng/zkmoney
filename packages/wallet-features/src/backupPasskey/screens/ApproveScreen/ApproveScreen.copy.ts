@@ -1,5 +1,4 @@
 export default {
-  step: "Step {step} of 4",
   title: "Approve adding your backup {kind}",
   lead: "Your account only accepts a new passkey when your current one approves it.",
   kind: { key: "security key", passkey: "passkey" },

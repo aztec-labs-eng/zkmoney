@@ -200,7 +200,6 @@ describe("the tracker screens", () => {
     ] as const
     const moved = { included: 1, total: 2 }
     render({ id: "finish", ...moving({ rows, moved }), ...finish, ask: "approve" })
-    expect(container.textContent).toContain(finishCopy.step)
     expect(texts(".zkm-step-tracker__progress")).toEqual([""])
     expect(labels()).toEqual([finishCopy.rows.link, finishCopy.rows.main, finishCopy.rows.savings])
     expect(details()).toEqual([stepsCopy.confirming])
@@ -298,12 +297,11 @@ describe("the tracker screens", () => {
     expect(container.textContent).toContain(relandingCopy.line)
   })
 
-  it("names step 2 above the approval, labels it for the payment while it stays current, then as approved", () => {
+  it("shows no tracker on the approval, labels step 2 for the payment while it stays current, then as approved", () => {
     const step2 = () => labels()[1]
     const approver = trackerCopy.yourPasskey
     render({ id: "approve", ...at(2, "sign") })
     expect(labels()).toEqual([])
-    expect(texts(".zkm-sheet-shell__eyebrow")).toEqual([fmt(approveCopy.step, { step: 2 })])
     for (const stage of ["publish", "pay"] as const) {
       render({ id: "approve", ...at(2, stage), ...(stage === "pay" && { pay: PAY }) })
       expect(texts('[aria-current="step"] .zkm-step-tracker__step-label')).toEqual([

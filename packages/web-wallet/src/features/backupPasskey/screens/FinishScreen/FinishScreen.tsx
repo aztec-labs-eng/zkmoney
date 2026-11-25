@@ -84,7 +84,7 @@ function FinishSteps({
   return (
     <>
       <MoveSteps
-        caption={copy.step}
+        caption={trackerCopy.label}
         rows={moveRows(screen, rows, warning !== undefined)}
         {...(warning && { warning })}
       />
