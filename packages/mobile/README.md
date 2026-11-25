@@ -226,8 +226,8 @@ Google Play takes an Android App Bundle (AAB) signed with the app's upload key. 
 
    ```sh
    export ZKM_RELEASE_STORE_FILE="$HOME/zkmoney-keys/zkmoney-staging.jks" ZKM_RELEASE_KEY_ALIAS=staging
-   read -rsp 'Keystore password: ' ZKM_RELEASE_STORE_PASSWORD; echo
-   read -rsp 'Key password: ' ZKM_RELEASE_KEY_PASSWORD; echo
+   printf 'Keystore password: '; read -rs ZKM_RELEASE_STORE_PASSWORD; echo
+   printf 'Key password: '; read -rs ZKM_RELEASE_KEY_PASSWORD; echo
    export ZKM_RELEASE_STORE_PASSWORD ZKM_RELEASE_KEY_PASSWORD
    ```
 
