@@ -8,7 +8,7 @@ import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import {
   registrationPricing,
   retryPricing,
-} from "@obsidion/wallet-features/engine/registration/registrationPricing"
+} from "@obsidion/wallet-features/flows/registration/registrationPricing"
 import { askRules } from "../../../src/features/registration/askRules"
 import { closeSession, namespaceOf, switchSession } from "../../../src/session/session"
 import { testPage } from "../../support/page"

@@ -21,8 +21,8 @@ import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
 import {
   EmailPaylinkUnsupportedError,
   emitLinkOpened,
-} from "@obsidion/wallet-features/engine/paylink/sponsoredPaylink"
-import { seededLink, watchLink } from "@obsidion/wallet-features/engine/paylink/linkStatus"
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import { seededLink, watchLink } from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import { usePolledChainSeconds } from "./chainTime"
 import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"

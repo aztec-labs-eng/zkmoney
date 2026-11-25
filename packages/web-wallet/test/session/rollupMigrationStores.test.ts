@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
-import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/engine/withdraw/oldVersionWithdrawals"
+import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
 import { webStorage } from "../../src/platform/storage/WebStorageAdapter"
 import {

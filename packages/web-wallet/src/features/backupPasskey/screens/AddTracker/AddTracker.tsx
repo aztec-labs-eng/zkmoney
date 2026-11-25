@@ -5,13 +5,13 @@ import { addCost } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import {
   failureLine,
   type BackupFailure,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupFailure"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupActions,
   BackupSaved,
   Tracked,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import styles from "./AddTracker.module.css"
 

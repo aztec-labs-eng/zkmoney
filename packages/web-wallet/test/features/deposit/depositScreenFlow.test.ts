@@ -20,16 +20,16 @@ import {
   COPIED_MS,
   openDepositScreenFlow,
   type DepositScreenInputs,
-} from "@obsidion/wallet-features/engine/deposit/depositScreenFlow"
+} from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
 import {
   depositScreenStart,
   type DepositScreenState,
-} from "@obsidion/wallet-features/engine/deposit/depositScreenTransition"
+} from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
 import {
   selectDepositHold,
   selectEntry,
   selectEntrySheet,
-} from "@obsidion/wallet-features/engine/deposit/depositScreenView"
+} from "@obsidion/wallet-features/flows/deposit/depositScreenView"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"

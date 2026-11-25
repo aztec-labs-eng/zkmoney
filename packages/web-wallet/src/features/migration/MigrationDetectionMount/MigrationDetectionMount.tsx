@@ -1,11 +1,11 @@
 import {
   upgradeApprovals,
   type MigrationQueueJob,
-} from "@obsidion/wallet-features/engine/migration/runMigrationQueue"
+} from "@obsidion/wallet-features/flows/migration/runMigrationQueue"
 import {
   backgroundSend,
   runGatedMigrationQueue,
-} from "@obsidion/wallet-features/engine/migration/gatedMigration"
+} from "@obsidion/wallet-features/flows/migration/gatedMigration"
 import { reloadPage, walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import { Modal } from "../../../ui/Modal"
@@ -72,20 +72,24 @@ import {
 } from "../migrationFunnel"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
 import { saveSetting } from "../../../platform/storage/deviceKeys"
-import type { HistoricResidualSummary } from "@obsidion/wallet-features/engine/migration/historicResiduals"
+import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
 import {
   migrationFeatureListed,
   probeAccountResiduals,
   reconcilePendingPaylinks,
   type ResidualDestination,
-} from "../probeAccountResiduals"
+} from "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
 import {
   FREEZE_POLL_MS,
   ManifestUnavailableError,
   watchForFeature,
   watchForFreeze,
-} from "@obsidion/wallet-features/engine/migration/freezeWatch"
-import { itemNote, lockedUntil, money } from "../residualNotes"
+} from "@obsidion/wallet-features/flows/migration/freezeWatch"
+import {
+  itemNote,
+  lockedUntil,
+  money,
+} from "@obsidion/wallet-features/flows/migration/residualNotes"
 import { useSession } from "../../../session/session"
 import { runListedOperation } from "@obsidion/wallet-features/operations/operations"
 import {
@@ -99,7 +103,12 @@ import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "../UpgradeIntro"
-import { beforeApproval, grantApproval, resetApprovals, useApprovalAsk } from "../approvalGate"
+import {
+  beforeApproval,
+  grantApproval,
+  resetApprovals,
+} from "@obsidion/wallet-features/flows/migration/approvalGate"
+import { useApprovalAsk } from "../useApprovalAsk"
 import {
   UpgradeChoose,
   UpgradeDone,
@@ -140,7 +149,7 @@ import {
   createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
   webMetadataMigrationKey,
-} from "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"
+} from "@obsidion/wallet-features/flows/migration/createWebMetadataMigration"
 import {
   migrationDialogReason,
   setUpgradeStatus,
@@ -151,7 +160,7 @@ import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeSt
 import {
   oldVersionWithdrawals,
   setWithdrawableSources,
-} from "@obsidion/wallet-features/engine/migration/oldVersionWithdraw"
+} from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
@@ -164,13 +173,13 @@ import {
   releaseOldHoldingsWait,
   setOldVersionDestinations,
   upgradeMovedFunds,
-} from "@obsidion/wallet-features/engine/migration/oldVersionBalance"
+} from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
 import { useOldVersionHoldings } from "../useOldVersionHoldings"
 import {
   acquireUpgradeLock,
   checkUpgradeLock,
   releaseUpgradeLock,
-} from "@obsidion/wallet-features/engine/migration/upgradeLock"
+} from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import { useUpgradeLock } from "../useUpgradeLock"
 import { savingsTotal, sharePriceAt } from "@obsidion/front-core"
 import styles from "./MigrationDetectionMount.module.css"

@@ -40,12 +40,16 @@ import { browserGoogleSignIn } from "../../src/platform/googleRelay"
 import type { Page } from "../../src/app/sessionDeps"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
-import { createPreparedTicket } from "@obsidion/wallet-features/engine/onboarding/goldenTicket"
+import { createPreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import { pageTicketOffer } from "@obsidion/front-core"
 import { createPageReads, depositTokenReads, slotGrids } from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
-import { sourceGenerations, startBrowserProver } from "../../src/platform/browserPlatform"
+import {
+  browserSourceChainOpener,
+  sourceGenerations,
+  startBrowserProver,
+} from "../../src/platform/browserPlatform"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -53,20 +57,21 @@ import {
 } from "../../src/platform/auth/WebAlphaAuthService"
 import { createPastUser } from "../../src/features/registration/pastUser"
 import { createClaims } from "@obsidion/front-core"
-import { verifyTag } from "@obsidion/wallet-features/engine/contacts/registryResolution"
+import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { TEST_CONFIG } from "./seedBootConfig"
 import { testPageChain } from "./pageChain"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
-import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
+import { rollupMigrationStores } from "@obsidion/wallet-features/flows/migration/rollupMigrationStores"
+import { webStorage } from "../../src/platform/storage/WebStorageAdapter"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { chainClock } from "@obsidion/front-core"
-import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
-import { networkReadiness } from "@obsidion/wallet-features/engine/cutover/networkReadiness"
+import { SAVINGS_ESTIMATE_TICK_MS } from "@obsidion/front-core"
+import { networkReadiness } from "@obsidion/wallet-features/flows/cutover/networkReadiness"
 import { l1PublicClient } from "../../src/config/oxideTuple"
-import { pageBackupReminder } from "@obsidion/wallet-features/engine/backupPasskey/backupReminderState"
+import { pageBackupReminder } from "@obsidion/wallet-features/flows/backupPasskey/backupReminderState"
 import { createWalletPrompt } from "@obsidion/front-core"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
@@ -193,7 +198,7 @@ export function testPage(
     }),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
-    rollup: rollupMigrationStores(),
+    rollup: rollupMigrationStores(webStorage),
     prover: createProver({ now: () => Date.now() }),
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
@@ -225,6 +230,7 @@ export function testPage(
       proofSealer: browserProofSealer,
       l1: browserL1Exits(config, testWagmi, pace),
       generations: sourceGenerations,
+      sourceChainOpener: browserSourceChainOpener,
       startProver: startBrowserProver,
       databaseBackend: opfsBackend,
       contractStorage: {} as never,

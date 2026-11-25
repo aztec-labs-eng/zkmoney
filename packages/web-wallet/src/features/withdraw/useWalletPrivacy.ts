@@ -2,52 +2,21 @@ import { useMemo } from "react"
 import type { Address } from "viem"
 import {
   derived,
+  isEtherfiContact,
   memoryStore,
-  type L1AddressActivity,
   type QueryState,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { isEtherfiContact } from "../../session/savedL1Wallets"
-import {
-  localVerdict,
-  withdrawalsTo,
-  type AddressFacts,
-} from "@obsidion/wallet-features/withdraw/addressFacts"
 import { useDepositFunders } from "./useAddressFacts"
-import {
-  privacyLevel,
-  privacyRing,
-  type PrivacyLevel,
-  type PrivacyRing,
-} from "@obsidion/wallet-features/withdraw/privacyRing"
 import { useWithdrawals } from "./useWithdrawals"
 import type { SavedL1Wallet } from "@obsidion/front-core"
-
-/** One wallet's ring, its level, and the public name behind its identity segment. */
-export interface WalletPrivacy {
-  ring: PrivacyRing
-  level: PrivacyLevel
-  /** ether.fi Cash: the app names it. */
-  etherfi: boolean
-  /** Its ENS name. */
-  ensName?: string
-  /** How many times this wallet withdrew to it. */
-  withdrawals: number
-  /** Its ETH on L1; undefined when the read did not answer. */
-  balance?: bigint
-}
-
-/** Rates one address from its facts; an ether.fi address is named by the app. */
-export function ratePrivacy(facts: AddressFacts, etherfi: boolean): WalletPrivacy {
-  const { local, nonce, balance, withdrawals } = facts
-  const activity =
-    nonce === undefined || balance === undefined ? undefined : nonce > 0 || balance > 0n
-  const ensName = facts.ensName || undefined
-  const ring = privacyRing({ local, activity, named: etherfi || !!ensName })
-  return { ring, level: privacyLevel(ring), etherfi, ensName, withdrawals, balance }
-}
+import {
+  rateWallets,
+  type WalletPrivacy,
+  type WalletReads,
+} from "@obsidion/wallet-features/withdraw/walletPrivacy"
 
 /**
  * Rates each saved wallet from its L1 activity and, but for an ether.fi address, its ENS name. Each
@@ -75,30 +44,20 @@ export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPr
     return derived(entries, (...states: readonly WalletReads[]) => states)
   }, [page, asked])
   const states = useStore(reads)
-  return useMemo(() => {
-    if (!funders.read) return new Map()
-    const contacts = wallets.map((w) => w.entry)
-    return new Map(
-      wallets.flatMap((wallet, i): [string, WalletPrivacy][] => {
-        const read = states[i]
-        if (read?.activity.status !== "ready" || read.name.status === "pending") return []
-        const lower = wallet.address.toLowerCase()
-        const facts = {
-          ...read.activity.value,
-          ensName: read.name.status === "ready" ? read.name.value : undefined,
-          local: localVerdict(lower, records, contacts, funders.addresses),
-          withdrawals: withdrawalsTo(lower, records),
-          localRead: true,
-        }
-        return [[lower, ratePrivacy(facts, isEtherfiContact(wallet.entry))]]
-      }),
-    )
-  }, [wallets, records, funders, states])
-}
-
-interface WalletReads {
-  activity: QueryState<L1AddressActivity>
-  name: QueryState<string | null>
+  return useMemo(
+    () =>
+      rateWallets(
+        wallets.map((w) => ({
+          address: w.address,
+          entry: w.entry,
+          etherfi: isEtherfiContact(w.entry),
+        })),
+        states,
+        records,
+        funders,
+      ),
+    [wallets, records, funders, states],
+  )
 }
 
 /** An ether.fi address reads no name: the app names it. */
