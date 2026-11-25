@@ -6,6 +6,8 @@ import {
   normalizeTag,
   randomCodeRequestId,
   RequestLinkMintError,
+  type OperationRecord,
+  type ReadonlyStore,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
 import {
@@ -67,6 +69,8 @@ export interface Payments {
   createRequestLink(request: Payment): Promise<{ url: string }>
   /** How the Operation that sent `txHash` ended, with no time limit. */
   watch(txHash: string): Promise<Ending>
+  /** The account's Operations still running, this page's or an earlier page's. */
+  running: ReadonlyStore<readonly OperationRecord[]>
 }
 
 // ponytail: the app draws no token logo; the wallet token is a dollar.
@@ -207,5 +211,6 @@ export function openPayments(deps: PaymentsDeps): Payments {
     },
 
     watch: (txHash) => ended(txHash),
+    running: operations.running,
   }
 }

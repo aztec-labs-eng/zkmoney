@@ -44,7 +44,7 @@ import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
-import type { PaymentStage } from "./paymentStage"
+import { paymentHolds, type PaymentStage } from "./paymentStage"
 import type { Paid, Payments } from "./payments"
 import { unreachable } from "./reach"
 
@@ -345,13 +345,6 @@ export function createEngine(deps: EngineDeps): Engine {
     return null
   }
   /**
-   * From a payment's request until its Operation ends, settled in a block or failed, also past the
-   * five minutes after which the page tells the app no block has it yet. The sdk holds a
-   * send until the one before it is in a block, and the app allows a signature for two minutes
-   * from its request (docs/mobile/README.md, "Signing a payment"), so the next payment waits here.
-   */
-  let paying = false
-  /**
    * The app holds background time until the payment's Operation holds the hash: from there the
    * chain decides. The payment's stage follows the Operation to its end.
    */
@@ -361,9 +354,12 @@ export function createEngine(deps: EngineDeps): Engine {
     run: (held: OpenedAccount) => Promise<Paid<T>>,
   ): Promise<T> => {
     const held = signedIn()
-    if (paying) throw new WalletError("operation.running")
+    // One payment at a time: the sdk holds a send until the one before it is in a block, and the
+    // app allows a signature for two minutes from its request (docs/mobile/README.md, "Signing a
+    // payment"). The Operations hold an earlier page's payment too.
+    if (paymentHolds(deps.payment.payment.get()) || held.running.get().length > 0)
+      throw new WalletError("operation.running")
     const payee = typeof tag === "string" ? normalizeTag(tag) : null
-    paying = true
     deps.payment.hear({ kind: "begin", work: reason, amount, ...(payee && { tag: payee }) })
     try {
       const { included, ...made } = await deps.lifecycle.backgroundWork(reason, () => run(held))
@@ -379,12 +375,10 @@ export function createEngine(deps: EngineDeps): Engine {
         void runtime.wake(transfers)
         void runtime.wake(links)
         await bestEffort("balance.unread", within(balance().read(), "balance", { ms: BALANCE_MS }))
-        paying = false
         deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion })
       })
       return made as unknown as T
     } catch (e) {
-      paying = false
       const failure = failureOf(e)
       deps.payment.hear({ kind: failure.code === "aborted" ? "aborted" : "failed", failure })
       throw e

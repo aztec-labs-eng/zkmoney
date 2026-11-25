@@ -43,6 +43,10 @@ const BOUNDARY = {
   proved: ["proving", "sending"],
 } as const
 
+/** Whether `payment` still holds the page: it runs, or waits for its block. */
+export const paymentHolds = (payment: EnginePayment | undefined) =>
+  !!payment && (RUNNING.includes(payment.step) || payment.step === "sent")
+
 const FAILED: EngineFailure = { code: "tx.failed", detail: "the payment's Operation failed" }
 
 /** What the payment is, apart from where it stands. */
@@ -61,7 +65,7 @@ export function paymentTransition(
   const running = current && RUNNING.includes(current.step) ? current : undefined
   switch (event.kind) {
     case "begin": {
-      if (running || current?.step === "sent") return current
+      if (paymentHolds(current)) return current
       const { work, amount, tag } = event
       return { kind: work, amount, ...(tag && { tag }), step: "preparing", since: at }
     }

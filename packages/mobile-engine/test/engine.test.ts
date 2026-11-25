@@ -7,6 +7,7 @@ import {
   memoryStore,
   openDatabase,
   queries,
+  type OperationRecord,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
@@ -83,6 +84,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   createPaylink: () => Promise.resolve({ ...PAYLINK, included: MINED }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
   watch: () => new Promise(() => {}),
+  running: memoryStore<readonly OperationRecord[]>([]).readonly,
   close: () => {},
   ...over,
 })
@@ -513,7 +515,7 @@ describe("engine sign-in with a passkey that carries no tag", () => {
           Promise.resolve({ address: TOKEN, name: "Dai", symbol: "DAI", decimals: 18 }),
       },
       // A request link runs no flow.
-      session: {} as PaymentsDeps["session"],
+      session: { operations: {} } as PaymentsDeps["session"],
       prepare: () => Promise.resolve(),
       resolveTag: () => Promise.resolve({ status: "notFound" }),
       tag,
@@ -640,6 +642,18 @@ describe("engine payments", () => {
     await vi.waitFor(async () =>
       expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT }),
     )
+  })
+
+  it("refuses a payment while an Operation an earlier page sent still runs", async () => {
+    const earlier = memoryStore<readonly OperationRecord[]>([
+      { operationId: "send-1", state: "sent" } as OperationRecord,
+    ])
+    const page = (open = running(holding(account({ running: earlier.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
+    earlier.set([])
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })
 
   it("takes the next payment after one the page refused", async () => {
@@ -896,12 +910,24 @@ describe("engine payment stage", () => {
       { ...SENT, included: Promise.resolve<Inclusion>("unknown") },
       { ...SENT, included: MINED },
     ]
+    // The send's Operation runs until it ends.
+    const sent = memoryStore<readonly OperationRecord[]>([])
     const held = account({
-      send: () => Promise.resolve(sends.shift()!),
+      send: () => {
+        sent.set([{ operationId: "send", state: "sent" } as OperationRecord])
+        return Promise.resolve(sends.shift()!)
+      },
       watch: (txHash) => (txHash === SENT.txHash ? ended : new Promise(() => {})),
+      running: sent.readonly,
       ...over,
     })
-    return { held, end }
+    return {
+      held,
+      end: (ending: Ending) => {
+        sent.set([])
+        end(ending)
+      },
+    }
   }
   const about = {
     kind: "send",
