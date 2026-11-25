@@ -220,11 +220,15 @@ export interface SessionHolder {
   stillCommitted(session: CommittedSession): boolean
   /** Whether the device committed an account this page does not serve. */
   servesAnotherAccount(device: ReadonlyStore<unknown>): boolean
-  /** Saves the committed account's identity; it stops once `stillOwns` says the page moved on. */
+  /**
+   * Saves the committed account's identity; it stops once `stillOwns` says the page moved on.
+   * `stage` writes in the identity's transaction, on the committed namespace's database.
+   */
   saveIdentity(
     page: Session["page"],
     identity: WalletIdentity,
     stillOwns?: () => boolean,
+    stage?: (w: Write) => Promise<void>,
   ): Promise<void>
   /**
    * The identity a signed-in device holds: null when no passkey on it opened a wallet under
@@ -319,8 +323,6 @@ export interface WalletKeyValue {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
   removeItem(key: string): void
-  /** Every key held. */
-  keys(): string[]
   commitItem(key: string, value: string): Promise<void>
   /** Writes every pair at once; a null value removes its key. */
   commitTransaction(ops: readonly (readonly [key: string, value: string | null])[]): Promise<void>

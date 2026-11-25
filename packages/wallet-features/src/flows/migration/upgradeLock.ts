@@ -7,8 +7,10 @@
 import {
   UpgradeActivity,
   memoryStore,
+  movedFrom,
   type MetadataMigrationRecord,
   type PageChainConfig,
+  type RotationMarks,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import type { AccountRecordState } from "@obsidion/sdk"
@@ -17,6 +19,15 @@ import type { AccountRecordState } from "@obsidion/sdk"
 export interface UpgradeLockPage {
   config: { oxideProfile: Pick<PageChainConfig["oxideProfile"], "portal"> }
   platform: { storage: Pick<WalletPlatform["storage"], "wallet" | "account"> }
+}
+
+/**
+ * What the lock reads for an account: the page's, and the session's rotation marks. A rotation's
+ * account is as current as the one it left, and holds what that one settled.
+ */
+export interface UpgradeLockSession {
+  page: UpgradeLockPage
+  rotationMarks: Pick<RotationMarks, "view">
 }
 
 export type UpgradeLock =
@@ -38,7 +49,7 @@ const changed = () => changes.set(changes.get() + 1)
 // Accounts whose saved runs were read this page, so the lock can be trusted.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const checked = memoryStore<ReadonlySet<string>>(new Set())
-/** Change whenever what `upgradeLockNow` returns may. */
+/** With the session's rotation marks, they change whenever what `upgradeLockNow` returns may. */
 export const upgradeLockReads = [changes.readonly, checked.readonly] as const
 // Storage shows a write before it is saved: a release reads as held until it is, and a failed one stays held.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
@@ -47,7 +58,30 @@ const releasing = new Map<string, { lock: UpgradeLock; saved: Promise<void> }>()
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const acquiring = new Map<string, Promise<void>>()
 
-export function upgradeLock(page: UpgradeLockPage, account: string): UpgradeLock {
+/**
+ * The account's lock. A pending one is released when a rotation moved the account here from one
+ * that is released.
+ */
+export function upgradeLock(session: UpgradeLockSession, account: string): UpgradeLock {
+  return followedLock(session, account, new Set())
+}
+
+/** Each account the walk left is in `seen`, so moves that lead back end it. */
+function followedLock(
+  session: UpgradeLockSession,
+  account: string,
+  seen: Set<string>,
+): UpgradeLock {
+  const own = ownLock(session.page, account)
+  if (own.state !== "pending") return own
+  const from = movedFrom(session.rotationMarks.view.get().records, account)
+  if (from === undefined || seen.has(from)) return own
+  seen.add(account.toLowerCase())
+  return followedLock(session, from, seen).state === "released" ? { state: "released" } : own
+}
+
+/** The lock this device saved for the account itself. */
+function ownLock(page: UpgradeLockPage, account: string): UpgradeLock {
   const pending = releasing.get(account.toLowerCase())
   if (pending) return pending.lock
 
@@ -76,7 +110,7 @@ export function acquireUpgradeLock(
   const id = account.toLowerCase()
   const pending = acquiring.get(id)
   if (pending) return pending
-  if (upgradeLock(page, account).state === "held") return Promise.resolve()
+  if (ownLock(page, account).state === "held") return Promise.resolve()
   const saved = page.platform.storage.wallet
     .commitItem(
       lockKey(account),
@@ -98,7 +132,7 @@ export function releaseUpgradeLock(page: UpgradeLockPage, account: string): Prom
   const id = account.toLowerCase()
   const pending = releasing.get(id)
   if (pending) return pending.saved
-  const lock = upgradeLock(page, account)
+  const lock = ownLock(page, account)
   if (lock.state === "released") return Promise.resolve()
   const saved = (async () => {
     if (await unfinishedRun(page, account))
@@ -145,14 +179,14 @@ export function accountCurrent(
 
 /** The account was made here, on this version: it has nothing to upgrade. A held lock stays. */
 export function markCreatedHere(page: UpgradeLockPage, account: string): void {
-  if (upgradeLock(page, account).state !== "pending") return
+  if (ownLock(page, account).state !== "pending") return
   page.platform.storage.wallet.setItem(versionKey(account), pin(page))
   changed()
 }
 
 /** A new identity made here, on this version: unlike a passkey rotation's account, it holds nothing on another rollup. */
 export function markNewAccountHere(page: UpgradeLockPage, account: string): void {
-  if (upgradeLock(page, account).state !== "pending") return
+  if (ownLock(page, account).state !== "pending") return
   page.platform.storage.wallet.setItem(createdKey(account), pin(page))
   markCreatedHere(page, account)
 }
@@ -160,33 +194,44 @@ export function markNewAccountHere(page: UpgradeLockPage, account: string): void
 const SETTLED = "settled"
 
 /**
- * A passkey rotation moved `from` to `to` here. Its keys, and so its accounts on other rollups,
- * stay: `to` is as current as `from`, and what was settled for `from` on them is settled for `to`.
+ * Whether the account has nothing left to read on `source`, a deployment on another rollup: it is a
+ * new account made here, or it is current here and `source` settled for it or for the account a
+ * rotation moved it from.
  */
-export function markRotatedHere(page: UpgradeLockPage, from: string, to: string): void {
-  const storage = page.platform.storage.wallet
-  if (storage.getItem(createdKey(from)) === pin(page)) return markNewAccountHere(page, to)
-  if (upgradeLock(page, from).state !== "released") return
-  markCreatedHere(page, to)
-  const prefix = `webwallet.retiredSourceRead.v2/${pin(page)}/`
-  const suffix = `/${from.toLowerCase()}`
-  for (const key of storage.keys()) {
-    if (!key.startsWith(prefix) || !key.endsWith(suffix)) continue
-    if (storage.getItem(key) !== SETTLED) continue
-    storage.setItem(`${key.slice(0, -suffix.length)}/${to.toLowerCase()}`, SETTLED)
-  }
+export function retiredSourceSettled(
+  session: UpgradeLockSession,
+  account: string,
+  source: string,
+): boolean {
+  return settledFor(session, account, source, new Set())
 }
 
-/**
- * Whether the account has nothing left to read on `source`, a deployment on another rollup: it is a
- * new account made here, or it is current here and `source` settled.
- */
-export function retiredSourceSettled(page: UpgradeLockPage, account: string, source: string) {
+/** Each account the walk left is in `seen`, so moves that lead back end it. */
+function settledFor(
+  session: UpgradeLockSession,
+  account: string,
+  source: string,
+  seen: Set<string>,
+): boolean {
+  const { page } = session
+  if (newHere(session, account, new Set())) return true
+  if (upgradeLock(session, account).state !== "released") return false
+  if (page.platform.storage.wallet.getItem(sourceReadKey(page, account, source)) === SETTLED)
+    return true
+  const from = movedFrom(session.rotationMarks.view.get().records, account)
+  if (from === undefined || seen.has(from)) return false
+  seen.add(account.toLowerCase())
+  return settledFor(session, from, source, seen)
+}
+
+/** The account, or one a rotation moved it from, is a new account made here. */
+function newHere(session: UpgradeLockSession, account: string, seen: Set<string>): boolean {
+  const { page } = session
   if (page.platform.storage.wallet.getItem(createdKey(account)) === pin(page)) return true
-  return (
-    upgradeLock(page, account).state === "released" &&
-    page.platform.storage.wallet.getItem(sourceReadKey(page, account, source)) === SETTLED
-  )
+  const from = movedFrom(session.rotationMarks.view.get().records, account)
+  if (from === undefined || seen.has(from)) return false
+  seen.add(account.toLowerCase())
+  return newHere(session, from, seen)
 }
 
 /** An L1 block, by number and hash. */
@@ -210,14 +255,15 @@ export function retiredSourceCandidate(page: UpgradeLockPage, account: string, s
  * every refund that read saw is final. Otherwise it waits on `tip`; a read that finds funds starts over.
  */
 export function recordRetiredSourceRead(
-  page: UpgradeLockPage,
+  session: UpgradeLockSession,
   account: string,
   source: string,
   read: { empty: false } | { empty: true; tip: L1Tip; priorFinal: boolean },
 ): void {
+  const { page } = session
   const key = sourceReadKey(page, account, source)
   if (!read.empty) return page.platform.storage.wallet.removeItem(key)
-  if (upgradeLock(page, account).state !== "released") return
+  if (upgradeLock(session, account).state !== "released") return
   const held = page.platform.storage.wallet.getItem(key)
   if (held === SETTLED) return
   if (held !== null && read.priorFinal) return page.platform.storage.wallet.setItem(key, SETTLED)
@@ -236,8 +282,16 @@ export async function checkUpgradeLock(page: UpgradeLockPage, account: string) {
   checked.set(new Set([...checked.get(), account.toLowerCase()]))
 }
 
-/** The account's lock, and whether this page has read its saved runs yet. Without an account, nothing is locked. */
-export function upgradeLockNow(page: UpgradeLockPage, account: string | undefined): CheckedLock {
+/**
+ * The account's lock, and whether this page has read its saved runs and the session's rotation
+ * marks yet. Without an account, nothing is locked.
+ */
+export function upgradeLockNow(
+  session: UpgradeLockSession,
+  account: string | undefined,
+): CheckedLock {
   if (!account) return { state: "pending", checked: true }
-  return { ...upgradeLock(page, account), checked: checked.get().has(account.toLowerCase()) }
+  const marks = session.rotationMarks.view.get()
+  const read = checked.get().has(account.toLowerCase()) && marks.loaded && !marks.failed
+  return { ...upgradeLock(session, account), checked: read }
 }

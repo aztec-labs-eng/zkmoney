@@ -158,7 +158,8 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       stillCommitted: (session) => stillCommitted(session),
       servesAnotherAccount: (...args: Parameters<typeof servesAnotherAccount>) =>
         servesAnotherAccount(...args),
-      saveIdentity: (page, identity, stillOwns) => saveIdentity(page, identity, stillOwns),
+      saveIdentity: (page, identity, stillOwns, stage) =>
+        saveIdentity(page, identity, stillOwns, stage),
       enteredIdentity: (identity, passkeyMap, rpId) => enteredIdentity(identity, passkeyMap, rpId),
       reloadIfSessionSwitched: (session, l2Address) => reloadIfSessionSwitched(session, l2Address),
     },

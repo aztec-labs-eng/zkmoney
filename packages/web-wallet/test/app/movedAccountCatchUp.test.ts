@@ -6,6 +6,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   deriveBootstrapKey,
+  loadRecords,
   memoryStore,
   startRuntime,
   type BackupRotationRecord,
@@ -29,12 +30,12 @@ import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremo
 import { isCommittedFailure } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import {
   markNewAccountHere,
-  markRotatedHere,
   retiredSourceSettled,
 } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
 import { signInDeps } from "../../src/app/signInDeps"
 import { signedInAccount } from "../../src/session/session"
+import { saveIdentity } from "../../src/session/account"
 import { stillCommitted } from "../../src/session/stillCommitted"
 import { giveAccountRecord } from "../support/accountRecord"
 import { signedRecord, storedRotation } from "../support/backupAdd"
@@ -117,6 +118,7 @@ type WebCatchUpSession = Pick<
   | "identity"
   | "backupRotations"
   | "accountRecord"
+  | "rotationMarks"
   | "sessionLock"
 >
 
@@ -127,7 +129,6 @@ const deps: CatchUpDeps<WebCatchUpSession> = {
   signInDeps,
   applySnapshot: (session, snapshot) => signedInAccount(session).apply(snapshot),
   saveIdentity: h.saveIdentity,
-  markRotated: markRotatedHere,
   reload: h.reload,
 }
 
@@ -317,19 +318,24 @@ describe("catchUpMovedAccount", () => {
       expect.anything(),
       expect.objectContaining({ address: NEW, handle: "alice" }),
       expect.any(Function),
+      expect.any(Function),
     )
     expect(stash.get(MARK)).toBe(NEW)
     expect(h.reload).toHaveBeenCalledWith(expect.anything(), NEW)
   })
 
   it("leaves the old networks settled for the two-key account when the one-key one was made here", async () => {
-    const { page } = session
+    const { page, rotationMarks } = session
     const source = `0x${"05".repeat(20)}`
     markNewAccountHere(page, OLD)
+    h.saveIdentity.mockImplementationOnce(saveIdentity)
 
     await run()
 
-    expect(retiredSourceSettled(page, NEW, source)).toBe(true)
+    expect(await loadRecords(rotationMarks.view)).toEqual([
+      { to: NEW.toLowerCase(), from: OLD.toLowerCase() },
+    ])
+    expect(retiredSourceSettled({ page, rotationMarks }, NEW, source)).toBe(true)
   })
 
   it("an identity write that failed is finished by a later run, with no second commit", async () => {
@@ -349,6 +355,7 @@ describe("catchUpMovedAccount", () => {
     expect(h.saveIdentity).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ address: NEW, handle: "alice" }),
+      expect.any(Function),
       expect.any(Function),
     )
     expect(stash.get(MARK)).toBeUndefined()
@@ -373,6 +380,7 @@ describe("catchUpMovedAccount", () => {
     expect(h.saveIdentity).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ address: NEW, handle: "alice" }),
+      expect.any(Function),
       expect.any(Function),
     )
     expect(stash.get(MARK)).toBeUndefined()
@@ -408,6 +416,7 @@ describe("catchUpMovedAccount", () => {
     expect(h.saveIdentity).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ address: NEW, handle: "alice" }),
+      expect.any(Function),
       expect.any(Function),
     )
     expect(stash.get(MARK)).toBe(NEW)
