@@ -1,0 +1,70 @@
+# Publishes which wallet bug reports are fixed. Each ZKM issue completed in the last three days adds
+# the bug report ids it carries to their network's file on zkmoney-public's fixed-bug-reports
+# branch (.github/scripts/publish-fixed-bug-reports.mjs), which the wallet reads. The branch stays
+# apart from main, which the public wallet export replaces. ZKMONEY_PUBLIC_DEPLOY_KEY is the private
+# half of a deploy key with write access on zkmoney-public, and on nothing else.
+name: Publish fixed bug reports
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: publish-fixed-bug-reports
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            /.github/scripts/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Check out the published list
+        env:
+          DEPLOY_KEY: ${{ secrets.ZKMONEY_PUBLIC_DEPLOY_KEY }}
+        run: |
+          install -m 600 /dev/null "$RUNNER_TEMP/deploy-key"
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy-key"
+          # GitHub's published host key (api.github.com/meta), so the push never trusts on first use.
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$RUNNER_TEMP/known_hosts"
+          ssh="ssh -i $RUNNER_TEMP/deploy-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+          echo "GIT_SSH_COMMAND=$ssh" >> "$GITHUB_ENV"
+          export GIT_SSH_COMMAND="$ssh"
+          repo=git@github.com:aztec-labs-eng/zkmoney-public.git
+          list="$RUNNER_TEMP/fixed-bug-reports"
+          found=0
+          git ls-remote --exit-code --heads "$repo" fixed-bug-reports > /dev/null || found=$?
+          case $found in
+            0) git clone --quiet --depth 1 --branch fixed-bug-reports "$repo" "$list" ;;
+            # The first run starts the branch.
+            2) git init --quiet -b fixed-bug-reports "$list" && git -C "$list" remote add origin "$repo" ;;
+            *) exit "$found" ;;
+          esac
+
+      - name: Update the list
+        env:
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+        run: node .github/scripts/publish-fixed-bug-reports.mjs "$RUNNER_TEMP/fixed-bug-reports"
+
+      - name: Publish
+        working-directory: ${{ runner.temp }}/fixed-bug-reports
+        run: |
+          git add staging.json mainnet.json
+          if git diff --cached --quiet; then
+            echo "Nothing new to publish"
+            exit 0
+          fi
+          git -c user.name='zk.money bug reports bot' -c user.email='bug-reports-bot@users.noreply.github.com' commit --quiet -m "Publish fixed bug reports"
+          git push --quiet origin HEAD:fixed-bug-reports

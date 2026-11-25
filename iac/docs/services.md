@@ -115,19 +115,17 @@ Only for a raw-key tier moving to KMS, or a key compromise. It changes the signi
 
 ## zkmoney-api
 
-Stores analytics events, paylink events and error reports in Postgres, forwards events to PostHog when a key is set, emails feedback through Mailgun, and tracks which bug reports are fixed. Code: [`packages/backend/zkmoney-api`](../../packages/backend/zkmoney-api).
+Stores analytics events, paylink events and error reports in Postgres, forwards events to PostHog when a key is set, and emails feedback through Mailgun. Code: [`packages/backend/zkmoney-api`](../../packages/backend/zkmoney-api).
 
 | Route | Purpose |
 | --- | --- |
 | `POST /v1/usage/events` | Analytics events |
 | `POST /v1/usage/paylink-events` | Paylink funnel events |
 | `POST /v1/usage/error-reports` | Error reports: Postgres, or Sentry with `SENTRY_DSN` |
-| `POST /v1/usage/feedback` | Feedback email. A bug report also stores its id; see [Bug report status](#bug-report-status) |
-| `POST /v1/usage/bug-reports/status` | Which of the given bug report ids are fixed |
-| `POST /v1/usage/bug-reports/fixed` | Marks bug report ids fixed. Takes `Authorization: Bearer <BUG_REPORTS_KEY>`, not `x-metrics-key`, and is not proxied |
+| `POST /v1/usage/feedback` | Feedback email |
 | `GET /health` | 200 when Postgres answers |
 
-Every route except `/health` and `/bug-reports/fixed` needs `x-metrics-key`. Browsers never hold it: the wallet's `/svc/usage` proxy adds it.
+Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `/svc/usage` proxy adds it.
 
 ### Secrets
 
@@ -138,29 +136,10 @@ Every route except `/health` and `/bug-reports/fixed` needs `x-metrics-key`. Bro
 | `POSTHOG_PAYLINK_PEPPER` | Re-keys paylink ids sent to PostHog |
 | `POSTHOG_STAGING_*` (dev, staging), `POSTHOG_PRODUCTION_*` (prod), `POSTHOG_HOST` | Optional. Without an API key, forwarding is off and Postgres is unaffected |
 | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `FEEDBACK_EMAIL_TO` | Optional. Feedback sends from `feedback@<MAILGUN_DOMAIN>` |
-| `BUG_REPORTS_KEY` | Optional. Bearer key for `/bug-reports/fixed`, which answers 503 without it. GitHub holds the same value as `BUG_REPORTS_KEY_STAGING` (staging) or `BUG_REPORTS_KEY_MAINNET` (prod). See [Bug report status](#bug-report-status) |
 | `SENTRY_DSN` | Optional. With it, error reports go to that Sentry project and not to Postgres. US-region DSN only (`…ingest.us.sentry.io`); the deploy gate stops any other, and the service refuses to start on it. See [Send error reports to Sentry](#send-error-reports-to-sentry) |
 
 > [!WARNING]
 > Rotating `ANALYTICS_PEPPER` breaks every in-flight created-to-claimed paylink join for the 30-day claim window. When you must rotate it, bump `ANALYTICS_PEPPER_VERSION` in the same change. Rotating `POSTHOG_PAYLINK_PEPPER` splits PostHog paylink funnels at the rotation.
-
-### Bug report status
-
-A bug report from the wallet gets a random id that names its network: `bug-mainnet-<24 hex>` on prod, `bug-staging-<24 hex>` on every other tier. zkmoney-api stores only the id, in `bug_reports`, adds `Bug report id: <id>` to the report email, and returns the id to the wallet, which keeps it.
-
-1. The id reaches a ZKM issue in Linear. The report email lands there, someone pastes the id into the issue or a comment, or the report's own issue is marked a duplicate of the issue that fixes it.
-2. Someone completes that issue. Canceled and duplicate issues do not count.
-3. Every 15 minutes, `.github/workflows/mark-fixed-bug-reports.yml` reads the ZKM issues completed in the last three days and sends each id it finds to the `/bug-reports/fixed` route of the id's own network: `api.staging.zk.money` or `api.zk.money`. An API ignores ids of the other network.
-4. The wallet asks `/svc/usage/bug-reports/status` which of its ids are fixed.
-
-Dev's reports carry staging ids but live in dev's database, so CI never marks them.
-
-Set it up once for staging and once for prod:
-
-1. Generate the key: `iac/scripts/seed-secrets.sh $ENV --rotate zkmoney-api/BUG_REPORTS_KEY`. The script backs the value up to a file it names.
-2. Add the `/bug-reports/status` proxy path: `iac/scripts/seed-secrets.sh $ENV --rotate web-wallet/PROXY_ROUTES`, and take the default. From now on the deploy gate refuses a usage proxy without it, so dev needs this step too before its next backend deploy.
-3. Deploy zkmoney-api. The deploy applies `021_bug_reports.sql`, and the service reads the key when it starts.
-4. Set the GitHub Actions secret `BUG_REPORTS_KEY_STAGING` (staging) or `BUG_REPORTS_KEY_MAINNET` (prod) to the key, then delete the backup file. Until the secret is set, the job skips that network.
 
 ### Give an analyst read access
 

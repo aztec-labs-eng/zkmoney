@@ -3,10 +3,8 @@
  * append-only tables: clients fire-and-forget POST /events (allowlisted analytics), the error
  * modal's Report button POSTs a scrubbed report to /error-reports, and the paylink lifecycle funnel
  * POSTs to /paylink-events. Reads are plain SQL, except paylink_events, which is read only through
- * its k-anonymous views. /feedback (the settings feedback + bug-report sheets) relays to
- * FEEDBACK_EMAIL_TO via Mailgun; unconfigured Mailgun answers 503. A bug report also stores a random
- * id in bug_reports and nothing else: the wallet asks POST /bug-reports/status which of its ids are
- * fixed, and CI marks them with POST /bug-reports/fixed (BUG_REPORTS_KEY; 503 without it). With a key for its metrics environment, the service dual-writes to PostHog server-side:
+ * its k-anonymous views. /feedback (the settings feedback + bug-report sheets) is email-only: it
+ * relays to company@obsidion.xyz via Mailgun and stores nothing; unconfigured Mailgun answers 503. With a key for its metrics environment, the service dual-writes to PostHog server-side:
  * /events rows pass through near-realtime, except passkey results not from the wallet, which ship
  * hourly once their hour has closed; paylink rows ship only as a delayed, further-coarsened copy,
  * in acknowledged batches (src/posthog/). Error reports are never exported to PostHog. With
@@ -34,11 +32,6 @@ import {
   startPaylinkForwardJob,
 } from "./src/posthog/paylinkForward.js"
 import { resolveMailer } from "./src/mailgun.js"
-import {
-  bugReportNetwork,
-  createBugReportsRouter,
-  resolveBugReportsKey,
-} from "./src/routes/bugReports.js"
 import { createErrorReportsRouter } from "./src/routes/errorReports.js"
 import { createEventsRouter } from "./src/routes/events.js"
 import { createFeedbackRouter } from "./src/routes/feedback.js"
@@ -83,16 +76,11 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   // misconfigured tier fails visibly in the client instead of dropping submissions.
   const mailer = resolveMailer()
   if (!mailer) console.warn("[feedback] Mailgun not configured; /feedback disabled")
-  const network = bugReportNetwork()
-  const bugReportsKey = resolveBugReportsKey()
-  if (!bugReportsKey) console.warn("[bug-reports] BUG_REPORTS_KEY not configured; /fixed disabled")
 
   // Ingest lives under /v1/usage — the service's namespace on the shared api.<domain> host.
   app.use("/v1/usage/events", ingestGate, createEventsRouter(pool, posthog ?? undefined))
   app.use("/v1/usage/error-reports", ingestGate, createErrorReportsRouter(pool))
-  app.use("/v1/usage/feedback", ingestGate, createFeedbackRouter(mailer, pool, network))
-  // Gates its own routes: /status takes the ingest key, /fixed takes CI's BUG_REPORTS_KEY instead.
-  app.use("/v1/usage/bug-reports", createBugReportsRouter(pool, network, ingestGate, bugReportsKey))
+  app.use("/v1/usage/feedback", ingestGate, createFeedbackRouter(mailer))
   app.use(
     "/v1/usage/paylink-events",
     ingestGate,

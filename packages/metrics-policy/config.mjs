@@ -99,18 +99,9 @@ export function validateWalletConfig(
   ) {
     throw new Error("Usage proxy and API ingest keys must match")
   }
-  for (const path of [
-    "/events",
-    "/paylink-events",
-    "/error-reports",
-    "/feedback",
-    "/bug-reports/status",
-  ]) {
+  for (const path of ["/events", "/paylink-events", "/error-reports", "/feedback"]) {
     if (!usage.paths?.includes(path)) throw new Error(`Usage proxy is missing ${path}`)
   }
-  // Only CI marks reports fixed, with its own key; the proxy never offers the route.
-  if (usage.paths.includes("/bug-reports/fixed"))
-    throw new Error("Usage proxy must not expose /bug-reports/fixed")
   return {
     environment,
     proxyConfigured,

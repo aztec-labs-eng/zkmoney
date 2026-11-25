@@ -95,7 +95,7 @@ sequenceDiagram
 ```
 
 - Error reports follow the same path to `/v1/usage/error-reports`. zkmoney-api stores them in Postgres, or sends them on to Sentry in a tier with `SENTRY_DSN`; see [Error reports](../analytics/dashboards.md#error-reports-ult-827). The deprecated cloud console read them through a restricted view; see [Cloud console read contract](../cloud-console-read-contract.md).
-- Feedback goes to `/v1/usage/feedback` and is emailed through Mailgun. A bug report also stores a random id, which the wallet later checks at `/v1/usage/bug-reports/status`; see [Bug report status](../../iac/docs/services.md#bug-report-status).
+- Feedback goes to `/v1/usage/feedback` and is emailed through Mailgun. A bug report's email also carries the random id the wallet gave it, which names the wallet's network. Once the Linear issue that carries the id is completed, the `publish-fixed-bug-reports.yml` workflow adds the id to its network's file on the public `fixed-bug-reports` branch of `aztec-labs-eng/zkmoney-public`, and the wallet reads its own network's file to show the report fixed.
 - Delivery is fire-and-forget: if zkmoney-api is down, events are dropped, not queued.
 - Per-tier destinations: [Metrics environments](../analytics/environments.md).
 

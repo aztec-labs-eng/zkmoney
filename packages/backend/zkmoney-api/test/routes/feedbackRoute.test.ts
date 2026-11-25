@@ -4,24 +4,19 @@ import type { Server } from "node:http"
 import express from "express"
 
 import { createFeedbackRouter } from "../../src/routes/feedback.js"
-import type { Pool } from "../../src/db/pool.js"
 import type { Mailer } from "../../src/mailgun.js"
 
-// Route-level coverage without Mailgun or Postgres: a stub mailer captures the outgoing email and a
-// stub pool the bug_reports writes.
+// Route-level coverage without Mailgun: a stub mailer captures the outgoing email.
 const send = vi.fn<Mailer["send"]>(async () => true)
 const mailer: Mailer = { send }
-const query = vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [], rowCount: 1 }))
-const pool = { query } as unknown as Pool
 
 const app = express()
 // The 5/min/IP limiter would trip across this suite's requests; trust proxy + a unique
 // x-forwarded-for per request keeps every call under it.
 app.set("trust proxy", true)
 app.use(express.json({ limit: "16kb" }))
-app.use("/feedback", createFeedbackRouter(mailer, pool, "staging"))
-app.use("/feedback-mainnet", createFeedbackRouter(mailer, pool, "mainnet"))
-app.use("/feedback-off", createFeedbackRouter(undefined, pool, "staging"))
+app.use("/feedback", createFeedbackRouter(mailer))
+app.use("/feedback-off", createFeedbackRouter(undefined))
 
 let server: Server
 let baseUrl: string
@@ -38,10 +33,7 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())))
 beforeEach(() => {
   send.mockClear()
   send.mockResolvedValue(true)
-  query.mockClear()
 })
-
-const STAGING_ID = /^bug-staging-[0-9a-f]{24}$/
 
 let nextIp = 1
 const post = (body: unknown, path = "/feedback") =>
@@ -87,53 +79,30 @@ describe("POST /feedback", () => {
 
   it("relays a bug report", async () => {
     const res = await post({ kind: "bug", text: "Balance not updating" })
-    expect(res.status).toBe(201)
+    expect(res.status).toBe(204)
     const [subject, text] = send.mock.calls[0]
     expect(subject).toBe("[zk.money] Bug report")
     expect(text).toContain("Message:\nBalance not updating")
+    expect(text).not.toContain("Bug report id:")
   })
 
-  it("stores a bug report's id, emails it, and answers it", async () => {
-    const res = await post({ kind: "bug", text: "Balance not updating", session_id: "r2" })
-    expect(res.status).toBe(201)
-    const { id } = (await res.json()) as { id: string }
-    expect(id).toMatch(STAGING_ID)
-    expect(query).toHaveBeenCalledOnce()
-    expect(query.mock.calls[0]).toEqual(["INSERT INTO bug_reports (id) VALUES ($1)", [id]])
-    const [, text] = send.mock.calls[0]
-    expect(text).toContain(`Bug report id: ${id}`)
-    expect(text).toContain("Report id: r2")
-    expect(text).toContain("User agent: test-agent/1.0")
-  })
-
-  it("mints a fresh id per report, named for the API's network", async () => {
-    const first = (await (await post({ kind: "bug", text: "a" })).json()) as { id: string }
-    const second = (await (await post({ kind: "bug", text: "b" })).json()) as { id: string }
-    expect(first.id).not.toBe(second.id)
-    const mainnet = await post({ kind: "bug", text: "c" }, "/feedback-mainnet")
-    expect(((await mainnet.json()) as { id: string }).id).toMatch(/^bug-mainnet-[0-9a-f]{24}$/)
-  })
-
-  it("stores nothing for feedback", async () => {
-    const res = await post({ kind: "feedback", rating: "good", text: "Nice" })
+  it("mails a bug report's id, which CI later finds in its Linear issue", async () => {
+    const id = "bug-mainnet-0123456789abcdef01234567"
+    const res = await post({ kind: "bug", text: "Balance not updating", bug_report_id: id })
     expect(res.status).toBe(204)
-    expect(query).not.toHaveBeenCalled()
-    expect(send.mock.calls[0][1]).not.toContain("Bug report id:")
+    expect(send.mock.calls[0][1]).toContain(`Bug report id: ${id}`)
   })
 
-  it("deletes the stored id when the relay fails", async () => {
-    send.mockResolvedValueOnce(false)
-    const res = await post({ kind: "bug", text: "broken" })
-    expect(res.status).toBe(502)
-    const [[, [inserted]], [deleteSql, [deleted]]] = query.mock.calls as [string, string[]][]
-    expect(deleteSql).toBe("DELETE FROM bug_reports WHERE id = $1")
-    expect(deleted).toBe(inserted)
-  })
-
-  it("sends no email when the id cannot be stored", async () => {
-    query.mockRejectedValueOnce(new Error("db down"))
-    const res = await post({ kind: "bug", text: "broken" })
-    expect(res.status).toBe(500)
+  it("rejects a bug report id that is not one a wallet mints, and does not send", async () => {
+    for (const bug_report_id of [
+      "bug-testnet-0123456789abcdef01234567",
+      "bug-mainnet-0123456789ABCDEF01234567",
+      "bug-mainnet-0123456789abcdef0123456",
+      "bug-mainnet-0123456789abcdef01234567\nSpoofed: line",
+    ]) {
+      const res = await post({ kind: "bug", text: "Broken", bug_report_id })
+      expect(res.status).toBe(400)
+    }
     expect(send).not.toHaveBeenCalled()
   })
 
@@ -162,10 +131,9 @@ describe("POST /feedback", () => {
     expect(res.status).toBe(502)
   })
 
-  it("returns 503 when Mailgun is unconfigured, before storing anything", async () => {
+  it("returns 503 when Mailgun is unconfigured", async () => {
     const res = await post({ kind: "bug", text: "broken" }, "/feedback-off")
     expect(res.status).toBe(503)
     expect(send).not.toHaveBeenCalled()
-    expect(query).not.toHaveBeenCalled()
   })
 })

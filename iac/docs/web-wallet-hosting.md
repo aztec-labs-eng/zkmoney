@@ -154,7 +154,7 @@ A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from Clo
 ```json
 {
   "predicate": { "upstream": "https://api.predicate.io", "paths": ["/v2/attestation"], "headers": { "x-api-key": "PREDICATE_API_KEY" } },
-  "usage": { "upstream": "https://api.zk.money/v1/usage", "paths": ["/events", "/paylink-events", "/error-reports", "/feedback", "/bug-reports/status"], "headers": { "x-metrics-key": "ZKMONEY_METRICS_KEY" } }
+  "usage": { "upstream": "https://api.zk.money/v1/usage", "paths": ["/events", "/paylink-events", "/error-reports", "/feedback"], "headers": { "x-metrics-key": "ZKMONEY_METRICS_KEY" } }
 }
 ```
 

@@ -64,10 +64,13 @@ beforeEach(async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init: { body: string }) => {
-      // A saved bug report starts the wallet asking whether it is fixed yet.
-      if (!url.endsWith("/feedback")) return Response.json({ fixed: [] })
-      bodies.push(init.body)
-      return Response.json({ id: "bug-staging-0123456789abcdef01234567" }, { status: 201 })
+      // A saved bug report starts the wallet reading the published list of fixed ids.
+      if (!url.endsWith("/feedback")) return Response.json({})
+      // Each bug report goes under a new id; everything else it sends is compared.
+      const report = JSON.parse(init.body) as Record<string, unknown>
+      delete report.bug_report_id
+      bodies.push(JSON.stringify(report))
+      return new Response(null, { status: 201 })
     }),
   )
   host = document.body.appendChild(document.createElement("div"))

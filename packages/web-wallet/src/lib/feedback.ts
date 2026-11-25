@@ -1,3 +1,4 @@
+import { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { FixedBugReports } from "@obsidion/front-core"
 import { isDemoMode } from "../dev/demoFlag"
@@ -9,63 +10,74 @@ export type FeedbackPayload = {
   text: string
 }
 
-const post = (path: string, body: unknown, signal?: AbortSignal) =>
-  fetch(`${analyticsUrl}${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    signal,
-  })
+/**
+ * The network every bug report id this build mints names, and the only one whose fixed ids it reads,
+ * so a staging report is never matched against mainnet's list, nor the reverse.
+ */
+const bugReportNetwork =
+  (import.meta.env.VITE_NETWORK as string | undefined) === Network.MAINNET ? "mainnet" : "staging"
+
+/** Where CI publishes this network's fixed ids (.github/scripts/publish-fixed-bug-reports.mjs). */
+const FIXED_BUG_REPORTS_URL = `https://raw.githubusercontent.com/aztec-labs-eng/zkmoney-public/fixed-bug-reports/${bugReportNetwork}.json`
+
+/** A random id that names this build's network; only the report's email and this device hold it. */
+function mintBugReportId(): string {
+  const hex = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("")
+  return `bug-${bugReportNetwork}-${hex}`
+}
 
 /**
  * POSTs a settings feedback / bug-report submission to zkmoney-api /feedback, which relays it as
  * email via Mailgun. Consent is the Send click, NOT the analytics consent gate — same rationale as
- * sendErrorReport. Resolves to whether the relay accepted it; for a bug report, to the id the API
- * gave it, which the wallet asks about later. Demo mode stubs a success without posting, so fixture
- * walkthroughs never email anyone.
+ * sendErrorReport. Returns whether the relay accepted it. Demo mode stubs a success without
+ * posting, so fixture walkthroughs never email anyone.
  */
-async function submit(payload: FeedbackPayload): Promise<Response | "demo" | undefined> {
-  if (isDemoMode()) return "demo"
-  if (!analyticsUrl) return undefined
+export async function sendFeedback(
+  payload: FeedbackPayload,
+  bugReportId?: string,
+): Promise<boolean> {
+  if (isDemoMode()) return true
+  if (!analyticsUrl) return false
   try {
-    return await post("/feedback", {
-      kind: payload.kind,
-      rating: payload.rating,
-      text: payload.text.trim().slice(0, 4_096) || undefined,
-      // Report-scoped id, NOT the analytics id: free text may carry raw tags/addresses, and
-      // sharing the analytics id would let one submission de-anonymize the whole event stream.
-      session_id: reportId(),
-      platform: "web",
-      app_version: appVersion,
+    const res = await fetch(`${analyticsUrl}/feedback`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        kind: payload.kind,
+        rating: payload.rating,
+        text: payload.text.trim().slice(0, 4_096) || undefined,
+        // Report-scoped id, NOT the analytics id: free text may carry raw tags/addresses, and
+        // sharing the analytics id would let one submission de-anonymize the whole event stream.
+        session_id: reportId(),
+        platform: "web",
+        app_version: appVersion,
+        bug_report_id: bugReportId,
+      }),
     })
+    return res.ok
   } catch {
-    return undefined
+    return false
   }
 }
 
-export async function sendFeedback(payload: FeedbackPayload): Promise<boolean> {
-  const res = await submit(payload)
-  return res === "demo" || !!res?.ok
-}
-
-/** The id the API gave the report, or undefined when it was not sent. */
+/** The id the report was sent under, which the wallet looks for later; undefined when not sent. */
 export async function sendBugReport(text: string): Promise<string | undefined> {
-  const res = await submit({ kind: "bug", text })
-  if (res === "demo") return `demo-${crypto.randomUUID()}`
-  if (!res?.ok) return undefined
-  try {
-    const { id } = (await res.json()) as { id?: unknown }
-    return typeof id === "string" ? id : undefined
-  } catch {
-    return undefined
-  }
+  const id = mintBugReportId()
+  return (await sendFeedback({ kind: "bug", text }, id)) ? id : undefined
 }
 
-/** Asks this network's API which of the reports it gave `ids` the team marked fixed. */
+/** The ids among `ids` that this network's published list says are fixed, with when. */
 export const fixedBugReports: FixedBugReports = async (ids, signal) => {
-  if (isDemoMode() || !analyticsUrl || ids.length === 0) return []
-  const res = await post("/bug-reports/status", { ids }, signal)
-  if (!res.ok) throw new WalletError("unknown", `bug report status: ${res.status}`)
-  const { fixed } = (await res.json()) as { fixed: { id: string; fixed_at: string }[] }
-  return fixed.map(({ id, fixed_at }) => ({ id, fixedAt: Date.parse(fixed_at) }))
+  if (isDemoMode() || ids.length === 0) return []
+  const res = await fetch(FIXED_BUG_REPORTS_URL, { signal })
+  // Nothing is published before CI's first run.
+  if (res.status === 404) return []
+  if (!res.ok) throw new WalletError("unknown", `fixed bug reports: ${res.status}`)
+  const fixed = (await res.json()) as Partial<Record<string, string>>
+  return ids.flatMap((id) => {
+    const at = fixed[id]
+    return at ? [{ id, fixedAt: Date.parse(at) }] : []
+  })
 }

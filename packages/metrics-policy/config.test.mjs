@@ -24,13 +24,7 @@ function fixture(tier) {
       PROXY_ROUTES: JSON.stringify({
         usage: {
           upstream: `https://api.${tier === "prod" ? "" : `${tier}.`}zk.money/v1/usage`,
-          paths: [
-            "/events",
-            "/paylink-events",
-            "/error-reports",
-            "/feedback",
-            "/bug-reports/status",
-          ],
+          paths: ["/events", "/paylink-events", "/error-reports", "/feedback"],
           headers: { "x-metrics-key": "ZKMONEY_METRICS_KEY" },
         },
       }),
@@ -81,24 +75,6 @@ test("a configured proxy without /feedback is rejected", () => {
     f.proxy.PROXY_ROUTES = JSON.stringify(routes)
     assert.throws(() => read(tier, f), /Usage proxy is missing \/feedback/)
   }
-})
-
-test("a configured proxy without /bug-reports/status is rejected", () => {
-  for (const tier of ["staging", "prod"]) {
-    const f = fixture(tier)
-    const routes = JSON.parse(f.proxy.PROXY_ROUTES)
-    routes.usage.paths = routes.usage.paths.filter((path) => path !== "/bug-reports/status")
-    f.proxy.PROXY_ROUTES = JSON.stringify(routes)
-    assert.throws(() => read(tier, f), /Usage proxy is missing \/bug-reports\/status/)
-  }
-})
-
-test("a proxy that exposes /bug-reports/fixed is rejected", () => {
-  const f = fixture("staging")
-  const routes = JSON.parse(f.proxy.PROXY_ROUTES)
-  routes.usage.paths.push("/bug-reports/fixed")
-  f.proxy.PROXY_ROUTES = JSON.stringify(routes)
-  assert.throws(() => read("staging", f), /must not expose \/bug-reports\/fixed/)
 })
 
 test("the direct campaign facts path must agree with wallet forwarding", () => {

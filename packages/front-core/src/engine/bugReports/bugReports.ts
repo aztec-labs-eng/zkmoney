@@ -1,6 +1,7 @@
 /**
- * The bug reports this wallet sent from this device. The API knows each one only by its id and says
- * when the team marked it fixed; the words never leave the device again.
+ * The bug reports this wallet sent from this device. Each carries a random id that its email takes to
+ * the team; a published list of fixed ids says when the team fixed it, and the words never leave the
+ * device again.
  */
 import { bestEffort } from "../errors"
 import type { Database } from "../store/database"
@@ -9,11 +10,11 @@ import { derived, type ReadonlyStore } from "../store/store"
 import { task, type Task } from "../runtime/runtime"
 
 export interface BugReport {
-  /** The API's id, which names the network it was sent on. */
+  /** The id this wallet minted for it, which names the network it was sent on. */
   id: string
   text: string
   sentAt: number
-  /** When the team marked it fixed, as the API reports it. */
+  /** When the team fixed it, as the published list says. */
   fixedAt?: number
 }
 
@@ -62,7 +63,7 @@ export function createBugReports({ db, now }: { db: Database; now: () => number 
   }
 }
 
-/** The fixed reports among `ids`, with when; ids the API does not know are left out. */
+/** The fixed reports among `ids`, with when; ids the published list does not hold are left out. */
 export type FixedBugReports = (
   ids: readonly string[],
   signal: AbortSignal,
@@ -70,12 +71,9 @@ export type FixedBugReports = (
 
 export const BUG_REPORT_CHECK_MS = 10 * 60_000
 
-/** The most ids the API answers for at once. */
-const CHECK_LIMIT = 50
-
 /**
- * Asks the API, while the page shows and some report is still open, which open reports the team
- * marked fixed, newest first, and saves each one's fix.
+ * Asks, while the page shows and some report is still open, which open reports the team fixed, and
+ * saves each one's fix.
  */
 export function bugReportChecks({
   reports,
@@ -92,7 +90,7 @@ export function bugReportChecks({
     when: derived([open], (ids) => ids.length > 0),
     every: BUG_REPORT_CHECK_MS,
     run: async ({ signal }) => {
-      const fixed = await bestEffort("unknown", check(open.get().slice(0, CHECK_LIMIT), signal))
+      const fixed = await bestEffort("unknown", check(open.get(), signal))
       for (const { id, fixedAt } of fixed ?? []) await reports.fixed(id, fixedAt)
     },
   })
