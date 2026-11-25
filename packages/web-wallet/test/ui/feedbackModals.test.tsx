@@ -63,9 +63,11 @@ beforeEach(async () => {
   bodies = []
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_url: string, init: { body: string }) => {
+    vi.fn(async (url: string, init: { body: string }) => {
+      // A saved bug report starts the wallet asking whether it is fixed yet.
+      if (!url.endsWith("/feedback")) return Response.json({ fixed: [] })
       bodies.push(init.body)
-      return new Response(null, { status: 201 })
+      return Response.json({ id: "bug-staging-0123456789abcdef01234567" }, { status: 201 })
     }),
   )
   host = document.body.appendChild(document.createElement("div"))

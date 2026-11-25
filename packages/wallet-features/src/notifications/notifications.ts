@@ -10,6 +10,7 @@ import {
 } from "@obsidion/front-core/headless"
 import type {
   After,
+  BugReport,
   FeedBase,
   Milestones,
   NotificationEvent,
@@ -122,6 +123,7 @@ export function notificationSources(
   registrationRecords: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
   operations: Pick<Operations, "ended" | "running">,
   previousAccount: ReadonlyStore<string | undefined>,
+  bugReports: ReadonlyStore<RecordSet<BugReport>>,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
@@ -133,8 +135,19 @@ export function notificationSources(
       operations.running,
       waitsOver(milestones, BELL_AFTER),
       previousAccount,
+      bugReports,
     ] as const,
-    (feed, rows, registrations, identity, ended, running, started, previousAccount) => ({
+    (
+      feed,
+      rows,
+      registrations,
+      identity,
+      ended,
+      running,
+      started,
+      previousAccount,
+      bugReports,
+    ) => ({
       rows: rows.records,
       links: rows.links,
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
@@ -148,6 +161,7 @@ export function notificationSources(
       registrations: [...registrations.records].sort((a, b) => b.startTime - a.startTime),
       account: identity.value?.address,
       previousAccount,
+      bugReports: bugReports.records,
       operations: {
         ended: ended.filter(listsEnding),
         // A sent withdrawal is already its own record's live row.
@@ -165,6 +179,8 @@ export function notificationSources(
         feed.upgrades.loaded &&
         registrations.loaded &&
         !registrations.failed &&
+        bugReports.loaded &&
+        !bugReports.failed &&
         identity.loaded &&
         started,
     }),

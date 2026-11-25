@@ -20,6 +20,7 @@ import type { BridgeInRecord } from "../../core/services/crossChain/types"
 import { isBridgeInPending } from "../deposits/bridgeIns"
 import type { Loaded } from "../store/recordSource"
 import type { PaylinkRecord } from "../paylinks/paylinkTransition"
+import type { BugReport } from "../bugReports/bugReports"
 import {
   bridgeEntries,
   recoveredWithdrawalIds,
@@ -56,6 +57,7 @@ export type NotificationTarget =
   | { type: "withdraw.oldVersion"; id: string }
   | { type: "request.share"; requestId: string }
   | { type: "bridgeIn.detail"; id: string }
+  | { type: "bugReport.list" }
 
 export type RegistrationLiveStage = Exclude<RegistrationStage, "reserved" | "registered" | "failed">
 
@@ -78,6 +80,8 @@ export type NotificationAbout =
   | { kind: "bridgeInEnded"; record: BridgeInRecord }
   /** A bridge-in that pays someone else's deposit address filled, or came back. */
   | { kind: "paymentBridgeEnded"; record: BridgeInRecord }
+  /** A bug report this device sent that the team marked fixed. */
+  | { kind: "bugReportFixed"; report: BugReport }
   /** `link`: the link a reclaim notice names. */
   | { kind: "event"; event: NotificationEvent; link?: PaylinkRecord }
 
@@ -101,6 +105,8 @@ export interface NotificationSources extends BridgeSources {
   links: readonly PaylinkRecord[]
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
   registrations: readonly PendingRegistrationRecord[]
+  /** The bug reports this device sent. */
+  bugReports: readonly BugReport[]
   bridgeIns: Loaded<BridgeInRecord>
   /** The active wallet's L2 address: its registration is the one reported. */
   account?: string
@@ -238,6 +244,25 @@ function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
   })
 }
 
+/** One entry per bug report the team marked fixed; it rings when first seen, whatever its age. */
+function bugReportEntries(sources: NotificationSources): DerivedNotification[] {
+  return sources.bugReports.flatMap((report): DerivedNotification[] =>
+    report.fixedAt === undefined
+      ? []
+      : [
+          {
+            id: `bug-report:fixed:${report.id}`,
+            about: { kind: "bugReportFixed", report },
+            timestampMs: report.fixedAt,
+            severity: "success",
+            icon: "ladybug",
+            pending: false,
+            target: { type: "bugReport.list" },
+          },
+        ],
+  )
+}
+
 /** A receive the bell leaves out: the wallet's own move, or funds waiting on its previous account. */
 const quietReceive = (tx: Transaction, previousAccount?: string) =>
   isMoveFromPrevious(tx, previousAccount) || isReceiveAtPrevious(tx, previousAccount)
@@ -354,6 +379,7 @@ export function deriveNotifications(
     ...registrationEntries(sources, now),
     ...oldVersionWithdrawalEntries(sources),
     ...bridgeInEntries(sources),
+    ...bugReportEntries(sources),
     ...rowEntries(sources, reversed),
     ...[...events.values()]
       .filter((event) => event.kind !== "reorg" || !quiet.has(lower(event.data.txHash)))

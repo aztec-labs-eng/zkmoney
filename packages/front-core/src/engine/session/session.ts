@@ -34,6 +34,7 @@ import { createXmtpCursors } from "../messaging/xmtpCursors"
 import { createXmtpInbox } from "../messaging/xmtpInbox"
 import { createMoveStore } from "../moves/moves"
 import { createNotifications } from "../notifications/notifications"
+import { createBugReports } from "../bugReports/bugReports"
 import { createOperations } from "../operations/operations"
 import type { Page } from "../page/page"
 import { createPaylinks } from "../paylinks/paylinks"
@@ -264,6 +265,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     identity,
     unresolvedSends,
     notifications: createNotifications({ db, now }),
+    bugReports: createBugReports({ db, now }),
     savedPreviousAccount: createSavedPreviousAccount(db),
     accountRecord,
     contacts,
@@ -392,6 +394,8 @@ export function openSession(deps: SessionDeps): Session {
     identity: core.identity,
     /** A rotated wallet's previous account as last found; the watcher saves it. */
     savedPreviousAccount: core.savedPreviousAccount,
+    /** The bug reports this device sent, and which the team fixed. */
+    bugReports: core.bugReports,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
       return core.sipaProcessingObserver()

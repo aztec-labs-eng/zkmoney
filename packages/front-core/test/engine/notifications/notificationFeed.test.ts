@@ -23,6 +23,7 @@ import {
 } from "../../../src/engine/notifications/notificationFeed"
 import {
   NOTIFICATION_WINDOW_MS,
+  isOld,
   type NotificationEvent,
   type NotificationState,
 } from "../../../src/engine/notifications/notifications"
@@ -108,6 +109,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   rows: [],
   links: [],
   oldVersionWithdrawals: [],
+  bugReports: [],
   bridgeIns: { records: [], hydrated: true },
   deposits: loaded([]),
   withdrawals: loaded([]),
@@ -214,6 +216,20 @@ describe("bridge entries", () => {
     expect(done).toMatchObject({ pending: false, severity: "success" })
     const [failed] = select(sources({ oldVersionWithdrawals: [run("failed")] }))
     expect(failed).toMatchObject({ pending: false, severity: "error" })
+  })
+
+  it("rings for a bug report once it is fixed, whatever its age, and opens the reports list", () => {
+    const report = { id: "bug-staging-0a", text: "Balance didn't update", sentAt: NOW - 720 * HOUR }
+    expect(ids(sources({ bugReports: [report] }))).toEqual([])
+    const fixed = { ...report, fixedAt: NOW - 72 * HOUR }
+    const [entry] = deriveNotifications(sources({ bugReports: [fixed] }), new Map(), NOW)
+    expect(isOld(entry!, () => false, NOW)).toBe(false)
+    expect(entry).toMatchObject({
+      id: "bug-report:fixed:bug-staging-0a",
+      severity: "success",
+      timestampMs: fixed.fixedAt,
+      target: { type: "bugReport.list" },
+    })
   })
 
   it("keeps an earlier claim's unread ending when the address is paid and claimed again", () => {

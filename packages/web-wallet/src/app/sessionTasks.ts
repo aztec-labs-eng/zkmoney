@@ -9,6 +9,7 @@ import {
   TransferEventScanner,
   bestEffort,
   bridgeInRebuild,
+  bugReportChecks,
   bridgeInTracker,
   createBackupNudges,
   createCatchUp,
@@ -175,6 +176,7 @@ import {
 import { runDetectionTick } from "@obsidion/wallet-features/flows/registration/registrationDetection"
 import { movesPorts, shareRescanTokens } from "@obsidion/wallet-features/flows/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "@obsidion/front-core"
+import { fixedBugReports } from "../lib/feedback"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { upgradePricing } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
@@ -299,6 +301,7 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     session.registrations.view,
     session.operations,
     session.savedPreviousAccount.address,
+    session.bugReports.list,
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
@@ -425,6 +428,7 @@ export function sessionFront(
       : []),
     notificationStamps(sources, page.wallClock, notifications, page.now),
     claimReversalReports(sources, notifications, page.now),
+    bugReportChecks({ reports: session.bugReports, check: fixedBugReports }),
     ...(signedIn && contacts
       ? [
           // The payer of each paid request becomes a full contact.

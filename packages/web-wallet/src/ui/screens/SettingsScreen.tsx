@@ -35,6 +35,8 @@ import { StrandedRecoveryModal } from "../../features/deposit/recovery/StrandedR
 import { NON_CONTACT_REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useNonContactRequests } from "../../features/requests/useNonContactRequests"
 import { RESET_PATH } from "../ResetScreen"
+import { BUG_REPORTS_PATH } from "../../features/settings/settingsPaths"
+import { fmt } from "../../lib/fmt"
 import {
   ConfigProfileModal,
   FeaturesModal,
@@ -87,7 +89,7 @@ function Section({ label, children }: { label: ReactNode; children: ReactNode })
 /** Settings card: identity, feedback banner, general/others/socials groups, version. */
 export function SettingsScreen() {
   const navigate = useNavigate()
-  const { database, device, identity: entered, page } = useSession()
+  const { bugReports, database, device, identity: entered, page } = useSession()
   const { config } = page
   const hideBal = useStore(device, (s) => s.hideBalances)
   const identity = useStore(entered).value
@@ -95,6 +97,8 @@ export function SettingsScreen() {
   const setConsent = (granted: boolean) => void saveSetting(database, "analyticsConsent", granted)
   const theme = useStore(page.theme.current)
   const nonContact = useNonContactRequests()
+  const reports = useStore(bugReports.list).records
+  const fixedReports = reports.filter((report) => report.fixedAt !== undefined).length
   const [modal, setModal] = useState<
     | "feedback"
     | "bug"
@@ -145,6 +149,27 @@ export function SettingsScreen() {
             </span>
             <Icon name="chevron-right" size={16} color="#fff" />
           </button>
+
+          {reports.length > 0 && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-settings__banner"
+              onClick={() => navigate(BUG_REPORTS_PATH)}
+            >
+              <IconCircle name="history-clock" glyphSize={24} />
+              <span className="ww-settings__banner-text">
+                <span>{copy.bugReports}</span>
+                <span>{fmt(copy.bugReportsSent, { count: reports.length })}</span>
+              </span>
+              {fixedReports > 0 && (
+                <StatusBadge
+                  label={fmt(copy.bugReportsFixed, { count: fixedReports })}
+                  badgeStyle="paid"
+                />
+              )}
+              <Icon name="chevron-right" size={16} color="#fff" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -369,6 +394,7 @@ export function SettingsScreen() {
         <BugReportModal
           analyticsConsent={consent}
           onAnalyticsConsent={setConsent}
+          onSent={bugReports.sent}
           onClose={() => setModal(undefined)}
         />
       )}

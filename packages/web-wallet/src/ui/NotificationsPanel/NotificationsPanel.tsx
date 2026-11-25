@@ -19,6 +19,7 @@ import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import { openMigrationDialog } from "../../features/migration/migrationDialog"
+import { BUG_REPORTS_PATH } from "../../features/settings/settingsPaths"
 import type { Bell } from "@obsidion/wallet-features/notifications/notifications"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
@@ -50,6 +51,7 @@ const ICON: Record<string, string> = {
   "arrow.uturn.backward": "reply",
   "person.crop.circle.badge.plus": "user-follow",
   "clock.arrow.circlepath": "history-clock",
+  "ladybug": "bug",
 }
 
 export interface NotificationRoute {
@@ -91,6 +93,7 @@ export function notificationRoute(
   if (t.type === "migration.residuals") return { migration: "residuals" }
   if (t.type === "migration.run") return { migration: "run" }
   if (t.type === "withdraw.oldVersion") return { to: "/activity" }
+  if (t.type === "bugReport.list") return { to: BUG_REPORTS_PATH }
   if (t.type === "registration.pending") {
     // A payment link's registration is Home's: its claim runs there and its review reports it, so
     // the wizard's deposit ask is never the place to land.

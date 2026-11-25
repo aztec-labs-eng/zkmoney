@@ -2046,6 +2046,7 @@ export function MigrationDetectionMount() {
         onAnalyticsConsent={(granted) =>
           void saveSetting(session.database, "analyticsConsent", granted)
         }
+        onSent={session.bugReports.sent}
         onClose={() => setSupportOpen(false)}
       />
     )

@@ -10,7 +10,9 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 
-import { sendFeedback } from "../lib/feedback"
+import { sendBugReport, sendFeedback } from "../lib/feedback"
+import { BugReportSent, BugReportSentMark } from "./BugReportSent/BugReportSent"
+import sentCopy from "./BugReportSent/BugReportSent.copy"
 import { useSubmit } from "./hooks"
 import copy from "./FeedbackModals.copy"
 import usageDataCopy from "./usageData.copy"
@@ -23,10 +25,13 @@ type UsageData = {
 
 function Sheet({
   title,
+  lead,
   onClose,
   children,
 }: {
   title: string
+  /** Shown above the title. */
+  lead?: ReactNode
   onClose: () => void
   children: ReactNode
 }) {
@@ -35,6 +40,7 @@ function Sheet({
       <div className="ww-modal__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
+      {lead}
       <GradientText
         className="ww-feedback__title"
         gradient="title"
@@ -155,50 +161,64 @@ export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void }
   )
 }
 
-export function BugReportModal({ onClose, ...usageData }: { onClose: () => void } & UsageData) {
+/** `onSent` keeps the report the API accepted, by the id it gave it. */
+export function BugReportModal({
+  onClose,
+  onSent,
+  ...usageData
+}: {
+  onClose: () => void
+  onSent: (id: string, text: string) => Promise<void>
+} & UsageData) {
   const [text, setText] = useState("")
-  const { status, submit } = useSubmit(() => sendFeedback({ kind: "bug", text }))
+  const { status, submit } = useSubmit(async () => {
+    const id = await sendBugReport(text)
+    if (id === undefined) return false
+    await onSent(id, text.trim())
+    return true
+  })
 
+  if (status === "sent") {
+    return (
+      <Sheet title={sentCopy.title} lead={<BugReportSentMark />} onClose={onClose}>
+        <BugReportSent text={text.trim()} onClose={onClose} />
+      </Sheet>
+    )
+  }
   return (
     <Sheet title="Report a bug" onClose={onClose}>
-      {status === "sent" ? (
-        <Thanks onClose={onClose} />
-      ) : (
-        <>
-          <div className="ww-feedback__body">
-            <Field label="Describe the bug">
-              <textarea
-                className="ww-feedback__textarea"
-                placeholder={copy.bugPlaceholder}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-              />
-            </Field>
-            {/* Screenshot attachment needs multipart through the svc proxy + Mailgun — ULT-778.
-            <Field label="Attach file">
-              <span className="ww-feedback__file">
-                <Icon name="image-upload" size={16} />
-                {file?.name ?? "Select file"}
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                className="ww-feedback__file-input"
-                onChange={(e) => setFile(e.target.files?.[0])}
-              />
-            </Field>
-            */}
-            <UsageDataRow {...usageData} />
-          </div>
-          {status === "failed" && <SendFailed />}
-          <PrimaryGradientButton
-            title="Submit"
-            isLoading={status === "sending"}
-            isDisabled={!text.trim()}
-            onClick={submit}
+      <div className="ww-feedback__body">
+        <Field label="Describe the bug">
+          <textarea
+            className="ww-feedback__textarea"
+            placeholder={copy.bugPlaceholder}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
           />
-        </>
-      )}
+        </Field>
+        {/* Screenshot attachment needs multipart through the svc proxy + Mailgun — ULT-778.
+        <Field label="Attach file">
+          <span className="ww-feedback__file">
+            <Icon name="image-upload" size={16} />
+            {file?.name ?? "Select file"}
+          </span>
+          <input
+            type="file"
+            accept="image/*"
+            className="ww-feedback__file-input"
+            onChange={(e) => setFile(e.target.files?.[0])}
+          />
+        </Field>
+        */}
+        <UsageDataRow {...usageData} />
+      </div>
+      {status === "failed" && <SendFailed />}
+      <PrimaryGradientButton
+        title="Submit"
+        isLoading={status === "sending"}
+        isDisabled={!text.trim()}
+        onClick={submit}
+      />
     </Sheet>
   )
 }

@@ -152,6 +152,7 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
     rows,
     links: [],
     oldVersionWithdrawals: [],
+    bugReports: [],
     deposits: { records: [arrival], loaded: true, failed: false },
     withdrawals: { records: [], hydrated: true },
     bridgeIns: { records: [], hydrated: true },

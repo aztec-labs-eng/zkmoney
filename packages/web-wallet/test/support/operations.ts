@@ -30,6 +30,7 @@ export function operationEntry(record: OperationRecord) {
       rows: [],
       links: [],
       oldVersionWithdrawals: [],
+      bugReports: [],
       deposits: { records: [], loaded: true, failed: false },
       withdrawals: none,
       bridgeIns: none,

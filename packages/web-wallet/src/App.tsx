@@ -35,6 +35,8 @@ import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
+import { BugReportsScreen } from "./features/settings/BugReportsScreen/BugReportsScreen"
+import { BUG_REPORTS_PATH } from "./features/settings/settingsPaths"
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
 import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
@@ -427,6 +429,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     <Route index element={<HomeScreen />} />
                                     <Route path="savings" element={<HomeScreen />} />
                                     <Route path="settings" element={<SettingsScreen />} />
+                                    <Route path={BUG_REPORTS_PATH} element={<BugReportsScreen />} />
                                     <Route path="activity" element={<ActivityScreen />} />
                                     <Route element={<ActionGate action="receive" />}>
                                       <Route path="receive" element={<ReceiveScreen />} />
