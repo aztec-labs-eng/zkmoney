@@ -57,6 +57,28 @@ vi.mock("../../../../src/errors/errorModal", () => ({
 }))
 vi.mock("../../../../src/ui/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn() }) }))
 vi.mock("@obsidion/web-ds", () => ({
+  TextLink: ({
+    children,
+    href,
+    onClick,
+    disabled,
+    testId,
+  }: {
+    children?: React.ReactNode
+    href?: string
+    onClick?: () => void
+    disabled?: boolean
+    testId?: string
+  }) =>
+    href ? (
+      <a href={href} data-testid={testId} onClick={onClick}>
+        {children}
+      </a>
+    ) : (
+      <button type="button" data-testid={testId} disabled={disabled} onClick={onClick}>
+        {children}
+      </button>
+    ),
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
   Spinner: () => <span data-testid="spinner" />,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
