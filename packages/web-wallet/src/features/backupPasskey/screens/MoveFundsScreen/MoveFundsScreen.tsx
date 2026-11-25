@@ -26,7 +26,7 @@ import type {
   BackupPayFacts,
   BackupScreenProps,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { minutes, stepCounter } from "../AddTracker/AddTracker"
+import { AddTracker, minutes, retryAction, stepCounter } from "../AddTracker/AddTracker"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 
 /** Main Account's balance once the session knows it. */
@@ -46,6 +46,42 @@ function feeRows({ fees }: BackupFundingQuote, fee: bigint) {
 /** How long the first quote may take before the step goes on without it. */
 const QUOTE_ANSWER_WITHIN_MS = 15_000
 
+type MoveFundsProps = BackupScreenProps<"approve"> & {
+  cancel?: SheetAction
+  ref: Ref<HTMLDivElement>
+}
+
+/**
+ * B8 until the payment's figures are read, while the driver publishes the deposit address; then the
+ * priced sheet.
+ */
+export function MoveFundsScreen({ pay, ...props }: MoveFundsProps & { pay?: BackupPayFacts }) {
+  if (pay) return <PricedMoveFunds {...props} pay={pay} />
+  const { screen, actions, cancel, ref } = props
+  return (
+    <SheetShell
+      ref={ref}
+      hero={screen.failure ? "warning" : "key"}
+      title={copy.title}
+      lead={copy.leadUntimed}
+      primary={
+        screen.failure
+          ? retryAction(screen, actions)
+          : {
+              label: copy.payUnpriced,
+              onClick: actions.fund,
+              disabled: true,
+              testId: "backup-fund-continue",
+            }
+      }
+      secondary={cancel}
+      footnote={copy.note}
+    >
+      <AddTracker screen={screen} />
+    </SheetShell>
+  )
+}
+
 /**
  * B8: step 3 pays the network fee, and the same approval authorizes moving the funds to the new
  * account once the backup is confirmed. The funds are what Main Account keeps after paying, Savings,
@@ -56,17 +92,13 @@ const QUOTE_ANSWER_WITHIN_MS = 15_000
  * funding goes out the figures keep the choice it was priced with, so what they show is what the
  * burn carries.
  */
-export function MoveFundsScreen({
+function PricedMoveFunds({
   screen,
   actions,
   pay,
   cancel,
   ref,
-}: BackupScreenProps<"approve"> & {
-  pay: BackupPayFacts
-  cancel?: SheetAction
-  ref: Ref<HTMLDivElement>
-}) {
+}: MoveFundsProps & { pay: BackupPayFacts }) {
   const busy = screen.busy || screen.sending === true
   const session = useSession()
   const balance = useStore(session.balances.view, mainBalance)
