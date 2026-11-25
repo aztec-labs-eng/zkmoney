@@ -75,6 +75,24 @@ describe("POST /feedback", () => {
     const [subject, text] = send.mock.calls[0]
     expect(subject).toBe("[zk.money] Feedback — bad")
     expect(text).not.toContain("Message:")
+    expect(text).not.toContain("Contact:")
+  })
+
+  it("relays the contact the sender left", async () => {
+    const res = await post({ kind: "bug", text: "Balance not updating", contact: " @ada_tg " })
+    expect(res.status).toBe(204)
+    const [, text] = send.mock.calls[0]
+    expect(text).toContain("Message:\nBalance not updating\nContact: @ada_tg\n")
+  })
+
+  it("does not let a contact alone stand in for a submission", async () => {
+    for (const body of [
+      { kind: "feedback", contact: "ada@example.com" },
+      { kind: "bug", contact: "ada@example.com" },
+    ]) {
+      expect((await post(body)).status).toBe(400)
+    }
+    expect(send).not.toHaveBeenCalled()
   })
 
   it("relays a bug report", async () => {
@@ -98,8 +116,9 @@ describe("POST /feedback", () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it("rejects oversized text and an unknown kind", async () => {
+  it("rejects oversized text or contact and an unknown kind", async () => {
     expect((await post({ kind: "feedback", text: "x".repeat(4_097) })).status).toBe(400)
+    expect((await post({ kind: "bug", text: "hi", contact: "x".repeat(257) })).status).toBe(400)
     expect((await post({ kind: "praise", text: "hi" })).status).toBe(400)
     expect(send).not.toHaveBeenCalled()
   })

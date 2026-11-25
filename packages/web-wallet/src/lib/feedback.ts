@@ -5,6 +5,7 @@ export type FeedbackPayload = {
   kind: "feedback" | "bug"
   rating?: "good" | "bad"
   text: string
+  contact: string
 }
 
 /**
@@ -24,6 +25,7 @@ export async function sendFeedback(payload: FeedbackPayload): Promise<boolean> {
         kind: payload.kind,
         rating: payload.rating,
         text: payload.text.trim().slice(0, 4_096) || undefined,
+        contact: payload.contact.trim().slice(0, 256) || undefined,
         // Report-scoped id, NOT the analytics id: free text may carry raw tags/addresses, and
         // sharing the analytics id would let one submission de-anonymize the whole event stream.
         session_id: reportId(),
