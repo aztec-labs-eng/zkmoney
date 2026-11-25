@@ -179,7 +179,7 @@ export const getSimulatedAlphaAccountArtifact = (): Promise<ContractArtifact> =>
 }
 
 /**
- * Loads the vendored oxide Broadcaster artifact. Cached once per process.
+ * Loads the pinned Broadcaster artifact. Cached once per process.
  *
  * Intentionally NOT routed through `DEFAULT_CONTRACTS` / `ContractService`:
  * the Broadcaster is oxide-deployed at the env-tuple's `l2Broadcaster`
