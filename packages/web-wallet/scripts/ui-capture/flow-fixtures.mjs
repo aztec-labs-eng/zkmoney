@@ -19,20 +19,20 @@ export function flowFixturePlugin(walletDir) {
       ["app/depositProcessing.ts", "deposit-processing.ts"],
       ["../../front-core/src/engine/sponsorship/readAllowance.ts", "allowance.ts"],
       ["features/withdraw/withdrawQuote.tsx", "swap-simulation.ts"],
-      ["features/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
-      ["features/withdraw/useEtherfiAddressVerdict.ts", "etherfi-check.ts"],
+      ["../../wallet-features/src/flows/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
+      ["../../wallet-features/src/flows/withdraw/useEtherfiAddressVerdict.ts", "etherfi-check.ts"],
       ["../../wallet-features/src/flows/requests/accountlessRequest.ts", "request-landing.ts"],
       ["lib/feedback.ts", "feedback.ts"],
-      ["features/registration/webRegistration.ts", "registration.ts"],
+      ["../../wallet-features/src/flows/registration/registrationFront.ts", "registration.ts"],
       [
         "../../wallet-features/src/flows/registration/registrationDetection.ts",
         "registration-detection.ts",
       ],
-      ["features/sipa/useDepositWatch.ts", "registration-deposit.ts"],
+      ["../../wallet-features/src/flows/sipa/useDepositWatch.ts", "registration-deposit.ts"],
       ["../../wallet-features/src/flows/onboarding/tagClaim.ts", "registration-account.ts"],
       ["../../wallet-features/src/flows/identity/passkeyAccount.ts", "passkey-account.ts"],
       ["../../front-core/src/engine/registration/nameAvailability.ts", "name-availability.ts"],
-      ["features/invite/useInvite.ts", "invite.ts"],
+      ["../../wallet-features/src/flows/invite/useInvite.ts", "invite.ts"],
       ["../../wallet-features/src/flows/backupPasskey/backupScreen.ts", "backup-screen.ts"],
       ["../../wallet-features/src/flows/backupPasskey/accountKeys.ts", "account-keys.ts"],
       ["../../wallet-features/src/flows/backupPasskey/accountHistory.ts", "account-history.ts"],
@@ -48,8 +48,8 @@ export function flowFixturePlugin(walletDir) {
     [
       "features/contacts/ContactPayScreen/ContactPayScreen.tsx",
       "features/onboarding/OnboardingScreen/OnboardingScreen.tsx",
-      "features/receive/useReceiveCode.ts",
-      "features/paylink/usePaylinkDeps.ts",
+      "../../wallet-features/src/flows/receive/useReceiveCode.ts",
+      "../../wallet-features/src/flows/paylink/usePaylinkDeps.ts",
       "features/paylink/LinkViewScreen.tsx",
       "features/withdraw/WithdrawFlow/WithdrawFlow.tsx",
       "features/deposit/DepositScreen/DepositScreen.tsx",
@@ -61,10 +61,10 @@ export function flowFixturePlugin(walletDir) {
   // The screens and the page read capacity stores and keys through the capacity fixture.
   const capacityReaders = new Set(
     [
-      "app/pageChain.ts",
-      "features/deposit/targetCapacity.ts",
-      "features/deposit/useFundingCapacity.ts",
-      "features/limits/useAboutLimitsCapacity.ts",
+      "../../wallet-features/src/flows/pageChain.ts",
+      "../../wallet-features/src/flows/deposit/useTargetCapacity.ts",
+      "../../wallet-features/src/flows/deposit/useFundingCapacity.ts",
+      "../../wallet-features/src/flows/limits/useAboutLimitsCapacity.ts",
     ].map((file) => path.join(walletDir, "src", file)),
   )
   const rotationReaders = new Set(
@@ -100,19 +100,19 @@ export function flowFixturePlugin(walletDir) {
       // The page prices a swap-on-withdraw through the withdraw quote fixture, which carries the
       // capacity fixture's reads too.
       if (
-        source === "@obsidion/front-core" &&
-        owner === path.join(walletDir, "src/app/pageChain.ts")
+        source === "@obsidion/front-core/headless" &&
+        owner === path.join(walletDir, "../wallet-features/src/flows/pageChain.ts")
       ) {
         return path.join(fixtures, "withdraw-quote.ts")
       }
       // The bell reads the backup fixture's saved attempt through the account's rotation records.
       if (
-        source === "@obsidion/front-core" &&
-        owner === path.join(walletDir, "src/app/sessionTasks.ts")
+        source === "@obsidion/front-core/headless" &&
+        owner === path.join(walletDir, "../wallet-features/src/flows/sessionFront.ts")
       ) {
         return path.join(fixtures, "backup-rotations.ts")
       }
-      if (source === "@obsidion/front-core" && capacityReaders.has(owner)) {
+      if (/^@obsidion\/front-core(\/headless)?$/.test(source) && capacityReaders.has(owner)) {
         return path.join(fixtures, "capacity.ts")
       }
       // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.
@@ -126,7 +126,8 @@ export function flowFixturePlugin(walletDir) {
       // The Passkeys sheet and Home's card read the backup fixture's saved attempt.
       if (
         rotationReaders.has(owner) &&
-        resolved?.id === path.join(walletDir, "src/features/backupPasskey/backupRotations.ts")
+        resolved?.id ===
+          path.join(walletDir, "../wallet-features/src/flows/backupPasskey/useBackupRotations.ts")
       ) {
         return path.join(fixtures, "backup-rotations.ts")
       }

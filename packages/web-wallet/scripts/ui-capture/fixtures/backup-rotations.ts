@@ -3,11 +3,11 @@ import {
   rotationView as liveRotationView,
   type BackupRotationRecord,
   type RecordSet,
-} from "@obsidion/front-core"
-import * as actual from "../../../src/features/backupPasskey/backupRotations"
+} from "@obsidion/front-core/headless"
+import * as actual from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import { backupFixture } from "./backup-passkey"
-export * from "@obsidion/front-core"
-export * from "../../../src/features/backupPasskey/backupRotations"
+export * from "@obsidion/front-core/headless"
+export * from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 
 /**
  * The open fixture's saved attempt, as the Passkeys modal reads it: a saved attempt's screen then
@@ -26,8 +26,8 @@ export const rotationView: typeof liveRotationView = (open) => {
   }))
 }
 
-export const useBackupRotation: typeof actual.useBackupRotation = (owner) => {
-  const saved = actual.useBackupRotation(owner)
+export const useBackupRotation: typeof actual.useBackupRotation = (session, owner) => {
+  const saved = actual.useBackupRotation(session, owner)
   const fixture = backupFixture()
   return fixture?.input.saved !== undefined ? fixture.input.saved : saved
 }

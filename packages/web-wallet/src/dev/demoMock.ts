@@ -7,8 +7,8 @@ import { bestEffort } from "@obsidion/core/errors"
 import type { BridgeInProvider, Session } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
 import type { PageScreens } from "../app/sessionDeps"
-import type { PageLoaders } from "../app/pageChain"
-import { acrossBridge } from "../session/walletChains"
+import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 
 export interface DemoMock {

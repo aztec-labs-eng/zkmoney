@@ -7,16 +7,22 @@ import {
   type SheetShellProps,
 } from "@obsidion/web-ds"
 import { BackupPasskeyRefusedError } from "@obsidion/passkey-web"
+import { useSession } from "../../../../session/session"
 import { useSubmit } from "../../../../ui/hooks"
 import { useDomEffect } from "../../../../ui/useDomEffect"
 import { failureLine } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
-import { reportFailureAnswered } from "../../backupFunnel"
+import { reportFailureAnswered } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { attentionLine, panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/FailedScreen/FailedScreen.copy"
 import styles from "./FailedScreen.module.css"
-import { failedSheet, placeUnder, type SheetKind, type SheetMove } from "./failedSheet"
-import { sendFailureReport } from "./failureReport"
+import {
+  failedSheet,
+  placeUnder,
+  type SheetKind,
+  type SheetMove,
+} from "@obsidion/wallet-features/backupPasskey/failedSheet"
+import { sendFailureReport } from "@obsidion/wallet-features/flows/backupPasskey/failureReport"
 
 function wordsOf(kind: SheetKind, error: unknown): Pick<SheetShellProps, "title" | "lead"> {
   switch (kind) {
@@ -42,13 +48,14 @@ function wordsOf(kind: SheetKind, error: unknown): Pick<SheetShellProps, "title"
 /** C1, C2, C4, C5 and C8: what failed, what it charged, and the way on. */
 export function FailedScreen({ screen, actions }: BackupScreenProps<"failed">) {
   const { failure, busy, checking, canCancel, inline } = screen
-  const { status, submit } = useSubmit(() => sendFailureReport(failure))
+  const { platform } = useSession().page
+  const { status, submit } = useSubmit(() => sendFailureReport(platform.errors, failure))
   const sheet = useRef<HTMLDivElement>(null)
   // It replaces the screen the user acted on, whose focus went with it.
   useDomEffect(() => sheet.current?.focus(), [])
 
   const place = placeUnder(screen.under)
-  const { kind, primary, secondary } = failedSheet(screen)
+  const { kind, primary, secondary } = failedSheet(screen, platform)
   const { title, lead } = wordsOf(kind, failure.error)
   const moves: Record<SheetMove, Omit<SheetAction, "testId">> = {
     retry: {
@@ -95,7 +102,7 @@ export function FailedScreen({ screen, actions }: BackupScreenProps<"failed">) {
     move && {
       ...moves[move],
       onClick: () => {
-        reportFailureAnswered(kind, move)
+        reportFailureAnswered(platform.telemetry, kind, move)
         moves[move].onClick()
       },
       disabled: busy || moves[move].disabled,

@@ -8,7 +8,7 @@ import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
 import { moveNowEta, selectHoldingRows, selectVaultSwappable } from "@obsidion/front-core"
 import type { HoldingWords } from "../../../config/env"
 import { etaPhrase } from "@obsidion/wallet-features/savings/savingsEta"
-import { useSavingsMoveTiming } from "../useSavingsMoveTiming"
+import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
 import copy from "@obsidion/wallet-features/savings/VaultDetails/VaultDetails.copy"
 import styles from "./VaultDetails.module.css"
 
@@ -36,11 +36,12 @@ export function VaultDetails({
   onMoveOut: () => void
   onClose: () => void
 }) {
-  const { savingsLine, device, page, vaultSwapTargets } = useSession()
+  const session = useSession()
+  const { savingsLine, device, page, vaultSwapTargets } = session
   const savings = useStore(savingsLine)
   const hidden = useStore(device, (s) => s.hideBalances)
   const now = useStore(page.wallClock)
-  const timing = useSavingsMoveTiming()
+  const timing = useSavingsMoveTiming(session)
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
     selectVaultSwappable(savings, targets, holdingId),
   )

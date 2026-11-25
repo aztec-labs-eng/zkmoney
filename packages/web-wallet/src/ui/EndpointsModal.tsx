@@ -1,7 +1,10 @@
 import { useState } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import type { WebWalletConfig } from "../config/env"
-import { useLeavingLosesTransaction } from "../features/operations/useOperations"
+import {
+  useLeavingLosesTransaction,
+  type OpenSession,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
 import type { EndpointKind } from "../config/endpointOverrides"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { EndpointFields, defaultHost, useEndpointEditor } from "./endpointsEditor"
@@ -22,9 +25,12 @@ type EndpointsModalProps = { config: WebWalletConfig; onClose: () => void; reloa
  * probed here: the boot gate checks the node against the RPC after the reload, and the enclave is
  * checked against L1 on first use.
  */
-export function EndpointsModal(props: EndpointsModalProps) {
+export function EndpointsModal({
+  session,
+  ...props
+}: EndpointsModalProps & { session: OpenSession }) {
   // Read live: the block lifts by itself once the transaction settles.
-  return <EndpointsDialog {...props} losesTransaction={useLeavingLosesTransaction()} />
+  return <EndpointsDialog {...props} losesTransaction={useLeavingLosesTransaction(session)} />
 }
 
 /** For a boot that failed before the wallet opened: nothing can be sending. */

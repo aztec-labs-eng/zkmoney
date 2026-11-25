@@ -7,7 +7,7 @@ import { openedSession, useSession } from "../../../session/session"
 import { useDomEffect } from "../../../ui/useDomEffect"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
-import { useKeepOpenNotice } from "../useOperations"
+import { useKeepOpenNotice } from "@obsidion/wallet-features/flows/operations/useOperations"
 import type { TabPlace } from "../TabLine"
 import copy from "@obsidion/wallet-features/operations/KeepOpenNotice.copy"
 import styles from "./KeepOpenNotice.module.css"
@@ -24,7 +24,7 @@ export function KeepOpenNotice() {
 }
 
 function Notice() {
-  const notice = useKeepOpenNotice()
+  const notice = useKeepOpenNotice(useSession())
   const phone = usePhoneLayout()
   const [shrunk, shrink] = useState<string>()
   const place: TabPlace = useSession().account ? "tab" : "page"

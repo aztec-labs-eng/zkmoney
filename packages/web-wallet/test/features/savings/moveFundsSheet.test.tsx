@@ -25,7 +25,6 @@ const state = vi.hoisted(() => ({
   quote: vi.fn(),
   move: vi.fn(),
   balance: 50n * 10n ** 18n,
-  timing: undefined as { releaseSeconds: (at: number) => number } | undefined,
   savingsMoveEta: vi.fn(),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -46,7 +45,9 @@ vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
 }))
 // A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
 const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
-vi.mock("../../../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: () => limits.cap }))
+vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
+  useTxAmountCap: () => limits.cap,
+}))
 vi.mock("../../../../wallet-features/src/limits/withdrawalLimit", () => ({
   withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
   sharesBurnLimitProblem: (shares: bigint, cap?: bigint) =>
@@ -94,9 +95,6 @@ vi.mock("../../../src/features/operations/OperationHandOff", () => ({
       </div>
     )
   },
-}))
-vi.mock("../../../src/features/savings/useSavingsMoveTiming", () => ({
-  useSavingsMoveTiming: () => state.timing,
 }))
 vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
@@ -220,7 +218,6 @@ beforeEach(() => {
   state.balance = 50n * 10n ** 18n
   limits.cap = 10n ** 30n
   limits.dollars = 10n ** 30n
-  state.timing = undefined
   state.savingsMoveEta.mockReset()
   handOff.mockReset()
   reported.mockReset()
