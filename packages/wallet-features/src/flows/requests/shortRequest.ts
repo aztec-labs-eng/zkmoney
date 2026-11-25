@@ -41,22 +41,27 @@ export function codePayload(code: ShareableRequest): Uint8Array | undefined {
 export type AnnounceDeps = ClaimSponsorDeps & { session: { page: Pick<Page, "prover"> } }
 
 /**
- * Publish a short link's payload of `kind` signed by its key: one sponsored call, no passkey. The
- * FPC subscription pays, folded into this tx when the account has none yet.
+ * Publish a code signed by its short link's key: one sponsored call, no passkey. The FPC
+ * subscription pays, folded into this tx when the account has none yet.
  */
 export async function announceCode(
   deps: AnnounceDeps,
   key: LinkKey,
   bytes: Uint8Array,
   op: OperationHandle,
-  kind = LinkKind.Request,
 ) {
   const { operationId } = op
   const { wallet, account, contractService } = deps
   const user = account.getAddress()
   const { fpcAddress, fpcArtifact, railId, policy, subscribe } =
     await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
-  const announce = await linkAnnounceInteraction(wallet, contractService, kind, key, bytes)
+  const announce = await linkAnnounceInteraction(
+    wallet,
+    contractService,
+    LinkKind.Request,
+    key,
+    bytes,
+  )
   const innerCalls = (await announce.request()).calls
   // The locator matches the rail's `ByAny` entry: no class witness.
   const common = { fpcAddress, fpcArtifact, railId, policy, user, innerCalls, classWitnesses: [] }

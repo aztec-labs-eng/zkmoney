@@ -43,6 +43,7 @@ import {
   createNode,
   Network,
   TokenService,
+  type DonationLink,
   type FpcRefuelService,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -214,8 +215,8 @@ export interface PageScreens {
   deposit?: DepositStart
   withdraw?: WithdrawStart
   pay?: PayStart
-  /** A link's code, and a visitor's or an account's page on a state. */
-  donate?: { code: string; state?: Partial<DonateState>; visitor?: boolean; creator?: boolean }
+  /** A link's donation, and a visitor's or an account's page on a state. */
+  donate?: { link: DonationLink; state?: Partial<DonateState>; visitor?: boolean }
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -351,7 +352,6 @@ export function openPage(
     }),
     sipaProcessingObserver: (deposits) => depositProcessing(page, deposits),
     ...createPageReads({ config, chain }, query, {
-      node: () => (node ??= createNode(config.nodeUrl, config.nodeApiKey)),
       bridgeOut: chain.bridgeOut,
       bridgeInProvider,
       loaders,

@@ -45,10 +45,7 @@ describe("the page's donation total", () => {
     const l1 = countingL1(DEPLOYED + 25_000n + SETTLED_BLOCKS)
     const tuple = { ...DEMO_OXIDE_TUPLE, deployedAtBlock: String(DEPLOYED) }
     const chain = testPageChain(config, testChain(), { tuple, deployment: DEMO_OXIDE_DEPLOYMENT })
-    const reads = createPageReads({ config, chain }, testQuery(), {
-      node: () => ({}) as never,
-      bridgeOut: chain.bridgeOut,
-    })
+    const reads = createPageReads({ config, chain }, testQuery(), { bridgeOut: chain.bridgeOut })
     const poll = async () => {
       const before = l1.getLogs
       vi.setSystemTime(Date.now() + 30_001)

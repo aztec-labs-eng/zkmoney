@@ -181,10 +181,7 @@ export function testPage(
     ...testCore(),
     config,
     chain,
-    ...createPageReads({ config, chain }, query, {
-      node: () => createNode(config.nodeUrl, config.nodeApiKey),
-      bridgeOut: chain.bridgeOut,
-    }),
+    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible,

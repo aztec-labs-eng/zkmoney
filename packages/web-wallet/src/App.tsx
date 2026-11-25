@@ -37,7 +37,6 @@ import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { DonateLanding } from "./features/donate/DonateLanding/DonateLanding"
 import { DonateScreen } from "./features/donate/DonateScreen/DonateScreen"
 import { DonationLookup } from "./features/donate/DonationLookup/DonationLookup"
-import { NewDonationScreen } from "./features/donate/NewDonationScreen/NewDonationScreen"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
 import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
@@ -387,7 +386,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                           </Route>
                         ))}
                         {/* A donation link: public, and a visitor signs up from it. */}
-                        <Route path="d/:code" element={<DonateLanding />}>
+                        <Route path="d" element={<DonateLanding />}>
                           <Route element={<BootHold />}>
                             <Route index element={<OnboardingScreen embedded />} />
                           </Route>
@@ -463,9 +462,6 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         />
                                       </Route>
                                       <Route path="connect" element={<ConnectReceiveScreen />} />
-                                      <Route element={<ActionGate action="requests" />}>
-                                        <Route path="d/new" element={<NewDonationScreen />} />
-                                      </Route>
                                       <Route path="contacts/:idOrTag" element={<ContactRoute />}>
                                         <Route
                                           path="send"
@@ -518,7 +514,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                 <Route element={<WalletGate />}>
                                   <Route element={<ActionGate action="withdraw" />}>
                                     <Route
-                                      path="d/:code/give"
+                                      path="d/give"
                                       element={
                                         <DonationLookup>
                                           {(found) => <DonateScreen {...found} />}

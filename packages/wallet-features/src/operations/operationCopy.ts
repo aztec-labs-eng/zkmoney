@@ -97,12 +97,6 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     },
     thrown: copy.requestLink.thrown,
   },
-  "donation-link": {
-    ...flows["donation-link"],
-    icon: "link",
-    outcome: "operation",
-    ...failures(false),
-  },
   "migration": {
     ...flows.migration,
     icon: "arrow.up.right",

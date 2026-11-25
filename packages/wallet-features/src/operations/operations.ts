@@ -21,7 +21,6 @@ export type OperationFlow =
   | "paylink-reclaim"
   | "deposit"
   | "request-link"
-  | "donation-link"
   | "migration"
   | "migration-arrival"
   | "savings"

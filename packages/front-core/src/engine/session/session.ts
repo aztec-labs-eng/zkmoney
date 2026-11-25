@@ -28,7 +28,6 @@ import { createBackupRotations, type UnreadableRotationRow } from "../backup/bac
 import { createBalanceStore, createBalances, type Balances } from "../balances/balances"
 import { savingsHoldingRef } from "../balances/holdings"
 import { createContacts } from "../contacts/contacts"
-import { createDonationLinks } from "../donations/donationLinks"
 import { createBridgeIns } from "../deposits/bridgeIns"
 import { createSipaDeposits, type SipaDeposit } from "../deposits/sipaDeposits"
 import { createXmtpCursors } from "../messaging/xmtpCursors"
@@ -229,7 +228,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       savingsHoldingRef(await deps.page.chain.holdings.read(), deps.page.config.holdings),
   })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
-  const donationLinks = signIn ? createDonationLinks({ db }) : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
   const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
   const account: AccountService | null =
@@ -273,7 +271,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     backupFunnel,
     moves,
     receiveCodes,
-    donationLinks,
     xmtpCursors,
     xmtpInbox,
     owedClaims: createOwedClaims({ db }),
@@ -419,8 +416,6 @@ export function openSession(deps: SessionDeps): Session {
     moves: core.moves,
     /** The account's Receive codes; a visitor has none. */
     receiveCodes: core.receiveCodes,
-    /** The donation links the account made; a visitor has none. */
-    donationLinks: core.donationLinks,
     /** The account's inbox cursors; a visitor has none. */
     xmtpCursors: core.xmtpCursors,
     /** The account's XMTP inboxes on this device; a visitor has none. */

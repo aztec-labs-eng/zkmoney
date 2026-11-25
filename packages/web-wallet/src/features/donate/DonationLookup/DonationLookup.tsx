@@ -1,13 +1,11 @@
 /**
- * A `/d/<code>`'s donation and the withdrawal token's decimals, read before its page shows: the
- * boot splash until the link's announce tx lands, a notice for a code that names no donation.
+ * A `/d?to=…&title=…`'s donation and the withdrawal token's decimals, read before its page shows: a
+ * notice for a query that names no donation, the boot splash until the decimals are read.
  */
 import type { ReactNode } from "react"
-import { useParams } from "react-router-dom"
-import { bytesToHex } from "viem"
-import { UNREAD } from "@obsidion/front-core"
+import { useSearchParams } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
-import { decodeLinkFragment, LinkKind, type DonationLink } from "@obsidion/sdk"
+import { donationFromQuery, type DonationLink } from "@obsidion/sdk"
 import { donationDecimals } from "@obsidion/wallet-features/donate/donationAmounts"
 import { useSession } from "../../../session/session"
 import { BootSplash } from "../../../ui/PxeBoot"
@@ -15,25 +13,23 @@ import copy from "./DonationLookup.copy"
 import styles from "./DonationLookup.module.css"
 
 export function DonationLookup({
-  code,
+  link,
   children,
 }: {
-  /** A dev mock's code; the route's `:code` otherwise. */
-  code?: string
+  /** A dev mock's donation; the route's query otherwise. */
+  link?: DonationLink
   children: (found: { link: DonationLink; decimals: number }) => ReactNode
 }) {
   const { page } = useSession()
-  const route = useParams().code
-  const decoded = decodeLinkFragment(code ?? route ?? "")
-  const seed = decoded?.kind === LinkKind.Donation ? decoded.seed : undefined
-  const link = useStore(seed ? page.donationLink(bytesToHex(seed)) : UNREAD)
+  const [search] = useSearchParams()
+  const found = link ?? donationFromQuery(search)
   const decimals = donationDecimals(useStore(page.chain.oxideTuple))
-  if (!seed)
+  if (!found)
     return (
       <div className="ww-flow" data-testid="donate-unreadable">
         <p className={styles.unreadable}>{copy.unreadable}</p>
       </div>
     )
-  if (link.status !== "ready" || !link.value || decimals === undefined) return <BootSplash />
-  return children({ link: link.value, decimals })
+  if (decimals === undefined) return <BootSplash />
+  return children({ link: found, decimals })
 }

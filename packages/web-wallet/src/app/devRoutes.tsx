@@ -15,7 +15,6 @@ import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/
 import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
 import { DonateScreen } from "../features/donate/DonateScreen/DonateScreen"
 import { DonationLookup } from "../features/donate/DonationLookup/DonationLookup"
-import { NewDonationScreen } from "../features/donate/NewDonationScreen/NewDonationScreen"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "../features/registration/askRules"
 import copy from "./devRoutes.copy"
@@ -238,7 +237,6 @@ const DONATE_MOCKS = {
   "page-other": { group: DONATE, about: "Other: $250 typed" },
   "page-over": { group: DONATE, about: "Other: over the per-donation limit" },
   "page-terms": { group: DONATE, about: "Account: terms ticked, Donate $50" },
-  "creator": { group: DONATE, about: "New link: three saved links, one of each state" },
 } satisfies Record<string, MockListing>
 
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
@@ -288,11 +286,10 @@ export function DevMock({
   if (area === "donate") {
     const donate = screens.donate
     if (!donate) return <p className="ww-move-landing">{copy.notSeeded}</p>
-    if (donate.creator) return <NewDonationScreen />
     const ignore = () => undefined
     const visitor = donate.visitor ? { onLogIn: ignore, onCreate: ignore } : undefined
     return (
-      <DonationLookup code={donate.code}>
+      <DonationLookup link={donate.link}>
         {(found) => <DonateScreen {...found} start={donate.state} visitor={visitor} />}
       </DonationLookup>
     )

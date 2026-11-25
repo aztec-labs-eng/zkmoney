@@ -3,7 +3,6 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   createPublicClient,
   erc20Abi,
-  hexToBytes,
   http,
   type Address,
   type Chain,
@@ -19,10 +18,8 @@ import {
   type WithdrawalExecutor,
   donationSource,
   donationTally,
-  type DonationLink,
   type DonationTally,
   readEthUsd,
-  resolveShortDonation,
 } from "@obsidion/sdk"
 import {
   createChainReads,
@@ -275,8 +272,6 @@ export interface PageLoaders {
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
   /** What a donation link's recipient has received through the zk.money portal. */
   donationTotal: (recipient: Address) => Promise<DonationTotal>
-  /** The donation a short link's seed stands for. */
-  donationLink: (seed: Uint8Array) => Promise<DonationLink | undefined>
   /** A tag's Registry resolution. */
   resolveTag: TagResolver
 }
@@ -289,9 +284,6 @@ export interface DonationTotal {
 
 /** How often a shown donation total is read again. */
 const DONATION_TOTAL_REFRESH_MS = 30_000
-
-/** How often a donation link whose announce tx hasn't landed is looked up again. */
-const DONATION_LINK_RETRY_MS = 5_000
 
 /** The page's bridge and L1-address Services and Queries, each built once. */
 export type PageReads = ReturnType<typeof createPageReads>
@@ -307,8 +299,6 @@ export function createPageReads(
   facts: PageFacts,
   query: QueryFactory,
   dev: {
-    /** The page's own node client, for the reads a visitor's page makes. */
-    node: () => Pick<AztecNode, "getPrivateLogsByTags">
     /** The bridge-out providers the page builds, by id; the queries price asks on them. */
     bridgeOut: BridgeOutBuilder
     bridgeInProvider?: BridgeInProvider
@@ -410,21 +400,6 @@ export function createPageReads(
           return tally.read()
         }),
       poll: DONATION_TOTAL_REFRESH_MS,
-    }),
-    /**
-     * The donation a short link's seed (hex) stands for; undefined until its announce tx lands, so
-     * it is looked up again until then. A visitor has no contract service: the SDK reads its
-     * bundled locator class.
-     */
-    donationLink: query<[seedHex: Hex], DonationLink | undefined>("donationLink", {
-      load: (seedHex) => {
-        const seed = hexToBytes(seedHex)
-        return loaders.donationLink
-          ? loaders.donationLink(seed)
-          : resolveShortDonation({ node: dev.node() }, seed)
-      },
-      poll: DONATION_LINK_RETRY_MS,
-      final: (link) => link !== undefined,
     }),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,

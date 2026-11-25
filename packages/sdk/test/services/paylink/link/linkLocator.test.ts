@@ -4,7 +4,6 @@ import {
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
-import { computeSiloedPrivateLogFirstField } from "@aztec-labs/stdlib/hash"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   bundledLinkLocator,
@@ -16,7 +15,6 @@ import {
   linkKeyFromSecret,
   linkLocatorAddresses,
   linkSecret,
-  linkTag,
   MAX_LINK_PAYLOAD_BYTES,
   openLinkPayload,
   randomLinkKey,
@@ -111,15 +109,6 @@ async function locatorService(served: () => string | undefined = () => undefined
 }
 
 describe("LinkLocator classes", () => {
-  it("tags a donation link's log as every published link was tagged", async () => {
-    const [address] = await linkLocatorAddresses(bundledLinkLocator)
-    const tag = await linkTag(await linkSecret(LinkKind.Donation, seed))
-    // A changed separator or kind strands every link already published.
-    expect((await computeSiloedPrivateLogFirstField(address!, tag)).toString()).toBe(
-      "0x1fc09a4c237d65d72c51988d2c6df33da6f6a265e046b76044cf1e7699ab6d3e",
-    )
-  })
-
   it("looks under every class the locator has had, the bundled instance first", async () => {
     const service = await locatorService()
     const bundled = await getContractInstanceFromInstantiationParams(service.artifact, {

@@ -32,7 +32,6 @@ const REPORT_CONTEXT: Partial<Record<string, string>> = {
   "paylink-create": "paylink:create",
   "deposit": "deposit:resolve",
   "request-link": "request-link:create",
-  "donation-link": "donation-link:create",
 }
 
 function failureText(

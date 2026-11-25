@@ -522,7 +522,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "paylink-refund",
     // proving_leave_prompted over a request link's or a migration's operation.
     "request-link",
-    "donation-link",
     "migration",
     "migration-arrival",
   ),
