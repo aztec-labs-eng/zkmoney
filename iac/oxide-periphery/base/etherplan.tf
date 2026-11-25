@@ -5,6 +5,10 @@ resource "aws_kms_key" "etherplan" {
   description             = "zk.money ${var.environment} Etherplan plan and journal encryption"
   deletion_window_in_days = 30
   enable_key_rotation     = true
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_kms_alias" "etherplan" {
