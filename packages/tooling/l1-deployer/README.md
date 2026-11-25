@@ -1,0 +1,82 @@
+# @obsidion/l1-deployer
+
+Deploys zk.money's half of the Oxide periphery: the Etherplan root of the app's L1 contracts, the records of its units, the app manifest, the resolver operator, the relayers and the L1 observer. Oxide keeps the bridge factory, the Portals, the slim bridge and the TEE fleet, and publishes each environment's bridges in its bridges file (ZKM-2240). This package reads that file and never deploys an Oxide contract.
+
+The code is Oxide's deployer at c6806ecc: the app half that oxide#1678 deletes, and the generic modules that half calls. [COPIED.md](COPIED.md) lists every file with its Oxide path. Moved code stays as close to Oxide's text as the wallet allows, so it keeps Oxide's formatting ([.prettierrc](.prettierrc)).
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `etherplan/deployment/` | The root. It calls the moved modules with Oxide's call names and keys, so every logical ID, mixer and salt is the one Oxide's root gave ([test_root_reuse](src/test/test_root_reuse.ts)) |
+| `etherplan/modules/` | The moved modules. Their artifacts come from `@obsidion/l1-contracts` (`packages/l1-contracts/solidity/out`) |
+| `etherplan/.backend/<environment>.json` | The region and the confirmations. The Etherplan table, bucket and KMS key are facts of the environment's deploy target (`iac/oxide-periphery/ssm-facts.tf`) |
+| `environments/profiles/` | zk.money's four environments: Oxide's settings, with zk.money's account, region and CDN |
+| `environments/deployments/seeds/` | The account, feature, forwarding-table and name-core seeds, byte for byte from Oxide. Their units' catalog records hold their hashes. Bridge seeds stay in `vendor/oxide` |
+| `src/` | The commands (`src/cli.ts`), run as `node dist/cli.js <command>` after `pnpm build` |
+| `bash/` | The Terraform, Etherplan and image stages that the workflows run. The images build from their recipes in `packages/backend/images.json` (`bash/lib/service_images.sh`) |
+
+## Deploy targets
+
+The deployer works in Oxide environments: profiles, seeds, Etherplan workspaces, mixers, salts, catalog and record prefixes, the app manifest's URL and the observer's `deployment.environment.name` keep the Oxide ID. Every AWS and GitHub resource is named after the wallet target that deploys the environment, which `iac/oxide-periphery/targets.json` maps to its Oxide environment and tier (`src/lib/targets.ts`, `bash/lib/targets.sh`). The workflows take the target and resolve the Oxide environment once, into `TARGET_ENVIRONMENT`:
+
+| Target | Oxide environment | Tier |
+| --- | --- | --- |
+| `dev` | `v6-dev` | `dev` |
+| `devnext` | `devnext` | `dev` |
+| `staging` | `v6-staging` | `staging` |
+| `prod` | `v6-prod` | `prod` |
+
+The deployer reads the Etherplan backend and the records bucket from the target's facts, and plans the root with the state key `iac/envs/<target>/oxide-periphery/terraform.tfstate` in the tier's bucket (`iac/oxide-periphery/README.md`).
+
+## Inputs
+
+`iac/oxide-periphery/env.json` lists what the deployer reads for the environment, with Oxide's names; `iac/modules/oxide-periphery/{relayer,resolver}/env.json` list each relayer's and resolver's own. `load_aws_params` and `seed_aws_params` read and write them:
+
+| Entry | Where |
+| --- | --- |
+| A variable | SSM String `/obsidion/<tier>/oxide-periphery/<target>/deploy/<NAME>` (`deploy/l2/<rollup version>/<NAME>` for an L2 value) |
+| An environment secret | SSM SecureString at the same path, listed in `iac/secrets/manifest.json` |
+| A fact | The root's output at `/obsidion/<tier>/facts/oxide-periphery/<target>/<fact>` |
+| A relayer or resolver secret | Secrets Manager `zkmoney-<relayer\|resolver>-<target>-<unit ID>/<secret name>`, in the container that the unit's module creates |
+
+## Choices made when moving the code
+
+- **One Terraform root.** Oxide ran each service from its own root and state. Here every service is a module of `iac/oxide-periphery`, so each stage plans that root with only its own release input and refuses a plan that changes another service (`bash/lib/periphery_root.sh`). The resolver's foundation and runtime are one module, and so are a relayer's. Their outputs keep Oxide's names, nested under `resolver`, `relayers` and `l1_observer`; the stages unnest them into Oxide's output shape.
+- **The root owns the resolver gateway's capacity and domains** (`iac/oxide-periphery/services.tf`). The profiles drop `resolverGateway`, and the operator stage no longer passes capacity, zone or domains.
+- **The app manifest** goes to the tier's config CDN, `https://cdn.<zone>/manifest/v<major>/<environment>/` (the profile's `domain`). Its first publication copies Oxide's files, checked by SHA-256 (`copy_oxide_manifest`).
+- **Pinned artifacts.** The resolver circuit's hashes come from `packages/contracts/pinned/pins.json`, whose SHA-256 values are those of Oxide's pinned files, and the Broadcaster artifact from what `@obsidion/contracts` extracts.
+- **Images** are built from the wallet's checkout with the recipes in `packages/backend/images.json` (one Dockerfile, one stage per service), without Oxide's registry cache, pushed under `git-<commit>`, and released by digest.
+- **Not moved:** the bridge factory, Portal, TEE fleet and nightly code, the legacy backfills, Oxide's `build_*` commands (`@obsidion/l1-contracts` builds the contracts), and the scripts that prepared Oxide's yarn workspace for an image build.
+
+## A local root
+
+`run_local_root` deploys this root on the L1 of a local Aztec network, for the bridges that Oxide's `run_local_bridges` deployed there (`vendor/oxide/deployer/docs/local-bridges.md`). It uses no AWS account, catalog or Etherplan backend, and the first Anvil account deploys and owns everything, as in Oxide's local run:
+
+```sh
+aztec start --local-network
+# In vendor/oxide/deployer, or an Oxide checkout at the vendor pin:
+corepack yarn deploy run_local_bridges dist/local-bridges dai usdc
+# Here, after pnpm build:
+node dist/cli.js run_local_root out/local-root <oxide>/dist/local-bridges/local-bridges.json
+```
+
+`ETH_RPC_URL` and `AZTEC_NODE_URL` default to `http://127.0.0.1:8545` and `http://127.0.0.1:8080`. The command checks that the node, the L1 and `local-bridges.json` agree on the chain and the rollup version. It writes the `local` environment it derived (a profile, a forwarding table that lists every bridge, and a name core paid in `dai`, else the first bridge), `root.ethpvars`, and `local-root.json`: the chain, the owner, the price feed, and the addresses of each bridge's gadgets, the channel, the accounts, the forwarding table and the name core. The Etherplan workspace and unit IDs carry a tag of the bridges file and the chain's genesis, so a second run on the same chain deploys nothing, and a new chain or new bridges get a new set. Do not delete `etherplan/deployment/.etherplan/local-<tag>` while its chain runs: Etherplan's signer registry in `~/.etherplan/local-signers` still names that workspace's journal, and later applies stop.
+
+The name core takes v6-dev's terms and the first Anvil account is the NameRegistry's domain owner, unless the options override them:
+
+| Option | What it sets |
+| --- | --- |
+| `--registration-fee WEI` | The controller's `REGISTRATION_FEE`, in the fee token's base units |
+| `--registration-min WEI` | The controller's `REGISTRATION_MIN`, the least a deposit holds beyond the fee |
+| `--domain-owner ADDRESS` | The NameRegistry's domain owner, whose signed terms the controller takes instead of its own |
+
+The controller holds one schedule. Other schedules, such as the account service's earned-tag terms, are terms that the domain owner signs per registration. A local seed may set a minimum at or below the fee, as the account service's schedules do, because the controller only requires a deposit of at least the minimum plus the fee. The checked-in seeds keep requiring a minimum above the fee. Overrides change the tag, so each set gets its own units and workspace.
+
+## Tests
+
+```sh
+pnpm --filter @obsidion/l1-deployer test
+```
+
+They are Oxide's tests of the moved code, run against `v6-staging`, whose settings match those of Oxide's `dev` profile that they used. `test_root_reuse` loads this root and `vendor/oxide`'s slim root with the inputs in `src/test/fixtures/root-inputs.json`, and checks that together they hold every resource of Oxide's root at c6806ecc (`src/test/fixtures/oxide-c6806ecc-root.json`) under the same logical ID, salt and arguments.

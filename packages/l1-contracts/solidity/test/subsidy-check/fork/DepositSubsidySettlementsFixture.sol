@@ -72,7 +72,7 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
   }
 
   function _applyDepositPolicy(DepositSubsidy _subsidy, string memory _bridge) internal {
-    string memory json = _seed(_bridge);
+    string memory json = _bridgeSeed(_bridge);
     uint256 profit = vm.parseJsonUint(json, ".policies.deposits.targetRelayerProfit");
     uint256 cap = vm.parseJsonUint(json, ".policies.deposits.maxSubsidyPerOperation");
     uint256 minCredit = vm.parseJsonUint(json, ".policies.deposits.minCreditedAmount");

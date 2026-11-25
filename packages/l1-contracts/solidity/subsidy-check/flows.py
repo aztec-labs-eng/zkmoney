@@ -18,9 +18,11 @@ from dataclasses import dataclass
 
 import gas_rows
 
-ROOT = pathlib.Path(__file__).resolve().parents[4] / "vendor" / "oxide"
-PROFILES = ROOT / "environments" / "profiles"
-SEEDS = ROOT / "environments" / "deployments" / "seeds"
+ROOT = pathlib.Path(__file__).resolve().parents[4]
+# Oxide keeps the profiles and the bridge seeds; zk.money's deployer holds the name-core and forwarding-table seeds.
+PROFILES = ROOT / "vendor" / "oxide" / "environments" / "profiles"
+BRIDGE_SEEDS = ROOT / "vendor" / "oxide" / "environments" / "deployments" / "seeds"
+SEEDS = ROOT / "packages" / "tooling" / "l1-deployer" / "environments" / "deployments" / "seeds"
 OXIDE_CONSTANTS = pathlib.Path(__file__).resolve().parents[1] / "src" / "periphery" / "ZkMoneyConstants.sol"
 
 
@@ -183,7 +185,7 @@ def mainnet_envs() -> list[str]:
 
 
 def _bridge(env: str, key: str, tag: str) -> pathlib.Path | None:
-    bridges = SEEDS / env / "bridges"
+    bridges = BRIDGE_SEEDS / env / "bridges"
     default = bridges / f"brg-{key}-{tag}.json"
     if default.exists():
         return default
@@ -264,7 +266,7 @@ def withdrawal_flows() -> tuple[list[WithdrawalFlow], list[str], list[str]]:
     gas = gas_rows.withdrawal_rows()
     found, problems, notes = [], [], []
     for env in mainnet_envs():
-        for bridge in sorted((SEEDS / env / "bridges").glob("*.json")):
+        for bridge in sorted((BRIDGE_SEEDS / env / "bridges").glob("*.json")):
             where = f"{env} {bridge.name}"
             seed = json.loads(bridge.read_text())
             deployment = seed.get("deployment", {})

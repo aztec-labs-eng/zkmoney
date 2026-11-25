@@ -40,6 +40,7 @@
     "@obsidion/core": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/front-core": "workspace:*",
+    "@obsidion/l1-deployer": "workspace:*",
     "@obsidion/l2-contracts-deployer": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",

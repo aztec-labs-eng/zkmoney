@@ -60,7 +60,8 @@ fs_permissions = [
   { access = "read", path = "./test/fixtures" },
   { access = "read", path = "../../../vendor/oxide/l1-contracts/test/fixtures" },
   { access = "read", path = "./subsidy-check" },
-  { access = "read", path = "../../../vendor/oxide/environments" }
+  { access = "read", path = "../../../vendor/oxide/environments" },
+  { access = "read", path = "../../tooling/l1-deployer/environments" }
 ]
 
 [fmt]
