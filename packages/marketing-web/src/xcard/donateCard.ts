@@ -205,7 +205,7 @@ export function mountDonateCard(options: DonateCardOptions): void {
   }
 
   const copyStatus = () => {
-    if (!copied) return el("div", "hint", copy.tapToCopy)
+    if (!copied) return el("div", "hint")
     if (copied.ok) return el("div", "hint", copy.pasteToDonate)
     const field = el("input", { className: "copy-field", readOnly: true, value: copied.url })
     field.addEventListener("focus", () => field.select())

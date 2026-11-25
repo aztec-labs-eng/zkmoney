@@ -341,6 +341,7 @@ body {
 .hint {
   display: grid;
   gap: 4px;
+  min-height: 20px;
   color: #bfc2d7;
   font: 15px/20px var(--sen);
   text-align: center;
@@ -348,7 +349,7 @@ body {
 
 .post-link {
   color: #fdfdfd;
-  font: 700 18px/24px var(--sen);
+  font: 700 17px/23px var(--sen);
   text-align: center;
 }
 
