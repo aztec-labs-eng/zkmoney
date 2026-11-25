@@ -4,6 +4,7 @@ packages:
   - packages/metrics-policy
   - packages/config-client
   - packages/passkey-web
+  - packages/ohttp
   - packages/contracts
   - packages/oxide-build
   - packages/sdk

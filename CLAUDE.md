@@ -186,6 +186,7 @@ packages/
   service-runtime/   — Backend boot-time runtime (@obsidion/service-runtime): SSM secrets, FPC password assertion, and retry helper. Node-only; imported by backend deploy and service packages through explicit subpaths.
   metrics-policy/    — Shared web metrics build/deployment policy (@obsidion/metrics-policy): target stamping, artifact checks, and environment-separation audit. Tooling-only; not the metrics API.
   passkey-web/       — Browser passkey policy + WebAuthn ceremony (@obsidion/passkey-web): posture, route and slot rules, the gates, refusals and copy, the ceremony drivers, an Aztec-free MSK derivation. Depends on core and @noble/curves only. Taken by web-wallet; NEVER sdk/front-core. See "Where the passkey-web leaf sits" below.
+  ohttp/             — Oblivious HTTP and Binary HTTP codec (@obsidion/ohttp), shared by the wallet client and the OHTTP gateway. No network code. Depends on @hpke/core only. front-core, the web fronts and backend services may import it; NEVER contracts/sdk.
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
@@ -305,6 +306,7 @@ new code parses, fetches, or maps a config profile          → config-client
 validates or fetches an Oxide deployment manifest           → core/oxide
 browser passkey policy or a WebAuthn ceremony shared by
   the web fronts                                            → passkey-web
+OHTTP/BHTTP codec shared by the client and the gateway      → ohttp
 new code touches .nr / Noir / contract codegen / artifact loader
   (ContractService, ServiceContractBase)                    → contracts
 calls contract.methods.X() or models on-chain types         → sdk
