@@ -166,7 +166,7 @@ export default migrated({
     "test/features/onboarding/pending/registrationDepositState.test.ts",
     "test/features/registration/signupStash.test.ts",
     "test/features/registration/pastUser/pastUserClaim.test.ts",
-    "test/features/registration/pastUser/pastUser.test.ts",
+    "test/platform/pastUser/pastUserProver.test.ts",
     "test/features/onboarding/signupFlow.test.ts",
     "test/features/registration/tagPickFlow.test.ts",
     "test/features/registration/nameAvailability.test.ts",

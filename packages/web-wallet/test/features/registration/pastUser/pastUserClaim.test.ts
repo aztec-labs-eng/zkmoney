@@ -20,14 +20,20 @@ describe("claimPastUser", () => {
     prove,
   })
   beforeEach(() => {
-    prove.mockReset().mockResolvedValue(proved)
+    prove.mockReset().mockResolvedValue({ listed: true, ...proved })
     claim.mockReset().mockResolvedValue({ status: "created" })
   })
 
   it("proves for this account's bootstrap key and submits only the proof", async () => {
-    await claimPastUser("0x5151", deps())
+    await expect(claimPastUser("0x5151", deps())).resolves.toBe(true)
     expect(prove).toHaveBeenCalledWith({ signature: "0x5151", owner: OWNER })
     expect(claim).toHaveBeenCalledWith(proved)
+  })
+
+  it("spends nothing when the old wallet is off the list", async () => {
+    prove.mockResolvedValue({ listed: false })
+    await expect(claimPastUser("0x5151", deps())).resolves.toBe(false)
+    expect(claim).not.toHaveBeenCalled()
   })
 
   it("reports a nullifier that was already spent", async () => {
