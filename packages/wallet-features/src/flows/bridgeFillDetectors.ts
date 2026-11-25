@@ -1,16 +1,17 @@
 import type { Address } from "viem"
-import { acrossFills, type BridgeFillDetector } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../config/env"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
+import { acrossFills, type BridgeFillDetector } from "@obsidion/front-core/headless"
+
+/** What the detectors read of the profile: its Across bridge's spoke pool. */
+export interface FillDetectorConfig {
+  features: { across?: { spokePool?: string } }
+}
 
 /** The profile's bridges whose fills a funding receipt is read for. */
-export function bridgeFillDetectors(
-  config: Pick<WebWalletConfig, "features">,
-): BridgeFillDetector[] {
-  const spokePool = acrossBridge(config)?.spokePool
+export function bridgeFillDetectors(config: FillDetectorConfig): BridgeFillDetector[] {
+  const spokePool = config.features.across?.spokePool
   return spokePool ? [acrossFills([spokePool as Address])] : []
 }
 
 /** Whether the profile names a bridge whose fills a funding receipt is read for. */
-export const readsBridgeFills = (config: Pick<WebWalletConfig, "features">) =>
+export const readsBridgeFills = (config: FillDetectorConfig) =>
   bridgeFillDetectors(config).length > 0

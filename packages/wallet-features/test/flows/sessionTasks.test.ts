@@ -65,7 +65,7 @@ function open(signedIn: boolean, parts = {} as FrontWork["parts"]) {
         operations.interruptedSweep,
         ...(account ? [account.scan.task, account.paylinks.task] : []),
       ],
-      named: { registrationDetection: detection },
+      named: { registrationDetection: detection } as FrontWork["named"],
       parts,
       started() {},
       close() {},

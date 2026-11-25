@@ -90,7 +90,7 @@ import { IconStack } from "../../../ui/IconStack/IconStack"
 import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
-import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { bridgeRoutes } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import {

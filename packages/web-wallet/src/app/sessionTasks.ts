@@ -1,0 +1,53 @@
+/**
+ * The web's part of a session: wallet-features' `sessionFront` over the page, with what only the
+ * web has and the parts it types itself. `openSession` takes it through its deps, so `session/`
+ * imports no feature.
+ */
+import { sessionFront, type FrontPorts } from "@obsidion/wallet-features/flows/sessionFront"
+import type { SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
+import { backupPasskeySettingsEnabled } from "../config/features"
+import { isDemoMode } from "../dev/demoFlag"
+import { contractAddresses } from "../session/contractAddresses"
+import { signedInAccount } from "../session/session"
+import { reloadIfSessionSwitched } from "../session/sessionReload"
+import { markWalletOpened } from "../platform/storage/deviceKeys"
+import { buildBackupAddDeps, buildBackupFlowDeps } from "./backupPasskeyRuntime"
+import type { Page } from "./sessionDeps"
+import { signInDeps } from "./signInDeps"
+
+/** What only the web has, which the shared front reads: the web runs every Task group. */
+export const webPorts = (): FrontPorts => ({
+  catchUp: {
+    signInDeps,
+    applySnapshot: (session, snapshot) => signedInAccount(session).apply(snapshot),
+    reload: reloadIfSessionSwitched,
+  },
+  backupPasskeyDeps: { add: buildBackupAddDeps, flow: buildBackupFlowDeps },
+  backupPasskeySettings: backupPasskeySettingsEnabled,
+  demo: isDemoMode(),
+  markWalletOpened,
+})
+
+/** Builds the web's part of each session over `page`, with `ports`, and adds the page's own parts. */
+export function webFront(page: Page, ports: FrontPorts = webPorts()): SessionFront {
+  return (core, account, shared) => {
+    const work = sessionFront(page, ports, core, account, shared)
+    const { wallet, contractService } = core.deps
+    return {
+      ...work,
+      // Assigned, not spread: a spread would read every part the shared front builds on its first read.
+      parts: Object.assign(work.parts, {
+        auth: page.auth,
+        device: page.device,
+        sessionLock: page.sessionLock,
+        signup: page.signup,
+        pastUser: page.pastUser,
+        claims: page.claims,
+        onboardingMock: page.onboardingMock,
+        demoDepositAddress: page.demoDepositAddress,
+        /** The contracts the settings list, read while a view subscribes. */
+        contractAddresses: contractAddresses(page.query, { contractService, wallet }),
+      }),
+    }
+  }
+}

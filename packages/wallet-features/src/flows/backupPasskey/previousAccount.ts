@@ -5,19 +5,24 @@ import {
   type PreviousAccountReads,
 } from "./previousAccountWatcher"
 
+/** A rotated wallet's previous account, whose history its own scans read. */
+export interface PreviousAccountDeps {
+  /** Where the search for the account stands. */
+  readonly state: PreviousAccountWatcher["state"]
+  /** Serves the session whose parts these are; the answer lets go of it. */
+  serve(parts: PreviousAccountParts): () => void
+  /** Finds the account and saves it for the feed and the bell; undefined while there is none. */
+  locate(wallet: ObsidionWallet): Promise<string | undefined>
+  /** The account once the PXE can read its events; undefined while there is none. */
+  registeredAddress(wallet: ObsidionWallet): Promise<string | undefined>
+  /** Records the deposits it was paid, claiming nothing; answers whether the scan read all. */
+  readHistory(wallet: ObsidionWallet): Promise<boolean>
+}
+
 declare module "@obsidion/front-core/headless" {
   interface SignInDeps {
     /** A rotated wallet's previous account, whose history its own scans read. */
-    previousAccount?: {
-      /** Serves the session whose parts these are; the answer lets go of it. */
-      serve(parts: PreviousAccountParts): () => void
-      /** Finds the account and saves it for the feed and the bell; undefined while there is none. */
-      locate(wallet: ObsidionWallet): Promise<string | undefined>
-      /** The account once the PXE can read its events; undefined while there is none. */
-      registeredAddress(wallet: ObsidionWallet): Promise<string | undefined>
-      /** Records the deposits it was paid, claiming nothing; answers whether the scan read all. */
-      readHistory(wallet: ObsidionWallet): Promise<boolean>
-    }
+    previousAccount?: PreviousAccountDeps
   }
 }
 
