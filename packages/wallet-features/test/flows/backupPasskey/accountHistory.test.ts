@@ -327,6 +327,11 @@ describe("the bell's view of the earlier address", () => {
     })
   })
 
+  it("is unread while a check runs or the rotations are unread, never none", () => {
+    expect(view({ ...FOUND, checking: true })).toBe("unread")
+    expect(previousMoveOf(selectAccountHistory(FOUND, undefined, "loading"))).toBe("unread")
+  })
+
   it("is none where this session cannot move the funds, and with no event", () => {
     expect(view({ ...FOUND, signs: false })).toBeUndefined()
     expect(previousMoveOf({ kind: "none" })).toBeUndefined()

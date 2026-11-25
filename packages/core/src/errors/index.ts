@@ -151,6 +151,8 @@ export type ErrorCode =
   | "backupPasskey.upgradeUnfinished"
   /** Only the account's first passkey signs on an older network, and the session's is a backup. */
   | "backupPasskey.firstPasskeyRequired"
+  /** The approval given ahead no longer covers a move's send: its intent is used, or not one it signed. */
+  | "backupPasskey.coverSpent"
   | "config.invalid"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"

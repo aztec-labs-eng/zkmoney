@@ -721,59 +721,28 @@ function answerOf(record: BackupRotationRecord, drive?: RotationDrive): Answer {
   }
 }
 
-/**
- * A saved add on its tracker, for Settings' row: waiting at Approve or Pay, on the
- * network (`delayed` once the sheet says so), or on the last approval.
- */
-export type AddStep =
-  | { kind: "resume" }
-  | { kind: "adding"; leftMs?: number; delayed?: true }
-  | { kind: "finish" }
-
-/** What a step reads; the time left needs all of it. */
-export interface AddStepInput {
-  drive?: RotationDrive
-  funding?: BackupFundingRow
-  release?: BackupAddRelease
-  now?: number
-}
-
 /** The saved add's screen as its sheet reads it before any tap; none without one, or dismissed. */
-function savedScreen(saved: BackupRotationState, input: AddStepInput): RotationScreen | undefined {
+function savedScreen(
+  saved: BackupRotationState,
+  drive?: RotationDrive,
+): RotationScreen | undefined {
   if (saved === null || typeof saved !== "object" || dismissed(saved)) return undefined
-  const answer = answerOf(saved, driveOf(saved, input.drive))
+  const answer = answerOf(saved, driveOf(saved, drive))
   const idle: Context = { busy: false, checking: false, canCancel: false }
-  return recordScreen(saved, { keys: undefined, ...input, busy: false }, answer, idle)
+  return recordScreen(saved, { keys: undefined, busy: false }, answer, idle)
 }
 
 /**
- * The step the saved add's sheet opens on, read through the sheet's own screen; none once the add
- * ended or stopped off the tracker.
+ * Settings' Passkeys badge: `finishSetup` while the saved add's sheet, read before any tap, opens on
+ * its tracker (Approve or Pay, the network, or the last approval), else `pending` for any saved add
+ * but a finished one the user left.
  */
-export function selectAddStep(
-  saved: BackupRotationState,
-  input: AddStepInput = {},
-): AddStep | undefined {
-  const screen = savedScreen(saved, input)
-  switch (screen?.id) {
-    case "approve":
-      // A payment whose prompt or proof is out goes on without the user.
-      return screen.sending ? { kind: "adding" } : { kind: "resume" }
-    case "adding":
-      if (screen.delay) return { kind: "adding", delayed: true }
-      return screen.timing ? { kind: "adding", leftMs: screen.timing.leftMs } : { kind: "adding" }
-    case "finish":
-      if (screen.ask && !screen.approving) return { kind: "finish" }
-      return screen.delay ? { kind: "adding", delayed: true } : { kind: "adding" }
-    default:
-      return undefined
-  }
-}
-
-/** Settings' Passkeys badge: the add's tracker, else any saved add but a finished one the user left. */
 export function selectAddBadge(saved: BackupRotationState): "finishSetup" | "pending" | undefined {
-  if (selectAddStep(saved)) return "finishSetup"
-  return typeof saved === "object" && saved !== null && !dismissed(saved) ? "pending" : undefined
+  const screen = savedScreen(saved)
+  if (!screen) return undefined
+  return screen.id === "approve" || screen.id === "adding" || screen.id === "finish"
+    ? "finishSetup"
+    : "pending"
 }
 
 /**
@@ -812,7 +781,7 @@ export function selectSheetClose(
   saved: BackupRotationState,
   drive?: RotationDrive,
 ): "closes" | "holds" | "asks" {
-  const screen = savedScreen(saved, { drive })
+  const screen = savedScreen(saved, drive)
   if (screen?.id !== "approve" && screen?.id !== "adding" && screen?.id !== "finish")
     return "closes"
   return offersClose(screen) ? "holds" : "asks"

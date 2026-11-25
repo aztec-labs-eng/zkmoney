@@ -3,11 +3,9 @@ import { InfoBox, KeyStatusRow, SheetCard, SheetShell, type SheetAction } from "
 import { fmt } from "../../../../lib/fmt"
 import { useDomLayoutEffect } from "../../../../ui/useDomEffect"
 import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { AddTracker, retryAction } from "../AddTracker/AddTracker"
+import { AddTracker, retryAction, savedLine } from "../AddTracker/AddTracker"
 import { stepCounter } from "../AddTracker/trackerSteps"
-import { MoveFundsSheet } from "../MoveFundsScreen/MoveFundsScreen"
-import moveCopy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
-import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import { MoveFundsScreen } from "../MoveFundsScreen/MoveFundsScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 
 /**
@@ -36,13 +34,7 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
     const key = screen.savedIn !== undefined && "securityKey" in screen.savedIn
     const kind = key ? copy.kind.key : copy.kind.passkey
     // A resumed attempt says where the backup is, not when it was saved.
-    const savedDetail = screen.savedJustNow
-      ? copy.saved
-      : screen.savedIn === undefined
-      ? undefined
-      : "securityKey" in screen.savedIn
-      ? trackerCopy.savedOnKey
-      : fmt(trackerCopy.savedIn, { manager: screen.savedIn.manager })
+    const savedDetail = screen.savedJustNow ? copy.saved : savedLine(screen.savedIn)
     // The browser's prompt names the manager, so the sheet does too.
     const signer = screen.approverManager ?? screen.approver
     return (
@@ -76,31 +68,5 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
       </SheetShell>
     )
   }
-  if (pay)
-    return (
-      <MoveFundsSheet ref={sheet} screen={screen} actions={actions} pay={pay} cancel={cancel} />
-    )
-  // B8 until the payment's figures are read, while the driver publishes the deposit address.
-  return (
-    <SheetShell
-      ref={sheet}
-      hero={hero}
-      title={moveCopy.title}
-      lead={moveCopy.leadUntimed}
-      primary={
-        failure
-          ? retryAction(screen, actions)
-          : {
-              label: copy.pay,
-              onClick: actions.fund,
-              disabled: true,
-              testId: "backup-fund-continue",
-            }
-      }
-      secondary={cancel}
-      footnote={moveCopy.note}
-    >
-      <AddTracker screen={screen} />
-    </SheetShell>
-  )
+  return <MoveFundsScreen ref={sheet} screen={screen} actions={actions} pay={pay} cancel={cancel} />
 }

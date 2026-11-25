@@ -160,7 +160,6 @@ export {
   type ChecklistRowProps,
   type KeyStatusRowProps,
 } from "./components/StatusRows"
-export { NudgeCard, type NudgeCardProps } from "./components/NudgeCard"
 export {
   ProtectionCard,
   ProtectionLevelText,
