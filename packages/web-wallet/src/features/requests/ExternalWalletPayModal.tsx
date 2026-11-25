@@ -61,7 +61,7 @@ import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCop
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
 import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
-import { useTargetCapacity } from "../deposit/targetCapacity"
+import { useTargetCapacity } from "@obsidion/wallet-features/flows/deposit/useTargetCapacity"
 import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
 import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
@@ -112,7 +112,8 @@ export function ExternalWalletPayModal({
   // The request names the token it is paid in: the cap and bucket of the row that token settles on apply.
   const rowToken = settlementToken(depositTokens, result.token) ?? result.token
   const txAmountCap = useRowTxAmountCap(rowToken)
-  const { page } = useSession()
+  const session = useSession()
+  const { page } = session
   const { config } = page
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
@@ -180,7 +181,7 @@ export function ExternalWalletPayModal({
   const expired = result.deployment === "expired"
   const target: CapacityTarget =
     result.deployment === "active" ? { kind: "active", token: rowToken } : { kind: "unproven" }
-  const capacity = useTargetCapacity(target)
+  const capacity = useTargetCapacity(session, target)
   const required: RequiredCredit =
     fixed && capacity.store
       ? {

@@ -75,7 +75,7 @@ import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "@obsidion/wallet-feature
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
-import { useTargetCapacity } from "../targetCapacity"
+import { useTargetCapacity } from "@obsidion/wallet-features/flows/deposit/useTargetCapacity"
 import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
 import { pickAccount, savedInWallet } from "../../../session/l1Wallet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
@@ -123,7 +123,7 @@ import {
   selectSwitch,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
 import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
-import { useDepositArrivalMinutes } from "../depositArrival"
+import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
 import { useSession } from "../../../session/session"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import { fmt, fmtNodes } from "../../../lib/fmt"
@@ -487,8 +487,8 @@ function DepositScreenBody({
   const valuation = depositValuation(token, tokens)
   const maxSend = maximumSendAtomic(route, valuation)
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
-  const capacity = useTargetCapacity({ kind: "active", token: token.settlesIn })
-  const arrivalMinutes = useDepositArrivalMinutes()
+  const capacity = useTargetCapacity(session, { kind: "active", token: token.settlesIn })
+  const arrivalMinutes = useDepositArrivalMinutes(session)
   const capacityEligibility = targetEligibility(capacity, { status: "unknown" }, Date.now())
   const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,
@@ -995,7 +995,12 @@ function DepositScreenBody({
   /** A sent deposit's status, or its detail once it needs recovery. */
   const sentSheet = (record: SipaDeposit, onDone: () => void) =>
     SENT_ENDED.includes(record.phase) ? (
-      <DepositDetailModal readsFills={readsBridgeFills(config)} record={record} onClose={onDone} />
+      <DepositDetailModal
+        session={session}
+        readsFills={readsBridgeFills(config)}
+        record={record}
+        onClose={onDone}
+      />
     ) : (
       <Modal
         variant="bare"
@@ -1020,6 +1025,7 @@ function DepositScreenBody({
     <>
       {arrivedShown && (
         <DepositDetailModal
+          session={session}
           readsFills={readsBridgeFills(config)}
           record={arrivedShown}
           onClose={() => {
@@ -1046,6 +1052,7 @@ function DepositScreenBody({
       {sentRecord &&
         (target ? (
           <DepositDetailModal
+            session={session}
             readsFills={readsBridgeFills(config)}
             record={sentRecord}
             onClose={() => {

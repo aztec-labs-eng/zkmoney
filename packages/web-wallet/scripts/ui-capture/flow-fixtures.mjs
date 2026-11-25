@@ -61,8 +61,8 @@ export function flowFixturePlugin(walletDir) {
   const capacityReaders = new Set(
     [
       "app/pageChain.ts",
-      "features/deposit/targetCapacity.ts",
-      "features/deposit/useFundingCapacity.ts",
+      "../../wallet-features/src/flows/deposit/useTargetCapacity.ts",
+      "../../wallet-features/src/flows/deposit/useFundingCapacity.ts",
       "features/limits/useAboutLimitsCapacity.ts",
     ].map((file) => path.join(walletDir, "src", file)),
   )
@@ -106,7 +106,7 @@ export function flowFixturePlugin(walletDir) {
       ) {
         return path.join(fixtures, "withdraw-quote.ts")
       }
-      if (source === "@obsidion/front-core" && capacityReaders.has(owner)) {
+      if (/^@obsidion\/front-core(\/headless)?$/.test(source) && capacityReaders.has(owner)) {
         return path.join(fixtures, "capacity.ts")
       }
       // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.

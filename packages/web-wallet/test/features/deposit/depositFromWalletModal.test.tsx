@@ -61,7 +61,9 @@ vi.mock("../../../src/features/token/useTxAmountCap", () => ({
     return TX_AMOUNT_CAP
   },
 }))
-vi.mock("../../../src/features/deposit/useL1TokenBalance", () => ({ useL1TokenBalance }))
+vi.mock("../../../../wallet-features/src/flows/deposit/useL1TokenBalance", () => ({
+  useL1TokenBalance,
+}))
 vi.mock("../../../src/ui/screening", () => ({
   useScreenedAddress: () => ({ verdict: undefined, cleared: screening.cleared, rescreen: vi.fn() }),
   ScreeningNotice: () => <span>screening-notice</span>,

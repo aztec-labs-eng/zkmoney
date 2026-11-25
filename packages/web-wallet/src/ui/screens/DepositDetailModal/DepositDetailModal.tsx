@@ -28,7 +28,7 @@ import { Modal } from "../../Modal"
 import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
 import copy from "./DepositDetailModal.copy"
 import { DepositProcessingNotice } from "../../../features/deposit/DepositProcessingNotice/DepositProcessingNotice"
-import { useSipaProcessing } from "../../../features/deposit/sipaProcessing"
+import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { PendingLimitsLink } from "../../../features/limits/AboutLimitsSheet"
 import { originAddressUrl, originTxUrl } from "../../../lib/explorer"
 import { useL1Links, whenLabel } from "../../detailRows"
@@ -65,6 +65,7 @@ export function depositStatus(record: SipaDeposit): {
 }
 
 export function DepositDetailModal({
+  session,
   record,
   readsFills,
   registrationTag,
@@ -76,6 +77,7 @@ export function DepositDetailModal({
 }: {
   /** Full text of the notification that opened this detail. */
   notice?: string
+  session: Parameters<typeof useSipaProcessing>[0]
   record: SipaDeposit
   /** Whether the profile reads deposits' funding for bridge fills. */
   readsFills: boolean
@@ -112,7 +114,7 @@ export function DepositDetailModal({
   const sipaUrl = l1AddressUrl(record.sipaAddress)
   // What the funder sent; a swept record's `tokenSymbol` is the credited token.
   const fundingSymbol = record.fundingTokenSymbol ?? record.tokenSymbol
-  const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
+  const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const settlementSymbol = settledSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const bridged = bridgeIn?.record
   const bridgedFigure = (atomic: string) =>

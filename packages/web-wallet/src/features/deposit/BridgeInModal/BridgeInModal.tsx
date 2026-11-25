@@ -62,7 +62,7 @@ import {
   selectQuote,
 } from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
-import { useFundingCapacity } from "../useFundingCapacity"
+import { useFundingCapacity } from "@obsidion/wallet-features/flows/deposit/useFundingCapacity"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
 import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
 import { LimitNotice } from "../../limits/publicLimit"
@@ -341,7 +341,7 @@ export function BridgeInModal({
           )
       : undefined
   const admission = quote && admit?.(quote)
-  const capacity = useFundingCapacity({
+  const capacity = useFundingCapacity(session, {
     rowToken: landing?.settlesIn,
     amountAtomic: admission?.creditAtomic,
     decimals: outDecimals,

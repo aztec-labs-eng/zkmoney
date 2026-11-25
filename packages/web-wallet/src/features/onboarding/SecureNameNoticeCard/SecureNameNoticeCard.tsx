@@ -47,7 +47,7 @@ import {
   openTicketClaimReview,
   ticketActivation,
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
-import { useSipaProcessing } from "../../deposit/sipaProcessing"
+import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import {
   useRegistrationEscalated,
@@ -90,11 +90,12 @@ const NO_STATES = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map(
 
 /** The registration's deposit as the activity feed shows it, kept current while open. */
 function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: () => void }) {
-  const { sipaDeposits, registrations, page } = useSession()
+  const session = useSession()
+  const { sipaDeposits, registrations, page } = session
   const deposit = useStore(sipaDeposits.view, (set) => selectSipaDeposit(set, props.sipaAddress))
   // Records that cannot be read offer no exit: which sweep the address takes is unknown.
   const unread = useStore(registrations.view, (view) => view.failed)
-  const { state: processing } = useSipaProcessing(props.sipaAddress)
+  const { state: processing } = useSipaProcessing(session, props.sipaAddress)
   const [exit, setExit] = useState<NonNullable<ReturnType<typeof depositDetailOffer>>>()
   if (!deposit) return null
   if (exit) {
@@ -117,6 +118,7 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
       })
   return (
     <DepositDetailModal
+      session={session}
       readsFills={readsBridgeFills(page.config)}
       record={deposit}
       registrationTag={props.tag}

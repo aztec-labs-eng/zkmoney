@@ -58,7 +58,7 @@ import type { PasskeyAttempt, RegistrationTerms } from "@obsidion/front-core"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import exitCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
-import { useSipaProcessing } from "../../deposit/sipaProcessing"
+import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {
   DepositAddressRow,
@@ -167,7 +167,8 @@ export function RegistrationDepositDetailModal({
     ? { label: copy.status.refund, badge: "pending" as const }
     : stage && registrationDepositStatus(record.tag, stage)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
-  const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
+  const session = useSession()
+  const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
   // The manual sweep's passkey attempt: closing the modal is the user's cancel of it.
   const sweepAttempt = useRef<PasskeyAttempt<BrowserPasskey> | undefined>(undefined)
@@ -431,7 +432,7 @@ export function ManualSweepAction({
     setStage("idle")
   }
   // Capacity gates the sweep live; recovery never waits on it.
-  const { state: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
+  const { state: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const sweepBlocked = !sipaSweepAllowed(processing)
 
   const run = async () => {
