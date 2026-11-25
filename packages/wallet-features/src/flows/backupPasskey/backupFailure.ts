@@ -136,7 +136,11 @@ function kindOf(error: unknown, passkey: FailurePasskey): BackupFailureKind {
   if (passkey.backupRefusal(error)) return "refused"
   if (error instanceof AccountRecordMismatchError || error instanceof BackupSetConflictError)
     return "changed"
-  if (error instanceof RootPasskeyRequiredError) return "first-passkey"
+  if (
+    error instanceof RootPasskeyRequiredError ||
+    (error instanceof WalletError && error.code === "backupPasskey.firstPasskeyRequired")
+  )
+    return "first-passkey"
   if (error instanceof WalletError && error.code === "backupPasskey.upgradeUnfinished")
     return "upgrade"
   if (error instanceof RotationFlowError && error.code === "funding-open") return "funding-open"

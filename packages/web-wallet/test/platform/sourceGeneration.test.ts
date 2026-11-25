@@ -110,7 +110,9 @@ describe("openSourceGenerationSession", () => {
       x: `0x${ROOT.slice(0, 64)}`,
       y: `0x${ROOT.slice(64)}`,
     })
-    await expect(keys.passkey.sign(new Uint8Array(32))).rejects.toThrow(/first passkey/)
+    await expect(keys.passkey.sign(new Uint8Array(32))).rejects.toMatchObject({
+      code: "backupPasskey.firstPasskeyRequired",
+    })
     const opened = await openSourceGenerationSession(page, v5, root.account, root.auth, bundle)
     await expect(
       openSourceGenerationSession(page, v5, backup.account, backup.auth, bundle),

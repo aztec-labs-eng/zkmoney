@@ -149,6 +149,8 @@ export type ErrorCode =
   | "backupPasskey.changeMismatch"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"
+  /** Only the account's first passkey signs on an older network, and the session's is a backup. */
+  | "backupPasskey.firstPasskeyRequired"
   | "config.invalid"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"

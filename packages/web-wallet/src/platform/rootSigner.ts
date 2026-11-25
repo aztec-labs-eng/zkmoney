@@ -46,10 +46,7 @@ function refusing(root: string): AlphaAuthProvider {
   return new WebAuthnAlphaAuthProvider(
     bytes.subarray(0, 32),
     bytes.subarray(32, 64),
-    () =>
-      Promise.reject(
-        new WalletError("invariant", "only the first passkey signs on an older network"),
-      ),
+    () => Promise.reject(new WalletError("backupPasskey.firstPasskeyRequired")),
     [root],
   )
 }

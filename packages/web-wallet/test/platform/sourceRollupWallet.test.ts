@@ -120,7 +120,9 @@ describe("the source rollup wallet", () => {
     const provider = account.getAuthProvider() as WebAuthnAlphaAuthProvider
     const [x, y] = await provider.getPubkeys()
     expect(Buffer.concat([x, y]).toString("hex")).toBe(A)
-    await expect(provider.signChallenge(Buffer.alloc(32))).rejects.toThrow(/first passkey/)
+    await expect(provider.signChallenge(Buffer.alloc(32))).rejects.toMatchObject({
+      code: "backupPasskey.firstPasskeyRequired",
+    })
   })
 
   it("opens nothing for an account that is not the session's", async () => {
