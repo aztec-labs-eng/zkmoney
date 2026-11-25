@@ -25,6 +25,7 @@ import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
 import { heardTurns } from "./sendTurns"
+import { mobilePage } from "./session"
 
 /**
  * For reads the boot or a sign-in waits on. The identity read is two requests in a row, each
@@ -161,6 +162,7 @@ export async function bootWallet(
         oxide,
         linkOrigin,
         saved: engine.database,
+        page: mobilePage(engine),
       },
       page,
     )

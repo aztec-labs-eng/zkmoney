@@ -14,7 +14,7 @@ import { NodeContractServiceStorage } from "@obsidion/sdk"
 const log = createLogger("mobile-engine:platform")
 
 /** A call no flow the page runs makes: it fails with a code instead of a TypeError. */
-const refuse =
+export const refuse =
   (what: string) =>
   (..._args: unknown[]): never => {
     throw new WalletError("invariant", `the mobile page has no ${what}`)

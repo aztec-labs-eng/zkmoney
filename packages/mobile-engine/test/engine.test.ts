@@ -88,6 +88,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   createPaylink: () => Promise.resolve({ ...PAYLINK, included: MINED }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
   watch: () => new Promise(() => {}),
+  close: () => {},
   ...over,
 })
 

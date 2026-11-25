@@ -8,7 +8,6 @@ import { loadOxideDeployment, type PinnedOxideDeployment } from "@obsidion/core/
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
   claimSipaDeposits,
-  createContacts,
   createOxideL1Reader,
   createOxideTeeSignerSource,
   createSipaDeposits,
@@ -17,8 +16,7 @@ import {
   deriveBootstrapKey,
   deriveStealthKey,
   keyedService,
-  memoryStore,
-  openTeeSigner,
+  accountContacts,
   portalTokenImmutables,
   resolveTagViaRegistry,
   scanSipaDeposits,
@@ -51,6 +49,7 @@ import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
 import type { PaymentStage } from "./paymentStage"
 import { openPayments, paylinkUrl } from "./payments"
+import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 
@@ -72,6 +71,8 @@ export interface WalletContext {
   linkOrigin: string
   /** Each account's records and the L1 scans, which the web wallet keeps on disk too. */
   saved: Database
+  /** What each account's Session reads of the page. */
+  page: MobilePage
 }
 
 /** The page's own primitives, which every reader and store here is built over. */
@@ -217,24 +218,22 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       deriveBootstrapKey(found.msk).address,
     )
 
-    // A sign-in and a balance need none of these, so each exists once a payment asks for it.
-    const teeWanted = memoryStore(false)
-    const teeSigner = openTeeSigner(
-      createOxideTeeSignerSource({
-        l1RpcUrl: ctx.l1RpcUrl,
-        l1Chain: defineChain({
-          id: l1ChainId,
-          name: "L1",
-          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-          rpcUrls: { default: { http: [ctx.l1RpcUrl] } },
-        }),
-        getTuple: () => tuple,
-        oxideClient: () => contracts.getOxideClient(),
+    const teeSignerSource = createOxideTeeSignerSource({
+      l1RpcUrl: ctx.l1RpcUrl,
+      l1Chain: defineChain({
+        id: l1ChainId,
+        name: "L1",
+        nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+        rpcUrls: { default: { http: [ctx.l1RpcUrl] } },
       }),
-      teeWanted,
-    )
+      getTuple: () => tuple,
+      oxideClient: () => contracts.getOxideClient(),
+    })
+    const session = openAccountSession(ctx.page, { account, token: main, teeSignerSource })
+    const { teeSigner } = session
+    // A sign-in and a balance need none of these, so each exists once a payment asks for it.
     const connected = async () => {
-      teeWanted.set(true)
+      session.assetsWanted.set(true)
       // A payment connects now, where the service would wait out its backoff after a failure.
       if (teeSigner.get().status === "failed") teeSigner.retry()
       return within(teeSigner.ready(), "TEE signer", { ms: TEE_READY_MS })
@@ -259,13 +258,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
     }
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
-    const accountDb = ctx.saved.scoped(`activity/${recipient.toString()}/`)
-    const book = createContacts({ db: accountDb, now: page.now })
+    const book = accountContacts(session)
     const payments = openPayments({
       node: wallet.node,
       account,
       token: main,
-      prepare: async () => main.setTeeSigner(await connected()),
+      prepare: connected,
       sponsor: () => sponsor().ready(),
       paylinks: () => paylinks().ready(),
       pace: wallet.pace,
@@ -280,7 +278,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     })
 
     const activity = openActivity({
-      db: accountDb,
+      db: session.db,
+      transfers: session.transfers,
+      links: session.paylinks,
+      operations: session.operations,
       now: page.now,
       wallet,
       account,
@@ -342,6 +343,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         return claimed.pendingSettlement > 0 ? "settling" : "stored"
       },
       balance: async () => ({ atomic: await main.getBalance(account), symbol, decimals }),
+      close: session.close,
     }
   }
 
