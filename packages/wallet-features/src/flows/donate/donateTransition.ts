@@ -59,17 +59,13 @@ export function selectDonationMax(
 }
 
 /** Where the page opens: `amount` whole dollars picks its preset, or fills Other. */
-export function donateStart(
-  amount: bigint | undefined,
-  decimals: number,
-  start?: Partial<DonateState>,
-): DonateState {
+export function donateStart(amount: bigint | undefined, decimals: number): DonateState {
   const dollars = amount ?? DEFAULT_PRESET
   const atomic = dollarsAtomic(dollars, decimals)
   const choice: DonateChoice = (DONATION_PRESETS as readonly bigint[]).includes(dollars)
     ? { kind: "preset", atomic }
     : { kind: "other", text: String(dollars), atomic }
-  return { choice, accepted: false, confirming: false, ...start }
+  return { choice, accepted: false, confirming: false }
 }
 
 export function donateTransition(s: DonateState, e: DonateEvent): DonateState {

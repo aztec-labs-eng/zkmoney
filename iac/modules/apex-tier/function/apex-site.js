@@ -22,11 +22,11 @@ function utmParams(querystring) {
 }
 
 // /d?to=<address>&title=<title>[&terms=<url>][&amount=<dollars>]: the page X frames as a Player Card
-// (the site's /xcard/donate/), with a link to finish in the wallet. The card and the wallet check
+// (the site's /xcard/donate/index.html: S3 serves no folder index), with a link to finish in the wallet. The card and the wallet check
 // the link in full; these caps only bound what is templated.
 const DONATION_FIELDS = ['to', 'title', 'terms', 'amount'];
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
-const AMOUNT = /^\d{1,9}$/;
+const AMOUNT = /^\d{1,6}$/;
 const MAX_TITLE = 64;
 const MAX_TERMS = 300;
 const ENTITIES = { '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' };
@@ -55,7 +55,9 @@ function decoded(querystring, name) {
 
 function donationQuery(querystring) {
   const fields = {};
-  for (const name of DONATION_FIELDS) fields[name] = decoded(querystring, name);
+  DONATION_FIELDS.forEach(function (name) {
+    fields[name] = decoded(querystring, name);
+  });
   if (!ADDRESS.test(fields.to) || !fields.title || fields.title.length > MAX_TITLE) return '';
   if (fields.terms.length > MAX_TERMS) fields.terms = '';
   if (!AMOUNT.test(fields.amount)) fields.amount = '';
@@ -74,7 +76,7 @@ function meta(key, value) {
 }
 
 function donationPage(query) {
-  const player = APEX + '/xcard/donate/?' + query;
+  const player = APEX + '/xcard/donate/index.html?' + query;
   const image = APEX + '/xcard/donate-poster.png';
   return [
     '<!doctype html>',

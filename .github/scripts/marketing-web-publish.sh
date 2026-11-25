@@ -31,7 +31,7 @@ if [ "${TARGET}" = staging ]; then
   STAGED="$(mktemp -d)"
   trap 'rm -rf "${STAGED}"' EXIT
   cp -R "${DIST}/." "${STAGED}/"
-  printf 'User-agent: Twitterbot\nAllow: /d\nAllow: /xcard/\nDisallow: /\n\nUser-agent: *\nDisallow: /\n' >"${STAGED}/robots.txt"
+  printf 'User-agent: Twitterbot\nAllow: /d?\nAllow: /xcard/\nDisallow: /\n\nUser-agent: *\nDisallow: /\n' >"${STAGED}/robots.txt"
   rm -f "${STAGED}/sitemap.xml"
   sed -i.bak 's|</head>|<meta name="robots" content="noindex, nofollow" /></head>|' "${STAGED}/index.html"
   rm -f "${STAGED}/index.html.bak"

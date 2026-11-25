@@ -3,9 +3,7 @@
 export {
   donationSource,
   donationTally,
-  donationTotal,
   SETTLED_BLOCKS,
-  type DonationSource,
   type DonationTally,
 } from "./oxide/withdrawal/donationTotal.js"
 export {

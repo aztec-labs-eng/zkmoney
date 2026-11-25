@@ -1,26 +1,25 @@
 /**
  * The donation card X shows as a Player Card: the total a link has raised, read again every 10 s
  * while the page is visible, and a Donate button that opens zk.money in a new tab, where the donor's
- * passkey confirms it. The card reveals itself when X starts it, rolls the total in, and celebrates
- * each new donation and each round $1,000 it passes.
+ * passkey confirms it. The total counts up as it lands, and each new donation pulses it.
  */
+import type { DonationLink } from "@obsidion/sdk/donation"
 import copy from "./donateCard.copy"
-import { el, flourish, particleLayer, play, rollIn, rollUp, setReels } from "./cardMotion"
 import {
   DEFAULT_PRESET,
   donateUrl,
   formatDollars,
-  httpsUrl,
   MAX_DOLLARS,
   parseDollars,
   PRESETS,
   wholeDollars,
 } from "./donateAmount"
-import type { CardSource, Donation } from "./cardSource"
+import type { CardSource } from "./cardSource"
 
 export const REFRESH_MS = 10_000
-/** How long the reveal waits before rolling a total that is already there. */
-const REVEAL_MS = 450
+const COUNT_MS = 1_200
+/** How long a new donation's chip stays. */
+const CHIP_MS = 1_800
 
 interface Shown {
   dollars: number
@@ -29,16 +28,30 @@ interface Shown {
 
 export interface DonateCardOptions {
   root: HTMLElement
+  /** The link the page's query names; undefined when it names none. */
+  link: DonationLink | undefined
   /** `?amount=`, in whole dollars. */
   amount?: number
   walletOrigin: string
-  source: () => Promise<CardSource>
+  source: (link: DonationLink) => Promise<CardSource>
   /** Opens a URL in a new tab; false when the browser refused, so the link's own target opens it. */
   openTab: (url: string) => boolean
   every: (ms: number, run: () => void) => void
   reducedMotion: () => boolean
   frame: (step: (now: number) => void) => void
-  refreshMs?: number
+}
+
+export function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: string | Partial<HTMLElementTagNameMap[K]>,
+  ...children: (Node | string)[]
+): HTMLElementTagNameMap[K] {
+  const node = Object.assign(
+    document.createElement(tag),
+    typeof props === "string" ? { className: props } : props,
+  )
+  node.append(...children)
+  return node
 }
 
 const svg = (markup: string) => el("template", { innerHTML: markup }).content.firstElementChild!
@@ -51,9 +64,7 @@ const tabLink = (className: string, label: string, href: string) =>
   el("a", { className, href, target: "_blank", rel: "noopener noreferrer" }, label)
 
 export function mountDonateCard(options: DonateCardOptions): void {
-  const { root, walletOrigin, frame, reducedMotion: still } = options
-  /** `unavailable`: the card's config could not be read yet, so the link can't show. */
-  let link: Donation | "loading" | "missing" | "unavailable" = "loading"
+  const { root, link, walletOrigin, frame, reducedMotion: still } = options
   /** `failed`: the last read of the total failed. */
   let total: "waiting" | "failed" | "live" = "waiting"
   /** A preset's dollars, or the Other field's text. */
@@ -67,110 +78,80 @@ export function mountDonateCard(options: DonateCardOptions): void {
   let reading = false
   /** The total on screen, which only ever goes up. */
   let shown: Shown | undefined
-  const mountedAt = performance.now()
-  const found = () => (typeof link === "object" ? link : undefined)
 
-  const flash = el("div", "flash")
-  const badge = svg(SHIELD)
-  const title = el("div", "title")
+  const title = el("div", "title", link ? copy.donateTo(link.title) : copy.brand)
   const live = el("div", "live", el("span", "live-dot"), copy.live)
   const header = el(
     "div",
     "top",
-    el("div", "identity", badge, el("div", "names", title, el("div", "subtitle", copy.subtitle))),
+    el(
+      "div",
+      "identity",
+      svg(SHIELD),
+      el("div", "names", title, el("div", "subtitle", copy.subtitle)),
+    ),
   )
   const totals = el("div", "total")
   const actions = el("div", "actions")
-  const sweep = el("div", still() ? "sweep" : "sweep revealing")
-  root.replaceChildren(el("main", "card", sweep, flash, header, totals, actions))
-  if (!still()) badge.classList.add("popping")
+  root.replaceChildren(el("main", "card", header, totals, actions))
+  if (!link) {
+    totals.replaceChildren(
+      el("div", "missing-title", copy.missingTitle),
+      el("div", "muted", copy.missingBody),
+    )
+    return
+  }
 
   const amount = el("div", "amount")
   const row = el("div", "amount-row", amount)
   const count = el("div", "muted count")
-  const canvas = el("canvas", { className: "particles", ariaHidden: "true" })
-  const burst = particleLayer(canvas)
-  const countText = (n: number) => (total === "live" ? copy.donations(n) : copy.totalUnavailable)
 
   const showTotals = () => {
-    if (shown) {
-      count.textContent = countText(shown.count)
-      if (totals.contains(row)) return
-      setReels(amount, shown.dollars)
-      totals.className = "total"
-      totals.replaceChildren(canvas, el("div", "raised", copy.raised), row, count)
-    } else if (link === "missing") {
-      totals.className = "total"
-      totals.replaceChildren(
-        el("div", "missing-title", copy.missingTitle),
-        el("div", "muted", copy.missingBody),
-      )
-    } else {
-      const failed = found() ? total === "failed" : link === "unavailable"
-      totals.className = failed ? "total" : "total loading"
+    if (!shown) {
       totals.replaceChildren(
         el("div", "raised", copy.raised),
-        ...(failed
-          ? [el("div", "muted", copy.totalUnavailable)]
-          : [el("div", "skeleton amount-skeleton"), el("div", "skeleton count-skeleton")]),
+        total === "failed"
+          ? el("div", "muted", copy.totalUnavailable)
+          : el("div", "skeleton amount-skeleton"),
       )
+      return
     }
+    count.textContent = total === "live" ? copy.donations(shown.count) : copy.totalUnavailable
+    if (!totals.contains(row)) totals.replaceChildren(el("div", "raised", copy.raised), row, count)
   }
 
-  /** The count ticks up from 0 to `to`. */
-  const tickCount = (to: number) => {
-    let start: number | undefined
-    const step = (now: number) => {
-      start ??= now
-      const t = Math.min(1, (now - start) / 1_250)
-      count.textContent = countText(Math.round(to * (1 - (1 - t) ** 3)))
-      if (t < 1) frame(step)
+  /** The total counts up to `to`; a higher one pulses, with the difference beside it. */
+  const show = (from: Shown | undefined, to: Shown) => {
+    const text = formatDollars(to.dollars)
+    amount.setAttribute("aria-label", text)
+    if (still()) amount.textContent = text
+    else {
+      const start = from?.dollars ?? 0
+      let began: number | undefined
+      const step = (now: number) => {
+        began ??= now
+        const t = Math.min(1, (now - began) / COUNT_MS)
+        amount.textContent = formatDollars(
+          Math.round(start + (to.dollars - start) * (1 - (1 - t) ** 3)),
+        )
+        if (t < 1) frame(step)
+      }
+      frame(step)
     }
-    frame(step)
+    if (!from || to.dollars <= from.dollars) return
+    const chip = el("span", "chip", `+${formatDollars(to.dollars - from.dollars)}`)
+    chip.ariaHidden = "true"
+    row.append(chip)
+    setTimeout(() => chip.remove(), CHIP_MS)
+    row.classList.remove("pulse")
+    void row.offsetWidth
+    row.classList.add("pulse")
   }
 
-  /** The first total rolls in; a higher one rolls up and celebrates, more at each round $1,000. */
-  const move = (from: Shown | undefined, to: Shown) => {
-    count.textContent = countText(to.count)
-    const passed = Math.floor(to.dollars / 1_000) * 1_000
-    const milestone = from && passed > from.dollars ? passed : undefined
-    if (still()) {
-      setReels(amount, to.dollars)
-      play(amount, "fade")
-    } else if (!from) {
-      const wait = Math.max(0, REVEAL_MS - (performance.now() - mountedAt))
-      count.textContent = countText(0)
-      setTimeout(() => tickCount(to.count), wait)
-      rollIn(amount, to.dollars, 1_250, wait).then(() => {
-        flourish(row, "shimmer")
-        live.classList.add("pulsing")
-      })
-    } else {
-      const big = Math.floor(to.dollars / 10_000) > Math.floor(from.dollars / 10_000)
-      const power = big ? 2.2 : milestone ? 1.6 : 1
-      burst(amount, Math.round(26 * power), power)
-      flourish(row, "ripple")
-      play(amount, "spring")
-      play(flash, "brighten")
-      play(count, "flip")
-      rollUp(amount, from.dollars, to.dollars).then(() => {
-        if (!milestone) return
-        flourish(row, "shimmer")
-        setTimeout(() => flourish(row, "shimmer"), 260)
-      })
-    }
-    if (from && to.dollars > from.dollars) {
-      flourish(row, "chip", `+${formatDollars(to.dollars - from.dollars)}`, still()).ariaHidden =
-        "true"
-    }
-    if (milestone) flourish(totals, "milestone", copy.passed(formatDollars(milestone)), still())
-  }
-
-  // Shown only once the link is found.
   const openLink = (className: string, label: string, dollars: number) => {
-    const url = donateUrl(walletOrigin, found()!.link, dollars)
-    const link = tabLink(className, label, url)
-    link.addEventListener("click", (event) => {
+    const url = donateUrl(walletOrigin, link, dollars)
+    const anchor = tabLink(className, label, url)
+    anchor.addEventListener("click", (event) => {
       if (options.openTab(url)) event.preventDefault()
       // After the click's default action, which needs the link in the document.
       setTimeout(() => {
@@ -178,7 +159,7 @@ export function mountDonateCard(options: DonateCardOptions): void {
         showActions()
       })
     })
-    return link
+    return anchor
   }
 
   const donateButton = () => {
@@ -201,7 +182,7 @@ export function mountDonateCard(options: DonateCardOptions): void {
         ariaLabel: copy.otherLabel,
       })
       input.addEventListener("input", () => {
-        input.value = input.value.replace(/\D/g, "").slice(0, 9)
+        input.value = input.value.replace(/\D/g, "").slice(0, 6)
         choice = input.value
         actions.querySelector(".donate")?.replaceWith(donateButton())
       })
@@ -227,30 +208,30 @@ export function mountDonateCard(options: DonateCardOptions): void {
     return el("div", "amounts", ...presets, pill(copy.other, ""))
   }
 
-  const footer = () => {
-    const terms = httpsUrl(found()?.link.terms)
-    return el(
+  // The SDK keeps only https terms.
+  const footer = () =>
+    el(
       "div",
       "footer",
       svg(LOCK),
-      ...(found() ? [el("span", "unseen", copy.unseen)] : []),
-      ...(terms ? [el("span", "dot", "·"), tabLink("terms", copy.terms, terms)] : []),
+      el("span", "unseen", copy.unseen),
+      ...(link.terms ? [el("span", "dot", "·"), tabLink("terms", copy.terms, link.terms)] : []),
     )
-  }
 
   const showActions = () => {
-    if (opened !== undefined) {
-      actions.replaceChildren(
-        el(
-          "div",
-          "opened",
-          el("div", "opened-title", copy.openedTitle),
-          el("div", "opened-body", copy.openedBody(formatDollars(opened))),
-        ),
-        openLink("donate secondary", copy.openWallet, opened),
-      )
-    } else if (link === "missing" || link === "unavailable") actions.replaceChildren()
-    else actions.replaceChildren(amountChoice(), donateButton(), footer())
+    if (opened === undefined) {
+      actions.replaceChildren(amountChoice(), donateButton(), footer())
+      return
+    }
+    actions.replaceChildren(
+      el(
+        "div",
+        "opened",
+        el("div", "opened-title", copy.openedTitle),
+        el("div", "opened-body", copy.openedBody(formatDollars(opened))),
+      ),
+      openLink("donate secondary", copy.openWallet, opened),
+    )
   }
 
   const choose = (next: number | string) => {
@@ -258,61 +239,46 @@ export function mountDonateCard(options: DonateCardOptions): void {
     showActions()
   }
 
-  const render = () => {
-    title.className = link === "loading" ? "skeleton title-skeleton" : "title"
-    title.textContent = link === "loading" ? "" : copy.brand
-    if (typeof link === "object") title.textContent = copy.donateTo(link.link.title)
+  const setTotal = (next: typeof total) => {
+    if (next === total) return
+    total = next
     if (total === "live") header.append(live)
     else live.remove()
-    showTotals()
     showActions()
   }
 
   const read = async () => {
-    if (!found()) {
-      try {
-        source ??= await options.source()
-        link = (await source.donation()) ?? "missing"
-      } catch (error) {
-        console.warn("[xcard] the donation link could not be read:", error)
-        if (link === "loading") link = "unavailable"
-      }
-      render()
-    }
-    const donation = found()
-    if (!donation || !source) return
-    const next = await source.total(donation).catch((error: unknown) => {
+    try {
+      source ??= await options.source(link)
+      const next = await source.total()
+      const from = shown
+      const to = { dollars: wholeDollars(next.total, source.decimals), count: next.count }
+      // The source only ever adds, so a lower read is a glitch and the card never counts down.
+      const lower =
+        from &&
+        (to.dollars < from.dollars || (to.dollars === from.dollars && to.count <= from.count))
+      setTotal("live")
+      if (!lower) shown = to
+      showTotals()
+      if (!lower) show(from, to)
+    } catch (error) {
       console.warn("[xcard] the total could not be read:", error)
-    })
-    if (!next) {
-      total = "failed"
-      render()
-      return
+      setTotal("failed")
+      showTotals()
     }
-    const wasLive = total === "live"
-    total = "live"
-    const from = shown
-    const to = { dollars: wholeDollars(next.total, donation.decimals), count: next.count }
-    // The source only ever adds, so a lower read is a glitch and the card never counts down.
-    const lower =
-      from && (to.dollars < from.dollars || (to.dollars === from.dollars && to.count <= from.count))
-    if (!lower) shown = to
-    if (!wasLive) render()
-    if (!lower) move(from, to)
   }
 
   const refresh = () => {
     if (reading || document.hidden) return
     reading = true
-    read()
-      .catch((error: unknown) => console.warn("[xcard] the card could not refresh:", error))
-      .finally(() => {
-        reading = false
-      })
+    read().finally(() => {
+      reading = false
+    })
   }
 
-  render()
+  showTotals()
+  showActions()
   refresh()
-  options.every(options.refreshMs ?? REFRESH_MS, refresh)
+  options.every(REFRESH_MS, refresh)
   document.addEventListener("visibilitychange", refresh)
 }

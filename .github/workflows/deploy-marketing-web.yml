@@ -18,6 +18,7 @@ on:
       - "packages/core/package.json"
       - "packages/core/src/oxide/**"
       - "packages/core/src/constants/**"
+      - "packages/core/src/errors/**"
       - "packages/config-client/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"

@@ -393,16 +393,6 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                         </Route>
                         {DevMock && (
                           <Route
-                            path="dev/mock/donate/:name?"
-                            element={
-                              <Suspense fallback={null}>
-                                <DevMock area="donate" node={services.node} />
-                              </Suspense>
-                            }
-                          />
-                        )}
-                        {DevMock && (
-                          <Route
                             path="dev/mock/pay/:name?"
                             element={
                               <Suspense fallback={null}>

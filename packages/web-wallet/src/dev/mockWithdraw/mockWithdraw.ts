@@ -37,9 +37,7 @@ import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/wit
 import type { WithdrawSent } from "@obsidion/wallet-features/flows/withdraw/withdrawTransition"
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
-import { donationWithdraw } from "@obsidion/wallet-features/flows/donate/donateFlow"
 import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE } from "../demoFixtures"
-import { SEAL_LINK } from "../mockDonate"
 import { playJourney, savedWallet, seedSavedWallets, type DemoMock } from "../demoMock"
 import type { WithdrawMockName } from "../../app/devRoutes"
 
@@ -353,30 +351,6 @@ const journey: MockDef["start"] = (routes, l1ChainId) => {
   }
 }
 
-/** A $50 donation to SEAL, sent and at `phase`. */
-const donated =
-  (phase: WithdrawalPhase): MockDef["start"] =>
-  (routes, l1ChainId) => {
-    const direct = sentPlan("direct", routes, l1ChainId)
-    const sent: WithdrawSent = {
-      ...direct,
-      plan: {
-        ...direct.plan,
-        recipient: SEAL_LINK.recipient,
-        name: SEAL_LINK.title,
-        amountAtomic: dai("50"),
-        burnAtomic: dai("50.5"),
-        receivedAtomic: dai("50"),
-      },
-    }
-    return {
-      ...donationWithdraw(SEAL_LINK, dai("50"), DEFAULT_DECIMALS, l1ChainId),
-      history: ["amount", "review", "status"],
-      sent: { ...sent, localId: LOCAL_ID },
-      record: sentRecord(sent, phase),
-    }
-  }
-
 export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
   "landing": {},
   "landing-saved": {
@@ -506,16 +480,6 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
   },
   "review-bridge": {
     start: bridged({ history: ["address", "amount", "review"], speed: "standard" }),
-  },
-  "review-donation": {
-    start: (_routes, l1ChainId) =>
-      donationWithdraw(SEAL_LINK, dai("50"), DEFAULT_DECIMALS, l1ChainId),
-  },
-  "donation-sent": {
-    start: donated("finalizing_l1"),
-  },
-  "donation-done": {
-    start: donated("done"),
   },
   "review-fee-changed": {
     start: amount({

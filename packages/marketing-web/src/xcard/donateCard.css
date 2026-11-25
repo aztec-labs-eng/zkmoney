@@ -29,7 +29,6 @@ body {
 }
 
 .card {
-  position: relative;
   box-sizing: border-box;
   width: 480px;
   height: 480px;
@@ -40,41 +39,8 @@ body {
   overflow: clip;
   color: #fdfdfd;
   background-color: #070707;
-}
-
-.card > :not(.sweep, .flash) {
-  position: relative;
-}
-
-/* The brand gradient on its own layer, so it sweeps in and brightens by opacity and transform. */
-.sweep,
-.flash {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.sweep {
   background-image: radial-gradient(ellipse 80% 55% at 100% 0%, #a000ff8c 0%, #a000ff00 100%),
     radial-gradient(ellipse 70% 50% at 0% 10%, #0099ff59 0%, #0099ff00 100%);
-  transform-origin: 0 0;
-}
-
-.sweep.revealing {
-  animation: sweep-in 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-
-@keyframes sweep-in {
-  from {
-    opacity: 0;
-    transform: translate(-18%, -18%) scale(1.25);
-  }
-}
-
-.flash {
-  opacity: 0;
-  background-image: radial-gradient(ellipse 90% 70% at 100% 0%, #b99cff55 0%, #b99cff00 100%),
-    radial-gradient(ellipse 80% 60% at 0% 10%, #47b3ff40 0%, #47b3ff00 100%);
 }
 
 .top,
@@ -88,23 +54,6 @@ body {
 
 .badge {
   flex-shrink: 0;
-}
-
-.badge.popping {
-  animation: pop-in 0.7s 0.2s both;
-}
-
-@keyframes pop-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.6);
-    animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1);
-  }
-  55% {
-    opacity: 1;
-    transform: scale(1.08);
-    animation-timing-function: ease-in-out;
-  }
 }
 
 .names {
@@ -140,7 +89,7 @@ body {
 }
 
 .live-dot,
-.live.pulsing .live-dot::after {
+.live-dot::after {
   position: relative;
   width: 7px;
   height: 7px;
@@ -148,7 +97,7 @@ body {
   background-color: #56e79d;
 }
 
-.live.pulsing .live-dot::after {
+.live-dot::after {
   content: "";
   position: absolute;
   animation: pulse-ring 1.6s ease-out infinite;
@@ -170,78 +119,40 @@ body {
   gap: 4px;
 }
 
-.total.loading {
-  gap: 10px;
-}
-
 .raised {
   color: #bfc2d7;
   font: 15px/18px var(--sen);
 }
 
 .amount-row {
+  position: relative;
   display: inline-flex;
   align-self: flex-start;
 }
 
+/* A new donation: the total pulses and its difference floats up beside it. */
+.amount-row.pulse .amount {
+  animation: pulse-up 0.7s ease-out;
+}
+
+@keyframes pulse-up {
+  40% {
+    transform: scale(1.08);
+    color: #56e79d;
+  }
+}
+
 .amount {
-  display: flex;
   font: 800 60px/1.1em var(--sen);
   letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   transform-origin: 20% 60%;
 }
 
-/* A reel: one digit's fixed-width window onto a strip of 0-9, so nothing shifts as it spins. */
-.reel {
-  width: 0.62em;
-  height: 1.1em;
-  overflow: hidden;
-  text-align: center;
-  mask-image: linear-gradient(#0000, #000 12%, #000 88%, #0000);
-}
-
-.strip {
-  display: block;
-  white-space: pre;
-  will-change: transform;
-}
-
-.particles {
-  position: absolute;
-  inset: auto auto 0 -28px;
-  width: calc(100% + 56px);
-  height: 260px;
-  pointer-events: none;
-}
-
-.total > :not(.particles) {
-  position: relative;
-  z-index: 1;
-}
-
-.ripple,
-.shimmer,
 .chip {
   position: absolute;
   pointer-events: none;
-}
-
-.ripple {
-  inset: -20% -10%;
-  z-index: -1;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, #56e79d66, #56e79d00);
-  opacity: 0;
-}
-
-.shimmer {
-  inset: 0 auto 0 0;
-  width: 35%;
-  background: linear-gradient(90deg, #ffffff00, #ffffff38, #ffffff00);
-}
-
-.chip {
   inset: 4px auto auto 100%;
   margin-left: 12px;
   padding: 4px 10px;
@@ -251,18 +162,30 @@ body {
   color: #56e79d;
   font: 700 18px/22px var(--sen);
   white-space: nowrap;
+  animation: chip-rise 1.8s ease-out forwards;
 }
 
-.total > .milestone {
-  position: absolute;
-  top: 100%;
-  margin-top: 8px;
-  color: #56e79d;
-  font: 700 15px/18px var(--sen);
+@keyframes chip-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  20%,
+  70% {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-24px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .skeleton {
+  .skeleton,
+  .live-dot::after,
+  .amount-row.pulse .amount,
+  .chip {
     animation: none;
   }
 }
@@ -282,23 +205,9 @@ body {
   animation: pulse 1.6s ease-in-out infinite;
 }
 
-.title-skeleton {
-  width: 150px;
-  height: 20px;
-  margin-bottom: 4px;
-  border-radius: 7px;
-}
-
 .amount-skeleton {
   width: 240px;
   height: 56px;
-}
-
-.count-skeleton {
-  width: 200px;
-  height: 14px;
-  border-radius: 7px;
-  background-color: #ffffff0f;
 }
 
 @keyframes pulse {

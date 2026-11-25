@@ -314,14 +314,15 @@ export function WithdrawFlow({
       : read.kind === "timeout"
       ? "unknown"
       : read.kind
-  // The ether.fi step asks ether.fi even about a saved Cash address.
+  // The ether.fi step asks ether.fi even about a saved Cash address. A donation stays DAI on
+  // Ethereum, so it asks nothing.
   const etherfiCheck = useEtherfiAddressVerdict(
-    etherfiContact && !onEtherfi ? null : recipient,
+    s.donation || (etherfiContact && !onEtherfi) ? null : recipient,
     READ_WAIT_MS,
   )
   const etherfiRead = etherfiCheck.kind
   const privacy = facts && ratePrivacy(facts, etherfiContact)
-  const etherfiCash = etherfiContact || isEtherfiCash(etherfiRead)
+  const etherfiCash = !s.donation && (etherfiContact || isEtherfiCash(etherfiRead))
   if (
     step === "address" &&
     etherfiCash &&

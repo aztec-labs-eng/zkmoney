@@ -36,7 +36,7 @@ test("writes the player card for the link's query, and the wallet link beside it
   const query = `to=${TO}&amp;title=Caf%C3%A9%20%26%20Co&amp;terms=https%3A%2F%2Fexample.org%2Ft&amp;amount=50`
   const card = metas(response.body)
   assert.equal(card["twitter:card"], "player")
-  assert.equal(card["twitter:player"], `${APEX}/xcard/donate/?${query}`)
+  assert.equal(card["twitter:player"], `${APEX}/xcard/donate/index.html?${query}`)
   assert.equal(card["twitter:image"], `${APEX}/xcard/donate-poster.png`)
   assert.match(response.body, new RegExp(`href="${WALLET}/d\\?${query.replace(/[.?]/g, "\\$&")}"`))
   assert.equal(share({ to: TO, title: "SEAL" }, "HEAD").body, "")

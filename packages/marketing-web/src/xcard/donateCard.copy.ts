@@ -23,5 +23,4 @@ export default {
   openWallet: "Open zk.money",
   missingTitle: "Donation link not found",
   missingBody: "Check the link you followed.",
-  passed: (milestone: string) => `Passed ${milestone}`,
 } as const

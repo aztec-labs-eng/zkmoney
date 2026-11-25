@@ -19,6 +19,7 @@ import {
   donationSource,
   donationTally,
   type DonationTally,
+  type DonationTotal,
   readEthUsd,
 } from "@obsidion/sdk"
 import {
@@ -276,12 +277,6 @@ export interface PageLoaders {
   resolveTag: TagResolver
 }
 
-/** A donation link's total raised, in the withdrawal token's atomic units, and its count. */
-export interface DonationTotal {
-  total: bigint
-  count: number
-}
-
 /** How often a shown donation total is read again. */
 const DONATION_TOTAL_REFRESH_MS = 30_000
 
@@ -389,14 +384,13 @@ export function createPageReads(
       load:
         loaders.donationTotal ??
         (async (recipient, signal) => {
+          const source = donationSource(await chain.oxideTuple.read(signal))
           let tally = donationTallies.get(recipient)
-          if (!tally) {
-            const source = donationSource(await chain.oxideTuple.read(signal))
-            tally =
-              donationTallies.get(recipient) ??
-              donationTally(l1PublicClient(config), source, recipient)
-            donationTallies.set(recipient, tally)
-          }
+          if (!tally)
+            donationTallies.set(
+              recipient,
+              (tally = donationTally(l1PublicClient(config), source, recipient)),
+            )
           return tally.read()
         }),
       poll: DONATION_TOTAL_REFRESH_MS,

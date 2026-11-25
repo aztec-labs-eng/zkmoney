@@ -13,16 +13,13 @@ import copy from "./DonationLookup.copy"
 import styles from "./DonationLookup.module.css"
 
 export function DonationLookup({
-  link,
   children,
 }: {
-  /** A dev mock's donation; the route's query otherwise. */
-  link?: DonationLink
   children: (found: { link: DonationLink; decimals: number }) => ReactNode
 }) {
   const { page } = useSession()
   const [search] = useSearchParams()
-  const found = link ?? donationFromQuery(search)
+  const found = donationFromQuery(search)
   const decimals = donationDecimals(useStore(page.chain.oxideTuple))
   if (!found)
     return (

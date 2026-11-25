@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { CardSource, Donation } from "../../src/xcard/cardSource"
+import type { CardSource } from "../../src/xcard/cardSource"
 import { donateUrl, formatDollars, MAX_DOLLARS } from "../../src/xcard/donateAmount"
 import { mountDonateCard, REFRESH_MS } from "../../src/xcard/donateCard"
 
 const WALLET = "https://wallet-pr-7.preview.zk.money"
 const TERMS = "https://initiatives.thedao.fund/initiative/seal"
-const DONATION: Donation = {
-  link: { recipient: "0x000000000000000000000000000000000000dEaD", title: "SEAL", terms: TERMS },
-  decimals: 6,
-}
+const LINK = {
+  recipient: "0x000000000000000000000000000000000000dEaD",
+  title: "SEAL",
+  terms: TERMS,
+} as const
 const usd = (dollars: number) => BigInt(dollars) * 1_000_000n
 
 const settle = () => new Promise((done) => setTimeout(done))
@@ -28,12 +29,13 @@ function mount(options: { source?: Partial<CardSource>; amount?: number } = {}) 
   const ticks: (() => void)[] = []
   const openTab = vi.fn(() => true)
   const source: CardSource = {
-    donation: async () => DONATION,
+    decimals: 6,
     total: async () => ({ total: usd(12_480) + 990_000n, count: 214 }),
     ...options.source,
   }
   mountDonateCard({
     root,
+    link: LINK,
     amount: options.amount,
     walletOrigin: WALLET,
     source: async () => source,
@@ -84,10 +86,10 @@ describe("the donation card", () => {
   it("donates the preset or the link's amount on the configured wallet, and nothing over the limit", async () => {
     const preset = mount()
     await settle()
-    expect(preset.donate()?.href).toBe(donateUrl(WALLET, DONATION.link, 50))
+    expect(preset.donate()?.href).toBe(donateUrl(WALLET, LINK, 50))
     const card = mount({ amount: 75 })
     await settle()
-    expect(card.donate()?.href).toBe(donateUrl(WALLET, DONATION.link, 75))
+    expect(card.donate()?.href).toBe(donateUrl(WALLET, LINK, 75))
     const input = card.root.querySelector<HTMLInputElement>(".other-input")!
     input.value = String(MAX_DOLLARS + 1)
     input.dispatchEvent(new Event("input"))
@@ -95,15 +97,6 @@ describe("the donation card", () => {
     input.value = String(MAX_DOLLARS)
     input.dispatchEvent(new Event("input"))
     card.donate()?.click()
-    expect(card.openTab).toHaveBeenCalledWith(donateUrl(WALLET, DONATION.link, MAX_DOLLARS))
-  })
-
-  it("links the donation's terms only when they are an https URL", async () => {
-    for (const unsafe of ["javascript:alert(1)", "http://example.com", undefined]) {
-      const link = { ...DONATION.link, terms: unsafe }
-      const other = mount({ source: { donation: async () => ({ ...DONATION, link }) } })
-      await settle()
-      expect(other.root.querySelector("a.terms")).toBeNull()
-    }
+    expect(card.openTab).toHaveBeenCalledWith(donateUrl(WALLET, LINK, MAX_DOLLARS))
   })
 })

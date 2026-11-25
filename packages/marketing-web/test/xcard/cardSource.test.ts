@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { SETTLED_BLOCKS } from "@obsidion/sdk/donation"
 import type { Address } from "viem"
-import { profileUrl } from "../../src/xcard/cardConfig"
-import { cardSource, type CardL1, type Donation } from "../../src/xcard/cardSource"
+import { cardSource, type CardL1 } from "../../src/xcard/cardSource"
 
 const NODE = "https://node.example"
 const MANIFEST = "https://manifest.example/mainnet.json"
@@ -11,10 +10,7 @@ const PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458" as Address
 const TOKEN = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 const PLAIN = "0x55021D52991974d60cdee55CB009C1b9d36c515A" as Address
 const DEPLOYED = 1_000n
-const DONATION: Donation = {
-  link: { recipient: "0x12f61AB980C463C3eCf53fAD0611eA385d15B866", title: "SEAL" },
-  decimals: 18,
-}
+const LINK = { recipient: "0x12f61AB980C463C3eCf53fAD0611eA385d15B866", title: "SEAL" } as const
 
 const F32 = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
 
@@ -73,18 +69,13 @@ const OXIDE_MANIFEST = {
   ],
 }
 
-/** The profile and the manifest, counting every fetch. */
-function fakeFetch() {
-  const calls = { all: 0 }
-  const fetch = (async (input: string | URL) => {
-    calls.all++
-    const url = String(input)
-    if (url === profileUrl({})) return Response.json(PROFILE)
-    if (url === MANIFEST) return Response.json(OXIDE_MANIFEST)
-    return new Response("", { status: 404 })
-  }) as typeof globalThis.fetch
-  return { fetch, calls }
-}
+/** The production profile and its manifest. */
+const fakeFetch = (async (input: string | URL) => {
+  const url = String(input)
+  if (url.endsWith("/profiles/v6/current.json")) return Response.json(PROFILE)
+  if (url === MANIFEST) return Response.json(OXIDE_MANIFEST)
+  return new Response("", { status: 404 })
+}) as typeof globalThis.fetch
 
 /** An L1 at `head` with one $5 donation in each block of `donations`, recording each Transfer range. */
 function fakeL1(state: { head: bigint; donations: bigint[] }) {
@@ -100,7 +91,7 @@ function fakeL1(state: { head: bigint; donations: bigint[] }) {
           transactionHash: `0x${block.toString(16)}`,
           blockNumber: block,
           logIndex: 0,
-          args: { from: PLAIN, to: DONATION.link.recipient, value: 5n * 10n ** 18n },
+          args: { from: PLAIN, to: LINK.recipient, value: 5n * 10n ** 18n },
         }))
       }
       return inRange.map((block) => ({
@@ -115,31 +106,11 @@ function fakeL1(state: { head: bigint; donations: bigint[] }) {
 }
 
 describe("the card's source", () => {
-  it("names the query's link with the token's decimals from the manifest", async () => {
-    const l1 = fakeL1({ head: 0n, donations: [] }).l1
-    const source = await cardSource({}, DONATION.link, { fetch: fakeFetch().fetch, l1 })
-    expect(await source.donation()).toEqual({ link: DONATION.link, decimals: 6 })
-  })
-
-  it("spans a million blocks per read on the default gateway, and the SDK's window elsewhere", async () => {
-    const head = DEPLOYED + 2_500_000n + SETTLED_BLOCKS
-    const gateway = fakeL1({ head, donations: [] })
-    await (
-      await cardSource({}, DONATION.link, { fetch: fakeFetch().fetch, l1: gateway.l1 })
-    ).total(DONATION)
+  it("reads the token's decimals, and spans a million blocks per read on its gateway", async () => {
+    const gateway = fakeL1({ head: DEPLOYED + 2_500_000n + SETTLED_BLOCKS, donations: [] })
+    const source = await cardSource(LINK, { fetch: fakeFetch, l1: gateway.l1 })
+    expect(source.decimals).toBe(6)
+    await source.total()
     expect(gateway.ranges).toHaveLength(3)
-    const other = fakeL1({ head: DEPLOYED + 25_000n + SETTLED_BLOCKS, donations: [] })
-    const env = { VITE_XCARD_L1_RPC_URL: "https://rpc.example" }
-    await (
-      await cardSource(env, DONATION.link, { fetch: fakeFetch().fetch, l1: other.l1 })
-    ).total(DONATION)
-    expect(other.ranges).toHaveLength(3)
-  })
-
-  it("reads nothing for a query that names no donation", async () => {
-    const { fetch, calls } = fakeFetch()
-    const source = await cardSource({}, undefined, { fetch })
-    expect(await source.donation()).toBeUndefined()
-    expect(calls.all).toBe(0)
   })
 })

@@ -13,13 +13,11 @@ import { useOpened } from "../ui/useScreenFlow"
 import { DepositScreen } from "../features/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
-import { DonateScreen } from "../features/donate/DonateScreen/DonateScreen"
-import { DonationLookup } from "../features/donate/DonationLookup/DonationLookup"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "../features/registration/askRules"
 import copy from "./devRoutes.copy"
 
-export type MockArea = "deposit" | "withdraw" | "pay" | "donate"
+export type MockArea = "deposit" | "withdraw" | "pay"
 
 /** A mock's list entry, and the reportable error a failure mock raises as it opens. */
 interface MockListing {
@@ -177,15 +175,6 @@ const WITHDRAW_MOCKS = {
   "review-dai": { group: "Review", about: "DAI direct, Standard" },
   "review-bridge": { group: "Review", about: "USDC on Base, no gas" },
   "review-fee-changed": { group: "Review", about: "Review: the fee changed before confirming" },
-  "review-donation": {
-    group: "Review",
-    about: "A $50 donation to SEAL: address, network and coin locked",
-  },
-  "donation-sent": {
-    group: "Status",
-    about: "A $50 donation to SEAL, sent: releasing to Ethereum",
-  },
-  "donation-done": { group: "Done", about: "A $50 donation to SEAL, done" },
   "status-building": { group: "Status", about: "Building the proof: the keep-open banner" },
   "status-passkey": {
     group: "Status",
@@ -228,19 +217,7 @@ const PAY_MOCKS = {
   "pay-bridge-refunded": { group: PAY, about: "Refunded on the origin chain: Try again" },
 } satisfies Record<string, MockListing>
 
-const DONATE = "Donate to SEAL"
-
-const DONATE_MOCKS = {
-  "visitor": { group: DONATE, about: "No account: total, presets, Donate" },
-  "visitor-choose": { group: DONATE, about: "No account: Log in or Create account" },
-  "page": { group: DONATE, about: "Account: $50 picked, $12,480 raised" },
-  "page-other": { group: DONATE, about: "Other: $250 typed" },
-  "page-over": { group: DONATE, about: "Other: over the per-donation limit" },
-  "page-terms": { group: DONATE, about: "Account: terms ticked, Donate $50" },
-} satisfies Record<string, MockListing>
-
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
-export type DonateMockName = keyof typeof DONATE_MOCKS
 export type WithdrawMockName = keyof typeof WITHDRAW_MOCKS
 export type PayMockName = keyof typeof PAY_MOCKS
 
@@ -248,7 +225,6 @@ const LISTS: Record<MockArea, Record<string, MockListing>> = {
   deposit: DEPOSIT_MOCKS,
   withdraw: WITHDRAW_MOCKS,
   pay: PAY_MOCKS,
-  donate: DONATE_MOCKS,
 }
 
 /** The mock a dev URL opens; undefined for any other URL. */
@@ -256,7 +232,7 @@ export function devMockRoute(
   pathname: string,
   search: string,
 ): { area: MockArea; name: string; query: URLSearchParams } | undefined {
-  const match = /^\/dev\/mock\/(deposit|withdraw|pay|donate)\/([^/]+)\/?$/.exec(pathname)
+  const match = /^\/dev\/mock\/(deposit|withdraw|pay)\/([^/]+)\/?$/.exec(pathname)
   if (!match) return undefined
   return { area: match[1] as MockArea, name: match[2]!, query: new URLSearchParams(search) }
 }
@@ -283,17 +259,6 @@ export function DevMock({
   if (!screens) return <p className="ww-move-landing">{copy.notSeeded}</p>
   if (area === "deposit") return <DepositScreen claimName={claimName} start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
-  if (area === "donate") {
-    const donate = screens.donate
-    if (!donate) return <p className="ww-move-landing">{copy.notSeeded}</p>
-    const ignore = () => undefined
-    const visitor = donate.visitor ? { onLogIn: ignore, onCreate: ignore } : undefined
-    return (
-      <DonationLookup link={donate.link}>
-        {(found) => <DonateScreen {...found} start={donate.state} visitor={visitor} />}
-      </DonationLookup>
-    )
-  }
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
 }
 

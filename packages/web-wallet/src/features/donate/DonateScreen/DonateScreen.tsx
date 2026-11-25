@@ -17,7 +17,6 @@ import {
   donateStart,
   selectDonationMax,
   type DonateLimits,
-  type DonateState,
 } from "@obsidion/wallet-features/flows/donate/donateTransition"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { usdWhole } from "@obsidion/wallet-features/format"
@@ -42,13 +41,10 @@ const chip = (selected: boolean) =>
 export function DonateScreen({
   link,
   decimals,
-  start,
   visitor,
 }: {
   link: DonationLink
   decimals: number
-  /** The state it opens on, for the dev mocks. */
-  start?: Partial<DonateState>
   /** A visitor's page; each takes the whole dollars chosen. */
   visitor?: { onLogIn: (dollars: bigint) => void; onCreate: (dollars: bigint) => void }
 }) {
@@ -63,11 +59,7 @@ export function DonateScreen({
   )
   const limits: DonateLimits = { terms: !!link.terms, maxAtomic }
   const flow = useScreenFlow(limits, (latest) =>
-    openDonateFlow(
-      donateStart(wholeDollars(search.get("amount")), decimals, start),
-      decimals,
-      latest,
-    ),
+    openDonateFlow(donateStart(wholeDollars(search.get("amount")), decimals), decimals, latest),
   )
   const s = useStore(flow.state)
   const block = donateBlock(s, limits)

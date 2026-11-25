@@ -13,7 +13,13 @@ const PORTAL_RELEASE = parseAbiItem(
 const WITHDRAWAL_FLOW = 0
 
 /** Public RPCs cap the blocks one `eth_getLogs` may span; 10,000 is the common cap. */
-export const DONATION_LOG_WINDOW = 10_000n
+const DONATION_LOG_WINDOW = 10_000n
+
+/** What a donation link has raised, in the token's base units, and how many donations. */
+export interface DonationTotal {
+  total: bigint
+  count: number
+}
 
 /** Windows read at once. */
 const PARALLEL_WINDOWS = 4
@@ -48,7 +54,7 @@ export async function donationTotal(
     /** The most blocks one log read spans. */
     window?: bigint
   },
-): Promise<{ total: bigint; count: number }> {
+): Promise<DonationTotal> {
   if (args.payers.length === 0) return { total: 0n, count: 0 }
   const window = args.window ?? DONATION_LOG_WINDOW
   if (window < 1n) throw new Error("a donation log window spans at least one block")
@@ -82,8 +88,7 @@ export async function donationTotal(
       ...transfers.map((log) => ({ log, executor: log.args.from, value: log.args.value })),
       ...releases.map((log) => ({ log, executor: log.args.executor, flow: log.args.flow })),
     ].sort(
-      (a, b) =>
-        Number(a.log.blockNumber - b.log.blockNumber) || a.log.logIndex - b.log.logIndex,
+      (a, b) => Number(a.log.blockNumber - b.log.blockNumber) || a.log.logIndex - b.log.logIndex,
     )
     const pending = new Map<string, bigint>()
     const donations: bigint[] = []
@@ -127,9 +132,15 @@ export interface DonationSource {
 export function donationSource(
   tuple: Pick<
     OxideEnvTuple,
-    "token" | "portal" | "deployedAtBlock" | "plainWithdrawalExecutor" | "stablecoinWithdrawalExecutor"
+    | "token"
+    | "portal"
+    | "deployedAtBlock"
+    | "plainWithdrawalExecutor"
+    | "stablecoinWithdrawalExecutor"
   >,
 ): DonationSource {
+  // Without its first block a tally would read from genesis.
+  if (!tuple.deployedAtBlock) throw new Error("the deployment names no first block")
   const payers = [tuple.plainWithdrawalExecutor, tuple.stablecoinWithdrawalExecutor].filter(
     (payer): payer is Address => payer !== undefined && isAddress(payer),
   )
@@ -137,13 +148,13 @@ export function donationSource(
     token: getAddress(tuple.token),
     payers,
     portal: getAddress(tuple.portal),
-    fromBlock: tuple.deployedAtBlock ? BigInt(tuple.deployedAtBlock) : 0n,
+    fromBlock: BigInt(tuple.deployedAtBlock),
   }
 }
 
 export interface DonationTally {
   /** The total so far, after adding the blocks settled since the last read. */
-  read(): Promise<{ total: bigint; count: number }>
+  read(): Promise<DonationTotal>
 }
 
 /**

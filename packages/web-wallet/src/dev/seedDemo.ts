@@ -80,7 +80,6 @@ import { demoBridgeIn } from "./fakeBridgeIn"
 import { mockQuoteBridgeOut, withdrawMock } from "./mockWithdraw/mockWithdraw"
 import { depositMock } from "./mockDeposit"
 import { payMock } from "./mockPay"
-import { donateMock } from "./mockDonate"
 import type { DemoMock } from "./demoMock"
 import type { WebWalletConfig } from "../config/env"
 
@@ -240,7 +239,6 @@ function urlMock(config: WebWalletConfig): DemoMock | undefined {
   const { area, name, query } = route
   if (area === "deposit") return depositMock(name, query, config)
   if (area === "withdraw") return withdrawMock(name, config)
-  if (area === "donate") return donateMock(name)
   return payMock(name, query, config)
 }
 
