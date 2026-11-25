@@ -83,9 +83,9 @@ import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
 import { moveFinalizeDeployment } from "@obsidion/wallet-features/flows/savings/movesSession"
 import { ledgerNote } from "@obsidion/front-core"
-import { useSavingsMoveTiming } from "../../../features/savings/useSavingsMoveTiming"
+import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
-import { useHoldingPrices } from "../../../features/savings/useSavings"
+import { useHoldingPrices } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
 import { useWithdrawals } from "../../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitModal"
@@ -274,7 +274,7 @@ export function ActivityDetailHost({
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
   const savingsLine = useStore(session.savingsLine)
-  const holdingPrices = useHoldingPrices()
+  const holdingPrices = useHoldingPrices(session)
   const movePrice = (holdingId: string | undefined) =>
     holdingId === undefined ? undefined : holdingPrices.get(holdingId)
   const settleTask = session.tasks.settleMoves
@@ -282,7 +282,7 @@ export function ActivityDetailHost({
   const runnable = useStore(session.runnableRails)
   const depositTokens = useDepositTokens()
   const upgradePricing = useStore(session.upgradePricing)
-  const timing = useSavingsMoveTiming()
+  const timing = useSavingsMoveTiming(session)
   const { wallClock } = useSession().page
   const now = useStore(wallClock)
   const registrationDeposit = useRegistrationDepositEntry()

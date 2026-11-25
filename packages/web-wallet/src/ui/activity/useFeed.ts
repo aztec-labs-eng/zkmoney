@@ -14,7 +14,10 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { selectBackupShares } from "@obsidion/front-core"
-import { useHoldingPrices, useSavingsTokens } from "../../features/savings/useSavings"
+import {
+  useHoldingPrices,
+  useSavingsTokens,
+} from "@obsidion/wallet-features/flows/savings/useSavings"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/useOldVersionHoldings"
@@ -70,9 +73,9 @@ export function useFeed({
   const mainAnchor = useStore(session.balances.view, (v) => v.anchor)
   const lines = useStore(session.savingsLine, (s) => s.lines)
   const sharesReadAt = useStore(session.savingsLine, (s) => s.sharesReadAt)
-  const holdingPrices = useHoldingPrices()
+  const holdingPrices = useHoldingPrices(session)
   // Pending until the deployment's holdings are read.
-  const savingsTokens = useSavingsTokens()
+  const savingsTokens = useSavingsTokens(session)
   const savingsUnknown = savingsTokens === undefined
   const rotations = rotationView(session)
   const moveMain = useStore(rotations, (set) =>

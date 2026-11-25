@@ -46,10 +46,10 @@ import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFun
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
-import { useSavings } from "../../../features/savings/useSavings"
+import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
 import type { SavingsEstimate } from "@obsidion/front-core"
 import { ESTIMATE_TITLE, splitTicking } from "@obsidion/wallet-features/savings/tickingFigure"
-import { useSavingsEstimate } from "../../../features/savings/useSavingsEstimate"
+import { useSavingsEstimate } from "@obsidion/wallet-features/flows/savings/useSavingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
@@ -120,7 +120,8 @@ function QuickActions() {
   const guard = useActionGuard()
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable() === true
-  const savings = useSavings()
+  const session = useSession()
+  const savings = useSavings(session)
   const apy = selectOfferedRate(savings)
   const slides = [
     ...(savings.available
@@ -242,7 +243,8 @@ function TickingUsd({
   savings: SavingsLine
   at: (estimate: SavingsEstimate) => bigint | undefined
 }) {
-  const estimate = useSavingsEstimate(savings, true)
+  const session = useSession()
+  const estimate = useSavingsEstimate(session, savings, true)
   const value = at(estimate)
   if (value === undefined) return null
   if (!estimate.ticking) return <>{usdAtomicFloor(value)}</>
@@ -286,9 +288,10 @@ function Home() {
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
   const savingsFrozen = frozen && lock.savings !== undefined
-  const { database, device, vaultSwapTargets } = useSession()
+  const session = useSession()
+  const { database, device, vaultSwapTargets } = session
   const hideBal = useStore(device, (s) => s.hideBalances)
-  const savings = useSavings()
+  const savings = useSavings(session)
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
     selectVaultSwappable(savings, targets),
   )
@@ -340,7 +343,7 @@ function Home() {
     ? "—"
     : usdAtomicFloor(mainShown)
   // The last read figures; the ticking ones carry them to now in their own components.
-  const estimate = useSavingsEstimate(savings, false)
+  const estimate = useSavingsEstimate(session, savings, false)
   const savingsShown = savingsFrozen
     ? lock.savings
     : estimate.value === undefined

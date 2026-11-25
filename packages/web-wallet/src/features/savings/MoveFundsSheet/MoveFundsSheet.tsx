@@ -71,7 +71,7 @@ import type { HoldingWords } from "../../../config/env"
 import { MoveVault, vaultPickerItem, vaultTransferAsset } from "../MoveVault/MoveVault"
 import { moveNowEta } from "@obsidion/front-core"
 import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
-import { useSavingsMoveTiming } from "../useSavingsMoveTiming"
+import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
@@ -239,7 +239,7 @@ export function MoveFundsSheet({
   const busy = useUserFlowActive()
   const busyLabel = busyLabelOf(useCurrentOperation())
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
-  const timing = useSavingsMoveTiming()
+  const timing = useSavingsMoveTiming(session)
 
   const from = direction === "in" ? copy.main : copy.savings
   const intoSymbol = intoRow?.symbol

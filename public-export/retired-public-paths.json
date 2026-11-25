@@ -579,6 +579,7 @@
   "packages/web-wallet/src/features/savings/savingsMove.copy.ts",
   "packages/web-wallet/src/features/savings/savingsMove.ts",
   "packages/web-wallet/src/features/savings/savingsMoveTiming.ts",
+  "packages/web-wallet/src/features/savings/useSavings.ts",
   "packages/web-wallet/src/features/scan/scanHandoff.ts",
   "packages/web-wallet/src/features/scan/scanPayload.ts",
   "packages/web-wallet/src/features/sipa/depositTarget.ts",

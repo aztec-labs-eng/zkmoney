@@ -74,6 +74,10 @@ const STORAGE_IMPORTS = {
   importNames: ["walletStorage"],
   message: STORAGE,
 }
+const EMITTER_IMPORTS = {
+  group: ["eventemitter3", "**/GlobalEventEmitter"],
+  message: "Replace the event emitter with a store that readers subscribe to.",
+}
 const NO_STORAGE_IMPORT = { selector: "ImportExpression[source.value=/walletStorage/]", message: STORAGE }
 const STORAGE_RULES = {
   "no-restricted-globals": ["error", ...STORAGE_GLOBALS.map((name) => ({ name, message: STORAGE }))],
@@ -764,6 +768,7 @@ const local = {
  * @param {string} migrated.tsconfigRootDir the package directory (`import.meta.dirname`)
  * @param {string[]} [migrated.engine] framework-free code: no React, no event emitters, no floating promises
  * @param {string[]} [migrated.react] hooks and components
+ * @param {string[]} [migrated.hooks] engine code that also holds hooks: it may import React, and React's hook rules cover it
  * @param {string[]} [migrated.views] components: also no user-facing text in their JSX (`local/view-copy`)
  * @param {string[]} [migrated.copyBaseline] components that still hold text of their own; may only shrink
  * @param {string[]} [migrated.tests] tests: no module mocks
@@ -781,6 +786,7 @@ export function migrated({
   tsconfigRootDir,
   engine = [],
   react = [],
+  hooks = [],
   views = [],
   copyBaseline = [],
   tests = [],
@@ -794,7 +800,7 @@ export function migrated({
   pageTime = [],
   allowBarrels = false,
 }) {
-  const all = [...engine, ...react, ...views, ...tests]
+  const all = [...engine, ...react, ...hooks, ...views, ...tests]
   const debtSyntax = debt ? DEBT_SYNTAX : []
   const storageExempt = [...platformStorage, ...storageBaseline]
   // The rule for `files`, with the storage bans added for each file that is not storage-exempt.
@@ -905,9 +911,13 @@ export function migrated({
     ...exempting(engine, "no-restricted-imports", (storage) =>
       imports(
         { group: ["react", "react-dom", "react/*"], message: "Keep React out of engine code, and move this into a hook or a view." },
-        { group: ["eventemitter3", "**/GlobalEventEmitter"], message: "Replace the event emitter with a store that readers subscribe to." },
+        EMITTER_IMPORTS,
         ...(storage ? [STORAGE_IMPORTS] : []),
       ),
+    ),
+    // Engine code that holds hooks keeps every engine import ban but the one on React.
+    ...exempting(hooks, "no-restricted-imports", (storage) =>
+      imports(EMITTER_IMPORTS, ...(storage ? [STORAGE_IMPORTS] : [])),
     ),
     engine.length + react.length + views.length > 0 && {
       files: [...engine, ...react, ...views],
@@ -919,8 +929,8 @@ export function migrated({
       ignores: [...storageExempt, ...engine],
       rules: { "no-restricted-imports": imports(STORAGE_IMPORTS) },
     },
-    react.length + views.length > 0 && {
-      files: [...react, ...views],
+    react.length + hooks.length + views.length > 0 && {
+      files: [...react, ...hooks, ...views],
       plugins: { "react-hooks": reactHooks },
       rules: {
         ...reactHooks.configs.recommended.rules,
