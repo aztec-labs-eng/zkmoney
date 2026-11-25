@@ -5,8 +5,13 @@ import { mountDonateCard } from "./donateCard"
 
 const params = new URLSearchParams(location.search)
 const link = donationFromQuery(params)
-const fixtures = import.meta.env.DEV || import.meta.env.VITE_XCARD_FIXTURES === "true"
-const fixture = !fixtures ? null : params.get("demo") === "1" ? "demo" : params.get("fixture")
+// The tier's wallet: wallet.zk.money from zk.money, wallet.staging.zk.money from staging.zk.money.
+const apex = location.hostname.replace(/^www\./, "")
+const tier = apex === "zk.money" || apex.endsWith(".zk.money")
+const walletOrigin = `https://wallet.${tier ? apex : "zk.money"}`
+// The development states, anywhere but production.
+const fixture =
+  apex === "zk.money" ? null : params.get("demo") === "1" ? "demo" : params.get("fixture")
 
 // The card is drawn at 480×480 and scaled to the frame X gives it.
 const fit = () =>
@@ -21,7 +26,7 @@ const motion = matchMedia("(prefers-reduced-motion: reduce)")
 mountDonateCard({
   root: document.getElementById("card")!,
   amount: parseDollars(params.get("amount")),
-  walletOrigin: __XCARD_WALLET_ORIGIN__,
+  walletOrigin,
   source: () =>
     fixture
       ? import("./devFixture").then(({ fixtureSource }) => fixtureSource(fixture))

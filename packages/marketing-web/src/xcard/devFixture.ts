@@ -1,5 +1,5 @@
 /**
- * Development states for the card, on `vite` and PR previews only (main.ts):
+ * Development states for the card, anywhere but production (main.ts):
  * /xcard/donate/?fixture=loading|missing|unavailable|lookup-unavailable, any other value for a
  * ready total, and ?demo=1 for a total that gains $50, $100 and $500, the last passing $13,000.
  */

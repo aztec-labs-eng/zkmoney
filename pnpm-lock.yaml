@@ -521,15 +521,6 @@ importers:
 
   packages/desktop-download-web:
     dependencies:
-      '@obsidion/config-client':
-        specifier: workspace:*
-        version: link:../config-client
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../core
-      '@obsidion/sdk':
-        specifier: workspace:*
-        version: link:../sdk
       '@obsidion/web-ds':
         specifier: workspace:*
         version: link:../design-system
@@ -542,9 +533,6 @@ importers:
       react-dom:
         specifier: 19.2.0
         version: 19.2.0(react@19.2.0)
-      viem:
-        specifier: 2.57.1
-        version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
       '@types/node':
         specifier: ^20.10.0
@@ -558,9 +546,6 @@ importers:
       '@vitejs/plugin-react-swc':
         specifier: ^3.7.2
         version: 3.11.0(@swc/helpers@0.5.23)(vite@6.4.3(@types/node@20.19.42)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4))
-      jsdom:
-        specifier: ^25.0.1
-        version: 25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -767,6 +752,19 @@ importers:
         version: 8.60.1(eslint@9.39.5(jiti@2.7.0))(typescript@5.7.3)
 
   packages/marketing-web:
+    dependencies:
+      '@obsidion/config-client':
+        specifier: workspace:*
+        version: link:../config-client
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../core
+      '@obsidion/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      viem:
+        specifier: 2.57.1
+        version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
       '@types/jsdom':
         specifier: ^21.1.7

@@ -25,11 +25,13 @@ fi
 }
 
 # Staging stays out of search: a disallow-all robots.txt and a noindex meta on a copy of the build.
+# X's crawler alone may read a donation link's share page and card, so a staging link can be
+# tested on X.
 if [ "${TARGET}" = staging ]; then
   STAGED="$(mktemp -d)"
   trap 'rm -rf "${STAGED}"' EXIT
   cp -R "${DIST}/." "${STAGED}/"
-  printf 'User-agent: *\nDisallow: /\n' >"${STAGED}/robots.txt"
+  printf 'User-agent: Twitterbot\nAllow: /d\nAllow: /xcard/\nDisallow: /\n\nUser-agent: *\nDisallow: /\n' >"${STAGED}/robots.txt"
   rm -f "${STAGED}/sitemap.xml"
   sed -i.bak 's|</head>|<meta name="robots" content="noindex, nofollow" /></head>|' "${STAGED}/index.html"
   rm -f "${STAGED}/index.html.bak"

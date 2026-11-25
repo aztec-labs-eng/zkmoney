@@ -1,5 +1,6 @@
 # A zone apex (plus any sibling hosts) on one distribution serving the site from its bucket.
-# function/apex-site.js redirects short links to the wallet's pages and answers the well-known documents.
+# function/apex-site.js redirects short links to the wallet's pages, answers the well-known documents
+# and writes a donation link's share page.
 
 terraform {
   required_version = ">= 1.10"
@@ -27,6 +28,7 @@ resource "aws_cloudfront_function" "apex_links" {
   publish = true
   code = templatefile("${path.module}/function/apex-site.js", {
     wallet_origin = "https://${var.wallet_host}"
+    apex_origin   = "https://${local.apex}"
     # A JS literal: each well-known path the apex answers, to a string holding its JSON document.
     well_known = jsonencode({
       for uri, document in {

@@ -52,15 +52,6 @@ on:
       - "packages/desktop-download-web/**"
       # src/main.tsx bundles the design-system CSS + Sen font via relative imports.
       - "packages/design-system/**"
-      # The donation card bundles these sources (src/xcard/cardSource.ts).
-      - "packages/sdk/package.json"
-      - "packages/sdk/src/donation.ts"
-      - "packages/sdk/src/oxide/withdrawal/donationTotal.ts"
-      - "packages/sdk/src/services/donation/**"
-      - "packages/core/package.json"
-      - "packages/core/src/oxide/**"
-      - "packages/core/src/constants/**"
-      - "packages/config-client/**"
       # src/docs.ts bundles the desktop user docs; editing them must redeploy the page.
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
