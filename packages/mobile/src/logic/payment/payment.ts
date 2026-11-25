@@ -128,6 +128,20 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
   return step === "sent" || step === "settled" ? "sending" : step
 }
 
+/** Where a paylink stands once its sheet shows the link. */
+export type LinkConfirmation = "pending" | "confirmed" | "failed"
+
+/**
+ * A paylink's standing, from the payment that made it: pending until its transaction is in a block,
+ * also past the five minutes after which the page still watches it, and failed once the node
+ * dropped it or it reverted. Nothing for a payment that is no paylink.
+ */
+export function linkConfirmation(payment: EnginePayment | undefined): LinkConfirmation | undefined {
+  if (payment?.kind !== "createPaylink") return undefined
+  if (payment.step === "failed") return "failed"
+  return payment.step === "settled" && payment.inBlock ? "confirmed" : "pending"
+}
+
 /** The page lists the payment's transaction in its activity. */
 const listed = (payment: EnginePayment, activity: EngineActivity | undefined) =>
   "txHash" in payment &&

@@ -64,6 +64,8 @@ export const copy = {
     copied: "Copied!",
     /** Under the buttons. */
     note: "If it isn't claimed, cancel it from Activity to get your money back.",
+    /** Under the buttons in place of `note` until the paylink is in a block, as the web wallet says. */
+    pending: "The link can be claimed once the network confirms it.",
     /** Asked before leaving a paylink that was never shared. */
     leave: {
       title: "Leave without sharing?",

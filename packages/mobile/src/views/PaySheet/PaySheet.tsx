@@ -18,10 +18,12 @@ import {
   SheetHead,
   size,
   space,
+  StatusBadge,
   Text,
   themedStyles,
   usePalette,
 } from "@obsidion/mobile-ds"
+import { copy as activityCopy } from "../../logic/activity/activity.copy"
 import { dollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill, sentences } from "../../logic/fill/fill"
@@ -37,6 +39,7 @@ import {
   type TagCheck,
 } from "../../logic/pay/pay"
 import {
+  linkConfirmation,
   onWallet,
   paymentSince,
   queuePayment,
@@ -48,6 +51,7 @@ import {
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { copy } from "./PaySheet.copy"
 
 /** Where a payment goes: the account of a tag the search found, or a paylink. */
@@ -77,7 +81,7 @@ const IDLE: TagCheck = { status: "idle" }
 /**
  * The pay sheet: the amount, then the wait, first for the last payment to land when it has not, then
  * until the passkey answers, after which Wallet carries a send. A paylink's sheet waits until the
- * node has it, and shows the link.
+ * node has it, and shows the link, pending until its transaction is in a block.
  */
 export function PaySheet({
   engine,
@@ -156,7 +160,14 @@ export function PaySheet({
     if (next.outcome?.kind === "sent") return toWallet()
     setFailure(next.failure)
     setOutcome(next.outcome)
+    // A paylink's sheet follows its payment on to the block.
+    if (!next.outcome) setAskedAt(undefined)
+  }
+  // The node dropped the paylink or it reverted: the form again, with its amount and note.
+  const retry = () => {
+    setOutcome(undefined)
     setAskedAt(undefined)
+    setKept(false)
   }
   // The page takes no payment until the last one has landed, so the sheet asks for this one then.
   const onConfirm = () => {
@@ -181,12 +192,21 @@ export function PaySheet({
   }
 
   if (outcome?.kind === "link") {
+    const confirmation = linkConfirmation(ours)
+    if (confirmation === "failed") {
+      return (
+        <Sheet onClose={onClose}>
+          <Unsent onRetry={retry} onClose={onClose} />
+        </Sheet>
+      )
+    }
     return (
       <Sheet onClose={kept ? onClose : undefined}>
         <Ready
           amount={figure}
           url={outcome.url}
           demo={demo}
+          pending={confirmation === "pending"}
           kept={kept}
           onKept={() => setKept(true)}
           onClose={onClose}
@@ -428,11 +448,53 @@ function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCanc
   )
 }
 
-/** A paylink the node took, to share before leaving: the app shows it nowhere else. */
+/**
+ * The paylink the node took, then dropped or reverted in its block: it holds nothing, and the
+ * money stayed in the balance. Wallet's notice says the same once the sheet closes.
+ */
+function Unsent({ onRetry, onClose }: { onRetry(): void; onClose(): void }) {
+  const styles = useStyles()
+  const { failedLink: title, failedBody: body, tryAgain } = noticeCopy
+  // VoiceOver's focus was on the link, which is gone.
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(sentences(title, body))
+  }, [title, body])
+  return (
+    <View style={styles.wait}>
+      <View style={styles.close}>
+        <RoundButton
+          icon="close"
+          iconSize={18}
+          size={size.sheetButton}
+          label={copy.wait.close}
+          onPress={onClose}
+        />
+      </View>
+      <View style={styles.beat} accessible accessibilityLabel={sentences(title, body)}>
+        <Disc icon="alert" tone="bad" size={size.waitMark} />
+        <Text variant="heading" align="center">
+          {title}
+        </Text>
+        <Text variant="caption" tone="secondary" align="center">
+          {body}
+        </Text>
+      </View>
+      <View style={styles.submit}>
+        <Button title={tryAgain} onPress={onRetry} />
+      </View>
+    </View>
+  )
+}
+
+/**
+ * A paylink the node took, to share before leaving: the app shows it nowhere else. It reads Pending,
+ * as the web wallet's link sheet does, until its transaction is in a block.
+ */
 function Ready({
   amount,
   url,
   demo,
+  pending,
   kept,
   onKept,
   onClose,
@@ -441,6 +503,8 @@ function Ready({
   url: string
   /** A demo paylink, which opens nothing. */
   demo: boolean
+  /** The network has not confirmed it yet, so it can't be claimed yet. */
+  pending: boolean
   kept: boolean
   onKept(): void
   onClose(): void
@@ -478,7 +542,12 @@ function Ready({
   }
   return (
     <>
-      <SheetHead title={copy.ready.title} subtitle={lead} onClose={onLeave} />
+      <SheetHead
+        title={copy.ready.title}
+        subtitle={lead}
+        mark={pending && <StatusBadge label={activityCopy.status.pending} tone="pending" />}
+        onClose={onLeave}
+      />
       <View style={styles.qr}>
         <Qr value={url} size={size.paylinkQr} label={copy.ready.code} />
       </View>
@@ -504,7 +573,7 @@ function Ready({
         </View>
       </View>
       <Text variant="fine" tone="secondary" align="center">
-        {demo ? copy.demo.ready.note : copy.ready.note}
+        {demo ? copy.demo.ready.note : pending ? copy.ready.pending : copy.ready.note}
       </Text>
     </>
   )
