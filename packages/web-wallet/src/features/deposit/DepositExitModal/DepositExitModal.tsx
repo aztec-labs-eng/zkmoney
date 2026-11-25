@@ -34,12 +34,12 @@ import {
   TextField,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { l1ChainFor } from "../../../config/env"
+import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../../../ui/detailRows"
 import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
-import { useCeremonyGate } from "../../identity/useCeremonyGate"
+import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { PasskeyRefusal } from "../../identity/PasskeyRefusal"
 import { GateStep } from "../../identity/PhoneSteps"
 import { useL1Wallet } from "../../../session/useL1Wallet"
@@ -48,10 +48,10 @@ import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import { DepositProcessingNotice } from "../DepositProcessingNotice/DepositProcessingNotice"
-import { useSipaProcessing } from "../sipaProcessing"
+import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
-import { useRowTxAmountCap } from "../../token/useTxAmountCap"
+import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
 import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
@@ -62,9 +62,8 @@ import {
   refusedNote,
   type ExitAction,
 } from "@obsidion/wallet-features/flows/deposit/depositExitFlow"
-import { signInDeps } from "../../identity/signInDeps"
-import { askRules } from "../../registration/askRules"
-import { useDepositTokens } from "../../sipa/useDepositTokens"
+import { askRules } from "../../../app/askRules"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
   sweep: {
@@ -110,14 +109,17 @@ export function DepositExitModal({
   onRecovered?: (hash: Hex) => void
   onClose: () => void
 }) {
-  const { config } = useSession().page
+  const session = useSession()
+  const { config } = session.page
   const { l1TxUrl } = l1Links(config)
-  const depositTokens = useDepositTokens()
+  const depositTokens = useDepositTokens(session)
   const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
-  const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
+  const txAmountCap = useRowTxAmountCap(
+    session,
+    settlementToken(depositTokens, record.tokenAddress),
+  )
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const session = useSession()
   const { copied, copy: copyLink } = useCopy()
   // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ. The
   // submit reads the records again, and holds while they cannot be read.
@@ -127,13 +129,13 @@ export function DepositExitModal({
     : registrationRecordForSipa(session.registrations, record.sipaAddress)
 
   const [destination, setDestination] = useState("")
-  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate(session)
   const [nudged, setNudged] = useState(false)
   const {
     state: processingState,
     shown: processing,
     capacityKey,
-  } = useSipaProcessing(record.sipaAddress)
+  } = useSipaProcessing(session, record.sipaAddress)
   // Capacity gates the sweep live; recovery never waits on it.
   const sweepBlocked = !sipaSweepAllowed(processingState)
 
@@ -165,7 +167,7 @@ export function DepositExitModal({
           action: offered ? "sweep" : "recover",
           exits: depositExits,
           rules: askRules,
-          signInDeps,
+          signInDeps: session.page.signInDeps,
         },
         latest,
       ),

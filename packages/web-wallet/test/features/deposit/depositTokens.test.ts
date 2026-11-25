@@ -9,7 +9,7 @@ import { decodeFunctionData, encodeFunctionResult, parseAbi, type Address, type 
 import { foundry } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../../src/config/env"
-import type { PageFacts } from "../../../src/session/pageChain"
+import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
 
 const { testPageChain } = await import("../../support/pageChain")
 const { loadDepositDisplayFacts, loadDepositTokens, recoveryProbeTokens, sipaFundingTokens } =

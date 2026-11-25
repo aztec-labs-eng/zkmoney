@@ -4,9 +4,11 @@ import {
   memoryBackend,
   openDatabase,
   type MintedRequestLink,
+  type ReceiveCode,
 } from "@obsidion/front-core/headless"
 import {
   CODE_LIFETIME_MS,
+  codeNeedsReplacing,
   currentCode,
   openCode,
   setCodeAmount,
@@ -150,5 +152,21 @@ describe("receive code", () => {
     expect(opened.address).toBe(addr(8))
     expect(opened.amount).toBe(0)
     expect(cancelled).not.toContain(first.requestId)
+  })
+})
+
+describe("codeNeedsReplacing", () => {
+  it("replaces a shown code while it waits for an address, or once it is stale", () => {
+    const code: ReceiveCode = {
+      requestId: "0x1",
+      url: "https://wallet.test/pay/river#0x1",
+      amount: 0,
+      address: addr(1),
+      day: TODAY,
+      expiresAt: NOW + DAY_MS,
+    }
+    expect(codeNeedsReplacing(code, NOW)).toBe(false)
+    expect(codeNeedsReplacing({ ...code, address: undefined, day: undefined }, NOW)).toBe(true)
+    expect(codeNeedsReplacing({ ...code, expiresAt: NOW }, NOW)).toBe(true)
   })
 })

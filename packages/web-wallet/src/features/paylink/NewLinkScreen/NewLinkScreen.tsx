@@ -23,8 +23,8 @@ import {
   hasPendingDeposits,
   voucherAvailable,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import { usePaylinkDeps } from "../usePaylinkDeps"
-import { useGoldenTicketOffer } from "../goldenTicketOffer"
+import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+import { useGoldenTicketOffer } from "@obsidion/wallet-features/flows/paylink/useGoldenTicketOffer"
 import {
   linkBaseUnits,
   ticketThresholdLabel,
@@ -36,7 +36,10 @@ import { useBack, useProvingOutcome } from "../../../ui/hooks"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../../ui/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
 import { emailLockedLinksEnabled } from "../../../config/features"
-import { useCurrentOperation, useUserFlowActive } from "../../operations/useOperations"
+import {
+  useCurrentOperation,
+  useUserFlowActive,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
@@ -45,7 +48,7 @@ import {
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
 import { paylinkRowUrl } from "@obsidion/wallet-features/flows/shortLinks"
-import { useSession } from "../../../session/session"
+import { useSession, openedSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "@obsidion/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
 import balanceCopy from "../../../ui/balance.copy"
@@ -67,7 +70,7 @@ const MIN_AMOUNT = 1
 export function NewLinkScreen() {
   const navigate = useNavigate()
   const back = useBack("/send")
-  const deps = usePaylinkDeps()
+  const deps = usePaylinkDeps(useSession())
   const balance = useStore(useSession().balances.view)
   const device = useStore(useSession().device)
   const main = balance.main
@@ -128,8 +131,8 @@ export function NewLinkScreen() {
   const canConfirm = !protectEnabled || validEmail
   // The token and co-signer connect async after mount; the CTA waits for the full deps set.
   const ready = !!deps
-  const busy = useUserFlowActive()
-  const busyLabel = busyLabelOf(useCurrentOperation())
+  const busy = useUserFlowActive(useSession())
+  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   // Resolved on the review sheet, so the row promises exactly what the create will do.
   // eslint-disable-next-line local/effect-hook -- ZKM-1942
@@ -145,7 +148,7 @@ export function NewLinkScreen() {
   const voucherKnown = voucher !== undefined
   // The visitor page reads the same offer and amount: a link at the threshold, carrying a voucher,
   // pays a new user's tag.
-  const { offer } = useGoldenTicketOffer()
+  const { offer } = useGoldenTicketOffer(useSession())
   const ticketMinimum =
     offer && decimals !== undefined ? ticketThresholdLabel(offer.threshold, decimals) : undefined
   const amountUnits =

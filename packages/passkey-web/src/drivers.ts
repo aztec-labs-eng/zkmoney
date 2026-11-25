@@ -1,4 +1,4 @@
-import type { PrfSlot } from "@obsidion/core/types"
+import type { BackupKeyCreation, PrfSlot } from "@obsidion/core/types"
 import {
   type PasskeyAssertResult,
   type PasskeyAttachment,
@@ -454,14 +454,10 @@ export type BackupPasskeyCreationOptions = {
   signal?: AbortSignal
 }
 
-export type BackupPasskeyCreation = {
+export type BackupPasskeyCreation = BackupKeyCreation & {
   created: PasskeyCreateResult
   /** The assertion that read the PRF when the creation returned none. */
   chained?: PasskeyAssertResult
-  /** The slot the envelope must record; a later read evaluates the same salt. */
-  slot: PrfSlot
-  prfOutput: Uint8Array
-  securityKey: boolean
   facts: BackupPasskeyFacts
 }
 

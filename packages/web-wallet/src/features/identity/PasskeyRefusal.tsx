@@ -39,7 +39,7 @@ import { useSession } from "../../session/session"
 import { showReportableError } from "../../errors/errorModal"
 import { PASSKEYS_DOCS_URL } from "../../lib/links"
 import type { MismatchVerdict } from "../../platform/auth/WebAlphaAuthService"
-import { inAppCardScreen } from "./inAppCardTelemetry"
+import { inAppCardScreen } from "../../telemetry/inAppCardTelemetry"
 import { OpenInBrowser } from "./OpenInBrowser/OpenInBrowser"
 
 export type { RefusalState }

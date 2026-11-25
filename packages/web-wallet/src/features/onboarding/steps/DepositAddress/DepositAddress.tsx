@@ -31,7 +31,7 @@ import { useScreenFlow } from "../../../../ui/useScreenFlow"
 import { useL1Wallet } from "../../../../session/useL1Wallet"
 import { useSession } from "../../../../session/session"
 import { DepositTokensStatus } from "../../../deposit/DepositCoinModal/DepositCoinModal"
-import { useTargetCapacity } from "../../../deposit/targetCapacity"
+import { useTargetCapacity } from "@obsidion/wallet-features/flows/deposit/useTargetCapacity"
 import { capacityShareWarning } from "../../../deposit/AddressCapacity"
 import {
   fundingCapacityView,
@@ -57,7 +57,7 @@ import {
   type PayInputs,
   type RegistrationFunding,
 } from "@obsidion/wallet-features/flows/onboarding/registrationPayFlow"
-import { useDepositTokensRead } from "../../../sipa/useDepositTokens"
+import { useDepositTokensRead } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { depositTokenIcon } from "../../../../ui/CoinIcon/coinIcons"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 
@@ -86,7 +86,9 @@ export function useRegistrationFunding(input: {
   capacityWarning?: string
   funding: RegistrationFunding
 } {
+  const session = useSession()
   const capacity = useTargetCapacity(
+    session,
     input.address ? { kind: "recorded", sipaAddress: input.address } : { kind: "unproven" },
   )
   const admission = registrationAdmission(capacity, input.askAtomic, {
@@ -228,7 +230,7 @@ function ConnectedWalletPay(target: PayTarget) {
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
   const session = useSession()
   // The fee token, and the tokens the sweep swaps into it. Nothing is paid before they are read.
-  const tokensRead = useDepositTokensRead("registration")
+  const tokensRead = useDepositTokensRead(session, "registration")
   const registrationTokens = tokensRead.tokens
   const feeToken = registrationTokens?.settlement ?? {
     address: token,

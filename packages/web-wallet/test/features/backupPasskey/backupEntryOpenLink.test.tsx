@@ -23,31 +23,25 @@ declare global {
 const ONE_KEY = `0x${"11".repeat(32)}`
 const NOW = 1_800_000_000
 
-vi.mock("../../../src/features/withdraw/useWithdrawals", () => ({
-  useWithdrawals: () => ({ hydrated: true, records: [] }),
-}))
-vi.mock("../../../src/features/migration/useOldVersionHoldings", () => ({
-  useOldVersionHoldings: () => ({ pending: false, total: 0n }),
-}))
-vi.mock("../../../src/features/migration/useUpgradeLock", () => ({
-  useUpgradeLock: () => ({ state: "released" }),
-}))
 const DAI = 10n ** 18n
 /** What the add moves, as each test sets it: Main Account's token, and Savings' shares. */
 let moving = [{ token: "0xmain", cap: 5n * DAI }]
 /** What each balance the add moves holds on chain. */
 let held = 3n * DAI
-vi.mock("../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens")
-  >()),
-  readMoveBalances: async () =>
-    moving.map(({ token, cap }) => ({
-      token,
-      cap,
-      shape: { notes: [held], depositTotal: 0n, balance: held },
-    })),
-}))
+vi.mock(
+  "../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens")
+    >()),
+    readMoveBalances: async () =>
+      moving.map(({ token, cap }) => ({
+        token,
+        cap,
+        shape: { notes: [held], depositTotal: 0n, balance: held },
+      })),
+  }),
+)
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readBridgeDestination: async () => ({}),
@@ -60,9 +54,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { useBackupEntryFacts } = await import(
-  "../../../src/features/backupPasskey/useBackupEntryFacts"
+  "@obsidion/wallet-features/flows/backupPasskey/useBackupEntryFacts"
 )
-const { activeNamespace, closeSession, switchSession } = await import(
+const { activeNamespace, closeSession, switchSession, useSession } = await import(
   "../../../src/session/session"
 )
 const { openTestSession } = await import("../../support/session")
@@ -88,7 +82,10 @@ const rebuilt: PaylinkTransaction = {
 let entry: ReturnType<typeof useBackupEntryFacts> | undefined
 let facts: ReturnType<typeof useBackupEntryFacts>["facts"] | undefined
 function Probe() {
-  entry = useBackupEntryFacts(true)
+  entry = useBackupEntryFacts(useSession(), true, {
+    holdings: { pending: false, total: 0n, recordedMain: 0n, recordedSavings: 0n },
+    upgrade: "released",
+  })
   facts = entry.facts
   return null
 }

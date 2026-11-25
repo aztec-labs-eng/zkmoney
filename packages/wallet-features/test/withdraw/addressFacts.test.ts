@@ -11,11 +11,15 @@ import {
   queries,
   type BridgeInRecord,
   type Contact,
+  type L1AddressActivity,
+  type Lookup,
+  type QueryState,
   type SipaDeposit,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import {
   addressFacts,
+  selectAddressFactsRead,
   selectDepositFunders,
   verdictFromFacts,
   type AddressFacts,
@@ -201,5 +205,64 @@ describe("addressFacts", () => {
       ]),
     )
     expect(facts.withdrawals).toBe(2)
+  })
+})
+
+describe("selectAddressFactsRead", () => {
+  const ACTIVITY: L1AddressActivity = { code: false, nonce: 0, balance: 0n }
+  const ANSWERED: Lookup<L1AddressActivity> = { status: "answered", value: ACTIVITY }
+  const NAMED: QueryState<string | null> = { status: "ready", value: "dd.eth", refreshing: false }
+  const UNNAMED: QueryState<string | null> = { status: "pending", refreshing: false }
+  const NAME_DOWN: QueryState<string | null> = {
+    status: "failed",
+    error: LOCKED,
+    refreshing: false,
+  }
+  const read = (
+    lookup: Lookup<L1AddressActivity>,
+    name: QueryState<string | null> = NAMED,
+    address: Address | null = TARGET,
+  ) =>
+    selectAddressFactsRead(
+      address,
+      lookup,
+      name,
+      { records: [rec()], hydrated: true },
+      { records: [], loaded: true, failed: false },
+      { read: true, addresses: [] },
+    )
+
+  it.each<[string, string, Lookup<L1AddressActivity>, QueryState<string | null>?]>([
+    ["no lookup", "idle", { status: "idle" }],
+    ["the debounce or the read", "checking", { status: "waiting", late: false }],
+    ["an answer before its name", "checking", ANSWERED, UNNAMED],
+    ["a read past the wait", "timeout", { status: "waiting", late: true }],
+    ["a read that failed", "timeout", { status: "failed", error: LOCKED }],
+    ["an answer and its name", "read", ANSWERED],
+    ["an answer whose name read failed", "read", ANSWERED, NAME_DOWN],
+  ])("%s -> %s", (_, kind, lookup, name) => {
+    expect(read(lookup, name).kind).toBe(kind)
+  })
+
+  it("is idle without an address, whatever the lookup holds", () => {
+    expect(read(ANSWERED, NAMED, null)).toEqual({ kind: "idle" })
+  })
+
+  it("reads the facts with the name and this wallet's records", () => {
+    expect(read(ANSWERED)).toEqual({
+      kind: "read",
+      facts: {
+        ...ACTIVITY,
+        ensName: "dd.eth",
+        local: { kind: "withdrew-before" },
+        withdrawals: 1,
+        localRead: true,
+      },
+    })
+  })
+
+  it("leaves the name unread when its read failed", () => {
+    const result = read(ANSWERED, NAME_DOWN)
+    expect(result.kind === "read" && result.facts.ensName).toBeUndefined()
   })
 })

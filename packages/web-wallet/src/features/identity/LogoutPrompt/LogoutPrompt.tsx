@@ -13,6 +13,6 @@ export function LogoutPrompt({ kind, onClose }: { kind: LogoutKind; onClose: () 
   return kind === "blocked" ? (
     <LogoutBlockedModal onClose={onClose} onConfirm={confirm} />
   ) : (
-    <LogoutModal onClose={onClose} onConfirm={confirm} />
+    <LogoutModal session={session} onClose={onClose} onConfirm={confirm} />
   )
 }
