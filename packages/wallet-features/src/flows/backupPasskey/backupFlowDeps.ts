@@ -815,12 +815,11 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         withdrawalExecutorFee(chain, envTuple, "plain"),
       ])
       // A move that cannot be planned now is left to ask for its own approval later.
-      const moves = await coverableMoves(plan.address, amount, sponsor.fpcAddress).catch(
-        (err: unknown) => {
-          console.warn("backup: the moves could not be authorized with the pay", err)
-          return []
-        },
-      )
+      const moves =
+        (await bestEffort(
+          "balance.unread",
+          coverableMoves(plan.address, amount, sponsor.fpcAddress),
+        )) ?? []
       let preauth: Omit<MovePreauth, "funding"> | undefined
       const onAuthorized = async (first: PreauthorizedIntents & { witness: AuthWitness }) => {
         const batches = [first]
