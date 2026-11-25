@@ -2,22 +2,25 @@ import { useState, type ComponentProps } from "react"
 import { depositOwed, registrationDepositRow, registrationForFeed } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
-import { useFundingTransfer } from "../registration/registrationFunding"
+import { useFundingTransfer } from "@obsidion/wallet-features/flows/registration/useFundingTransfer"
 import { useSession } from "../../session/session"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
-import { useDepositAdmission, useDepositShown } from "../registration/admission"
+import {
+  useDepositAdmission,
+  useDepositShown,
+} from "@obsidion/wallet-features/flows/registration/useDepositAdmission"
 import { signedWithoutSchedule } from "@obsidion/wallet-features/registration/registrationAsk"
 import {
   registrationDepositEntry,
   registrationDepositPricing,
   type DepositTokenAmount,
 } from "@obsidion/wallet-features/onboarding/registrationDepositEntry"
-import { useRegistrationTerms } from "../registration/registrationTerms"
-import { admissionRules, askRules } from "../registration/askRules"
-import { useRegistrationPricing } from "../registration/registrationPricing"
+import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
+import { admissionRules, askRules } from "../../app/askRules"
+import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
 import { formatTokenAmount } from "../deposit/DepositTermsRows/DepositTermsRows"
 import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
-import { useRegistrationStage } from "../registration/openRegistration"
+import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 
 /** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */
 export { DETECTING_AMOUNT }
@@ -47,13 +50,14 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const sipaDeposits = useStore(session.sipaDeposits.view)
   const identity = useStore(session.identity).value
   const record = registrationForFeed({ registrations, sipaDeposits, identity })
-  const stage = useRegistrationStage(record)
-  const depositAdmitted = useDepositAdmission(record)
-  const shown = useDepositShown(record)
-  const terms = useRegistrationTerms(record?.account, record?.tag)
+  const stage = useRegistrationStage(session, record)
+  const depositAdmitted = useDepositAdmission(session, record)
+  const shown = useDepositShown(session, record)
+  const terms = useRegistrationTerms(session, record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
   // The detail this row opens is priced off the same reads, so they are held here and handed down.
   const { sweepFee, schedule: chainAmounts } = useRegistrationPricing(
+    session,
     record !== null,
     unsignedFallback,
   )
@@ -64,7 +68,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     record && stage != null && depositOwed(stage) ? (record.sipaAddress as never) : null,
   )
   const live = watch.balance
-  const funding = useFundingTransfer(record)
+  const funding = useFundingTransfer(session, record)
   const [open, setOpen] = useState(false)
   // Unknown while the withdrawals load: the row waits.
   if (!record || stage == null) return null

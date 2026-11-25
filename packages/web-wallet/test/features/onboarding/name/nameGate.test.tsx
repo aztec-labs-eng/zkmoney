@@ -7,7 +7,7 @@ import { setIdentity } from "../../../support/identity"
 import { resetDemoFlagForTests } from "../../../../src/dev/demoFlag"
 
 const useSponsoredRailPending = vi.fn()
-vi.mock("../../../../src/features/registration/sponsoredRailReadiness", () => ({
+vi.mock("../../../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending,
 }))
 vi.mock("../../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({

@@ -33,7 +33,7 @@ import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
 import { useInvite } from "../../../features/invite/useInvite"
 import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard"
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
-import { useNameClaimPending } from "../../../features/registration/openRegistration"
+import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useActionGuard } from "../../../features/actionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
@@ -384,7 +384,7 @@ function Home() {
   const [claimFragment, setClaimFragment] = useState(() => peekClaimStash(tabStash))
   // An activation surface asked for the claim of a link that funds the pending name: its review
   // opens whatever the claim's state, as the place that reports it.
-  const { claims, page } = useSession()
+  const { claims, page } = session
   const requestedClaim = useStore(claims.state, (s) => s.requested)
   const shownClaim = requestedClaim ?? claimFragment
   const customEndpoints = customEndpointsLabel(page.config.endpoints)
@@ -436,7 +436,7 @@ function Home() {
         withdraw,
       ]
 
-  const claimPending = useNameClaimPending()
+  const claimPending = useNameClaimPending(session)
   const card = (
     <section className={styles.homeWallet}>
       <div className="ww-home__balance">

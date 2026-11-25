@@ -46,12 +46,17 @@ vi.mock("../../src/features/actionGate", async (importOriginal) => {
     },
   }
 })
-vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
-  useRegistrationTagChangeable: () => false,
-  useNameClaimPending: () => false,
-  useRegistrationDepositOwed: () => state.owed,
-}))
+vi.mock(
+  "../../../wallet-features/src/flows/registration/useOpenRegistration",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../wallet-features/src/flows/registration/useOpenRegistration")
+    >()),
+    useRegistrationTagChangeable: () => false,
+    useNameClaimPending: () => false,
+    useRegistrationDepositOwed: () => state.owed,
+  }),
+)
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
   Icon: () => null,

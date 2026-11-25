@@ -1,21 +1,22 @@
 import {
+  collectOnboardingKeys,
   depositOwed,
+  type KeyedSession,
+  type Page,
   type PendingRegistrationRecord,
+  type ReadonlyStore,
   type RegistrationRoute,
   type Session,
   type OnboardingKeys,
-} from "@obsidion/front-core"
-import { base64UrlToBytes, renamePasskey } from "@obsidion/passkey-web"
+} from "@obsidion/front-core/headless"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import { rememberUsertag, userHandleFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { collectOnboardingKeys, saveIdentity } from "../../session/account"
 import {
   openRegistration,
   registrationTagConfirmed,
   type OpenRegistrationReads,
-} from "@obsidion/wallet-features/flows/registration/openRegistration"
-import { hasCustody } from "@obsidion/wallet-features/registration/admission"
+} from "./openRegistration"
+import { hasCustody } from "../../registration/admission"
 
 /** Claims `tag` over `replaced`, at a new address. */
 export type ClaimOver = (
@@ -35,7 +36,11 @@ export type ChosenNameClaim = (
 /** Replaces the registration still owed its deposit with a claim on `tag`, at a new address. */
 export async function chooseOwnName(
   session: OpenRegistrationReads &
-    Pick<Session, "database" | "device" | "identity" | "auth" | "page">,
+    KeyedSession &
+    Pick<Session, "database" | "identity"> & {
+      page: Session["page"] & Pick<Page, "config" | "platform">
+      device: ReadonlyStore<{ credentialId?: string | null; passkeyMap: string | null }>
+    },
   tag: string,
   account: ObsidionAccount,
   claim: ClaimOver,
@@ -58,7 +63,8 @@ export async function chooseOwnName(
   }
   const keys = await collectOnboardingKeys(session, account)
   await claim(tag, keys, open.record)
-  await saveIdentity(session.page, { ...identity, handle: tag, pending: true })
+  const { platform } = session.page
+  await platform.session.saveIdentity(session.page, { ...identity, handle: tag, pending: true })
   console.info("[passkey] renaming the passkey to", tag)
   const { credentialId, passkeyMap } = session.device.get()
   if (!credentialId) {
@@ -66,8 +72,11 @@ export async function chooseOwnName(
     return
   }
   const { rpId } = session.page.config
-  const userHandle = userHandleFor(passkeyMap, rpId, credentialId)
-  if (userHandle) renamePasskey(rpId, base64UrlToBytes(userHandle), tag)
+  const userHandle = platform.identityMap.userHandleFor(passkeyMap, rpId, credentialId)
+  if (userHandle) platform.passkey.rename(rpId, userHandle, tag)
   else console.warn("[passkey] rename skipped: no user handle stored for this passkey")
-  await bestEffort("unknown", rememberUsertag(session.database, rpId, credentialId, tag))
+  await bestEffort(
+    "unknown",
+    platform.identityMap.rememberUsertag(session.database, rpId, credentialId, tag),
+  )
 }

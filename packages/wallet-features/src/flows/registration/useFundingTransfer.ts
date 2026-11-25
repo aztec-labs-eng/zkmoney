@@ -3,14 +3,10 @@ import {
   type PendingRegistrationRecord,
   type QueryState,
   type RegistrationFunding,
-} from "@obsidion/front-core"
+  type Session,
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
-
-const UNREAD = memoryStore<QueryState<RegistrationFunding | null>>({
-  status: "pending",
-  refreshing: false,
-}).readonly
+import { useState } from "react"
 
 /**
  * Who funded the SIPA, with which token and tx and how much, read from the accepted tokens'
@@ -19,8 +15,15 @@ const UNREAD = memoryStore<QueryState<RegistrationFunding | null>>({
  * Undefined while the read is out or has failed, so a gross priced off it waits rather than
  * reading as nothing funded; null once the read lands on an address nothing has reached.
  */
-export function useFundingTransfer(record: PendingRegistrationRecord | null) {
-  const { fundingTransfers } = useSession()
-  const funding = useStore(record ? fundingTransfers.of(record) : UNREAD)
+export function useFundingTransfer(
+  { fundingTransfers }: Pick<Session, "fundingTransfers">,
+  record: PendingRegistrationRecord | null,
+) {
+  const [unread] = useState(
+    () =>
+      memoryStore<QueryState<RegistrationFunding | null>>({ status: "pending", refreshing: false })
+        .readonly,
+  )
+  const funding = useStore(record ? fundingTransfers.of(record) : unread)
   return funding.status === "ready" ? funding.value : undefined
 }

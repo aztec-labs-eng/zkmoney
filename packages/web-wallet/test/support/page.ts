@@ -38,7 +38,7 @@ import {
 } from "../../src/platform/browserPlatform"
 import { browserGoogleSignIn } from "../../src/platform/googleRelay"
 import type { Page } from "../../src/app/sessionDeps"
-import { openL1Wallet } from "../../src/session/l1Wallet"
+import { isWalletRejection, openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import { pageTicketOffer } from "@obsidion/front-core"
@@ -55,7 +55,7 @@ import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
 } from "../../src/platform/auth/WebAlphaAuthService"
-import { createPastUser } from "../../src/features/registration/pastUser"
+import { createPastUser } from "../../src/app/pastUser"
 import { createClaims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
@@ -193,9 +193,14 @@ export function testPage(
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash, testWagmi, pageAuth, config, {
-      sessionChanged: () => page.platform.errors.sessionChanged(),
-    }),
+    pastUser: createPastUser(
+      tabStash,
+      testWagmi,
+      pageAuth,
+      config,
+      { sessionChanged: () => page.platform.errors.sessionChanged() },
+      { isRejection: isWalletRejection },
+    ),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(webStorage),

@@ -5,12 +5,17 @@ import { setIdentity } from "../support/identity"
 import type { WalletAction as Action } from "@obsidion/wallet-features/actionGate"
 import { memoryStore } from "@obsidion/front-core"
 
-vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
-  useNameClaimPending: () => false,
-  useRegistrationDepositOwed: () => false,
-}))
-vi.mock("../../src/features/registration/sponsoredRailReadiness", () => ({
+vi.mock(
+  "../../../wallet-features/src/flows/registration/useOpenRegistration",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../wallet-features/src/flows/registration/useOpenRegistration")
+    >()),
+    useNameClaimPending: () => false,
+    useRegistrationDepositOwed: () => false,
+  }),
+)
+vi.mock("../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending: () => false,
 }))
 

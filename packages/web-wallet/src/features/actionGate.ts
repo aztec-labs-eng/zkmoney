@@ -33,8 +33,11 @@ import {
 } from "@obsidion/wallet-features/actionGate"
 import { openMigrationDialog, upgradeStatus, useUpgradeStatus } from "./migration/migrationDialog"
 import { withdrawableSources } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
-import { useNameClaimPending, useRegistrationDepositOwed } from "./registration/openRegistration"
-import { useSponsoredRailPending } from "./registration/sponsoredRailReadiness"
+import {
+  useNameClaimPending,
+  useRegistrationDepositOwed,
+} from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
+import { useSponsoredRailPending } from "@obsidion/wallet-features/flows/registration/useSponsoredRailPending"
 
 export function useActionState(): ActionState {
   const session = useSession()
@@ -43,9 +46,9 @@ export function useActionState(): ActionState {
   const record = useRecordState()
   return {
     named: !identity || !!identity.handle,
-    claimPending: useNameClaimPending(),
-    depositOwed: useRegistrationDepositOwed(),
-    railPending: useSponsoredRailPending(),
+    claimPending: useNameClaimPending(session),
+    depositOwed: useRegistrationDepositOwed(session),
+    railPending: useSponsoredRailPending(session),
     upgrade: useUpgradeStatus().state,
     rerootPending: useRerootPending(session, identity?.address),
     current: accountCurrent(lock.state, record),

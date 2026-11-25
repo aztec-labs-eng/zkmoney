@@ -17,7 +17,7 @@ import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack, useLinkSharing, useWakeLock } from "../../ui/hooks"
 import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
 import { useShortRequestLink } from "../requests/shortRequestLink"
-import { useRegistrationDepositOwed } from "../registration/openRegistration"
+import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import {
   RecipientNotUpgradedError,
@@ -41,8 +41,9 @@ import { useDomEffect } from "../../ui/useDomEffect"
 export function ReceiveScreen() {
   const navigate = useNavigate()
   const back = useBack(REQUESTS_PATH)
+  const session = useSession()
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
-  const awaitingActivation = useRegistrationDepositOwed()
+  const awaitingActivation = useRegistrationDepositOwed(session)
   const { tag, code, payment, setAmount, clearAmount, showCode } = useReceiveCode(
     !awaitingActivation,
   )
@@ -102,7 +103,6 @@ export function ReceiveScreen() {
   const form = useCodeForm(code, setAmount)
   const phone = usePhoneLayout()
   const card = useSaveCard(tag ?? "")
-  const session = useSession()
   const tokenBuilt = useStore(session.token ?? NO_SERVICE, serviceStatus) === "ready"
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [who, setWho] = useState<"contact" | "anyone">("anyone")

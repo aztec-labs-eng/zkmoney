@@ -127,6 +127,7 @@ import { signInDeps } from "../features/identity/signInDeps"
 import {
   oweRegistrationBroadcast,
   registrationExecutor,
+  registrationRebuildFront,
   type RegistrationPayloads,
   type RegistrationRebuildFront,
 } from "@obsidion/wallet-features/flows/broadcasts/registrationExecutor"
@@ -157,7 +158,7 @@ import {
 import { claimPublishesAddress } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { TICKET_CLAIM_IO, ticketClaim } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
 import { claimVerdictNow } from "../features/actionGate"
-import { admissionRules, askRules } from "../features/registration/askRules"
+import { admissionRules, askRules } from "./askRules"
 import { registrationPricing } from "@obsidion/wallet-features/flows/registration/registrationPricing"
 import { registrationRecovery } from "@obsidion/wallet-features/flows/registration/registrationRecovery"
 import {
@@ -168,10 +169,7 @@ import {
   registrationRederive,
   registrationRefunds,
 } from "@obsidion/wallet-features/flows/registration/registrationTasks"
-import {
-  buildWebDetectionDeps,
-  registrationRebuildFront,
-} from "../features/registration/webRegistration"
+import { buildPageDetectionDeps } from "@obsidion/wallet-features/flows/registration/registrationFront"
 import { runDetectionTick } from "@obsidion/wallet-features/flows/registration/registrationDetection"
 import { movesPorts, shareRescanTokens } from "@obsidion/wallet-features/flows/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "@obsidion/front-core"
@@ -465,7 +463,7 @@ export function sessionFront(
     }
     const claim = ticketClaim(
       { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
-      { ...owner, registrationFront: registrationRebuildFront(session.page.config, owner) },
+      { ...owner, registrationFront: registrationRebuildFront(session.page, owner) },
       {
         ...TICKET_CLAIM_IO,
         open: async (own, address) => {
@@ -743,9 +741,9 @@ export function sessionFront(
     subscriptionChecks: session.subscriptionChecks,
     oweFpcRefuel: session.oweFpcRefuel,
   }
-  const registrationFront = registrationRebuildFront(session.page.config, registrationBroadcasts)
+  const registrationFront = registrationRebuildFront(session.page, registrationBroadcasts)
   const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
-    buildWebDetectionDeps(session.page.config, registrationBroadcasts),
+    buildPageDetectionDeps(session.page, registrationBroadcasts),
   )
   const detection = registrationDetection(
     session.registrations,
@@ -1067,6 +1065,8 @@ declare module "@obsidion/front-core" {
   interface SessionTasks {
     sipaBroadcasts: Task
     settleMoves: Task | null
+    registrationIdentity: Task
+    registrationRefunds: Task
   }
   interface SessionTasks {
     bridgeInTracker: Task

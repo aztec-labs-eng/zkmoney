@@ -36,6 +36,7 @@ const passkey: PasskeyPolicy = {
   backupRefusal: () => undefined,
   securityKeyWithoutPrf: () => false,
   base64Url: () => "",
+  rename: () => {},
   providerName: () => undefined,
   isPhysicalOnly: () => false,
   onLaptop: () => false,

@@ -1,76 +1,35 @@
-import { useMemo } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import {
+  accountServiceFor,
+  collectOnboardingKeys,
   memoryStore,
-  NO_SERVICE,
-  serviceStatus,
   readStash,
+  type PageIdentityConfig,
   type PlatformErrors,
+  type PlatformL1Wallet,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
+import { bestEffortSync } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import type { TabKey, tabStash } from "../../platform/storage/tabStash"
-import type { WebWalletConfig } from "../../config/env"
-import { collectOnboardingKeys } from "../../session/account"
-import { isWalletRejection } from "../../session/l1Wallet"
-import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
-import { useSession } from "../../session/session"
+import {
+  pastUserReducer,
+  type PastUser,
+  type PastUserEvent,
+  type PastUserState,
+  type PastUserVerified,
+} from "@obsidion/wallet-features/registration/pastUser"
 import {
   claimPastUser,
   PastUserAlreadyUsedError,
+} from "@obsidion/wallet-features/flows/registration/pastUserClaim"
+import type { TabKey, tabStash } from "../platform/storage/tabStash"
+import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
+import { NotPastUserError } from "../platform/pastUser/pastUserProof"
+import {
+  provePastUser,
   provePastUserForGrant,
-  type PastUserProof,
-} from "./pastUserClaim"
-import { NotPastUserError, provePastUser, signPastUserMessage } from "./pastUserProver"
-import { accountServiceFor } from "./registrationDeps"
-
-/** `not_found` and `claimed` end a check that cannot pass with this wallet. */
-export type PastUserStep = "connect" | "sign" | "check" | "confirmed" | "not_found" | "claimed"
-
-export interface PastUserState {
-  step: PastUserStep
-  account?: Hex
-  error?: ErrorCode
-}
-
-export type PastUserEvent =
-  | { type: "connected"; account: Hex }
-  | { type: "signed" }
-  | { type: "confirmed" }
-  | { type: "failed"; error: ErrorCode }
-  | { type: "ended"; step: "not_found" | "claimed" }
-  | { type: "reset" }
-
-const FOLLOWS = { signed: ["sign", "check"], confirmed: ["check", "confirmed"] } as const
-
-/** Each step moves only from the one before it; a connected wallet starts over at signing. */
-export function pastUserReducer(state: PastUserState, event: PastUserEvent): PastUserState {
-  switch (event.type) {
-    case "connected":
-      return { step: "sign", account: event.account }
-    case "failed":
-      return { ...state, error: event.error }
-    case "ended":
-      return { step: event.step, account: state.account }
-    case "reset":
-      return { step: "connect" }
-    default: {
-      const [from, to] = FOLLOWS[event.type]
-      return state.step === from && !state.error ? { ...state, step: to } : state
-    }
-  }
-}
-
-/**
- * A past user verified before any passkey: the old wallet and its owner-less proof, kept for the tab
- * until a grant spends it. `tag` is the tag the grant went to.
- */
-export interface PastUserVerified extends PastUserProof {
-  account: Hex
-  tag?: string
-}
+  signPastUserMessage,
+} from "../platform/pastUser/pastUserProver"
 
 const VERIFIED_KEY = "zkm.pastUserVerified"
 const checkKey = (owner: string): TabKey => `zkm.pastUserCheck.${owner}`
@@ -84,9 +43,10 @@ export function createPastUser(
   stash: typeof tabStash,
   wagmi: Config,
   auth: WebAlphaAuthService,
-  config: WebWalletConfig,
+  config: Pick<PageIdentityConfig, "accountServiceUrl" | "accountServiceTestMode">,
   errors: Pick<PlatformErrors, "sessionChanged">,
-) {
+  l1Wallet: Pick<PlatformL1Wallet, "isRejection">,
+): PastUser {
   const state = memoryStore({
     check: undefined as (PastUserState & { owner?: string }) | undefined,
     running: false,
@@ -156,7 +116,7 @@ export function createPastUser(
         else
           dispatch(owner, {
             type: "failed",
-            error: isWalletRejection(err) ? "pastUser.unsigned" : "pastUser.unchecked",
+            error: l1Wallet.isRejection(err) ? "pastUser.unsigned" : "pastUser.unchecked",
           })
       } finally {
         patch({ running: false, open: true })
@@ -174,17 +134,4 @@ export function createPastUser(
       patch({ open: true })
     },
   }
-}
-
-export type PastUser = ReturnType<typeof createPastUser>
-
-/** The page's check as the signed-in account sees it. */
-export function usePastUserCheck() {
-  const { pastUser, identity, account } = useSession()
-  const unlocked = useStore(account ?? NO_SERVICE, serviceStatus) === "ready"
-  const address = useStore(identity, (i) => i.value?.address)
-  const owner = unlocked ? address : undefined
-  const recalled = useMemo(() => pastUser.recall(owner), [pastUser, owner])
-  const state = useStore(pastUser.state, () => pastUser.current(owner, recalled))
-  return { state, owner }
 }

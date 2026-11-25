@@ -3,33 +3,35 @@ import {
   memoryStore,
   type PendingRegistrationRecord,
   type QueryState,
-  type Task,
+  type Session,
   type fundingTransfers,
   type SignupStash,
   type createSubscriptionChecks,
   type RailQuery,
   type RegistrationRecovery,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import {
-  retryPricing,
-  type RegistrationPricing,
-} from "@obsidion/wallet-features/flows/registration/registrationPricing"
-import { useSession } from "../../session/session"
-import type { PastUser } from "./pastUser"
+import { useState } from "react"
+import type { PastUser } from "../../registration/pastUser"
+import { retryPricing, type RegistrationPricing } from "./registrationPricing"
 
-const UNREAD = memoryStore<QueryState<never>>({ status: "pending", refreshing: false }).readonly
 const valueIn = <T>(s: QueryState<T>) => (s.status === "ready" ? s.value : undefined)
 
 /**
  * The sweep fee while `enabled`, and the schedule too while `schedule`: undefined while unread.
  * `failed` says the fee's last read failed.
  */
-export function useRegistrationPricing(enabled: boolean, schedule = false) {
-  const pricing = useSession()
+export function useRegistrationPricing(
+  pricing: Pick<Session, "sweepFee" | "registrationSchedule">,
+  enabled: boolean,
+  schedule = false,
+) {
   const { sweepFee, registrationSchedule } = pricing
-  const fee = useStore(enabled ? sweepFee : UNREAD)
-  const amounts = useStore(enabled && schedule ? registrationSchedule : UNREAD)
+  const [unread] = useState(
+    () => memoryStore<QueryState<never>>({ status: "pending", refreshing: false }).readonly,
+  )
+  const fee = useStore(enabled ? sweepFee : unread)
+  const amounts = useStore(enabled && schedule ? registrationSchedule : unread)
   return {
     sweepFee: valueIn(fee),
     schedule: valueIn(amounts),
@@ -38,7 +40,7 @@ export function useRegistrationPricing(enabled: boolean, schedule = false) {
   }
 }
 
-declare module "@obsidion/front-core" {
+declare module "@obsidion/front-core/headless" {
   interface SessionParts extends RegistrationPricing {
     signup: SignupStash
     pastUser: PastUser
@@ -47,9 +49,5 @@ declare module "@obsidion/front-core" {
     fundingTransfers: ReturnType<typeof fundingTransfers>
     railPending: RailQuery
     subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
-  }
-  interface SessionTasks {
-    registrationIdentity: Task
-    registrationRefunds: Task
   }
 }

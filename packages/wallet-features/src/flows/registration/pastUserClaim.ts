@@ -1,15 +1,13 @@
-import { zeroAddress, type Hex } from "viem"
+import type { Hex } from "viem"
 import {
   AccountServiceClient,
   AccountServiceError,
   composeWireNameHash,
   deriveBootstrapKey,
+  requireTupleField,
   type OnboardingKeys,
-} from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
-import { provePastUser } from "./pastUserProver"
+  type Page,
+} from "@obsidion/front-core/headless"
 
 export class PastUserAlreadyUsedError extends Error {}
 export class PastUserNameTakenError extends Error {}
@@ -22,7 +20,7 @@ export interface PastUserProof {
 export interface PastUserClaimDeps {
   keys: Pick<OnboardingKeys, "secretKey">
   accountService: Pick<AccountServiceClient, "claimPastUser">
-  prove(req: { signature: Hex; owner: Hex }): ReturnType<typeof provePastUser>
+  prove(req: { signature: Hex; owner: Hex }): Promise<{ proof: Hex; publicInputs: string[] }>
 }
 
 /** Proves the old wallet's `signature` for this account's bootstrap key and spends it for the earned schedule. */
@@ -42,21 +40,12 @@ export async function claimPastUser(signature: Hex, deps: PastUserClaimDeps): Pr
   }
 }
 
-/** Proves `signature` before any passkey exists: the proof names no owner, so it can earn one name grant. */
-export async function provePastUserForGrant(
-  config: WebWalletConfig,
-  signature: Hex,
-): Promise<PastUserProof> {
-  const { proof, publicInputs } = await provePastUser(config, { signature, owner: zeroAddress })
-  return { proof, publicInputs: publicInputs as PastUserProof["publicInputs"] }
-}
-
 /**
  * Spends an owner-less proof for a grant that holds `tag` at the free price until the claim spends it.
  * Returns the grant token. A taken name is refused before the proof burns, so the proof can try another.
  */
 export async function grantPastUser(
-  { config, chain }: PageFacts,
+  { config, chain }: Pick<Page, "config" | "chain">,
   proven: PastUserProof,
   tag: string,
 ): Promise<string> {

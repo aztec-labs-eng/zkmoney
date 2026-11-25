@@ -26,7 +26,7 @@ import {
   unknownResult,
 } from "../../support/signIn"
 import { signInSuite } from "../../support/signInFlow"
-import { askRules } from "../../../src/features/registration/askRules"
+import { askRules } from "../../../src/app/askRules"
 
 const open = signInSuite()
 let events: PasskeyCeremonyProps[]

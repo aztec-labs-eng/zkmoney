@@ -10,8 +10,8 @@ import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useActionGuard, useActionVerdict } from "../../actionGate"
 import { balanceMovingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
-import { useRegistrationPricing } from "../../registration/registrationPricing"
-import { useRegistrationTerms } from "../../registration/registrationTerms"
+import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
+import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
 import { useActiveWithdrawalFee } from "../../withdraw/useActiveWithdrawalFee"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { usePolledChainSeconds } from "../chainTime"
@@ -109,7 +109,7 @@ export function ClaimLinkSheet({
   const refused = useStore(session.operations.view, ({ records }) =>
     claimRefused(records, claimLinkId(fragment)),
   )
-  const { sweepFee } = useRegistrationPricing(continuation !== null || !!unfunded)
+  const { sweepFee } = useRegistrationPricing(session, continuation !== null || !!unfunded)
 
   const loading = !s.readSettled && link?.status === "unclaimed" && link.amount === undefined
   // Grace window: the claim's timestamp check runs at inclusion, so a claim is offered only once
@@ -157,7 +157,7 @@ export function ClaimLinkSheet({
   // Only the review on screen quotes, and only while nothing burned yet.
   const quoting = reviewing && !!link && !s.l1Open && !running && !submitted
   const reviewRecord = continuation?.record
-  const reviewTerms = useRegistrationTerms(reviewRecord?.account, reviewRecord?.tag)
+  const reviewTerms = useRegistrationTerms(session, reviewRecord?.account, reviewRecord?.tag)
   const liveFee = useActiveWithdrawalFee(
     quoting || (reviewing && reviewTerms?.withdrawalFee === undefined),
   )

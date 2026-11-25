@@ -1,56 +1,44 @@
 import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { isTicketSignup, quoteExpired } from "@obsidion/front-core"
-import { useOpenRegistration } from "../openRegistration"
+import { useOpenRegistration } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import {
   quotedRegistrationKind,
   registrationQuote,
   scheduleForRecord,
   signedWithoutSchedule,
   termsUnpriced,
+  type RegistrationAsk,
 } from "@obsidion/wallet-features/registration/registrationAsk"
-import { useRegistrationTerms } from "../registrationTerms"
-import { askRules } from "../askRules"
-import { useRegistrationPricing } from "../registrationPricing"
+import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
+import { askRules } from "../../../app/askRules"
+import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
 import {
   formatDepositDue,
   formatDepositSeen,
 } from "@obsidion/wallet-features/registration/depositAmounts"
 import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
-import { useDepositShown } from "../admission"
-import { useRegistrationPublishStalled } from "../webRegistration"
+import { useDepositShown } from "@obsidion/wallet-features/flows/registration/useDepositAdmission"
+import { useRegistrationPublishStalled } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/registration/RegistrationAskLine/RegistrationAskLine.copy"
-
-export interface RegistrationAsk {
-  /** The asked total, undefined while it is read. */
-  total?: bigint
-  /** The least the registration's sweep accepts, undefined while it is read. */
-  floor?: bigint
-  /** What the sweep takes before crediting: the registration fee. */
-  spent?: bigint
-  /** Already at the address. */
-  seen: bigint
-  /** What is left to send, once part of the total is at the address. */
-  remaining?: bigint
-}
 
 /**
  * The open registration's ask, priced as the registration sheet prices it, and what its address
  * already holds. Null where the deposit surfaces send the user elsewhere.
  */
 export function useRegistrationAsk(): RegistrationAsk | null {
-  const record = useOpenRegistration()?.record ?? null
-  const terms = useRegistrationTerms(record?.account, record?.tag)
+  const session = useSession()
+  const record = useOpenRegistration(session)?.record ?? null
+  const terms = useRegistrationTerms(session, record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
   const readSchedule = record !== null && unsignedFallback
-  const chainAmounts = useRegistrationPricing(readSchedule, readSchedule).schedule
-  const session = useSession()
+  const chainAmounts = useRegistrationPricing(session, readSchedule, readSchedule).schedule
   const watch = useDepositWatch(session, record ? (record.sipaAddress as Address) : null)
-  const stalled = useRegistrationPublishStalled(record)
-  const recorded = useDepositShown(record)
+  const stalled = useRegistrationPublishStalled(session, record)
+  const recorded = useDepositShown(session, record)
   if (!record || stalled) return null
   if (quoteExpired(terms, Date.now()) || (unsignedFallback && chainAmounts === null)) return null
   // A link's claim funds a ticket signup: no deposit is asked of the user.

@@ -30,7 +30,7 @@ import type { StrandedToken } from "@obsidion/wallet-features/flows/deposit/stra
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
-} from "../../registration/sponsoredRailReadiness"
+} from "@obsidion/wallet-features/flows/registration/useSponsoredRailPending"
 import { backupAddSheetOptions } from "../../../platform/auth/backupAddOptions"
 import { fundingBlock } from "@obsidion/wallet-features/flows/backupPasskey/backupAddTime"
 import {
@@ -124,8 +124,8 @@ function EntryReads({
     holdings: useOldVersionHoldings(),
     upgrade: useUpgradeLock(account).state,
   })
-  const registering = useSponsoredRailPending()
-  const railFailed = useSponsoredRailReadFailed()
+  const registering = useSponsoredRailPending(session)
+  const railFailed = useSponsoredRailReadFailed(session)
   const { page } = session
   // The entry waits for this read, so a device whose own manager cannot hold a backup sees its
   // line before any press opens the sheet.

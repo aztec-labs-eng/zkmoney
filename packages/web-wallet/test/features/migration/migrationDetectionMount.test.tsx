@@ -287,7 +287,7 @@ vi.mock("../../../../wallet-features/src/flows/migration/createWebMetadataMigrat
         : "migration-test"),
   }
 })
-vi.mock("../../../src/features/registration/sponsoredRailReadiness", () => ({
+vi.mock("../../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending: () => h.railPending,
   useSponsoredRailReadFailed: () => h.railReadFailed,
 }))

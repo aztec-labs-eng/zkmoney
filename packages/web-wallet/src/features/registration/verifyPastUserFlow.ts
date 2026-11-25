@@ -3,10 +3,12 @@ import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import { getAccount, watchAccount } from "wagmi/actions"
 import { derived, lookup, memoryStore, valueOf, type Session } from "@obsidion/front-core"
-import { fireOnboardingEvent } from "../../lib/analytics"
-import { chooseOwnName, type ChosenNameClaim } from "./chooseOwnName"
-import { ADDRESS_RE, type LookupState } from "./PastUserAddressInput/PastUserAddressInput"
-import { lookupPastUser } from "./pastUserProver"
+import {
+  chooseOwnName,
+  type ChosenNameClaim,
+} from "@obsidion/wallet-features/flows/registration/chooseOwnName"
+import { ADDRESS_RE, type LookupState } from "@obsidion/wallet-features/registration/pastUser"
+import { lookupPastUser } from "../../platform/pastUser/pastUserProver"
 
 /** Text that can still become an address as the user types. */
 const ADDRESS_PREFIX_RE = /^0(x[0-9a-fA-F]{0,40})?$/
@@ -86,7 +88,7 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
       try {
         const over = deps.claim(session, wallet, true, "past_user")
         await chooseOwnName(session, tag, obsidionAccount, over)
-        fireOnboardingEvent("name_route_chosen", { route: "past_user" })
+        session.page.platform.telemetry.onboardingEvent("name_route_chosen", { route: "past_user" })
         pastUser.setOpen(false)
       } catch (error) {
         progress.set({ claiming: false, error })

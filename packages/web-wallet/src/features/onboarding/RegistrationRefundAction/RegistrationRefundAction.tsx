@@ -19,8 +19,8 @@ import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/pa
 import { signInDeps } from "../../identity/signInDeps"
 import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import { useRegistrationRefunded } from "../../registration/registrationRecovery"
-import { askedTotal } from "../../registration/askRules"
+import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
+import { askedTotal } from "../../../app/askRules"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/onboarding/RegistrationRefundAction/RegistrationRefundAction.copy"
@@ -46,7 +46,7 @@ export function RegistrationRefundAction({
   const session = useSession()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const { gate, state, cancel } = useCeremonyGate(session)
-  const recovered = useRegistrationRefunded(record)
+  const recovered = useRegistrationRefunded(session, record)
   const restart = !holdsFunds && (recovered || unfunded)
   const earnedAsk = formatDepositDue(
     askedTotal("earned_tag"),

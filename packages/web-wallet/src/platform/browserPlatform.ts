@@ -30,6 +30,8 @@ import {
   hasOpeningBreadcrumb,
   listRetiredUsertagCandidates,
   listUsertagCandidates,
+  rememberUsertag,
+  userHandleFor,
   usertagFor,
   walletKeysFor,
 } from "./auth/WebPasskeyIdentityMap"
@@ -103,6 +105,7 @@ export type BrowserHost = Pick<
   | "links"
   | "l1Wallet"
   | "l1"
+  | "registrationAsks"
 >
 
 /** This browser's identity map: the passkeys it opened wallets with, under each rollup. */
@@ -114,6 +117,8 @@ export const browserIdentityMap: IdentityMap<AccountKey> = {
   authenticatorFor,
   backupRecordFor,
   hasOpeningBreadcrumb,
+  userHandleFor,
+  rememberUsertag,
 }
 
 /** The page's circuit provers, over its witness wasm; a proof reports on `telemetry`. */

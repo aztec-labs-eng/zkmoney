@@ -1,7 +1,10 @@
 import { Modal } from "../../../ui/Modal"
 import { useEffect, useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
-import { useDepositAdmission, useDepositShown } from "../../registration/admission"
+import {
+  useDepositAdmission,
+  useDepositShown,
+} from "@obsidion/wallet-features/flows/registration/useDepositAdmission"
 import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
@@ -21,7 +24,7 @@ import {
 } from "@obsidion/front-core"
 import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
-import { useRegistrationStage } from "../../registration/openRegistration"
+import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useSipaRecord } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import {
   ConfirmationSheetDetailRow,
@@ -53,9 +56,9 @@ import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { canManualRegistrationSweep, registrationDepositState } from "@obsidion/front-core"
 import { manualRegistrationSweep } from "@obsidion/wallet-features/flows/registration/registrationSweep"
-import { askRules } from "../../registration/askRules"
+import { askRules } from "../../../app/askRules"
 import type { PasskeyAttempt, RegistrationTerms } from "@obsidion/front-core"
-import { useRegistrationRefunded } from "../../registration/registrationRecovery"
+import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import exitCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
@@ -155,10 +158,10 @@ export function RegistrationDepositDetailModal({
   const session = useSession()
   const feeSymbol =
     useDepositTokens(session, "registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
-  const depositAdmitted = useDepositAdmission(record)
-  const seen = useDepositShown(record)
-  const refunded = useRegistrationRefunded(record)
-  const stage = useRegistrationStage(record)
+  const depositAdmitted = useDepositAdmission(session, record)
+  const seen = useDepositShown(session, record)
+  const refunded = useRegistrationRefunded(session, record)
+  const stage = useRegistrationStage(session, record)
   const { needsRefund, publishing, fundingOpen } = registrationDepositState(
     record,
     terms,

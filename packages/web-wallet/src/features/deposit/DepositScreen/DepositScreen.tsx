@@ -41,10 +41,10 @@ import { shortL1Addr, tokenFigure, usdFigure } from "../../../ui/format"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
-} from "../../registration/webRegistration"
-import { useOwedRegistration } from "../../registration/owedRegistration"
-import type { ChosenNameClaim } from "../../registration/chooseOwnName"
-import { useRegistrationDepositTarget } from "../../registration/registrationDepositTarget"
+} from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
+import { useOwedRegistration } from "@obsidion/wallet-features/flows/registration/useOwedRegistration"
+import type { ChosenNameClaim } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
+import { useRegistrationDepositTarget } from "@obsidion/wallet-features/flows/registration/useRegistrationDepositTarget"
 import {
   RegistrationAskLine,
   useRegistrationAsk,
@@ -55,7 +55,7 @@ import { registrationOwed } from "@obsidion/wallet-features/flows/registration/o
 import {
   useOpenRegistration,
   useRegistrationTagConfirmed,
-} from "../../registration/openRegistration"
+} from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { buildErc20TransferUriWithoutAmount } from "@obsidion/wallet-features/eip681"
 import { DepositFromWalletModal } from "../DepositFromWalletModal/DepositFromWalletModal"
 import {
@@ -201,13 +201,13 @@ export function DepositScreen(props: {
   /** Where the screen and its sheets open on their first showing. */
   start?: DepositStart
 }) {
-  const owed = useOwedRegistration() !== null
+  const session = useSession()
+  const owed = useOwedRegistration(session) !== null
   // Unknown while the withdrawals load: the screen waits rather than offer a plain deposit.
-  const open = useOpenRegistration()
+  const open = useOpenRegistration(session)
   const known = open === null || open.stage !== undefined
   // A registration settles on the fee token's row.
   const intent = owed ? "registration" : "deposit"
-  const session = useSession()
   const { tokens, failed, retry } = useDepositTokensRead(session, intent)
   if (known && tokens?.offered.length)
     return <DepositScreenBody {...props} tokens={tokens} intent={intent} />
@@ -250,13 +250,13 @@ function DepositScreenBody({
   const handle = identity?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
   // publishing a deposit address for a name that may be lost must not happen at all.
-  const claiming = useTagPresentationPending()
-  const escalated = useRegistrationEscalated()
-  const owedRegistration = useOwedRegistration()
+  const claiming = useTagPresentationPending(session)
+  const escalated = useRegistrationEscalated(session)
+  const owedRegistration = useOwedRegistration(session)
   const owed = owedRegistration !== null
   const registration = owedRegistration?.needsCheck === false ? owedRegistration.record : null
   const [choosingName, setChoosingName] = useState(false)
-  const tagConfirmed = useRegistrationTagConfirmed(registration)
+  const tagConfirmed = useRegistrationTagConfirmed(session, registration)
   const registrationAsk = useRegistrationAsk()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const contracts = useStore(session.contractService, serviceStatus) === "ready"

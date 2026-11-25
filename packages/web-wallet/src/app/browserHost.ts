@@ -27,11 +27,14 @@ import {
   providerNameFor,
   routeForChoice,
   signInKeyChoices,
+  base64UrlToBytes,
+  renamePasskey,
 } from "@obsidion/passkey-web"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"
+import { registrationAsks } from "./askRules"
 import {
   backupPasskeySettingsEnabled,
   e2ePaylinkGraceSeconds,
@@ -104,6 +107,7 @@ import { WalletPromptOpenError } from "@obsidion/front-core"
 export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
   const askedThisPage = new Set<string>()
   return {
+    registrationAsks,
     passkey: {
       unprobed: { reach: "unknown", creation: PHONE_CREATION },
       mayStartLaptopCeremony,
@@ -119,6 +123,7 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       backupRefusal: (error) => backupRefusal(error),
       securityKeyWithoutPrf: (error) => securityKeyWithoutPrf(error),
       base64Url: (bytes) => bytesToBase64Url(bytes),
+      rename: (rpId, userHandle, name) => renamePasskey(rpId, base64UrlToBytes(userHandle), name),
       providerName: (aaguid) => providerNameFor(aaguid),
       isPhysicalOnly: (transports) => isPhysicalOnly(transports),
       onLaptop: () => currentDevicePosture() === "laptop",

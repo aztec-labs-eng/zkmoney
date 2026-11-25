@@ -1,8 +1,11 @@
 import { useMemo } from "react"
 import type { Address } from "viem"
-import { type PendingRegistrationRecord, registrationAddressPublished } from "@obsidion/front-core"
-import type { DepositTarget, ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
-import type { RegistrationAsk } from "./RegistrationAskLine/RegistrationAskLine"
+import {
+  type PendingRegistrationRecord,
+  registrationAddressPublished,
+} from "@obsidion/front-core/headless"
+import type { DepositTarget, ShownAddress } from "../../sipa/depositTarget"
+import type { RegistrationAsk } from "../../registration/registrationAsk"
 
 /**
  * The open registration's address as the deposit screen's target: its sweep takes the
