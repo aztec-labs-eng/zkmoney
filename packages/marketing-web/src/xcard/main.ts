@@ -4,9 +4,11 @@ import { parseDollars } from "./donateAmount"
 import { mountDonateCard } from "./donateCard"
 
 const params = new URLSearchParams(location.search)
-// The tier's wallet: wallet.zk.money from zk.money, wallet.staging.zk.money from staging.zk.money.
+// The tier's wallet and config: wallet.zk.money and cdn.zk.money from zk.money, and the staging
+// ones from staging.zk.money.
 const apex = location.hostname.replace(/^www\./, "")
 const tier = apex === "zk.money" || apex.endsWith(".zk.money") ? apex : "zk.money"
+const profileUrl = `https://cdn.${tier}/profiles/v6/current.json`
 
 // The card is drawn at 480×480 and scaled to the frame X gives it.
 const fit = () =>
@@ -52,7 +54,10 @@ mountDonateCard({
   link: donationFromQuery(params),
   amount: parseDollars(params.get("amount")),
   walletOrigin: `https://wallet.${tier}`,
-  source: (link) => import("./cardSource").then(({ cardSource }) => cardSource(link)),
+  source: (link) =>
+    import("./cardSource").then(({ cardSource }) =>
+      cardSource(link, profileUrl, { l1RpcUrl: import.meta.env.VITE_L1_RPC_URL }),
+    ),
   openTab: (url) => {
     const tab = window.open(url, "_blank")
     if (tab) tab.opener = null

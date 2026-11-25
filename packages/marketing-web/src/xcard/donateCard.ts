@@ -1,5 +1,5 @@
 /**
- * The donation card X shows as a Player Card: the total a link has raised, read again every 10 s
+ * The donation card X shows as a Player Card: the total a link has raised, read again every minute
  * while the page is visible, and a Donate button that opens zk.money in a new tab, where the donor's
  * passkey confirms it. The total counts up as it lands, and each new donation pulses it. Framed by
  * another site, such as X, a new tab keeps that site's sandbox, which the wallet refuses to load in,
@@ -19,7 +19,7 @@ import {
 } from "./donateAmount"
 import type { CardSource } from "./cardSource"
 
-export const REFRESH_MS = 10_000
+export const REFRESH_MS = 60_000
 const COUNT_MS = 1_200
 /** How long a new donation's chip stays. */
 const CHIP_MS = 1_800
