@@ -4,6 +4,8 @@ import {
   recordProtection,
   type ProtectionLevel,
 } from "@obsidion/passkey-web"
+import type { QueryState } from "@obsidion/front-core"
+import type { AccountKeys } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 import type { BackupRecord } from "../../platform/auth/WebPasskeyIdentityMap"
 
 type Facts = {
@@ -28,17 +30,33 @@ export type Protection = Facts &
   )
 
 /**
+ * Whether the account's key read lists a second key: undefined while the read is out with no value
+ * yet, or when its last load failed, so the chain has not told.
+ */
+export function selectSecondKey(
+  state: QueryState<AccountKeys | "unverified">,
+): boolean | undefined {
+  if (state.status !== "ready" || state.error !== undefined) return undefined
+  return typeof state.value === "object" && state.value.authKeyCount > 1
+}
+
+/**
  * The session account's protection, from this browser's record of its passkey and from the chain:
- * `passkeys` is the chain's count where the caller read it, `secondKey` that the chain lists a
- * second key. Undefined while neither tells.
+ * `passkeys` is the chain's count where the caller read it, `secondKey` whether the chain lists a
+ * second key, undefined while it has not told. Undefined while the chain does not tell.
  */
 export function selectProtection(
   record: BackupRecord | undefined,
-  chain: { passkeys?: number; secondKey: boolean },
+  chain: { passkeys?: number; secondKey: boolean | undefined },
 ): Protection | undefined {
   const facts = record && recordProtection(record)
-  const passkeys =
-    chain.passkeys ?? (facts && (chain.secondKey ? Math.max(2, facts.passkeys) : facts.passkeys))
+  const recorded =
+    facts && chain.secondKey !== undefined
+      ? chain.secondKey
+        ? Math.max(2, facts.passkeys)
+        : facts.passkeys
+      : undefined
+  const passkeys = chain.passkeys ?? recorded
   if (passkeys === undefined || (!facts && passkeys < 2)) return undefined
   const level = protectionLevel({ passkeys, deviceBound: facts?.deviceBound ?? false })
   const shown: Facts = { level, passkeys, securityKey: record?.securityKey === true }
