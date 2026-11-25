@@ -17,6 +17,7 @@ import {
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { webFront, webPorts } from "../../src/app/sessionTasks"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
+import type { FrontPorts, TaskGroup } from "@obsidion/wallet-features/flows/sessionFront"
 import type { WebWalletConfig } from "../../src/config/env"
 import { setUpgradeStatus } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
 import { checkUpgradeLock } from "@obsidion/wallet-features/flows/migration/upgradeLock"
@@ -159,6 +160,42 @@ describe("an account session's tasks", () => {
     await vi.waitFor(() => expect(services.sipaKeys!.get().status).toBe("failed"))
     expect(listed).toEqual([])
     expect(new Set(asked)).toEqual(new Set([MANIFEST_URL]))
+  })
+
+  it("need the catch-up and wallet-opened ports only while the groups that read them run", () => {
+    const { catchUp, markWalletOpened, ...phone } = webPorts()
+    const front = (ports: FrontPorts) => ({
+      front: (page: SessionDeps["page"]) => webFront(page, ports),
+    })
+    const stage2 = new Set<TaskGroup>([
+      "scan",
+      "linkSweep",
+      "reorg",
+      "operations",
+      "provingMarks",
+      "fees",
+    ])
+    expect(open([], {}, {}, front({ ...phone, run: stage2 })).listed).toEqual([
+      "fpcRefuel",
+      "reorg",
+      "operationsSettle",
+      "interruptedSweep",
+      "transferScan",
+      "paylinkSweep",
+      "provingMarks",
+    ])
+    expect(() => open([], {}, {}, front({ ...phone, catchUp }))).toThrow(
+      expect.objectContaining({
+        code: "config.invalid",
+        detail: expect.stringContaining("markWalletOpened"),
+      }),
+    )
+    expect(() => open([], {}, {}, front({ ...phone, markWalletOpened }))).toThrow(
+      expect.objectContaining({
+        code: "config.invalid",
+        detail: expect.stringContaining("catchUp port"),
+      }),
+    )
   })
 
   it("look for the previous account through the page's watcher, in the session's wallet", async () => {

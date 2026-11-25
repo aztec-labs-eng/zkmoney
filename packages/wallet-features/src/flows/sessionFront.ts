@@ -3,6 +3,7 @@
  * `sessionTasks` joins to the shared ones. A front passes its page and what only it has, picks the
  * Task groups it runs, and adds the parts it types itself.
  */
+import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import {
   BroadcastDeferred,
@@ -439,8 +440,11 @@ export type FrontCatchUpSession = SessionCore &
 
 /** What a front passes beside its page: what only it has, and the Task groups it runs. */
 export interface FrontPorts {
-  /** The catch-up's sign-in, snapshot and reload, which read the front's session holder. */
-  catchUp: Pick<CatchUpDeps<FrontCatchUpSession>, "signInDeps" | "applySnapshot" | "reload">
+  /**
+   * The catch-up's sign-in, snapshot and reload, which read the front's session holder. The
+   * `catchUp` group needs them.
+   */
+  catchUp?: Pick<CatchUpDeps<FrontCatchUpSession>, "signInDeps" | "applySnapshot" | "reload">
   /** The account can add a backup passkey from Settings; false when missing. */
   backupPasskeySettings?: boolean
   /** Demo mode: a claim's verdict skips the upgrade lock; false when missing. */
@@ -449,8 +453,11 @@ export interface FrontPorts {
   run?: ReadonlySet<TaskGroup>
   /** The front's own Tasks, listed after the shared ones. */
   tasks?(core: SessionCore): readonly Task[]
-  /** Marks the day the wallet opened on this device; true the first time that day. */
-  markWalletOpened: Parameters<typeof walletOpenedReport>[0]["markWalletOpened"]
+  /**
+   * Marks the day the wallet opened on this device; true the first time that day. The `reports`
+   * group needs it.
+   */
+  markWalletOpened?: Parameters<typeof walletOpenedReport>[0]["markWalletOpened"]
 }
 
 /**
@@ -470,6 +477,14 @@ export function sessionFront(
   const { account, token, wake, contacts, balanceStore } = core
   const { askRules, admissionRules } = page.platform.registrationAsks
   const runs = (group: TaskGroup) => !front.run || front.run.has(group)
+  const { catchUp, markWalletOpened } = front
+  if (!catchUp && runs("catchUp"))
+    throw new WalletError("config.invalid", "the catchUp group runs without the catchUp port")
+  if (!markWalletOpened && runs("reports"))
+    throw new WalletError(
+      "config.invalid",
+      "the reports group runs without the markWalletOpened port",
+    )
   /** The core with the page's auth, device and lock, and its sponsored flows' checks and refuels. */
   const session = {
     ...core,
@@ -696,38 +711,48 @@ export function sessionFront(
       ),
       ...tagged("linkSweep", [paylinks.task]),
       ...tagged("ticketClaim", [claim]),
-      ...tagged("catchUp", [
-        movedAccountCatchUp<FrontCatchUpSession>(
-          {
-            session: { ...session, database: deps.database, namespace },
-            wallet,
-            account,
-            contractService,
-          },
-          {
-            savedRotations: (session) => savedRotations(rotationView(session).get()),
-            stillCommitted: (session) => page.platform.session.stillCommitted(session),
-            saveIdentity: (at, identity, stillOwns) =>
-              page.platform.session.saveIdentity(at, identity, stillOwns),
-            ...front.catchUp,
-          },
-        ),
-      ]),
+      ...tagged(
+        "catchUp",
+        catchUp
+          ? [
+              movedAccountCatchUp<FrontCatchUpSession>(
+                {
+                  session: { ...session, database: deps.database, namespace },
+                  wallet,
+                  account,
+                  contractService,
+                },
+                {
+                  savedRotations: (session) => savedRotations(rotationView(session).get()),
+                  stillCommitted: (session) => page.platform.session.stillCommitted(session),
+                  saveIdentity: (at, identity, stillOwns) =>
+                    page.platform.session.saveIdentity(at, identity, stillOwns),
+                  ...catchUp,
+                },
+              ),
+            ]
+          : [],
+      ),
       ...tagged(
         "migration",
         metadataRecordState
           ? [oldVersionsByRecord({ account, record: metadataRecordState, milestones })]
           : [],
       ),
-      ...tagged("reports", [
-        walletOpenedReport({
-          account,
-          database: deps.database,
-          now: page.now,
-          telemetry: page.platform.telemetry,
-          markWalletOpened: front.markWalletOpened,
-        }),
-      ]),
+      ...tagged(
+        "reports",
+        markWalletOpened
+          ? [
+              walletOpenedReport({
+                account,
+                database: deps.database,
+                now: page.now,
+                telemetry: page.platform.telemetry,
+                markWalletOpened,
+              }),
+            ]
+          : [],
+      ),
     ]
     const previous = signIn.previousAccount
     if (previous) {
