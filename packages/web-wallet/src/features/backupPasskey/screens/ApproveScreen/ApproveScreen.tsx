@@ -4,7 +4,6 @@ import { fmt } from "../../../../lib/fmt"
 import { useDomLayoutEffect } from "../../../../ui/useDomEffect"
 import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { savedLine } from "../AddTracker/AddTracker"
-import { stepCounter } from "../AddTracker/trackerSteps"
 import { MoveFundsScreen } from "../MoveFundsScreen/MoveFundsScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 
@@ -40,7 +39,6 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
     return (
       <SheetShell
         ref={sheet}
-        eyebrow={stepCounter(screen.progress)}
         hero={hero}
         title={fmt(copy.title, { kind })}
         lead={failure?.kind === "declined" ? copy.closed : copy.lead}
