@@ -59,11 +59,13 @@ import type { LinkOrigins } from "@obsidion/front-core"
 import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
 import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
-import { useRemind, type RemindState } from "../../../features/contacts/useRemind"
+import type { RemindState } from "@obsidion/wallet-features/contacts/remind"
+import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
 import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
+import { isDemoMode } from "../../../dev/demoFlag"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { acrossBridge } from "../../../session/walletChains"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
@@ -351,7 +353,7 @@ export function ActivityDetailHost({
     copiedTimer.current = setTimeout(() => setCopiedLinkId(null), 2000)
   }, [])
 
-  const { remind, stateOf } = useRemind(tokenAddress)
+  const { remind, stateOf } = useRemind(session, tokenAddress, import.meta.env.DEV && isDemoMode())
   const requests = feed.csv.requests
   const requestById = (id: string) => requests.find((r) => r.id === id)
   const send = (request: PaymentRequest) =>
