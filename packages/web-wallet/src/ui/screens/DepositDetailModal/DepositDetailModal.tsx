@@ -40,7 +40,7 @@ import { depositAttribution, depositGrossFigure, depositHeadline } from "../acti
 import { DepositFact } from "../DepositFact"
 import { DepositHashFact } from "../DepositHashFact"
 import { DepositStatusValue } from "../DepositStatusValue"
-import { useRowTxAmountCap } from "../../../features/token/useTxAmountCap"
+import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 /** The sheet's badge per phase; the word is front-core's `DEPOSIT_PHASE_COPY`. */
@@ -77,7 +77,9 @@ export function DepositDetailModal({
 }: {
   /** Full text of the notification that opened this detail. */
   notice?: string
-  session: Parameters<typeof useSipaProcessing>[0] & Parameters<typeof useDepositTokens>[0]
+  session: Parameters<typeof useSipaProcessing>[0] &
+    Parameters<typeof useDepositTokens>[0] &
+    Parameters<typeof useRowTxAmountCap>[0]
   record: SipaDeposit
   /** Whether the profile reads deposits' funding for bridge fills. */
   readsFills: boolean
@@ -93,7 +95,10 @@ export function DepositDetailModal({
 }) {
   const { l1TxUrl, l1AddressUrl } = useL1Links()
   const depositTokens = useDepositTokens(session)
-  const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
+  const txAmountCap = useRowTxAmountCap(
+    session,
+    settlementToken(depositTokens, record.tokenAddress),
+  )
   const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
   const amounts = depositAmounts(record, rowDecimals)
   // A deposit that never credits L2 was charged no fee and receives nothing.

@@ -51,7 +51,7 @@ import { DepositProcessingNotice } from "../DepositProcessingNotice/DepositProce
 import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
-import { useRowTxAmountCap } from "../../token/useTxAmountCap"
+import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
 import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
@@ -114,7 +114,10 @@ export function DepositExitModal({
   const { l1TxUrl } = l1Links(config)
   const depositTokens = useDepositTokens(session)
   const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
-  const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
+  const txAmountCap = useRowTxAmountCap(
+    session,
+    settlementToken(depositTokens, record.tokenAddress),
+  )
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const { copied, copy: copyLink } = useCopy()

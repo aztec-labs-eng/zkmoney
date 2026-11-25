@@ -47,7 +47,7 @@ import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
-import { useRowTxAmountCap } from "../../token/useTxAmountCap"
+import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import type { FundStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { CarriedAmount } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
@@ -185,8 +185,8 @@ export function DepositFromWalletModal({
   start?: FundStart
 }) {
   // The picked token's row: its cap, its capacity bucket and the token it credits.
-  const txAmountCap = useRowTxAmountCap(token.settlesIn)
   const session = useSession()
+  const txAmountCap = useRowTxAmountCap(session, token.settlesIn)
   const depositTokens = useDepositTokens(session)
   const { page } = session
   const { config } = page

@@ -69,7 +69,7 @@ import {
   withdrawalLimitProblem,
   withdrawalLimitRefusal,
 } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { useTxAmountCap } from "../token/useTxAmountCap"
+import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { ChainIcon } from "../../ui/ChainIcon/ChainIcon"
 import { PickerList } from "../../ui/PickerList/PickerList"
 import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
@@ -138,7 +138,7 @@ export function ClaimToL1Modal({
   /** Prices the faster option; without it the review offers no speed choice. */
   offersSpeed?: boolean
 }) {
-  const txAmountCap = useTxAmountCap()
+  const txAmountCap = useTxAmountCap(useSession())
   const busy = useUserFlowActive()
   const busyLabel = busyLabelOf(useCurrentOperation())
   const { page } = useSession()
