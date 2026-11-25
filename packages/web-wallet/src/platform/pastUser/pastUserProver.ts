@@ -73,6 +73,18 @@ export async function lookupPastUser(config: ServiceConfig, address: Hex): Promi
   return "eligible" in reply && reply.eligible
 }
 
+/** `proving`'s proof, or `listed: false` when the wallet that signed is not on the past-user list. */
+export async function pastUserListing<P extends object>(
+  proving: Promise<P>,
+): Promise<{ listed: false } | ({ listed: true } & P)> {
+  try {
+    return { listed: true, ...(await proving) }
+  } catch (err) {
+    if (err instanceof NotPastUserError) return { listed: false }
+    throw err
+  }
+}
+
 /** Proves `signature` before any passkey exists: the proof names no owner, so it can earn one name grant. */
 export async function provePastUserForGrant(
   config: ServiceConfig,

@@ -17,16 +17,27 @@ export interface PastUserProof {
   publicInputs: [Hex, Hex, Hex, Hex]
 }
 
+/** A proof made from the old wallet's signature, or `listed: false` when that wallet is not on the past-user list. */
+export type PastUserListing<P> = { listed: false } | ({ listed: true } & P)
+
 export interface PastUserClaimDeps {
   keys: Pick<OnboardingKeys, "secretKey">
   accountService: Pick<AccountServiceClient, "claimPastUser">
-  prove(req: { signature: Hex; owner: Hex }): Promise<{ proof: Hex; publicInputs: string[] }>
+  prove(req: {
+    signature: Hex
+    owner: Hex
+  }): Promise<PastUserListing<{ proof: Hex; publicInputs: string[] }>>
 }
 
-/** Proves the old wallet's `signature` for this account's bootstrap key and spends it for the earned schedule. */
-export async function claimPastUser(signature: Hex, deps: PastUserClaimDeps): Promise<void> {
+/**
+ * Proves the old wallet's `signature` for this account's bootstrap key and spends it for the earned schedule.
+ * Resolves false, spending nothing, when that wallet is not on the list.
+ */
+export async function claimPastUser(signature: Hex, deps: PastUserClaimDeps): Promise<boolean> {
   const owner = deriveBootstrapKey(deps.keys.secretKey).address.toLowerCase() as Hex
-  const { proof, publicInputs } = await deps.prove({ signature, owner })
+  const proven = await deps.prove({ signature, owner })
+  if (!proven.listed) return false
+  const { proof, publicInputs } = proven
   try {
     await deps.accountService.claimPastUser({
       proof,
@@ -38,6 +49,7 @@ export async function claimPastUser(signature: Hex, deps: PastUserClaimDeps): Pr
     }
     throw err
   }
+  return true
 }
 
 /**

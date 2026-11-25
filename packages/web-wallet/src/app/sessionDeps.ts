@@ -63,7 +63,7 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupReminderState"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import type { PastUser } from "@obsidion/wallet-features/registration/pastUser"
-import { createPastUser } from "./pastUser"
+import { createPastUser } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
 import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
@@ -101,6 +101,12 @@ import { tabStash } from "../platform/storage/tabStash"
 import type { PageTheme } from "../platform/storage/theme"
 import { bindTestDatabase } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
+import {
+  pastUserListing,
+  provePastUser,
+  provePastUserForGrant,
+  signPastUserMessage,
+} from "../platform/pastUser/pastUserProver"
 import { browserPlatform, browserProvers, type BrowserPlatform } from "../platform/browserPlatform"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { chainClock, type ChainClock } from "@obsidion/front-core"
@@ -294,7 +300,18 @@ export function openPage(
     signup: createSignupStash(tabStash),
     signInDeps,
     signupFront,
-    pastUser: createPastUser(tabStash, wagmi, auth, config, platform.errors, platform.l1Wallet),
+    pastUser: createPastUser(
+      tabStash,
+      (account) => signPastUserMessage(wagmi, account),
+      {
+        prove: (req) => pastUserListing(provePastUser(config, req)),
+        proveForGrant: (signature) => pastUserListing(provePastUserForGrant(config, signature)),
+      },
+      auth,
+      config,
+      platform.errors,
+      platform.l1Wallet,
+    ),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(platform.storage.account),

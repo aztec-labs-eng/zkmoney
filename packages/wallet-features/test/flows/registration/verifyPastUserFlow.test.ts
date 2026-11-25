@@ -1,70 +1,64 @@
 // @vitest-environment node
-/** The past-user modal's flow over the page's real check and wagmi, with the list standing in. */
+/** The past-user modal's flow over a real page query and a wallet Store, with the list and the check standing in. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import { createConfig, http, type Config } from "wagmi"
-import { foundry } from "wagmi/chains"
+import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
-import { openVerifyPastUserFlow } from "../../../src/features/registration/verifyPastUserFlow"
-import { closeSession } from "../../../src/session/session"
-import { openTestSession } from "../../support/session"
+import { fixed, memoryStore, queries } from "@obsidion/front-core/headless"
+import {
+  openVerifyPastUserFlow,
+  type VerifyDeps,
+} from "../../../src/flows/registration/verifyPastUserFlow"
+import type { PastUserState } from "../../../src/registration/pastUser"
 
 const OLD = `0x3f${"00".repeat(17)}a91c` as Hex
 const OTHER = `0x7a${"00".repeat(17)}0b2d` as Hex
 const DEBOUNCE = 350
+const OWNER = "0xowner"
 
-const wagmiConfig = () =>
-  createConfig({
-    chains: [foundry],
-    connectors: [],
-    multiInjectedProviderDiscovery: false,
-    transports: { [foundry.id]: http() },
-    storage: null,
-  })
-
-/** Connects `address` on `wagmi`'s own state, on `chainId`; undefined disconnects. */
-function connectOn(wagmi: Config, address: Hex | undefined, chainId: number = foundry.id) {
-  const connector = { id: "test", name: "Test", uid: "test", type: "test" } as never
-  wagmi.setState((s) =>
-    address
-      ? {
-          ...s,
-          chainId,
-          current: "test",
-          status: "connected",
-          connections: new Map([["test", { accounts: [address], chainId, connector }]]),
-        }
-      : { ...s, current: null, status: "disconnected", connections: new Map() },
-  )
-}
 beforeEach(() => {
   vi.useFakeTimers()
-  const tab = new Map<string, string>()
-  vi.stubGlobal("sessionStorage", {
-    getItem: (key: string) => tab.get(key) ?? null,
-    setItem: (key: string, value: string) => void tab.set(key, value),
-    removeItem: (key: string) => void tab.delete(key),
-  })
 })
 afterEach(() => {
-  closeSession()
   vi.useRealTimers()
-  vi.unstubAllGlobals()
 })
 
-/** A modal over the test session; the list's answers and the connected wallet are the test's. */
-function modal(answers: Record<string, boolean | "fail"> = {}, claim = vi.fn()) {
-  const session = openTestSession({
-    account: { getAddress: () => ({ toString: () => "0xowner" }) },
-    wallet: {},
-  })
-  const wagmi = wagmiConfig()
+/**
+ * A modal over a session whose account is `OWNER`; the list's answers, the connected wallet and
+ * `OWNER`'s remembered check are the test's.
+ */
+function modal(
+  answers: Record<string, boolean | "fail"> = {},
+  claim = vi.fn(),
+  recalled: PastUserState = { step: "connect" },
+) {
+  const account = { getAddress: () => ({ toString: () => OWNER }) }
+  const pastUser = {
+    current: (owner: string | undefined): PastUserState =>
+      owner === OWNER ? recalled : { step: "connect" },
+    check: vi.fn(async () => {}),
+    setOpen: vi.fn(),
+  }
+  const session = {
+    account: fixed("account", account),
+    wallet: fixed("wallet", {}),
+    pastUser,
+    page: {
+      query: queries({
+        pace: createPace(),
+        visible: memoryStore(true).readonly,
+        now: () => Date.now(),
+      }),
+      platform: { telemetry: { onboardingEvent: vi.fn() } },
+    },
+  } as unknown as VerifyDeps["session"]
+  const wallet = memoryStore<Hex | undefined>(undefined)
   const lookups: string[] = []
   const connect = vi.fn(async () => {})
   const flow = openVerifyPastUserFlow(
     {
       session,
-      wagmi,
+      l1Account: wallet.readonly,
       claim,
       lookup: async (address) => {
         lookups.push(address)
@@ -77,9 +71,8 @@ function modal(answers: Record<string, boolean | "fail"> = {}, claim = vi.fn()) 
   const ended = new AbortController()
   flow.start(ended.signal)
   /** The wallet connects `address`, as the picker would; undefined disconnects it. */
-  const connects = (address: Hex | undefined, chainId?: number) =>
-    connectOn(wagmi, address, chainId)
-  return { flow, session, lookups, connect, connects, end: () => ended.abort() }
+  const connects = (address: Hex | undefined) => wallet.set(address)
+  return { flow, account, pastUser, lookups, connect, connects, end: () => ended.abort() }
 }
 
 const lookupOf = (flow: ReturnType<typeof modal>["flow"]) => flow.view.get().lookup.kind
@@ -144,37 +137,34 @@ describe("the past-user modal", () => {
   })
 
   it("signs with the typed wallet once it connects, and checks another one first", () => {
-    const { flow, session, connects, connect } = modal()
+    const { flow, account, pastUser, connects, connect } = modal()
     flow.type(OLD)
     flow.sign()
     expect(connect).toHaveBeenCalledTimes(1)
     connects(OTHER)
     expect(flow.view.get().address).toBe(OTHER)
-    expect(session.pastUser.state.get().check).toBeUndefined()
+    expect(pastUser.check).not.toHaveBeenCalled()
 
     flow.sign()
-    expect(session.pastUser.state.get().check).toMatchObject({ step: "sign", account: OTHER })
+    expect(pastUser.check).toHaveBeenCalledWith(OTHER, account)
   })
 
   it("waits out a chain switch, then signs once the typed wallet connects", () => {
-    const { flow, session, connects } = modal()
+    const { flow, account, pastUser, connects } = modal()
     flow.type(OLD)
     connects(OTHER)
     flow.sign()
-    // A chain switch is no new wallet: nothing fills and nothing signs.
-    connects(OTHER, 1)
+    // A chain switch leaves the same wallet connected: nothing fills and nothing signs.
+    connects(OTHER)
     expect(flow.view.get().address).toBe(OLD)
-    expect(session.pastUser.state.get().check).toBeUndefined()
+    expect(pastUser.check).not.toHaveBeenCalled()
     connects(OLD)
-    expect(session.pastUser.state.get().check).toMatchObject({ step: "sign", account: OLD })
+    expect(pastUser.check).toHaveBeenCalledWith(OLD, account)
   })
 
   it("opens on the address of the check the account passed", () => {
-    sessionStorage.setItem(
-      "zkm.pastUserCheck.0xowner",
-      JSON.stringify({ step: "confirmed", account: OLD }),
-    )
-    expect(modal().flow.view.get().address).toBe(OLD)
+    const { flow } = modal({}, vi.fn(), { step: "confirmed", account: OLD })
+    expect(flow.view.get().address).toBe(OLD)
   })
 
   it("looks up again after a start that was aborted and replayed", async () => {

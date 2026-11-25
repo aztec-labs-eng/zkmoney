@@ -1,14 +1,15 @@
 import type { Hex } from "viem"
-import type { Config } from "wagmi"
 import {
   accountServiceFor,
   collectOnboardingKeys,
   memoryStore,
   readStash,
+  type KeyedSession,
   type PageIdentityConfig,
   type PlatformErrors,
   type PlatformL1Wallet,
-} from "@obsidion/front-core"
+  type TabStash,
+} from "@obsidion/front-core/headless"
 import { bestEffortSync } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import {
@@ -17,22 +18,25 @@ import {
   type PastUserEvent,
   type PastUserState,
   type PastUserVerified,
-} from "@obsidion/wallet-features/registration/pastUser"
+} from "../../registration/pastUser"
 import {
   claimPastUser,
   PastUserAlreadyUsedError,
-} from "@obsidion/wallet-features/flows/registration/pastUserClaim"
-import type { TabKey, tabStash } from "../platform/storage/tabStash"
-import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
-import { NotPastUserError } from "../platform/pastUser/pastUserProof"
-import {
-  provePastUser,
-  provePastUserForGrant,
-  signPastUserMessage,
-} from "../platform/pastUser/pastUserProver"
+  type PastUserClaimDeps,
+  type PastUserListing,
+  type PastUserProof,
+} from "./pastUserClaim"
 
 const VERIFIED_KEY = "zkm.pastUserVerified"
-const checkKey = (owner: string): TabKey => `zkm.pastUserCheck.${owner}`
+const checkKey = (owner: string) => `zkm.pastUserCheck.${owner}`
+
+/** The front's past-user prover: a wallet off the list comes back `listed: false`. */
+export interface PastUserProver {
+  /** For the account a claim spends the proof on. */
+  prove: PastUserClaimDeps["prove"]
+  /** With no owner, for a grant before any passkey. */
+  proveForGrant(signature: Hex): Promise<PastUserListing<PastUserProof>>
+}
 
 /**
  * The page's past-user check: one at a time, so closing its modal leaves it running and its result
@@ -40,9 +44,10 @@ const checkKey = (owner: string): TabKey => `zkm.pastUserCheck.${owner}`
  * proof waits for a tag.
  */
 export function createPastUser(
-  stash: typeof tabStash,
-  wagmi: Config,
-  auth: WebAlphaAuthService,
+  stash: TabStash,
+  sign: (account: Hex) => Promise<Hex>,
+  prover: PastUserProver,
+  auth: KeyedSession["auth"],
   config: Pick<PageIdentityConfig, "accountServiceUrl" | "accountServiceTestMode">,
   errors: Pick<PlatformErrors, "sessionChanged">,
   l1Wallet: Pick<PlatformL1Wallet, "isRejection">,
@@ -95,23 +100,28 @@ export function createPastUser(
       patch({ running: true })
       dispatch(owner, { type: "connected", account })
       try {
-        const signature = await signPastUserMessage(wagmi, account)
+        const signature = await sign(account)
         dispatch(owner, { type: "signed" })
+        let listed: boolean
         if (obsidionAccount) {
           const keys = await collectOnboardingKeys(
             { auth, page: { platform: { errors } } },
             obsidionAccount,
           )
-          await claimPastUser(signature, {
+          listed = await claimPastUser(signature, {
             keys,
             accountService: accountServiceFor(config, keys),
-            prove: (req) => provePastUser(config, req),
+            prove: prover.prove,
           })
-        } else setVerified({ account, ...(await provePastUserForGrant(config, signature)) })
-        dispatch(owner, { type: "confirmed" })
+        } else {
+          const proven = await prover.proveForGrant(signature)
+          if (proven.listed)
+            setVerified({ account, proof: proven.proof, publicInputs: proven.publicInputs })
+          listed = proven.listed
+        }
+        dispatch(owner, listed ? { type: "confirmed" } : { type: "ended", step: "not_found" })
       } catch (err) {
-        if (err instanceof NotPastUserError) dispatch(owner, { type: "ended", step: "not_found" })
-        else if (err instanceof PastUserAlreadyUsedError)
+        if (err instanceof PastUserAlreadyUsedError)
           dispatch(owner, { type: "ended", step: "claimed" })
         else
           dispatch(owner, {

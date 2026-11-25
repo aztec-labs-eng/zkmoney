@@ -61,7 +61,13 @@ import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
 } from "../../src/platform/auth/WebAlphaAuthService"
-import { createPastUser } from "../../src/app/pastUser"
+import { createPastUser } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
+import {
+  pastUserListing,
+  provePastUser,
+  provePastUserForGrant,
+  signPastUserMessage,
+} from "../../src/platform/pastUser/pastUserProver"
 import { createClaims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
@@ -203,7 +209,11 @@ export function testPage(
     signupFront,
     pastUser: createPastUser(
       tabStash,
-      testWagmi,
+      (account) => signPastUserMessage(testWagmi, account),
+      {
+        prove: (req) => pastUserListing(provePastUser(config, req)),
+        proveForGrant: (signature) => pastUserListing(provePastUserForGrant(config, signature)),
+      },
       pageAuth,
       config,
       { sessionChanged: () => page.platform.errors.sessionChanged() },

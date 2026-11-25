@@ -1,25 +1,29 @@
 /** The past-user modal: the old wallet's address, its lookup, the connect intent and the free claim. */
 import type { Hex } from "viem"
-import type { Config } from "wagmi"
-import { getAccount, watchAccount } from "wagmi/actions"
-import { derived, lookup, memoryStore, valueOf, type Session } from "@obsidion/front-core"
 import {
-  chooseOwnName,
-  type ChosenNameClaim,
-} from "@obsidion/wallet-features/flows/registration/chooseOwnName"
-import { ADDRESS_RE, type LookupState } from "@obsidion/wallet-features/registration/pastUser"
-import { lookupPastUser } from "../../platform/pastUser/pastUserProver"
+  derived,
+  lookup,
+  memoryStore,
+  valueOf,
+  type Page,
+  type ReadonlyStore,
+  type Session,
+} from "@obsidion/front-core/headless"
+import { chooseOwnName, type ChosenNameClaim } from "./chooseOwnName"
+import { ADDRESS_RE, type LookupState, type PastUser } from "../../registration/pastUser"
 
 /** Text that can still become an address as the user types. */
 const ADDRESS_PREFIX_RE = /^0(x[0-9a-fA-F]{0,40})?$/
 
 export interface VerifyDeps {
-  session: Session
-  /** The page's L1 wallet connection. */
-  wagmi: Config
+  /** The modal's session: its past-user check, and what its free claim's `chooseOwnName` reads. */
+  session: Session &
+    Parameters<typeof chooseOwnName>[0] & { page: Pick<Page, "query">; pastUser: PastUser }
+  /** The page's connected L1 account: the wallet's, not the app's pick. */
+  l1Account: ReadonlyStore<Hex | undefined>
   claim: ChosenNameClaim
-  /** Whether an address is on the past-user list; tests stand in for the worker. */
-  lookup?: (address: Hex) => Promise<boolean>
+  /** Whether an address is on the past-user list. */
+  lookup: (address: Hex) => Promise<boolean>
 }
 
 /** The modal's latest render. */
@@ -29,8 +33,7 @@ export interface VerifyInputs {
 }
 
 export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInputs) {
-  const { session, wagmi } = deps
-  const isPastUser = deps.lookup ?? ((a: Hex) => lookupPastUser(session.page.config, a))
+  const { session, l1Account, lookup: isPastUser } = deps
   const { pastUser } = session
   const account = () => (session.account ? valueOf(session.account) : undefined)
   const owner = () => account()?.getAddress().toString()
@@ -70,12 +73,12 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
     type: (text: string) => address.set(text),
     retry: () => answer.retry(),
     connectWallet() {
-      const connected = getAccount(wagmi).address
+      const connected = l1Account.get()
       if (connected) address.set(connected)
       else connecting("fill")
     },
     sign() {
-      const connected = getAccount(wagmi).address
+      const connected = l1Account.get()
       if (connected && same(connected)) check(connected)
       else connecting("sign")
     },
@@ -97,16 +100,19 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
     start(signal: AbortSignal) {
       active.set(true)
       const off = answer.subscribe(() => {})
+      let last: Hex | undefined
       // A different wallet connected: its address replaces the typed one and is checked first.
-      const unwatch = watchAccount(wagmi, {
-        onChange({ address: connected }, before) {
-          const next = pending
-          if (!connected || connected === before.address || !next) return
-          pending = null
-          if (next === "sign" && same(connected)) check(connected)
-          else address.set(connected)
-        },
+      const unwatch = l1Account.subscribe(() => {
+        const connected = l1Account.get()
+        const before = last
+        last = connected
+        const next = pending
+        if (!connected || connected === before || !next) return
+        pending = null
+        if (next === "sign" && same(connected)) check(connected)
+        else address.set(connected)
       })
+      last = l1Account.get()
       signal.addEventListener("abort", () => (unwatch(), off(), active.set(false)))
     },
   }
