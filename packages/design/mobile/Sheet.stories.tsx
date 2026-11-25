@@ -20,7 +20,7 @@ function Review({ onClose, typing }: { onClose(): void; typing?: boolean }) {
       <Button title="Open the sheet" onPress={() => setOpen(true)} />
       <Sheet.Presence>
         {open && (
-          <Sheet onClose={close} footer={<Button title="Create paylink" onPress={close} />}>
+          <Sheet onClose={close}>
             <SheetHead
               title="Send via paylink"
               mark={<Disc icon="link" />}
@@ -44,6 +44,7 @@ function Review({ onClose, typing }: { onClose(): void; typing?: boolean }) {
                 ]}
               />
             )}
+            <Button title="Create paylink" onPress={close} />
           </Sheet>
         )}
       </Sheet.Presence>

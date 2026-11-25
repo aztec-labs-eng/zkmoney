@@ -1,6 +1,6 @@
 import { Host, ModalBottomSheet, RNHostView } from "@expo/ui/jetpack-compose"
 import type { ReactNode } from "react"
-import { ScrollView, StyleSheet, View } from "react-native"
+import { ScrollView, StyleSheet } from "react-native"
 import type { SheetProps } from "./Sheet"
 import { useSheetContentHeight } from "./sheetHeight"
 import { usePalette } from "./theme"
@@ -8,10 +8,9 @@ import { space } from "./tokens"
 
 /**
  * The sheet on Android: Material's modal bottom sheet, which rises with the keyboard. A sheet
- * without `onClose` takes no swipe, back press or tap outside. Its `footer` stays in view below
- * the content, which scrolls above it.
+ * without `onClose` takes no swipe, back press or tap outside.
  */
-export function Sheet({ children, footer, onClose }: SheetProps) {
+export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()
   const closable = !!onClose
   const maxHeight = useSheetContentHeight() - (closable ? DRAG_HANDLE : 0)
@@ -27,20 +26,13 @@ export function Sheet({ children, footer, onClose }: SheetProps) {
         scrimColor={color.overlay}
       >
         <RNHostView matchContents={{ vertical: true }}>
-          <View style={{ maxHeight }}>
-            <ScrollView
-              style={styles.scroll}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={[
-                styles.body,
-                closable && styles.underHandle,
-                !!footer && styles.overFooter,
-              ]}
-            >
-              {children}
-            </ScrollView>
-            {footer && <View style={styles.footer}>{footer}</View>}
-          </View>
+          <ScrollView
+            style={{ maxHeight }}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[styles.body, closable && styles.underHandle]}
+          >
+            {children}
+          </ScrollView>
         </RNHostView>
       </ModalBottomSheet>
     </Host>
@@ -58,9 +50,6 @@ Sheet.Presence = Presence
 const DRAG_HANDLE = 48
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 0, flexShrink: 1 },
   body: { gap: space[24], padding: space[16], paddingTop: space[24] },
   underHandle: { paddingTop: 0 },
-  overFooter: { paddingBottom: 0 },
-  footer: { gap: space[12], padding: space[16], paddingTop: space[24] },
 })

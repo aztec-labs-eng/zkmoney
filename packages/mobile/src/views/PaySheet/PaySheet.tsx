@@ -239,31 +239,7 @@ export function PaySheet({
       ? copy.overspent
       : problem && copy.amountProblem[problem]
   return (
-    <Sheet
-      onClose={onClose}
-      footer={
-        <>
-          <Button
-            title={
-              !balance
-                ? copy.checking
-                : toTag
-                ? request
-                  ? fill(copy.tag.submitAmount, { amount: figure })
-                  : copy.tag.submit
-                : copy.link.submit
-            }
-            isDisabled={!request}
-            onPress={onConfirm}
-          />
-          {(demo || !toTag) && (
-            <Text variant="fine" tone="secondary" align="center">
-              {demo ? copy.demo.note : copy.link.note}
-            </Text>
-          )}
-        </>
-      }
-    >
+    <Sheet onClose={onClose}>
       <SheetHead
         title={title}
         subtitle={subtitle}
@@ -296,6 +272,26 @@ export function PaySheet({
         autoCorrect
       />
       {failure && <FailureMessage failure={failure} />}
+      <View style={styles.submit}>
+        <Button
+          title={
+            !balance
+              ? copy.checking
+              : toTag
+              ? request
+                ? fill(copy.tag.submitAmount, { amount: figure })
+                : copy.tag.submit
+              : copy.link.submit
+          }
+          isDisabled={!request}
+          onPress={onConfirm}
+        />
+        {(demo || !toTag) && (
+          <Text variant="fine" tone="secondary" align="center">
+            {demo ? copy.demo.note : copy.link.note}
+          </Text>
+        )}
+      </View>
     </Sheet>
   )
 }
