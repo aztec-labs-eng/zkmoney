@@ -14,6 +14,7 @@ names:
   - Thunkar: &Thunkar "U0689QRCE9L"
   - dbanks12: &dbanks12 "U03T2QRT1NW"
   - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
+  - joe: &joe "U99474U9L"
 
 tests:
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
@@ -46,3 +47,4 @@ tests:
   - regex: 'scripts/run_test\.sh packages/web-wallet e2e/savings/balances\.spec\.ts'
     retry: true
     channel: *ci_channel
+    owners: [*joe]
