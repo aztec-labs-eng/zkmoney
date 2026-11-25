@@ -20,8 +20,11 @@ import {
   type CheckStatus,
   type MoveRowView,
 } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
-import { reportHistoryChecked, reportMoveEnded } from "../backupFunnel"
-import { getPreviousAccountWatcher } from "../previousAccount"
+import {
+  reportHistoryChecked,
+  reportMoveEnded,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
+import { getPreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
 import type { MoveForecast } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 import copy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import styles from "./AccountHistorySheet.module.css"
@@ -52,7 +55,9 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
           session.wallet
             .ready()
             .then((wallet) => watcher.check(wallet))
-            .then(() => reportHistoryChecked(session.accountHistory.get())),
+            .then(() =>
+              reportHistoryChecked(session.page.platform.telemetry, session.accountHistory.get()),
+            ),
         )
     : undefined
   const move = () => {
@@ -62,7 +67,14 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
         : undefined
     void watcher
       .move({ signal: leave.current?.signal })
-      .then((outcome) => reportMoveEnded(outcome, session.accountHistory.get(), planned))
+      .then((outcome) =>
+        reportMoveEnded(
+          session.page.platform.telemetry,
+          outcome,
+          session.accountHistory.get(),
+          planned,
+        ),
+      )
   }
   const amount = (atomic: bigint) => (hideBal ? HIDDEN_BALANCE : usdAtomicFloor(atomic))
   const rotation = history.kind === "rotation"

@@ -8,7 +8,7 @@ import {
   type SignInKind,
 } from "@obsidion/wallet-features/flows/onboarding/signInSettle"
 import { browserHost } from "../../../src/app/browserHost"
-import { walletInAppUpFront } from "../../../src/features/identity/inAppUpFront"
+import { walletInAppUpFront } from "../../../src/platform/auth/inAppUpFront"
 import { browserAuthErrors } from "../../../src/platform/browserPlatform"
 import { committed, seedDeviceKeys } from "../../support/page"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"

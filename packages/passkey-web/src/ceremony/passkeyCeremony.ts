@@ -5,6 +5,7 @@
  * fake and Playwright exercises the real one.
  */
 
+import type { BackupKeyCreation } from "@obsidion/core/types"
 import { RelatedOriginPasskeyError, markPasskeyWritten } from "../refusals/passkeyErrors.js"
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
 import { type UserHandleProvenance, encodeUserHandle } from "./userHandle.js"
@@ -71,9 +72,7 @@ export type PasskeyCreateRequest = {
   onWritten?: (credentialId: string) => void
 }
 
-export type PasskeyCreateResult = {
-  credentialId: string // base64url
-  pubkey: Uint8Array // 64 bytes, x||y
+export type PasskeyCreateResult = BackupKeyCreation["created"] & {
   prfFirst?: Uint8Array
   prfSecond?: Uint8Array
   authenticatorAttachment?: PasskeyAttachment
@@ -81,21 +80,10 @@ export type PasskeyCreateResult = {
   backupEligible?: boolean
   /** Undefined when the response carried no readable authenticator data. */
   userVerified?: boolean
-  /** The provider's self-reported id (hyphenated uuid); undefined when absent or all zeros. */
-  aaguid?: string
   /** The id as attested, all zeros included; undefined without attested data. */
   attestedAaguid?: string
-  /**
-   * The transports the client believes this authenticator supports, as it reported them. Undefined
-   * when the browser offers no answer; the policy layer decides what a given list means. Always
-   * present as a key, so a result that carries no transports at all (an assertion) is a type error
-   * where the class is decided.
-   */
-  transports: readonly string[] | undefined
   /** Whether the authenticator stored the passkey (`credProps.rk`); undefined when the browser did not say. */
   discoverable?: boolean
-  /** The `user.id` the passkey was created under; the one key that can relabel it later. */
-  userHandle: Uint8Array
 }
 
 export type PasskeyAssertRequest = {

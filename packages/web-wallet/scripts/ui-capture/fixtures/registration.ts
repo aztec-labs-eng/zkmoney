@@ -1,8 +1,8 @@
-import * as actual from "../../../src/features/registration/webRegistration"
+import * as actual from "@obsidion/wallet-features/flows/registration/registrationFront"
 import { fixtureState } from "./control"
-export * from "../../../src/features/registration/webRegistration"
+export * from "@obsidion/wallet-features/flows/registration/registrationFront"
 
-export const buildWebDetectionDeps: typeof actual.buildWebDetectionDeps = async (...args) => {
-  if (!fixtureState()) return actual.buildWebDetectionDeps(...args)
-  return {} as Awaited<ReturnType<typeof actual.buildWebDetectionDeps>>
+export const buildPageDetectionDeps: typeof actual.buildPageDetectionDeps = async (...args) => {
+  if (!fixtureState()) return actual.buildPageDetectionDeps(...args)
+  return {} as Awaited<ReturnType<typeof actual.buildPageDetectionDeps>>
 }

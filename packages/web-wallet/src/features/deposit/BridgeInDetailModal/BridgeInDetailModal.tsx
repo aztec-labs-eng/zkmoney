@@ -4,16 +4,17 @@ import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
 import { BridgeInStatus, bridgeInStatusSheet } from "../BridgeInStatus/BridgeInStatus"
-import { acrossBridge } from "../../../session/walletChains"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import copy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
-import { useDepositTokens } from "../../sipa/useDepositTokens"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 /** A bridge-in opened from Activity or the bell: the bridge sheet's status, over the page. */
 export function BridgeInDetailModal({ id, onClose }: { id: string; onClose: () => void }) {
   const navigate = useNavigate()
-  const { bridgeIns, page } = useSession()
+  const session = useSession()
+  const { bridgeIns, page } = session
   const record = useStore(bridgeIns.list, ({ records }) => records.find((r) => r.id === id))
-  const coins = useDepositTokens()?.offered ?? []
+  const coins = useDepositTokens(session)?.offered ?? []
   if (!record) return null
   const { pays } = record
   const chain = acrossBridge(page.config)?.chains.find((c) => c.chainId === record.originChainId)

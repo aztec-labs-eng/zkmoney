@@ -15,7 +15,7 @@ import type { Address } from "viem"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
 import { fmt } from "../../../src/lib/fmt"
-import copy from "../../../src/features/requests/RequestLandingScreen.copy"
+import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { requesterMismatch } from "@obsidion/wallet-features/requests/accountlessRequestErrors"
 
 const SIPA = `0x${"aa".repeat(20)}`

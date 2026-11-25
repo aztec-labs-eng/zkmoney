@@ -98,7 +98,7 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "backup_recovery",
   "account_history_checked",
   "account_history_move_ended",
-  // The v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts).
+  // The v5 to v6 upgrade funnel (wallet-features/src/flows/migration/useMigrationFunnel.ts).
   "migration_prompted",
   "migration_started",
   "migration_stage",
@@ -431,7 +431,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unreachable",
     "corrupt",
     "other",
-    // migration_step_failed (migrationFunnel.ts MigrationStopCode, MIGRATION_ERROR_CODES).
+    // migration_step_failed (useMigrationFunnel.ts MigrationStopCode, MIGRATION_ERROR_CODES).
     "wrong_account",
     "reverted",
     "recipient",
@@ -556,7 +556,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "withdraw",
     "savings",
     "paylink",
-    // migration_step_failed (migrationFunnel.ts MigrationFailKind).
+    // migration_step_failed (useMigrationFunnel.ts MigrationFailKind).
     "user",
     "plan",
     "chain",
@@ -747,7 +747,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule) + marketing-web's
   // landing source, in the wallet's TrafficSource values.
   // migration_prompted / migration_started / migration_step_failed: the old deployments' labels,
-  // joined with "+" (migrationFunnel.ts migrationSource).
+  // joined with "+" (useMigrationFunnel.ts migrationSource).
   source: enumOf(
     "contact",
     "link",
@@ -795,7 +795,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "link_opened",
     "claimed",
     "refunded",
-    // migration_stage / migration_resumed (migrationFunnel.ts MigrationStage); `check` is a stop
+    // migration_stage / migration_resumed (useMigrationFunnel.ts MigrationStage); `check` is a stop
     // before any run.
     "preparing",
     "awaiting_messages",
@@ -809,7 +809,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   state: enumOf("held", "sent", "recovered", "empty"),
   // tx_timing outcomes + campaign_name_checked verdicts.
   status: enumOf("ok", "incomplete", "failed", "available", "taken", "blocked"),
-  // migration_step_failed: the stage the upgrade stopped in (migrationFunnel.ts MigrationStage).
+  // migration_step_failed: the stage the upgrade stopped in (useMigrationFunnel.ts MigrationStage).
   step: enumOf(
     "check",
     "preparing",

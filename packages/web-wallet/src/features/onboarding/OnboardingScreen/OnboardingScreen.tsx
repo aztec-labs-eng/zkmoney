@@ -16,20 +16,23 @@ import {
   ticketSignupFunding,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { Network, WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
-import { useDepositAdmission, useDepositShown } from "../../registration/admission"
+import {
+  useDepositAdmission,
+  useDepositShown,
+} from "@obsidion/wallet-features/flows/registration/useDepositAdmission"
 import { openCreationProbe } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
-import { useCeremonyGate } from "../../identity/useCeremonyGate"
+import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
 import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passkey-web"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
-import { walletInAppUpFront } from "../../identity/inAppUpFront"
+import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { OperationHandOff } from "../../operations/OperationHandOff"
@@ -38,17 +41,17 @@ import {
   claimPublishesAddress,
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
-import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
+import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
-import { useActiveWithdrawalFee } from "../../withdraw/useActiveWithdrawalFee"
-import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
+import { useActiveWithdrawalFee } from "@obsidion/wallet-features/flows/withdraw/useActiveWithdrawalFee"
+import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import type { SignupStage } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
-import { useRegistrationStage } from "../../registration/openRegistration"
+import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { InvitationChrome } from "../InvitationChrome"
 import { CreateWalletStep } from "../steps/CreateWalletStep/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "../LostRegistrationNoticeCard/LostRegistrationNoticeCard"
@@ -65,10 +68,10 @@ import {
   formatDepositSeen,
 } from "@obsidion/wallet-features/registration/depositAmounts"
 import { RegistrationSheet, type RegistrationCheck } from "../RegistrationSheet/RegistrationSheet"
-import { useRegistrationRefunded } from "../../registration/registrationRecovery"
+import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
 import { RegistrationRefundAction } from "../RegistrationRefundAction/RegistrationRefundAction"
 import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
-import { useSipaProcessing } from "../../deposit/sipaProcessing"
+import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
 import { InvitationStep, type InviteNotice } from "../steps/InvitationStep/InvitationStep"
 import { ClaimTagModal } from "../steps/ClaimTagModal"
@@ -76,13 +79,8 @@ import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
 import { TicketPaymentCard, ticketClaimLabel } from "../steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
 import { WelcomeStep } from "../steps/WelcomeStep"
-import { useDepositWatch } from "../../sipa/useDepositWatch"
-import {
-  depositChainLabel,
-  PAYLINK_TICKET_PAUSED_MESSAGE,
-  PAYLINK_TICKET_REFUSED_MESSAGE,
-  useRegistrationTerms,
-} from "../../registration/registrationTerms"
+import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
+import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
 import {
   quotedRegistrationKind,
   registrationQuote,
@@ -91,8 +89,8 @@ import {
   signedWithoutSchedule,
   termsUnpriced,
 } from "@obsidion/wallet-features/registration/registrationAsk"
-import { admissionRules, askedTotal, askRules } from "../../registration/askRules"
-import { useRegistrationPricing } from "../../registration/registrationPricing"
+import { admissionRules, askedTotal, askRules } from "../../../app/askRules"
+import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
 import { pendingEntry } from "@obsidion/wallet-features/flows/registration/registrationTasks"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
@@ -104,10 +102,19 @@ import {
   type SignupInputs,
 } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import type { BrowserPasskey } from "../../../platform/browserPlatform"
-import { signupFront } from "./signupFront"
 import type { InviteNote } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { useDepositTokens } from "../../sipa/useDepositTokens"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import type { WebWalletConfig } from "../../../config/env"
+import errorWords from "../../../errors/catalog.copy"
+
+/** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
+const PAYLINK_TICKET_REFUSED_MESSAGE = errorWords["registration.ticketRefused"]
+
+/** Where the deposit is sent, for copy: the L1 by name, or the sandbox's local chain. */
+function depositChainLabel(config: WebWalletConfig): string {
+  return config.network === Network.SANDBOX ? "the sandbox L1" : config.l1Chain.name
+}
 
 // Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
@@ -147,7 +154,7 @@ function inviteNoticeOf(
 const NOTE_TEXT = {
   mismatch: copy.passkeyMismatch,
   notOffered: copy.passkeyNotOffered,
-  ticketPaused: PAYLINK_TICKET_PAUSED_MESSAGE,
+  ticketPaused: copy.ticketPaused,
   ticketRefused: PAYLINK_TICKET_REFUSED_MESSAGE,
 }
 
@@ -203,16 +210,21 @@ export function OnboardingScreen({
   // because registration hashes a tag as typed while every resolver folds first, then dropped if it
   // still cannot be claimed, so the wizard falls back to asking for one.
   const { handle: routeParam } = useParams()
-  const registrationTokens = useDepositTokens("registration")
+  const rendered = useSession()
+  const registrationTokens = useDepositTokens(rendered, "registration")
   const routeHandle = (routeParam === undefined ? null : normalizeTag(routeParam)) ?? undefined
   const { pathname, state: location } = useLocation()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const next = useNextRoute()
-  const rendered = useSession()
   const { config } = rendered.page
   const { pastUser, device } = rendered
-  const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
+  const {
+    gate,
+    state: gateState,
+    cancel: cancelGate,
+    dismiss: dismissGate,
+  } = useCeremonyGate(rendered)
   // The paylink's hooks below fill in the ticket signup's hold and speed.
   const inputs: SignupInputs<BrowserPasskey> = {
     navigate,
@@ -232,7 +244,7 @@ export function OnboardingScreen({
     openSignupFlow(
       {
         session: rendered,
-        front: signupFront(rendered.page),
+        front: rendered.page.signupFront(rendered.page),
         mock: rendered.onboardingMock?.(),
       },
       latest,
@@ -287,17 +299,17 @@ export function OnboardingScreen({
    * loop where a passkey is touched, the sheet appears, and closing it returns to /claim.
    */
   const alreadyEntered = enteredIdentity(identityView, passkeyMap, config.rpId) !== null
-  const stage = useRegistrationStage(record)
+  const stage = useRegistrationStage(rendered, record)
   // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
-  const { shown: sweepHold } = useSipaProcessing(record?.sipaAddress)
+  const { shown: sweepHold } = useSipaProcessing(rendered, record?.sipaAddress)
   const sweepBlocker = sweepHold?.blocker
   // The deadline and signed schedule outlive the in-memory claim through the persisted terms, so a
   // reload still shows them. A fresh claim outranks the stored copy of one.
-  const terms = useRegistrationTerms(record?.account, record?.tag)
+  const terms = useRegistrationTerms(rendered, record?.account, record?.tag)
   const recordState = pendingRecordState(record, stage, terms)
   const { openPending, custodyHeld, awaitingDeposit, linkBurnOut } = recordState
-  const depositAdmitted = useDepositAdmission(record)
-  const refunded = useRegistrationRefunded(record)
+  const depositAdmitted = useDepositAdmission(rendered, record)
+  const refunded = useRegistrationRefunded(rendered, record)
   // What this address replaced, off its own record: a refunded predecessor, and whether one took
   // the account's one-shot broadcast, in which case only a manual sweep finishes this one.
   const refundedFrom = record?.replaced?.refunded ? record.replaced.sipaAddress : undefined
@@ -316,7 +328,7 @@ export function OnboardingScreen({
   // registration; elsewhere the prompt quotes the ask alone.
   const readChainSchedule = readChain && signedWithoutSchedule(terms)
   // A ticket's tag step prices the split, so its fee is read before the terms.
-  const pricing = useRegistrationPricing(readChain || paylinkStashed, readChainSchedule)
+  const pricing = useRegistrationPricing(rendered, readChain || paylinkStashed, readChainSchedule)
   const relayerFee = mock ? mock.fee : pricing.sweepFee
   // The Check status pill also reads a failed price again.
   const checkStatus = () => {
@@ -365,8 +377,8 @@ export function OnboardingScreen({
         min: BigInt(ticketStash.schedule.minDeposit),
       }
     : undefined
-  const ticketWithdrawalFee = useActiveWithdrawalFee(!mock && ticketStash !== null)
-  const ticketSpeed = useRegistrationSpeed({
+  const ticketWithdrawalFee = useActiveWithdrawalFee(rendered, !mock && ticketStash !== null)
+  const ticketSpeed = useRegistrationSpeed(rendered, {
     active: !mock && ticketStash !== null,
     noteAmount: ticketStash?.amount !== undefined ? BigInt(ticketStash.amount) : undefined,
     schedule: ticketSchedule,
@@ -405,13 +417,14 @@ export function OnboardingScreen({
   // The deposit shows as received the moment it lands. A funded record is watched too, while
   // unswept: its refund action reads what the address holds now.
   const watchedDeposit = useDepositWatch(
+    rendered,
     openPending && !mock && record && canManualRegistrationSweep(record)
       ? (record.sipaAddress as Address)
       : null,
   )
   // The preview seeds what the address holds, so its panel, celebration and title agree.
   const depositSeen = mock ? mock.received ?? 0n : watchedDeposit.balance
-  const shown = useDepositShown(record)
+  const shown = useDepositShown(rendered, record)
   const {
     ticketBlocked,
     depositSeenAny,

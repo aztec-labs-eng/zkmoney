@@ -6,7 +6,7 @@ import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../../ui/format"
 import { lockedUntil } from "@obsidion/wallet-features/flows/migration/residualNotes"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
-import { reportBlockAction } from "../../backupFunnel"
+import { reportBlockAction } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import type {
   EntryBlock,
   OpenEntryBlock,
@@ -58,7 +58,8 @@ function words(item: Item, hidden: boolean): { label: string; detail: string; ac
 
 /** B1: every condition that holds the add, each with what clears it. */
 export function BlockedScreen({ screen, actions }: BackupScreenProps<"blocked">) {
-  const hidden = useStore(useSession().device, (s) => s.hideBalances)
+  const session = useSession()
+  const hidden = useStore(session.device, (s) => s.hideBalances)
   return (
     <SheetShell
       hero="key"
@@ -84,7 +85,7 @@ export function BlockedScreen({ screen, actions }: BackupScreenProps<"blocked">)
                   action: {
                     label: action,
                     onClick: () => {
-                      reportBlockAction(item.id, to)
+                      reportBlockAction(session.page.platform.telemetry, item.id, to)
                       actions.act?.(to)
                     },
                   },

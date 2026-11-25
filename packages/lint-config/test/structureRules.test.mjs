@@ -156,3 +156,27 @@ test("copyBaseline switches off only local/view-copy, so a listed component keep
   })
   assert.ok(result.messages.some((m) => m.ruleId === "no-restricted-syntax"))
 })
+
+test("engine code imports React only where hooks lists it, which keeps the other engine bans and gains the hook rules", async () => {
+  const engine = ["src/flows/*.ts"]
+  const eslint = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: [
+      ...migrated({ tsconfigRootDir: import.meta.dirname, engine, hooks: ["src/flows/use*.ts"] }),
+      { files: engine, languageOptions: { parserOptions: { projectService: { allowDefaultProject: engine } } } },
+    ],
+  })
+  const rules = async (file, code) => {
+    const [result] = await eslint.lintText(code, { filePath: path.join(import.meta.dirname, file) })
+    return result.messages.map((m) => m.ruleId)
+  }
+  const react = 'import { useMemo } from "react"\n\nexport const useProbe = () => useMemo(() => 1, [])\n'
+  const emitter = 'import EventEmitter from "eventemitter3"\n\nexport const Probe = EventEmitter\n'
+  const conditional =
+    'import { useMemo } from "react"\n\nexport const useProbe = (on: boolean) => (on ? useMemo(() => 1, []) : 0)\n'
+  assert.deepEqual(await rules("src/flows/probeTask.ts", react), ["no-restricted-imports"])
+  assert.deepEqual(await rules("src/flows/useProbe.ts", react), [])
+  assert.deepEqual(await rules("src/flows/useProbe.ts", emitter), ["no-restricted-imports"])
+  assert.deepEqual(await rules("src/flows/useProbe.ts", conditional), ["react-hooks/rules-of-hooks"])
+})

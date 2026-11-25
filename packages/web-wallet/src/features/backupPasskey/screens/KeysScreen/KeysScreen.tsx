@@ -11,7 +11,7 @@ import { fmt } from "../../../../lib/fmt"
 import { usdFromCents } from "../../../../ui/format"
 import { AccountProtection } from "../../AccountProtection/AccountProtection"
 import { addCost } from "@obsidion/wallet-features/backupPasskey/backupCost"
-import { reportAddTapped } from "../../backupFunnel"
+import { reportAddTapped } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupKey,
@@ -19,6 +19,7 @@ import type {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import styles from "./KeysScreen.module.css"
+import { useSession } from "../../../../session/session"
 
 /**
  * The user's name for the key and its manager. Signing this session doesn't place a key on this
@@ -31,6 +32,7 @@ const keyDetail = (key: BackupKey): string =>
 /** A1: the account's protection, its keys, and the button that starts the add. */
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
   const { keys, add, busy, cost, eta } = screen
+  const { telemetry } = useSession().page.platform
   // Without the redesign the modal lists these keys itself.
   if (!backupPasskeySettingsEnabled)
     return screen.cancelled ? (
@@ -71,7 +73,7 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
             title={copy.add}
             isLoading={add.kind === "checking" || busy}
             onClick={() => {
-              reportAddTapped(add)
+              reportAddTapped(telemetry, add)
               actions.start("intro")
             }}
             testId="backup-start"
