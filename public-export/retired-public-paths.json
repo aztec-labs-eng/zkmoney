@@ -827,6 +827,7 @@
   "packages/web-wallet/test/features/receive/watchRequestPayment.test.ts",
   "packages/web-wallet/test/features/registration/chainPricing.test.ts",
   "packages/web-wallet/test/features/registration/depositAmounts.test.ts",
+  "packages/web-wallet/test/features/registration/pastUser/pastUser.test.ts",
   "packages/web-wallet/test/features/registration/signupStash.test.ts",
   "packages/web-wallet/test/features/registration/sponsoredRail.test.ts",
   "packages/web-wallet/test/features/registration/tagError.test.ts",
