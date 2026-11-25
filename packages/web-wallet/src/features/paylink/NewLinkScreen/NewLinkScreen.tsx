@@ -1,6 +1,6 @@
 import { Modal } from "../../../ui/Modal"
 import { useEffect, useRef, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { exceedsBalance, parseEscrowAmount, TxInFlightError } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -15,7 +15,6 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, useAnalytics } from "../../../lib/analytics"
-import { SendScreen } from "../../contacts/SendScreen/SendScreen"
 import type { CreateStage, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import {
   DEFAULT_CLAIM_WINDOW_DAYS,
@@ -61,8 +60,15 @@ const PREVIOUS_PHASE: Partial<Record<Phase, Phase>> = { options: "amount", confi
 const EXPIRY_DAYS = [1, 7, 30]
 const MIN_AMOUNT = 1
 
+export const NEW_LINK_PATH = "/links/new"
+
+/** Route state naming the page New paylink opens over; Send when it names none. */
+export const newLinkOpenedFrom = (from: string) => ({ state: { from } })
+export const newLinkOpener = (state: unknown) => (state as { from?: string } | null)?.from
+
 /**
- * Create a payment link as a modal over Send: amount → expiry/protect → review → passkey → share.
+ * Create a payment link as a modal over the page that opened it, Send by default: amount →
+ * expiry/protect → review → passkey → share.
  * Sponsored, so the fee row reads free. The link exists before the passkey prompt, so as the
  * ceremony ends the link's own detail sheet opens over Activity with the URL ready to copy, and the
  * deposit proves under the bell.
@@ -70,7 +76,7 @@ const MIN_AMOUNT = 1
 export function NewLinkScreen() {
   const analytics = useAnalytics()
   const navigate = useNavigate()
-  const back = useBack("/send")
+  const back = useBack(newLinkOpener(useLocation().state) ?? "/send")
   const deps = usePaylinkDeps(useSession())
   const balance = useStore(useSession().balances.view)
   const device = useStore(useSession().device)
@@ -225,7 +231,6 @@ export function NewLinkScreen() {
 
   return (
     <>
-      <SendScreen />
       <Modal
         variant="bare"
         label={copy.title}

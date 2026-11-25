@@ -1858,6 +1858,23 @@
   }
 }
 
+/* ---- SecondaryPage ---- */
+/* A page reached from another: the title row, then the content, with no card around them. */
+.zkm-secondary-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: var(--shell-content-width);
+}
+/* A form reads down one narrow column in the middle of the content area. */
+.zkm-secondary-page--form {
+  max-width: var(--page-form-width);
+  align-self: center;
+}
+
 /* ---- EntryTiles ---- */
 .zkm-entry-tiles {
   display: grid;
@@ -1873,7 +1890,7 @@
 }
 
 /* ---- BackButton ---- */
-/* Figma 586:37217 and 2637:51110: a 40px disc, a 1px ring, a 16px chevron in the secondary color. */
+/* Figma 586:37217 and 2637:51110: a 40px disc, a 1px ring, a 16px left arrow in the secondary color. */
 .zkm-back-button {
   box-sizing: border-box;
   display: inline-flex;

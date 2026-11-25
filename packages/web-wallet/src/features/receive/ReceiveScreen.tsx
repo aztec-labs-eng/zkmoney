@@ -1,9 +1,9 @@
 import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { useLocation, useNavigate } from "react-router-dom"
+import { useNavigate } from "react-router-dom"
 import {
-  PageHeader,
   PrimaryGradientButton,
+  SecondaryPage,
   SheetLink,
   QrShareCard,
   SegmentedControl,
@@ -38,7 +38,6 @@ import { errorCopy } from "../../errors/catalog"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
 import { ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
-import { openedFromTopBar } from "./receiveView"
 import { RequestContactPicker } from "./RequestContactPicker/RequestContactPicker"
 import { useCodeForm } from "@obsidion/wallet-features/flows/receive/useCodeForm"
 import { useReceiveCode } from "@obsidion/wallet-features/flows/receive/useReceiveCode"
@@ -65,7 +64,6 @@ export function ReceiveScreen() {
   const navigate = useNavigate()
   const back = useBack(REQUESTS_PATH)
   const session = useSession()
-  const fromTopBar = openedFromTopBar(useLocation().state)
   // The scanner runs only where the shell allows it: a phone with an entered, named account.
   const { openScanner, scannerAvailable } = useShellActions()
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
@@ -300,12 +298,13 @@ export function ReceiveScreen() {
   )
 
   return (
-    <div className="ww-panel ww-panel--form ww-receive">
-      <PageHeader
-        title={screenCopy.title}
-        back={fromTopBar && !phone ? undefined : { label: screenCopy.back, onClick: back }}
-      />
-      <div className="ww-panel__scroll ww-receive__body">{content}</div>
+    <SecondaryPage
+      title={screenCopy.title}
+      back={{ label: screenCopy.back, onClick: back }}
+      width="form"
+      className="ww-receive"
+    >
+      <div className="ww-receive__body">{content}</div>
 
       {full &&
         !payment &&
@@ -342,6 +341,6 @@ export function ReceiveScreen() {
           </div>,
           document.body,
         )}
-    </div>
+    </SecondaryPage>
   )
 }

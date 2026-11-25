@@ -20,6 +20,7 @@ import { useCompactLayout } from "../../../ui/usePhoneLayout"
 import { rowView, type RowItem } from "../../../ui/screens/activityView"
 import { isOutstandingLink } from "../unclaimedLink"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
+import { NEW_LINK_PATH, newLinkOpenedFrom } from "../NewLinkScreen/NewLinkScreen"
 import copy from "./PaylinksScreen.copy"
 import styles from "./PaylinksScreen.module.css"
 
@@ -50,7 +51,7 @@ function Paylinks() {
             label={copy.newPaylink}
             trailingIcon="add-large-line"
             size="md"
-            onClick={() => navigate("/links/new")}
+            onClick={() => navigate(NEW_LINK_PATH, newLinkOpenedFrom(PAYLINKS_PATH))}
           />
         }
       />

@@ -42,6 +42,7 @@ import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../BalanceHero/BalanceHero"
 import copy from "./PortfolioScreen.copy"
 import styles from "./PortfolioScreen.module.css"
+import { NEW_LINK_PATH, newLinkOpenedFrom } from "../../paylink/NewLinkScreen/NewLinkScreen"
 
 /** The whole account at a glance: its total, the ways to move funds, and each account. */
 export function PortfolioScreen() {
@@ -149,7 +150,7 @@ function Portfolio() {
                 tone="gold"
                 title={copy.promos.paylink.title}
                 body={copy.promos.paylink.body}
-                onClick={() => guard("link", () => navigate("/links/new"))}
+                onClick={() => guard("link", () => navigate(NEW_LINK_PATH, newLinkOpenedFrom("/")))}
               />
               <PromoCard
                 tone="violet"

@@ -1,7 +1,3 @@
-/* Send / Receive entry screens breathe wider than the contacts list. */
-.panelEntry :global(.ww-panel__scroll) {
-  gap: 24px;
-}
 .sendOptionBody {
   flex: 1;
   min-width: 0;
@@ -45,6 +41,7 @@
   white-space: nowrap;
 }
 .sendAll {
+  align-self: center;
   padding: 4px;
   font-size: 14px;
   font-weight: 500;

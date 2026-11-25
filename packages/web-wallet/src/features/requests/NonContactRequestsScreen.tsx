@@ -12,8 +12,8 @@ import {
   InfoBox,
   MenuList,
   MenuListRow,
-  PageHeader,
   PillButton,
+  SecondaryPage,
 } from "@obsidion/web-ds"
 import { fmt } from "../../lib/fmt"
 import copy from "./NonContactRequestsScreen.copy"
@@ -31,7 +31,6 @@ import {
   requestersSummary,
 } from "@obsidion/wallet-features/requests/nonContactView"
 import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
-import styles from "./NonContactRequestsScreen.module.css"
 
 /** The non-contact inbox over the account's contact book. */
 export function useNonContactInbox() {
@@ -154,21 +153,22 @@ export function NonContactRequestsScreen() {
     )
 
   return (
-    <div className={styles.page} data-testid="non-contact-requests">
-      <PageHeader
-        title={copy.title}
-        back={{ label: copy.back, onClick: back }}
-        trailing={
-          requests.length > 0 ? (
-            <PillButton
-              label={copy.declineAll}
-              size="md"
-              disabled={decliningAll}
-              onClick={() => void declineAll()}
-            />
-          ) : undefined
-        }
-      />
+    <SecondaryPage
+      title={copy.title}
+      back={{ label: copy.back, onClick: back }}
+      width="wide"
+      testId="non-contact-requests"
+      trailing={
+        requests.length > 0 ? (
+          <PillButton
+            label={copy.declineAll}
+            size="md"
+            disabled={decliningAll}
+            onClick={() => void declineAll()}
+          />
+        ) : undefined
+      }
+    >
       <InfoBox>{copy.explainer}</InfoBox>
       {unavailable ? (
         <RequestsUnavailableNotice />
@@ -225,6 +225,6 @@ export function NonContactRequestsScreen() {
           onSend={() => pay(detail)}
         />
       )}
-    </div>
+    </SecondaryPage>
   )
 }

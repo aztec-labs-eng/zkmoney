@@ -16,6 +16,7 @@ export default {
   feeUnavailableNote: "Use Retry to load the fee and continue.",
   titleActivate: "Deposit to activate your account",
   title: "Deposit funds",
+  back: "Back",
   limits: {
     minimum: "Minimum deposit",
     aboutLimit: "About the deposit limit",
