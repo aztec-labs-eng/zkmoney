@@ -178,8 +178,8 @@ export type OnboardingEvent =
   // load per moment, and each control tapped.
   | "onboarding_in_app_shown"
   | "onboarding_in_app_exit"
-  // The all-user daily count (app/walletOpenedReport.ts): at most one per browser per UTC day, once
-  // a wallet's account opens. No props.
+  // The all-user daily count (wallet-features' flows/identity/walletOpenedReport.ts): at most one
+  // per browser per UTC day, once a wallet's account opens. No props.
   | "wallet_opened"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
