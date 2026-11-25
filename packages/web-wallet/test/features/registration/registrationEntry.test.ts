@@ -14,7 +14,8 @@ import {
 } from "@obsidion/front-core"
 import { createPace } from "@obsidion/core/cadence"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { registrationEntry } from "../../../src/features/registration/registrationTasks"
+import { registrationEntry } from "@obsidion/wallet-features/flows/registration/registrationTasks"
+import { admissionRules } from "../../../src/features/registration/askRules"
 import {
   pendingRecord,
   registrationTerms,
@@ -83,7 +84,7 @@ async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
     registrations.confirmTag(record.sipaAddress).then(() => {}),
   )
   h.tasks.push(
-    registrationEntry({
+    registrationEntry(admissionRules, {
       registrations,
       sipaDeposits,
       withdrawals: { list: memoryStore({ records: [], hydrated: true }).readonly } as never,
@@ -92,6 +93,7 @@ async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
       registrationSchedule: schedule.entry,
       linkFunds,
       confirmTag,
+      now: () => Date.now(),
     }),
   )
   const record = async (sipa = pendingRecord().sipaAddress) =>

@@ -1,6 +1,6 @@
-import * as actual from "../../../src/features/deposit/l1DepositTokenBalance"
+import * as actual from "../../../../front-core/src/engine/deposits/l1DepositTokenBalance"
 import { fixtureState } from "./control"
-export * from "../../../src/features/deposit/l1DepositTokenBalance"
+export * from "../../../../front-core/src/engine/deposits/l1DepositTokenBalance"
 export const readL1DepositTokenBalance: typeof actual.readL1DepositTokenBalance = async (
   ...args
 ) => {

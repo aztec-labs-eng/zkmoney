@@ -4,7 +4,7 @@ import {
   linkExpiryLabel,
   requestShareStatus,
   requestShareText,
-} from "../../../src/features/requests/shareView"
+} from "@obsidion/wallet-features/requests/shareView"
 import { requestAmountLabel } from "../../../src/ui/format"
 
 const DAY = 86_400_000

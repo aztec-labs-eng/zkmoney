@@ -18,13 +18,15 @@ import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
 import { createPublicClient, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
+  requestAmountBucket,
   decodeRequestInline,
   normalizeTag,
   type RegistryTagResolution,
   type RequestInlinePacket,
-  useStore,
   serviceStatus,
+  loadDepositTokens,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import {
@@ -36,26 +38,35 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analytics"
+import { fireEvent, reportLanding } from "../../lib/analytics"
 import { usdBalance } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
 import { enteredIdentity } from "../../session/account"
 import { useSession } from "../../session/session"
-import { resolveTagForCommit } from "../contacts/registryResolution"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
+import { resolveTagForCommit } from "@obsidion/wallet-features/flows/contacts/registryResolution"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
-import { resolveAccountlessRequest } from "./accountlessRequest"
-import type { AccountlessResolveResult, TagWarning } from "./accountlessRequest"
-import { RequestDecimalsMismatchError, RequesterNotUpgradedError } from "./accountlessRequestErrors"
-import type { RequesterMismatch } from "./accountlessRequestErrors"
+import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
+import type {
+  AccountlessResolveResult,
+  TagWarning,
+} from "@obsidion/wallet-features/flows/requests/accountlessRequest"
+import {
+  RequestDecimalsMismatchError,
+  RequesterNotUpgradedError,
+} from "@obsidion/wallet-features/requests/accountlessRequestErrors"
+import type { RequesterMismatch } from "@obsidion/wallet-features/requests/accountlessRequestErrors"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
-import { loadDepositTokens } from "../sipa/loadDepositFacts"
-import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
-import { fireRequestOpened } from "./requestOpened"
-import { resolveShortRequest } from "./shortRequestLink"
+import {
+  requestAmountDisplay,
+  validateRequestPacket,
+  type RequestLinkProblem,
+} from "@obsidion/wallet-features/flows/requests/requestLink"
+import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
+import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
 import { useShortLinkLookup } from "../shortLinks"
-import type { PayStart } from "./payStart"
+import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { errorMessage } from "../../errors/catalog"
 import { fmt } from "../../lib/fmt"
 import copy from "./RequestLandingScreen.copy"
@@ -140,6 +151,8 @@ export function RequestLandingScreen(props: {
   chainIdentity?: ChainIdentity
   /** The request the page opens on, with its pay sheet open, in place of the link's. */
   start?: PayStart
+  /** What resolves an accountless request's payee, token and amount; tests replace it. */
+  resolveRequest?: typeof resolveAccountlessRequest
 }) {
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
@@ -179,10 +192,12 @@ function FullRequestLanding({
   node,
   chainIdentity,
   start,
+  resolveRequest,
 }: {
   node: AztecNode
   chainIdentity?: ChainIdentity
   start?: PayStart
+  resolveRequest?: typeof resolveAccountlessRequest
 }) {
   const location = useLocation()
   const { tag: pathTag } = useParams()
@@ -250,6 +265,7 @@ function FullRequestLanding({
       signedIn={hasIdentity && !own}
       own={own}
       start={start}
+      resolveRequest={resolveRequest}
     />
   )
 }
@@ -274,7 +290,7 @@ function SignedInRequest({
   const [problem, setProblem] = useState<PayProblem | null>(null)
   const [error, setError] = useState<string>()
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     let cancelled = false
     ;(async () => {
@@ -282,18 +298,16 @@ function SignedInRequest({
         const [rollupAddress, tuple, payeeProblem] = await Promise.all([
           rollupAddressOf(config, node, chainIdentity),
           chain.oxideTuple.read(),
-          standing
-            ? standingProblem(resolveTagForCommit({ config, chain }, packet.requesterTag))
-            : null,
+          standing ? standingProblem(resolveTagForCommit({ chain }, packet.requesterTag)) : null,
         ])
         if (cancelled) return
         const found = standing
           ? payeeProblem
-          : validateRequestPacket(packet, {
-              rollupAddress,
-              l2Token: tuple.l2Token,
-              requireTokenAddress: false,
-            })
+          : validateRequestPacket(
+              packet,
+              { rollupAddress, l2Token: tuple.l2Token, requireTokenAddress: false },
+              Date.now(),
+            )
         if (cancelled) return
         if (found) {
           setProblem(found)
@@ -323,6 +337,7 @@ function SignedInRequest({
     return () => {
       cancelled = true
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1941
   }, [packet, standing, navigate, config, chain])
 
   // The boot screen stays up through the hand-off to the send screen.
@@ -379,6 +394,7 @@ function AccountlessRequest({
   signedIn = false,
   own = false,
   start,
+  resolveRequest = resolveAccountlessRequest,
 }: {
   packet: RequestInlinePacket
   standing: boolean
@@ -387,6 +403,7 @@ function AccountlessRequest({
   chainIdentity?: ChainIdentity
   signedIn?: boolean
   start?: PayStart
+  resolveRequest?: typeof resolveAccountlessRequest
 }) {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
@@ -422,10 +439,17 @@ function AccountlessRequest({
   // accountless surface (usually a no-op — a visitor with no account granted no consent).
   useOpened(() => {
     if (!own && !signedIn) reportLanding(standing ? "pay_page" : "request_link")
-    if (!own) fireRequestOpened(source, packet.requestId, amount, packet.requesterTag)
+    if (!own)
+      fireRequestOpened(
+        page.platform.telemetry,
+        source,
+        packet.requestId,
+        requestAmountBucket(amount),
+        packet.requesterTag,
+      )
   })
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     if (inFlight.current?.packet !== packet || inFlight.current.attempt !== attempt) {
       const stub = page.loaders.accountlessRequest
@@ -443,7 +467,7 @@ function AccountlessRequest({
           const payee = standing ? resolveTagForCommit(page, packet.requesterTag) : undefined
           const resolve = () =>
             Promise.all([tupleRead, loadDepositTokens(page)]).then(([tuple, accepted]) =>
-              resolveAccountlessRequest(packet, {
+              resolveRequest(packet, {
                 tuple,
                 publicClient,
                 resolveRequester: payee ? () => payee : (tag) => resolveTagForCommit(page, tag),
@@ -452,6 +476,7 @@ function AccountlessRequest({
               }),
             )
           const early = standing ? resolve() : undefined
+          // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
           early?.catch(() => {})
           const [rollupAddress, tuple, payeeProblem] = await Promise.all([
             rollupAddressOf(config, node, chainIdentity),
@@ -460,11 +485,11 @@ function AccountlessRequest({
           ])
           const problem = standing
             ? payeeProblem
-            : validateRequestPacket(packet, {
-                rollupAddress,
-                l2Token: tuple.l2Token,
-                requireTokenAddress: true,
-              })
+            : validateRequestPacket(
+                packet,
+                { rollupAddress, l2Token: tuple.l2Token, requireTokenAddress: true },
+                Date.now(),
+              )
           if (problem) return { kind: "problem", problem }
           return { kind: "resolved", result: await (early ?? resolve()) }
         } catch (e) {
@@ -499,7 +524,8 @@ function AccountlessRequest({
     return () => {
       cancelled = true
     }
-  }, [packet, standing, attempt, config, chain])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1941
+  }, [packet, standing, attempt, config, chain, resolveRequest])
 
   const result = state.kind === "resolved" ? state.result : undefined
   const refused = state.kind === "problem" && refusesRequester(state.problem)

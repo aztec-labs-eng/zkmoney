@@ -7,6 +7,7 @@ import {
   fundingLocalId,
   persistedRotation,
   RootPasskeyRequiredError,
+  type Session,
 } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import {
@@ -17,7 +18,7 @@ import {
 import { RevertingSweepError } from "@obsidion/sdk"
 import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"
 import { TransactionReceiptNotFoundError } from "viem"
-import type { Address } from "viem"
+import type { Address, PublicClient } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys } from "../../support/page"
 import { fakeReads } from "../../support/fakeReads"
@@ -27,8 +28,8 @@ import { savedIdentity, setIdentity } from "../../support/identity"
 import {
   DepositReadError,
   EmptyDepositError,
-} from "../../../src/features/deposit/depositReadErrors"
-import { closeSession, type Session } from "../../../src/session/session"
+} from "@obsidion/wallet-features/deposit/depositReadErrors"
+import { closeSession } from "../../../src/session/session"
 import {
   OWNER as RECORD_OWNER,
   PLAN,
@@ -40,11 +41,13 @@ import {
   word,
 } from "../../support/backupAdd"
 import catalogCopy from "../../../src/errors/catalog.copy"
+import type { BackupFlowReads } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 
 // What the flow's dependencies read off the session and the other services, set per test.
 const fakes = vi.hoisted(() => ({
   store: {} as unknown,
-  keys: undefined as unknown,
+  /** The unlocked session's signer and the account its wallet builds for it. */
+  keys: undefined as { authProvider: unknown; account: unknown } | undefined,
   sponsor: { fpcAddress: { fpc: true }, fpcArtifact: { artifact: true } },
   tokenService: {
     setTeeSigner: vi.fn(),
@@ -84,48 +87,22 @@ const SAVINGS_PORTAL = `0x${"5b".repeat(20)}`
 const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
 const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string, unknown> }))
 const fakeAuth = () => h.auth
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  l1PublicClient: () => fakes.client,
-}))
-vi.mock("../../../src/features/registration/oxideGenerations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/oxideGenerations")>()),
-  loadOxideGenerations: fakes.generations,
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  observeSipas: fakes.observe,
-}))
-vi.mock("../../../src/features/deposit/recovery/sipaRecovery", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/deposit/recovery/sipaRecovery")>()),
+vi.mock("../../../../wallet-features/src/flows/deposit/strandedToken", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@obsidion/wallet-features/flows/deposit/strandedToken")
+  >()),
   readStrandedToken: fakes.readStrandedToken,
 }))
-vi.mock("../../../src/features/backupPasskey/rotationPublish", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/backupPasskey/rotationPublish")>()),
-  seedRotationDeposit: fakes.seed,
-}))
-vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => {
-  const real = await importOriginal<
-    typeof import("../../../src/features/registration/registrationResume")
-  >()
-  return {
-    ...real,
-    unlockedSessionKeys: (async (...args) =>
-      fakes.keys ?? real.unlockedSessionKeys(...args)) as typeof real.unlockedSessionKeys,
-  }
-})
-vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/classArtifacts")>()),
-  getWebOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
-}))
-vi.mock("../../../src/features/token/l2TokenService", () => ({
-  l2TokenService: () => fakes.tokenService,
-}))
-vi.mock("../../../src/features/registration/claimSponsorship", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
-  claimSponsorContext: async () => fakes.sponsor,
-}))
-vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
+vi.mock(
+  "../../../../wallet-features/src/flows/backupPasskey/rotationPublish",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../wallet-features/src/flows/backupPasskey/rotationPublish")
+    >()),
+    seedRotationDeposit: fakes.seed,
+  }),
+)
+vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: fakes.recover,
   linkRefundable: fakes.linkRefundable,
   // Found by the link's secret, as the real lookup does.
@@ -145,14 +122,21 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     floor: fakes.sweepFloor,
   }),
 }))
-const {
-  backupUserName,
-  buildBackupAddDeps,
-  buildBackupFlowDeps,
-  depositedAmount,
-  signedChangeFor,
-  sweepFunding,
-} = await import("../../../src/features/backupPasskey/backupPasskeyRuntime")
+const { backupUserName, buildBackupAddDeps, buildBackupFlowDeps } = await import(
+  "../../../src/features/backupPasskey/backupPasskeyRuntime"
+)
+const { depositedAmount, signedChangeFor, sweepFunding } = await import(
+  "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
+)
+
+/** The front-core reads the flow runs over: the test's L1 client, SIPA observations and tokens. */
+const FLOW_READS: BackupFlowReads = {
+  l1PublicClient: () => fakes.client as PublicClient,
+  observeSipas: fakes.observe,
+  getOxideToken: (async (_wallet: unknown, _contracts: unknown, token: string) => ({
+    token,
+  })) as never,
+}
 
 const OWNER = `0x${"ab".repeat(20)}` as Address
 
@@ -188,9 +172,22 @@ const READS = fakeReads({
   },
 })
 
+/** The page's sponsor context: the suite's sponsor for every account. */
+const sponsors = { context: async () => fakes.sponsor as never }
+
+/** A test session whose page serves every token through the suite's fake token service. */
+const openSession: typeof openTestSession = (values) => {
+  const session = openTestSession(values)
+  Object.assign(session.page, {
+    tokenServices: () => ({ ready: async () => fakes.tokenService }),
+    oxideGenerations: fakes.generations,
+  })
+  return session
+}
+
 /** Opens the suite's session over the chain reads, with an estimator that has seen no proofs. */
 const openReading = () => {
-  const { page } = openTestSession({ auth: fakeAuth() })
+  const { page } = openSession({ auth: fakeAuth(), sponsors })
   Object.assign(page.chain, READS)
   Object.assign(page, {
     speedupEstimator: fixed("speedupEstimator", { calibrate: async () => undefined }),
@@ -206,15 +203,44 @@ const view = (records: () => unknown[]) => ({
   get: () => ({ records: records(), loaded: true, failed: false }),
   subscribe: () => () => {},
 })
+/**
+ * Unlocks the session over `root`: its auth hands out `secretKey` and a signer over the key, and its
+ * wallet builds `account` for that signer.
+ */
+const unlock = (
+  root: { qx: string; qy: string },
+  account: unknown = {},
+  secretKey: unknown = {},
+) => {
+  const authProvider = {
+    getPubkeys: async () => [
+      Buffer.from(root.qx.slice(2), "hex"),
+      Buffer.from(root.qy.slice(2), "hex"),
+    ],
+  }
+  fakes.keys = { authProvider, account }
+  Object.assign(h.auth, { sessionKeys: async () => ({ secretKey, authProvider }) })
+}
+
+/** `wallet`, building the unlocked session's account for its signer. */
+const sessionWallet = (wallet: unknown) =>
+  Object.assign(Object.create(wallet as object), {
+    createObsidionAccount: (secretKey: unknown, provider: unknown) => {
+      const keys = fakes.keys
+      if (keys && provider === keys.authProvider) return keys.account
+      return (wallet as ObsidionWallet).createObsidionAccount(secretKey as never, provider as never)
+    },
+  })
+
 /** The open session over `wallet`, with the paylink and operation rows this file drives, over `rotations`. */
 const sessionWith = (rotations: unknown = fakes.store, wallet: unknown = {}): Session => {
-  const open = openTestSession()
+  const open = openSession()
   return Object.assign(Object.create(open), {
     paylinks: { view: view(() => fakes.rows) },
     // The listed rows are the test's; the writes stay the store's, for the funding's operation.
     operations: { ...open.operations, view: view(() => fakes.ops) },
     backupRotations: rotations,
-    wallet: fixed("wallet", wallet),
+    wallet: fixed("wallet", sessionWallet(wallet)),
   })
 }
 
@@ -330,18 +356,17 @@ describe("the route check", () => {
 
   const setup = async () => {
     const root = storedRotation().expectedKeys[0]!.key
-    fakes.keys = {
-      secretKey: {},
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: {},
-      authProvider: {},
-    }
+    unlock(root)
     fakes.store = testRotations()
-    openTestSession({ contractService: {} })
+    openSession({ contractService: {} })
     const wallet = {
       deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
     } as unknown as ObsidionWallet
-    return buildBackupFlowDeps({ owner: RECORD_OWNER, session: sessionWith(undefined, wallet) })
+    return buildBackupFlowDeps({
+      reads: FLOW_READS,
+      owner: RECORD_OWNER,
+      session: sessionWith(undefined, wallet),
+    })
   }
 
   it("parks on the route when the chain refuses the sweep", async () => {
@@ -387,17 +412,12 @@ describe("the move's send", () => {
     const rotation = storedRotation()
     const root = rotation.expectedKeys[0]!.key
     const source = rotation.builtOver.l2Address
-    fakes.keys = {
-      secretKey: {},
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: { getAddress: () => ({ toString: () => source }) },
-      authProvider: {},
-    }
+    unlock(root, { getAddress: () => ({ toString: () => source }) })
     const store = testRotations()
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
     const contractService = { contractService: true }
-    openTestSession({ contractService: contractService })
+    openSession({ contractService: contractService })
     // The one-key account is the signed change's source; the two-key address is the plan's.
     const wallet = {
       deriveAccountAddress: async (_secret: unknown, set: string[]) => ({
@@ -408,6 +428,7 @@ describe("the move's send", () => {
     } as unknown as ObsidionWallet
     return {
       deps: await buildBackupFlowDeps({
+        reads: FLOW_READS,
         owner: RECORD_OWNER,
         session: sessionWith(undefined, wallet),
       }),
@@ -458,16 +479,11 @@ describe("the move's paylinks", () => {
 
   const linkDeps = async () => {
     const root = rotation.expectedKeys[0]!.key
-    fakes.keys = {
-      secretKey: {},
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: { getAddress: () => ({ toString: () => source }) },
-      authProvider: {},
-    }
+    unlock(root, { getAddress: () => ({ toString: () => source }) })
     const store = testRotations()
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
-    openTestSession({ contractService: {} })
+    openSession({ contractService: {} })
     const wallet = {
       deriveAccountAddress: async (_secret: unknown, set: string[]) => ({
         toString: () => (set.length === 1 ? source : PLAN.address),
@@ -476,6 +492,7 @@ describe("the move's paylinks", () => {
       node: {},
     } as unknown as ObsidionWallet
     return buildBackupFlowDeps({
+      reads: FLOW_READS,
       owner: RECORD_OWNER,
       session: sessionWith(undefined, wallet),
     })
@@ -573,22 +590,18 @@ describe("the move's tokens", () => {
     fakes.savings = savings
     const rotation = storedRotation()
     const root = rotation.expectedKeys[0]!.key
-    fakes.keys = {
-      secretKey: {},
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: { getAddress: () => rotation.builtOver.l2Address },
-      authProvider: {},
-    }
+    unlock(root, { getAddress: () => rotation.builtOver.l2Address })
     const store = testRotations()
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
     fakes.client = { getBlockNumber: async () => 99n }
-    openTestSession({ contractService: {} })
+    openSession({ contractService: {} })
     const wallet = {
       deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
       node: { getL1Constants: async () => ({ epochDuration: 32, slotDuration: 36 }) },
     } as unknown as ObsidionWallet
     return buildBackupFlowDeps({
+      reads: FLOW_READS,
       owner: RECORD_OWNER,
       session: sessionWith(undefined, wallet),
     })
@@ -667,7 +680,7 @@ describe("the funding", () => {
   beforeEach(() => {
     // The suite's session outlives each test; the burn's operation needs one whose stores load.
     closeSession()
-    Object.assign(openTestSession({ auth: fakeAuth() }).page.chain, READS)
+    Object.assign(openSession({ auth: fakeAuth(), sponsors }).page.chain, READS)
     fakes.tokenService.exitToL1PrivateSponsored.mockClear()
   })
 
@@ -677,12 +690,7 @@ describe("the funding", () => {
    */
   const fundDeps = async (plan: Plan) => {
     const root = rotation.expectedKeys[0]!.key
-    fakes.keys = {
-      secretKey: {},
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: { getAddress: () => ({ toString: () => source }) },
-      authProvider: {},
-    }
+    unlock(root, { getAddress: () => ({ toString: () => source }) })
     const store = testRotations()
     await store.put(signedRecord({ phase: "published", plan }))
     fakes.store = store
@@ -705,11 +713,11 @@ describe("the funding", () => {
       node: {},
     } as unknown as ObsidionWallet
     // The burn reads its wallet off the session it runs in.
-    openTestSession({ contractService: {} })
+    openSession({ contractService: {} })
     open = sessionWith(store, wallet)
     owed = vi.spyOn(open, "oweFpcRefuel")
     return {
-      deps: await buildBackupFlowDeps({ owner: RECORD_OWNER, session: open }),
+      deps: await buildBackupFlowDeps({ reads: FLOW_READS, owner: RECORD_OWNER, session: open }),
       store,
     }
   }
@@ -878,23 +886,15 @@ describe("the stranded deposit's recovery", () => {
     await store.put(record)
     const root = storedRotation().expectedKeys[0]!.key
     fakes.store = store
-    fakes.keys = {
-      secretKey,
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: {},
-      authProvider: {},
-    }
+    unlock(root, {}, secretKey)
     fakes.client = { getBlockNumber: async () => 99n }
     fakes.tuple = tuple
     fakes.envFactory = envFactory
     fakes.seed.mockReset().mockResolvedValue({ sipaAddress: SIPA })
     fakes.readStrandedToken.mockReset().mockResolvedValue({ balance: "1.4" })
     fakes.generations.mockReset()
-    openTestSession({ contractService: {} })
-    return buildBackupFlowDeps({
-      owner,
-      session: sessionWith(),
-    })
+    openSession({ contractService: {} })
+    return buildBackupFlowDeps({ reads: FLOW_READS, owner, session: sessionWith() })
   }
 
   it("reads the latest recovery at the deposit address", async () => {
@@ -1032,17 +1032,12 @@ describe("the re-root", () => {
   it("points the identity at the two-key account, keeping its tag", async () => {
     const source = storedRotation().builtOver.l2Address
     await seedDeviceKeys({ storageId: "rotating", credentialId: "root-credential" })
-    Object.assign(openTestSession({ auth: fakeAuth() }).page.chain, READS)
+    Object.assign(openSession({ auth: fakeAuth(), sponsors }).page.chain, READS)
     await setIdentity({ handle: "taga", address: source })
     const root = storedRotation().expectedKeys[0]!.key
-    fakes.keys = {
-      secretKey: {},
-      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
-      account: { getAddress: () => ({ toString: () => source }) },
-      authProvider: {},
-    }
+    unlock(root, { getAddress: () => ({ toString: () => source }) })
     fakes.store = testRotations()
-    openTestSession({ contractService: {} })
+    openSession({ contractService: {} })
     Object.assign(h.auth, {
       accountRecord: async () => undefined,
       stageRecoveryMetadata: async () => {},
@@ -1060,6 +1055,7 @@ describe("the re-root", () => {
       }),
     } as unknown as ObsidionWallet
     const deps = await buildBackupFlowDeps({
+      reads: FLOW_READS,
       owner: RECORD_OWNER,
       session: sessionWith(undefined, wallet),
     })

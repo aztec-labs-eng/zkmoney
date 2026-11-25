@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
-import type { Session } from "../../../src/session/session"
+import type { Session } from "@obsidion/front-core"
 import { closeSession } from "../../../src/session/session"
 import { savedIdentity } from "../../support/identity"
 import { seedDeviceKeys } from "../../support/page"
@@ -134,7 +134,7 @@ describe("a sign-in that commits", () => {
     reloaded.io.claimTag.mockRejectedValueOnce(new Error("claim ledger unavailable"))
     await reloaded.start()
     expect(reloaded.io.leave).not.toHaveBeenCalled()
-    expect(reloaded.io.claimTag.mock.calls[0]![1]).toBe("cris")
+    expect(reloaded.io.claimTag.mock.calls[0]![2]).toBe("cris")
     reloaded.flow.resume("cris")
     expect(reloaded.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
   })

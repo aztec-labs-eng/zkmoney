@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { NO_SERVICE, serviceStatus, useStore, type WithdrawalRecord } from "@obsidion/front-core"
+import { NO_SERVICE, serviceStatus, type WithdrawalRecord } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
-import { linkWithdrawalIdentity, linkVoucherUses, type PaylinkExitDeps } from "./paylinkExit"
-import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
-import type { PaymentLink } from "./types"
+import {
+  linkWithdrawalIdentity,
+  linkVoucherUses,
+  type PaylinkExitDeps,
+} from "@obsidion/wallet-features/flows/paylink/paylinkExit"
+import type { SponsoredPaylinkDeps } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../session/session"
 
 /** The paylink deps once the PXE, contracts and enclave are up, before an account signs. */
@@ -67,8 +72,12 @@ const VOUCHER_ANSWER_MS = 12_000
 export function useLinkVoucher(
   link: PaymentLink | null | undefined,
   /** `enabled: false` holds the read (answer stays unknown): for a caller whose own read of the
-   *  escrow is still running, which a fresh escrow's note must land for first. */
-  { enabled = true }: { enabled?: boolean } = {},
+   *  escrow is still running, which a fresh escrow's note must land for first. `deadlineMs`: how
+   *  long the read may take before it counts as failed, for a caller with a wait budget of its own. */
+  {
+    enabled = true,
+    deadlineMs = VOUCHER_ANSWER_MS,
+  }: { enabled?: boolean; deadlineMs?: number } = {},
 ): {
   uses: number | undefined
   deps: PaylinkExitDeps | undefined
@@ -89,7 +98,7 @@ export function useLinkVoucher(
   // The token the page's own read found, so the voucher read skips its own read of the note.
   const token = useRef(link?.tokenAddress)
   token.current = link?.tokenAddress
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     setUses(undefined)
     setError(undefined)
@@ -102,8 +111,8 @@ export function useLinkVoucher(
     }
     // The deadline bounds the chain read, not the wallet boot that precedes it.
     if (!walletBuilt || !contracts) return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
-    const timer = setTimeout(fail, VOUCHER_ANSWER_MS)
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
+    const timer = setTimeout(fail, deadlineMs)
     void linkVoucherUses(session, fragment, token.current).then(
       (n) => {
         if (stale) return
@@ -119,7 +128,7 @@ export function useLinkVoucher(
       stale = true
       clearTimeout(timer)
     }
-  }, [eligible, enabled, walletBuilt, contracts, session, fragment, attempt])
+  }, [eligible, enabled, deadlineMs, walletBuilt, contracts, session, fragment, attempt])
   return { uses: eligible ? uses : 0, deps, error: eligible ? error : undefined, retry }
 }
 

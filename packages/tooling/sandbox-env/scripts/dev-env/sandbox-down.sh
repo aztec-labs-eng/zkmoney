@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tear down the local sandbox stack brought up by sandbox-up.sh: the service launcher,
-# backend services, oxide relayer, block ticker, aztec local network, and anvil. Safe
-# to run anytime — every step is a no-op when its target is already gone.
+# backend services, oxide relayer, block ticker, aztec local network, anvil, and the wallet
+# dev server when --wallet started it. Safe to run anytime — every step is a no-op when its
+# target is already gone.
 #
 # Kills LISTENERS only (see kill_port in lib.sh): a plain port kill would also
 # reap a browser tab connected to the aztec node / dev server.
@@ -32,6 +33,8 @@ done
 
 # Launcher first, so nothing respawns while services die under it.
 pkill -f "start-servers-sandbox.sh" 2>/dev/null && say "stopped service launcher" || true
+
+stop_recorded_wallet "$LOG_DIR"
 
 # The second rollup stops before the source, whose process owns their shared anvil. Its command
 # line puts --port first, so the local-network pattern below misses it.
@@ -67,8 +70,7 @@ if [ "$WIPE" = "1" ]; then
   rm -rf "$SANDBOX_DEPLOY_STATE"
   rm -f "$BACKEND_DIR/account-service/.env.sandbox"
   rm -f "$SANDBOX_ENV_DIR"/{oxide-relayer,resolver-service,mock-oxide-tee}/.env.sandbox
-  rm -f "$SANDBOX_ENV_DIR/oxide-relayer/runtime/"oxide-relayer.*.sqlite3* 2>/dev/null
-  rm -rf "$SANDBOX_ENV_DIR/resolver-service/data"/sandbox-resolver* 2>/dev/null
+  drop_oxide_service_state
   # sdk test PXE stores key on the rollup address, which is DETERMINISTIC on
   # sandbox — a fresh chain reuses the dir and anchors on dead block hashes
   # ("Block hash not found ... possibly a reorg").

@@ -5,7 +5,13 @@
 import { DestructiveActionButton, GradientSpinner, PrimaryGradientButton } from "@obsidion/web-ds"
 import stopBadge from "../../assets/cutover/stop-badge.png"
 import type { useSubmit } from "../../ui/hooks"
-import { errorCopy, leaveCopy, moveFundsCopy, upgradingCopy, workingCopy } from "./cutoverCopy"
+import {
+  errorCopy,
+  leaveCopy,
+  moveFundsCopy,
+  upgradingCopy,
+  workingCopy,
+} from "@obsidion/wallet-features/cutover/cutoverCopy"
 import {
   Badge,
   Banner,

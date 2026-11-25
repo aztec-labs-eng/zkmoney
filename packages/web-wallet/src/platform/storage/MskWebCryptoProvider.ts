@@ -15,6 +15,7 @@ const toHex = (bytes: Uint8Array) =>
 
 function fromHex(hex: string): Uint8Array {
   if (hex.length % 2 !== 0 || /[^0-9a-fA-F]/.test(hex)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("malformed ciphertext envelope (non-hex segment)")
   }
   const out = new Uint8Array(hex.length / 2)
@@ -58,6 +59,7 @@ export class MskWebCryptoProvider implements ProofSealer {
 
   async decrypt(envelope: string): Promise<string> {
     const parts = envelope.split(":")
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (parts.length !== 3) throw new Error("malformed ciphertext envelope")
     const [iv, ciphertext, tag] = parts.map(fromHex)
     const key = await this.getKey()

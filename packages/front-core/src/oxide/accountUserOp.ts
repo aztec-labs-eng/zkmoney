@@ -111,6 +111,7 @@ export async function signAccountUserOp(
     lowS(await deps.passkey.sign(userOpHash)),
   )
   if (!verifyWebAuthnUserOpSignature(signature, keys[index]!.key, userOpHash).valid) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("The passkey's assertion did not verify")
   }
   return signature

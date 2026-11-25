@@ -8,13 +8,7 @@ const h = vi.hoisted(() => ({
   load: vi.fn(),
 }))
 
-vi.mock("../../../src/platform/sourceGeneration", () => ({
-  isOtherGeneration: h.otherGeneration,
-  loadSourceGeneration: h.load,
-  nodeAztecMajor: async () => "5",
-}))
-
-const { generationAddresses } = await import("../../../src/features/registration/generationAddresses")
+const { generationAddresses } = await import("@obsidion/front-core")
 
 const V5_PORTAL = "0x" + "ab".repeat(20)
 const V5_NODE = "https://v5.rpc.example"
@@ -24,7 +18,12 @@ const config = {
   sourceRollupNodes: new Map([[V5_PORTAL, V5_NODE]]),
   sourceRollups: [{ nodeUrl: V5_NODE, contracts }],
 }
-const page = { config, chain: fakeReads({ retiredRollupSources: h.retired }) } as never
+const nodeGenerations = { isOther: h.otherGeneration, major: async () => "5" }
+const page = {
+  config,
+  chain: { ...fakeReads({ retiredRollupSources: h.retired }), nodeGenerations },
+  platform: { generations: { load: h.load } },
+} as never
 const msk = { toString: () => "0x01" } as never
 
 beforeEach(() => {

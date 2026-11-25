@@ -52,6 +52,7 @@ export function provideFakeDepositRail(opts: {
   define("tasks", { ...open.tasks, sipaCheck: task })
   define("wake", (target: Task) => (target === task ? check() : wake(target)))
   define("sipaPipeline", {
+    passedAt: observedAt.readonly,
     observedAt: liveStore(observedAt.get(), {
       whileSubscribed(set) {
         const off = observedAt.subscribe(() => set(observedAt.get()))

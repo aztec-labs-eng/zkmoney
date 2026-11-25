@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
 import type { Address, Hash } from "viem"
 
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import { sipaDepositFulfillsRequest } from "../../src/core/paymentRequest/sipaRequestFulfillment"
-import type { StoredRequest } from "../../src/engine/requests"
+import type { StoredRequest } from "../../src/engine/messaging/requests"
 
 const SIPA = "0xAbCdEf0123456789abcdef0123456789abcdef01" as Address
 const OTHER = "0x0000000000000000000000000000000000000001" as Address

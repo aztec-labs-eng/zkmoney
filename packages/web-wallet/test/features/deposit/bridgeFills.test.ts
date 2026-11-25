@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { formatTransactionReceipt, type Address, type Hex } from "viem"
 import receiptFixture from "../../../../front-core/test/fixtures/across/fillReceipt.json"
-import { fillReader } from "../../../src/features/deposit/bridgeChains"
+import { fillReader } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { bridgeFillDetectors } from "../../../src/session/bridgeFillDetectors"
 
 // A mainnet SpokePool transaction that filled two deposits; the second paid USDT to its depositor.

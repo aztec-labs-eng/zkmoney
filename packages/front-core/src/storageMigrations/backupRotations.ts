@@ -2,7 +2,7 @@
  * Storage migration: the backup rotations older builds kept in one `RecordStorage` blob. Remove
  * when no supported build older than the one that writes `acct/backupRotations` v1 remains.
  */
-import type { Write } from "../engine/database"
+import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import { carryRecordBlob } from "./recordBlob"
 

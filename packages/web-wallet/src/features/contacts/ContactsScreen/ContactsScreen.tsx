@@ -2,10 +2,10 @@ import { useMemo } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   recentContacts,
-  useStore,
   type ContactActivitySources,
   type ContactRow as DirectoryRow,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
 import {
   ContactRow,
@@ -20,7 +20,7 @@ import { PhoneIcon } from "../../../ui/PhoneIcon"
 import { useShellActions } from "../../../ui/AppShell/AppShell"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { useBack } from "../../../ui/hooks"
-import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { REQUESTS_PATH } from "../../requests/nonContactView"
 import { TagSearchBar } from "../TagSearchBar"
 import { useNotUpgradedTags } from "../useNotUpgradedTags"
@@ -29,7 +29,7 @@ import emptyArt from "../../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"
 import styles from "./ContactsScreen.module.css"
-import copy from "./ContactsScreen.copy"
+import copy from "@obsidion/wallet-features/contacts/ContactsScreen/ContactsScreen.copy"
 
 const NO_SOURCES: ContactActivitySources = {}
 

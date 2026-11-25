@@ -7,19 +7,29 @@
  * relayer.
  */
 import {
+  canRecoverStablecoinPayout,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
+  escrowLeg,
+  isBridgeRefund,
   isWithdrawalDelayed,
+  withdrawalOutput,
   WITHDRAWAL_TERMINAL_PHASES,
   type WithdrawalRecord,
   type WithdrawalReleaseEta,
 } from "@obsidion/front-core"
 import { fmt } from "../../lib/fmt"
 import chainsCopy from "../../ui/chains.copy"
-import copy from "./waitingNote.copy"
-import { unswappableCopy } from "./unswappableCopy"
-import { etaLabel } from "./WithdrawalSpeedPicker"
-import { withdrawalFailureText } from "./withdrawalFailure"
+import copy from "@obsidion/wallet-features/withdraw/waitingNote.copy"
+import { unswappableCopy } from "@obsidion/wallet-features/withdraw/unswappableCopy"
+import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
+
+const stuckCopy = (record: WithdrawalRecord) =>
+  unswappableCopy(record, {
+    bridgeRefund: isBridgeRefund(record),
+    recoverable: !!escrowLeg(record),
+  })
 
 const PROVING =
   "Your device is proving this withdrawal privately. The amount is still in your balance."
@@ -34,6 +44,8 @@ const AWAITING_RELAYER =
   "The amount has been deducted from your balance and Ethereum has accepted this withdrawal. Waiting for a relayer to send the transaction that pays the recipient."
 
 const SEND_IT_YOURSELF = "It's taking longer than usual, so you can send that transaction yourself."
+
+const TAKE_IT_AS_DAI = "It's taking longer than usual, so you can take it as DAI."
 
 const AWAITING_OWN_FINALIZATION =
   "Your finalization transaction has been sent. Waiting for it to confirm and for the funds to reach the recipient."
@@ -63,6 +75,8 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
       return withSwapLeg(
         canSelfFinalizeWithdrawal(record)
           ? `${AWAITING_RELAYER} ${SEND_IT_YOURSELF}`
+          : canRecoverStablecoinPayout(record)
+          ? `${AWAITING_RELAYER} ${TAKE_IT_AS_DAI}`
           : AWAITING_RELAYER,
         record,
       )
@@ -72,7 +86,7 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
     case "bridging":
       return copy.awaitingBridge
     case "recoverable":
-      return unswappableCopy(record)
+      return stuckCopy(record)
     case "failed":
       return withdrawalFailureText(record)
     case "done":
@@ -103,7 +117,7 @@ export function releaseNote(
   /** The release's timing where the page has it; the note names no wait without one. */
   eta?: WithdrawalReleaseEta,
 ): string | undefined {
-  if (record.phase === "recoverable") return unswappableCopy(record)
+  if (record.phase === "recoverable") return stuckCopy(record)
   if (!record.l2TxHash || WITHDRAWAL_TERMINAL_PHASES.has(record.phase)) return
   if (canSelfFinalizeWithdrawal(record, now)) return withSwapLeg(RELEASE_IT_YOURSELF, record)
   if (canSelfExecuteSwap(record, now)) return SWAP_IT_YOURSELF
@@ -111,9 +125,13 @@ export function releaseNote(
   return withSwapLeg(eta ? releasesIn(eta) : RELEASES_ON_ITS_OWN, record)
 }
 
-// The release pays a swap escrow, not the recipient — say so wherever a note promises the release.
-function withSwapLeg(note: string, record: Pick<WithdrawalRecord, "swapOutput">): string {
-  return record.swapOutput
-    ? `${note} The released funds are swapped to ${record.swapOutput} before they reach the recipient.`
+// The released DAI is swapped before it reaches the recipient — say so wherever a note promises the release.
+function withSwapLeg(
+  note: string,
+  record: Pick<WithdrawalRecord, "swapOutput" | "stablecoinPayout">,
+): string {
+  const output = withdrawalOutput(record)
+  return output
+    ? `${note} The released funds are swapped to ${output} before they reach the recipient.`
     : note
 }

@@ -1,9 +1,8 @@
-import { memoryStore, type QueryState } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { DEMO_WITHDRAWAL_FEE, DEMO_WITHDRAWAL_FEE_BENEFICIARY } from "../../../src/dev/fakeL1Rpc"
-import * as actual from "../../../src/features/withdraw/withdrawQuote"
+import * as actual from "@obsidion/front-core"
 import { fixtureState, pause } from "./control"
-export * from "../../../src/features/withdraw/withdrawQuote"
+export * from "./capacity"
 const RELAYER_TIP = 3n * 10n ** 18n
 const simulate = async ({
   output,
@@ -36,13 +35,5 @@ const simulate = async ({
         : { amountOut: swapInput / 10n ** 12n, decimals: 6 },
   }
 }
-const executor = memoryStore<QueryState<actual.ExecutorTerms>>({
-  status: "ready",
-  value: { fee: DEMO_WITHDRAWAL_FEE, beneficiary: DEMO_WITHDRAWAL_FEE_BENEFICIARY },
-  refreshing: false,
-}).readonly
 export const simulateSwapForTuple: typeof actual.simulateSwapForTuple = (args, tuple, page) =>
   fixtureState() ? simulate(args) : actual.simulateSwapForTuple(args, tuple, page)
-// Priced on the demo's active deployment, so a capture reads no paylink's token.
-export const useSwapSimulation: typeof actual.useSwapSimulation = (opts) =>
-  actual.useSwapSimulation(fixtureState() ? { ...opts, sourceKey: "active", executor } : opts)

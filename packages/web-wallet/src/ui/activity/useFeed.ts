@@ -1,23 +1,27 @@
 import { useMemo } from "react"
 import {
   balanceToMove,
+  mergedRows,
   selectFeed,
-  useStore,
   type Feed,
   type FeedSources,
   type ReadonlyStore,
   type RecordSet,
   type Registrations,
   type Transaction,
+  type Session,
+  rotationView,
 } from "@obsidion/front-core"
-import { rotationView } from "../../features/backupPasskey/backupRotations"
-import { selectBackupShares } from "../../features/savings/savingsLine"
+import { useStore } from "@obsidion/front-core/react"
+import { selectBackupShares } from "@obsidion/front-core"
 import { useHoldingPrices, useSavingsTokens } from "../../features/savings/useSavings"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../session/contacts"
-import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
+import { useOldVersionHoldings } from "../../features/migration/useOldVersionHoldings"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
-import { useSession, type Session } from "../../session/session"
-import { feedSources, mergedRows } from "./feedSources"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { useSession } from "../../session/session"
+import { feedSources } from "./feedSources"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
 export function feedRows(

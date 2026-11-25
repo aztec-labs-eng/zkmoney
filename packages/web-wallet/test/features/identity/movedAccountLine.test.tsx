@@ -2,12 +2,18 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { browserHost } from "../../../src/app/browserHost"
 import { MovedAccountLine } from "../../../src/features/identity/MovedAccountLine/MovedAccountLine"
-import { markMovedAccount, movedAccountMark } from "../../../src/features/identity/movedAccount"
-import copy from "../../../src/features/identity/MovedAccountLine/MovedAccountLine.copy"
+import {
+  markMovedAccount,
+  movedAccountMark,
+} from "@obsidion/wallet-features/flows/identity/movedAccount"
+import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
 import { setIdentity } from "../../support/identity"
 import { seedDeviceKeys } from "../../support/page"
 import { openTestSession } from "../../support/session"
+
+const { storage } = browserHost()
 
 const ADDRESS = `0x${"bb".repeat(32)}`
 
@@ -38,10 +44,10 @@ describe("MovedAccountLine", () => {
   })
 
   it("shows the copy once for the session's account and clears the mark", async () => {
-    markMovedAccount(ADDRESS.toUpperCase())
+    markMovedAccount(storage, ADDRESS.toUpperCase())
     await show()
     expect(line()?.textContent).toContain(copy.body)
-    expect(movedAccountMark()).toBeUndefined()
+    expect(movedAccountMark(storage)).toBeUndefined()
   })
 
   it("renders nothing without a mark", async () => {
@@ -50,14 +56,14 @@ describe("MovedAccountLine", () => {
   })
 
   it("renders nothing for a mark naming another account, and clears it", async () => {
-    markMovedAccount(`0x${"cc".repeat(32)}`)
+    markMovedAccount(storage, `0x${"cc".repeat(32)}`)
     await show()
     expect(line()).toBeNull()
-    expect(movedAccountMark()).toBeUndefined()
+    expect(movedAccountMark(storage)).toBeUndefined()
   })
 
   it("OK hides the line", async () => {
-    markMovedAccount(ADDRESS)
+    markMovedAccount(storage, ADDRESS)
     await show()
     const button = container.querySelector<HTMLButtonElement>(
       '[data-testid="moved-account-dismiss"]',

@@ -1,12 +1,8 @@
 // @vitest-environment node
 /** The golden ticket offer read from `/domain/info`, and what a view shows of it. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { DomainInfoResponse } from "@obsidion/front-core"
-import {
-  offerFailed,
-  pageTicketOffer,
-  shownOffer,
-} from "../../../../src/features/paylink/ticketOffer"
+import { pageTicketOffer, type DomainInfoResponse } from "@obsidion/front-core"
+import { offerFailed, shownOffer } from "@obsidion/wallet-features/paylink/ticketOffer"
 import { sandboxConfig } from "../../../support/seedBootConfig"
 import { testQuery } from "../../../support/query"
 
@@ -20,7 +16,7 @@ const answer = (goldenTicket: DomainInfoResponse["goldenTicket"]) =>
 
 let fetch: ReturnType<typeof vi.fn>
 let config: Awaited<ReturnType<typeof sandboxConfig>>
-const offer = () => pageTicketOffer(testQuery(), config)
+const offer = () => pageTicketOffer(testQuery(), config.accountServiceUrl)
 /** Opens a view of `entry` until the returned close. */
 const open = (entry: ReturnType<typeof offer>) => entry.subscribe(() => {})
 const shown = (entry: ReturnType<typeof offer>) => shownOffer(entry.get())
@@ -113,7 +109,7 @@ describe("what a view shows of the offer's read", () => {
       undefined,
       true,
     ],
-    ["a failed first read", { status: "failed", error: down }, undefined, true],
+    ["a failed first read", { status: "failed", error: down, refreshing: false }, undefined, true],
   ] as const)("shows %s as offer %o, failed %s", (_, state, offer, failed) => {
     expect(shownOffer(state)).toEqual(offer)
     expect(offerFailed(state)).toBe(failed)

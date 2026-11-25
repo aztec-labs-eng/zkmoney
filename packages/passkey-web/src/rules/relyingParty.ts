@@ -12,6 +12,7 @@ export type WebPasskeyEnv = {
 export function selectWebPasskeyRpId(env: WebPasskeyEnv): string {
   const environment = env.VITE_PASSKEY_ENVIRONMENT ?? "local"
   if (environment !== "playground" && !Object.hasOwn(WEB_PASSKEY_RP_IDS, environment)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`Unknown VITE_PASSKEY_ENVIRONMENT "${environment}"`)
   }
   const deployment = env.VITE_PASSKEY_DEPLOYMENT
@@ -19,19 +20,32 @@ export function selectWebPasskeyRpId(env: WebPasskeyEnv): string {
     deployment &&
     (environment !== "playground" || !/^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$/.test(deployment))
   ) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Named passkey deployments require a valid playground deployment")
   }
   if (environment === "playground" && !deployment)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Playground requires a deployment")
   const rpId = deployment
     ? `${deployment}.plyg.zk.money`
     : WEB_PASSKEY_RP_IDS[environment as keyof typeof WEB_PASSKEY_RP_IDS]
-  if (env.VITE_PASSKEY_RP_ID && env.VITE_PASSKEY_RP_ID !== rpId) {
+  const override = env.VITE_PASSKEY_RP_ID
+  // A local build served at another host, such as a tunnel to the dev server, is that host's RP.
+  if (environment === "local" && override && isLocalRpHost(override)) return override
+  if (override && override !== rpId) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
-      `VITE_PASSKEY_RP_ID "${env.VITE_PASSKEY_RP_ID}" conflicts with ${environment}: expected ${rpId}`,
+      `VITE_PASSKEY_RP_ID "${override}" conflicts with ${environment}: expected ${rpId}`,
     )
   }
   return rpId
+}
+
+const DNS_NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/
+
+/** A DNS name outside zk.money: a local build can never claim a deployed environment's RP. */
+function isLocalRpHost(host: string): boolean {
+  return DNS_NAME.test(host) && !/^[\d.]+$/.test(host) && !isRpDomainSuffix(host, "zk.money")
 }
 
 export function isRpDomainSuffix(hostname: string, rpId: string): boolean {
@@ -62,6 +76,7 @@ export function assertWebPasskeyBuild(
         : (isRpDomainSuffix(url.hostname, rpId) &&
             (url.protocol === "https:" || (rpId === "localhost" && url.protocol === "http:"))) ||
           (prodBacked && key === "VITE_SITE_ORIGIN" && productionOrigin)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!allowed) throw new Error(`${key} (${url.origin}) cannot use the ${rpId} passkey RP`)
   }
   return rpId

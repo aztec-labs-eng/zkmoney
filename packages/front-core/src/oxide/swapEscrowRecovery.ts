@@ -28,7 +28,7 @@ import {
   escrowRunCall,
 } from "../core/services/bridge/escrowLeg"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
-import type { Withdrawals } from "../engine/withdrawals"
+import type { Withdrawals } from "../engine/withdrawals/withdrawals"
 
 /** How long a recovery signature stays valid after signing, in chain seconds. */
 export const SWAP_ESCROW_RECOVERY_DEADLINE_S = 60n * 60n
@@ -67,6 +67,7 @@ export interface SwapEscrowRecoveryDeps extends SwapEscrowExitDeps {
 function requireLeg(record: WithdrawalRecord) {
   const leg = escrowLeg(record)
   if (!leg) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
     )
@@ -108,6 +109,7 @@ export async function runSwapEscrowExecute(
   const hash = await deps.channel.sendTransaction(call.to, call.data)
   logger.log(`[swapEscrow] execute tx ${hash} sent — awaiting receipt`)
   if (!(await deps.channel.waitForReceipt(hash))) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`swap transaction ${hash} reverted`)
   }
   await deps.store.apply(recordKey(record), {
@@ -144,6 +146,7 @@ export async function signEscrowRecovery(
     EthAddress.fromString(recovery.account),
   )
   if (commitment.toString().toLowerCase() !== recoveryCommitment.toLowerCase()) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `This wallet's account is not the recovery account of this ${copy.owner}'s escrow`,
     )
@@ -186,6 +189,7 @@ export async function runSwapEscrowRecovery(deps: SwapEscrowRecoveryDeps): Promi
   const hash = await deps.channel.sendTransaction(call.to, call.data)
   logger.log(`[swapEscrow] recovery tx ${hash} sent — awaiting receipt`)
   if (!(await deps.channel.waitForReceipt(hash))) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`recovery transaction ${hash} reverted`)
   }
   await deps.store.apply(recordKey(record), {

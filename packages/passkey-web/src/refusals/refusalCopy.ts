@@ -1,6 +1,10 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { LocalManager } from "../rules/laptopCreation.js"
-import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../browser/passkeyCapabilities.js"
+import {
+  type PhoneReach,
+  MAC_FIREFOX_FLOOR,
+  MAC_SAFARI_FLOOR,
+} from "../browser/passkeyCapabilities.js"
 import {
   type UserAgentInfo,
   IOS_PASSKEY_FLOOR,

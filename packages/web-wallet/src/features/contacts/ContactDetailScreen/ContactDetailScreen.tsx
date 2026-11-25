@@ -4,17 +4,19 @@ import { useNavigate, useParams } from "react-router-dom"
 import type { Address } from "viem"
 import { useActionGuard } from "../../actionGate"
 import {
+  requestAmountBucket,
+  accountContacts,
   WalletError,
   contactRowFromEntry,
   isPaymentContactEntry,
-  resolveAssetConstants,
   sameChat,
   selectContactChat,
   updateSavedL1WalletContact,
-  useStore,
   type Contact,
   type SipaDeposit,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
+import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   GlassCircleButton,
@@ -28,11 +30,11 @@ import {
   avatarColors,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { fireEvent, requestAmountBucket } from "../../../lib/analytics"
+import { fireEvent } from "../../../lib/analytics"
 import { useBack } from "../../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { accountContacts, contactBook } from "../../../session/contacts"
+import { contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import {
   ActivityDetailHost,
@@ -52,7 +54,11 @@ import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/Depos
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import { TxDetailModal } from "../../../ui/screens/TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
-import { chatContactOf, chatMessageOf, type ChatMessage } from "../contactChat"
+import {
+  chatContactOf,
+  chatMessageOf,
+  type ChatMessage,
+} from "@obsidion/wallet-features/contacts/contactChat"
 import {
   addressKindLabel,
   contactDetail,
@@ -62,17 +68,26 @@ import {
   l2ContactHeader,
   l2ContactLabel,
   removeIdentityOf,
-} from "../contactsView"
-import { declineRequestById, resolveXmtpAddress } from "../requestActions"
+} from "@obsidion/wallet-features/contacts/contactsView"
+import {
+  declineRequestById,
+  resolveXmtpAddress,
+} from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { REMIND_TITLE, useRemind } from "../useRemind"
-import { announceOutgoingRequest, newOutgoingRequest } from "../requestFlow"
+import {
+  announceOutgoingRequest,
+  newOutgoingRequest,
+} from "@obsidion/wallet-features/flows/contacts/requestFlow"
 import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
-import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
-import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
+import {
+  lookUpUnsavedContact,
+  saveUnsavedContact,
+} from "@obsidion/wallet-features/flows/contacts/unsavedContact"
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
-import copy from "./ContactDetailScreen.copy"
+import copy from "@obsidion/wallet-features/contacts/ContactDetailScreen/ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
 import { useDomEffect } from "../../../ui/useDomEffect"
 
@@ -193,7 +208,7 @@ function ContactDetail() {
 
   // A person the book did not hold when the visit first read it is asked of the registry.
   const asksRegistry = loaded && firstSeen === null
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (!asksRegistry) return
     let cancelled = false
@@ -295,6 +310,7 @@ function ContactDetail() {
         entry.tag,
         requestDraft.amount,
         walletAsset.decimals,
+        Date.now(),
         requestDraft.note,
       )
       if (!row) {

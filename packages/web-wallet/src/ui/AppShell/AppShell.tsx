@@ -1,23 +1,36 @@
-import { GradientInitialAvatar, Icon, ZkMoneyRoot, type IconName } from "@obsidion/web-ds"
+import {
+  GradientInitialAvatar,
+  Icon,
+  TabBar,
+  ZkMoneyRoot,
+  type IconName,
+  type TabConfig,
+} from "@obsidion/web-ds"
 import { useCallback, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "../../features/registration/openRegistration"
-import { useActionGuard, type WalletAction } from "../../features/actionGate"
+import { useActionGuard } from "../../features/actionGate"
+import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { useTagUnpicked } from "../../features/onboarding/useTagUnpicked"
 import { TagSearchBar } from "../../features/contacts/TagSearchBar"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { enteredIdentity } from "../../session/account"
 import { LogoutPrompt, type LogoutKind } from "../../features/identity/LogoutPrompt/LogoutPrompt"
 import {
   isLogoutBlockedByRegistration,
   isTagPresentationPending,
-  useTagPresentationPending,
-} from "../../features/registration/webRegistration"
+  NO_SERVICE,
+  serviceStatus,
+  WalletError,
+} from "@obsidion/front-core"
+import { useTagPresentationPending } from "../../features/registration/webRegistration"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { nextTheme, type Theme } from "../../platform/storage/theme"
 import { ScannerModal } from "../../features/scan/ScannerModal"
-import { scanPayload } from "../../features/scan/scanPayload"
+import { scanPayload } from "@obsidion/wallet-features/flows/scan/scanPayload"
 import { useScanNavigation } from "../../features/scan/ScanNavigation"
 import { useScanShare } from "../../features/scan/useScanShare"
 import { BrandLockup } from "../BrandLockup"
@@ -27,7 +40,7 @@ import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
-import { NO_SERVICE, serviceStatus, useStore, WalletError } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useSavingsAvailable } from "../../features/savings/useSavings"
@@ -37,7 +50,7 @@ import "../shell.css"
 import styles from "./AppShell.module.css"
 import copy from "./AppShell.copy"
 import { fmt } from "../../lib/fmt"
-import { useDomEffect } from "../useDomEffect"
+import { useDomLayoutEffect } from "../useDomEffect"
 import { activePath } from "./activePath"
 
 /**
@@ -88,17 +101,22 @@ const NAV_PHONE: NavItem[] = [
   { label: copy.nav.activity, icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: copy.nav.settings, icon: "settings", path: "/settings" }
-/** Phone tab bar: Home and the four payment actions, in the menu's order. */
-const NAV_TABS: NavItem[] = NAV_PHONE.filter(
+/** Phone tab bar: Home and the four payment actions, in the menu's order, each named by its path. */
+const NAV_TABS: TabConfig[] = NAV_PHONE.filter(
   ({ path }) => path !== "/activity" && path !== "/savings",
-)
+).map(({ label, icon, path }) => ({ name: path, label, icon }))
 /** Savings shows only once its deployment is known. */
 const navItems = (items: NavItem[], savings: boolean) =>
   items.filter((item) => item.path !== "/savings" || savings)
+/** How far the page slides under the phone header before its glass is whole. */
+const GLASS_RAMP = 24
 /** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw"])
-/** Nav items that start an action. */
+/**
+ * Nav items that start an action. A press on one never waits in the upgrade sheet: its route, or each
+ * way out of the Send picker, waits for the check.
+ */
 const NAV_ACTIONS: Record<string, WalletAction> = {
   "/deposit": "deposit",
   "/send": "send",
@@ -148,6 +166,7 @@ export function SidebarLayout({
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
   const [logoutPrompt, setLogoutPrompt] = useState<LogoutKind | null>(null)
   const main = useRef<HTMLElement>(null)
+  const header = useRef<HTMLDivElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
@@ -186,7 +205,7 @@ export function SidebarLayout({
         currentIdentity.handle !== identity.handle ||
         !(await session.auth.getSecretKey())
       ) {
-        return { kind: "error", message: copy.scanLocked }
+        return { kind: "error", code: "locked" }
       }
       return scanPayload(payload, {
         ownTag: currentIdentity.handle,
@@ -244,23 +263,50 @@ export function SidebarLayout({
     setOpen(false)
   }
   if (open && notificationsOpen) setOpen(false)
-  // The phone header sticks once the page scrolls past its top padding.
-  const [stuck, setStuck] = useState(false)
-  useDomEffect(() => {
+  // The phone header's glass shows as much as the page has slid under it, so a page that scrolls a
+  // few pixels past the screen never flashes it. The page starts one content gap below the pinned
+  // header. While the notifications sheet is open, the header has no glass.
+  useDomLayoutEffect(() => {
     const scroller = main.current
-    if (!phone || !scroller) return
-    const update = () => setStuck(scroller.scrollTop > 8)
+    const bar = header.current
+    if (!phone || notificationsOpen || !scroller || !bar?.parentElement) return
+    const start =
+      parseFloat(getComputedStyle(bar.parentElement).rowGap) +
+      parseFloat(getComputedStyle(bar).marginBottom)
+    const update = () => {
+      const under = scroller.scrollTop - start
+      bar.style.setProperty("--ww-header-glass", `${Math.min(Math.max(under / GLASS_RAMP, 0), 1)}`)
+    }
     update()
     scroller.addEventListener("scroll", update, { passive: true })
-    return () => scroller.removeEventListener("scroll", update)
-  }, [phone])
+    return () => {
+      scroller.removeEventListener("scroll", update)
+      bar.style.removeProperty("--ww-header-glass")
+    }
+  }, [phone, pageHeader, notificationsOpen, location.pathname])
 
-  const go = (item: NavItem) => {
+  /** False when the tab stays as it is, so the tab bar does not buzz. */
+  const go = (path: string, { replace = false } = {}) => {
     setOpen(false)
-    if (awaitingActivation && ACTIVATION_GATED.has(item.path)) return navigate("/deposit")
-    const action = NAV_ACTIONS[item.path]
-    if (action && unlocked) guard(action, () => navigate(item.path))
-    else navigate(item.path)
+    if (awaitingActivation && ACTIVATION_GATED.has(path)) {
+      navigate("/deposit", { replace })
+      return active !== "/deposit"
+    }
+    const action = NAV_ACTIONS[path]
+    if (!action || !unlocked) {
+      navigate(path, { replace })
+      return true
+    }
+    let went = false
+    guard(
+      action,
+      () => {
+        went = true
+        navigate(path, { replace })
+      },
+      { hold: false },
+    )
+    return went
   }
 
   const navButton = (item: NavItem) => (
@@ -271,7 +317,7 @@ export function SidebarLayout({
         .filter(Boolean)
         .join(" ")}
       aria-current={active === item.path ? "page" : undefined}
-      onClick={() => go(item)}
+      onClick={() => go(item.path)}
     >
       {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
       <span>{item.label}</span>
@@ -315,7 +361,7 @@ export function SidebarLayout({
         type="button"
         className={`zkm-btn-reset ${styles.sidebarIdentity}`}
         aria-label={fmt(copy.home, { identity: identityLabel })}
-        onClick={() => go(NAV_PHONE[0])}
+        onClick={() => go(NAV_PHONE[0].path)}
       >
         {identityMeta}
       </button>
@@ -412,23 +458,7 @@ export function SidebarLayout({
 
   const tabBar = phone && unlocked && !pageHeader && (
     <nav className="ww-tabbar" aria-label={copy.quickNav}>
-      {NAV_TABS.map((item) => (
-        <button
-          key={item.label}
-          type="button"
-          className={[
-            `zkm-btn-reset ${styles.tabbarItem}`,
-            active === item.path ? styles.tabbarItemActive : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          aria-current={active === item.path ? "page" : undefined}
-          onClick={() => go(item)}
-        >
-          <PhoneIcon name={item.icon} />
-          <span>{item.label}</span>
-        </button>
-      ))}
+      <TabBar tabs={NAV_TABS} activeTab={active} onTabChange={go} gap={4} />
     </nav>
   )
 
@@ -454,10 +484,7 @@ export function SidebarLayout({
         <main ref={main} className="ww-main">
           <div className="ww-content">
             {!pageHeader && (
-              <div
-                className="ww-shell-header"
-                data-stuck={(phone && stuck && !notificationsOpen) || undefined}
-              >
+              <div ref={header} className="ww-shell-header">
                 <div className="ww-topbar">
                   {(!phone || unlocked) && (
                     <TagSearchBar placeholder={phone ? copy.search : undefined} />

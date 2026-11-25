@@ -1,20 +1,28 @@
 import { bestEffort } from "@obsidion/core/errors"
-import { backupAddTiming, memoryStore, useStore, type BalanceView } from "@obsidion/front-core"
+import { backupAddTiming, memoryStore, type BalanceView } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
-import { selectMoveUnfinished } from "./accountHistory"
-import { fundingBlock, useBackupAddRelease, useFundingRow } from "./backupAddTime"
-import { savingsMoving, withdrawalInFlight } from "./backupPasskeyFacts"
+import { selectMoveUnfinished } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
+import { fundingBlock } from "@obsidion/wallet-features/flows/backupPasskey/backupAddTime"
+import { useBackupAddRelease, useFundingRow } from "./useBackupAddTime"
+import {
+  savingsMoving,
+  withdrawalInFlight,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import {
   backupNudge,
   homeNudge,
   type BackupNudge,
   type BackupNudgeFacts,
   type HomeNudge,
-} from "./backupReminder"
+} from "@obsidion/wallet-features/backupPasskey/backupReminder"
 import { useBackupRotation } from "./backupRotations"
-import { selectAddStep, type AddStep } from "./backupScreen"
+import {
+  selectAddStep,
+  type AddStep,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { useRotationDrive } from "./rotationDrive"
 
 const NOT_PUT_OFF = memoryStore<bigint | null | "unread">(null).readonly

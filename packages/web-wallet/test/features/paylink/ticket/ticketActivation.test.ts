@@ -5,21 +5,21 @@ import {
   memoryStore,
   type PendingRegistrationRecord,
   type RegistrationTerms,
+  type Session,
+  stashClaimLink,
+  TICKET_SIGNUP_PREFIX,
 } from "@obsidion/front-core"
 import {
   ticketActivation,
   ticketSignupCommitted,
   ticketSignupResumable,
-} from "../../../../src/features/paylink/ticketContinuation"
-import { TICKET_SIGNUP_PREFIX } from "../../../../src/platform/storage/deviceKeys"
-import type { Session } from "../../../../src/session/session"
-import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
+} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
-import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import { SIPA, pendingRecord } from "../../../support/registrationFixtures"
-import { PAYLINK_FRAGMENT } from "../../../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../../../wallet-features/test/fixtures/scanPayloads"
 import { defaultConfig } from "../../../support/page"
 
 const NOW = 1_700_000_000_000

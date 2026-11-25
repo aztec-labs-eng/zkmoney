@@ -1,7 +1,7 @@
 import { WalletError, type Service } from "@obsidion/front-core"
-import * as actual from "../../../src/features/backupPasskey/accountKeys"
+import * as actual from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 import { backupFixture } from "./backup-passkey"
-export * from "../../../src/features/backupPasskey/accountKeys"
+export * from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 
 // The backup fixture answers every read the key list makes, so nothing uses these values.
 const unread = new Proxy(
@@ -21,12 +21,12 @@ const built = <T>(service: Service<T>): Service<T> =>
  * The Passkeys sheet's key read. Under a backup fixture its wallet and contract services answer
  * `ready()`, as the capture already shows them built.
  */
-export const accountKeys: typeof actual.accountKeys = (query, own) => {
-  const real = actual.accountKeys(query, own)
-  const shown = actual.accountKeys(query, {
-    ...own,
-    wallet: built(own.wallet),
-    contractService: built(own.contractService),
-  })
+export const accountKeys: typeof actual.accountKeys = (query, own, reads) => {
+  const real = actual.accountKeys(query, own, reads)
+  const shown = actual.accountKeys(
+    query,
+    { ...own, wallet: built(own.wallet), contractService: built(own.contractService) },
+    reads,
+  )
   return (address) => (backupFixture() ? shown : real)(address)
 }

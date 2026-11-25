@@ -9,16 +9,16 @@ import {
 } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
 import { rowTimestamp, shortL1Addr, usdAtomicFloor } from "../../../ui/format"
-import type { SavingsAccount } from "../AccountSwitcher/AccountSwitcher"
-import shared from "../savingsMove.copy"
+import shared from "@obsidion/wallet-features/savings/savingsMove.copy"
 import {
   savingsMoveFigure,
   savingsMoveStatus,
+  type SavingsAccount,
   vaultSwapFigures,
   type SavingsMoveStatus,
-} from "../savingsMove"
-import { savingsEtaCopy } from "../savingsMoveTiming"
-import copy from "./SavingsMoveRow.copy"
+} from "@obsidion/front-core"
+import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
+import copy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import styles from "./SavingsMoveRow.module.css"
 
 /** The vault a priced move names; absent until its asset symbol is read. */

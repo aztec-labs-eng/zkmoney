@@ -10,6 +10,7 @@ const PAY_PAGE = /^\/pay\/[A-Za-z0-9_-]+$/;
 const HOME_SCREEN_FILE = /^\/(manifest\.webmanifest|apple-touch-icon\.png|icon-(192|512)\.png|startup\/\d+x\d+\.png)$/;
 const WALLET_HOSTNAME = '${wallet_hostname}';
 const BASIC_AUTH_REQUIRED = ${basic_auth_required};
+const WELL_KNOWN = ${well_known};
 const CREDENTIAL_KEY = 'basic-auth';
 // Name and derivation match viewer-response.js; viewer-request.test.mjs fails when they drift.
 const REMEMBER_COOKIE = '__Host-basic-auth';
@@ -71,6 +72,14 @@ function twitterCard(request) {
   };
 }
 
+function wellKnown(request, document) {
+  return {
+    statusCode: 200,
+    headers: { 'content-type': { value: 'application/json' } },
+    body: request.method === 'HEAD' ? '' : document,
+  };
+}
+
 function robotsTxt(request) {
   return {
     statusCode: 200,
@@ -96,6 +105,11 @@ async function handler(event) {
   if (host === WALLET_HOSTNAME && uri === '/robots.txt' &&
     (request.method === 'GET' || request.method === 'HEAD')) {
     return robotsTxt(request);
+  }
+  // Apple's CDN and Android's verifier fetch these without a credential, so they answer before the gate.
+  const document = host === WALLET_HOSTNAME && WELL_KNOWN[uri];
+  if (document && (request.method === 'GET' || request.method === 'HEAD')) {
+    return wellKnown(request, document);
   }
 
   const publicMetrics = !!WALLET_HOSTNAME && host === WALLET_HOSTNAME && request.method === 'POST' &&

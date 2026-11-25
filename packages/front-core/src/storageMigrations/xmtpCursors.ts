@@ -2,10 +2,10 @@
  * Storage migration: the inbox cursors older builds kept as one map. Remove when no supported build
  * older than the one that writes `acct/xmtpCursors` v1 remains.
  */
-import type { Write } from "../engine/database"
+import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { encodeRecord } from "../engine/persistentStore"
-import { cursorRecords } from "../engine/xmtpCursors"
+import { encodeRecord } from "../engine/store/persistentStore"
+import { cursorRecords } from "../engine/messaging/xmtpCursors"
 
 export const LEGACY_XMTP_CURSORS_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
 

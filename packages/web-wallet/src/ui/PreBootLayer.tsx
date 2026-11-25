@@ -1,28 +1,26 @@
+import { type LandingRate, readDrawnOffer, stashClaimLink } from "@obsidion/front-core"
 import { useState } from "react"
 import { createPortal } from "react-dom"
 import { Navigate, Router, useNavigate } from "react-router-dom"
 import { isDemoMode } from "../dev/demoFlag"
-import { hasConnectStash } from "../features/contacts/connectReceive"
+import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
 import { InvitationChrome } from "../features/onboarding/InvitationChrome"
-import { readDrawnOffer } from "../features/registration/signupStash"
 import { CreateWalletLanding } from "../features/onboarding/steps/CreateWalletStep/CreateWalletStep"
 import { useLandingRate } from "../features/onboarding/steps/LandingFeatureCards"
-import { stashClaimLink } from "../features/paylink/claimStash"
-import { decodeLink } from "../features/paylink/sponsoredPaylink"
-import type { WebWalletConfig } from "../config/env"
+import { decodeLink, type LinkPage } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { useOriginWasFresh } from "../platform/storage/freshOrigin"
 import { tabStash } from "../platform/storage/tabStash"
 import { ShellRoot } from "./AppShell/AppShell"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { PreBoot } from "../session/preBoot"
-import { useStore } from "@obsidion/front-core"
-import type { LandingRate } from "../features/savings/landingRate"
+import { useStore } from "@obsidion/front-core/react"
 import { useFirstScreenShown, type BootPage } from "./PxeBoot"
 
 type PreBootPage = { kind: "landing" } | { kind: "link"; fragment: string }
-type PreBootProps = { preBoot: PreBoot; page: BootPage; landingRate: LandingRate }
+type PreBootProps = { preBoot: PreBoot; page: BootPage & LinkPage; landingRate: LandingRate }
 
 /** The page the wallet opens on for a visitor with nothing stored, where one can stand in for it. */
-function preBootPage(config: WebWalletConfig): PreBootPage | undefined {
+function preBootPage(page: LinkPage): PreBootPage | undefined {
   try {
     // A dev build's `?mock=` onboarding preview opens its own modals.
     const preview = import.meta.env.DEV && new URLSearchParams(location.search).has("mock")
@@ -37,9 +35,10 @@ function preBootPage(config: WebWalletConfig): PreBootPage | undefined {
     }
     const fragment = hash.replace(/^#/, "")
     if (pathname === "/link" && fragment) {
-      decodeLink(config, fragment)
+      decodeLink(page, fragment)
       return { kind: "link", fragment }
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // A link that does not decode waits for its error card.
   }
@@ -53,7 +52,7 @@ function preBootPage(config: WebWalletConfig): PreBootPage | undefined {
  * when the app takes over. A tap that needs the wallet waits for it (`session/preBoot`).
  */
 export function PreBootLayer({ preBoot, page: bootPage, landingRate }: PreBootProps) {
-  const [page] = useState(() => preBootPage(bootPage.config))
+  const [page] = useState(() => preBootPage(bootPage))
   const fresh = useOriginWasFresh()
   const shown = useFirstScreenShown()
   const { left } = useStore(preBoot.taps)

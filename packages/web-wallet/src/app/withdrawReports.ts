@@ -1,13 +1,17 @@
 /** The analytics a session owes from its withdrawals: the withdraw funnel and link claims. */
 import {
+  bestEffort,
+  type ClaimReportPage,
+  reportPaylinkClaims,
   task,
   type OwedClaims,
   type Task,
   type WithdrawFunnel,
+  type WithdrawalRecord,
   type Withdrawals,
+  withdrawTransitions,
 } from "@obsidion/front-core"
-import { reportPaylinkClaims } from "../features/paylink/paylinkClaimReport"
-import { reportWithdrawFunnel } from "../features/withdraw/withdrawFunnel"
+import { fireEvent } from "../lib/analytics"
 
 /**
  * Reports both each time the withdrawals change, once they are read: before that, an expired claim
@@ -16,10 +20,12 @@ import { reportWithdrawFunnel } from "../features/withdraw/withdrawFunnel"
  * from the record's own timestamps.
  */
 export function withdrawReports({
+  page,
   withdrawals,
   funnel,
   claims,
 }: {
+  page: ClaimReportPage
   withdrawals: Pick<Withdrawals, "list">
   funnel: WithdrawFunnel
   claims: OwedClaims
@@ -32,8 +38,23 @@ export function withdrawReports({
       if (!hydrated) return
       await Promise.all([
         reportWithdrawFunnel(records, funnel),
-        reportPaylinkClaims(records, claims),
+        reportPaylinkClaims(page, records, claims),
       ])
     },
   })
+}
+
+/** Diff the records against their saved phases, save the new ones, and emit what's owed once saved. */
+export async function reportWithdrawFunnel(
+  records: readonly WithdrawalRecord[],
+  funnel: WithdrawFunnel,
+): Promise<void> {
+  const events = await bestEffort(
+    "unknown",
+    funnel.report(
+      records.map((r) => r.localId),
+      (reported) => withdrawTransitions(records, reported),
+    ),
+  )
+  for (const e of events ?? []) fireEvent(e.event, e.props)
 }

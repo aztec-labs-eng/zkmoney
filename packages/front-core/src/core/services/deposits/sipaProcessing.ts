@@ -4,7 +4,7 @@
  * does not say why an earlier sweep attempt failed, and it does not promise that a relayer will sweep the deposit
  * once capacity returns.
  */
-import { isUnfundedSipaDeposit, type SipaDeposit } from "../../../engine/sipaDeposits"
+import { isUnfundedSipaDeposit, type SipaDeposit } from "../../../engine/deposits/sipaDeposits"
 import { isStuckSweep } from "./sipaStuck"
 
 /** Settlement-token amounts in base units, with the decimals to show them. */

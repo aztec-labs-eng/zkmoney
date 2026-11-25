@@ -1,6 +1,11 @@
 // The signup flow over a real session: its passkey attempts, its lifecycle and its exits.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
-import { fixed } from "@obsidion/front-core"
+import {
+  fixed,
+  loadRegistrationTerms,
+  peekTicketSignup,
+  stashTicketSignup,
+} from "@obsidion/front-core"
 
 import {
   createPasskeyTelemetry,
@@ -10,8 +15,10 @@ import {
 import {
   openSignupFlow,
   type SignupInputs,
-} from "../../../src/features/onboarding/OnboardingScreen/signupFlow"
-import type { GateResult } from "../../../src/features/identity/ceremonyGate"
+} from "@obsidion/wallet-features/flows/onboarding/signupFlow"
+import { signupFront } from "../../../src/features/onboarding/OnboardingScreen/signupFront"
+import type { GateResult } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../../src/platform/browserPlatform"
 import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession } from "../../../src/session/session"
@@ -23,15 +30,13 @@ import {
   type HeldRequest,
 } from "../../support/passkeyTelemetryHarness"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
-import { peekTicketSignup, stashTicketSignup } from "../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import type { PaylinkKit } from "../../../src/features/paylink/usePaylinkDeps"
 import { openTestSession } from "../../support/session"
 import { setIdentity } from "../../support/identity"
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
-const LAPTOP: GateResult = {
+const LAPTOP: GateResult<BrowserPasskey> = {
   choice: "computer",
   route: "this-device",
   reach: "ok",
@@ -101,7 +106,10 @@ async function open(
     params: new URLSearchParams(),
     ...over,
   }
-  const flow = openSignupFlow({ session, io: io as never }, () => inputs)
+  const flow = openSignupFlow(
+    { session, front: signupFront(session.page), io: io as never },
+    () => inputs,
+  )
   /** A rerender: a new inputs object, as the screen makes each render. */
   const rerender = (patch: Partial<SignupInputs>) => void (inputs = { ...inputs, ...patch })
   ended = new AbortController()

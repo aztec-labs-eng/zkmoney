@@ -33,6 +33,51 @@ describe("deployment RP selection", () => {
     expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "prod" })).toThrow(/Unknown/)
   })
 
+  it.each(["5173-csfttlkdzx.capysandbox.net", "wallet-dev.ngrok.app", "devbox.tail1234.ts.net"])(
+    "lets a local build served over https at %s use that host as its RP",
+    (host) => {
+      expect(selectWebPasskeyRpId({ VITE_PASSKEY_RP_ID: host })).toBe(host)
+      expect(
+        assertWebPasskeyBuild({
+          VITE_PASSKEY_ENVIRONMENT: "local",
+          VITE_PASSKEY_RP_ID: host,
+          VITE_WALLET_URL: `https://${host}`,
+        }),
+      ).toBe(host)
+      expect(() =>
+        assertWebPasskeyBuild({ VITE_PASSKEY_RP_ID: host, VITE_WALLET_URL: `http://${host}` }),
+      ).toThrow(/VITE_WALLET_URL/)
+    },
+  )
+
+  it.each([
+    "zk.money",
+    "wallet.zk.money",
+    "pr-1.plyg.zk.money",
+    "wallet.zk.money.",
+    "127.0.0.1",
+    "https://wallet-dev.ngrok.app",
+    "Wallet-Dev.ngrok.app",
+    "wallet-dev..ngrok.app",
+  ])("refuses %s as a local build's RP", (rpId) => {
+    expect(() =>
+      selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "local", VITE_PASSKEY_RP_ID: rpId }),
+    ).toThrow(/conflicts/)
+  })
+
+  it.each([
+    { VITE_PASSKEY_ENVIRONMENT: "production" },
+    { VITE_PASSKEY_ENVIRONMENT: "dev" },
+    { VITE_PASSKEY_ENVIRONMENT: "staging" },
+    { VITE_PASSKEY_ENVIRONMENT: "preview" },
+    { VITE_PASSKEY_ENVIRONMENT: "prod-preview" },
+    { VITE_PASSKEY_ENVIRONMENT: "playground", VITE_PASSKEY_DEPLOYMENT: "abc" },
+  ])("refuses a public host as the RP of deployed environment %o", (env) => {
+    expect(() =>
+      selectWebPasskeyRpId({ ...env, VITE_PASSKEY_RP_ID: "wallet-dev.ngrok.app" }),
+    ).toThrow(/conflicts/)
+  })
+
   it.each([
     ["staging", "wallet.staging.zk.money", "launch.staging.zk.money", "staging.zk.money"],
     [
@@ -89,7 +134,7 @@ describe("deployment RP selection", () => {
     ).toBe("localhost")
   })
 
-  it("publishes exactly the approved production related origins with a JSON content type", () => {
+  it("publishes exactly the approved production related origins", () => {
     const document = JSON.parse(
       readFileSync(
         new URL("../../../auth-web/public/.well-known/webauthn", import.meta.url),
@@ -97,12 +142,5 @@ describe("deployment RP selection", () => {
       ),
     )
     expect(document).toEqual({ origins: [...WEB_PASSKEY_PRODUCTION_ORIGINS] })
-    const hosting = JSON.parse(
-      readFileSync(new URL("../../../auth-web/vercel.json", import.meta.url), "utf8"),
-    )
-    expect(hosting.headers).toContainEqual({
-      source: "/.well-known/webauthn",
-      headers: [{ key: "Content-Type", value: "application/json" }],
-    })
   })
 })

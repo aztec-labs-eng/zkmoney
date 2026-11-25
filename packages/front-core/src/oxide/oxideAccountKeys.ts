@@ -53,6 +53,7 @@ function deriveScalar(masterSecret: FieldLike, label: string, order: bigint): bi
   // (a bigint's decimal digits are still valid hex chars!) would silently
   // derive a DIFFERENT key. Fail loud instead.
   if (!/^0x[0-9a-fA-F]+$/.test(secretHex)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `deriveScalar: input.toString() must be 0x-hex, got "${secretHex.slice(0, 12)}…"`,
     )
@@ -107,12 +108,33 @@ export function selfSipaResolverKeys(masterSecret: FieldLike): SipaSelfResolverK
  */
 export function deriveSwapEscrowRecoverySalt(masterSecret: FieldLike, swapNonce: Hex): Fr {
   if (!/^0x[0-9a-fA-F]{64}$/.test(swapNonce)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("deriveSwapEscrowRecoverySalt: swapNonce must be 0x-prefixed 32-byte hex")
   }
   return new Fr(
     deriveScalar(
       masterSecret,
       `oxide:swap-escrow-recovery-salt:${swapNonce.toLowerCase()}`,
+      Fr.MODULUS,
+    ),
+  )
+}
+
+/**
+ * The salt hiding the recovery account in a swapped payout's `recoveryCommitment`, from `secret` and the nonce
+ * the burn's memo carries, as {@link deriveSwapEscrowRecoverySalt}'s.
+ */
+export function deriveStablecoinPayoutRecoverySalt(secret: FieldLike, nonce: Hex): Fr {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
+    throw new WalletError(
+      "invariant",
+      "a stablecoin payout's nonce must be 0x-prefixed 32-byte hex",
+    )
+  }
+  return new Fr(
+    deriveScalar(
+      secret,
+      `oxide:stablecoin-payout-recovery-salt:${nonce.toLowerCase()}`,
       Fr.MODULUS,
     ),
   )

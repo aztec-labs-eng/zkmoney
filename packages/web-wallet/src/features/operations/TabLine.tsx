@@ -1,5 +1,6 @@
 /** The one line that says whether the tab may close for an operation, read off its record. */
-import { useTabLine, type TabLine as TabLineState } from "./operations"
+import type { TabLine as TabLineState } from "@obsidion/wallet-features/operations/operations"
+import { useTabLine } from "./useOperations"
 
 /** A visitor's page is not a wallet tab to them. */
 export type TabPlace = "tab" | "page"

@@ -9,7 +9,7 @@ const linkVoucherUses = vi.fn()
 vi.mock("../../../src/features/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ records: records.list }),
 }))
-vi.mock("../../../src/features/paylink/paylinkExit", () => ({
+vi.mock("../../../../wallet-features/src/flows/paylink/paylinkExit", () => ({
   linkWithdrawalIdentity: (fragment: string) => ({ id: `hash:${fragment}` }),
   linkVoucherUses: (...args: unknown[]) => linkVoucherUses(...args),
 }))
@@ -166,5 +166,25 @@ describe("the voucher uses a link's escrow holds", () => {
     await act(async () => finishOld(0))
     expect(h.seen.at(-1)?.uses).toBe(1)
     expect(h.seen.at(-1)?.error).toBeUndefined()
+  })
+
+  // A 4x-throttled phone answered 13.7 s after the read started (ZKM-2201).
+  it.each([
+    { caller: "the default deadline", options: {}, failed: true, uses: undefined },
+    { caller: "a longer budget", options: { deadlineMs: 60_000 }, failed: false, uses: 1 },
+  ])("settles a read answered after 13.7 s by $caller", async ({ options, failed, uses }) => {
+    vi.useFakeTimers()
+    let answer!: (n: number) => void
+    linkVoucherUses.mockReturnValue(
+      new Promise<number>((resolve) => {
+        answer = resolve
+      }),
+    )
+    const h = harness((f) => useLinkVoucher(link(f), options))
+    h.render("frag-a")
+    await act(async () => void vi.advanceTimersByTime(13_700))
+    await act(async () => answer(1))
+    expect(h.seen.at(-1)?.error !== undefined).toBe(failed)
+    expect(h.seen.at(-1)?.uses).toBe(uses)
   })
 })

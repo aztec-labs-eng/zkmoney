@@ -2,13 +2,13 @@
 import { createPace } from "@obsidion/core/cadence"
 import { vi } from "vitest"
 import { type Address, type Hex, zeroAddress } from "viem"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
-import { createRegistrations, registrationAt } from "../../src/engine/registrations"
-import type { PendingRegistrationRecord } from "../../src/engine/registrationRecord"
-import { createSipaDeposits } from "../../src/engine/sipaDeposits"
-import { createTurn } from "../../src/engine/turns"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { encodeRecord, loadRecords } from "../../src/engine/store/persistentStore"
+import { createRegistrations, registrationAt } from "../../src/engine/registration/registrations"
+import type { PendingRegistrationRecord } from "../../src/engine/registration/registrationRecord"
+import { createSipaDeposits } from "../../src/engine/deposits/sipaDeposits"
+import { createTurn } from "../../src/engine/store/turns"
 import {
   encodeRegistrationData,
   encodeUserRecord,

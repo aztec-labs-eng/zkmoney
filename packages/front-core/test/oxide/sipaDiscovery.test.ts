@@ -41,10 +41,10 @@ import { Network } from "@obsidion/sdk"
 import { setupSipaDiscovery as setup } from "../../src/oxide/sipaDiscovery"
 import { deploymentScans } from "../../src/oxide/resolverOperatorRecords"
 import { createPace } from "@obsidion/core/cadence"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { queries } from "../../src/engine/query"
-import { memoryStore } from "../../src/engine/store"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { queries } from "../../src/engine/runtime/query"
+import { memoryStore } from "../../src/engine/store/store"
 
 /** Each test's scans start empty. */
 let scans = deploymentScans(

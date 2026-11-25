@@ -1745,28 +1745,26 @@ dialog.ww-modal-overlay[data-closing] {
     gap: 24px;
   }
   .ww-shell--tabbar .ww-content {
-    padding-bottom: calc(91px + var(--ww-safe-area-bottom));
+    padding-bottom: calc(87px + max(4px, var(--ww-safe-area-bottom)));
   }
-  /* Figma 11756:63978: Home and the four payment actions on a solid strip above the browser bar. */
+  /* Home and the four payment actions on the design system's glass pill, floating above the
+     browser bar. Only the pill takes taps. */
   .ww-tabbar {
     position: fixed;
     right: 0;
     bottom: 0;
     left: 0;
     z-index: 20;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    height: calc(67px + var(--ww-safe-area-bottom));
-    padding: 0 calc(12px + var(--ww-safe-area-right)) var(--ww-safe-area-bottom)
+    padding: 0 calc(12px + var(--ww-safe-area-right)) max(4px, var(--ww-safe-area-bottom))
       calc(12px + var(--ww-safe-area-left));
-    box-sizing: border-box;
-    border-radius: 16px 16px 0 0;
-    background: var(--surface-sheet);
-    box-shadow: var(--shadow-tabbar);
+    pointer-events: none;
+  }
+  .ww-tabbar > .zkm-tab-bar {
+    width: 100%;
+    pointer-events: auto;
   }
   /* Pinned from the first pixel: margins cancel the content's top padding, so the row never moves.
-     Once scrolled, only the glass fades in. */
+     The glass follows the page sliding under it (SidebarLayout sets --ww-header-glass). */
   .ww-shell-header {
     position: sticky;
     top: 0;
@@ -1784,11 +1782,11 @@ dialog.ww-modal-overlay[data-closing] {
     background: rgba(29, 10, 58, 0.6);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
-    opacity: 0;
-    transition: opacity 200ms ease;
+    opacity: var(--ww-header-glass, 0);
   }
-  .ww-shell-header[data-stuck]::before {
-    opacity: 1;
+  /* Light frosts the page in its own color, as the modal scrim does. */
+  :root[data-theme="light"] .ww-shell-header::before {
+    background: rgba(var(--canvas-rgb), 0.65);
   }
   .ww-topbar {
     position: relative;
@@ -2938,6 +2936,12 @@ dialog.ww-modal-overlay[data-closing] {
   font-weight: 700;
   color: var(--text-primary);
 }
+/* Whole pixels for the 24px title and the handle under it, so the review card below sits a whole
+   number of pixels into the sheet and rounds alike with it as the modal finishes opening
+   (ZKM-2220). */
+.ww-share-modal__title > .zkm-gradient-text {
+  line-height: 35px;
+}
 .ww-share-modal__caption {
   margin-top: 4px;
   font-size: 14px;
@@ -2945,6 +2949,7 @@ dialog.ww-modal-overlay[data-closing] {
 }
 .ww-request-contact__handle {
   font-size: 12px;
+  line-height: 17px;
   color: var(--text-secondary);
 }
 .ww-request-detail__hash {
@@ -4691,11 +4696,14 @@ dialog.ww-modal-overlay[data-closing] {
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* Whole pixels for the amount and the date, so the facts card below sits a whole number of
+     pixels into the sheet and rounds alike with it as the modal finishes opening (ZKM-2220). */
+  line-height: 46px;
 }
 .ww-sheet__title small {
   font-size: 12px;
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 16px;
   color: var(--text-secondary);
 }
 .ww-sheet__title small a {
@@ -4724,6 +4732,9 @@ dialog.ww-modal-overlay[data-closing] {
   /* min-, not fixed: a long status value ("Waiting for Aztec confirmation") wraps at phone
      widths and must grow the row, not paint over the label. */
   min-height: 24px;
+  /* Whole pixels, so a value's icon sits a whole number of pixels from its text and the two
+     round alike wherever the card rests (ZKM-2220). */
+  line-height: 20px;
 }
 .ww-sheet__fact > span {
   flex-shrink: 0;
@@ -4831,7 +4842,7 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-sheet__note {
   margin: 0;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 20px;
   color: var(--text-secondary);
 }
 /* A status with its reason beneath, right-aligned in a fact or detail row. */
@@ -4846,7 +4857,7 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-status-reason > small {
   font-size: 13px;
   font-weight: 400;
-  line-height: 1.4;
+  line-height: 18px;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
@@ -5845,15 +5856,19 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-pay__head > :first-child {
   margin-bottom: 16px;
 }
+/* Whole-pixel line heights in the head, so the detail card below sits a whole number of pixels
+   into the sheet and rounds alike with it as the modal finishes opening (ZKM-2220). */
 .ww-pay__title {
   font-family: var(--font-display);
   font-size: 24px;
   font-weight: 700;
+  line-height: 35px;
   color: var(--text-primary);
 }
 .ww-pay__handle,
 .ww-pay__available {
   font-size: 12px;
+  line-height: 17px;
   color: var(--text-secondary);
   text-align: center;
 }
@@ -5964,7 +5979,7 @@ details[open] .ww-withdraw__warning-chevron {
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px var(--border-hairline);
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 19px;
   color: var(--text-secondary);
 }
 .ww-txd__notice--live {
@@ -5989,6 +6004,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-txd--request .ww-pay__title {
   font-size: 40px;
+  line-height: 58px;
 }
 .ww-txd__owe {
   display: block;
@@ -5996,6 +6012,7 @@ details[open] .ww-withdraw__warning-chevron {
   font-family: var(--font-display);
   font-size: 24px;
   font-weight: 700;
+  line-height: 35px;
   color: var(--text-primary);
 }
 .ww-txd__hash {
@@ -6005,10 +6022,14 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-primary);
   text-decoration: none;
 }
-.ww-txd__link {
+.zkm-btn-reset.ww-txd__link {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  /* Whole pixels, so the chevron rounds alike with its text wherever the card rests (ZKM-2220).
+     Compound selector: the reset's `font: inherit` would otherwise restore the inherited
+     fractional line height. */
+  line-height: 16px;
 }
 .ww-txd__actions {
   display: grid;
@@ -6026,6 +6047,11 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-primary);
+}
+/* Whole pixels, so the sheet keeps a whole height (ZKM-2220). Compound selector: the reset's
+   `font: inherit` would otherwise restore the inherited fractional line height. */
+.zkm-btn-reset.ww-txd__all {
+  line-height: 20px;
 }
 /* Settings: same 560 panel as contacts; head carries a hairline under the title. */
 .ww-panel--settings .ww-panel__head {

@@ -1,7 +1,10 @@
 import { Icon, Toast } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { fmt } from "../../lib/fmt"
-import { useOperationsInProgress, useTabBoundOperation } from "../../features/operations/operations"
+import {
+  useOperationsInProgress,
+  useTabBoundOperation,
+} from "../../features/operations/useOperations"
 import type { TabPlace } from "../../features/operations/TabLine"
 import {
   NotificationsPanel,
@@ -15,7 +18,9 @@ import {
 } from "../NotificationsPanel/NotificationsPanel"
 import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { acrossBridge } from "../../session/walletChains"
 import { PhoneIcon } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
@@ -75,7 +80,7 @@ export function NotificationsBell({
   const hasPending = entries.some((e) => e.pending)
   const spinning = running || hasPending
   const wasOpen = useRef(open)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (wasOpen.current && !open) markAllRead()
     wasOpen.current = open
@@ -91,10 +96,10 @@ export function NotificationsBell({
   if (next !== toasts) setToasts(next)
   const toast = next.queue[0] ?? null
   const dropToast = useCallback(() => setToasts((t) => ({ ...t, queue: t.queue.slice(1) })), [])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!toast) return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
     const t = setTimeout(dropToast, 8000)
     return () => clearTimeout(t)
   }, [toast, dropToast])
@@ -105,7 +110,7 @@ export function NotificationsBell({
     opener(toast)?.()
   }
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {

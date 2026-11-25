@@ -1,13 +1,8 @@
 import { setPerfLogFlag, TokenService } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
-import {
-  ScreeningProvider,
-  serviceStatus,
-  useStore,
-  type ReadonlyStore,
-  type ServiceState,
-} from "@obsidion/front-core"
+import { serviceStatus, type ReadonlyStore, type ServiceState } from "@obsidion/front-core"
+import { ScreeningProvider, useStartAssets, useStore } from "@obsidion/front-core/react"
 import {
   BrowserRouter,
   Navigate,
@@ -28,7 +23,8 @@ import { enteredIdentity } from "./session/account"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import { BalanceMovingScreen } from "./features/backupPasskey/BalanceMovingScreen"
 import { LinkWaitsScreen } from "./features/backupPasskey/LinkWaitsScreen"
-import { useActionVerdict, type WalletAction } from "./features/actionGate"
+import { useActionVerdict } from "./features/actionGate"
+import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { openMigrationDialog } from "./features/migration/migrationDialog"
 import { UnlockGate } from "./features/identity/UnlockGate/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen/EnterAppScreen"
@@ -42,20 +38,21 @@ import { NonContactRequestsScreen } from "./features/requests/NonContactRequests
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
 import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
-import { claimChosenName } from "./features/onboarding/oxideOnboarding"
+import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+import { askRules } from "./features/registration/askRules"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
-import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
+import { hasConnectStash, stashInboundConnect } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount/MigrationDetectionMount"
-import { useStartAssets, useSession } from "./session/session"
+import { useSession } from "./session/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell/AppShell"
@@ -140,7 +137,7 @@ export function BootHold() {
   const { page } = useSession()
   const { bootStatus, bootError, retryBoot, startBoot } = usePxeBoot(page)
   const ready = useBootReady()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(startBoot, [startBoot])
   if (bootStatus === "error")
     return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen config={page.config} />
@@ -160,7 +157,7 @@ export function BootHold() {
  */
 function AssetGate() {
   const ready = useBootReady()
-  useStartAssets(ready)
+  useStartAssets(useSession(), ready)
   return <Outlet />
 }
 
@@ -268,7 +265,7 @@ export function ActionGate({ action }: { action: WalletAction }) {
 
 /** Leaves an action's route for `to`, asking for the upgrade first. */
 function UpgradeFirst({ action, to }: { action: WalletAction; to: string }) {
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => openMigrationDialog({ action }), [action])
   return <Navigate to={to} replace />
 }
@@ -315,7 +312,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
   const { contractService, device, page } = useSession()
   const [services] = useState(() => createAppServices(activeTab.node, device, page))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
-  useState(stashInboundConnect)
+  useState(() => stashInboundConnect(window.location, window.history, tabStash))
   const serviceFailure = useStore(contractService, failure)
   const gateFailure = useStore(page.manifestGate, failure)
   // The error boundary renders a failed service, or a mainnet manifest the client refused.
@@ -456,7 +453,9 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     <Route element={<ActionGate action="deposit" />}>
                                       <Route
                                         path="deposit"
-                                        element={<DepositScreen claimName={claimChosenName} />}
+                                        element={
+                                          <DepositScreen claimName={claimChosenName(askRules)} />
+                                        }
                                       />
                                       {DevMock && (
                                         <Route

@@ -61,16 +61,13 @@ import type {
   NewPaylinkPayoutTx,
   TransactionStoreWrites,
 } from "../../../xmtp/receiverTypes"
-import { syncCatchUp, type CatchUp } from "../../../engine/catchUp"
+import { syncCatchUp, type CatchUp } from "../../../engine/store/catchUp"
 import { bestEffort, WalletError } from "../../../engine/errors"
-import type { Database, Write } from "../../../engine/database"
-import type { Operations } from "../../../engine/operations"
-import { within } from "../../../engine/runtime"
+import type { Database, Write } from "../../../engine/store/database"
+import type { Operations } from "../../../engine/operations/operations"
+import { within } from "../../../engine/runtime/runtime"
 import { logger } from "../../../utils/logger"
-import {
-  LEGACY_TRANSFER_SCAN_CURSOR,
-  carriedScanCursor,
-} from "../../../storageMigrations/scanCursors"
+import { LEGACY_TRANSFER_SCAN_CURSOR } from "../../../storageMigrations/scanCursors"
 import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
 
 export type { ScannedTransferEvent, TransferEventSource }
@@ -89,15 +86,11 @@ const MAX_INGEST_ATTEMPTS = 3
 /** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
 const IDLE_TICKS_PER_FULL_PASS = 12
 
-type ScanScope = Pick<TransferScanContext, "accountAddress" | "networkId">
-
-/** A cursor's key after its prefix: `<network>[/<endpoint scope>]/<account>`. */
-function cursorSuffix(ctx: ScanScope & Pick<TransferScanContext, "endpointScope">): string {
+/** A cursor's key: its prefix, then `<network>[/<endpoint scope>]/<account>`. */
+function cursorKey(ctx: TransferScanContext): string {
   const scope = ctx.endpointScope ? `/${ctx.endpointScope}` : ""
-  return `${ctx.networkId}${scope}/${ctx.accountAddress.toLowerCase()}`
+  return `${CURSOR_PREFIX}${ctx.networkId}${scope}/${ctx.accountAddress.toLowerCase()}`
 }
-
-const cursorKey = (ctx: TransferScanContext) => CURSOR_PREFIX + cursorSuffix(ctx)
 
 /** The networks a retired database's scan cursors name, in this build's layout and older ones'. */
 export function scannedNetworks(db: { keys(prefix: string): string[] }): Set<string> {
@@ -584,8 +577,7 @@ export class TransferEventScanner {
   }
 
   private async loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
-    const older = LEGACY_TRANSFER_SCAN_CURSOR + cursorSuffix(ctx)
-    return block(await carriedScanCursor(this.opts.db, cursorKey(ctx), older))
+    return block(await this.opts.db.get(cursorKey(ctx)))
   }
 
   /** A rewind covers no rows, so it saves alone. */

@@ -140,12 +140,16 @@ function export_build_hashes {
 function init_oxide {
   [ "$(git submodule status vendor/oxide | cut -c1)" = " " ] && return
   if [ -n "${OXIDE_PAT:-}" ]; then
-    # As .github/scripts/init-oxide-submodule.sh: HTTPS with the token as a header, never in a URL or a log.
-    local auth
-    auth=$(printf 'x-access-token:%s' "$OXIDE_PAT" | base64 | tr -d '\n')
-    git -c "url.https://github.com/aztec-labs-eng/.insteadOf=git@github.com:aztec-labs-eng/" \
-      -c "http.https://github.com/aztec-labs-eng/.extraheader=AUTHORIZATION: basic $auth" \
-      submodule update --init --recursive vendor/oxide
+    # As .github/scripts/init-oxide-submodule.sh: HTTPS with the token as a header, passed in git's environment, never
+    # in a URL or an argument (CI's process log records every command's arguments).
+    (
+      export GIT_CONFIG_COUNT=2 \
+        GIT_CONFIG_KEY_0=url.https://github.com/aztec-labs-eng/.insteadOf \
+        GIT_CONFIG_VALUE_0=git@github.com:aztec-labs-eng/ \
+        GIT_CONFIG_KEY_1=http.https://github.com/aztec-labs-eng/.extraheader \
+        GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$OXIDE_PAT" | base64 | tr -d '\n')"
+      git submodule update --init --recursive vendor/oxide
+    )
   else
     git submodule update --init --recursive vendor/oxide
   fi
@@ -216,16 +220,21 @@ function contracts {
   cache_upload "$key.tar.gz" .noir-store
 }
 
+# Each vendored oxide package's dest, as build-oxide-tee.mjs compiles it.
+function oxide_dests {
+  local d
+  for d in oxide-lib-tee oxide-lib resolver-lib tee-enclave l1-contracts refund-proof oxide-client experiments \
+    migration-lib; do
+    echo "vendor/oxide/yarn-project/$d/dest"
+  done
+}
 # The vendored oxide packages the workspace imports (packages/oxide-build): the L1 contracts and their ABIs, each
 # package's dest, and the frozen-source refund circuits. They change only with the pin, so most runs restore them.
 function oxide_build_outputs {
   local d
   echo vendor/oxide/l1-contracts/node_modules vendor/oxide/dist/l1_contracts
   echo vendor/oxide/yarn-project/l1-contracts/src/abis
-  for d in oxide-lib-tee oxide-lib resolver-lib tee-enclave l1-contracts refund-proof oxide-client experiments \
-    migration-lib; do
-    echo "vendor/oxide/yarn-project/$d/dest"
-  done
+  oxide_dests
   for d in frozen_notes_refund frozen_deposits_refund unprocessed_deposit_refund; do
     [ -d "vendor/oxide/noir-projects/$d/target" ] && echo "vendor/oxide/noir-projects/$d/target"
   done
@@ -236,6 +245,9 @@ function build_oxide_build {
 }
 function oxide_build {
   cached oxide-build "${OXIDE_BUILD_HASH:-$(hash_of oxide_build_patterns)}" build_oxide_build oxide_build_outputs
+  # A restored dest keeps its build's mtimes, older than this checkout's sources. build-oxide-tee.mjs, which the E2E
+  # world's deploy runs again, compares the two, and would emit every dest once more under the tests that read it.
+  find $(oxide_dests) -type f -exec touch {} +
 }
 
 # The web wallet's dependency closure (pnpm build:web-deps) but oxide-build, a target of its own: each package's dist.
@@ -289,7 +301,7 @@ function e2e_world {
 
 # The other web apps' production builds. Nothing here reads them; a bundle that does not build fails here, not in its
 # deploy.
-app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web packages/paylink-web packages/web-bench
+app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web packages/web-bench
   packages/web-faucet)
 function app_builds_patterns {
   web_deps_patterns

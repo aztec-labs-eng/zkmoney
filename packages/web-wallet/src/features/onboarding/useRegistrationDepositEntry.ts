@@ -2,104 +2,35 @@ import { useState, type ComponentProps } from "react"
 import { formatUnits, type Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
-  currentRegistration,
-  selectSipaDeposit,
-  useStore,
   depositOwed,
   fundsIn,
-  isUnfundedSipaDeposit,
-  registrationAt,
-  type PendingRegistrationRecord,
+  registrationDepositCredit,
+  registrationDepositGross,
+  registrationForFeed,
+  refundedAwaitingPayment,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useFundingTransfer } from "../registration/registrationFunding"
-import { useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 import { usdFigure } from "../../ui/format"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
 import { useDepositAdmission, useDepositShown } from "../registration/admission"
 import {
   quotedRegistrationKind,
-  registrationDepositCredit,
-  registrationDepositGross,
   registrationQuote,
   scheduleForRecord,
   signedWithoutSchedule,
-  useRegistrationTerms,
-} from "../registration/registrationTerms"
+} from "@obsidion/wallet-features/registration/registrationAsk"
+import { useRegistrationTerms } from "../registration/registrationTerms"
+import { askRules } from "../registration/askRules"
 import { useRegistrationPricing } from "../registration/registrationPricing"
 import { formatTokenAmount } from "../deposit/DepositTermsRows/DepositTermsRows"
 import { useDepositWatch } from "../sipa/useDepositWatch"
-import { loadedRegistrations } from "../registration/webRegistration"
 import { useRegistrationStage } from "../registration/openRegistration"
 
 /** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */
 export { DETECTING_AMOUNT }
-
-/** What the feed's registration reads: the session's records and deposits. */
-type FeedReads = Pick<Session, "registrations" | "sipaDeposits" | "identity">
-
-const depositOf = (own: FeedReads, sipa: string) =>
-  selectSipaDeposit(own.sipaDeposits.view.get(), sipa)
-
-/**
- * The tag a SIPA deposit registered, when the address is one of this wallet's registration SIPAs —
- * the rail's own row and detail then keep the registration identity instead of morphing into an
- * anonymous deposit once they take over.
- */
-export function registrationTagForSipa(own: FeedReads, sipaAddress: string): string | undefined {
-  const pending = registrationAt(loadedRegistrations(own.registrations), sipaAddress)
-  if (pending) return pending.tag
-  // Discovered from the note on another device: no registration record, but the rail's record
-  // carries the intent, and the name a registration SIPA registered is this wallet's own.
-  const record = depositOf(own, sipaAddress)
-  return record?.intent === "registration" ? own.identity.get().value?.handle : undefined
-}
-
-/** The tag a deposit row wears: none once the deposit went back and left the name unpaid. */
-export function registrationTagForDeposit(own: FeedReads, sipaAddress: string): string | undefined {
-  const pending = registrationAt(loadedRegistrations(own.registrations), sipaAddress)
-  return pending && refundedAwaitingPayment(own, pending)
-    ? undefined
-    : registrationTagForSipa(own, sipaAddress)
-}
-
-/**
- * The deposit was recovered and the registration is waiting for payment again, so the feed shows
- * the returned funds and the registration as two rows.
- */
-function refundedAwaitingPayment(own: FeedReads, record: PendingRegistrationRecord): boolean {
-  const deposit = depositOf(own, record.sipaAddress)
-  return (
-    deposit?.phase === "recovered" &&
-    record.phase === "awaiting_deposit" &&
-    record.fundedAt === undefined
-  )
-}
-
-/**
- * The active wallet's registration the feed should still speak for: the open one, else the latest
- * confirmed one — unless the SIPA rail has taken the deposit over (its record holds the funds; from
- * there the rail's own deposit row and detail show, as for any deposit, instead of a duplicate).
- * A registration whose deposit was recovered speaks again while it waits for payment.
- */
-export function registrationForFeed(own: FeedReads): PendingRegistrationRecord | null {
-  const identity = own.identity.get().value
-  if (!identity) return null
-  const mine = (r: PendingRegistrationRecord) =>
-    r.l2Address.toLowerCase() === identity.address.toLowerCase()
-  const records = loadedRegistrations(own.registrations)
-  const speaking =
-    currentRegistration(records, identity.address) ??
-    [...records]
-      .sort((a, b) => b.startTime - a.startTime)
-      .find((r) => r.phase === "confirmed" && mine(r)) ??
-    null
-  if (!speaking) return null
-  const deposit = depositOf(own, speaking.sipaAddress)
-  return !deposit || isUnfundedSipaDeposit(deposit) || refundedAwaitingPayment(own, speaking)
-    ? speaking
-    : null
-}
 
 export interface RegistrationDepositEntry {
   ts: number
@@ -169,8 +100,8 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const feeOwed = committedFee ?? schedule?.fee
   // The floor decides whether the deposit is taken; the asked total is what a row still waiting for
   // one quotes.
-  const kind = quotedRegistrationKind(terms?.feeWaived, schedule)
-  const quote = registrationQuote(schedule, kind)
+  const kind = quotedRegistrationKind(askRules, terms?.feeWaived, schedule)
+  const quote = registrationQuote(askRules, schedule, kind)
   const { credit, short } = registrationDepositCredit({ gross, floor: quote.floor, feeOwed })
   // A short deposit credits nothing, so the row names what was deposited, unsigned, the way the
   // rail's own rows name a deposit no sweep will move. An unpriceable one names it the same way.

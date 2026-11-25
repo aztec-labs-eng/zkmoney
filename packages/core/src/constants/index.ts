@@ -658,7 +658,7 @@ const _env = (name: string): string | undefined =>
   typeof process !== "undefined" ? process.env[name] : undefined
 
 // TODO: This is annoying we have all of these, they need to be cleaned and unified
-export const TESTNET_NODE_URL = "https://testnet-v5-archive.rpc2.aztec-labs.com"
+export const TESTNET_V6_NODE_URL = "https://testnet-v6.rpc2.aztec-labs.com"
 
 export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 
