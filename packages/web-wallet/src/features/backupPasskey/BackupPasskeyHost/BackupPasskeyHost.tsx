@@ -23,7 +23,7 @@ import { holdSigningFlow } from "../../../lib/passkeyTelemetry"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import { handOffAccount, useSession } from "../../../session/session"
 import { Opened, useScreenFlow } from "../../../ui/useScreenFlow"
-import { useSponsoredAllowance } from "../../allowance/useSponsoredAllowance"
+import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
 import type { StrandedToken } from "@obsidion/wallet-features/flows/deposit/strandedToken"
@@ -117,8 +117,8 @@ function EntryReads({
   laptop: boolean
   children: (entry: EntryInput, refresh: () => void) => ReactNode
 }) {
-  const allowance = useSponsoredAllowance()
   const session = useSession()
+  const allowance = useSponsoredAllowance(session)
   const account = useStore(session.identity, (s) => s.value?.address)
   const chain = useBackupEntryFacts(session, verified, {
     holdings: useOldVersionHoldings(),

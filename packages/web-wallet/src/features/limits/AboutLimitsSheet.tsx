@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Modal } from "../../ui/Modal"
-import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"
+import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
 import type { SipaCapacityKey } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { AboutLimitsContent, type LimitsDetails } from "./AboutLimitsContent"
@@ -106,7 +106,7 @@ function PolicyAndCapacitySheet({
 
 /** Adds the signed-in account's allowance, which needs the account context. */
 function AccountAboutLimitsSheet(props: WalletSheetProps) {
-  const { snapshot, refresh } = useSponsoredAllowance()
+  const { snapshot, refresh } = useSponsoredAllowance(useSession())
   return (
     <PolicyAndCapacitySheet
       {...props}

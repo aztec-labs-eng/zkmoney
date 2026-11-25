@@ -1060,7 +1060,6 @@ declare module "@obsidion/front-core" {
     vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>
     recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
-    sponsoredAllowance: SponsoredAllowance | null
   }
   interface SessionTasks {
     sipaBroadcasts: Task
