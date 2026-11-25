@@ -4,7 +4,8 @@
  * for a person with a link to finish in zk.money. It imports only its own directory: `vercel build`
  * compiles it from the deploy's trusted checkout, so the card and the wallet check the link in full.
  */
-import copy from "./_donation-card.copy"
+// Vercel runs each file as Node ESM, which needs the extension.
+import copy from "./_donation-card.copy.js"
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 /** The SDK caps a title at 31 bytes and terms at 300; these caps only bound what is templated. */
