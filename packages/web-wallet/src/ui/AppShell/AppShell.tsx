@@ -47,7 +47,6 @@ import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
-import { RECEIVE_FROM_TOP_BAR } from "../../features/receive/receiveView"
 import { useReceivedRequestCount } from "../../features/requests/receivedRequestCount"
 import { NonContactRequestsBadge } from "../../features/requests/NonContactRequestsScreen"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
@@ -218,18 +217,13 @@ export function SidebarLayout({
     },
     onDestination: handoff,
   })
-  // New request opened from the top bar's code button shows no back arrow on a desktop, where the bar
-  // stays in reach; a phone keeps it.
-  const receive = useCallback(
-    (state?: typeof RECEIVE_FROM_TOP_BAR) => {
-      setNotificationsOpen(false)
-      if (awaitingActivation) navigate("/deposit")
-      // Locked, nothing can tell yet whether the upgrade comes first: the route asks once unlocked.
-      else if (!unlocked) navigate("/receive", { state })
-      else guard("receive", () => navigate("/receive", { state }))
-    },
-    [awaitingActivation, navigate, setNotificationsOpen, guard, unlocked],
-  )
+  const receive = useCallback(() => {
+    setNotificationsOpen(false)
+    if (awaitingActivation) navigate("/deposit")
+    // Locked, nothing can tell yet whether the upgrade comes first: the route asks once unlocked.
+    else if (!unlocked) navigate("/receive")
+    else guard("receive", () => navigate("/receive"))
+  }, [awaitingActivation, navigate, setNotificationsOpen, guard, unlocked])
   const openReceive = useCallback<ShellAction>(() => receive(), [receive])
   const openScanShare = scanShare.open
   const openScanner = useCallback<ShellAction>(
@@ -467,7 +461,7 @@ export function SidebarLayout({
       variant="outline"
       icon="qr-code-line"
       ariaLabel={copy.receiveCode}
-      onClick={() => receive(RECEIVE_FROM_TOP_BAR)}
+      onClick={receive}
     />
   )
 

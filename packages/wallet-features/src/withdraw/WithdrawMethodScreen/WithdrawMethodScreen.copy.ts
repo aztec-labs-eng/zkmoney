@@ -1,5 +1,6 @@
 export default {
   title: "Withdraw",
+  back: "Back",
   fresh: {
     title: "To an Ethereum address",
     body: "Send to an address and add gas simultaneously.",

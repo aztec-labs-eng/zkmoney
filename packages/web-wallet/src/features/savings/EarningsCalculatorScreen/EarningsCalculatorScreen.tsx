@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { atOrBelow, PageHeader } from "@obsidion/web-ds"
+import { atOrBelow, SecondaryPage } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { useActionGuard } from "../../actionGate"
 import { useSession } from "../../../session/session"
@@ -20,7 +20,6 @@ import {
 } from "@obsidion/front-core"
 import { useSavings } from "../useSavings"
 import copy from "./EarningsCalculatorScreen.copy"
-import styles from "./EarningsCalculatorScreen.module.css"
 
 /** The calculator's page, under Savings. */
 export const SAVINGS_CALCULATOR_PATH = `${SAVINGS_PATH}/calculator`
@@ -50,11 +49,12 @@ function Calculator() {
   const [adding, setAdding] = useState<string>()
   return (
     <>
-      <div className={styles.page} data-testid="earnings-calculator">
-        <PageHeader
-          title={copy.title}
-          back={{ label: copy.back, style: "link", onClick: () => navigate(SAVINGS_PATH) }}
-        />
+      <SecondaryPage
+        title={copy.title}
+        back={{ label: copy.back, style: "link", onClick: () => navigate(SAVINGS_PATH) }}
+        width="wide"
+        testId="earnings-calculator"
+      >
         <EarningsCalculator
           apy={apy}
           combined={own !== undefined}
@@ -69,7 +69,7 @@ function Calculator() {
               : undefined
           }
         />
-      </div>
+      </SecondaryPage>
       {adding !== undefined && (
         <MoveFundsSheet
           direction="in"

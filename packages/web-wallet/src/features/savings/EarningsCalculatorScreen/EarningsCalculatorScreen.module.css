@@ -1,7 +1,0 @@
-.page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-24);
-  width: 100%;
-  max-width: var(--shell-content-width);
-}

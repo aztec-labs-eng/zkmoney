@@ -11,6 +11,8 @@ import {
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { useActionGuard } from "../../actionGate"
 import { AppMarks } from "../../../ui/AppMarks/AppMarks"
+import { PAYMENTS_PATH } from "../../../ui/navPaths"
+import { NEW_LINK_PATH, newLinkOpenedFrom } from "../../paylink/NewLinkScreen/NewLinkScreen"
 import copy from "./PaymentsScreen.copy"
 import styles from "./PaymentsScreen.module.css"
 
@@ -32,7 +34,11 @@ export function PaymentsScreen() {
         <FeatureCard
           title={copy.link.title}
           body={copy.link.body}
-          action={{ label: copy.link.action, onClick: open("link", "/links/new") }}
+          action={{
+            label: copy.link.action,
+            onClick: () =>
+              guard("link", () => navigate(NEW_LINK_PATH, newLinkOpenedFrom(PAYMENTS_PATH))),
+          }}
         />
       </FeatureCardRow>
       <Section>

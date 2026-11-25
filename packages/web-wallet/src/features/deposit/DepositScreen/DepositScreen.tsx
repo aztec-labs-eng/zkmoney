@@ -26,17 +26,17 @@ import { useStore } from "@obsidion/front-core/react"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
   ContactRow,
-  GradientText,
   Icon,
   RowChevron,
   PrimaryGradientButton,
   Spinner,
+  SecondaryPage,
 } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { useUserFlowActive } from "../../operations/useOperations"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent } from "../../../lib/analytics"
-import { writeClipboard } from "../../../ui/hooks"
+import { useBack, writeClipboard } from "../../../ui/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../../ui/format"
 import {
   useRegistrationEscalated,
@@ -202,6 +202,7 @@ export function DepositScreen(props: {
   start?: DepositStart
 }) {
   const owed = useOwedRegistration() !== null
+  const back = useBack("/")
   // Unknown while the withdrawals load: the screen waits rather than offer a plain deposit.
   const open = useOpenRegistration()
   const known = open === null || open.stage !== undefined
@@ -219,14 +220,14 @@ export function DepositScreen(props: {
     return <DepositCoinModal title={title} status={status} onClose={props.onClose} />
   }
   return (
-    <div className="ww-panel ww-deposit">
-      <div className={`ww-deposit__stealth ${styles.top}`}>
-        <GradientText size={24} weight={700}>
-          {title}
-        </GradientText>
-        {status}
-      </div>
-    </div>
+    <SecondaryPage
+      title={title}
+      back={{ label: depositCopy.back, onClick: back }}
+      width="form"
+      className="ww-deposit"
+    >
+      {status}
+    </SecondaryPage>
   )
 }
 
@@ -244,6 +245,7 @@ function DepositScreenBody({
   start?: DepositStart
 }) {
   const navigate = useNavigate()
+  const back = useBack("/")
   const session = useSession()
   const identity = useStore(session.identity).value
   const handle = identity?.handle
@@ -1292,8 +1294,12 @@ function DepositScreenBody({
 
   if (!owed)
     return (
-      <div className="ww-move-landing">
-        <h1>{depositCopy.landing.title}</h1>
+      <SecondaryPage
+        title={depositCopy.landing.title}
+        back={{ label: depositCopy.back, onClick: back }}
+        width="wide"
+        className="ww-move-landing"
+      >
         {claimingBlock || holdBlock || (
           <section className="ww-move-landing__wallets">
             <div className="ww-move-landing__intro">
@@ -1445,16 +1451,17 @@ function DepositScreenBody({
           />
         )}
         {otherSheets}
-      </div>
+      </SecondaryPage>
     )
 
   return (
-    <div className="ww-panel ww-deposit">
+    <SecondaryPage
+      title={depositCopy.title}
+      back={{ label: depositCopy.back, onClick: back }}
+      width="form"
+      className="ww-deposit"
+    >
       <div className={`ww-deposit__stealth ${styles.top}`}>
-        <GradientText size={24} weight={700}>
-          {depositCopy.title}
-        </GradientText>
-
         {claimingBlock || holdBlock || (
           <>
             <div className="ww-deposit__fields">
@@ -1537,6 +1544,6 @@ function DepositScreenBody({
       {choosingName && handle && (
         <ChooseNameSheet tag={handle} claim={claimName} onClose={() => setChoosingName(false)} />
       )}
-    </div>
+    </SecondaryPage>
   )
 }

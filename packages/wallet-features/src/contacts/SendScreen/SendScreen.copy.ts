@@ -1,5 +1,6 @@
 export default {
   title: "Send",
+  back: "Back",
   paylink: "Send via paylink",
   paylinkLine: {
     account: "Pay anyone via paylink. They'll need a zk.money account to claim.",

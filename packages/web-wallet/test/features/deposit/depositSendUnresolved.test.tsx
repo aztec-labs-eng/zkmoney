@@ -7,6 +7,7 @@ import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
 import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
+import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
 import { testScreenings } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -329,7 +330,9 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await sendUnresolved()
 
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
-    expect(container.querySelector(".ww-move-landing > h1")!.textContent).toBe("Deposit")
+    expect(container.querySelector(".zkm-page-header__title")!.textContent).toBe(
+      depositCopy.landing.title,
+    )
     expect(addressSheet()).toBeNull()
 
     await act(async () => byTestId("deposit-send-unresolved-restart")!.click())

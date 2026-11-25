@@ -32,7 +32,7 @@ import { useNameClaimPending } from "./features/registration/openRegistration"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen/OnboardingScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
-import { NewLinkScreen } from "./features/paylink/NewLinkScreen/NewLinkScreen"
+import { NewLinkScreen, newLinkOpener } from "./features/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
@@ -41,7 +41,7 @@ import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "./features/registration/askRules"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
-import { PaylinksScreen } from "./features/paylink/PaylinksScreen/PaylinksScreen"
+import { PAYLINKS_PATH, PaylinksScreen } from "./features/paylink/PaylinksScreen/PaylinksScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
@@ -59,6 +59,7 @@ import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell/AppShell"
 import { PortfolioScreen } from "./features/portfolio/PortfolioScreen/PortfolioScreen"
 import { PaymentsScreen } from "./features/payments/PaymentsScreen/PaymentsScreen"
+import { PAYMENTS_PATH } from "./ui/navPaths"
 import { InvestScreen } from "./features/invest/InvestScreen/InvestScreen"
 import { PotsScreen } from "./features/pots/PotsScreen/PotsScreen"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
@@ -302,6 +303,28 @@ export function ContactRoute() {
   )
 }
 
+/**
+ * New paylink as a modal over the page that opened it, named in route state, so Paylinks, Payments
+ * and Accounts stay behind it; Send, when no page is named.
+ */
+function NewLinkRoute() {
+  const from = newLinkOpener(useLocation().state)
+  return (
+    <>
+      {from === PAYLINKS_PATH ? (
+        <PaylinksScreen />
+      ) : from === PAYMENTS_PATH ? (
+        <PaymentsScreen />
+      ) : from === "/" ? (
+        <PortfolioScreen />
+      ) : (
+        <SendScreen />
+      )}
+      <NewLinkScreen />
+    </>
+  )
+}
+
 /** The wallet's router, opening on any route the pre-boot screen went to. */
 function AppRouter({ preBoot, children }: { preBoot: PreBoot; children: ReactNode }) {
   useState(() => preBoot.applyNavigation())
@@ -494,7 +517,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         )}
                                       </Route>
                                       <Route element={<ActionGate action="link" />}>
-                                        <Route path="links/new" element={<NewLinkScreen />} />
+                                        <Route path="links/new" element={<NewLinkRoute />} />
                                         <Route path="paylinks" element={<PaylinksScreen />} />
                                       </Route>
                                       <Route element={<ActionGate action="withdraw" />}>

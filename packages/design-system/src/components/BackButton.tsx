@@ -7,7 +7,7 @@ export interface BackButtonProps {
   testId?: string
 }
 
-/** The round back button before a page's title (Figma 586:37217, 2637:51110): a chevron in a ringed disc. */
+/** The round back button before a page's title (Figma 586:37217, 2637:51110): a left arrow in a ringed disc. */
 export function BackButton({ label, onClick, testId }: BackButtonProps) {
   return (
     <button
@@ -17,7 +17,7 @@ export function BackButton({ label, onClick, testId }: BackButtonProps) {
       onClick={onClick}
       data-testid={testId}
     >
-      <Icon name="chevron-left" size={16} />
+      <Icon name="arrow-left" size={16} />
     </button>
   )
 }

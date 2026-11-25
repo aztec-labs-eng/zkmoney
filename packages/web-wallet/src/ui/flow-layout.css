@@ -186,20 +186,12 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     box-sizing: border-box;
     overflow-wrap: anywhere;
   }
-  .ww-panel.ww-deposit {
-    padding: 24px 16px;
-  }
-  .ww-panel .ww-deposit__stealth {
-    flex: none;
-    overflow: visible;
-    padding: 24px 16px;
-  }
-  .ww-panel .ww-deposit__fact {
+  .ww-deposit .ww-deposit__fact {
     height: auto;
     min-height: 24px;
     gap: 12px;
   }
-  .ww-panel .ww-deposit__fact b {
+  .ww-deposit .ww-deposit__fact b {
     min-width: 0;
     overflow-wrap: anywhere;
     text-align: right;

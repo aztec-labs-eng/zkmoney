@@ -210,6 +210,7 @@
   --shell-nav-width: clamp(240px, 25vw, 300px); /* the side navigation: 300px from 1200px wide */
   --shell-topbar-height: 72px;
   --shell-content-width: 820px; /* a page's column inside the shell */
+  --page-form-width: 480px; /* a SecondaryPage form column, as Send and New request */
   --popover-width: 340px; /* a panel under its trigger, such as the Activity filters */
   --shell-aside-width: 244px; /* a card beside a page's lead card, such as Invite friends */
   --calendar-day-height: 30px; /* a MonthCalendar day and weekday cell */
