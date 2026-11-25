@@ -156,8 +156,6 @@ export default {
     connecting: "Connecting…",
     feeChanged: "The fee changed. Check the new amounts before confirming.",
     // Proposed copy, pending review.
-    terms: "Donation terms",
-    // Proposed copy, pending review.
     donateTitle: "Donate to {title}",
     // Proposed copy, pending review.
     donate: "Donate",

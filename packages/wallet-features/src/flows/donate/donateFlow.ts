@@ -29,7 +29,7 @@ export function donationWithdraw(
     amount: formatUnits(atomic, decimals),
     side: "to",
     speed: "standard",
-    donation: { title: link.title, terms: link.terms },
+    donation: { title: link.title },
   } satisfies WithdrawStart
 }
 

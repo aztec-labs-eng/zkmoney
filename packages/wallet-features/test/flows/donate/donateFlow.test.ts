@@ -50,7 +50,7 @@ describe("donate flow", () => {
       route: { chainId: 1, coin: "DAI" },
       amount: { text: "50", side: "to" },
       speed: "standard",
-      donation: { title: "SEAL", terms: LINK.terms },
+      donation: { title: "SEAL" },
     })
   })
 })

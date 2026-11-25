@@ -1186,16 +1186,6 @@ export function WithdrawFlow({
             arrivesInMinutes: v.arrivesIn,
           }}
         />
-        {s.donation?.terms && (
-          <a
-            className={styles.terms}
-            href={s.donation.terms}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {copy.review.terms}
-          </a>
-        )}
         {blockers}
         {s.review.changed && (
           <Warning title={copy.review.feeChanged} testId="withdraw-fee-changed" />

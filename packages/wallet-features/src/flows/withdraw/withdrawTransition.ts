@@ -18,10 +18,9 @@ export interface WithdrawSent {
   localId?: string
 }
 
-/** A donation link's withdrawal: its title and terms. Its recipient, network and coin are locked. */
+/** A donation link's withdrawal: its title. Its recipient, network and coin are locked. */
 export interface WithdrawDonation {
   title: string
-  terms?: string
 }
 
 export interface WithdrawState extends WithdrawQuoteState {
