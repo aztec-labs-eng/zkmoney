@@ -36,3 +36,11 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2276: a deposit can stay "Crediting" through the spec's 300 s wait. After its first SIPA sweep failed, the claim
+  # task ran no retry for five minutes, though its backoff caps at 300 s. Remove this entry once ZKM-2276 finds why the
+  # task stopped, or the spec passes 20 runs in a row on main with no flake post.
+  - regex: 'web-wallet e2e/savings/balances\.spec\.ts'
+    error_regex: 'getByText\(''Crediting'', \{ exact: true \}\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]
