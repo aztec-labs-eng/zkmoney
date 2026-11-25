@@ -79,6 +79,7 @@ export type Lookup =
   | { kind: "looking-up" }
   | { kind: "add-offer"; tag: string; address: string }
   | { kind: "not-found" }
+  | { kind: "not-upgraded"; tag: string }
   | { kind: "failed"; failure: EngineFailure }
 
 export function lookupOf(
@@ -96,6 +97,8 @@ export function lookupOf(
         : { kind: "looking-up" }
     case "unknown":
       return current ? { kind: "not-found" } : { kind: "looking-up" }
+    case "notUpgraded":
+      return current ? { kind: "not-upgraded", tag: looked.tag } : { kind: "looking-up" }
     case "invalid":
       return { kind: "not-found" }
     case "failed":

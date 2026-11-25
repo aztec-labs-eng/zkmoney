@@ -22,6 +22,8 @@ export interface FoundTag {
   payable: boolean
   /** The account it names, when it is payable. */
   address?: string
+  /** It names an account still on a retired rollup, which a payment would not reach. */
+  notUpgraded?: true
 }
 
 export interface Payment {

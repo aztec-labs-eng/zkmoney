@@ -27,11 +27,7 @@ import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
 import { OperationHandOff } from "../../operations/OperationHandOff"
-import {
-  RecipientNotUpgradedError,
-  runContactPay,
-  type PayStage,
-} from "@obsidion/wallet-features/flows/contacts/contactPay"
+import { runContactPay, type PayStage } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
@@ -306,7 +302,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       }
       outcome.finish()
       // Nothing was sent and nothing failed: the sheet shows the hint.
-      if (e instanceof RecipientNotUpgradedError) {
+      if (e instanceof WalletError && e.code === "contact.notUpgraded") {
         setRefused(true)
         setPhase("confirm")
         return

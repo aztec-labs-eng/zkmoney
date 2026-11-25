@@ -7,6 +7,7 @@ import {
   NO_SERVICE,
   parseRequestAmount,
   serviceStatus,
+  WalletError,
   type ReceiveCodes,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -21,10 +22,7 @@ import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import {
-  RecipientNotUpgradedError,
-  requestFromContact,
-} from "@obsidion/wallet-features/flows/contacts/contactPay"
+import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import { errorCopy } from "../../errors/catalog"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
@@ -155,7 +153,7 @@ export function ReceiveScreen() {
       await clearAmount().catch((err) => console.warn("[receive] code not cleared:", err))
       navigate(REQUESTS_PATH)
     } catch (e) {
-      if (e instanceof RecipientNotUpgradedError) {
+      if (e instanceof WalletError && e.code === "contact.notUpgraded") {
         setSendHint(recipientNotUpgradedCopy.requestHint(contact))
       } else {
         setSendError(

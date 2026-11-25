@@ -142,9 +142,8 @@ export function openPayments(deps: PaymentsDeps): Payments {
       const tag = normalizeTag(input)
       if (!tag) throw new WalletError("name.invalid", `"${input}" is not a name`)
       const found = await deps.resolveTag(tag)
-      return found.status === "resolved"
-        ? { tag, payable: true, address: found.l2Address }
-        : { tag, payable: false }
+      if (found.status === "resolved") return { tag, payable: true, address: found.l2Address }
+      return { tag, payable: false, ...(found.status === "staleRollup" && { notUpgraded: true }) }
     },
 
     async send({ amount, tag, note }) {

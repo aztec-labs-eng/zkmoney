@@ -69,10 +69,10 @@ describe("finding a name", () => {
       found: { tag: "carol", payable: false },
     },
     {
-      name: "a name on another rollup",
+      name: "a name whose account has not upgraded",
       tag: "bob",
       over: { resolveTag: stale },
-      found: { tag: "bob", payable: false },
+      found: { tag: "bob", payable: false, notUpgraded: true },
     },
   ])("says whether $name can be paid, and which account it names", async ({ tag, over, found }) => {
     expect(await payments(over).made.findTag({ tag })).toEqual(found)

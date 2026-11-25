@@ -26,7 +26,6 @@ import {
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
@@ -50,14 +49,6 @@ export interface ContactSendReads {
 
 const READS: ContactSendReads = { trackSubmission }
 
-/** The recipient's tag is still on a retired rollup, so funds sent now would not reach them. */
-export class RecipientNotUpgradedError extends Error {
-  constructor(readonly tag: string) {
-    super(recipientNotUpgradedCopy.title(tag))
-    this.name = "RecipientNotUpgradedError"
-  }
-}
-
 /**
  * Whether `tag` has upgraded, read from the cached manifest before the user enters an amount. A
  * failed read answers true: the commit-time resolution is the guard.
@@ -75,7 +66,8 @@ export async function recipientUpgraded(
 
 async function resolveContact(session: Pick<ContactSession, "page">, tag: string) {
   const resolved = await resolveTagForCommit(session.page, tag)
-  if (resolved.status === "staleRollup") throw new RecipientNotUpgradedError(tag)
+  if (resolved.status === "staleRollup")
+    throw new WalletError("contact.notUpgraded", `@${tag}`, { data: { tag } })
   if (resolved.status !== "resolved")
     throw new WalletError("contact.unregistered", `@${tag}`, { data: { tag } })
   return resolved
