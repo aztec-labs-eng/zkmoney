@@ -13,9 +13,9 @@
 #                                        resources, which bootstrap.sh's test_cmds joins to the hash
 #   scripts/test-cmds.sh --kind isolated the reader provisioner's suites (ci-full only, never in the default listing),
 #                                        which install psql and a server in a container of their own
-#   scripts/test-cmds.sh --kind app      the app e2e suites moved from Oxide and the relayer's anvil suites (ci-full
-#                                        only, never in the default listing), each on its own anvil in a container of its
-#                                        own
+#   scripts/test-cmds.sh --kind app      the app e2e suites moved from Oxide and the relayer's and app-client's anvil
+#                                        suites (ci-full only, never in the default listing), each on its own anvil in a
+#                                        container of its own
 #
 # Assumes a built checkout (./bootstrap.sh, the Makefile's build): a kind's commands need only what the Makefile builds
 # before that kind's -tests target, and so does listing them.
@@ -121,8 +121,6 @@ medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/sheetScro
 
 // The L1 contracts' forge suite, and their format and generated-test checks, on Foundry as sandbox-env's test:native.
 medium.push(runTest("packages/l1-contracts", "test:forge"), runTest("packages/l1-contracts", "check:forge"))
-// app-client's suites that start anvil, on Foundry as the forge suite.
-medium.push(runTest("packages/app-client", "test:anvil"))
 
 // wallet-features bundled with Metro and compiled with hermesc, as the React Native app runs it. hermesc ships no Linux
 // arm64 build, so such a host leaves the check out; run there by hand, the script says why it can't.
@@ -177,9 +175,10 @@ if (kind === "app") {
   slow.push(
     `:ISOLATE=1:NET=1:CPUS=8:MEM=32g:TMPFS_SIZE=8g:TIMEOUT=3600s ${runTest("packages/app-e2e", "src/inter_rollup.migration.ts")}`,
   )
-  // The relayer's suites that start their own anvil, on the toolchain's anvil as the suites above.
-  for (const file of await vitestFiles(`${root}/packages/backend/oxide-relayer`, ["-c", "vitest.anvil.config.ts"]))
-    medium.push(`:ISOLATE=1:CPUS=4:TIMEOUT=900s ${runTest("packages/backend/oxide-relayer", file)}`)
+  // The relayer's and app-client's suites that start their own anvil, on the toolchain's anvil as the suites above.
+  for (const pkg of ["packages/backend/oxide-relayer", "packages/app-client"])
+    for (const file of await vitestFiles(`${root}/${pkg}`, ["-c", "vitest.anvil.config.ts"]))
+      medium.push(`:ISOLATE=1:CPUS=4:TIMEOUT=900s ${runTest(pkg, file)}`)
 }
 
 const wanted = (cmd) => filters.length === 0 || filters.some((f) => cmd.includes(f))
