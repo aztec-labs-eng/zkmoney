@@ -150,10 +150,7 @@ export interface BackupScreenInput {
   now: number
 }
 
-/**
- * Where an attempt is on the tracker. Step 1 saves the backup, 2 approves it, 3 pays and approves
- * the move with the same prompt, and 4 waits on the network and moves the funds.
- */
+/** Where an attempt is within its tracker step, `BackupProgress.step`. */
 export type BackupStage =
   | "sign"
   | "publish"
@@ -185,7 +182,11 @@ export type BackupMoveRow =
   | { kind: "funds" | "main" | "savings" | "other"; state: MoveRowState }
 
 export interface BackupProgress {
-  /** The tracker's row: 2 approves and pays, 3 waits on the network, 4 moves. */
+  /**
+   * The tracker's current row of four: 1 saves the backup, 2 approves it and pays, its one prompt
+   * also authorizing the move, 3 waits on the network, and 4 moves the funds. Row 1 is done before an
+   * attempt has progress.
+   */
   step: 2 | 3 | 4
   stage: BackupStage
   /** Open paylinks taken back, while one has yet to land. */

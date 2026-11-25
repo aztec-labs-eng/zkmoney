@@ -21,7 +21,7 @@ const MINUTE = 60_000
 /** Whole minutes, rounded up the way the time left is, so it never reads past its bound. */
 export const minutes = (ms: number) => Math.ceil(ms / MINUTE)
 
-/** "Step N of 4", N the tracker's current row: every sheet of the add counts its step here. */
+/** "Step N of 4", N the tracker's current row (`BackupProgress.step`). */
 export const stepCounter = ({ step }: Pick<BackupProgress, "step">) => fmt(copy.progress, { step })
 
 /** The add's four rows by name, the same on every sheet; each says when it is under way or done. */

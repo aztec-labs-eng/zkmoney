@@ -88,7 +88,7 @@
     {
       "action": "screenshot",
       "file": "b8-move-funds.png",
-      "state": "B8: step 3, pay and approve the move, the driver waits for the funding"
+      "state": "B8: step 2, pay and approve the move, the driver waits for the funding"
     },
     {
       "action": "scroll",
@@ -98,7 +98,7 @@
     {
       "action": "screenshot",
       "file": "b8-move-funds-end.png",
-      "state": "B8: step 3, scrolled to the sheet's end"
+      "state": "B8: step 2, scrolled to the sheet's end"
     },
     {
       "action": "goto",
@@ -121,7 +121,7 @@
     {
       "action": "screenshot",
       "file": "b8-move-funds-tip-short.png",
-      "state": "B8: step 3, the tip does not fit, so Standard"
+      "state": "B8: step 2, the tip does not fit, so Standard"
     },
     {
       "action": "goto",
