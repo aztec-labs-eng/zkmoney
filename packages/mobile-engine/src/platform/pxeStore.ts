@@ -6,9 +6,9 @@ export interface PxeStore {
 }
 
 /**
- * The PXE's data: kv-sqlite through @aztec-foundation/react-native, named by rollup so a new chain
- * opens a new database, and encrypted with `key` when there is one. The store takes the key's
- * buffer, which detaches. A failed open rejects, so the app sees it.
+ * The PXE's data: labs' kv store on op-sqlite, in the app's data directory, named by rollup so a new
+ * chain opens a new database, and encrypted with `key` (SQLCipher) when there is one. The store zeroes
+ * the key once SQLCipher has it. A failed open rejects, so the app sees it.
  */
 export async function openPxeStore(rollupAddress: string, key?: Uint8Array): Promise<PxeStore> {
   const store = await AztecSQLiteOPFSStore.open(
