@@ -1,6 +1,5 @@
 export default {
   title: "Account protection",
-  levels: { poor: "Poor", good: "Good", excellent: "Excellent" },
   poor: "Your only passkey is on this security key. Lose it and you lose your account.",
   // Proposed copy, pending review: a device-bound passkey that isn't a security key, such as
   // Windows Hello.
