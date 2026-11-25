@@ -21,7 +21,7 @@ function utmParams(querystring) {
   return parts;
 }
 
-// /d?to=<address>&title=<title>[&terms=<url>][&amount=<dollars>]: the page X frames as a Player Card
+// /d?to=<address>[&title=<title>][&terms=<url>][&amount=<dollars>]: the page X frames as a Player Card
 // (the site's /xcard/donate/index.html: S3 serves no folder index), with a link to finish in the wallet. The card and the wallet check
 // the link in full; these caps only bound what is templated.
 const DONATION_FIELDS = ['to', 'title', 'terms', 'amount'];
@@ -58,7 +58,7 @@ function donationQuery(querystring) {
   DONATION_FIELDS.forEach(function (name) {
     fields[name] = decoded(querystring, name);
   });
-  if (!ADDRESS.test(fields.to) || !fields.title || fields.title.length > MAX_TITLE) return '';
+  if (!ADDRESS.test(fields.to) || fields.title.length > MAX_TITLE) return '';
   if (fields.terms.length > MAX_TERMS) fields.terms = '';
   if (!AMOUNT.test(fields.amount)) fields.amount = '';
   return DONATION_FIELDS.filter(function (name) {

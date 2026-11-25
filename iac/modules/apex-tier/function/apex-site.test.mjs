@@ -41,6 +41,7 @@ test("writes the player card for the link's query, and the wallet link beside it
   assert.equal(card["twitter:image"], `${APEX}/xcard/donate-poster.png`)
   assert.match(response.body, new RegExp(`href="${WALLET}/d\\?${query.replace(/[.?]/g, "\\$&")}"`))
   assert.equal(share({ to: TO, title: "SEAL" }, "HEAD").body, "")
+  assert.match(share({ to: TO }).body, new RegExp(`/xcard/donate/index\\.html\\?to=${TO}"`))
   const www = share({ to: TO, title: "SEAL" }, "GET", "www.staging.zk.money")
   assert.equal(www.statusCode, 301)
   assert.equal(www.headers.location.value, `${APEX}/d?to=${TO}&title=SEAL`)
