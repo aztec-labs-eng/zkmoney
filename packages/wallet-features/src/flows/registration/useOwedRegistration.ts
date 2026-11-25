@@ -1,4 +1,4 @@
-import type { Page, Session } from "@obsidion/front-core/headless"
+import type { Page, RegistrationRecovery, Session } from "@obsidion/front-core/headless"
 import { owedRecord, owedRegistration, type OwedRegistration } from "./owedRegistration"
 import { useDepositAdmission } from "./useDepositAdmission"
 import { useOpenRegistration } from "./useOpenRegistration"
@@ -8,10 +8,10 @@ import { useRegistrationTerms } from "./useRegistrationTerms"
 
 /** The open registration while it owes its deposit, null otherwise. */
 export function useOwedRegistration(
-  session: Pick<
-    Session,
-    "registrations" | "sipaDeposits" | "withdrawals" | "identity" | "page" | "registrationRecovery"
-  > & { page: Pick<Page, "platform" | "wallClock"> },
+  session: Pick<Session, "registrations" | "sipaDeposits" | "withdrawals" | "identity" | "page"> & {
+    registrationRecovery: RegistrationRecovery
+    page: Pick<Page, "platform" | "wallClock">
+  },
 ): OwedRegistration | null {
   const record = owedRecord(useOpenRegistration(session))
   const terms = useRegistrationTerms(session, record?.account, record?.tag)

@@ -1,5 +1,5 @@
 /** The sponsored rail's readiness as the session's `sponsoredRail` query answers it, for views. */
-import { railPendingOf, type Session } from "@obsidion/front-core/headless"
+import { railPendingOf, type RailQuery } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 
 /**
@@ -8,7 +8,9 @@ import { useStore } from "@obsidion/front-core/react"
  */
 export function useSponsoredRailPending({
   railPending,
-}: Pick<Session, "railPending">): boolean | undefined {
+}: {
+  railPending: RailQuery
+}): boolean | undefined {
   return useStore(railPending, (s) => {
     const waiting = railPendingOf(s)
     return waiting === undefined ? undefined : waiting !== false
@@ -16,7 +18,7 @@ export function useSponsoredRailPending({
 }
 
 /** The last read failed: pending above means unknown, not a registration on its way. */
-export function useSponsoredRailReadFailed({ railPending }: Pick<Session, "railPending">): boolean {
+export function useSponsoredRailReadFailed({ railPending }: { railPending: RailQuery }): boolean {
   return useStore(railPending, (s) => {
     const waiting = railPendingOf(s)
     return !!waiting && waiting.pending === "read-error"

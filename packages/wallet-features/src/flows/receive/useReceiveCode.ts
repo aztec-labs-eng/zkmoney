@@ -29,6 +29,8 @@ import {
   type PaidCode,
 } from "./watchRequestPayment"
 import { walletCodeDeps } from "./walletCodeDeps"
+import type { SipaAddresses } from "../deposit/sipaAddresses"
+import type { sipaPipeline } from "../deposit/sipaTasks"
 
 /** How often a failed or address-less code is retried. */
 const POLL_MS = 10_000
@@ -43,15 +45,15 @@ export function useReceiveCode(
     Session,
     | "identity"
     | "sipaDeposits"
-    | "sipaAddresses"
     | "receiveCodes"
     | "token"
     | "contractService"
     | "network"
     | "transfers"
-    | "sipaPipeline"
     | "wake"
   > & {
+    sipaAddresses: SipaAddresses | null
+    sipaPipeline: ReturnType<typeof sipaPipeline> | null
     page: Pick<Page, "now" | "networkId" | "pace" | "platform">
     requests: Requests
     tasks: { sipaCheck: Task | null }

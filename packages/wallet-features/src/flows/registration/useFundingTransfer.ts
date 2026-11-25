@@ -1,9 +1,9 @@
 import {
   memoryStore,
+  type fundingTransfers,
   type PendingRegistrationRecord,
   type QueryState,
   type RegistrationFunding,
-  type Session,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import { useState } from "react"
@@ -16,7 +16,7 @@ import { useState } from "react"
  * reading as nothing funded; null once the read lands on an address nothing has reached.
  */
 export function useFundingTransfer(
-  { fundingTransfers }: Pick<Session, "fundingTransfers">,
+  session: { fundingTransfers: ReturnType<typeof fundingTransfers> },
   record: PendingRegistrationRecord | null,
 ) {
   const [unread] = useState(
@@ -24,6 +24,6 @@ export function useFundingTransfer(
       memoryStore<QueryState<RegistrationFunding | null>>({ status: "pending", refreshing: false })
         .readonly,
   )
-  const funding = useStore(record ? fundingTransfers.of(record) : unread)
+  const funding = useStore(record ? session.fundingTransfers.of(record) : unread)
   return funding.status === "ready" ? funding.value : undefined
 }

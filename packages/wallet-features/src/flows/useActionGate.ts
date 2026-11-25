@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef } from "react"
 import {
   balanceMovingNow,
   type BackupRotations,
-  type Session,
+  type RailQuery,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
@@ -34,9 +34,11 @@ import { useSponsoredRailPending } from "./registration/useSponsoredRailPending"
 
 /** What the gate reads: the account and its registration, the rail, the rotations and the lock. */
 export type ActionSession = OpenRegistrationReads &
-  Pick<Session, "railPending"> &
   Parameters<typeof useBalanceMoving>[0] &
-  Parameters<typeof useRecordState>[0] & { page: UpgradeLockPage }
+  Parameters<typeof useRecordState>[0] & {
+    railPending: RailQuery
+    page: UpgradeLockPage
+  }
 
 export function useActionState(session: ActionSession, demo: boolean): ActionState {
   const identity = useStore(session.identity).value
