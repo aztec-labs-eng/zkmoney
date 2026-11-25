@@ -3,7 +3,7 @@ import { getAddress, http, type Hex } from "viem"
 import { foundry } from "viem/chains"
 import { createConfig, mock, type Config } from "wagmi"
 import { connect } from "wagmi/actions"
-import { openL1Wallet } from "../../src/session/l1Wallet"
+import { l1Account, openL1Wallet } from "../../src/session/l1Wallet"
 import type { L1Wallet } from "@obsidion/front-core"
 
 const A = getAddress(`0x${"a1".repeat(20)}`)
@@ -105,5 +105,23 @@ describe("openL1Wallet: connectAnother", () => {
     const next = l1.connectAnother(() => {}, shown, ended.signal)
     ended.abort()
     await expect(next).resolves.toBeUndefined()
+  })
+})
+
+describe("l1Account", () => {
+  it("reads the connected account, and reports each change with the one it replaced", () => {
+    const account = l1Account(wagmi)
+    const reports: [Hex | undefined, Hex | undefined][] = []
+    const unwatchAccount = account.watch((address, before) => reports.push([address, before]))
+    expect(account.address()).toBe(A)
+    walletSwitched([B, A])
+    // A chain switch is reported with the same account on both sides.
+    connector().emitter.emit("change", { chainId: 1 })
+    unwatchAccount()
+    walletSwitched([C])
+    expect(reports).toEqual([
+      [B, A],
+      [B, B],
+    ])
   })
 })

@@ -168,6 +168,15 @@ export async function getL1Clients(wagmi: Config, chainId: number, from?: Hex): 
   return { walletClient, account, chain }
 }
 
+/** wagmi's connected account: its address now, and each report of it, `before` the one it replaced. */
+export function l1Account(wagmi: Config) {
+  return {
+    address: () => getAccount(wagmi).address,
+    watch: (onChange: (address: Hex | undefined, before: Hex | undefined) => void) =>
+      watchAccount(wagmi, { onChange: ({ address }, before) => onChange(address, before.address) }),
+  }
+}
+
 /** True when the wallet is connected on another chain than `expectedChainId`. */
 export const wrongChain = (view: L1WalletView, expectedChainId: number | undefined): boolean =>
   expectedChainId != null && view.chainId != null && view.chainId !== expectedChainId

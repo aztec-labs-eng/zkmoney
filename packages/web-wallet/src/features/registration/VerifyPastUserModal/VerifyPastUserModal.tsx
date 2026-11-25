@@ -16,7 +16,9 @@ import { useL1Wallet } from "../../../session/useL1Wallet"
 import type { ChosenNameClaim } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
 import { PastUserAddressInput } from "../PastUserAddressInput/PastUserAddressInput"
 import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/usePastUserCheck"
-import { openVerifyPastUserFlow } from "../verifyPastUserFlow"
+import { openVerifyPastUserFlow } from "@obsidion/wallet-features/flows/registration/verifyPastUserFlow"
+import { l1Account } from "../../../session/l1Wallet"
+import { lookupPastUser } from "../../../platform/pastUser/pastUserProver"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/registration/VerifyPastUserModal/VerifyPastUserModal.copy"
@@ -75,7 +77,15 @@ export function VerifyPastUserModal(props: {
   const { pastUser } = session
   const setVerifyOpen = pastUser.setOpen
   const flow = useScreenFlow({ connect: wallet.connect }, (latest) =>
-    openVerifyPastUserFlow({ session, wagmi: wallet.wagmi, claim: props.claim }, latest),
+    openVerifyPastUserFlow(
+      {
+        session,
+        l1Account: l1Account(wallet.wagmi),
+        claim: props.claim,
+        lookup: (address) => lookupPastUser(session.page.config, address),
+      },
+      latest,
+    ),
   )
   const { address, lookup, claiming, error: claimError } = useStore(flow.view)
 

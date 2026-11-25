@@ -171,7 +171,6 @@ export default migrated({
     "test/features/registration/tagPickFlow.test.ts",
     "test/features/registration/nameAvailability.test.ts",
     "test/features/onboarding/signupTagField.test.ts",
-    "test/features/registration/verifyPastUserFlow.test.ts",
     "test/features/identity/creationProbe.test.ts",
     "test/features/identity/movedAccount.test.ts",
     "test/features/identity/movedAccountLine.test.tsx",
