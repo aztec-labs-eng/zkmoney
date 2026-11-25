@@ -314,7 +314,6 @@
     },
     "donationCard": {
       "refreshSeconds": 60,
-      "logRpcUrl": "https://mainnet.gateway.tenderly.co",
       "logWindowBlocks": 10000
     }
   }

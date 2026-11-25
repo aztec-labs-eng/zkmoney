@@ -116,7 +116,7 @@ function fakeL1(state: { head: bigint; donations: bigint[] }) {
 }
 
 describe("the card's source", () => {
-  it("without a features document, reads a minute apart in 10,000-block spans on the network's gateway", async () => {
+  it("without a build RPC or features document, reads a minute apart in 10,000-block spans on the profile's RPC", async () => {
     const gateway = fakeL1({ head: DEPLOYED + 25_000n + SETTLED_BLOCKS, donations: [] })
     const rpcs: string[] = []
     const source = await cardSource(LINK, PROFILE_URL, {
@@ -127,24 +127,20 @@ describe("the card's source", () => {
     expect(source.refreshMs).toBe(60_000)
     await source.total()
     expect(gateway.ranges).toHaveLength(3)
-    expect(rpcs).toEqual(["https://mainnet.gateway.tenderly.co"])
+    expect(rpcs).toEqual([PROFILE.versions["0.0.1"].l1RpcUrl])
   })
 
-  it("takes its refresh, log RPC and span from the tier's features document", async () => {
+  it("reads logs through the build's RPC, with refresh and span from the features document", async () => {
     const gateway = fakeL1({ head: DEPLOYED + 25_000n + SETTLED_BLOCKS, donations: [] })
     const rpcs: string[] = []
-    const donationCard = {
-      refreshSeconds: 120,
-      logRpcUrl: "https://logs.example",
-      logWindowBlocks: 50_000,
-    }
     const source = await cardSource(LINK, PROFILE_URL, {
-      fetch: fakeFetch({ donationCard }),
+      l1RpcUrl: "https://keyed.example",
+      fetch: fakeFetch({ donationCard: { refreshSeconds: 120, logWindowBlocks: 50_000 } }),
       l1: (url) => (rpcs.push(url), gateway.l1),
     })
     expect(source.refreshMs).toBe(120_000)
     await source.total()
     expect(gateway.ranges).toHaveLength(1)
-    expect(rpcs).toEqual(["https://logs.example"])
+    expect(rpcs).toEqual(["https://keyed.example"])
   })
 })

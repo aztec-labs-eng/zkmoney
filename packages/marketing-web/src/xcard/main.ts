@@ -54,7 +54,10 @@ mountDonateCard({
   link: donationFromQuery(params),
   amount: parseDollars(params.get("amount")),
   walletOrigin: `https://wallet.${tier}`,
-  source: (link) => import("./cardSource").then(({ cardSource }) => cardSource(link, profileUrl)),
+  source: (link) =>
+    import("./cardSource").then(({ cardSource }) =>
+      cardSource(link, profileUrl, { l1RpcUrl: import.meta.env.VITE_L1_RPC_URL }),
+    ),
   openTab: (url) => {
     const tab = window.open(url, "_blank")
     if (tab) tab.opener = null

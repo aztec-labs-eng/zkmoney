@@ -20,11 +20,6 @@ import {
 } from "@obsidion/sdk/donation"
 import { createPublicClient, erc20Abi, http, type PublicClient } from "viem"
 
-/** RPCs that serve the old logs a total reads; the profiles' own L1 RPCs serve none. */
-const LOG_RPC_URLS: Partial<Record<string, string>> = {
-  mainnet: "https://mainnet.gateway.tenderly.co",
-  testnet: "https://sepolia.gateway.tenderly.co",
-}
 /** The span most public RPCs allow one log read. */
 const LOG_WINDOW_BLOCKS = 10_000
 const REFRESH_SECONDS = 60
@@ -43,7 +38,12 @@ export type CardL1 = Pick<PublicClient, "getBlockNumber" | "getLogs" | "readCont
 export async function cardSource(
   link: DonationLink,
   profileUrl: string,
-  deps: { fetch?: typeof fetch; l1?: (url: string) => CardL1 } = {},
+  deps: {
+    /** The build's keyed L1 RPC, which serves logs back to the deployment; else the profile's. */
+    l1RpcUrl?: string
+    fetch?: typeof fetch
+    l1?: (url: string) => CardL1
+  } = {},
 ): Promise<CardSource> {
   const fetchImpl = deps.fetch ?? fetch
   const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
@@ -65,7 +65,7 @@ export async function cardSource(
     expectedGitSha: version.oxide.expectedGitSha,
     fetchImpl,
   })
-  const rpcUrl = tuning?.logRpcUrl ?? LOG_RPC_URLS[profile.network] ?? version.l1RpcUrl
+  const rpcUrl = deps.l1RpcUrl || version.l1RpcUrl
   const l1 = deps.l1?.(rpcUrl) ?? createPublicClient({ transport: http(rpcUrl) })
   const source = donationSource(tuple)
   const decimals =

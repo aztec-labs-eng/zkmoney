@@ -67,6 +67,9 @@ jobs:
       - run: pnpm --filter @obsidion/marketing-web typecheck
       - run: pnpm --filter @obsidion/marketing-web test
       - run: pnpm --filter @obsidion/marketing-web build
+        env:
+          # The donation card reads Ethereum logs through the wallet's keyed RPC; the profile's is pruned.
+          VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:

@@ -5,7 +5,6 @@
   "features": {
     "donationCard": {
       "refreshSeconds": 60,
-      "logRpcUrl": "https://sepolia.gateway.tenderly.co",
       "logWindowBlocks": 10000
     }
   }
