@@ -33,28 +33,28 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   frozenRuntimeFromSourceGeneration: h.fromGeneration,
   migrationRouteFor: (...args: unknown[]) => h.routeFor(...args),
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
   historicTokenContext: h.historicTokenContext,
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/sourceSavingsDeposits", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/sourceFrozenEscrows", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/sourceFrozenEscrows", () => ({
   sourceFrozenEscrows: h.escrows,
   sourceLinkRows: h.linkRows,
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/sourceSipaSources", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: h.sweptDeposits,
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/oldVersionBalance", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/oldVersionBalance", () => ({
   oldVersionScope: () => "old-scope",
 }))
 
 const { createWebMetadataMigration, createWebMetadataMigrationQuietly } = await import(
-  "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"
+  "@obsidion/wallet-features/flows/migration/createWebMetadataMigration"
 )
 const { ManifestUnavailableError } = await import(
-  "@obsidion/wallet-features/engine/migration/freezeWatch"
+  "@obsidion/wallet-features/flows/migration/freezeWatch"
 )
 
 const DAI = `0x${"da".repeat(20)}`

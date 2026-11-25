@@ -16,15 +16,15 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   FrozenMetadataMigrationSource: class {},
   frozenRuntimeFromSourceGeneration: vi.fn(),
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/historicTokenContext", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
   historicTokenContext: vi.fn(),
 }))
-vi.mock("../../../../wallet-features/src/engine/migration/sourceSipaSources", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: vi.fn(),
 }))
 
 const { createWebMetadataMigration } = await import(
-  "@obsidion/wallet-features/engine/migration/createWebMetadataMigration"
+  "@obsidion/wallet-features/flows/migration/createWebMetadataMigration"
 )
 const { seedDeviceKeys, testCore, testPlatform } = await import("../../support/page")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")

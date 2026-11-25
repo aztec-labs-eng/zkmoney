@@ -6,7 +6,7 @@ import { decodeLinkFragment, encodePaylinkInline, LinkKind, Network } from "@obs
 
 vi.stubGlobal("location", { origin: "https://wallet.zk.money" })
 
-const { paylinkRowShareUrl } = await import("@obsidion/wallet-features/engine/shortLinks")
+const { paylinkRowShareUrl } = await import("@obsidion/wallet-features/flows/shortLinks")
 const { browserHost } = await import("../../src/app/browserHost")
 const { links } = browserHost()
 

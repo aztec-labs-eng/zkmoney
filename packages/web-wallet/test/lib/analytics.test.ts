@@ -7,7 +7,6 @@ import {
   fireEvent,
   lapTimer,
   reportId,
-  requestAmountBucket,
   sessionId,
   viewportBucket,
 } from "../../src/lib/analytics"
@@ -159,15 +158,6 @@ describe("viewportBucket", () => {
       expect(viewportBucket()).toBe(bucket)
     }
     vi.unstubAllGlobals()
-  })
-})
-
-describe("requestAmountBucket", () => {
-  it("reports any-amount links as 'any' and buckets the rest", () => {
-    expect(requestAmountBucket(0)).toBe("any")
-    expect(requestAmountBucket(Number.NaN)).toBe("any")
-    expect(requestAmountBucket(3)).toBe("<5")
-    expect(requestAmountBucket(2000)).toBe(">=1k")
   })
 })
 

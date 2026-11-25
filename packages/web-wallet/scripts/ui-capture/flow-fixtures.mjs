@@ -7,34 +7,34 @@ export function flowFixturePlugin(walletDir) {
     [
       ["dev/seedDemo.ts", "seed.ts"],
       ["dev/demoDeposit.ts", "demo-deposit.ts"],
-      ["features/contacts/contactPay.ts", "contact-pay.ts"],
-      ["../../wallet-features/src/engine/paylink/sponsoredPaylink.ts", "paylinks.ts"],
-      ["../../wallet-features/src/engine/paylink/paylinkExit.ts", "paylink-exit.ts"],
-      ["../../wallet-features/src/engine/withdraw/withdrawGateway.ts", "withdraw.ts"],
-      ["../../wallet-features/src/engine/deposit/fundDeposit.ts", "deposits.ts"],
-      ["../../wallet-features/src/engine/deposit/sipaAddresses.ts", "deposit-addresses.ts"],
-      ["../../wallet-features/src/engine/broadcasts/slotExecutor.ts", "slot-executor.ts"],
+      ["../../wallet-features/src/flows/contacts/contactPay.ts", "contact-pay.ts"],
+      ["../../wallet-features/src/flows/paylink/sponsoredPaylink.ts", "paylinks.ts"],
+      ["../../wallet-features/src/flows/paylink/paylinkExit.ts", "paylink-exit.ts"],
+      ["../../wallet-features/src/flows/withdraw/withdrawGateway.ts", "withdraw.ts"],
+      ["../../wallet-features/src/flows/deposit/fundDeposit.ts", "deposits.ts"],
+      ["../../wallet-features/src/flows/deposit/sipaAddresses.ts", "deposit-addresses.ts"],
+      ["../../wallet-features/src/flows/broadcasts/slotExecutor.ts", "slot-executor.ts"],
       ["session/useL1Wallet.ts", "l1-wallet.ts"],
       ["../../front-core/src/engine/deposits/l1DepositTokenBalance.ts", "deposit-balance.ts"],
       ["app/depositProcessing.ts", "deposit-processing.ts"],
-      ["features/allowance/readAllowance.ts", "allowance.ts"],
+      ["../../front-core/src/engine/sponsorship/readAllowance.ts", "allowance.ts"],
       ["features/withdraw/withdrawQuote.tsx", "swap-simulation.ts"],
       ["features/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
       ["features/withdraw/useEtherfiAddressVerdict.ts", "etherfi-check.ts"],
-      ["features/requests/accountlessRequest.ts", "request-landing.ts"],
+      ["../../wallet-features/src/flows/requests/accountlessRequest.ts", "request-landing.ts"],
       ["lib/feedback.ts", "feedback.ts"],
       ["features/registration/webRegistration.ts", "registration.ts"],
       [
-        "../../wallet-features/src/engine/registration/registrationDetection.ts",
+        "../../wallet-features/src/flows/registration/registrationDetection.ts",
         "registration-detection.ts",
       ],
       ["features/sipa/useDepositWatch.ts", "registration-deposit.ts"],
-      ["../../wallet-features/src/engine/onboarding/tagClaim.ts", "registration-account.ts"],
-      ["../../wallet-features/src/engine/identity/passkeyAccount.ts", "passkey-account.ts"],
+      ["../../wallet-features/src/flows/onboarding/tagClaim.ts", "registration-account.ts"],
+      ["../../wallet-features/src/flows/identity/passkeyAccount.ts", "passkey-account.ts"],
       ["../../front-core/src/engine/registration/nameAvailability.ts", "name-availability.ts"],
       ["features/invite/useInvite.ts", "invite.ts"],
-      ["../../wallet-features/src/engine/backupPasskey/backupScreen.ts", "backup-screen.ts"],
-      ["../../wallet-features/src/engine/backupPasskey/accountKeys.ts", "account-keys.ts"],
+      ["../../wallet-features/src/flows/backupPasskey/backupScreen.ts", "backup-screen.ts"],
+      ["../../wallet-features/src/flows/backupPasskey/accountKeys.ts", "account-keys.ts"],
       ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
       ["config/features.ts", "features.ts"],
       ["../../front-core/src/engine/balances/savingsLine.ts", "savings.ts"],
@@ -87,7 +87,7 @@ export function flowFixturePlugin(walletDir) {
       // The Passkeys sheet reads its keys through the backup fixture.
       if (
         source === "@obsidion/front-core/headless" &&
-        owner === path.join(walletDir, "../wallet-features/src/engine/backupPasskey/accountKeys.ts")
+        owner === path.join(walletDir, "../wallet-features/src/flows/backupPasskey/accountKeys.ts")
       ) {
         return path.join(fixtures, "passkey-keys.ts")
       }

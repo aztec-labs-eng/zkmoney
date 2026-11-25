@@ -5,7 +5,7 @@ import { BackupStandIn } from "../../BackupPasskeyPanel"
 import type {
   BackupRead,
   BackupScreenProps,
-} from "@obsidion/wallet-features/engine/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
 
 const RETRY_IDS: Record<BackupRead, string> = {

@@ -10,6 +10,11 @@ export function toCents(amount: bigint, decimals: number, up: boolean): bigint {
   return up && amount % step !== 0n ? whole + 1n : whole
 }
 
+/** `$12.34` — two-decimal dollars for a whole-token (USD-pegged) display amount. */
+export function usd(amount: number): string {
+  return `$${amount.toFixed(2)}`
+}
+
 /** `$1,234.56` from whole cents. */
 export function usdFromCents(cents: bigint): string {
   const sign = cents < 0n ? "-" : ""
