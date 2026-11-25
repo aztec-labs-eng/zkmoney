@@ -1,4 +1,5 @@
 import type { ExpoConfig } from "expo/config"
+import { versionCode } from "./plugins/androidRelease.js"
 
 const VARIANTS = {
   staging: {
@@ -16,6 +17,7 @@ if (!Object.hasOwn(VARIANTS, variant)) {
   throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
 }
 const { bundleIdentifier, passkeyDomain } = VARIANTS[variant as keyof typeof VARIANTS]
+const now = new Date()
 
 const config: ExpoConfig = {
   name: "zk.money",
@@ -28,7 +30,7 @@ const config: ExpoConfig = {
   ios: {
     supportsTablet: false,
     bundleIdentifier,
-    buildNumber: new Date().toISOString().slice(0, 16).replace(/\D/g, ""),
+    buildNumber: now.toISOString().slice(0, 16).replace(/\D/g, ""),
     appleTeamId: "YL5MS3Z639",
     associatedDomains: [`webcredentials:${passkeyDomain}`],
     config: { usesNonExemptEncryption: false },
@@ -52,6 +54,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: bundleIdentifier,
+    versionCode: versionCode(now),
     allowBackup: false,
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon-foreground.png",
@@ -85,6 +88,7 @@ const config: ExpoConfig = {
       },
     ],
     "./plugins/withLaunchScreen",
+    "./plugins/withAndroidRelease",
   ],
 }
 
