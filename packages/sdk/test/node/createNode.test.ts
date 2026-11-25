@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AZTEC_API_KEY_HEADER } from "@obsidion/core/constants"
-import { createNode } from "./createNode.js"
+import { createNode } from "../../src/node/createNode.js"
 
 afterEach(() => {
   vi.useRealTimers()
@@ -8,7 +8,7 @@ afterEach(() => {
 })
 
 describe("createNode", () => {
-  it("retries a 5xx and sends the API key on every attempt", async () => {
+  it.each([["secret-key"], [undefined]])("retries a 5xx with API key %s", async (apiKey) => {
     const keys: (string | undefined)[] = []
     vi.stubGlobal(
       "fetch",
@@ -22,10 +22,10 @@ describe("createNode", () => {
 
     // Backoff waits are timers; fake them so the retry does not sleep for real.
     vi.useFakeTimers({ toFake: ["setTimeout"] })
-    const block = createNode("http://node.test", "secret-key").getBlockNumber()
+    const block = createNode("http://node.test", apiKey).getBlockNumber()
     await vi.advanceTimersByTimeAsync(10_000)
 
     expect(await block).toBe(7)
-    expect(keys).toEqual(["secret-key", "secret-key"])
+    expect(keys).toEqual([apiKey, apiKey])
   })
 })

@@ -71,12 +71,12 @@ function withNodeMemo(node: AztecNode): AztecNode {
  * key produces a plain unauthenticated client, which is what an open node (sandbox) wants.
  */
 export function createNode(url: string, apiKey?: string, batchWindowMS?: number): AztecNode {
-  // The fetch the node client uses when it is given none: it retries network errors and 5xx.
+  // Both paths take one fetch, so keyed and unkeyed clients retry network errors and 5xx alike.
   const retried = makeFetch([1, 2, 3], false)
-  const fetch: typeof retried | undefined = apiKey
+  const fetch: typeof retried = apiKey
     ? (host, body, extraHeaders = {}, noRetry) =>
         retried(host, body, { ...extraHeaders, [AZTEC_API_KEY_HEADER]: apiKey }, noRetry)
-    : undefined
+    : retried
 
   return withNodeMemo(createAztecNodeClient(url, { fetch, batchWindowMS }))
 }
