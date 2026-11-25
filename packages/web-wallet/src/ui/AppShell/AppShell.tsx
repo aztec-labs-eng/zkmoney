@@ -38,6 +38,7 @@ import { BootSplash } from "../PxeBoot"
 import { MobileMenu } from "../MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
+import { PullToRefresh } from "../PullToRefresh/PullToRefresh"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
@@ -45,6 +46,7 @@ import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useSavingsAvailable } from "../../features/savings/useSavings"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
+import { useLeavingLosesTransaction } from "../../features/operations/operations"
 import { createContext, useContext, useMemo } from "react"
 import "../shell.css"
 import styles from "./AppShell.module.css"
@@ -174,6 +176,7 @@ export function SidebarLayout({
   const unlocked =
     useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || isDemoMode()
   const savings = useSavingsAvailable()
+  const losesTransaction = useLeavingLosesTransaction()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =
     enablePhoneScan &&
@@ -524,6 +527,7 @@ export function SidebarLayout({
             <Outlet />
           </div>
         </main>
+        <PullToRefresh scroller={main} header={header} disabled={losesTransaction} />
         {tabBar}
         {unlocked && <AnalyticsConsentPrompt />}
         {logoutPrompt && <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />}

@@ -319,6 +319,16 @@
   overflow-y: auto;
   box-sizing: border-box;
 }
+/* An installed app pulls down to reload (PullToRefresh), so its pages do not also bounce past their top. Safari
+   ignores overscroll-behavior on a box with nothing to scroll (WebKit 243452) and passes the swipe to the window, so
+   the window gets it too: WebKit reads it from html, Chrome from body. */
+@media (display-mode: standalone) {
+  html:has(.ww-shell),
+  body:has(.ww-shell),
+  .ww-main {
+    overscroll-behavior-y: none;
+  }
+}
 
 .ww-content {
   max-width: 1080px;

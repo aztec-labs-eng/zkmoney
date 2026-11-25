@@ -113,6 +113,8 @@ for (const check of ["test:passkey-rp-browser", "test:wallet-modal"]) medium.pus
 medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/shellHeader.browser.mjs")}`)
 // The page behind an open sheet against a scroll bar that takes room (ZKM-2181), the same way.
 medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/sheetScrollLock.browser.mjs")}`)
+// The installed app's pull down to reload, through real touch input, the same way.
+medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/pullToRefresh.browser.mjs")}`)
 
 // wallet-features bundled with Metro and compiled with hermesc, as the React Native app runs it. hermesc ships no Linux
 // arm64 build, so such a host leaves the check out; run there by hand, the script says why it can't.
