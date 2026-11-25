@@ -12,7 +12,7 @@ export function fixtureSource(state: string): CardSource {
   return {
     donation: async () => {
       if (state === "loading") return new Promise<never>(() => undefined)
-      if (state === "lookup-unavailable") throw new Error("fixture: the Aztec node is down")
+      if (state === "lookup-unavailable") throw new Error("fixture: the config profile is down")
       if (state === "missing") return undefined
       return {
         link: {

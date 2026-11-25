@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { encodeLinkFragment, LinkKind, SETTLED_BLOCKS } from "@obsidion/sdk/donation"
+import { SETTLED_BLOCKS } from "@obsidion/sdk/donation"
 import type { Address } from "viem"
 import { profileUrl } from "../../src/xcard/cardConfig"
 import { cardSource, type CardL1, type Donation } from "../../src/xcard/cardSource"
 
-const CODE = encodeLinkFragment(LinkKind.Donation, Uint8Array.from({ length: 16 }, (_, i) => i + 1))
 const NODE = "https://node.example"
 const MANIFEST = "https://manifest.example/mainnet.json"
 const GIT_SHA = "c92f24e54e11222d5255e653d673851122cbbf04"
@@ -74,17 +73,14 @@ const OXIDE_MANIFEST = {
   ],
 }
 
-/** The profile, the manifest and an Aztec node that holds no log, counting the node's lookups. */
+/** The profile and the manifest, counting every fetch. */
 function fakeFetch() {
-  const calls = { node: 0 }
+  const calls = { all: 0 }
   const fetch = (async (input: string | URL) => {
+    calls.all++
     const url = String(input)
     if (url === profileUrl({})) return Response.json(PROFILE)
     if (url === MANIFEST) return Response.json(OXIDE_MANIFEST)
-    if (url === NODE) {
-      calls.node++
-      return Response.json({ jsonrpc: "2.0", id: 1, result: [[]] })
-    }
     return new Response("", { status: 404 })
   }) as typeof globalThis.fetch
   return { fetch, calls }
@@ -123,7 +119,7 @@ describe("the card's source", () => {
   it("reads only settled blocks, each once, from the deployment's first block on", async () => {
     const state = { head: 2_000n, donations: [1_500n, 1_995n, 2_050n] }
     const { l1, ranges } = fakeL1(state)
-    const source = await cardSource({}, CODE, { fetch: fakeFetch().fetch, l1 })
+    const source = await cardSource({}, DONATION.link, { fetch: fakeFetch().fetch, l1 })
     expect(await source.total(DONATION)).toEqual({ total: 5n * 10n ** 18n, count: 1 })
     expect(ranges).toEqual([[DEPLOYED, 2_000n - SETTLED_BLOCKS]])
     state.head = 2_100n
@@ -134,7 +130,7 @@ describe("the card's source", () => {
   it("reads nothing while no new block has settled", async () => {
     const state = { head: DEPLOYED + SETTLED_BLOCKS - 1n, donations: [] }
     const { l1, ranges } = fakeL1(state)
-    const source = await cardSource({}, CODE, { fetch: fakeFetch().fetch, l1 })
+    const source = await cardSource({}, DONATION.link, { fetch: fakeFetch().fetch, l1 })
     expect(await source.total(DONATION)).toEqual({ total: 0n, count: 0 })
     expect(ranges).toEqual([])
   })
@@ -142,38 +138,38 @@ describe("the card's source", () => {
   it("keeps its place when a read fails, and reads the same blocks next time", async () => {
     const state = { head: 2_000n, donations: [1_500n], failing: true }
     const { l1, ranges } = fakeL1(state)
-    const source = await cardSource({}, CODE, { fetch: fakeFetch().fetch, l1 })
+    const source = await cardSource({}, DONATION.link, { fetch: fakeFetch().fetch, l1 })
     await expect(source.total(DONATION)).rejects.toThrow("rpc down")
     state.failing = false
     expect(await source.total(DONATION)).toEqual({ total: 5n * 10n ** 18n, count: 1 })
     expect(ranges).toEqual([[DEPLOYED, 2_000n - SETTLED_BLOCKS]])
   })
 
-  it("reuses the lookup it started while the manifest loaded, then looks up again", async () => {
-    const { fetch, calls } = fakeFetch()
-    const source = await cardSource({}, CODE, { fetch, l1: fakeL1({ head: 0n, donations: [] }).l1 })
-    expect(calls.node).toBe(1)
-    expect(await source.donation()).toBeUndefined()
-    expect(calls.node).toBe(1)
-    expect(await source.donation()).toBeUndefined()
-    expect(calls.node).toBe(2)
+  it("names the query's link with the token's decimals from the manifest", async () => {
+    const l1 = fakeL1({ head: 0n, donations: [] }).l1
+    const source = await cardSource({}, DONATION.link, { fetch: fakeFetch().fetch, l1 })
+    expect(await source.donation()).toEqual({ link: DONATION.link, decimals: 6 })
   })
 
   it("spans a million blocks per read on the default gateway, and the SDK's window elsewhere", async () => {
     const head = DEPLOYED + 2_500_000n + SETTLED_BLOCKS
     const gateway = fakeL1({ head, donations: [] })
-    await (await cardSource({}, CODE, { fetch: fakeFetch().fetch, l1: gateway.l1 })).total(DONATION)
+    await (
+      await cardSource({}, DONATION.link, { fetch: fakeFetch().fetch, l1: gateway.l1 })
+    ).total(DONATION)
     expect(gateway.ranges).toHaveLength(3)
     const other = fakeL1({ head: DEPLOYED + 25_000n + SETTLED_BLOCKS, donations: [] })
     const env = { VITE_XCARD_L1_RPC_URL: "https://rpc.example" }
-    await (await cardSource(env, CODE, { fetch: fakeFetch().fetch, l1: other.l1 })).total(DONATION)
+    await (
+      await cardSource(env, DONATION.link, { fetch: fakeFetch().fetch, l1: other.l1 })
+    ).total(DONATION)
     expect(other.ranges).toHaveLength(3)
   })
 
-  it("reads nothing for a code that is no donation link", async () => {
+  it("reads nothing for a query that names no donation", async () => {
     const { fetch, calls } = fakeFetch()
-    const source = await cardSource({}, "not-a-link", { fetch })
+    const source = await cardSource({}, undefined, { fetch })
     expect(await source.donation()).toBeUndefined()
-    expect(calls.node).toBe(0)
+    expect(calls.all).toBe(0)
   })
 })

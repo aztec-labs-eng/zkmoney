@@ -1,3 +1,5 @@
+import { donationQuery, type DonationLink } from "@obsidion/sdk/donation"
+
 /** Whole dollars in, whole dollars out: the card offers dollar amounts only. */
 export const PRESETS = [10, 50, 100]
 export const DEFAULT_PRESET = 50
@@ -18,8 +20,12 @@ export const wholeDollars = (amount: bigint, decimals: number) =>
 export const parseDollars = (text: string | null | undefined) =>
   /^\d{1,9}$/.test(text ?? "") && Number(text) > 0 ? Number(text) : undefined
 
-export const donateUrl = (walletOrigin: string, code: string, dollars: number) =>
-  `${walletOrigin}/d/${encodeURIComponent(code)}?amount=${dollars}`
+/** The wallet's donate page for `link`, on `dollars`. */
+export function donateUrl(walletOrigin: string, link: DonationLink, dollars: number): string {
+  const query = donationQuery(link)
+  query.set("amount", String(dollars))
+  return `${walletOrigin}/d?${query}`
+}
 
 /** An https link and nothing else, so a link's terms never become a script URL. */
 export function httpsUrl(text: string | undefined): string | undefined {

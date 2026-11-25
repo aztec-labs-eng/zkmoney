@@ -1,9 +1,10 @@
 import "./donateCard.css"
+import { donationFromQuery } from "@obsidion/sdk/donation"
 import { parseDollars } from "./donateAmount"
 import { mountDonateCard } from "./donateCard"
 
 const params = new URLSearchParams(location.search)
-const code = params.get("d") ?? ""
+const link = donationFromQuery(params)
 const fixtures = import.meta.env.DEV || import.meta.env.VITE_XCARD_FIXTURES === "true"
 const fixture = !fixtures ? null : params.get("demo") === "1" ? "demo" : params.get("fixture")
 
@@ -19,13 +20,12 @@ fit()
 const motion = matchMedia("(prefers-reduced-motion: reduce)")
 mountDonateCard({
   root: document.getElementById("card")!,
-  code,
   amount: parseDollars(params.get("amount")),
   walletOrigin: __XCARD_WALLET_ORIGIN__,
   source: () =>
     fixture
       ? import("./devFixture").then(({ fixtureSource }) => fixtureSource(fixture))
-      : import("./cardSource").then(({ cardSource }) => cardSource(import.meta.env, code)),
+      : import("./cardSource").then(({ cardSource }) => cardSource(import.meta.env, link)),
   openTab: (url) => {
     const tab = window.open(url, "_blank")
     if (tab) tab.opener = null

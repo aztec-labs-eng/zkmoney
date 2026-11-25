@@ -23,7 +23,7 @@ name: Deploy Desktop Download Web (Vercel)
 # bundle is already built and because a buildCommand is itself executable code.
 #
 # Branch and tag deploys have no separate build run and build in-job; that code is already
-# reviewed and immutable. They read the card's public node key from variables-only `preview-prod`.
+# reviewed and immutable.
 #
 # PR deploys get a stable <project>-pr-<N>-<team> alias. Reporting is toggleable in the env
 # block below: a GitHub Deployment record (the PR's "This branch was successfully deployed"
@@ -56,7 +56,7 @@ on:
       - "packages/sdk/package.json"
       - "packages/sdk/src/donation.ts"
       - "packages/sdk/src/oxide/withdrawal/donationTotal.ts"
-      - "packages/sdk/src/services/paylink/link/**"
+      - "packages/sdk/src/services/donation/**"
       - "packages/core/package.json"
       - "packages/core/src/oxide/**"
       - "packages/core/src/constants/**"
@@ -237,11 +237,6 @@ jobs:
     needs: gate
     if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
-    # Variables only, as in CI — Vercel Pages: the mainnet node key the prod-preview wallet already
-    # bakes into its public bundle, for the donation card. No deployment is recorded.
-    environment:
-      name: preview-prod
-      deployment: false
     env:
       SLOT: ${{ needs.gate.outputs.slot }}
       # "true" on preview runs, where the bundle arrives as an artifact instead of being built.
@@ -326,9 +321,6 @@ jobs:
           fi
         env:
           PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
-          # Branch and tag deploys build here, and `vercel build` hands the step's env to
-          # `pnpm build` (src/xcard/cardSource.ts). Preview bundles already carry it.
-          VITE_XCARD_NODE_API_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
 
       # A GitHub Deployment record, like the ones Vercel's GitHub App creates for git-connected
       # projects; surfaces in the PR's "This branch was successfully deployed" section with a

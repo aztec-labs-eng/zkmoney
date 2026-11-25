@@ -1,13 +1,15 @@
 /**
- * /d/<code> (vercel.json rewrites it here): the code sits in the path because X's crawler never sees a
- * fragment. The page names the card X frames as a Player Card, and embeds it for a person with a link
- * to finish in zk.money. It imports only its own directory: `vercel build` compiles it from the
- * deploy's trusted checkout.
+ * /d?to=<address>&title=<title>[&terms=<url>] (vercel.json rewrites it here): the donation sits in
+ * the query, which X's crawler sees. The page names the card X frames as a Player Card, and embeds it
+ * for a person with a link to finish in zk.money. It imports only its own directory: `vercel build`
+ * compiles it from the deploy's trusted checkout, so the card and the wallet check the link in full.
  */
 import copy from "./_donation-card.copy"
 
-/** A short link's fragment (the SDK's encodeLinkFragment): base64url, capped before it is templated. */
-export const DONATION_CODE = /^[A-Za-z0-9_-]{16,64}$/
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/
+/** The SDK caps a title at 31 bytes and terms at 300; these caps only bound what is templated. */
+const MAX_TITLE = 64
+const MAX_TERMS = 300
 const AMOUNT = /^\d{1,9}$/
 const PR_ALIAS = /^desktop-download-web-pr-(\d+)-/
 
@@ -26,16 +28,28 @@ const ENTITIES: Record<string, string> = { "&": "&amp;", '"': "&quot;", "<": "&l
 /** `text` safe inside a double-quoted attribute or as element text. */
 const attr = (text: string) => text.replace(/[&"<>]/g, (char) => ENTITIES[char]!)
 
+/** The link's own fields from `query`, or undefined when its address or title can't be one. */
+export function donationQuery(query: URLSearchParams): URLSearchParams | undefined {
+  const to = query.get("to") ?? ""
+  const title = query.get("title") ?? ""
+  const terms = query.get("terms") ?? ""
+  if (!ADDRESS.test(to) || !title || title.length > MAX_TITLE) return undefined
+  const link = new URLSearchParams({ to, title })
+  if (terms && terms.length <= MAX_TERMS) link.set("terms", terms)
+  return link
+}
+
 export function donationPage(
   origin: string,
   wallet: string,
-  code: string,
+  link: URLSearchParams,
   amount?: string,
 ): string {
   const whole = amount && AMOUNT.test(amount) ? amount : undefined
-  const player = `${origin}/xcard/donate/?d=${code}${whole ? `&amount=${whole}` : ""}`
+  const query = `${link}${whole ? `&amount=${whole}` : ""}`
+  const player = `${origin}/xcard/donate/?${query}`
   const image = `${origin}/xcard/donate-poster.png`
-  const open = `${wallet}/d/${code}${whole ? `?amount=${whole}` : ""}`
+  const open = `${wallet}/d?${query}`
   const meta = (key: string, value: string) =>
     `<meta ${key.startsWith("og:") ? "property" : "name"}="${attr(key)}" content="${attr(
       value,
@@ -51,7 +65,7 @@ export function donationPage(
     ${meta("og:site_name", "zk.money")}
     ${meta("og:title", copy.title)}
     ${meta("og:description", copy.description)}
-    ${meta("og:url", `${origin}/d/${code}`)}
+    ${meta("og:url", `${origin}/d?${link}`)}
     ${meta("og:image", image)}
     ${meta("twitter:card", "player")}
     ${meta("twitter:site", "@zk_money")}
@@ -80,12 +94,12 @@ export function donationPage(
 
 export function GET(request: Request): Response {
   const url = new URL(request.url)
-  const code = url.searchParams.get("code") ?? ""
-  if (!DONATION_CODE.test(code)) return new Response("Not found", { status: 404 })
+  const link = donationQuery(url.searchParams)
+  if (!link) return new Response("Not found", { status: 404 })
   const body = donationPage(
     `https://${url.host}`,
     walletOriginFor(url.host, process.env),
-    code,
+    link,
     url.searchParams.get("amount") ?? undefined,
   )
   return new Response(body, {

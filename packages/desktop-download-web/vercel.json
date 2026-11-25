@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "installCommand": "",
   "rewrites": [
-    { "source": "/d/:code", "destination": "/api/donation-card?code=:code" },
+    { "source": "/d", "destination": "/api/donation-card" },
     { "source": "/((?!assets/).*)", "destination": "/not-found.html" }
   ],
   "headers": [

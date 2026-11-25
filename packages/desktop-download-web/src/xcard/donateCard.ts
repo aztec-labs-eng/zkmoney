@@ -29,8 +29,6 @@ interface Shown {
 
 export interface DonateCardOptions {
   root: HTMLElement
-  /** The short link's code, as it appears in /d/<code>. */
-  code: string
   /** `?amount=`, in whole dollars. */
   amount?: number
   walletOrigin: string
@@ -53,8 +51,8 @@ const tabLink = (className: string, label: string, href: string) =>
   el("a", { className, href, target: "_blank", rel: "noopener noreferrer" }, label)
 
 export function mountDonateCard(options: DonateCardOptions): void {
-  const { root, code, walletOrigin, frame, reducedMotion: still } = options
-  /** `unavailable`: the link could not be read yet, so whether it exists is unknown. */
+  const { root, walletOrigin, frame, reducedMotion: still } = options
+  /** `unavailable`: the card's config could not be read yet, so the link can't show. */
   let link: Donation | "loading" | "missing" | "unavailable" = "loading"
   /** `failed`: the last read of the total failed. */
   let total: "waiting" | "failed" | "live" = "waiting"
@@ -168,8 +166,9 @@ export function mountDonateCard(options: DonateCardOptions): void {
     if (milestone) flourish(totals, "milestone", copy.passed(formatDollars(milestone)), still())
   }
 
+  // Shown only once the link is found.
   const openLink = (className: string, label: string, dollars: number) => {
-    const url = donateUrl(walletOrigin, code, dollars)
+    const url = donateUrl(walletOrigin, found()!.link, dollars)
     const link = tabLink(className, label, url)
     link.addEventListener("click", (event) => {
       if (options.openTab(url)) event.preventDefault()

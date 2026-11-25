@@ -1,4 +1,4 @@
-// `@obsidion/sdk/donation`: a donation link reader with no Aztec client or contract artifacts.
+// `@obsidion/sdk/donation`: a donation link's query and total, with no Aztec client or contract artifacts.
 
 export {
   donationSource,
@@ -8,10 +8,8 @@ export {
   type DonationSource,
   type DonationTally,
 } from "./oxide/withdrawal/donationTotal.js"
-export type { DonationLink } from "./services/paylink/link/donationPayload.js"
-export { lookUpDonation } from "./services/paylink/link/donationLookup.js"
 export {
-  decodeLinkFragment,
-  encodeLinkFragment,
-  LinkKind,
-} from "./services/paylink/link/linkFragment.js"
+  donationFromQuery,
+  donationQuery,
+  type DonationLink,
+} from "./services/donation/donationLink.js"
