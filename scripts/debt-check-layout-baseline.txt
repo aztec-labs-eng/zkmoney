@@ -44,7 +44,7 @@ cycle features/withdraw -> features/deposit  # ZKM-1881
 cycle features/withdraw -> features/migration  # ZKM-1881
 cycle features/withdraw -> features/operations  # ZKM-1881
 dev BootGate.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
-dev features/receive/useReceiveCode.ts -> dev/demoReceiveCode.ts  # ZKM-1881
+dev features/receive/ReceiveScreen.tsx -> dev/demoReceiveCode.ts  # ZKM-1881
 dev features/withdraw/WithdrawalExitModal.tsx -> dev/demoFinalization.ts  # ZKM-1881
 dev ui/BootErrorScreen.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
 dev ui/screens/SettingsScreen.tsx -> dev/ConfigProfileModal.tsx  # ZKM-1881
@@ -54,7 +54,6 @@ dev walletBoot.tsx -> dev/mockOnboarding.ts  # ZKM-1881
 engine features/identity/UnlockGate/UnlockGate.tsx  # ZKM-1881
 engine features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.tsx  # ZKM-1881
 engine ui/PxeBoot.tsx  # ZKM-1881
-engine ui/activity/feedSources.ts  # ZKM-1881
 folder App.tsx no-folder  # ZKM-1668
 folder BootGate.tsx no-copy  # ZKM-1668
 folder BootGate.tsx no-folder  # ZKM-1668
@@ -354,8 +353,6 @@ outside config/walletFeatures.ts  # ZKM-1668
 outside desktopSettings/DesktopSettingsScreen.tsx  # ZKM-1668
 outside desktopSettings/index.tsx  # ZKM-1668
 outside desktopSettings/state.ts  # ZKM-1668
-outside features/actionGate.ts  # ZKM-1668
-outside features/shortLinks.ts  # ZKM-1668
 outside lib/analytics.ts  # ZKM-1668
 outside lib/backupPasskeyTelemetry.ts  # ZKM-1668
 outside lib/bootConsent.ts  # ZKM-1668
@@ -378,7 +375,7 @@ outside shims/node-eth-kzg.ts  # ZKM-1668
 outside shims/node-module.ts  # ZKM-1668
 outside upgradeFreeze.ts  # ZKM-1668
 outside walletBoot.tsx  # ZKM-1668
-platform platform/auth/WebAlphaAuthService.ts -> features/identity/backupSignIn.ts  # ZKM-1881
+platform platform/auth/WebAlphaAuthService.ts -> telemetry/backupSignIn.ts  # ZKM-1881
 platform platform/auth/useAuthenticator.ts -> lib/passkeyTelemetry.ts  # ZKM-1881
 platform platform/auth/webauthnSigning.ts -> lib/passkeyTelemetry.ts  # ZKM-1881
 platform platform/sourceGeneration.ts -> config/env.ts  # ZKM-1881
@@ -390,9 +387,9 @@ platform platform/wallet.ts -> ui/PxeBoot.tsx  # ZKM-1881
 platform platform/xmtp/XmtpMount.tsx -> session/session.ts  # ZKM-1881
 platform platform/xmtp/xmtpLifecycle.ts -> errors/catalog.copy.ts  # ZKM-1881
 rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/NonContactRequestsScreen.tsx  # ZKM-1881
-rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/nonContactView.ts  # ZKM-1881
+rank features/contacts/ContactsScreen/ContactsScreen.tsx -> packages/wallet-features/src/requests/nonContactView.ts  # ZKM-1881
 rank features/deposit/DepositAddressSheet/DepositAddressSheet.tsx -> features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx  # ZKM-1881
-rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationDialog.ts  # ZKM-1881
+rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> packages/wallet-features/src/flows/migration/useMigrationDialog.ts  # ZKM-1881
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/withdraw/ManualExitSheet.tsx  # ZKM-1881
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> packages/wallet-features/src/migration/migrationErrors.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/deposit/frozenDepositRefund.ts -> packages/wallet-features/src/flows/migration/createWebMetadataMigration.ts  # ZKM-1881
@@ -410,7 +407,7 @@ rank features/paylink/NewLinkScreen/NewLinkScreen.tsx -> features/contacts/SendS
 rank features/paylink/PaylinkOnboardingScreen.tsx -> features/onboarding/OnboardingScreen/OnboardingScreen.tsx  # ZKM-1881
 rank features/paylink/PaylinkVisitorScreen.tsx -> features/onboarding/InvitationChrome.tsx  # ZKM-1881
 rank features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.tsx -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
-rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/migrationDialog.ts  # ZKM-1881
+rank features/withdraw/OldVersionWithdrawScreen.tsx -> packages/wallet-features/src/flows/migration/useMigrationDialog.ts  # ZKM-1881
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/withdraw/oldVersionSelfRefund.ts -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/withdraw/zkMoneyExit.ts -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881

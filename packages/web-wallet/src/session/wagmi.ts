@@ -16,7 +16,7 @@ import { l1Transport } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { rabbyWallet } from "./rabbyWallet"
-import { walletChains } from "./walletChains"
+import { walletChains } from "@obsidion/wallet-features/flows/walletChains"
 import { createConfig, type Config } from "wagmi"
 
 /** Stock RainbowKit modal, painted with web-ds tokens. */

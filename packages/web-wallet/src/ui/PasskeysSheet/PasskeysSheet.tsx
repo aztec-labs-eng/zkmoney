@@ -1,9 +1,9 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import type { SheetFrom } from "../../features/backupPasskey/backupFunnel"
+import type { SheetFrom } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import { LogoutPrompt, type LogoutKind } from "../../features/identity/LogoutPrompt/LogoutPrompt"
-import { openMigrationDialog } from "../../features/migration/migrationDialog"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { isLogoutBlockedByRegistration } from "@obsidion/front-core"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"

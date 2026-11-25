@@ -9,7 +9,7 @@ import {
 } from "@obsidion/front-core"
 import type { ClaimDeps } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { admissionFloor, refundedEntry } from "@obsidion/wallet-features/registration/admission"
-import { askRules } from "../../src/features/registration/askRules"
+import { askRules } from "../../src/app/askRules"
 
 export const OWNER = `0x${"11".repeat(20)}` as Address
 export const OLD = `0x${"22".repeat(20)}` as Address

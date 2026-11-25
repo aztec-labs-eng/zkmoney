@@ -38,7 +38,7 @@ import {
 import { useSession } from "../../session/session"
 import { showReportableError } from "../../errors/errorModal"
 import { PASSKEYS_DOCS_URL } from "../../lib/links"
-import { inAppCardScreen } from "./inAppCardTelemetry"
+import { inAppCardScreen } from "../../telemetry/inAppCardTelemetry"
 import { OpenInBrowser } from "./OpenInBrowser/OpenInBrowser"
 
 /** The update line, worded by the macOS version Client Hints report; a late answer still counts. */

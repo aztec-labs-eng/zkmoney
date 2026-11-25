@@ -1021,7 +1021,7 @@ describe("withdrawal self-finalize", () => {
 
   it("drives the delayed record to a finalization hash without advancing its phase", async () => {
     await seed("activity")
-    const { injectedWalletChannel } = await import("../../src/features/sipa/l1ExitChannels")
+    const { injectedWalletChannel } = await import("../../src/session/l1ExitChannels")
     const { selfFinalizeWithdrawal } = await import(
       "@obsidion/wallet-features/flows/withdraw/selfFinalize"
     )

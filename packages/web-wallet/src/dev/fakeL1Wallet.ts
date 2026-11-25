@@ -4,7 +4,7 @@ import type { Config } from "wagmi"
 import type { Pace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import { memoryStore } from "@obsidion/front-core"
-import { walletChainFor } from "../session/walletChains"
+import { walletChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { DEMO_L1_ACCOUNT } from "./fakeL1Rpc"
 import type { L1Wallet, L1WalletView } from "@obsidion/front-core"
 

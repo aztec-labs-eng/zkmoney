@@ -33,6 +33,7 @@ import { createSipaDeposits, type SipaDeposit } from "../deposits/sipaDeposits"
 import { createXmtpCursors } from "../messaging/xmtpCursors"
 import { createXmtpInbox } from "../messaging/xmtpInbox"
 import { createMoveStore } from "../moves/moves"
+import type { SavingsMoveTimings } from "../moves/savingsMoveTiming"
 import { createNotifications } from "../notifications/notifications"
 import { createOperations } from "../operations/operations"
 import type { Page } from "../page/page"
@@ -75,7 +76,11 @@ export interface SignInDeps {
 /** What the session's core reads of its page; the front's `SessionParts.page` holds more. */
 export interface CorePage extends Pick<Page, "now" | "pace"> {
   config: { network: Network; holdings: readonly string[] | undefined }
-  chain: Pick<ChainReads, "holdings"> & {
+  /** The timing every Savings move shares. */
+  savingsMoveTiming: SavingsMoveTimings
+  /** The clock the Savings figure ticks on while it shows. */
+  savingsEstimateClock: ReadonlyStore<number>
+  chain: Pick<ChainReads, "holdings" | "savingsPrices"> & {
     /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
     withdrawalRails(): Service<TrackerRails | null>
   }

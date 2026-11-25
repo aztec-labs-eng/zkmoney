@@ -72,7 +72,7 @@ import {
   type BackupSignInFacts,
   type BackupSignInRoute,
   noteBackupSignIn,
-} from "../../features/identity/backupSignIn"
+} from "../../telemetry/backupSignIn"
 import type { BackupCreation, BackupCreationDriver } from "./backupCreation"
 import { openBackupEnvelope } from "./backupEnvelope"
 import {

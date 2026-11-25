@@ -68,7 +68,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { getPreviousAccountWatcher, resetPreviousAccountWatcherForTests } = await import(
-  "../../../src/features/backupPasskey/previousAccount"
+  "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
 )
 const { openTestSession } = await import("../../support/session")
 

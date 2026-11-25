@@ -9,7 +9,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WebSignIn } from "../../../src/features/identity/signInDeps"
+import type { WebSignIn } from "../../../src/app/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
 import { testPage, pageOver, testCore, testPlatform } from "../../support/page"
 import { openTestSession } from "../../support/session"
@@ -81,7 +81,7 @@ const { enterWithPasskey } = await import(
 const { isCommittedFailure } = await import(
   "@obsidion/wallet-features/flows/identity/passkeyAccount"
 )
-const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
+const { PasskeyMismatchError } = await import("../../../src/platform/auth/passkeyMismatch")
 const byTag = await import("@obsidion/wallet-features/flows/onboarding/findPasskeyByTag")
 const { diagnoseUnknown } = byTag
 const {

@@ -6,11 +6,10 @@ import { setIdentity } from "../../support/identity"
 import { assignReads } from "../../support/fakeReads"
 import type { RegistryTagResolution } from "@obsidion/front-core"
 
-const mocks = vi.hoisted(() => ({
-  resolve: vi.fn(),
-  fresh: vi.fn(),
-}))
-import { useInlineContactSearch } from "../../../src/features/contacts/useInlineContactSearch"
+import { useSession } from "../../../src/session/session"
+import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
+
+const mocks = { resolve: vi.fn(), fresh: vi.fn() }
 
 const hit = (address = "0xalice"): RegistryTagResolution => ({
   status: "resolved",
@@ -32,7 +31,7 @@ function deferred<T>() {
 let current: ReturnType<typeof useInlineContactSearch>
 const rows: [] = []
 function Probe({ query }: { query: string }) {
-  current = useInlineContactSearch(rows, query)
+  current = useInlineContactSearch(useSession(), rows, query)
   return (
     <p>
       {current.panel.kind} {current.isSaving ? "busy" : "ready"} {current.saveError}

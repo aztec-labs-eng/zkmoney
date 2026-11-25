@@ -55,12 +55,15 @@ vi.mock("../../../../src/features/withdraw/withdrawQuote", () => {
     WithdrawalEstimate: () => null,
   }
 })
-vi.mock("../../../../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../../src/features/withdraw/useFasterWithdrawal")
-  >()),
-  useFasterWithdrawal: () => ({ loading: false }),
-}))
+vi.mock(
+  "../../../../../wallet-features/src/flows/withdraw/useFasterWithdrawal",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../../wallet-features/src/flows/withdraw/useFasterWithdrawal")
+    >()),
+    useFasterWithdrawal: () => ({ loading: false }),
+  }),
+)
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
 vi.mock("../../../../src/ui/format", () => ({
   shortAddr: (v: string) => v,

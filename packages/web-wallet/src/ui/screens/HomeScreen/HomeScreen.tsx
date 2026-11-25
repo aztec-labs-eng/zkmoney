@@ -30,11 +30,11 @@ import { PhoneIcon } from "../../PhoneIcon"
 import { usePhoneLayout } from "../../usePhoneLayout"
 import { LostRegistrationNoticeCard } from "../../../features/onboarding/LostRegistrationNoticeCard/LostRegistrationNoticeCard"
 import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
-import { useInvite } from "../../../features/invite/useInvite"
+import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
 import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard"
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
-import { useNameClaimPending } from "../../../features/registration/openRegistration"
-import { useActionGuard } from "../../../features/actionGate"
+import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
@@ -46,10 +46,10 @@ import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFun
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
-import { useSavings } from "../../../features/savings/useSavings"
+import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
 import type { SavingsEstimate } from "@obsidion/front-core"
 import { ESTIMATE_TITLE, splitTicking } from "@obsidion/wallet-features/savings/tickingFigure"
-import { useSavingsEstimate } from "../../../features/savings/useSavingsEstimate"
+import { useSavingsEstimate } from "@obsidion/wallet-features/flows/savings/useSavingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
@@ -68,15 +68,16 @@ import { UpgradeBanner } from "../../../features/migration/UpgradeIntro"
 import { BackupNudge } from "../../../features/backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../../features/backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../../features/identity/MovedAccountLine/MovedAccountLine"
-import { useOldVersionHoldings } from "../../../features/migration/useOldVersionHoldings"
+import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
 import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
-import { useUpgradeLock } from "../../../features/migration/useUpgradeLock"
+import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
+import { isDemoMode } from "../../../dev/demoFlag"
 import iosApp from "../../../assets/home/ios-app.webp"
 import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
 import shareTag from "../../../assets/home/share-tag.webp"
-import { useFreshAddressAvailable } from "../../../features/withdraw/useSwapAvailability"
+import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import { useCopy, useLinkSharing } from "../../hooks"
@@ -117,10 +118,11 @@ const QUICK_SLIDES = [
 /** The rail's promo slides, one per view. The row scrolls natively; the arrows only move it. */
 function QuickActions() {
   const navigate = useNavigate()
-  const guard = useActionGuard()
+  const session = useSession()
+  const guard = useActionGuard(session, isDemoMode())
   const row = useRef<HTMLDivElement>(null)
-  const fresh = useFreshAddressAvailable() === true
-  const savings = useSavings()
+  const fresh = useFreshAddressAvailable(session) === true
+  const savings = useSavings(session)
   const apy = selectOfferedRate(savings)
   const slides = [
     ...(savings.available
@@ -242,7 +244,8 @@ function TickingUsd({
   savings: SavingsLine
   at: (estimate: SavingsEstimate) => bigint | undefined
 }) {
-  const estimate = useSavingsEstimate(savings, true)
+  const session = useSession()
+  const estimate = useSavingsEstimate(session, savings, true)
   const value = at(estimate)
   if (value === undefined) return null
   if (!estimate.ticking) return <>{usdAtomicFloor(value)}</>
@@ -271,7 +274,7 @@ function Home() {
   const navigate = useNavigate()
   const phone = usePhoneLayout()
   const [inviteOpen, setInviteOpen] = useState(true)
-  const { code: inviteCode } = useInvite()
+  const { code: inviteCode } = useInvite(useSession())
   const inviteText = inviteCode && inviteLink(inviteCode, location.hostname)
   const inviteUrl = inviteText && `https://${inviteText}`
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
@@ -280,15 +283,16 @@ function Home() {
 
   const balance = useStore(useSession().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
-  const oldHoldings = useOldVersionHoldings()
+  const oldHoldings = useOldVersionHoldings(useSession(), isDemoMode())
   const address = useStore(identity, (s) => s.value?.address)
-  const lock = useUpgradeLock(address)
+  const lock = useUpgradeLock(useSession(), address, isDemoMode())
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
   const savingsFrozen = frozen && lock.savings !== undefined
-  const { database, device, vaultSwapTargets } = useSession()
+  const session = useSession()
+  const { database, device, vaultSwapTargets } = session
   const hideBal = useStore(device, (s) => s.hideBalances)
-  const savings = useSavings()
+  const savings = useSavings(session)
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
     selectVaultSwappable(savings, targets),
   )
@@ -304,7 +308,7 @@ function Home() {
     | "calculator"
     | null
   >(null)
-  const guard = useActionGuard()
+  const guard = useActionGuard(session, isDemoMode())
   const openMove = (direction: SavingsDirection, amount?: string) =>
     guard("savings", () =>
       setSheet(direction === "in" && amount !== undefined ? { amount } : direction),
@@ -340,7 +344,7 @@ function Home() {
     ? "—"
     : usdAtomicFloor(mainShown)
   // The last read figures; the ticking ones carry them to now in their own components.
-  const estimate = useSavingsEstimate(savings, false)
+  const estimate = useSavingsEstimate(session, savings, false)
   const savingsShown = savingsFrozen
     ? lock.savings
     : estimate.value === undefined
@@ -381,7 +385,7 @@ function Home() {
   const [claimFragment, setClaimFragment] = useState(() => peekClaimStash(tabStash))
   // An activation surface asked for the claim of a link that funds the pending name: its review
   // opens whatever the claim's state, as the place that reports it.
-  const { claims, page } = useSession()
+  const { claims, page } = session
   const requestedClaim = useStore(claims.state, (s) => s.requested)
   const shownClaim = requestedClaim ?? claimFragment
   const customEndpoints = customEndpointsLabel(page.config.endpoints)
@@ -433,7 +437,7 @@ function Home() {
         withdraw,
       ]
 
-  const claimPending = useNameClaimPending()
+  const claimPending = useNameClaimPending(session)
   const card = (
     <section className={styles.homeWallet}>
       <div className="ww-home__balance">

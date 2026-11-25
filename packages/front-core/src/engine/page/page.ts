@@ -48,6 +48,7 @@ import { memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createTurn, type Turn } from "../store/turns"
 import type { Namespace, Session, SessionParts } from "../session/session"
 import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
+import type { frontAskRules } from "../registration/askRules"
 import type { IZkJwtProver } from "../../core/services/zkJwt"
 import type { RecoveredCandidates } from "../../core/services/resolveRecoveredMsk"
 import type { InstalledPasskey } from "../../oxide/passkeyCredentialByTag"
@@ -156,6 +157,12 @@ export interface PasskeyPolicy<
   written(error: unknown): boolean
   /** The device's refusal of a backup passkey, in the front's words; undefined for any other error. */
   backupRefusal(error: unknown): BackupPasskeyRefusal | undefined
+  /** A security key refused the backup passkey for want of PRF, which a phone's passkey has. */
+  securityKeyWithoutPrf(error: unknown): boolean
+  /** A passkey's bytes as base64url, the form its records keep its id and handle in. */
+  base64Url(bytes: Uint8Array): string
+  /** Renames the passkey whose base64url `userHandle` names it under `rpId`, where its manager allows. */
+  rename(rpId: string, userHandle: string, name: string): void
   /** The manager a passkey made with this AAGUID is saved in; undefined where naming one would be a guess. */
   providerName(aaguid: string | undefined): string | undefined
   /** A non-empty list naming only physical transports: the shape a hardware key's creation reports. */
@@ -345,6 +352,8 @@ export interface PlatformErrors {
   ): void
   /** Shows a known failure in the front's own words, with nothing to report. */
   notice(notice: { title: string; message: string }): void
+  /** Sends a bug report with the device's details; whether the reports took it. */
+  send(report: { title: string; message: string; context: string }): Promise<boolean>
   /** The words a failure shows, with the front's fallback for one it has no words for. */
   message(error: unknown): string
   /** A `WalletError`'s words, its data filled in; undefined for any other error. */
@@ -530,8 +539,24 @@ export interface IdentityMap<K = unknown> {
   walletKeysFor(map: string | null, rpId: string, credentialId: string): WalletKey<K>[] | undefined
   /** The authenticator the device recorded for the passkey holding `pubkeyHex`. */
   authenticatorFor(map: string | null, pubkeyHex: string): AuthenticatorRecord | undefined
+  /** What the device's record for `credentialId` says of its passkey's backups. No RP. */
+  backupRecordFor(
+    map: string | null,
+    credentialId: string,
+  ):
+    | Pick<StoredRecoveryMetadata, "backupEligible" | "securityKey" | "backup" | "passkeySet">
+    | undefined
   /** Whether any passkey on the device opened a wallet under `rpId`. */
   hasOpeningBreadcrumb(map: string | null, rpId: string): boolean
+  /** The base64url user handle the device's record for `credentialId` keeps under `rpId`. */
+  userHandleFor(map: string | null, rpId: string, credentialId: string): string | undefined
+  /** Records `usertag` as the tag of the device's record for `credentialId` under `rpId`. */
+  rememberUsertag(
+    database: Database,
+    rpId: string,
+    credentialId: string,
+    usertag: string,
+  ): Promise<void>
 }
 
 /**
@@ -681,6 +706,8 @@ export interface AuthErrors {
   observed(error: unknown): Observation | undefined
   /** The hinted key is not one the assertion's signature recovers to. */
   isHintedKeyMismatch(error: unknown): boolean
+  /** The session key this device recorded is not the one its passkey signs with: no retry signs. */
+  isSignerKeyMismatch(error: unknown): boolean
 }
 
 /** A signing client over the front's connected L1 wallet, on the chain a call asked for. */
@@ -834,6 +861,8 @@ export interface WalletPlatform {
   authErrors: AuthErrors
   l1Wallet: PlatformL1Wallet
   l1: L1Exits
+  /** What this build asks a registration to deposit, and the quote and admission rules over it. */
+  registrationAsks: ReturnType<typeof frontAskRules>
 }
 
 /** What the page's sign-in and signup read of the resolved config, beside its chain's. */

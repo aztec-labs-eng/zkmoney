@@ -17,6 +17,7 @@ import {
   withdrawalAmounts,
   type WithdrawalRecord,
   withdrawalReleaseEta,
+  withdrawalWait,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
@@ -29,12 +30,12 @@ import { NotificationsBell } from "../../ui/NotificationsBell/NotificationsBell"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
 import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
 import { TabLine } from "../operations/TabLine"
-import { releaseNote } from "../withdraw/waitingNote"
+import { releaseNote } from "@obsidion/wallet-features/withdraw/waitingNote"
 import { SwapExitModal } from "../withdraw/SwapExitModal"
 import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { tabStash } from "../../platform/storage/tabStash"
-import { useGoldenTicketOffer } from "./goldenTicketOffer"
+import { useGoldenTicketOffer } from "@obsidion/wallet-features/flows/paylink/useGoldenTicketOffer"
 import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
 import {
@@ -50,11 +51,14 @@ import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import { fmt } from "../../lib/fmt"
 import { ClaimProgressModal, hasClaimReceipt } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
-import { usePolledChainSeconds } from "./chainTime"
-import { useClaimCountdown } from "./claimWindow"
+import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
+import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
 import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
 import { cashOutLink, planCashOutSwap } from "@obsidion/wallet-features/flows/paylink/paylinkExit"
-import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
+import {
+  useLinkVoucher,
+  useLinkWithdrawal,
+} from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
@@ -107,14 +111,14 @@ export function PaylinkVisitorScreen({
   const { config } = session.page
   const device = useStore(session.device)
   // A claim is offered only once the window is known to be open; the chain refuses one before.
-  const chainNow = usePolledChainSeconds()
+  const chainNow = usePolledChainSeconds(session)
   const claimWait = claimWaitSeconds(link.claimableFrom, chainNow)
-  const countdown = useClaimCountdown(claimWait, chainNow, session.page)
+  const countdown = useClaimCountdown(session, claimWait, chainNow)
   // The status reads stopped without the note, so the cash-out waits on a re-read.
   const unreadable =
     statusSettled && link.status === "unclaimed" && (noteMissed || link.claimableFrom == null)
-  const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })
-  const withdrawal = useLinkWithdrawal(link)
+  const { uses, deps, error, retry } = useLinkVoucher(session, link, { enabled: statusSettled })
+  const withdrawal = useLinkWithdrawal(session, link)
   const [signup, setSignup] = useState(false)
   // Decided once, when signup starts: the claim that ends the ticket signup clears its stash, and
   // the wizard must not remount into an ordinary signup under the user while it finishes.
@@ -134,7 +138,7 @@ export function PaylinkVisitorScreen({
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
-  const { offer: offered, failed: offerFailed, retry: retryOffer } = useGoldenTicketOffer()
+  const { offer: offered, failed: offerFailed, retry: retryOffer } = useGoldenTicketOffer(session)
   // A ticket this browser already saw refused as spent is no ticket.
   const offer = offered && ticketKnownSpent(device, link.fragment) ? null : offered
 
@@ -322,7 +326,7 @@ export function PaylinkVisitorScreen({
             <TabLine operationId={withdrawal.operationId} place="page" />
             {releaseNote(
               withdrawal,
-              now,
+              withdrawalWait(withdrawal, now),
               timing.status === "ready"
                 ? withdrawalReleaseEta(withdrawal, timing.value.releaseSeconds, now)
                 : undefined,

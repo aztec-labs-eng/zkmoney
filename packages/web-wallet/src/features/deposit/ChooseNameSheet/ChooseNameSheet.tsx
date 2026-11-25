@@ -6,14 +6,17 @@ import { NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
-import { useInvite } from "../../invite/useInvite"
+import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
 import { fireOnboardingEvent } from "../../../lib/analytics"
 import { usdFigure } from "../../../ui/format"
-import { chooseOwnName, type ChosenNameClaim } from "../../registration/chooseOwnName"
+import {
+  chooseOwnName,
+  type ChosenNameClaim,
+} from "@obsidion/wallet-features/flows/registration/chooseOwnName"
 import { openRegistration } from "@obsidion/wallet-features/flows/registration/openRegistration"
-import { askedTotal } from "../../registration/askRules"
+import { askedTotal } from "../../../app/askRules"
 import type { RegistrationRoute } from "@obsidion/front-core"
-import { usePastUserCheck } from "../../registration/pastUser"
+import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/usePastUserCheck"
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { TagPickSheet } from "../../registration/TagPickSheet/TagPickSheet"
 import { useSession } from "../../../session/session"
@@ -49,9 +52,9 @@ export function ChooseNameSheet({
   const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [route, setRoute] = useState<"invite" | "past-user" | "pay">("pay")
-  const verified = usePastUserCheck().state.step === "confirmed"
+  const verified = usePastUserCheck(session).state.step === "confirmed"
   const verifying = useStore(session.pastUser.state, (s) => s.open)
-  const invite = useInvite()
+  const invite = useInvite(session)
 
   const deposit = () => {
     onClose()
