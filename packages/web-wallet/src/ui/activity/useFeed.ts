@@ -22,7 +22,7 @@ import {
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { isDemoMode } from "../../dev/demoFlag"
-import { usePolledChainSeconds } from "../../features/paylink/chainTime"
+import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import { feedSources } from "./feedSources"
@@ -68,7 +68,7 @@ export function useFeed({
   const records = useStore(session.registrations.view, (view) => view.records)
   const handle = useStore(session.identity, (identity) => identity.value?.handle)
   const address = useStore(session.identity, (identity) => identity.value?.address)
-  const chainNow = usePolledChainSeconds(chainTime === true)
+  const chainNow = usePolledChainSeconds(session, chainTime === true)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
   const mainToken = useStore(session.balances.view, (v) => v.token)
   const mainAnchor = useStore(session.balances.view, (v) => v.anchor)

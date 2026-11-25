@@ -1,7 +1,6 @@
 import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
-import type { GoldenTicketOffer } from "@obsidion/front-core"
-import { offerFailed, shownOffer } from "@obsidion/wallet-features/paylink/ticketOffer"
+import type { GoldenTicketOffer, PageTicketOffer, Session } from "@obsidion/front-core/headless"
+import { offerFailed, shownOffer } from "../../paylink/ticketOffer"
 
 /** The offer read as a page sees it. `offer` is undefined while the read is in flight or failed. */
 export interface GoldenTicketOfferRead {
@@ -12,8 +11,10 @@ export interface GoldenTicketOfferRead {
 }
 
 /** The session page's offer. */
-export function useGoldenTicketOffer(): GoldenTicketOfferRead {
-  const entry = useSession().page.ticketOffer
+export function useGoldenTicketOffer(
+  session: Pick<Session, "page"> & { page: { ticketOffer: PageTicketOffer } },
+): GoldenTicketOfferRead {
+  const entry = session.page.ticketOffer
   const offer = useStore(entry, shownOffer)
   const failed = useStore(entry, offerFailed)
   return { offer, failed, retry: entry.refresh }

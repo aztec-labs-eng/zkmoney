@@ -43,8 +43,8 @@ import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPas
 import { creatorLinkAction, isOtherRollupLink, type CreatorLinkAction } from "@obsidion/front-core"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { LinkRecoverModal } from "../../../features/paylink/LinkRecoverModal"
-import { usePolledChainSeconds } from "../../../features/paylink/chainTime"
-import { usePaylinkDeps } from "../../../features/paylink/usePaylinkDeps"
+import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
+import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { useTabLine } from "../../../features/operations/useOperations"
 import { HashRow } from "../../detailRows"
 import { useCopy } from "../../hooks"
@@ -96,7 +96,7 @@ export function TxDetailModal({
   const phone = usePhoneLayout()
   const navigate = useNavigate()
   const pathname = useLocation().pathname
-  const deps = usePaylinkDeps()
+  const deps = usePaylinkDeps(useSession())
   const session = useSession()
   const networkId = useStore(session.page.networkId)
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
@@ -108,7 +108,7 @@ export function TxDetailModal({
   const linkStatus = row.paylinkStatus
   // Paylink windows are chain timestamps: the recovery on offer must flip as the tip crosses
   // them while the sheet is open, and stays withheld until the tip has been read.
-  const chainNow = usePolledChainSeconds(!!deps)
+  const chainNow = usePolledChainSeconds(session, !!deps)
   const ops = useStore(session.operations.view).records
   // Captured at the tap: the sheet follows its row, and a refund scrubs that row's link as it
   // lands, so the recovery modal must not depend on what the row carries afterwards.

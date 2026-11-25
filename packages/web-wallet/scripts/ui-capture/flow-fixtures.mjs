@@ -48,7 +48,7 @@ export function flowFixturePlugin(walletDir) {
       "features/contacts/ContactPayScreen/ContactPayScreen.tsx",
       "features/onboarding/OnboardingScreen/OnboardingScreen.tsx",
       "features/receive/useReceiveCode.ts",
-      "features/paylink/usePaylinkDeps.ts",
+      "../../wallet-features/src/flows/paylink/usePaylinkDeps.ts",
       "features/paylink/LinkViewScreen.tsx",
       "features/withdraw/WithdrawFlow/WithdrawFlow.tsx",
       "features/deposit/DepositScreen/DepositScreen.tsx",

@@ -6,20 +6,19 @@
  */
 import { useState } from "react"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { goldenTicketCoverage } from "@obsidion/front-core"
+import { goldenTicketCoverage } from "@obsidion/front-core/headless"
 import {
   useSpeedChoice,
   useSpeedOutcome,
   type SpeedChoice,
   type SpeedOutcome,
-} from "../withdraw/speedChoice"
-import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
-import type { SpeedDecision } from "@obsidion/wallet-features/paylink/registrationSpeed"
+} from "../withdraw/useSpeedChoice"
+import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
+import { selectShownDecision, type SpeedDecision } from "../../paylink/registrationSpeed"
+import copy from "../../paylink/registrationSpeed.copy"
 
 /** A registration waits this long for its first quote, then goes ahead without a tip. */
 export const REGISTRATION_OFFER_TIMEOUT_MS = 15_000
-
-export const REGISTRATION_TIP_BLOCKED_COPY = "The payment can't cover the tip"
 
 export interface RegistrationSpeed {
   choice: SpeedChoice
@@ -36,21 +35,24 @@ export interface RegistrationSpeed {
 }
 
 /** The speed choice a split surface shows while `active`, and the decision a tap commits. */
-export function useRegistrationSpeed({
-  active,
-  noteAmount,
-  schedule,
-  withdrawalFee,
-  initialSpeed,
-}: {
-  active: boolean
-  noteAmount?: bigint
-  schedule?: RegistrationSchedule
-  /** The source executor's withdrawal fee. */
-  withdrawalFee?: bigint
-  initialSpeed?: WithdrawalSpeed
-}): RegistrationSpeed {
-  const choice = useSpeedChoice({
+export function useRegistrationSpeed(
+  session: Parameters<typeof useSpeedChoice>[0],
+  {
+    active,
+    noteAmount,
+    schedule,
+    withdrawalFee,
+    initialSpeed,
+  }: {
+    active: boolean
+    noteAmount?: bigint
+    schedule?: RegistrationSchedule
+    /** The source executor's withdrawal fee. */
+    withdrawalFee?: bigint
+    initialSpeed?: WithdrawalSpeed
+  },
+): RegistrationSpeed {
+  const choice = useSpeedChoice(session, {
     active,
     amount: noteAmount,
     initialSpeed,
@@ -61,12 +63,19 @@ export function useRegistrationSpeed({
     offer && noteAmount !== undefined && schedule && withdrawalFee !== undefined
       ? goldenTicketCoverage(noteAmount, schedule, offer.proverTip, withdrawalFee).covers
       : undefined
-  const outcome = useSpeedOutcome(choice, covers, REGISTRATION_TIP_BLOCKED_COPY)
+  const outcome = useSpeedOutcome(choice, covers, copy.tipBlocked)
   const [picks, setPicks] = useState(0)
-  const unread = !schedule || choice.loading || (offer !== undefined && noteAmount === undefined)
-  const tip = active && !unread ? outcome.proverTip : undefined
-  const decision =
-    tip === undefined ? undefined : { tip, speed: choice.speed, withdrawalFee, picks }
+  const decision = selectShownDecision({
+    active,
+    schedule,
+    loading: choice.loading,
+    offer,
+    noteAmount,
+    proverTip: outcome.proverTip,
+    speed: choice.speed,
+    withdrawalFee,
+    picks,
+  })
   const settle = (): SpeedDecision | undefined => {
     if (decision || !active) return decision
     choice.setSpeed("standard")
@@ -80,5 +89,5 @@ export function useRegistrationSpeed({
       choice.setSpeed(speed)
     },
   }
-  return { choice: picked, outcome, proverTip: tip, decision, settle }
+  return { choice: picked, outcome, proverTip: decision?.tip, decision, settle }
 }

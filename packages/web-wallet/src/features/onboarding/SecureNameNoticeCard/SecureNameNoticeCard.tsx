@@ -31,8 +31,8 @@ import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/Depos
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import rowCopy from "../../../ui/activity/ActivityRow.copy"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
-import { usePolledChainSeconds } from "../../paylink/chainTime"
-import { useClaimCountdown } from "../../paylink/claimWindow"
+import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
+import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
 import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
 import { tabStash } from "../../../platform/storage/tabStash"
 import {
@@ -177,9 +177,9 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const claims = useStore(session.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)
   const operations = useStore(session.operations.view, (view) => view.records)
-  const chainNow = usePolledChainSeconds(stashedLink !== null)
+  const chainNow = usePolledChainSeconds(session, stashedLink !== null)
   const opensAt = stashedLink?.claimableFrom ?? undefined
-  const countdown = useClaimCountdown(claimWaitSeconds(opensAt, chainNow), chainNow, session.page)
+  const countdown = useClaimCountdown(session, claimWaitSeconds(opensAt, chainNow), chainNow)
   const claimOpen = useActionVerdict("claim") === "open"
   const linkFunding = claims.funding
   const terms = useRegistrationTerms(session, record?.account, record?.tag)

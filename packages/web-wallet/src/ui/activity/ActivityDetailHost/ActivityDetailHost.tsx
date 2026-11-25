@@ -76,7 +76,7 @@ import {
   type RegistrationDepositEntry,
 } from "@obsidion/wallet-features/flows/onboarding/useRegistrationDepositEntry"
 import { LinkRecoverModal } from "../../../features/paylink/LinkRecoverModal"
-import { usePaylinkDeps } from "../../../features/paylink/usePaylinkDeps"
+import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { CancelRequestLinkModal } from "../../../features/requests/CancelRequestLinkModal"
 import { IncomingRequestDetailModal } from "../../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
@@ -273,7 +273,7 @@ export function ActivityDetailHost({
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const { contacts } = useContactDirectory()
-  const paylinkDeps = usePaylinkDeps()
+  const paylinkDeps = usePaylinkDeps(session)
   const { checkAgain } = useWithdrawals(session)
   const savingsLine = useStore(session.savingsLine)
   const holdingPrices = useHoldingPrices(session)

@@ -23,8 +23,8 @@ import {
   hasPendingDeposits,
   voucherAvailable,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import { usePaylinkDeps } from "../usePaylinkDeps"
-import { useGoldenTicketOffer } from "../goldenTicketOffer"
+import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+import { useGoldenTicketOffer } from "@obsidion/wallet-features/flows/paylink/useGoldenTicketOffer"
 import {
   linkBaseUnits,
   ticketThresholdLabel,
@@ -67,7 +67,7 @@ const MIN_AMOUNT = 1
 export function NewLinkScreen() {
   const navigate = useNavigate()
   const back = useBack("/send")
-  const deps = usePaylinkDeps()
+  const deps = usePaylinkDeps(useSession())
   const balance = useStore(useSession().balances.view)
   const device = useStore(useSession().device)
   const main = balance.main
@@ -145,7 +145,7 @@ export function NewLinkScreen() {
   const voucherKnown = voucher !== undefined
   // The visitor page reads the same offer and amount: a link at the threshold, carrying a voucher,
   // pays a new user's tag.
-  const { offer } = useGoldenTicketOffer()
+  const { offer } = useGoldenTicketOffer(useSession())
   const ticketMinimum =
     offer && decimals !== undefined ? ticketThresholdLabel(offer.threshold, decimals) : undefined
   const amountUnits =
