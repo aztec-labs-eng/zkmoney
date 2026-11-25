@@ -62,8 +62,9 @@ function withAztecStack(config) {
     const named = (pkg) => moduleName === pkg || moduleName.startsWith(`${pkg}/`)
     // Node-only code the engine never runs, such as labs' L1 deploy scripts.
     if (require("node:module").isBuiltin(moduleName)) return { type: "empty" }
-    // bb.js's react-native build is the app's link; labs' node_modules has the published one.
-    if (named("@aztec-foundation/bb.js"))
+    // From the app: bb.js's react-native build is the app's link, where labs' node_modules has the
+    // published one, and op-sqlite's JavaScript must be the copy whose native module the app links.
+    if (named("@aztec-foundation/bb.js") || named("@op-engineering/op-sqlite"))
       return upstream({ ...context, originModulePath: appEntry }, moduleName, platform)
     // The engine's packages pin the published @aztec-labs release; the stack is labs' checkout.
     if (moduleName.startsWith("@aztec-labs/") && context.originModulePath.startsWith(repo + path.sep))
