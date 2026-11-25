@@ -6,6 +6,7 @@ import type { Pace } from "@obsidion/core/cadence"
 import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
 import {
   AmbiguousPasskeyError,
+  bytesToBase64Url,
   currentDevicePosture,
   passkeysSupported,
   currentMacCopyMayBeWrong,
@@ -26,23 +27,32 @@ import {
   providerNameFor,
   routeForChoice,
   signInKeyChoices,
+  base64UrlToBytes,
+  renamePasskey,
 } from "@obsidion/passkey-web"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"
+import { registrationAsks } from "./askRules"
 import {
+  backupPasskeySettingsEnabled,
   e2ePaylinkGraceSeconds,
   emailLockedLinksEnabled,
   zkMoneyLinkHostEnabled,
 } from "../config/features"
 import { errorCopy, errorMessage } from "../errors/catalog"
-import { showErrorModal, showReportableError } from "../errors/errorModal"
-import { noteBackupSignIn, type BackupSignInFacts } from "../features/identity/backupSignIn"
-import { PasskeyMismatchError } from "../features/identity/passkeyMismatch"
-import { PHONE_CREATION, signUpSheetOptions } from "../features/identity/signUpSheetOptions"
-import { desktopBridgeChannel, injectedWalletChannel } from "../features/sipa/l1ExitChannels"
-import { backupRefusal } from "../platform/auth/backupCreation"
+import { reportEnv, showErrorModal, showReportableError } from "../errors/errorModal"
+import { sendErrorReport } from "../errors/shareErrorReport"
+import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSignIn"
+import { PasskeyMismatchError } from "../platform/auth/passkeyMismatch"
+import { PHONE_CREATION, signUpSheetOptions } from "../platform/auth/signUpSheetOptions"
+import { desktopBridgeChannel, injectedWalletChannel } from "../session/l1ExitChannels"
+import {
+  backupRefusal,
+  sameManagerRefused,
+  securityKeyWithoutPrf,
+} from "../platform/auth/backupCreation"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import {
   DesktopBridgeUpdateRequiredError,
@@ -99,19 +109,26 @@ import { WalletPromptOpenError } from "@obsidion/front-core"
  * called, so a suite that mocks or spies on that module after the page opens is the one it calls.
  */
 export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
+  const askedThisPage = new Set<string>()
   return {
+    registrationAsks,
     passkey: {
       unprobed: { reach: "unknown", creation: PHONE_CREATION },
       mayStartLaptopCeremony,
       phoneUnreachable: () => new PhoneUnreachableError(),
       routeForChoice,
-      sheetOptions: signUpSheetOptions,
+      sheetOptions: (input) =>
+        signUpSheetOptions({ ...input, backupAddable: backupPasskeySettingsEnabled }),
       isCancelled: (error) => isPasskeyCancelled(error),
       isRefusal: (error): error is Error => isPasskeyPolicyError(error),
       passkeyTelemetry: { begin: (context) => passkeyTelemetry.begin(context) },
       backupPasskeyOutcomeFor: (error) => backupPasskeyOutcomeFor(error),
       written: (error) => passkeyWritten(error),
       backupRefusal: (error) => backupRefusal(error),
+      securityKeyWithoutPrf: (error) => securityKeyWithoutPrf(error),
+      sameManagerRefused: (error) => sameManagerRefused(error),
+      base64Url: (bytes) => bytesToBase64Url(bytes),
+      rename: (rpId, userHandle, name) => renamePasskey(rpId, base64UrlToBytes(userHandle), name),
       providerName: (aaguid) => providerNameFor(aaguid),
       isPhysicalOnly: (transports) => isPhysicalOnly(transports),
       onLaptop: () => currentDevicePosture() === "laptop",
@@ -157,6 +174,7 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       passkeyMismatch: () => new PasskeyMismatchError(),
       report: (error, context, options) => showReportableError(error, context, options),
       notice: (notice) => showErrorModal(notice),
+      send: (report) => sendErrorReport({ ...report, env: reportEnv() }),
       message: (error) => errorMessage(error),
       words: (error) => errorCopy(error),
     },
@@ -178,6 +196,11 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       landing: (...args: Parameters<typeof reportLanding>) => reportLanding(...args),
       failureCode: (error) => failureCode(error),
       firstInTab: (name) => firstInTab(name),
+      firstInPage: (name) => {
+        if (askedThisPage.has(name)) return false
+        askedThisPage.add(name)
+        return true
+      },
       lapTimer: () => lapTimer(),
       signingFlow: (flow) => holdSigningFlow(flow),
       backupSignIn: (outcome, facts) => noteBackupSignIn(outcome, facts),

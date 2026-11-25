@@ -31,7 +31,7 @@ import {
   registrationRederive,
   registrationRefunds,
 } from "@obsidion/wallet-features/flows/registration/registrationTasks"
-import { admissionRules } from "../../../src/features/registration/askRules"
+import { admissionRules } from "../../../src/app/askRules"
 import type { DetectionDeps } from "@obsidion/wallet-features/flows/registration/registrationDetection"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"

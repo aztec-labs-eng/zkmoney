@@ -1,7 +1,14 @@
 // @vitest-environment node
 /** The pay hint for a recipient still on an old version names that recipient. */
+import { hardHalt, type MetadataMigrationRecord } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
-import { recipientNotUpgradedCopy } from "../../src/migration/upgradeCopy"
+import {
+  continueLabel,
+  recipientNotUpgradedCopy,
+  reopenScreen,
+  upgradeStopText,
+} from "../../src/migration/upgradeCopy"
+import { errorCopy } from "../../src/cutover/cutoverCopy"
 
 describe("recipientNotUpgradedCopy.payHint", () => {
   it("names the recipient by tag", () => {
@@ -9,5 +16,37 @@ describe("recipientNotUpgradedCopy.payHint", () => {
     expect(recipientNotUpgradedCopy.payHint("mina")).not.toBe(
       recipientNotUpgradedCopy.requestHint("mina"),
     )
+  })
+})
+
+const stopped = (stop: Partial<MetadataMigrationRecord>) =>
+  ({
+    id: "run",
+    binding: "b",
+    phase: "needsAttention",
+    allowance: "unknown",
+    ...stop,
+  } as MetadataMigrationRecord)
+
+describe("a halted upgrade", () => {
+  it.each([
+    { halt: "reverted" },
+    { halt: "recipient", fundsSent: true },
+    { halt: "account", fundsSent: true },
+  ] as const)("asks for a report, not another try, once it cannot go on: %o", (stop) => {
+    const record = stopped(stop)
+    const text = upgradeStopText(record, hardHalt(record))
+    expect(reopenScreen(record, hardHalt(record))).toBe("error")
+    expect(text).toContain(errorCopy.report.idle)
+    expect(text).not.toMatch(/try again/i)
+  })
+
+  it("prepares again when an earlier version halted it for changed deployments", () => {
+    const record = stopped({ halt: "account" })
+    expect(reopenScreen(record, hardHalt(record))).toBe("left")
+    expect(upgradeStopText(record, hardHalt(record))).toBe(
+      upgradeStopText(stopped({ stale: true }), false),
+    )
+    expect(continueLabel(record)).toBe(continueLabel(stopped({})))
   })
 })

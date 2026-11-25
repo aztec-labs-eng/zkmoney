@@ -5,7 +5,8 @@
  * the profile pins, so a repoint never mixes another deployment's old versions in.
  */
 import { balanceScope, memoryStore, type BalanceEntry } from "@obsidion/front-core/headless"
-import type { UpgradeLock, UpgradeLockPage } from "./upgradeLock"
+import type { AccountRecordState } from "@obsidion/sdk"
+import { accountCurrent, type UpgradeLock, type UpgradeLockPage } from "./upgradeLock"
 
 const pin = (page: UpgradeLockPage) => page.config.oxideProfile.portal.toLowerCase()
 const prefix = (page: UpgradeLockPage) => `${pin(page)}/old/`
@@ -102,8 +103,9 @@ export function savedOldSavingsSources(page: UpgradeLockPage): string | null {
  * What the signed-in account holds on old versions, and whether Home waits for it: no check has
  * read every old version yet. Home hides the total once the upgrade lock is taken, and shows it again
  * after the upgrade only while the last check offers to move funds: an upgrade that did not see them,
- * or funds that reached an old version since. Recorded amounts keep each account's holdings
- * available for the upgrade snapshot.
+ * or funds that reached an old version since. An account whose L1 record names it here, with no lock
+ * in this browser, does not count them: its actions are open, and a check that offers to move funds
+ * holds them again. Recorded amounts keep each account's holdings available for the upgrade snapshot.
  */
 export function oldVersionHoldings(
   page: UpgradeLockPage,
@@ -113,6 +115,8 @@ export function oldVersionHoldings(
     failed: boolean
     account: string | undefined
     lock: UpgradeLock["state"]
+    /** How the account's L1 metadata record names it, once read. */
+    record?: AccountRecordState
     /** Nothing can be read in this page: Home shows what it has. */
     free: boolean
     sources: ReadonlySet<string> | undefined
@@ -137,9 +141,12 @@ export function oldVersionHoldings(
     else recordedMain += r.atomic
   }
   const recordedTotal = recordedMain + recordedSavings
-  // A held lock's figure already counts them.
+  const current = accountCurrent(lock, o.record)
+  // A held lock's figure already counts them. The moved-funds mark outlives the check that
+  // wrote it, so a pending lock never counts on it: a later failed v5 read opens Send on the
+  // record, and Home would then show unmoved v5 funds as sendable.
   const counted =
-    lock === "pending" ||
+    (lock === "pending" && !current) ||
     (lock === "released" && !!account && upgradeMovedFunds(page, account) === true)
   return {
     total: counted ? recordedTotal : 0n,

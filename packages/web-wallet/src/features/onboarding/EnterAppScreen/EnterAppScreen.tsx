@@ -7,14 +7,13 @@ import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useSession } from "../../../session/session"
-import { signInDeps } from "../../identity/signInDeps"
 import { EndpointsModal } from "../../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { useCeremonyGate } from "../../identity/useCeremonyGate"
+import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
-import { walletInAppUpFront } from "../../identity/inAppUpFront"
+import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, promptCauses } from "../../identity/PasskeyRefusal"
 import {
@@ -35,7 +34,7 @@ import { CreateWalletStep } from "../steps/CreateWalletStep/CreateWalletStep"
 import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import styles from "./EnterAppScreen.module.css"
 import { openSignInFlow } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
-import { askRules } from "../../registration/askRules"
+import { askRules } from "../../../app/askRules"
 import type { ConfirmError } from "@obsidion/wallet-features/flows/onboarding/signInTransition"
 
 /** The refusal for a passkey that opens no wallet: `NoWalletForPasskeyError`'s name. */
@@ -79,7 +78,7 @@ export function EnterAppScreen() {
     gate,
     state: gateState,
     cancel: cancelGate,
-  } = useCeremonyGate(currentDevicePosture, {
+  } = useCeremonyGate(opened, {
     holdsSignIn: false,
   })
   const flow = useScreenFlow(
@@ -88,7 +87,7 @@ export function EnterAppScreen() {
       openSignInFlow(
         {
           session: opened,
-          signIn: signInDeps(opened),
+          signIn: opened.page.signInDeps(opened),
           origin: location.origin,
           rules: askRules,
           dev: import.meta.env.DEV,
@@ -309,7 +308,11 @@ export function EnterAppScreen() {
           />
           {/* Beside the card, not in it: inside the card's form, Enter in a field would sign in. */}
           {endpointsOpen && (
-            <EndpointsModal config={page.config} onClose={() => setEndpointsOpen(false)} />
+            <EndpointsModal
+              session={opened}
+              config={page.config}
+              onClose={() => setEndpointsOpen(false)}
+            />
           )}
         </>
       </InvitationChrome>

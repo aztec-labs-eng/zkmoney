@@ -5,18 +5,23 @@ const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
   engine: ["src/**/*.ts"],
+  hooks: ["src/flows/**/use*.ts"],
   pageTime: ["src/**/*.ts"],
   tests: ["test/**/*.ts"],
   copyFreeTests: true,
 })
 
 // The web wallet and the React Native app both run this code, the app in Hermes. So it holds no
-// React, no view code and no browser global, and it reaches front-core only through ./headless.
-// Only src/flows/ runs front-core, the SDK and viem, and Hermes does not load it until S9: every
-// other file imports them, and src/flows/ itself, for their types only.
-const VIEWS =
-  "Keep React and view code out of wallet-features: a view draws what a Selector returns."
+// view code and no browser global, and it reaches front-core only through ./headless. Only
+// src/flows/ runs front-core, the SDK and viem, and Hermes does not load it until S9: every other
+// file imports them, and src/flows/ itself, for their types only. src/flows/ also holds the hooks,
+// each in a use*.ts file, and only those files import react and front-core's ./react.
+const VIEWS = "Keep view code out of wallet-features: a view draws what a Selector returns."
+const HOOKS =
+  "Only a hook file, src/flows/<domain>/use*.ts, imports React: put this hook there, beside its domain's flows."
 const FRONT_CORE = "Import front-core through @obsidion/front-core/headless."
+const FLOWS_FRONT_CORE =
+  "Import front-core through @obsidion/front-core/headless, or ./react for a hook."
 const SELF = "Import wallet-features' own files by relative path."
 const BARREL = "Import the file that defines the name: wallet-features has no barrels."
 const BROWSER =
@@ -25,19 +30,29 @@ const COPY =
   "A copy file imports nothing: it holds its domain's words, and Selectors return codes for them."
 const ENGINE =
   "Hermes runs this file: import front-core, the SDK, viem and src/flows/ for types only, and put code that runs them in src/flows/."
-const IMPORTS = [
+const SHARED = [
   {
     regex:
-      "^(react|react-dom|react-native|react-native-[\\w.-]+|@react-native(-[\\w-]+)?/[\\w.-]+)(/.*)?$",
+      "^(react/.*|(react-dom|react-native|react-native-[\\w.-]+|@react-native(-[\\w-]+)?/[\\w.-]+)(/.*)?)$",
     message: VIEWS,
   },
   { regex: "^@obsidion/web-ds(/.*)?$", message: VIEWS },
-  { regex: "^@obsidion/front-core(?!/headless$)(/.*)?$", message: FRONT_CORE },
   { regex: "^@obsidion/wallet-features(/.*)?$", message: SELF },
   { regex: "^\\.\\.?(/\\.\\.)*/?$|(^|/)index(\\.[cm]?[jt]sx?)?$", message: BARREL },
 ]
+const IMPORTS = [
+  ...SHARED,
+  { regex: "^(react|@obsidion/front-core/react)$", message: HOOKS },
+  { regex: "^@obsidion/front-core(?!/(headless|react)$)(/.*)?$", message: FRONT_CORE },
+]
+const HOOK_IMPORTS = [
+  ...SHARED,
+  { regex: "^@obsidion/front-core(?!/(headless|react)$)(/.*)?$", message: FLOWS_FRONT_CORE },
+]
 const OUTSIDE_ENGINE = [
-  ...IMPORTS,
+  ...SHARED,
+  { regex: "^react$", message: HOOKS },
+  { regex: "^@obsidion/front-core(?!/headless$)(/.*)?$", message: FRONT_CORE },
   { regex: "^@obsidion/(front-core/headless|sdk(/.*)?)$", message: ENGINE, allowTypeImports: true },
   { regex: "^viem(/.*)?$", message: ENGINE, allowTypeImports: true },
   { regex: "^(\\.\\.?/)+flows(/.*)?$", message: ENGINE, allowTypeImports: true },
@@ -129,6 +144,13 @@ export default [
       "features/no-barrel": "error",
       "features/no-jsx": "error",
       "features/no-restricted-dynamic-imports": ["error", { patterns: IMPORTS }],
+    },
+  },
+  {
+    files: ["src/flows/**/use*.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: HOOK_IMPORTS }],
+      "features/no-restricted-dynamic-imports": ["error", { patterns: HOOK_IMPORTS }],
     },
   },
   {

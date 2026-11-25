@@ -21,9 +21,9 @@ import { useShellActions } from "../../../ui/AppShell/AppShell"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { useBack } from "../../../ui/hooks"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { REQUESTS_PATH } from "../../requests/nonContactView"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { TagSearchBar } from "../TagSearchBar"
-import { useNotUpgradedTags } from "../useNotUpgradedTags"
+import { useNotUpgradedTags } from "@obsidion/wallet-features/flows/contacts/useNotUpgradedTags"
 import { useSession } from "../../../session/session"
 import emptyArt from "../../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
@@ -88,11 +88,13 @@ export function ContactsScreen() {
   const phone = usePhoneLayout()
   const { openScanner, scannerAvailable } = useShellActions()
   const back = useBack(REQUESTS_PATH)
-  const all = useStore(useSession().contactActivity)
+  const session = useSession()
+  const all = useStore(session.contactActivity)
   // Only the phone layout lists recent contacts.
   const sources = phone ? all : NO_SOURCES
   const recent = useMemo(() => recentContacts(contacts, sources), [contacts, sources])
   const notUpgraded = useNotUpgradedTags(
+    session,
     useMemo(
       () => contacts.filter((c) => c.addressKind === "aztec-l2").map((c) => c.tag),
       [contacts],

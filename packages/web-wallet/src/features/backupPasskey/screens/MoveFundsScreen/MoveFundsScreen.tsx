@@ -10,16 +10,16 @@ import { FactBox, SheetShell, type SheetAction } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor, usdFromCents } from "../../../../ui/format"
+import { BALANCE_TIP_BLOCKED_COPY } from "../../../withdraw/speedChoice"
 import {
-  BALANCE_TIP_BLOCKED_COPY,
   useSpeedChoice,
   useSpeedOutcome,
   type SpeedChoice,
   type SpeedOutcome,
-} from "../../../withdraw/speedChoice"
+} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
 import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
-import { reportPaySubmitted } from "../../backupFunnel"
+import { reportPaySubmitted } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { selectMoving, type MovingPart } from "../../moving"
 import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
@@ -105,7 +105,7 @@ function PricedMoveFunds({
   const hidden = useStore(session.device, (s) => s.hideBalances)
   const savings = useStore(session.savingsLine)
   const base = untippedFunding(pay.plan)
-  const live = useSpeedChoice({
+  const live = useSpeedChoice(session, {
     active: !busy,
     amount: base,
     initialSpeed: "faster",
@@ -166,7 +166,7 @@ function PricedMoveFunds({
         label: fmt(copy.pay, { amount }),
         onClick: () => {
           setSent({ choice, outcome })
-          reportPaySubmitted({
+          reportPaySubmitted(session.page.platform.telemetry, {
             speed: choice.speed,
             faster: !offer ? "none" : outcome.blocked ? "blocked" : "offered",
             fee: cost.fee,

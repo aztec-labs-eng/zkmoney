@@ -356,6 +356,32 @@ export { AUTH_TYPE } from "../constants/index.js"
 export type PrfSlot = "first" | "second"
 
 /**
+ * A created backup passkey with the PRF output the master key is sealed under: what a backup add
+ * seals and records. The creation driver's result carries more beside it.
+ */
+export type BackupKeyCreation = {
+  created: {
+    credentialId: string // base64url
+    pubkey: Uint8Array // 64 bytes, x||y
+    /** The provider's self-reported id (hyphenated uuid); undefined when absent or all zeros. */
+    aaguid?: string
+    /**
+     * The transports the client believes this authenticator supports, as it reported them. Undefined
+     * when the browser offers no answer; the policy layer decides what a given list means. Always
+     * present as a key, so a result that carries no transports at all (an assertion) is a type error
+     * where the class is decided.
+     */
+    transports: readonly string[] | undefined
+    /** The `user.id` the passkey was created under; the one key that can relabel it later. */
+    userHandle: Uint8Array
+  }
+  /** The slot the envelope must record; a later read evaluates the same salt. */
+  slot: PrfSlot
+  prfOutput: Uint8Array
+  securityKey: boolean
+}
+
+/**
  * Which device answers a laptop sign-in or unlock. The user picks one on every laptop ceremony:
  * `this-device` admits the browser's own synced passkey, `phone` scans a QR to the phone, and
  * `security-key` uses a roaming hardware key. Shared here so the recovery requests, the SDK's

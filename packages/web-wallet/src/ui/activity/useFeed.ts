@@ -14,14 +14,18 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { selectBackupShares } from "@obsidion/front-core"
-import { useHoldingPrices, useSavingsTokens } from "../../features/savings/useSavings"
+import {
+  useHoldingPrices,
+  useSavingsTokens,
+} from "@obsidion/wallet-features/flows/savings/useSavings"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../session/contacts"
-import { useOldVersionHoldings } from "../../features/migration/useOldVersionHoldings"
-import { usePolledChainSeconds } from "../../features/paylink/chainTime"
+import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
+import { isDemoMode } from "../../dev/demoFlag"
+import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
-import { feedSources } from "./feedSources"
+import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
 export function feedRows(
@@ -64,15 +68,15 @@ export function useFeed({
   const records = useStore(session.registrations.view, (view) => view.records)
   const handle = useStore(session.identity, (identity) => identity.value?.handle)
   const address = useStore(session.identity, (identity) => identity.value?.address)
-  const chainNow = usePolledChainSeconds(chainTime === true)
+  const chainNow = usePolledChainSeconds(session, chainTime === true)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
   const mainToken = useStore(session.balances.view, (v) => v.token)
   const mainAnchor = useStore(session.balances.view, (v) => v.anchor)
   const lines = useStore(session.savingsLine, (s) => s.lines)
   const sharesReadAt = useStore(session.savingsLine, (s) => s.sharesReadAt)
-  const holdingPrices = useHoldingPrices()
+  const holdingPrices = useHoldingPrices(session)
   // Pending until the deployment's holdings are read.
-  const savingsTokens = useSavingsTokens()
+  const savingsTokens = useSavingsTokens(session)
   const savingsUnknown = savingsTokens === undefined
   const rotations = rotationView(session)
   const moveMain = useStore(rotations, (set) =>
@@ -83,7 +87,7 @@ export function useFeed({
     () => selectBackupShares(lines, rotationRecords, address),
     [lines, rotationRecords, address],
   )
-  const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
+  const { main: oldMain, savings: oldSavings } = useOldVersionHoldings(session, isDemoMode())
   const previousAccount = useStore(session.savedPreviousAccount.address)
   const activeNetworkId = useStore(session.page.networkId)
   const regSipa = registration?.sipaAddress

@@ -12,7 +12,8 @@ import {
   retiredSourceSettled,
   upgradeLock,
 } from "@obsidion/wallet-features/flows/migration/upgradeLock"
-import { useUpgradeLock } from "../../../../src/features/migration/useUpgradeLock"
+import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
+import { useSession } from "../../../../src/session/session"
 import { platformStorage } from "../../../../src/platform/storage/platformStorage"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
@@ -93,7 +94,7 @@ describe("the upgrade lock", () => {
   it("stays unread until the account's runs are read", async () => {
     let read = () => false
     function Probe() {
-      const { checked } = useUpgradeLock("0xdef")
+      const { checked } = useUpgradeLock(useSession(), "0xdef", false)
       read = () => checked
       return null
     }
