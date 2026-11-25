@@ -90,6 +90,19 @@ resource "aws_acm_certificate_validation" "apex" {
   depends_on      = [aws_route53_record.apex_cert_validation]
 }
 
+# X shows the donation card (/xcard/*) as a Player Card; no other site may frame it.
+resource "aws_cloudfront_response_headers_policy" "xcard" {
+  name    = "${replace(local.apex, ".", "-")}-xcard"
+  comment = "${local.apex} donation card: framed only by X"
+
+  security_headers_config {
+    content_security_policy {
+      content_security_policy = "frame-ancestors 'self' https://x.com https://twitter.com https://*.x.com https://*.twitter.com"
+      override                = true
+    }
+  }
+}
+
 resource "aws_cloudfront_distribution" "apex" {
   enabled             = true
   is_ipv6_enabled     = true
@@ -116,6 +129,17 @@ resource "aws_cloudfront_distribution" "apex" {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.apex_links.arn
     }
+  }
+
+  # The donation card, which only X may frame. The function handles no path under it.
+  ordered_cache_behavior {
+    path_pattern               = "/xcard/*"
+    target_origin_id           = "site"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = "658327ea-f89d-4fab-a63d-7e88639e58f6" # Managed-CachingOptimized
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.xcard.id
   }
 
   restrictions {
