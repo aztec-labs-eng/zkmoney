@@ -22,6 +22,7 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useBack } from "../../parts/hooks"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
+import { shownContactTag } from "@obsidion/wallet-features/contacts/contactsView"
 import { TagSearchBar } from "../TagSearchBar"
 import { useNotUpgradedTags } from "@obsidion/wallet-features/flows/contacts/useNotUpgradedTags"
 import { useSession } from "../../../session/session"
@@ -57,13 +58,13 @@ function ContactGroup({
         {contacts.map((c) => (
           <ContactRow
             key={c.id}
-            tag={c.tag}
+            tag={shownContactTag(c)}
             name={c.name}
             isL1={c.addressKind === "ethereum-l1"}
-            colors={avatarColors(c.tag)}
+            colors={avatarColors(shownContactTag(c))}
             avatarStyle={phone ? { fontSize: 28, fontWeight: 500 } : undefined}
             trailing={
-              notUpgraded.has(c.tag.toLowerCase()) ? (
+              c.addressKind === "aztec-l2" && notUpgraded.has(c.tag.toLowerCase()) ? (
                 <span className="ww-contacts__trailing">
                   <StatusBadge label={recipientNotUpgradedCopy.badge} badgeStyle="pending" />
                   {chevron}

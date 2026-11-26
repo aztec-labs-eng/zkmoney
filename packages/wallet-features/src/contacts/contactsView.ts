@@ -9,12 +9,12 @@ import {
   isPaymentContactEntry,
   isUserLabel,
   normalizeTag,
-  shortenAddressSm,
   type Contact,
   type ContactRow,
   type InlineResolveResult,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
+import { shortenAddressSm } from "../shortenAddr"
 
 /** The cached type-ahead address is display-only; a commit persists it only when the
  *  fresh-manifest resolution confirms the same address for the same tag. */
@@ -31,11 +31,18 @@ export function freshResolutionConfirms(
   )
 }
 
-/** Case-insensitive substring filter over name and tag. Empty query returns everything. */
+/** The tag a contact row shows: an L1 wallet has none, so it shows its shortened address. */
+export function shownContactTag(contact: ContactRow): string {
+  return contact.addressKind === "ethereum-l1" ? shortenAddressSm(contact.address) : contact.tag
+}
+
+/** Case-insensitive substring filter over name and shown tag. Empty query returns everything. */
 export function filterContacts(contacts: ContactRow[], query: string): ContactRow[] {
   const q = query.trim().replace(/^@/, "").toLowerCase()
   if (!q) return contacts
-  return contacts.filter((c) => c.name.toLowerCase().includes(q) || c.tag.toLowerCase().includes(q))
+  return contacts.filter(
+    (c) => c.name.toLowerCase().includes(q) || shownContactTag(c).toLowerCase().includes(q),
+  )
 }
 
 /** Inline registry resolution fires only when the query has no exact local match (san

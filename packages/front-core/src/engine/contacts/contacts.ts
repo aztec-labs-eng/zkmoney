@@ -1,5 +1,4 @@
 import { isZeroAddress } from "../../utils/validate"
-import { shortenAddressSm } from "../../utils/shortenAddr"
 import { logger } from "../../utils/logger"
 import { migrateContacts, legacyBook, CONTACT_STORAGE_KEY } from "../../storageMigrations/contacts"
 import type { Database } from "../store/database"
@@ -939,17 +938,20 @@ export function storedContacts(db: {
   return book ?? []
 }
 
-export interface ContactRow {
+interface ContactRowFields {
   id: string
   name: string
-  tag: string
   address: string
-  addressKind: "aztec-l2" | "ethereum-l1"
   provider?: string
   provenance?: "deposit-attested" | "saved-recipient"
   /** See `Contact.autoAdded`. */
   autoAdded?: boolean
 }
+
+/** A payment directory row: a tagged zk.money contact, or an L1 wallet, which has no tag. */
+export type ContactRow =
+  | (ContactRowFields & { addressKind: "aztec-l2"; tag: string })
+  | (ContactRowFields & { addressKind: "ethereum-l1"; tag?: undefined })
 
 /** Whether a contact shows in the payment directory: L1 wallets and tagged L2 contacts. */
 export function isPaymentContactEntry(entry: Contact): boolean {
@@ -963,22 +965,23 @@ export function isPaymentContactEntry(entry: Contact): boolean {
 }
 
 export function contactRowFromEntry(entry: Contact): ContactRow {
-  const isL1 = (entry.addressKind ?? "aztec-l2") === "ethereum-l1"
-  // `isPaymentContactEntry` gates this map, so a non-L1 entry is a tagged L2 contact.
-  const addressKind: "aztec-l2" | "ethereum-l1" = isL1 ? "ethereum-l1" : "aztec-l2"
-  const tag = isL1 ? shortenAddressSm(entry.address) : entry.tag!
-  const provider = entry.l1Wallet?.provider ?? "unknown"
-
-  return {
-    id: isL1 ? `l1:${provider}:${entry.address.toLowerCase()}` : entry.tag!,
+  const fields = {
     name: entry.name,
-    tag,
     address: entry.address,
-    addressKind,
     provider: entry.l1Wallet?.provider,
     provenance: entry.l1Wallet?.provenance,
     ...(entry.autoAdded && { autoAdded: true }),
   }
+  if ((entry.addressKind ?? "aztec-l2") === "ethereum-l1") {
+    const provider = entry.l1Wallet?.provider ?? "unknown"
+    return {
+      id: `l1:${provider}:${entry.address.toLowerCase()}`,
+      ...fields,
+      addressKind: "ethereum-l1",
+    }
+  }
+  // `isPaymentContactEntry` gates this map, so a non-L1 entry is a tagged L2 contact.
+  return { id: entry.tag!, ...fields, tag: entry.tag!, addressKind: "aztec-l2" }
 }
 
 /** The payment directory over the book. `hydrated`: a read landed; `failed`: the last one failed. */

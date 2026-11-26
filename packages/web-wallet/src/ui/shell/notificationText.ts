@@ -6,7 +6,6 @@ import {
   isNativeEth,
   isZeroAddress,
   tokenAmount,
-  shortenAddressSm,
   type BridgeActivityItem,
   type BurnMove,
   type MoveDirection,
@@ -25,6 +24,7 @@ import processingReasonCopy from "@obsidion/wallet-features/deposit/processingRe
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/deposit/depositPhase"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
+import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import type { AcrossBridge } from "@obsidion/config-client"
 import { itemNote } from "@obsidion/wallet-features/flows/migration/residualNotes"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
