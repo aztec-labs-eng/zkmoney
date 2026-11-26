@@ -17,7 +17,10 @@ export interface ProtectionCardProps {
   defaultOpen?: boolean
   /** The level as a tinted pill, as on the passkey-ready card; plain text by default. */
   pill?: boolean
-  /** A section of an enclosing card: no border, corners or tint of its own. */
+  /**
+   * A section of an enclosing card: no border, corners, padding or tint of its own, and a quieter
+   * secondary title and sentence, as the first section of the passkey-ready list.
+   */
   flush?: boolean
   testId?: string
 }

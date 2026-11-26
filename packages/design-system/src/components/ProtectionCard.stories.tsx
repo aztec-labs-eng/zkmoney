@@ -60,7 +60,7 @@ export const GoodPill: Story = { args: { ...Good.args, pill: true } }
 
 export const ExcellentPill: Story = { args: { ...Excellent.args, pill: true } }
 
-/** `flush`: a section of an enclosing card, with no border or tint of its own. */
+/** `flush`: a section of an enclosing card, with no border, padding or tint of its own. */
 export const Flush: Story = { args: { ...Poor.args, pill: true, flush: true } }
 
 /** Collapsed: the header row alone. */
