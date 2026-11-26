@@ -32,12 +32,16 @@ const state = vi.hoisted(() => ({
   path: "",
   back: null as (() => void) | null,
 }))
-vi.mock("../../src/features/actionGate", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../src/features/actionGate")>()
+vi.mock("../../../wallet-features/src/flows/useActionGate", async (importOriginal) => {
+  const real = await importOriginal<
+    typeof import("../../../wallet-features/src/flows/useActionGate")
+  >()
   return {
     ...real,
-    useActionGuard: (): ReturnType<typeof real.useActionGuard> => {
-      const guard = real.useActionGuard()
+    useActionGuard: (
+      ...args: Parameters<typeof real.useActionGuard>
+    ): ReturnType<typeof real.useActionGuard> => {
+      const guard = real.useActionGuard(...args)
       return (action, run, options) => {
         state.asked.push(action)
         if (state.realGuard) guard(action, run, options)
@@ -46,12 +50,17 @@ vi.mock("../../src/features/actionGate", async (importOriginal) => {
     },
   }
 })
-vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
-  useRegistrationTagChangeable: () => false,
-  useNameClaimPending: () => false,
-  useRegistrationDepositOwed: () => state.owed,
-}))
+vi.mock(
+  "../../../wallet-features/src/flows/registration/useOpenRegistration",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../wallet-features/src/flows/registration/useOpenRegistration")
+    >()),
+    useRegistrationTagChangeable: () => false,
+    useNameClaimPending: () => false,
+    useRegistrationDepositOwed: () => state.owed,
+  }),
+)
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
   Icon: () => null,
@@ -130,8 +139,8 @@ import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
 import { pendingRecord, seedRegistration } from "../support/registrationFixtures"
 import { ESCALATION_MAX_AGE_MS } from "@obsidion/front-core"
-import { REQUESTS_PATH } from "../../src/features/requests/nonContactView"
-import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
+import { useMigrationDialogRequest } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 
 const ADDRESS = "0x123"
 

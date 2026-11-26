@@ -26,15 +26,17 @@ import {
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
-/** The session a contact pay runs in: its sponsor's parts, the front's page and the account's requests. */
-export type ContactSession = Session & SponsorParts & { page: Page; requests: Requests }
+/** The session a contact send runs in: its sponsor's parts and the front's page. */
+export type SendSession = Session & SponsorParts & { page: Page }
 
-type ContactPayKit = AccountKit & { session: ContactSession; contacts: Contacts }
+/** The session a contact pay runs in: a send's, and the account's requests. */
+export type ContactSession = SendSession & { requests: Requests }
+
+type ContactPayKit = AccountKit & { session: SendSession; contacts: Contacts }
 
 /** The wallet token's logo and price, which a send's row keeps. */
 export type WalletAsset = { logo: string; price: number }
@@ -46,14 +48,6 @@ export interface ContactSendReads {
 }
 
 const READS: ContactSendReads = { trackSubmission }
-
-/** The recipient's tag is still on a retired rollup, so funds sent now would not reach them. */
-export class RecipientNotUpgradedError extends Error {
-  constructor(readonly tag: string) {
-    super(recipientNotUpgradedCopy.title(tag))
-    this.name = "RecipientNotUpgradedError"
-  }
-}
 
 /**
  * Whether `tag` has upgraded, read from the cached manifest before the user enters an amount. A
@@ -72,7 +66,8 @@ export async function recipientUpgraded(
 
 async function resolveContact(session: Pick<ContactSession, "page">, tag: string) {
   const resolved = await resolveTagForCommit(session.page, tag)
-  if (resolved.status === "staleRollup") throw new RecipientNotUpgradedError(tag)
+  if (resolved.status === "staleRollup")
+    throw new WalletError("contact.notUpgraded", `@${tag}`, { data: { tag } })
   if (resolved.status !== "resolved")
     throw new WalletError("contact.unregistered", `@${tag}`, { data: { tag } })
   return resolved
@@ -89,7 +84,7 @@ async function resolveContact(session: Pick<ContactSession, "page">, tag: string
  * settled. The chat draws them as a spinner, one tick, two ticks.
  */
 export function sendToContact(
-  session: ContactSession,
+  session: SendSession,
   args: {
     tag: string
     senderTag: string
@@ -123,7 +118,7 @@ export function sendToContact(
 
 async function sendToContactFlow(
   op: OperationHandle,
-  session: ContactSession,
+  session: SendSession,
   args: {
     tag: string
     senderTag: string

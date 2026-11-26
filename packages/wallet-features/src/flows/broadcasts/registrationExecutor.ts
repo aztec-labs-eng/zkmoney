@@ -22,10 +22,13 @@ import {
   unlockedSessionKeys,
   knownRegistrations,
   buildRetrySignDeps,
+  type Page,
+  type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
 import type { DetectionDeps, DetectionStores } from "../registration/registrationDetection"
+import { buildPageDetectionDeps } from "../registration/registrationFront"
 import type { AskRules } from "../../registration/registrationAsk"
 
 /** When the sweep stops accepting the payload: its claim's deadline, or its signed terms' if sooner. */
@@ -51,6 +54,15 @@ export interface RegistrationRebuildFront {
   askRules: AskRules
   detectionDeps(): Promise<DetectionDeps>
 }
+
+/** This build's rebuild front: the page's registration asks, and its detection deps. */
+export const registrationRebuildFront = (
+  page: Pick<Page, "config" | "platform">,
+  session: DetectionStores & { device: ReadonlyStore<{ credentialId?: string | null }> },
+): RegistrationRebuildFront => ({
+  askRules: page.platform.registrationAsks.askRules,
+  detectionDeps: () => buildPageDetectionDeps(page, session),
+})
 
 /**
  * Owe a registration's broadcast. `payload` is the session's own, so the first attempt reuses it;

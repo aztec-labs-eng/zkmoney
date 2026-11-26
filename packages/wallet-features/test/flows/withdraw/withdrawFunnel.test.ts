@@ -1,0 +1,45 @@
+import { describe, expect, it, vi } from "vitest"
+import {
+  createWithdrawFunnel,
+  memoryBackend,
+  openDatabase,
+  type WithdrawalRecord,
+} from "@obsidion/front-core/headless"
+import { reportWithdrawFunnel } from "../../../src/flows/withdraw/withdrawReports"
+
+function record(over: Partial<WithdrawalRecord>): WithdrawalRecord {
+  return {
+    localId: "wdraw_a",
+    recipient: "0x1111111111111111111111111111111111111111",
+    recipientProvenance: "saved-recipient",
+    amount: "10",
+    tokenSymbol: "DAI",
+    phase: "finalizing_l1",
+    startTime: 1_000,
+    phaseEnteredAt: 61_000,
+    ...over,
+  } as WithdrawalRecord
+}
+describe("reportWithdrawFunnel", () => {
+  it("reports each phase once, across a reload and two reports at once", async () => {
+    const backend = memoryBackend()
+    const funnel = () => createWithdrawFunnel({ db: openDatabase(backend) })
+    const telemetry = { event: vi.fn() }
+    const fired = telemetry.event
+
+    const open = funnel()
+    await Promise.all([
+      reportWithdrawFunnel(telemetry, [record({})], open),
+      reportWithdrawFunnel(telemetry, [record({})], open),
+    ])
+    expect(fired).toHaveBeenCalledTimes(1)
+
+    await reportWithdrawFunnel(telemetry, [record({})], funnel())
+    expect(fired).toHaveBeenCalledTimes(1)
+    await reportWithdrawFunnel(telemetry, [record({ phase: "done", endTime: 2_000 })], funnel())
+    expect(fired.mock.calls.map(([event]) => event)).toEqual([
+      "withdraw_finalization_ready",
+      "withdraw_finalized",
+    ])
+  })
+})

@@ -19,7 +19,7 @@ import type { OperationHandle } from "@obsidion/wallet-features/operations/opera
 import { captureSession, fixtureState, inOperation, operation, pause } from "./control"
 
 /** The deps' payer: its override, else the session's account. */
-const signerOf = (deps: actual.SponsoredPaylinkDeps) =>
+const signerOf = (deps: actual.SponsoredPaylinkDeps<actual.CreateLinkSession>) =>
   (deps.account ?? valueOf(deps.session.account!))!
 export * from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 

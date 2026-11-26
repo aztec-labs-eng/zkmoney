@@ -3,27 +3,36 @@ import { createRoot } from "react-dom/client"
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
 import { setIdentity } from "../support/identity"
 import type { WalletAction as Action } from "@obsidion/wallet-features/actionGate"
+import { memoryStore } from "@obsidion/front-core"
 
-vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
-  useNameClaimPending: () => false,
-  useRegistrationDepositOwed: () => false,
-}))
-vi.mock("../../src/features/registration/sponsoredRailReadiness", () => ({
+vi.mock(
+  "../../../wallet-features/src/flows/registration/useOpenRegistration",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../wallet-features/src/flows/registration/useOpenRegistration")
+    >()),
+    useNameClaimPending: () => false,
+    useRegistrationDepositOwed: () => false,
+  }),
+)
+vi.mock("../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending: () => false,
 }))
 
-const { useActionGuard } = await import("../../src/features/actionGate")
-const { migrationDialogReason, setUpgradeStatus } = await import(
-  "../../src/features/migration/migrationDialog"
+const { useActionGuard } = await import("@obsidion/wallet-features/flows/useActionGate")
+const { claimVerdictNow } = await import("@obsidion/wallet-features/flows/claimVerdict")
+const { setUpgradeStatus } = await import("@obsidion/wallet-features/flows/migration/upgradeStatus")
+const { migrationDialogReason } = await import(
+  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 )
 const { openTestSession } = await import("../support/session")
 const { defaultConfig } = await import("../support/page")
 const { platformStorage } = await import("../../src/platform/storage/platformStorage")
 const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
-const { closeSession } = await import("../../src/session/session")
+const { closeSession, useSession } = await import("../../src/session/session")
+let session: ReturnType<typeof openTestSession>
 beforeEach(async () => {
-  openTestSession()
+  session = openTestSession()
   await setIdentity({ address: "0xabc", handle: "taga" })
 })
 afterEach(closeSession)
@@ -31,13 +40,15 @@ afterEach(closeSession)
 describe("starting an action from a press", () => {
   // The wallet's mount reads the account's upgrade runs once a page; until then every press waits.
   beforeEach(async () => {
-    const { checkUpgradeLock } = await import("@obsidion/wallet-features/flows/migration/upgradeLock")
+    const { checkUpgradeLock } = await import(
+      "@obsidion/wallet-features/flows/migration/upgradeLock"
+    )
     await checkUpgradeLock(lockPage, "0xabc")
   })
   function press(action: Action, options?: { hold?: boolean }) {
     let guard!: ReturnType<typeof useActionGuard>
     function Probe() {
-      guard = useActionGuard()
+      guard = useActionGuard(useSession(), false)
       return null
     }
     const root = createRoot(document.createElement("div"))
@@ -72,6 +83,54 @@ describe("starting an action from a press", () => {
     const run = press("requests", { hold: false })
     expect(run).not.toHaveBeenCalled()
     expect(migrationDialogReason()).toEqual({ action: "requests" })
+    run.leave()
+  })
+
+  /** The account's L1 metadata record, as read; `undefined` while it is unread. */
+  function recordNames(state: "current" | "other" | "none" | undefined) {
+    const read = state
+      ? { status: "ready" as const, value: state, refreshing: false }
+      : { status: "pending" as const, refreshing: false }
+    Object.defineProperty(session, "metadataRecordState", {
+      configurable: true,
+      value: () => memoryStore(read).readonly,
+    })
+  }
+
+  it.each([
+    ["checking", "current", true],
+    ["checking", undefined, false],
+  ] as const)(
+    "while the upgrade check is %s, a record that reads %s lets the press through: %s",
+    (state, record, runs) => {
+      recordNames(record)
+      setUpgradeStatus({ state, registration: false })
+      const run = press("send")
+      expect(run.mock.calls.length > 0).toBe(runs)
+      run.leave()
+    },
+  )
+
+  it.each([
+    ["current", "open"],
+    [undefined, "upgrade"],
+  ] as const)(
+    "a claim after a failed check, with a record that reads %s, is %s",
+    async (record, verdict) => {
+      setUpgradeStatus({ state: "failed", registration: false })
+      expect(await claimVerdictNow(lockPage, "0xabc", null, false, record)).toBe(verdict)
+    },
+  )
+
+  it("holds a press while an upgrade here holds the lock, whatever the record reads", async () => {
+    const { acquireUpgradeLock } = await import(
+      "@obsidion/wallet-features/flows/migration/upgradeLock"
+    )
+    await acquireUpgradeLock(lockPage, "0xabc")
+    recordNames("current")
+    setUpgradeStatus({ state: "checking", registration: false })
+    const run = press("send")
+    expect(run).not.toHaveBeenCalled()
     run.leave()
   })
 })

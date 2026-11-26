@@ -133,8 +133,8 @@ export type LinkConfirmation = "pending" | "confirmed" | "failed"
 
 /**
  * A paylink's standing, from the payment that made it: pending until its transaction is in a block,
- * also past the five minutes after which the page still watches it, and failed once the node
- * dropped it or it reverted. Nothing for a payment that is no paylink.
+ * also past the five minutes after which the page still watches it, and failed once its Operation
+ * failed. Nothing for a payment that is no paylink.
  */
 export function linkConfirmation(payment: EnginePayment | undefined): LinkConfirmation | undefined {
   if (payment?.kind !== "createPaylink") return undefined

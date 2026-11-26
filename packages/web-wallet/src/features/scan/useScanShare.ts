@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { ScanDestination, ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
+import {
+  scanShareShows,
+  type ScanShareOpening,
+  type ScanSurface,
+} from "@obsidion/wallet-features/scan/scanShare"
 import { useDomEffect } from "../../ui/useDomEffect"
 
-type Surface = "scan" | "share"
-interface Session {
+interface Session extends ScanShareOpening {
   id: number
-  surface: Surface
-  origin: Surface
   opener: HTMLElement | null
-  routeKey: string
-  identityKey?: string
 }
 interface Options {
   routeKey: string
@@ -28,11 +28,7 @@ export function useScanShare(options: Options) {
   const current = useRef<Session | null>(null)
   const focusAfterClose = useRef<{ opener: HTMLElement | null; routeKey: string } | null>(null)
   const [session, setSession] = useState<Session | null>(null)
-  const valid = (value: Session) =>
-    value.routeKey === options.routeKey &&
-    value.identityKey === options.identityKey &&
-    ((value.surface !== "scan" && value.origin !== "scan") || options.scanAvailable)
-  const visible = session && valid(session) ? session : null
+  const visible = session && scanShareShows(session, options) ? session : null
   const publish = useCallback((value: Session | null) => {
     current.current = value
     setSession(value)
@@ -67,7 +63,7 @@ export function useScanShare(options: Options) {
   )
 
   const open = useCallback(
-    (surface: Surface, opener: HTMLElement | null) => {
+    (surface: ScanSurface, opener: HTMLElement | null) => {
       if (surface === "scan" && !latest.current.scanAvailable) return
       focusAfterClose.current = null
       publish({
@@ -83,15 +79,9 @@ export function useScanShare(options: Options) {
   )
   const active = (id: number) => {
     const value = current.current
-    const config = latest.current
-    return value?.id === id &&
-      value.routeKey === config.routeKey &&
-      value.identityKey === config.identityKey &&
-      ((value.surface !== "scan" && value.origin !== "scan") || config.scanAvailable)
-      ? value
-      : null
+    return value?.id === id && scanShareShows(value, latest.current) ? value : null
   }
-  const switchTo = (id: number, surface: Surface) => {
+  const switchTo = (id: number, surface: ScanSurface) => {
     const value = active(id)
     if (!value || (surface === "scan" && !latest.current.scanAvailable)) return
     publish({ ...value, id: ++sequence.current, surface })

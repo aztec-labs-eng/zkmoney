@@ -12,17 +12,17 @@ import { useStore } from "@obsidion/front-core/react"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import type { AccountKeys, Row } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
-import type { SheetFrom } from "../features/backupPasskey/backupFunnel"
+import type { SheetFrom } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import { useBackupRotation } from "../features/backupPasskey/backupRotations"
+import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import {
   pendingRecord,
   selectSheetClose,
   type BackupKey,
   type KeysRead,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { useRotationDrive } from "../features/backupPasskey/rotationDrive"
+import { useRotationDrive } from "@obsidion/wallet-features/flows/backupPasskey/useRotationDrive"
 import { LeaveSheet } from "../features/backupPasskey/screens/LeaveSheet/LeaveSheet"
 import { hostSheetShows } from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/keysSheet"
 import { Modal } from "./Modal"
@@ -175,7 +175,7 @@ export function PasskeysModal({
   const refreshing = settled && state.status === "ready" && state.refreshing
 
   // The record the host reads.
-  const saved = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
+  const saved = useBackupRotation(session, typeof keys === "object" ? keys.owner : undefined)
   // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (
@@ -207,7 +207,7 @@ export function PasskeysModal({
   // backup's own sheet says the keys did not read.
   const unreadLine = keys === "unreadable" && !backupPasskeySettingsEnabled
   const own = list || keys === undefined || unreadLine
-  const drive = useRotationDrive(record?.owner ?? "")
+  const drive = useRotationDrive(session, record?.owner ?? "")
   const closing = selectSheetClose(record, drive)
   const [leaving, setLeaving] = useState(false)
   if (leaving && closing !== "asks") setLeaving(false)

@@ -27,15 +27,11 @@ import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
 import { OperationHandOff } from "../../operations/OperationHandOff"
-import {
-  RecipientNotUpgradedError,
-  runContactPay,
-  type PayStage,
-} from "@obsidion/wallet-features/flows/contacts/contactPay"
-import { useRecipientUpgraded } from "../useRecipientUpgraded"
+import { runContactPay, type PayStage } from "@obsidion/wallet-features/flows/contacts/contactPay"
+import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { useUserFlowActive } from "../../operations/useOperations"
-import { useActionVerdict } from "../../actionGate"
+import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import { findContactEntry } from "@obsidion/wallet-features/contacts/contactsView"
 import { lookUpUnsavedContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
 import { PayAmountForm } from "../PayAmountForm"
@@ -45,6 +41,7 @@ import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
+import { isDemoMode } from "../../../dev/demoFlag"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
@@ -170,7 +167,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const targetTag = entry?.tag ?? (isSend ? request?.tag : undefined)
   // A recipient still on a retired rollup can't be paid or asked. Found before the amount is typed,
   // their chat keeps the history and says why.
-  const upgraded = useRecipientUpgraded(targetTag)
+  const upgraded = useRecipientUpgraded(session, targetTag)
   // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (upgraded !== false) return
@@ -181,9 +178,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // Found at send time, from a fresh manifest the chat's cached read may not agree with: the sheet
   // says why itself.
   const [refused, setRefused] = useState(false)
-  const railReady = useActionVerdict("send") === "open"
+  const railReady = useActionVerdict(session, "send", isDemoMode()) === "open"
   const ready = isSend ? railReady && allBuilt : tokenBuilt
-  const busy = useUserFlowActive()
+  const busy = useUserFlowActive(useSession())
   // Paying a request saves an unsaved payee; a sender the wallet added from a transfer is approved by
   // paying their request.
   const savesPayee = (routerState?.contact ? !routerState.saved : !entry) || !!entry?.autoAdded
@@ -305,7 +302,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       }
       outcome.finish()
       // Nothing was sent and nothing failed: the sheet shows the hint.
-      if (e instanceof RecipientNotUpgradedError) {
+      if (e instanceof WalletError && e.code === "contact.notUpgraded") {
         setRefused(true)
         setPhase("confirm")
         return

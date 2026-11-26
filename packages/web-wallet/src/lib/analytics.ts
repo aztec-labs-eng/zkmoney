@@ -99,7 +99,7 @@ export type AnalyticsEvent =
   | "backup_passkey_sign_in"
   // Sent when a saved backup rotation fails its check (lib/backupPasskeyTelemetry.ts).
   | "backup_rotation_unreadable"
-  // ── Backup passkey funnel (features/backupPasskey/backupFunnel.ts) ── The cards, the sheet's
+  // ── Backup passkey funnel (wallet-features flows/backupPasskey/backupFunnel.ts) ── The cards, the sheet's
   // screens and taps, and Account history. `backup_rotation_phase` and `backup_recovery` ride the
   // saved attempt, so a step reached with the sheet closed still reports.
   | "backup_nudge_shown"
@@ -119,7 +119,7 @@ export type AnalyticsEvent =
   | "backup_recovery"
   | "account_history_checked"
   | "account_history_move_ended"
-  // ── v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts) ──
+  // ── v5 to v6 upgrade funnel (wallet-features/src/flows/migration/useMigrationFunnel.ts) ──
   | "migration_prompted"
   | "migration_started"
   | "migration_stage"
@@ -174,12 +174,12 @@ export type OnboardingEvent =
   | "registration_deposit_funded"
   | "registration_deposit_swept"
   | "registration_lapsed"
-  // The in-app browser card (features/identity/inAppCardTelemetry.ts): its first display per page
+  // The in-app browser card (telemetry/inAppCardTelemetry.ts): its first display per page
   // load per moment, and each control tapped.
   | "onboarding_in_app_shown"
   | "onboarding_in_app_exit"
-  // The all-user daily count (app/walletOpenedReport.ts): at most one per browser per UTC day, once
-  // a wallet's account opens. No props.
+  // The all-user daily count (wallet-features' flows/identity/walletOpenedReport.ts): at most one
+  // per browser per UTC day, once a wallet's account opens. No props.
   | "wallet_opened"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>

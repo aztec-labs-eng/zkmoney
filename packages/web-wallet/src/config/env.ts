@@ -37,7 +37,8 @@ import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/typ
 import { assertHostProfileUrl } from "./hostProfileUrl"
 import { loadWalletFeatures } from "./walletFeatures"
 import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
-import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
+import type { Chain } from "viem/chains"
+import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 
 export type EndpointSource = "settings" | "default"
 
@@ -164,20 +165,6 @@ export type WebWalletConfig = {
   portals: { main: readonly string[]; savings: readonly SavingsPortal[] } | undefined
   /** Empty where the profile carries none. */
   holdingCopy: HoldingCopy
-}
-
-/** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
-export function l1ChainFor(chainId: number): Chain {
-  switch (chainId) {
-    case mainnet.id:
-      return mainnet
-    case sepolia.id:
-      return sepolia
-    case foundry.id:
-      return foundry
-    default:
-      return { ...foundry, id: chainId, name: `Chain ${chainId}` }
-  }
 }
 
 /**

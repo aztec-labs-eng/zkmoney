@@ -13,11 +13,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactElement,
   type ReactNode,
 } from "react"
-import { ScrollView, StyleSheet } from "react-native"
+import { Keyboard, ScrollView, StyleSheet, type ScrollViewInstance } from "react-native"
 import { useSheetContentHeight } from "./sheetHeight"
 import { NO_SHEET, settle, view, type PresenceState } from "./sheetPresence"
 import { usePalette } from "./theme"
@@ -42,12 +43,19 @@ const PresenceContext = createContext<Presence | undefined>(undefined)
 
 /**
  * A modal sheet over the screen: the web wallet's `Modal`, at the foot of a phone. It is the
- * system's own sheet, which keeps what it holds above the keyboard. Show it inside
- * `Sheet.Presence`, which keeps it on screen until iOS has dismissed it.
+ * system's own sheet, which keeps what it holds above the keyboard. Where the keyboard leaves too
+ * little room for all of it, as on iPhone Duo's folded display, it scrolls to its end, where its main
+ * button is, as the keyboard comes up. Show it inside `Sheet.Presence`, which keeps it on screen
+ * until iOS has dismissed it.
  */
 export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()
   const maxHeight = useSheetContentHeight()
+  const scroll = useRef<ScrollViewInstance>(null)
+  useEffect(() => {
+    const shown = Keyboard.addListener("keyboardDidShow", () => scroll.current?.scrollToEnd())
+    return () => shown.remove()
+  }, [])
   const presence = useContext(PresenceContext)
   const hold = presence?.hold
   useEffect(() => hold?.(), [hold])
@@ -76,6 +84,7 @@ export function Sheet({ children, onClose }: SheetProps) {
         <Group modifiers={modifiers}>
           <RNHostView matchContents={{ vertical: true }}>
             <ScrollView
+              ref={scroll}
               style={{ maxHeight }}
               bounces={false}
               keyboardShouldPersistTaps="handled"

@@ -59,7 +59,7 @@ export interface DepositScreenDeps {
   initial: DepositScreenState
   /** The rail's records, and when its last pass read L1. */
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>
-  passedAt: ReadonlyStore<number | undefined>
+  passedAt?: ReadonlyStore<number | undefined>
   /** Whether the wallet owes its registration deposit. */
   owed: ReadonlyStore<boolean>
   friendlyError: (e: unknown) => string
@@ -106,7 +106,16 @@ export interface DepositScreenFlow {
  * coming closes, and the first funds the watched address holds are kept.
  */
 export function openDepositScreenFlow(
-  { l1Wallet, platform, clock, initial, records, passedAt, owed, friendlyError }: DepositScreenDeps,
+  {
+    l1Wallet,
+    platform,
+    clock,
+    initial,
+    records,
+    passedAt = memoryStore<number | undefined>(undefined).readonly,
+    owed,
+    friendlyError,
+  }: DepositScreenDeps,
   latest: () => DepositScreenInputs,
 ): DepositScreenFlow {
   const state = memoryStore<DepositScreenState>(initial)

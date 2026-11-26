@@ -1,5 +1,5 @@
 import { InfoBox, KeyStatusRow, SheetCard, SheetShell } from "@obsidion/web-ds"
-import { reportAddTapped } from "../../backupFunnel"
+import { reportAddTapped } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupKey,
@@ -8,6 +8,7 @@ import type {
 import copy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import styles from "./KeysScreen.module.css"
 import { backupPasskeySettingsEnabled } from "../../../../config/features"
+import { useSession } from "../../../../session/session"
 import { keysSheetShows } from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/keysSheet"
 
 /**
@@ -21,6 +22,7 @@ const keyDetail = (key: BackupKey): string =>
 /** A1: the account's keys, the backup missing among them, and the button that starts the add. */
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
   const { keys, add, busy } = screen
+  const { telemetry } = useSession().page.platform
   // The modal lists these keys itself.
   if (!keysSheetShows(keys.length, backupPasskeySettingsEnabled))
     return screen.cancelled ? (
@@ -37,7 +39,7 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
         primary: {
           label: copy.add,
           onClick: () => {
-            reportAddTapped(add)
+            reportAddTapped(telemetry, add)
             actions.start("intro")
           },
           loading: add.kind === "checking" || busy,

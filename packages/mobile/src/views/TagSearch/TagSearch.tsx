@@ -164,6 +164,16 @@ export function LookupRow({ lookup, onOpen }: { lookup: Lookup; onOpen(person: P
           announce
         />
       )
+    case "not-upgraded":
+      return (
+        <ListRow
+          size="large"
+          leading={<Disc icon="user-unfollow" tone="control" size={size.avatar} />}
+          title={fill(copy.notUpgraded.title, { tag: lookup.tag })}
+          subtitle={copy.notUpgraded.lead}
+          announce
+        />
+      )
     case "failed":
       return (
         <ListRow size="large">

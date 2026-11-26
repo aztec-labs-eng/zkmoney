@@ -16,11 +16,10 @@ import { GateStep } from "../../identity/PhoneSteps"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
-import { signInDeps } from "../../identity/signInDeps"
-import { useCeremonyGate } from "../../identity/useCeremonyGate"
+import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import { useRegistrationRefunded } from "../../registration/registrationRecovery"
-import { askedTotal } from "../../registration/askRules"
+import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
+import { askedTotal } from "../../../app/askRules"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/onboarding/RegistrationRefundAction/RegistrationRefundAction.copy"
@@ -45,8 +44,8 @@ export function RegistrationRefundAction({
 }) {
   const session = useSession()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const { gate, state, cancel } = useCeremonyGate()
-  const recovered = useRegistrationRefunded(record)
+  const { gate, state, cancel } = useCeremonyGate(session)
+  const recovered = useRegistrationRefunded(session, record)
   const restart = !holdsFunds && (recovered || unfunded)
   const earnedAsk = formatDepositDue(
     askedTotal("earned_tag"),
@@ -68,7 +67,7 @@ export function RegistrationRefundAction({
       const obsidionWallet = await session.wallet.ready()
       const keys = await reusePasskeyAccount(
         obsidionWallet,
-        signInDeps(session),
+        session.page.signInDeps(session),
         record.l2Address,
         undefined,
         gate,

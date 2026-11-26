@@ -51,7 +51,6 @@ vi.mock("@obsidion/core/constants", async (original) => ({
   },
 }))
 const contactPay = await import("@obsidion/wallet-features/flows/contacts/contactPay")
-const { RecipientNotUpgradedError } = contactPay
 const { setXmtpSender } = await import("../../../src/platform/xmtp/xmtpLifecycle")
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
@@ -140,7 +139,7 @@ describe("recipient upgrade check", () => {
         },
         () => {},
       ),
-    ).rejects.toBeInstanceOf(RecipientNotUpgradedError)
+    ).rejects.toMatchObject({ code: "contact.notUpgraded" })
     expect(sendOp()).toBeUndefined()
     expect(h.sendTokenSponsored).not.toHaveBeenCalled()
   })
