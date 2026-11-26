@@ -22,6 +22,8 @@ const now = new Date()
 const config: ExpoConfig = {
   name: "zk.money",
   slug: "zkmoney",
+  owner: "zkmoney",
+  extra: { eas: { projectId: "694e3dd1-0183-49b7-8383-65dd942ec4a3" } },
   version: "0.0.1",
   orientation: "portrait",
   icon: "./assets/icon.png",

@@ -38,7 +38,8 @@
   "submit": {
     "staging": {
       "ios": {
-        "appleTeamId": "YL5MS3Z639"
+        "appleTeamId": "YL5MS3Z639",
+        "ascAppId": "6836748899"
       },
       "android": {
         "track": "internal",
@@ -47,7 +48,8 @@
     },
     "store": {
       "ios": {
-        "appleTeamId": "YL5MS3Z639"
+        "appleTeamId": "YL5MS3Z639",
+        "ascAppId": "6838345195"
       },
       "android": {
         "track": "internal",

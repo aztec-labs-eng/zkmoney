@@ -8,9 +8,9 @@
 #
 # Start it from the Actions tab or with `gh workflow run mobile-eas.yml --ref <branch>`. GitHub
 # offers a workflow_dispatch workflow only from the default branch, so until this file is on main a
-# label on a pull request starts it for the pull request's head, on both platforms:
-# eas-<staging|store>-build builds that variant, and eas-<staging|store>-submit also sends it to
-# TestFlight and to the Play internal track.
+# label on a pull request starts it for the pull request's head: eas-<staging|store>-build builds
+# that variant on both platforms, and eas-<staging|store>-submit also sends it to TestFlight and to
+# the Play internal track. A label that ends in -ios or -android builds that platform alone.
 #
 # Secrets: EXPO_TOKEN, a token of the Expo account that owns the project; OXIDE_SUBMODULE_PAT; and,
 # for the store page, MOBILE_STORE_NODE_API_KEY and optionally MOBILE_STORE_L1_RPC_URL. The staging
@@ -68,11 +68,11 @@ jobs:
           SUBMIT: ${{ inputs.submit }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            if [[ ! "$LABEL" =~ ^eas-(staging|store)-(build|submit)$ ]]; then
-              echo "::error::$LABEL names no release. The labels are eas-staging-build, eas-staging-submit, eas-store-build and eas-store-submit."
+            if [[ ! "$LABEL" =~ ^eas-(staging|store)-(build|submit)(-(ios|android))?$ ]]; then
+              echo "::error::$LABEL names no release. The labels are eas-<staging|store>-<build|submit>, such as eas-staging-submit, and may end in -ios or -android."
               exit 1
             fi
-            VARIANT=${BASH_REMATCH[1]} PLATFORM=all SUBMIT=false
+            VARIANT=${BASH_REMATCH[1]} PLATFORM=${BASH_REMATCH[4]:-all} SUBMIT=false
             if [ "${BASH_REMATCH[2]}" = submit ]; then SUBMIT=true; fi
           fi
           { echo "variant=$VARIANT"; echo "platform=$PLATFORM"; echo "submit=$SUBMIT"; } >> "$GITHUB_OUTPUT"
@@ -324,6 +324,27 @@ jobs:
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
             echo "::error::Set the EXPO_TOKEN secret: a token of the Expo account that owns the project (docs/mobile/README.md#releasing-the-app)."
+            exit 1
+          fi
+
+      # EAS makes up a keystore for an app it holds none for when it builds without a person, and
+      # Play refuses a bundle that key signs. So the Android build waits until the upload key is
+      # on EAS (packages/mobile/README.md#set-up-eas-once).
+      - name: Check that EAS holds the upload key
+        if: needs.plan.outputs.platform != 'ios'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          read -r project id < <(node --no-warnings --input-type=module -e 'const c = (await import("./app.config.ts")).default; console.log("@" + c.owner + "/" + c.slug, c.android.package)')
+          query='query($project: String!, $id: String) { app { byFullName(fullName: $project) { androidAppCredentials(filter: { applicationIdentifier: $id }) { androidAppBuildCredentialsList { isDefault androidKeystore { id } } } } } }'
+          response=$(curl -fsS https://api.expo.dev/graphql -H "authorization: Bearer $EXPO_TOKEN" -H "content-type: application/json" \
+            -d "$(jq -n --arg q "$query" --arg p "$project" --arg id "$id" '{query: $q, variables: {project: $p, id: $id}}')")
+          if jq -e .errors <<< "$response" > /dev/null; then
+            echo "::error::EAS did not say which keys it holds for $id: $(jq -c '[.errors[].message]' <<< "$response")"
+            exit 1
+          fi
+          if ! jq -e '[.data.app.byFullName.androidAppCredentials[].androidAppBuildCredentialsList[] | select(.isDefault and .androidKeystore != null)] | length == 1' <<< "$response" > /dev/null; then
+            echo "::error::EAS holds no upload key for $id, so it would sign the build with a key it makes up. Upload the key first (packages/mobile/README.md#set-up-eas-once)."
             exit 1
           fi
 

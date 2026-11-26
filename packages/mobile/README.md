@@ -167,7 +167,7 @@ The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It run
 EAS builds the release versions and sends them to the testers. [The mobile app](../../docs/mobile/README.md#releasing-the-app) explains how, and what each part guards.
 
 1. Start the release workflow, "Mobile — EAS build", on the commit to release:
-   - **On a pull request,** add one of its labels. `eas-staging-build` and `eas-store-build` build that variant for both platforms. `eas-staging-submit` and `eas-store-submit` also send both builds to the testers. To run a label again, remove it and add it again.
+   - **On a pull request,** add one of its labels. `eas-staging-build` and `eas-store-build` build that variant for both platforms. `eas-staging-submit` and `eas-store-submit` also send both builds to the testers. A label that ends in `-ios` or `-android`, such as `eas-staging-submit-ios`, builds that platform alone. To run a label again, remove it and add it again.
    - **On a branch,** once the workflow is on `main`: open Actions, then "Mobile — EAS build", and pick the build, the platforms, and whether to send them to the testers. From a checkout:
 
      ```sh
@@ -187,10 +187,12 @@ EAS builds the release versions and sends them to the testers. [The mobile app](
 These steps hold secrets, so the person who holds the team's Apple and Google accounts runs them, from `packages/mobile` in a checkout of the branch.
 
 1. **The project.** The Expo account that `app.config.ts` names as `owner` owns the project, and `extra.eas.projectId` is its ID. The repository secret `EXPO_TOKEN` holds a robot token of that account, which the workflow builds with. The repository secret `MOBILE_STORE_NODE_API_KEY` holds the store page's node key: the `production` environment's `WEB_WALLET_NODE_API_KEY`.
-2. **iOS.** EAS makes the distribution certificate and each app ID's App Store provisioning profile through the team's App Store Connect API key. The key needs the Admin role, or App Manager with access to Certificates, Identifiers and Profiles. With the key in `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID` and `EXPO_ASC_ISSUER_ID`, and `EXPO_APPLE_TEAM_ID=YL5MS3Z639`, run `pnpm dlx eas-cli@27.11.0 credentials -p ios` for each build profile, and set up the same key there as the App Store Connect API key for submissions. Each submit profile's `ios.ascAppId` in `eas.json` is the app's Apple ID in App Store Connect.
+2. **iOS.** EAS makes the distribution certificate and each app ID's App Store provisioning profile through the team's App Store Connect API key. The key needs the Admin role, or App Manager with access to Certificates, Identifiers and Profiles. With the key in `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID` and `EXPO_ASC_ISSUER_ID`, and `EXPO_APPLE_TEAM_ID=YL5MS3Z639`, run `pnpm dlx eas-cli@27.11.0 credentials -p ios` for each build profile, and set up the same key there as the App Store Connect API key for submissions. Set up that submit key with the three `EXPO_ASC_*` variables unset: answer No when EAS offers to log in to Apple, then give the key's path, its ID and its issuer ID. With them set, EAS asks for an Apple ID login to look up the issuer ID. Each submit profile's `ios.ascAppId` in `eas.json` is the app's Apple ID in App Store Connect.
 3. **Android.** Each variant's upload key goes to EAS from the computer that keeps it. Run `pnpm dlx eas-cli@27.11.0 credentials -p android`, pick the build profile, then "Keystore: Manage everything needed to build your project" and "Set up a new keystore". Answer No to "Generate a new Android Keystore?", then give the keystore's absolute path, its password, the key's alias and the key's password:
    - **`staging`:** `~/zkmoney-keys/zkmoney-staging.jks`, alias `staging`, whose certificate's SHA-256 is `FA:AA:FD:87:…:CA:D6`.
    - **`store`:** `~/zkmoney-keys/zkmoney-store-upload.jks`, whose certificate's SHA-256 is `85:22:D2:81:…:23:ED:43`.
+
+   Do this before the first Android build. EAS makes up a keystore for an app that has none when it builds without a person, and Play refuses a bundle that key signs, so the workflow stops while EAS holds no upload key for the app.
 
    Then, under "Google Service Account", upload the Google service account key for Play Store submissions. The account needs the Release manager permission on both apps in Play Console.
 4. **Google Play.** Google's API cannot make an app's first upload, so each Play app takes its first build by hand ([Release it on Google Play](#release-it-on-google-play)).
