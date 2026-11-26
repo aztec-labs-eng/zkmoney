@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { Outlet } from "react-router-dom"
 import { AuroraBackground, GradientText, Icon } from "@obsidion/web-ds"
-import "./shell.css"
+import "../shell/shell.css"
 
 /**
  * Public landing: brand panel (aurora, wordmark) beside a centered sheet card hosting the

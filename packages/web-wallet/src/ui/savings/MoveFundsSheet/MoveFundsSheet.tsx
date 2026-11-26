@@ -22,9 +22,9 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
-import type { PickerItem } from "../../../ui/PickerList/PickerList"
-import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
+import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
+import type { PickerItem } from "../../parts/PickerList/PickerList"
+import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
 import { failureCode, useAnalytics } from "../../../lib/analytics"
 import {
   amountError,
@@ -34,11 +34,11 @@ import {
   usdAtomic,
   usdAtomicFloor,
   usdFigure,
-} from "../../../ui/format"
-import { useProvingOutcome } from "../../../ui/hooks"
-import { Modal } from "../../../ui/Modal"
-import { Warning } from "../../../ui/Warning"
-import { DepositFact } from "../../../ui/screens/DepositFact"
+} from "../../parts/format"
+import { useProvingOutcome } from "../../parts/hooks"
+import { Modal } from "../../parts/Modal"
+import { Warning } from "../../parts/Warning"
+import { DepositFact } from "../../parts/DepositFact"
 import {
   SponsoredActionNotice,
   useSponsoredActionBlock,

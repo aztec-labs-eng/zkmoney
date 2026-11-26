@@ -1,5 +1,5 @@
 import { Fragment, useState, type ReactNode } from "react"
-import { ActivityListSkeleton } from "../../Skeletons"
+import { ActivityListSkeleton } from "../../parts/Skeletons"
 import copy from "./HomeTransactions.copy"
 import styles from "./HomeTransactions.module.css"
 

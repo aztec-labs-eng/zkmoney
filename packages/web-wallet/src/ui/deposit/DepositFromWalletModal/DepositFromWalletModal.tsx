@@ -1,5 +1,5 @@
-import { Modal } from "../../../ui/Modal"
-import { Warning } from "../../../ui/Warning"
+import { Modal } from "../../parts/Modal"
+import { Warning } from "../../parts/Warning"
 import { useState } from "react"
 import { formatUnits, parseUnits } from "viem"
 import { Network } from "@obsidion/sdk"
@@ -15,7 +15,7 @@ import {
   amountExceedsBalance,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
+import { CornerButton } from "../../parts/flow/CornerButton/CornerButton"
 import {
   amountError,
   chargedAmount,
@@ -24,19 +24,19 @@ import {
   shortL1Addr,
   tokenFigure,
   usdFigure,
-} from "../../../ui/format"
+} from "../../parts/format"
 import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import sheetCopy from "@obsidion/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
-import brandCopy from "../../../ui/brand/brand.copy"
-import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
-import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
-import amountCopy from "../../../ui/flow/AmountStep/AmountStep.copy"
+import brandCopy from "../../parts/brand/brand.copy"
+import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
+import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
+import amountCopy from "../../parts/flow/AmountStep/AmountStep.copy"
 import { DepositReview } from "../DepositReview/DepositReview"
-import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
+import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
-import { useCopy } from "../../../ui/hooks"
+import { useCopy } from "../../parts/hooks"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
 import type { DepositStage } from "@obsidion/wallet-features/deposit/depositStart"
@@ -48,7 +48,7 @@ import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
-import { useScreenFlow } from "../../../ui/useScreenFlow"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import type { FundStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { CarriedAmount } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
 import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/flows/deposit/fundingPreflight"

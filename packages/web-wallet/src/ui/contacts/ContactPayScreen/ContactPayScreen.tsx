@@ -1,8 +1,8 @@
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { floorToCents, parseAmount } from "../../../ui/format"
+import { floorToCents, parseAmount } from "../../parts/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
-import { Modal } from "../../../ui/Modal"
+import { Modal } from "../../parts/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
@@ -24,8 +24,8 @@ import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, lapTimer, useAnalytics } from "../../../lib/analytics"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
-import { PayModalChrome } from "../../../ui/PayModalChrome"
-import { useBack, useProvingOutcome } from "../../../ui/hooks"
+import { PayModalChrome } from "../../parts/PayModalChrome"
+import { useBack, useProvingOutcome } from "../../parts/hooks"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import {
   RecipientNotUpgradedError,

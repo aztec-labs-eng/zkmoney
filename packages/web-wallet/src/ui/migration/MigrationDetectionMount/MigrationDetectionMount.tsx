@@ -8,7 +8,7 @@ import {
 } from "@obsidion/wallet-features/flows/migration/gatedMigration"
 import { reloadPage, walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
-import { Modal } from "../../../ui/Modal"
+import { Modal } from "../../parts/Modal"
 /**
  * Boot-time migration detection: derives where the signed-in account's upgrade stands from what it
  * still holds on a retired oxide deployment (`probeAccountResiduals`), its saved runs, the sponsored
@@ -61,7 +61,7 @@ import {
 } from "@obsidion/web-ds"
 import { formatUnits, type Address } from "viem"
 import { showReportableError } from "../../../errors/errorModal"
-import { BootSplash } from "../../../ui/PxeBoot"
+import { BootSplash } from "../../shell/PxeBoot"
 import { useAnalytics } from "../../../lib/analytics"
 import {
   migrationSource,
@@ -118,7 +118,7 @@ import {
   UpgradePreparing,
   UpgradeSign,
 } from "../upgradeFlow"
-import { BugReportModal } from "../../../ui/FeedbackModals"
+import { BugReportModal } from "../../parts/FeedbackModals"
 import { ErrorSheet } from "../../cutover/sheets"
 import {
   errorCopy,

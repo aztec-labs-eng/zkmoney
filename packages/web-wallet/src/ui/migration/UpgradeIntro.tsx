@@ -5,7 +5,7 @@ import {
   useUpgradeStatus,
 } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { keepOpenCopy, upgradeBannerCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { usePhoneLayout } from "../../ui/usePhoneLayout"
+import { usePhoneLayout } from "../parts/usePhoneLayout"
 import "./migration.css"
 
 /** How each sheet that offers the upgrade opens (Figma 12709:36185). */

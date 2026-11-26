@@ -10,9 +10,9 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 
-import { sendFeedback } from "../lib/feedback"
-import { useDemoMode } from "../dev/demoFlag"
-import { useAnalytics } from "../lib/analytics"
+import { sendFeedback } from "../../lib/feedback"
+import { useDemoMode } from "../../dev/demoFlag"
+import { useAnalytics } from "../../lib/analytics"
 import { useSubmit } from "./hooks"
 import copy from "./FeedbackModals.copy"
 import usageDataCopy from "./usageData.copy"

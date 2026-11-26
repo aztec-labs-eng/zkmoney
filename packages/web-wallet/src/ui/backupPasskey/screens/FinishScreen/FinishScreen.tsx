@@ -1,7 +1,7 @@
 import { InfoBox, SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
-import { MoveSteps, type MoveStepRow } from "../../../../ui/MoveSteps/MoveSteps"
-import stepsCopy from "../../../../ui/MoveSteps/MoveSteps.copy"
+import { MoveSteps, type MoveStepRow } from "../../../parts/MoveSteps/MoveSteps"
+import stepsCopy from "../../../parts/MoveSteps/MoveSteps.copy"
 import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import {
   offersClose,

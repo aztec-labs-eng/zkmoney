@@ -9,9 +9,9 @@ import {
 } from "@obsidion/web-ds"
 import { UNREAD, serviceStatus, type QueryState } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { backupPasskeySettingsEnabled } from "../config/features"
+import { backupPasskeySettingsEnabled } from "../../config/features"
 import type { AccountKeys, Row } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
-import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
+import { BackupPasskeyHost } from "./BackupPasskeyHost/BackupPasskeyHost"
 import type { SheetFrom } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
@@ -23,14 +23,14 @@ import {
   type KeysRead,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { useRotationDrive } from "@obsidion/wallet-features/flows/backupPasskey/useRotationDrive"
-import { LeaveSheet } from "../features/backupPasskey/screens/LeaveSheet/LeaveSheet"
+import { LeaveSheet } from "./screens/LeaveSheet/LeaveSheet"
 import { hostSheetShows } from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/keysSheet"
-import { Modal } from "./Modal"
+import { Modal } from "../parts/Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import copy from "./PasskeysModal.copy"
-import { fmt } from "../lib/fmt"
+import { fmt } from "../../lib/fmt"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "../session/session"
+import { useSession } from "../../session/session"
 
 type KeysState = QueryState<AccountKeys | "unverified">
 

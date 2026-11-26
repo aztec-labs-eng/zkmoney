@@ -1,5 +1,5 @@
 import { HomeQuickActionsRow, Icon } from "@obsidion/web-ds"
-import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
+import { PhoneIcon, type PhoneIconName } from "../parts/PhoneIcon"
 
 export interface HomeAction {
   title: string

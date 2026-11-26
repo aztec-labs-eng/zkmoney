@@ -72,8 +72,8 @@ vi.mock("@obsidion/web-ds", () => ({
   TopNavIconButton: () => null,
 }))
 
-const { WithdrawalExitModal } = await import("../../../src/features/withdraw/WithdrawalExitModal")
-const { ManualExitSheet } = await import("../../../src/features/withdraw/ManualExitSheet")
+const { WithdrawalExitModal } = await import("../../../src/ui/withdraw/WithdrawalExitModal")
+const { ManualExitSheet } = await import("../../../src/ui/withdraw/ManualExitSheet")
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean

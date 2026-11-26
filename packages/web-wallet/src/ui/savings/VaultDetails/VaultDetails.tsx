@@ -1,7 +1,7 @@
 import { FactBox, GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
-import { Modal } from "../../../ui/Modal"
+import { Modal } from "../../parts/Modal"
 import { useSession } from "../../../session/session"
 import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
 import { moveNowEta, selectHoldingRows, selectVaultSwappable } from "@obsidion/front-core"

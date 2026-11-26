@@ -1,4 +1,4 @@
-import { Modal } from "../../ui/Modal"
+import { Modal } from "../parts/Modal"
 /**
  * Confirm sheet for the two creator-side link recoveries (`creatorLinkActions.ts`): cancel an
  * unclaimed link inside its refund window, or reclaim one whose claim window has closed. Nothing to choose — the
@@ -23,7 +23,7 @@ import {
 } from "@obsidion/web-ds"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, useAnalytics } from "../../lib/analytics"
-import { whenLabel } from "../../ui/detailRows"
+import { whenLabel } from "../parts/detailRows"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import type { CreatorLinkAction } from "@obsidion/front-core"
 import {

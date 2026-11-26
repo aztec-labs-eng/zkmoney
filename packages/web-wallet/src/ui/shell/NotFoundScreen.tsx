@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom"
-import { InvitationChrome } from "../../features/onboarding/InvitationChrome"
+import { InvitationChrome } from "../onboarding/InvitationChrome"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 

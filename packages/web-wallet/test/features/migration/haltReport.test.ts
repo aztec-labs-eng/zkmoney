@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 // Before the report's endpoint is read.
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 
-import { haltId, sendHaltReport, useHaltReport } from "../../../src/features/migration/haltReport"
+import { haltId, sendHaltReport, useHaltReport } from "../../../src/ui/migration/haltReport"
 import { DemoModeContext } from "../../../src/dev/demoFlag"
 import { AnalyticsContext } from "../../../src/lib/analytics"
 import { testAnalytics } from "../../support/analytics"

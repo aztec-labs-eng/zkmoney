@@ -7,15 +7,15 @@ import {
   PrimaryGradientButton,
   StatusBadge,
 } from "@obsidion/web-ds"
-import { requestAmountLabel, rowTimestamp } from "../../ui/format"
-import { useLinkSharing } from "../../ui/hooks"
-import { Modal } from "../../ui/Modal"
+import { requestAmountLabel, rowTimestamp } from "../parts/format"
+import { useLinkSharing } from "../parts/hooks"
+import { Modal } from "../parts/Modal"
 import {
   linkExpiryLabel,
   requestShareStatus,
   requestShareText,
 } from "@obsidion/wallet-features/requests/shareView"
-import { usePhoneLayout } from "../../ui/usePhoneLayout"
+import { usePhoneLayout } from "../parts/usePhoneLayout"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import { useSession } from "../../session/session"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"

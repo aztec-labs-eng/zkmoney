@@ -2,9 +2,9 @@ import type { CSSProperties } from "react"
 import { ChainIcon } from "../ChainIcon/ChainIcon"
 import { BrandIcon } from "../brand/BrandIcon/BrandIcon"
 import { depositTokenIcon, ICONS } from "./coinIcons"
-import ethLogo from "../../assets/deposit/eth.svg"
-import wethLogo from "../../assets/deposit/weth.svg"
-import wbtcLogo from "../../assets/deposit/wbtc.svg"
+import ethLogo from "../../../assets/deposit/eth.svg"
+import wethLogo from "../../../assets/deposit/weth.svg"
+import wbtcLogo from "../../../assets/deposit/wbtc.svg"
 import styles from "./CoinIcon.module.css"
 
 /** Where a coin is held: a chain, as the config names it, or the brand for the private balance. */

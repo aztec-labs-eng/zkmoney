@@ -1,5 +1,5 @@
 import { formatUnits } from "viem"
-import { InfoButton } from "../../ui/InfoButton/InfoButton"
+import { InfoButton } from "../parts/InfoButton/InfoButton"
 import { LimitsRows } from "../limits/AboutLimitsContent"
 import { LimitLine } from "../limits/publicLimit"
 import {

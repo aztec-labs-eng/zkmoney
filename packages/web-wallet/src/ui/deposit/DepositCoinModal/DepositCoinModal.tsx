@@ -6,9 +6,9 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { Modal } from "../../../ui/Modal"
-import { usePickerDismiss } from "../../../ui/usePickerDismiss"
-import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
+import { Modal } from "../../parts/Modal"
+import { usePickerDismiss } from "../../parts/usePickerDismiss"
+import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/deposit/DepositCoinModal/DepositCoinModal.copy"
 import styles from "./DepositCoinModal.module.css"

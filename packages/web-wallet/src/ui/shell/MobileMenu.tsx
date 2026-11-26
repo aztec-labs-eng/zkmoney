@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type ReactNode } from "react"
-import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
+import { useDomEffect, useDomLayoutEffect } from "../parts/useDomEffect"
 
 /** Stays mounted through its slide out; with no animation running it closes at once. */
 export function MobileMenu({

@@ -6,10 +6,10 @@ import { fmt } from "../../../lib/fmt"
 import {
   ActivityDetailHost,
   useActivityHost,
-} from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
-import { ActivityListSkeleton } from "../../../ui/Skeletons"
-import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+} from "../../activity/ActivityDetailHost/ActivityDetailHost"
+import { ActivityRow } from "../../activity/ActivityRow/ActivityRow"
+import { ActivityListSkeleton } from "../../parts/Skeletons"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { NonContactRequestsEntry, useNonContactInbox } from "../NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../RequestsUnavailableNotice/RequestsUnavailableNotice"
 import copy from "@obsidion/wallet-features/requests/RequestsScreen/RequestsScreen.copy"

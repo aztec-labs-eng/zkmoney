@@ -5,7 +5,7 @@ import {
   type ScanShareOpening,
   type ScanSurface,
 } from "@obsidion/wallet-features/scan/scanShare"
-import { useDomEffect } from "../../ui/useDomEffect"
+import { useDomEffect } from "../parts/useDomEffect"
 
 interface Session extends ScanShareOpening {
   id: number

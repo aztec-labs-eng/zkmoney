@@ -5,7 +5,7 @@
  */
 import type { ReactNode } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { usePhoneLayout } from "../../ui/usePhoneLayout"
+import { usePhoneLayout } from "../parts/usePhoneLayout"
 import { upgradingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import { armNotify, notifySupported, useNotifyArmed } from "../../platform/notify"
 import type { CutoverAccount } from "@obsidion/wallet-features/flows/cutover/cutoverAccount"

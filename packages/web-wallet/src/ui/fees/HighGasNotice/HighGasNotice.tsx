@@ -2,7 +2,7 @@ import { UNREAD, serviceStatus, type QueryState } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { formatGwei, parseGwei } from "viem"
 import { fmt } from "../../../lib/fmt"
-import { Warning } from "../../../ui/Warning"
+import { Warning } from "../../parts/Warning"
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/fees/HighGasNotice.copy"
 

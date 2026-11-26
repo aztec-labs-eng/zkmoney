@@ -11,24 +11,24 @@ import {
   type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { fmt } from "../../lib/fmt"
-import { rowTimestamp } from "../format"
-import { Modal } from "../Modal"
-import { usePhoneLayout } from "../usePhoneLayout"
+import { fmt } from "../../../lib/fmt"
+import { rowTimestamp } from "../../parts/format"
+import { Modal } from "../../parts/Modal"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import type { Bell } from "@obsidion/wallet-features/notifications/notifications"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "../../session/session"
+import { useSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
 import {
   openTicketClaimReview,
   pendingTicketRegistration,
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
-import { TabLine, type TabPlace } from "../../features/operations/TabLine"
+import { TabLine, type TabPlace } from "../../operations/TabLine"
 import styles from "./NotificationsPanel.module.css"
 
 /** Panel visibility, the page's, so any flow can open what the bell owns. */

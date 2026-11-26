@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { relativeTimeLabel } from "../../../src/ui/format"
+import { relativeTimeLabel } from "../../../src/ui/parts/format"
 
 const NOW = Date.UTC(2026, 8, 1, 12)
 const MINUTE = 60_000

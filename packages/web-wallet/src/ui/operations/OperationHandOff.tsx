@@ -17,7 +17,7 @@ import {
 import type { OperationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
-import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
+import { LocalPasskeyHint } from "../identity/LocalPasskeyHint"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import copy from "@obsidion/wallet-features/operations/OperationHandOff.copy"
 import { useSession } from "../../session/session"

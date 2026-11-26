@@ -1,13 +1,13 @@
 import { useState } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { clearAllEndpointOverrides } from "../config/endpointOverrides"
-import type { WebWalletConfig } from "../config/env"
-import { leavePage, reloadPage } from "../platform/storage/walletStorage"
-import { EndpointsModal, PreWalletEndpointsModal } from "./EndpointsModal"
+import { clearAllEndpointOverrides } from "../../config/endpointOverrides"
+import type { WebWalletConfig } from "../../config/env"
+import { leavePage, reloadPage } from "../../platform/storage/walletStorage"
+import { EndpointsModal, PreWalletEndpointsModal } from "../parts/EndpointsModal"
 import type { OpenSession } from "@obsidion/wallet-features/flows/operations/useOperations"
 import type { BootError } from "./PxeBoot"
 import { RESET_PATH } from "./ResetScreen"
-import { PreviewDraftRecovery } from "../dev/PreviewDraftRecovery"
+import { PreviewDraftRecovery } from "../../dev/PreviewDraftRecovery"
 
 /** Where the boot screen's spinner sat, so a boot that stops says so on the same screen. */
 export const BOOT_ERROR_LAYOUT = {

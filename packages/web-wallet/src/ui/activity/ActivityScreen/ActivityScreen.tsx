@@ -20,16 +20,13 @@ import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"
-import { NonContactRequestsEntry } from "../../../features/requests/NonContactRequestsScreen"
-import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
+import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"
+import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { fmt } from "../../../lib/fmt"
-import {
-  ActivityDetailHost,
-  useActivityHost,
-} from "../../activity/ActivityDetailHost/ActivityDetailHost"
-import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/ActivityRow"
-import { PageEnd, pagedItems } from "../../activity/pagedRows/pagedRows"
-import { ActivityListSkeleton } from "../../Skeletons"
+import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
+import { ActivityRow, SavingsActivityRow } from "../ActivityRow/ActivityRow"
+import { PageEnd, pagedItems } from "../../parts/pagedRows/pagedRows"
+import { ActivityListSkeleton } from "../../parts/Skeletons"
 import copy from "./ActivityScreen.copy"
 import styles from "./ActivityScreen.module.css"
 

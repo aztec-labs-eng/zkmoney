@@ -9,16 +9,16 @@ import {
 } from "@obsidion/front-core"
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import { fmt, fmtNodes } from "../../../lib/fmt"
-import { shortL1Addr, tokenFigure } from "../../../ui/format"
-import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
+import { shortL1Addr, tokenFigure } from "../../parts/format"
+import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import {
   RING_TOKEN_SIZE,
   RingStage,
   ringStageSheet,
   type RingPhase,
   type RingStageBlock,
-} from "../../../ui/flow/RingStage/RingStage"
-import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
+} from "../../parts/flow/RingStage/RingStage"
+import { CoinIcon, OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import copy from "@obsidion/wallet-features/deposit/DepositSentStatus/DepositSentStatus.copy"
 

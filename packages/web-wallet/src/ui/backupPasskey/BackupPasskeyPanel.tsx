@@ -1,9 +1,9 @@
 import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { useL1Links, whenLabel } from "../../ui/detailRows"
-import { shortAddr, toCents, usdFigure } from "../../ui/format"
-import { DepositFact } from "../../ui/screens/DepositFact"
+import { useL1Links, whenLabel } from "../parts/detailRows"
+import { shortAddr, toCents, usdFigure } from "../parts/format"
+import { DepositFact } from "../parts/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {
   failureLine,

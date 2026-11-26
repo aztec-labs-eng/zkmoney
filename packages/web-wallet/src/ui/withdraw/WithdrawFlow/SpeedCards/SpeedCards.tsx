@@ -1,7 +1,7 @@
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { fmt } from "../../../../lib/fmt"
-import { usdFigure } from "../../../../ui/format"
+import { usdFigure } from "../../../parts/format"
 import type {
   SpeedChoice,
   SpeedOutcome,

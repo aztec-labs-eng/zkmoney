@@ -1,4 +1,4 @@
-import { Modal } from "../../ui/Modal"
+import { Modal } from "../parts/Modal"
 import type { PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -6,9 +6,9 @@ import {
   PrimaryGradientButton,
   StatusBadge,
 } from "@obsidion/web-ds"
-import { whenLabel } from "../../ui/detailRows"
-import { requestAmountLabel } from "../../ui/format"
-import { PayModalChrome } from "../../ui/PayModalChrome"
+import { whenLabel } from "../parts/detailRows"
+import { requestAmountLabel } from "../parts/format"
+import { PayModalChrome } from "../parts/PayModalChrome"
 import { fmt } from "../../lib/fmt"
 import copy from "@obsidion/wallet-features/requests/IncomingRequestDetailModal/IncomingRequestDetailModal.copy"
 

@@ -29,15 +29,15 @@ import { useAnalytics } from "../../../lib/analytics"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
-import { l1Links } from "../../../ui/detailRows"
-import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
+import { l1Links } from "../../parts/detailRows"
+import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
-import { Blockie, L1AddressText } from "../../../ui/L1AddressText"
-import { FlowCard, FlowHead } from "../../../ui/flow/FlowCard/FlowCard"
-import flowStyles from "../../../ui/flow/flow.module.css"
-import { NetworkCoinPicker } from "../../../ui/flow/NetworkCoinPicker/NetworkCoinPicker"
-import type { Coin, PickerNetwork } from "../../../ui/flow/NetworkCoinPicker/NetworkCoinPicker"
-import { settleStep, useFlowSteps } from "../../../ui/flow/useFlowSteps"
+import { Blockie, L1AddressText } from "../../parts/L1AddressText"
+import { FlowCard, FlowHead } from "../../parts/flow/FlowCard/FlowCard"
+import flowStyles from "../../parts/flow/flow.module.css"
+import { NetworkCoinPicker } from "../../parts/flow/NetworkCoinPicker/NetworkCoinPicker"
+import type { Coin, PickerNetwork } from "../../parts/flow/NetworkCoinPicker/NetworkCoinPicker"
+import { settleStep, useFlowSteps } from "../../parts/flow/useFlowSteps"
 import {
   amountError,
   floorAtomic,
@@ -45,31 +45,31 @@ import {
   shortL1Addr,
   tokenAmount,
   usdFigure,
-} from "../../../ui/format"
+} from "../../parts/format"
 import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
-import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
-import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
+import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint"
+import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import {
   RING_TOKEN_SIZE,
   RingStage,
   ringStageSheet,
   type RingPhase,
   type RingStageBlock,
-} from "../../../ui/flow/RingStage/RingStage"
-import { ModalSteps } from "../../../ui/Modal"
-import { Hops, MoveReview } from "../../../ui/MoveReview/MoveReview"
-import { useProvingOutcome } from "../../../ui/hooks"
-import { DepositFact } from "../../../ui/screens/DepositFact"
-import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
-import { Warning } from "../../../ui/Warning"
-import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
+} from "../../parts/flow/RingStage/RingStage"
+import { ModalSteps } from "../../parts/Modal"
+import { Hops, MoveReview } from "../../parts/MoveReview/MoveReview"
+import { useProvingOutcome } from "../../parts/hooks"
+import { DepositFact } from "../../parts/DepositFact"
+import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
+import { Warning } from "../../parts/Warning"
+import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { ChangeWalletPicker } from "../../deposit/ChangeWalletPicker/ChangeWalletPicker"
 import walletCopy from "@obsidion/wallet-features/deposit/ChangeWalletPicker/ChangeWalletPicker.copy"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
-import { WalletPill } from "../../../ui/flow/WalletPill/WalletPill"
-import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
-import amountCopy from "../../../ui/flow/AmountStep/AmountStep.copy"
+import { WalletPill } from "../../parts/flow/WalletPill/WalletPill"
+import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
+import amountCopy from "../../parts/flow/AmountStep/AmountStep.copy"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
 import { LimitNotice } from "../../limits/publicLimit"
 import {
@@ -130,8 +130,8 @@ import {
   type WithdrawalReceiveAsset,
 } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
-import { breakdown, FeeInfoButton } from "../../../ui/FeeBreakdown/FeeBreakdown"
-import type { FeeRow } from "../../../ui/FeeBreakdown/FeeBreakdown"
+import { breakdown, FeeInfoButton } from "../../parts/FeeBreakdown/FeeBreakdown"
+import type { FeeRow } from "../../parts/FeeBreakdown/FeeBreakdown"
 import {
   addressName,
   asksName,
@@ -147,9 +147,9 @@ import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/wi
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
-import brandCopy from "../../../ui/brand/brand.copy"
+import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
-import balanceCopy from "../../../ui/balance.copy"
+import balanceCopy from "../../parts/balance.copy"
 import styles from "./WithdrawFlow.module.css"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"

@@ -3,8 +3,8 @@ import { useStore } from "@obsidion/front-core/react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { useSession } from "../../../session/session"
-import { Modal } from "../../../ui/Modal"
-import { useScreenFlow } from "../../../ui/useScreenFlow"
+import { Modal } from "../../parts/Modal"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { TagAvailabilityNotes } from "../TagAvailabilityNotes/TagAvailabilityNotes"
 import {
   openTagPickFlow,

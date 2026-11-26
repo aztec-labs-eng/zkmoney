@@ -1,4 +1,4 @@
-import { WASM_SIMD } from "../browserSupport"
+import { WASM_SIMD } from "../../browserSupport"
 
 const OLD_BROWSER = {
   title: "Browser not supported",

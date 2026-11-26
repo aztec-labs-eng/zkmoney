@@ -12,11 +12,11 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { useAnalytics } from "../../lib/analytics"
-import { amountError } from "../../ui/format"
-import { BrandLockup } from "../../ui/BrandLockup"
-import { StyledQr } from "../../ui/StyledQr"
-import { usePhoneLayout } from "../../ui/usePhoneLayout"
-import { useBack, useLinkSharing, useWakeLock } from "../../ui/hooks"
+import { amountError } from "../parts/format"
+import { BrandLockup } from "../parts/BrandLockup"
+import { StyledQr } from "../parts/StyledQr"
+import { usePhoneLayout } from "../parts/usePhoneLayout"
+import { useBack, useLinkSharing, useWakeLock } from "../parts/hooks"
 import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
@@ -35,7 +35,7 @@ import { useReceiveCode } from "@obsidion/wallet-features/flows/receive/useRecei
 import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
 import { useSession } from "../../session/session"
 import { useContactDirectory } from "../../session/contacts"
-import { useDomEffect } from "../../ui/useDomEffect"
+import { useDomEffect } from "../parts/useDomEffect"
 
 /** Dev demo: Receive's code with no wallet. A production build drops it and its import. */
 const demoCode = (tag: string, codes: ReceiveCodes) =>

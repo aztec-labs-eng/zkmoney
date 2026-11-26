@@ -8,7 +8,7 @@ import type {
 } from "@obsidion/front-core"
 import { savingsMoveLabel } from "@obsidion/wallet-features/savings/savingsMoveLabel"
 import { fmt } from "../../../lib/fmt"
-import { rowTimestamp, shortL1Addr, usdAtomicFloor } from "../../../ui/format"
+import { rowTimestamp, shortL1Addr, usdAtomicFloor } from "../../parts/format"
 import shared from "@obsidion/wallet-features/savings/savingsMove.copy"
 import {
   savingsMoveFigure,

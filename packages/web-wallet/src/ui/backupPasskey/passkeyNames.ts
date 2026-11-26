@@ -1,5 +1,5 @@
 import type { Database } from "@obsidion/front-core"
-import { updatePasskeyNames } from "../platform/storage/deviceKeys"
+import { updatePasskeyNames } from "../../platform/storage/deviceKeys"
 
 export const MAX_PASSKEY_NAME = 24
 

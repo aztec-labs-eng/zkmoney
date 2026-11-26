@@ -2,9 +2,9 @@ import { useRef, useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { RATE_SCALE, projectSavings, projectSavingsMonthly } from "@obsidion/front-core"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { decimalInput, floorToCents } from "../../ui/format"
-import { Modal } from "../../ui/Modal"
-import { useDomLayoutEffect } from "../../ui/useDomEffect"
+import { decimalInput, floorToCents } from "../parts/format"
+import { Modal } from "../parts/Modal"
+import { useDomLayoutEffect } from "../parts/useDomEffect"
 
 export const CALCULATOR_HORIZONS = [1, 5, 10] as const
 export type CalculatorHorizon = (typeof CALCULATOR_HORIZONS)[number]

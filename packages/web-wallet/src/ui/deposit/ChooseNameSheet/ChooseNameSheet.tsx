@@ -8,7 +8,7 @@ import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
 import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
 import { useAnalytics } from "../../../lib/analytics"
-import { usdFigure } from "../../../ui/format"
+import { usdFigure } from "../../parts/format"
 import {
   chooseOwnName,
   type ChosenNameClaim,

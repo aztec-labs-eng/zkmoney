@@ -1,11 +1,11 @@
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { BrandLockup } from "../../../../ui/BrandLockup"
+import { BrandLockup } from "../../../parts/BrandLockup"
 import { PRIVACY_URL, TERMS_URL } from "../../../../lib/links"
 import type { InviteNotice } from "../../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { LandingFeatureCards, useLandingRate } from "../LandingFeatureCards"
 import type { LandingRate } from "@obsidion/front-core"
 import { useSession } from "../../../../session/session"
-import { BootSplash } from "../../../../ui/PxeBoot"
+import { BootSplash } from "../../../shell/PxeBoot"
 import copy from "@obsidion/wallet-features/onboarding/steps/CreateWalletStep/CreateWalletStep.copy"
 import styles from "./CreateWalletStep.module.css"
 

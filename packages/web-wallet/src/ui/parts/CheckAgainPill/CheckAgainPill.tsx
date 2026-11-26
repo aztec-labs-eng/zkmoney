@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Icon, Spinner } from "@obsidion/web-ds"
-import loopRightIcon from "../../assets/deposit/loop-right-line.svg"
+import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
 import copy from "./CheckAgainPill.copy"
 
 /** The least a press spins for, so a read that answers at once still shows it ran. */

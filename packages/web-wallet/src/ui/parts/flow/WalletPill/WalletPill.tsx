@@ -1,5 +1,5 @@
 import { Icon } from "@obsidion/web-ds"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "../../../../lib/fmt"
 import copy from "./WalletPill.copy"
 import styles from "./WalletPill.module.css"
 

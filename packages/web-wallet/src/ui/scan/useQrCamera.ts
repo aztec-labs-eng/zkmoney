@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react"
 import { CameraSession, type CameraState } from "../../platform/scan/cameraSession"
-import { useDomEffect } from "../../ui/useDomEffect"
+import { useDomEffect } from "../parts/useDomEffect"
 
 export function useQrCamera(enabled: boolean, onPayload: (text: string) => void) {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)

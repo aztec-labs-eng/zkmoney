@@ -14,11 +14,11 @@ import {
 } from "../steps/DepositAddress/DepositAddress"
 import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
 import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
-import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
+import { CheckAgainPill } from "../../parts/CheckAgainPill/CheckAgainPill"
 import { WaitingBlock } from "../../deposit/WaitingBlock/WaitingBlock"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
-import { InfoButton } from "../../../ui/InfoButton/InfoButton"
+import { InfoButton } from "../../parts/InfoButton/InfoButton"
 import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import {
   DepositTermsRows,
@@ -37,7 +37,7 @@ import copy from "@obsidion/wallet-features/onboarding/RegistrationSheet/Registr
 import styles from "./RegistrationSheet.module.css"
 import { useSession } from "../../../session/session"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
-import { depositTokenIcon } from "../../../ui/CoinIcon/coinIcons"
+import { depositTokenIcon } from "../../parts/CoinIcon/coinIcons"
 
 /** The caller's check of the registration, run from the pill under the address. */
 export interface RegistrationCheck {

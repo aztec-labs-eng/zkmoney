@@ -10,9 +10,9 @@ import { formatUnits } from "viem"
 import { recoveryCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import backupFunding from "@obsidion/wallet-features/withdraw/backupFunding.copy"
 import { fmt } from "../../lib/fmt"
-import rowCopy from "../activity/ActivityRow.copy"
-import { toCents, usdFigure } from "../format"
-import copy from "./WithdrawalDetailModal.copy"
+import rowCopy from "./ActivityRow.copy"
+import { toCents, usdFigure } from "./format"
+import copy from "../withdraw/WithdrawalDetailModal.copy"
 
 /**
  * A backup passkey add's title, for its funding's or its deposit's row and sheet: added as the feed

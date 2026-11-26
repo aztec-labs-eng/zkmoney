@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useSecondsSince } from "@obsidion/wallet-features/flows/deposit/useSecondsSince"
-import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
+import { CheckAgainPill } from "../../parts/CheckAgainPill/CheckAgainPill"
 import copy from "@obsidion/wallet-features/deposit/WaitingBlock/WaitingBlock.copy"
 
 /**

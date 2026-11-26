@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { Modal } from "../../ui/Modal"
+import { Modal } from "../parts/Modal"
 import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
 import type { SipaCapacityKey } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
@@ -18,7 +18,7 @@ import type {
   LimitsTopic,
   SponsorshipFacts,
 } from "@obsidion/wallet-features/limits/aboutLimitsView"
-import { InfoButton } from "../../ui/InfoButton/InfoButton"
+import { InfoButton } from "../parts/InfoButton/InfoButton"
 import { SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 

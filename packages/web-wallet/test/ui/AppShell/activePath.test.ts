@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The nav item lit for a route: a contact is reached through Send, a request through Requests. */
 import { describe, expect, it } from "vitest"
-import { activePath } from "../../../src/ui/AppShell/activePath"
+import { activePath } from "../../../src/ui/shell/AppShell/activePath"
 
 describe("activePath", () => {
   it.each([

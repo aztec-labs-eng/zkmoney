@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { useAccountModal, useChainModal, useConnectModal } from "@rainbow-me/rainbowkit"
-import { ModalSuspension } from "../../ui/Modal"
-import { useDomEffect } from "../../ui/useDomEffect"
+import { ModalSuspension } from "../parts/Modal"
+import { useDomEffect } from "../parts/useDomEffect"
 
 /** RainbowKit portals to body, outside the native dialog top layer used by our sheets. */
 export function RainbowKitModalLayer({ children }: { children: ReactNode }) {

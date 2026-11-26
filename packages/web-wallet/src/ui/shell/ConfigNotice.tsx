@@ -4,8 +4,8 @@ import {
   useLeavingLosesTransaction,
   type OpenSession,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
-import { formatUtcDate } from "../lib/date"
-import { reloadPage } from "../platform/storage/walletStorage"
+import { formatUtcDate } from "../../lib/date"
+import { reloadPage } from "../../platform/storage/walletStorage"
 import "./configNotice.css"
 
 interface NoticeStripProps {

@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react"
 import { Icon, type IconName } from "@obsidion/web-ds"
-import { usePickerDismiss } from "../../ui/usePickerDismiss"
-import { useDomEffect } from "../../ui/useDomEffect"
+import { usePickerDismiss } from "../parts/usePickerDismiss"
+import { useDomEffect } from "../parts/useDomEffect"
 
 export interface SignUpChoiceOption<Id extends string = string> {
   id: Id

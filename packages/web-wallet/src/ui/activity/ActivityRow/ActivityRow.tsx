@@ -30,7 +30,7 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
-import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow/SavingsMoveRow"
+import { SavingsMoveRow } from "../../savings/SavingsMoveRow/SavingsMoveRow"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
@@ -39,10 +39,10 @@ import {
   oldVersionRefundOffer,
   withdrawalSent,
 } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
-import { useL1Links } from "../../detailRows"
-import { rowTimestamp, shortL1Addr, tokenFigure, usdFigure } from "../../format"
-import { usePhoneLayout } from "../../usePhoneLayout"
-import { ChainIcon } from "../../ChainIcon/ChainIcon"
+import { useL1Links } from "../../parts/detailRows"
+import { rowTimestamp, shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
+import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import {
   depositRowAmount,
   depositRowStatusLabel,
@@ -50,11 +50,11 @@ import {
   rowView,
   type RowItem,
   upgradeRowStatusLabel,
-} from "../../screens/activityView"
-import copy from "../ActivityRow.copy"
+} from "../../parts/activityView"
+import copy from "../../parts/ActivityRow.copy"
 import styles from "./ActivityRow.module.css"
-import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../screens/backupFee"
-import { withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
+import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../parts/backupFee"
+import { withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 
 type Of<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>

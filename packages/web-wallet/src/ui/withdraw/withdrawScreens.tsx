@@ -3,8 +3,8 @@ import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
-import { useL1Links } from "../../ui/detailRows"
-import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
+import { useL1Links } from "../parts/detailRows"
+import { shortL1Addr, usdAtomicFloor } from "../parts/format"
 import { cutoverAccount } from "@obsidion/wallet-features/flows/cutover/cutoverAccount"
 import {
   upgradingCopy,

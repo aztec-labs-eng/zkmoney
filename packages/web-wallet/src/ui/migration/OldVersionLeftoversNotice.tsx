@@ -1,6 +1,6 @@
 import { Icon } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
-import { usdAtomicFloor } from "../../ui/format"
+import { usdAtomicFloor } from "../parts/format"
 import type { OldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
 import { withdrawableSources } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 

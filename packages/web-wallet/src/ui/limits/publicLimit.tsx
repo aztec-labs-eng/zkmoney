@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
-import { InfoButton } from "../../ui/InfoButton/InfoButton"
+import { InfoButton } from "../parts/InfoButton/InfoButton"
 import { maximumNow, OVER_LIMIT, SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
 import {
   formatPublicLimit,

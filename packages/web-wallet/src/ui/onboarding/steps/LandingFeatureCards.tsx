@@ -7,7 +7,7 @@ import paylinksArt from "../../../assets/onboarding/landing-paylinks.webp"
 import { apyPercent } from "../../savings/EarningsCalculator"
 import { useStore } from "@obsidion/front-core/react"
 import type { LandingRate } from "@obsidion/front-core"
-import { useDomEffect } from "../../../ui/useDomEffect"
+import { useDomEffect } from "../../parts/useDomEffect"
 
 const CARDS: {
   eyebrow: string

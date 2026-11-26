@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from "react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
-import { usePickerDismiss } from "../../ui/usePickerDismiss"
+import { usePickerDismiss } from "../parts/usePickerDismiss"
 import { useSession } from "../../session/session"
 import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
 import {

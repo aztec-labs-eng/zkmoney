@@ -1,4 +1,4 @@
-import { ModalFrame } from "../../../ui/Modal"
+import { ModalFrame } from "../../parts/Modal"
 import type { ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address } from "viem"
@@ -20,7 +20,7 @@ import { Network, WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { useHoldEndpoints } from "../../../session/endpointsHold"
-import { useNextRoute } from "../../../ui/hooks"
+import { useNextRoute } from "../../parts/hooks"
 import {
   useDepositAdmission,
   useDepositShown,
@@ -103,7 +103,7 @@ import {
 } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import type { InviteNote } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
-import { useScreenFlow } from "../../../ui/useScreenFlow"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import type { WebWalletConfig } from "../../../config/env"
 import errorWords from "../../../errors/catalog.copy"

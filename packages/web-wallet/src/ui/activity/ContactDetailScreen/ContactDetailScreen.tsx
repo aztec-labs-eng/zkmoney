@@ -1,4 +1,4 @@
-import { amountError, decimalInput, parseAmount } from "../../../ui/format"
+import { amountError, decimalInput, parseAmount } from "../../parts/format"
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import type { Address } from "viem"
@@ -31,17 +31,14 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
 import { useAnalytics } from "../../../lib/analytics"
-import { useBack } from "../../../ui/hooks"
-import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
-import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+import { useBack } from "../../parts/hooks"
+import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../parts/keyboardInset"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
-import {
-  ActivityDetailHost,
-  useActivityHost,
-} from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
+import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { peerRows } from "@obsidion/wallet-features/flows/feedSources"
-import { useFeed } from "../../../ui/activity/useFeed"
+import { useFeed } from "../useFeed"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import {
   getRequestBroadcaster,
@@ -49,11 +46,11 @@ import {
   subscribeXmtpInboxState,
 } from "../../../platform/xmtp/xmtpLifecycle"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
-import { ChatBubble } from "../ChatBubble/ChatBubble"
-import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
+import { ChatBubble } from "../../contacts/ChatBubble/ChatBubble"
+import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
-import { TxDetailModal } from "../../../ui/screens/TxDetailModal/TxDetailModal"
-import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
+import { TxDetailModal } from "../TxDetailModal/TxDetailModal"
+import { txNoteFor, txRowView, type ActivityRowView } from "../../parts/activityView"
 import {
   chatContactOf,
   chatMessageOf,
@@ -79,7 +76,7 @@ import {
   announceOutgoingRequest,
   newOutgoingRequest,
 } from "@obsidion/wallet-features/flows/contacts/requestFlow"
-import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
+import { RequestDetailModal } from "../../contacts/RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
 import {
@@ -90,7 +87,7 @@ import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactDetailScreen/ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
-import { useDomEffect } from "../../../ui/useDomEffect"
+import { useDomEffect } from "../../parts/useDomEffect"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this

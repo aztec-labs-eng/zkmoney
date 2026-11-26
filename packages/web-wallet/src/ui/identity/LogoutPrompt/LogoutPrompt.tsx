@@ -1,6 +1,6 @@
 import { useSession } from "../../../session/session"
-import { LogoutBlockedModal } from "../../../ui/LogoutBlockedModal"
-import { LogoutModal } from "../../../ui/LogoutModal"
+import { LogoutBlockedModal } from "../../parts/LogoutBlockedModal"
+import { LogoutModal } from "../../parts/LogoutModal"
 import { logout, stopPageWallet } from "@obsidion/wallet-features/flows/identity/logout"
 
 /** `blocked`: the warning while the tag is still registering. */

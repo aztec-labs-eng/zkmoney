@@ -17,12 +17,12 @@ import {
   type SipaDeposit,
   type UpgradeBatchItem,
 } from "@obsidion/front-core"
-import { whenLabel } from "../detailRows"
-import { usdFigure } from "../format"
-import { Modal } from "../Modal"
-import { depositStatus } from "./DepositDetailModal/DepositDetailModal"
-import { DepositFact } from "./DepositFact"
-import { DepositStatusValue } from "./DepositStatusValue"
+import { whenLabel } from "../parts/detailRows"
+import { usdFigure } from "../parts/format"
+import { Modal } from "../parts/Modal"
+import { depositStatus } from "../parts/DepositDetailModal/DepositDetailModal"
+import { DepositFact } from "../parts/DepositFact"
+import { DepositStatusValue } from "../parts/DepositStatusValue"
 import { batchStatus } from "./UpgradeBatchDetailModal"
 
 /** A leg's deposit speaks for it once seen and funded; until then, where its batch is. */

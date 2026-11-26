@@ -33,8 +33,8 @@ import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { useAnalytics } from "../../../lib/analytics"
-import { writeClipboard } from "../../../ui/hooks"
-import { shortL1Addr, tokenFigure, usdFigure } from "../../../ui/format"
+import { writeClipboard } from "../../parts/hooks"
+import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
@@ -58,16 +58,16 @@ import {
   depositSentStatusSheet,
 } from "../DepositSentStatus/DepositSentStatus"
 import sentStatusCopy from "@obsidion/wallet-features/deposit/DepositSentStatus/DepositSentStatus.copy"
-import { Modal } from "../../../ui/Modal"
-import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
+import { Modal } from "../../parts/Modal"
+import { CornerButton } from "../../parts/flow/CornerButton/CornerButton"
 import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
 import { useDemoMode } from "../../../dev/demoFlag"
-import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
+import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
 import { sentDepositRecord } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 import { AddressLimitsDetail } from "../AddressLimits"
 import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "@obsidion/wallet-features/limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
-import { InfoButton } from "../../../ui/InfoButton/InfoButton"
+import { InfoButton } from "../../parts/InfoButton/InfoButton"
 import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
 import { useTargetCapacity } from "@obsidion/wallet-features/flows/deposit/useTargetCapacity"
 import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
@@ -78,10 +78,10 @@ import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDeposit
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { OneTimeAddressPoints, type OneTimeAddressPoint } from "../OneTimeAddressWarning"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPrivacyDisclaimer"
-import { MethodOption } from "../../../ui/MethodOption/MethodOption"
-import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
-import { IconStack } from "../../../ui/IconStack/IconStack"
-import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
+import { MethodOption } from "../../parts/MethodOption/MethodOption"
+import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
+import { IconStack } from "../../parts/IconStack/IconStack"
+import { ChainStack } from "../../parts/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
@@ -96,14 +96,14 @@ import {
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { balanceAccount } from "@obsidion/wallet-features/deposit/coinBalance"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
-import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
+import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import {
   DepositAddressSheet,
   LimitsRow,
   type DepositSheetPhase,
   type DepositSpottedProblem,
 } from "../DepositAddressSheet/DepositAddressSheet"
-import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
+import { CheckAgainPill } from "../../parts/CheckAgainPill/CheckAgainPill"
 import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import {
   openDepositScreenFlow,
@@ -117,7 +117,7 @@ import {
   selectQuote,
   selectSwitch,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
-import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
+import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
 import { useSession } from "../../../session/session"
 import { reloadPage } from "../../../platform/storage/walletStorage"

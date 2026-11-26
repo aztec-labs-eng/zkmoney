@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
-import { L1AddressText } from "../../../ui/L1AddressText"
+import { L1AddressText } from "../../parts/L1AddressText"
 import copy from "@obsidion/wallet-features/registration/PastUserAddressInput/PastUserAddressInput.copy"
 import { ADDRESS_RE, type LookupState } from "@obsidion/wallet-features/registration/pastUser"
 

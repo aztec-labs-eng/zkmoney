@@ -1,4 +1,4 @@
-import { ActionWaitScreen } from "../../ui/screens/ActionWaitScreen"
+import { ActionWaitScreen } from "../parts/ActionWaitScreen"
 import { balanceMovingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 
 /** Shown in place of a sponsored action while a backup passkey rotation moves the balance. */

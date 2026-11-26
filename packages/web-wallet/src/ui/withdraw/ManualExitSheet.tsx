@@ -1,5 +1,5 @@
 import type { Pace } from "@obsidion/core/cadence"
-import { Modal } from "../../ui/Modal"
+import { Modal } from "../parts/Modal"
 /**
  * The confirm sheet for sending funds out from the user's own L1 wallet, such as a withdrawal no
  * relayer sent: the copy, the facts, and a button.
@@ -10,8 +10,8 @@ import type { Config } from "wagmi"
 import { DoubleCheckIcon, PrimaryGradientButton, Spinner, TopNavIconButton } from "@obsidion/web-ds"
 import { lapTimer } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { HashRow, l1Links } from "../../ui/detailRows"
-import { useCopy } from "../../ui/hooks"
+import { HashRow, l1Links } from "../parts/detailRows"
+import { useCopy } from "../parts/hooks"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"

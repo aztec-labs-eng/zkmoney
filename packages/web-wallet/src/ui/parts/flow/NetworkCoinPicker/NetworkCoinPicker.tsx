@@ -1,6 +1,6 @@
 import { useState } from "react"
 import type { ReactNode } from "react"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "../../../../lib/fmt"
 import { ChainIcon } from "../../ChainIcon/ChainIcon"
 import { PickerList } from "../../PickerList/PickerList"
 import { usePhoneLayout } from "../../usePhoneLayout"

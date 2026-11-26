@@ -7,15 +7,15 @@ import {
   type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { tokenFigure } from "../../../ui/format"
+import { tokenFigure } from "../../parts/format"
 import { coinFigure } from "@obsidion/wallet-features/format"
 import { Link } from "react-router-dom"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
+import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import daiIcon from "../../../assets/deposit/dai.svg"
-import { OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
-import { depositTokenIcon } from "../../../ui/CoinIcon/coinIcons"
+import { OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
+import { depositTokenIcon } from "../../parts/CoinIcon/coinIcons"
 import { bridgeCredit } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { bridgeInPhase } from "@obsidion/wallet-features/deposit/bridgeInView"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
@@ -25,7 +25,7 @@ import {
   RingStage,
   ringStageSheet,
   type RingStageBlock,
-} from "../../../ui/flow/RingStage/RingStage"
+} from "../../parts/flow/RingStage/RingStage"
 
 /** The status sheet's spacing, for the card that shows it. */
 export const bridgeInStatusSheet = ringStageSheet

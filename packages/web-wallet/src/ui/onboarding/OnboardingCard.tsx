@@ -1,4 +1,4 @@
-import { Modal, useModalFrame } from "../../ui/Modal"
+import { Modal, useModalFrame } from "../parts/Modal"
 import type { ReactNode } from "react"
 import { GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { ExtensionWarning } from "../identity/PhoneSteps"

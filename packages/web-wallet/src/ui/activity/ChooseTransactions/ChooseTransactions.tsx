@@ -4,13 +4,10 @@ import { transferPages, mergedRows, type TransferPages, type FeedItem } from "@o
 import { formatDateLabel } from "@obsidion/wallet-features/dateLabels"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
-import {
-  ActivityDetailHost,
-  useActivityHost,
-} from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { PageEnd, pagedItems } from "../../../ui/activity/pagedRows/pagedRows"
-import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
-import { TransactionsSheet, type TransactionGroup } from "../TransactionsSheet"
+import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
+import { PageEnd, pagedItems } from "../../parts/pagedRows/pagedRows"
+import { ActivityRow } from "../ActivityRow/ActivityRow"
+import { TransactionsSheet, type TransactionGroup } from "../../cutover/TransactionsSheet"
 
 /** Newest-first items under their day label. */
 export function groupByDay(items: readonly FeedItem[]): TransactionGroup[] {

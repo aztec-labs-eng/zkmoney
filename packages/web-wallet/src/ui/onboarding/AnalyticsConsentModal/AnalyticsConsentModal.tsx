@@ -7,7 +7,7 @@ import { saveSetting } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
 import { isTagPresentationPending } from "@obsidion/front-core"
 import copy from "@obsidion/wallet-features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal.copy"
-import { useDomEffect } from "../../../ui/useDomEffect"
+import { useDomEffect } from "../../parts/useDomEffect"
 
 /** Asks once, in the wallet, after onboarding ends: the identity holds no pending tag. */
 export function AnalyticsConsentPrompt() {

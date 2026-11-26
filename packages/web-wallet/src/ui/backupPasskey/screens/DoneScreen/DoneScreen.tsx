@@ -1,5 +1,5 @@
 import { FactBox, InfoBox, KeyStatusRow, SheetCard, SheetShell } from "@obsidion/web-ds"
-import { usdFromCents } from "../../../../ui/format"
+import { usdFromCents } from "../../../parts/format"
 import { addCost } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { failureLine } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"

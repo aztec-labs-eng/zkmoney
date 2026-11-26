@@ -1,10 +1,10 @@
 import type { ReactNode } from "react"
-import { Modal } from "../../ui/Modal"
+import { Modal } from "../parts/Modal"
 import { GradientText } from "@obsidion/web-ds"
-import { CornerButton } from "../../ui/flow/CornerButton/CornerButton"
+import { CornerButton } from "../parts/flow/CornerButton/CornerButton"
 import walletLineIcon from "../../assets/deposit/wallet-line.svg"
-import { shortL1Addr } from "../../ui/format"
-import { GradientQrCard } from "../../ui/GradientQrCard"
+import { shortL1Addr } from "../parts/format"
+import { GradientQrCard } from "../parts/GradientQrCard"
 
 /** White-on-gradient QR of an EIP-681 ERC-20 transfer URI — wallets scan it and pre-fill send. */
 export function DepositQrSheet({

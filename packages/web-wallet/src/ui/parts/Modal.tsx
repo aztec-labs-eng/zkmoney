@@ -433,7 +433,7 @@ const StepsContext = createContext<StepsHost | null>(null)
 /** The flow card's easing (`--flow-ease`); outside a flow card, the same curve. */
 const EASE = "var(--flow-ease, cubic-bezier(0.16, 1, 0.3, 1))"
 const HEIGHT_TRANSITION = `height 0.2s ${EASE}`
-/** A step swap's resize length: the card's `--flow-resize` (`ui/flow/flow.module.css`), else 264ms. */
+/** A step swap's resize length: the card's `--flow-resize` (`ui/parts/flow/flow.module.css`), else 264ms. */
 const resizeMs = (el: HTMLElement) => {
   const value = getComputedStyle(el).getPropertyValue("--flow-resize").trim()
   const n = parseFloat(value)

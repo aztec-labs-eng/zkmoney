@@ -1,11 +1,11 @@
 import { ConfirmationSheetDetailRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { usd } from "../../ui/format"
-import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
+import { usd } from "../parts/format"
+import { LocalPasskeyHint } from "../identity/LocalPasskeyHint"
 import { useCurrentOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useOpenSession } from "../../session/session"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
-import balanceCopy from "../../ui/balance.copy"
+import balanceCopy from "../parts/balance.copy"
 
 export function PayConfirmForm({
   title,

@@ -2,8 +2,8 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { GradientSpinner, PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
-import { usdAtomicFloor } from "../../ui/format"
-import { useWakeLock } from "../../ui/hooks"
+import { usdAtomicFloor } from "../parts/format"
+import { useWakeLock } from "../parts/hooks"
 import {
   chooseCopy,
   finishCopy,

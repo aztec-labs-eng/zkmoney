@@ -1,7 +1,7 @@
-import { amountError, decimalInput } from "../../ui/format"
+import { amountError, decimalInput } from "../parts/format"
 import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
-import balanceCopy from "../../ui/balance.copy"
+import balanceCopy from "../parts/balance.copy"
 
 export function PayAmountForm({
   amount,

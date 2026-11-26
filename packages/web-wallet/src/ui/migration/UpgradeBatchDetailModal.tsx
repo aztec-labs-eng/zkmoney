@@ -10,12 +10,12 @@ import { formatUnits } from "viem"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import { l2TxUrl } from "../../lib/explorer"
-import { Modal } from "../Modal"
-import { whenLabel } from "../detailRows"
-import { usdFigure } from "../format"
-import { DepositFact } from "./DepositFact"
-import { DepositHashFact } from "./DepositHashFact"
-import { DepositStatusValue } from "./DepositStatusValue"
+import { Modal } from "../parts/Modal"
+import { whenLabel } from "../parts/detailRows"
+import { usdFigure } from "../parts/format"
+import { DepositFact } from "../parts/DepositFact"
+import { DepositHashFact } from "../parts/DepositHashFact"
+import { DepositStatusValue } from "../parts/DepositStatusValue"
 
 /** Where a batch stands before its deposit speaks for it. */
 export function batchStatus(batch: UpgradeBatchItem): { label: string; badge: StatusBadgeStyle } {

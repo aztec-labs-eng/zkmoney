@@ -4,7 +4,7 @@
  */
 import { useState, type ReactNode } from "react"
 import type { SipaProcessingState } from "@obsidion/front-core"
-import { whenLabel } from "../../../ui/detailRows"
+import { whenLabel } from "../../parts/detailRows"
 import { processingCopy } from "@obsidion/wallet-features/deposit/processingCopy"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"

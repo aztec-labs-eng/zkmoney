@@ -9,7 +9,7 @@ import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { useAnalytics } from "../../../lib/analytics"
 import pastUserArt from "../../../assets/onboarding/past-user-banner.webp"
 import pastUserVerifiedArt from "../../../assets/onboarding/past-user-banner-verified.webp"
-import { usdFigure, shortL1Addr } from "../../../ui/format"
+import { usdFigure, shortL1Addr } from "../../parts/format"
 import {
   ACTIVATION_STEP_COUNT,
   activationStepNumber,

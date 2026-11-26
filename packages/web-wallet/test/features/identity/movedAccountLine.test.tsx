@@ -4,7 +4,7 @@ import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
-import { MovedAccountLine } from "../../../src/features/identity/MovedAccountLine/MovedAccountLine"
+import { MovedAccountLine } from "../../../src/ui/identity/MovedAccountLine/MovedAccountLine"
 import {
   markMovedAccount,
   movedAccountMark,

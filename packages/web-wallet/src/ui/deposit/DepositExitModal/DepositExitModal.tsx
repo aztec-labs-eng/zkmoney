@@ -1,5 +1,5 @@
-import { Modal } from "../../../ui/Modal"
-import { shortL1Addr } from "../../../ui/format"
+import { Modal } from "../../parts/Modal"
+import { shortL1Addr } from "../../parts/format"
 /**
  * The two exits from a deposit the relayer has not moved, behind one surface: finish the sweep
  * yourself (funds continue into the private balance, the deposit fee comes back) or recover
@@ -36,16 +36,16 @@ import {
 } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
-import { HashRow, l1Links, whenLabel } from "../../../ui/detailRows"
-import { useCopy } from "../../../ui/hooks"
-import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
+import { HashRow, l1Links, whenLabel } from "../../parts/detailRows"
+import { useCopy } from "../../parts/hooks"
+import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { PasskeyRefusal } from "../../identity/PasskeyRefusal"
 import { GateStep } from "../../identity/PhoneSteps"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
-import { useScreenFlow } from "../../../ui/useScreenFlow"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import { DepositProcessingNotice } from "../DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"

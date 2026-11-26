@@ -19,35 +19,35 @@ import { backupPasskeySettingsEnabled } from "../../config/features"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
-import { BugReportModal, FeedbackModal } from "../FeedbackModals"
-import { ContractAddressesModal } from "../ContractAddressesModal"
-import { PasskeysSheet } from "../PasskeysSheet/PasskeysSheet"
+import { BugReportModal, FeedbackModal } from "../parts/FeedbackModals"
+import { ContractAddressesModal } from "./ContractAddressesModal"
+import { PasskeysSheet } from "../backupPasskey/PasskeysSheet/PasskeysSheet"
 import {
   BackupAddBadge,
   BackupNudgeBadge,
   SettingsBackupNudge,
-} from "../../features/backupPasskey/BackupNudge/BackupNudge"
+} from "../backupPasskey/BackupNudge/BackupNudge"
 import { allowanceRowValue } from "@obsidion/wallet-features/allowance/allowanceView"
 import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
-import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
-import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
-import { StrandedRecoveryModal } from "../../features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
+import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
+import { EndpointsModal, customEndpointsLabel } from "../parts/EndpointsModal"
+import { StrandedRecoveryModal } from "../deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
 import { NON_CONTACT_REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { useNonContactInbox } from "../../features/requests/NonContactRequestsScreen"
-import { RESET_PATH } from "../ResetScreen"
+import { useNonContactInbox } from "../requests/NonContactRequestsScreen"
+import { RESET_PATH } from "../shell/ResetScreen"
 import {
   ConfigProfileModal,
   FeaturesModal,
   featuresEditorLabel,
 } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
-import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
+import { ChooseNameSheet } from "../deposit/ChooseNameSheet/ChooseNameSheet"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "../../app/askRules"
 import { selectHistoryRow } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
-import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
+import { AccountHistorySheet } from "../backupPasskey/AccountHistorySheet/AccountHistorySheet"
 import historyCopy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
-import usageDataCopy from "../usageData.copy"
+import usageDataCopy from "../parts/usageData.copy"
 import copy from "./SettingsScreen.copy"
 
 // ponytail: hoist to config once a FAQ page exists.

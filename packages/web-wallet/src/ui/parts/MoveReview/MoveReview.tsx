@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react"
-import { fmt } from "../../lib/fmt"
-import { DepositFact } from "../screens/DepositFact"
+import { fmt } from "../../../lib/fmt"
+import { DepositFact } from "../DepositFact"
 import copy from "./MoveReview.copy"
 import styles from "./MoveReview.module.css"
 

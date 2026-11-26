@@ -11,10 +11,10 @@ import { WalletError, serviceStatus, bestEffort } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../../ui/format"
-import { Modal } from "../../../ui/Modal"
-import { approvalsLeft, MoveSteps, type MoveStepRow } from "../../../ui/MoveSteps/MoveSteps"
-import stepsCopy from "../../../ui/MoveSteps/MoveSteps.copy"
+import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../parts/format"
+import { Modal } from "../../parts/Modal"
+import { approvalsLeft, MoveSteps, type MoveStepRow } from "../../parts/MoveSteps/MoveSteps"
+import stepsCopy from "../../parts/MoveSteps/MoveSteps.copy"
 import {
   selectHeldTotal,
   type CheckStatus,

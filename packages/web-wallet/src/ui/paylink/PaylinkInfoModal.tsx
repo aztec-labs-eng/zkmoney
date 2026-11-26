@@ -1,10 +1,10 @@
 import { useState } from "react"
 import { NumberedStepRow } from "@obsidion/web-ds"
-import { Modal } from "../../ui/Modal"
+import { Modal } from "../parts/Modal"
 import { savePrefs } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
 import envelope from "../../assets/paylink/paylink-envelope.webp"
-import { StableCopy } from "../../ui/StableCopy"
+import { StableCopy } from "../parts/StableCopy"
 
 /** Without a sponsored cash-out to Ethereum, then with one. */
 const LEAD = [

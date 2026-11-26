@@ -3,7 +3,7 @@
  * upgrade, as the wallet's own activity rows grouped by day. Presentational: the groups come in.
  */
 import type { ReactNode } from "react"
-import { ActivityListSkeleton } from "../../ui/Skeletons"
+import { ActivityListSkeleton } from "../parts/Skeletons"
 import { transactionsCopy as copy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import { Badge, CutoverSheet, Lead, SheetTitle } from "./parts"
 

@@ -30,8 +30,8 @@ import {
 } from "@obsidion/front-core"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { fmt } from "../../lib/fmt"
-import copy from "../activity/ActivityRow.copy"
-import { rowTimestamp, tokenAmount, usdFigure } from "../format"
+import copy from "./ActivityRow.copy"
+import { rowTimestamp, tokenAmount, usdFigure } from "./format"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 

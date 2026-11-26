@@ -4,7 +4,7 @@
  */
 import { DestructiveActionButton, GradientSpinner, PrimaryGradientButton } from "@obsidion/web-ds"
 import stopBadge from "../../assets/cutover/stop-badge.png"
-import type { useSubmit } from "../../ui/hooks"
+import type { useSubmit } from "../parts/hooks"
 import {
   errorCopy,
   leaveCopy,

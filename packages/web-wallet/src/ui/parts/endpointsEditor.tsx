@@ -14,7 +14,7 @@ import {
   writeEndpointOverrides,
   type EndpointKind,
   type EndpointOverrides,
-} from "../config/endpointOverrides"
+} from "../../config/endpointOverrides"
 
 type Field = {
   kind: EndpointKind

@@ -21,9 +21,9 @@ import {
 import { useDebouncedKey, useStore } from "@obsidion/front-core/react"
 import { DEFAULT_DECIMALS, Network } from "@obsidion/core/constants"
 import { formatUnits, type Address } from "viem"
-import { Warning } from "../../ui/Warning"
+import { Warning } from "../parts/Warning"
 import { useSession } from "../../session/session"
-import { shortL1Addr, tokenAmount, usdFigure } from "../../ui/format"
+import { shortL1Addr, tokenAmount, usdFigure } from "../parts/format"
 import {
   withdrawalReceiveAsset,
   type WithdrawalReceiveAsset,

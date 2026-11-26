@@ -30,30 +30,30 @@ import {
 import ethIcon from "../../assets/deposit/ethereum.webp"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
-import { ChainIcon } from "../ChainIcon/ChainIcon"
+import { ChainIcon } from "../parts/ChainIcon/ChainIcon"
 import backupFunding from "@obsidion/wallet-features/withdraw/backupFunding.copy"
 import { migrationAmounts } from "@obsidion/front-core"
-import { TabLine } from "../../features/operations/TabLine"
+import { TabLine } from "../operations/TabLine"
 import { waitingNote } from "@obsidion/wallet-features/withdraw/waitingNote"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
   withdrawalReceiveAsset,
 } from "@obsidion/wallet-features/withdraw/withdrawAssets"
-import { receiveAssetIcon } from "../../features/withdraw/withdrawAssetIcons/withdrawAssetIcons"
+import { receiveAssetIcon } from "./withdrawAssetIcons/withdrawAssetIcons"
 import { l2TxUrl, originAddressUrl } from "../../lib/explorer"
-import rowCopy from "../activity/ActivityRow.copy"
-import { l1Links, whenLabel } from "../detailRows"
+import rowCopy from "../parts/ActivityRow.copy"
+import { l1Links, whenLabel } from "../parts/detailRows"
 import copy from "./WithdrawalDetailModal.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
-import { tokenAmount, usdFigure } from "../format"
-import { L1AddressLabel } from "../L1AddressLabel"
-import { Modal } from "../Modal"
-import { DepositFact } from "./DepositFact"
-import { Hops } from "../MoveReview/MoveReview"
-import { DepositHashFact } from "./DepositHashFact"
-import { DepositStatusValue } from "./DepositStatusValue"
-import { backupFeeStatus, backupFundingTitle, backupHold, backupNote } from "./backupFee"
+import { tokenAmount, usdFigure } from "../parts/format"
+import { L1AddressLabel } from "../parts/L1AddressLabel"
+import { Modal } from "../parts/Modal"
+import { DepositFact } from "../parts/DepositFact"
+import { Hops } from "../parts/MoveReview/MoveReview"
+import { DepositHashFact } from "../parts/DepositHashFact"
+import { DepositStatusValue } from "../parts/DepositStatusValue"
+import { backupFeeStatus, backupFundingTitle, backupHold, backupNote } from "../parts/backupFee"
 
 const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
   submitting: "pending",

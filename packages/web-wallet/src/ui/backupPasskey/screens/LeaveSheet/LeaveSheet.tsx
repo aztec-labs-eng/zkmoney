@@ -1,7 +1,7 @@
 import type { BackupRotationPhase } from "@obsidion/front-core"
 import { SheetShell } from "@obsidion/web-ds"
 import { useSession } from "../../../../session/session"
-import { Modal } from "../../../../ui/Modal"
+import { Modal } from "../../../parts/Modal"
 import { reportLeavePrompted } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/LeaveSheet/LeaveSheet.copy"
 

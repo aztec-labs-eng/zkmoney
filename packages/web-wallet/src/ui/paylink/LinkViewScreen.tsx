@@ -14,8 +14,8 @@ import {
 import { Card, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { enteredIdentity } from "../../session/account"
-import { OnboardingLayout } from "../../ui/OnboardingLayout"
-import { BootSplash } from "../../ui/PxeBoot"
+import { OnboardingLayout } from "../parts/OnboardingLayout"
+import { BootSplash } from "../shell/PxeBoot"
 import { tabStash } from "../../platform/storage/tabStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
 import {

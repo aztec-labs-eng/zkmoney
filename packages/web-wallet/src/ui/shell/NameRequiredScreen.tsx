@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { ActionWaitScreen } from "./ActionWaitScreen"
+import { ActionWaitScreen } from "../parts/ActionWaitScreen"
 
 /**
  * Shown in place of a sponsored action the ClaimFPC cannot bill yet. Its open rail admits an

@@ -1,7 +1,7 @@
 import { Link, useInRouterContext } from "react-router-dom"
 import brandCopy from "./brand/brand.copy"
 import { BrandTile } from "./brand/BrandTile/BrandTile"
-import "./shell.css"
+import "../shell/shell.css"
 
 /** App-store tile + wordmark. A link to the wallet's front door where a router is mounted. */
 export function BrandLockup() {

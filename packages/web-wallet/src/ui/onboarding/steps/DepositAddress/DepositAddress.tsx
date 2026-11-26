@@ -22,12 +22,12 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { shortL1Addr } from "../../../../ui/format"
-import { Blockie, L1AddressText } from "../../../../ui/L1AddressText"
-import { useCopy } from "../../../../ui/hooks"
-import { Modal } from "../../../../ui/Modal"
-import { ScreeningNotice, useScreenedAddress } from "../../../../ui/screening"
-import { useScreenFlow } from "../../../../ui/useScreenFlow"
+import { shortL1Addr } from "../../../parts/format"
+import { Blockie, L1AddressText } from "../../../parts/L1AddressText"
+import { useCopy } from "../../../parts/hooks"
+import { Modal } from "../../../parts/Modal"
+import { ScreeningNotice, useScreenedAddress } from "../../../parts/screening"
+import { useScreenFlow } from "../../../parts/useScreenFlow"
 import { useL1Wallet } from "../../../../session/useL1Wallet"
 import { useSession } from "../../../../session/session"
 import { DepositTokensStatus } from "../../../deposit/DepositCoinModal/DepositCoinModal"
@@ -58,7 +58,7 @@ import {
   type RegistrationFunding,
 } from "@obsidion/wallet-features/flows/onboarding/registrationPayFlow"
 import { useDepositTokensRead } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
-import { depositTokenIcon } from "../../../../ui/CoinIcon/coinIcons"
+import { depositTokenIcon } from "../../../parts/CoinIcon/coinIcons"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 type OverLimit = "public" | "protocol"

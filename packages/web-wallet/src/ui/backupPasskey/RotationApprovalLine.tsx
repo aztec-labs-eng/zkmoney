@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { approvalWaiting } from "@obsidion/front-core"
-import { PasskeysSheet } from "../../ui/PasskeysSheet/PasskeysSheet"
+import { PasskeysSheet } from "./PasskeysSheet/PasskeysSheet"
 import { moveCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { useRotationDrives } from "@obsidion/wallet-features/flows/backupPasskey/useRotationDrive"
 import { useSession } from "../../session/session"

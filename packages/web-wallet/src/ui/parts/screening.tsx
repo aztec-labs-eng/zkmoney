@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from "react"
 import type { ScreeningReason } from "@obsidion/front-core"
 import { useLookup, useScreener, useScreenings } from "@obsidion/front-core/react"
-import { useAnalytics } from "../lib/analytics"
+import { useAnalytics } from "../../lib/analytics"
 
 /** `error` means the verdict is unknown: gate flows on "compliant", never on "not blocked". */
 export type ScreeningVerdict = {

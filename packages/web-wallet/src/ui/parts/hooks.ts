@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { bestEffort } from "@obsidion/core/errors"
-import { showReportableError } from "../errors/errorModal"
-import { failureCode, useAnalytics } from "../lib/analytics"
+import { showReportableError } from "../../errors/errorModal"
+import { failureCode, useAnalytics } from "../../lib/analytics"
 import { useDomEffect } from "./useDomEffect"
 
 /**

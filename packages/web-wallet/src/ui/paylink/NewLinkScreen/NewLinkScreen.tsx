@@ -1,4 +1,4 @@
-import { Modal } from "../../../ui/Modal"
+import { Modal } from "../../parts/Modal"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -31,9 +31,9 @@ import {
 } from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
 import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
-import { PayModalChrome } from "../../../ui/PayModalChrome"
-import { useBack, useProvingOutcome } from "../../../ui/hooks"
-import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../../ui/format"
+import { PayModalChrome } from "../../parts/PayModalChrome"
+import { useBack, useProvingOutcome } from "../../parts/hooks"
+import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../parts/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
 import { emailLockedLinksEnabled } from "../../../config/features"
 import {
@@ -42,7 +42,7 @@ import {
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
-import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
+import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint"
 import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
@@ -51,9 +51,9 @@ import { paylinkRowUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { useSession, useOpenSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "@obsidion/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
-import balanceCopy from "../../../ui/balance.copy"
+import balanceCopy from "../../parts/balance.copy"
 import { fmt } from "../../../lib/fmt"
-import { useOpened } from "../../../ui/useScreenFlow"
+import { useOpened } from "../../parts/useScreenFlow"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 

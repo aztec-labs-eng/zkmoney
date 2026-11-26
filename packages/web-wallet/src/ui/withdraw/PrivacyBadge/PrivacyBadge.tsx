@@ -1,7 +1,7 @@
 import { Icon, PrimaryGradientButton, RowChevron } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
-import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
-import { Modal } from "../../../ui/Modal"
+import { CornerButton } from "../../parts/flow/CornerButton/CornerButton"
+import { Modal } from "../../parts/Modal"
 import {
   privacyHeadline,
   type PrivacyLevel,

@@ -1,5 +1,5 @@
-import appIconGlow from "../../../assets/home/app-icon-glow.svg"
-import "../../shell.css"
+import appIconGlow from "../../../../assets/home/app-icon-glow.svg"
+import "../../../shell/shell.css"
 import copy from "../brand.copy"
 
 /** A square tile with a glow under the "zk." / "money" wordmark. */

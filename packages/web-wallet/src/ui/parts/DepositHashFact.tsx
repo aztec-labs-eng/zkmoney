@@ -1,7 +1,7 @@
 import { Icon } from "@obsidion/web-ds"
 import { isAddress } from "viem"
-import { shortAddr } from "../format"
-import { L1AddressLabel } from "../L1AddressLabel"
+import { shortAddr } from "./format"
+import { L1AddressLabel } from "./L1AddressLabel"
 import { DepositFact } from "./DepositFact"
 
 export function DepositHashFact({

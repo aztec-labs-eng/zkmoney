@@ -9,8 +9,8 @@ import {
   Icon,
   avatarColors,
 } from "@obsidion/web-ds"
-import { useBack } from "../../ui/hooks"
-import { relativeTimeLabel, requestAmountLabel } from "../../ui/format"
+import { useBack } from "../parts/hooks"
+import { relativeTimeLabel, requestAmountLabel } from "../parts/format"
 import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useSession } from "../../session/session"
 import { useContactDirectory } from "../../session/contacts"

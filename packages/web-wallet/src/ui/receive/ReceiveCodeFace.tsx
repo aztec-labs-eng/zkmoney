@@ -6,8 +6,8 @@ import {
   avatarColors,
 } from "@obsidion/web-ds"
 import coinLogo from "../../assets/receive/coin.webp"
-import { requestAmountLabel } from "../../ui/format"
-import { StyledQr } from "../../ui/StyledQr"
+import { requestAmountLabel } from "../parts/format"
+import { StyledQr } from "../parts/StyledQr"
 import type { ReceiveCode } from "@obsidion/front-core"
 import type { CodePayment } from "@obsidion/wallet-features/flows/receive/watchRequestPayment"
 

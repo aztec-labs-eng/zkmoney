@@ -9,9 +9,9 @@ import {
   type LimitsTopic,
 } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { LIMITS_DOCS_URL } from "../../lib/links"
-import { CheckAgainPill } from "../../ui/CheckAgainPill/CheckAgainPill"
+import { CheckAgainPill } from "../parts/CheckAgainPill/CheckAgainPill"
 import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
-import { useDomEffect } from "../../ui/useDomEffect"
+import { useDomEffect } from "../parts/useDomEffect"
 import "./aboutLimits.css"
 
 /** Label and value rows in the sheet's style, for a caller's own detail. */

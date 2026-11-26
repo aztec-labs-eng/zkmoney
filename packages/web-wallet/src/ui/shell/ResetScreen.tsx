@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react"
-import { clearSiteData, type Leftover } from "../platform/storage/clearSiteData"
+import { clearSiteData, type Leftover } from "../../platform/storage/clearSiteData"
 
 export const RESET_PATH = "/reset"
 

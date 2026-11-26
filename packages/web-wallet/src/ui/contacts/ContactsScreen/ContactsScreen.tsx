@@ -16,10 +16,10 @@ import {
   TopNavIconButton,
   avatarColors,
 } from "@obsidion/web-ds"
-import { PhoneIcon } from "../../../ui/PhoneIcon"
-import { useShellActions } from "../../../ui/AppShell/AppShell"
-import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { useBack } from "../../../ui/hooks"
+import { PhoneIcon } from "../../parts/PhoneIcon"
+import { useShellActions } from "../../shell/AppShell/AppShell"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
+import { useBack } from "../../parts/hooks"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { TagSearchBar } from "../TagSearchBar"

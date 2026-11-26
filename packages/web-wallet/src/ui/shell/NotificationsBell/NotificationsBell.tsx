@@ -1,11 +1,11 @@
 import { Icon, Toast } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { fmt } from "../../lib/fmt"
+import { fmt } from "../../../lib/fmt"
 import {
   useOperationsInProgress,
   useTabBoundOperation,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
-import type { TabPlace } from "../../features/operations/TabLine"
+import type { TabPlace } from "../../operations/TabLine"
 import {
   NotificationsPanel,
   nextToasts,
@@ -19,10 +19,10 @@ import {
 import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession, useOpenSession } from "../../session/session"
+import { useSession, useOpenSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
-import { PhoneIcon } from "../PhoneIcon"
-import { usePhoneLayout } from "../usePhoneLayout"
+import { PhoneIcon } from "../../parts/PhoneIcon"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import styles from "./NotificationsBell.module.css"
 
 function BellButton({

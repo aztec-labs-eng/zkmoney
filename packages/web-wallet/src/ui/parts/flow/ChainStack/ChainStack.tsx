@@ -1,4 +1,4 @@
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "../../../../lib/fmt"
 import { ChainIcon } from "../../ChainIcon/ChainIcon"
 import { IconStack } from "../../IconStack/IconStack"
 import copy from "./ChainStack.copy"

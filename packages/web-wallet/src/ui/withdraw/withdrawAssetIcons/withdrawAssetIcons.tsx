@@ -2,9 +2,9 @@ import daiIcon from "../../../assets/deposit/dai.svg"
 import usdcIcon from "../../../assets/deposit/USDCToken.svg"
 import usdtIcon from "../../../assets/deposit/USDTToken.svg"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
-import brandCopy from "../../../ui/brand/brand.copy"
-import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
-import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
+import brandCopy from "../../parts/brand/brand.copy"
+import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
+import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
 import {
   withdrawalReceiveAsset,
   type WithdrawalReceiveAsset,

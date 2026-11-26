@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "../../../../lib/fmt"
 import { ChainIcon } from "../../ChainIcon/ChainIcon"
 import flowCopy from "../flow.copy"
 import flowStyles from "../flow.module.css"

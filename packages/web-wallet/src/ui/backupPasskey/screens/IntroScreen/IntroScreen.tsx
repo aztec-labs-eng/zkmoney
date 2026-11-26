@@ -2,7 +2,7 @@ import { FactBox, InfoBox, NextSteps, SheetShell, TopNavIconButton } from "@obsi
 import type { Fact } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
-import { usdFromCents } from "../../../../ui/format"
+import { usdFromCents } from "../../../parts/format"
 import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { reportIntroAnswered } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import type {

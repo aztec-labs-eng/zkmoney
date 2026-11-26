@@ -1,12 +1,12 @@
 import { useState } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
-import type { WebWalletConfig } from "../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import {
   useLeavingLosesTransaction,
   type OpenSession,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
-import type { EndpointKind } from "../config/endpointOverrides"
-import { reloadPage } from "../platform/storage/walletStorage"
+import type { EndpointKind } from "../../config/endpointOverrides"
+import { reloadPage } from "../../platform/storage/walletStorage"
 import { EndpointFields, defaultHost, useEndpointEditor } from "./endpointsEditor"
 import { Modal } from "./Modal"
 import copy from "./EndpointsModal.copy"

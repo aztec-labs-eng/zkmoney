@@ -10,7 +10,7 @@ import type { PortalIdentityCall } from "@obsidion/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testDemo } from "../../support/demo"
 import { createAnalytics } from "../../../src/lib/analytics"
-import type { BootError } from "../../../src/ui/PxeBoot"
+import type { BootError } from "../../../src/ui/shell/PxeBoot"
 import type { EndpointProvenance } from "../../../src/config/env"
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -114,7 +114,7 @@ const l1Unavailable = async (call: PortalIdentityCall, cause: unknown) => {
 
 /** Runs the identity check as the gate does: the identity, or the refusal and its description. */
 async function check(): Promise<{ identity?: ChainIdentity; thrown?: unknown; error?: BootError }> {
-  const { describeBootError, verifiedIdentity } = await import("../../../src/ui/PxeBoot")
+  const { describeBootError, verifiedIdentity } = await import("../../../src/ui/shell/PxeBoot")
   try {
     return { identity: await verifiedIdentity(analytics, h.config as never, node) }
   } catch (thrown) {
@@ -222,7 +222,7 @@ describe("verifiedIdentity", () => {
   it("a node that accepts the connection but never answers is unreachable once the deadline passes", async () => {
     vi.useFakeTimers()
     try {
-      const { verifiedIdentity } = await import("../../../src/ui/PxeBoot")
+      const { verifiedIdentity } = await import("../../../src/ui/shell/PxeBoot")
       h.getNodeInfo.mockReturnValue(new Promise(() => {}))
       let outcome: string | undefined
       void verifiedIdentity(analytics, h.config as never, node).then(
@@ -286,7 +286,7 @@ describe("assertCustomL1RpcSimulates", () => {
   }
   async function probe(): Promise<{ thrown?: unknown; error?: BootError }> {
     const { assertCustomL1RpcSimulates, describeBootError } = await import(
-      "../../../src/ui/PxeBoot"
+      "../../../src/ui/shell/PxeBoot"
     )
     try {
       await assertCustomL1RpcSimulates(h.config as never)
@@ -339,7 +339,7 @@ describe("assertCustomL1RpcSimulates", () => {
 
 describe("reportBootFailure", () => {
   const report = async (e: unknown) => {
-    const { reportBootFailure } = await import("../../../src/ui/PxeBoot")
+    const { reportBootFailure } = await import("../../../src/ui/shell/PxeBoot")
     reportBootFailure(analytics, e, h.config as never, { bootStartedAt: undefined, attempts: 0 })
   }
   const bootFailedCode = () =>

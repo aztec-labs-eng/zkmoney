@@ -10,7 +10,7 @@ import {
   currentOpenInBrowserHref,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { useCopy } from "../../../ui/hooks"
+import { useCopy } from "../../parts/hooks"
 import words from "@obsidion/wallet-features/identity/OpenInBrowser/OpenInBrowser.copy"
 import styles from "./OpenInBrowser.module.css"
 import { hasConnectStash } from "@obsidion/wallet-features/connectStash"

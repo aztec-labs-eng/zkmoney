@@ -10,7 +10,7 @@ import { pageRoot } from "../../support/page"
 
 type Kind = "node" | "l1Rpc" | "enclave"
 
-const { EndpointsModal } = await import("../../../src/ui/EndpointsModal")
+const { EndpointsModal } = await import("../../../src/ui/parts/EndpointsModal")
 const { readEndpointOverrides } = await import("../../../src/config/endpointOverrides")
 
 /** The booted config: each endpoint is the default unless the record holds one. */

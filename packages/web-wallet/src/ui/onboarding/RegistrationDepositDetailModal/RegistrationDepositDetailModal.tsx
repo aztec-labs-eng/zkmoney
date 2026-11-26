@@ -1,4 +1,4 @@
-import { Modal } from "../../../ui/Modal"
+import { Modal } from "../../parts/Modal"
 import { useEffect, useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
 import {
@@ -38,7 +38,7 @@ import {
   HashRow,
   useL1Links,
   whenLabel,
-} from "../../../ui/detailRows"
+} from "../../parts/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useWalletPrompt, useWalletPromptStall } from "../../../session/walletPrompt"
@@ -74,7 +74,7 @@ import {
   DepositLimitRows,
   type DepositTerms,
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
-import { InfoButton } from "../../../ui/InfoButton/InfoButton"
+import { InfoButton } from "../../parts/InfoButton/InfoButton"
 import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { useSession } from "../../../session/session"
 import type { RegistrationDepositDetail } from "@obsidion/wallet-features/flows/onboarding/useRegistrationDepositEntry"
