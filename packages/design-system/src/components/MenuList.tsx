@@ -19,9 +19,13 @@ export function MenuList({ children, ariaLabel }: MenuListProps) {
 
 export interface MenuListRowProps {
   /** Glyph in the 40px disc. */
-  icon: string
+  icon?: string
+  /** In place of the icon disc, such as an avatar or a coin. */
+  leading?: ReactNode
   title: string
   subtitle?: ReactNode
+  /** Leads the subtitle line, such as a "New" `ComingSoonPill`. */
+  badge?: ReactNode
   /** "positive" colors the subtitle green, for what an account earns. */
   subtitleTone?: "default" | "positive"
   /** At the end, such as a balance. */
@@ -30,6 +34,8 @@ export interface MenuListRowProps {
   chevron?: boolean
   /** A section not open yet: labels at 60% opacity, no chevron, not interactive. */
   dimmed?: boolean
+  /** The title and subtitle wrap onto more lines instead of ending in an ellipsis. */
+  wrap?: boolean
   onClick?: () => void
   ariaLabel?: string
   testId?: string
@@ -47,12 +53,15 @@ export interface MenuListRowProps {
 /** One destination in a `MenuList`: icon disc, title over subtitle, value and chevron. */
 export function MenuListRow({
   icon,
+  leading,
   title,
   subtitle,
+  badge,
   subtitleTone = "default",
   value,
   chevron,
   dimmed,
+  wrap,
   onClick,
   ariaLabel,
   testId,
@@ -62,29 +71,39 @@ export function MenuListRow({
   comingSoon,
 }: MenuListRowProps) {
   const interactive = !!onClick && !dimmed && !comingSoon
+  const subtitleLine = subtitle !== undefined && (
+    <span
+      className={
+        subtitleTone === "positive"
+          ? "zkm-menu-row__subtitle zkm-menu-row__subtitle--positive"
+          : "zkm-menu-row__subtitle"
+      }
+    >
+      {subtitle}
+    </span>
+  )
   const body = (
     <>
-      {iconTone === "brand" ? (
-        <span className="zkm-menu-row__icon zkm-menu-row__icon--brand zkm-on-brand">
-          <Icon name={icon} size={20} color="var(--ink)" />
-        </span>
-      ) : (
-        <span className="zkm-menu-row__icon">
-          <Icon name={icon} size={20} />
-        </span>
-      )}
+      {leading ??
+        (icon !== undefined &&
+          (iconTone === "brand" ? (
+            <span className="zkm-menu-row__icon zkm-menu-row__icon--brand zkm-on-brand">
+              <Icon name={icon} size={20} color="var(--ink)" />
+            </span>
+          ) : (
+            <span className="zkm-menu-row__icon">
+              <Icon name={icon} size={20} />
+            </span>
+          )))}
       <span className="zkm-menu-row__labels">
         <span className="zkm-menu-row__title">{title}</span>
-        {subtitle !== undefined && (
-          <span
-            className={
-              subtitleTone === "positive"
-                ? "zkm-menu-row__subtitle zkm-menu-row__subtitle--positive"
-                : "zkm-menu-row__subtitle"
-            }
-          >
-            {subtitle}
+        {badge !== undefined ? (
+          <span className="zkm-menu-row__subline">
+            {badge}
+            {subtitleLine}
           </span>
+        ) : (
+          subtitleLine
         )}
       </span>
       {value !== undefined ? (
@@ -110,7 +129,9 @@ export function MenuListRow({
       )}
     </>
   )
-  const className = dimmed ? "zkm-menu-row zkm-menu-row--dimmed" : "zkm-menu-row"
+  const className = ["zkm-menu-row", dimmed && "zkm-menu-row--dimmed", wrap && "zkm-menu-row--wrap"]
+    .filter(Boolean)
+    .join(" ")
   return (
     <li className="zkm-menu-list__item" data-testid={testId}>
       {interactive ? (

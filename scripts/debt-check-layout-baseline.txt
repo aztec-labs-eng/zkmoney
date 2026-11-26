@@ -206,7 +206,6 @@ folder features/requests/ExternalWalletPayModal.tsx no-css  # ZKM-1668
 folder features/requests/ExternalWalletPayModal.tsx no-folder  # ZKM-1668
 folder features/requests/IncomingRequestDetailModal.tsx no-css  # ZKM-1668
 folder features/requests/IncomingRequestDetailModal.tsx no-folder  # ZKM-1668
-folder features/requests/NonContactRequestsScreen.tsx no-copy  # ZKM-1668
 folder features/requests/NonContactRequestsScreen.tsx no-css  # ZKM-1668
 folder features/requests/NonContactRequestsScreen.tsx no-folder  # ZKM-1668
 folder features/requests/RequestLandingScreen.tsx no-css  # ZKM-1668
@@ -320,8 +319,6 @@ folder ui/screens/DepositStatusValue.tsx no-css  # ZKM-1668
 folder ui/screens/DepositStatusValue.tsx no-folder  # ZKM-1668
 folder ui/screens/FreshWithdrawalDetailModal.tsx no-copy  # ZKM-1668
 folder ui/screens/FreshWithdrawalDetailModal.tsx no-folder  # ZKM-1668
-folder ui/screens/HomeActions.tsx no-css  # ZKM-1668
-folder ui/screens/HomeActions.tsx no-folder  # ZKM-1668
 folder ui/screens/NameRequiredScreen.tsx no-copy  # ZKM-1668
 folder ui/screens/NameRequiredScreen.tsx no-folder  # ZKM-1668
 folder ui/screens/NotFoundScreen.tsx no-copy  # ZKM-1668

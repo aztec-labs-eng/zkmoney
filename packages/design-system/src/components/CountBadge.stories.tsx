@@ -1,0 +1,14 @@
+import type { Meta, StoryObj } from "@storybook/react-vite"
+import { CountBadge } from "@obsidion/web-ds"
+
+const meta = {
+  title: "Status & Feedback/CountBadge",
+  component: CountBadge,
+} satisfies Meta<typeof CountBadge>
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+export const Single: Story = { args: { count: 3, label: "3 requests" } }
+
+export const TwoDigits: Story = { args: { count: 12, label: "12 requests" } }

@@ -156,9 +156,7 @@ async function goHome(page: Page) {
     history.pushState(null, "", "/wallet")
     dispatchEvent(new PopStateEvent("popstate"))
   })
-  await expect(page.getByRole("button", { name: "Create payment link" })).toBeVisible({
-    timeout: 30_000,
-  })
+  await expect(page.getByTestId("wallet-balance")).toBeVisible({ timeout: 30_000 })
 }
 
 /** From the created link's detail sheet: copy the claim URL and return it. */

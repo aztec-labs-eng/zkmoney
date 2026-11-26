@@ -3,10 +3,15 @@ import { Icon } from "./Icon"
 export interface InviteCardProps {
   title: string
   body: string
+  /** The copy capsule's label, or its accessible name when `link` is shown. */
   copyLabel: string
   shareLabel: string
   onCopy: () => void
   onShare: () => void
+  /** "row" lays the card out in one line, the link in the copy capsule, as Wallet's Invite friends. */
+  layout?: "card" | "row"
+  /** In the copy capsule in place of `copyLabel`, without its scheme. */
+  link?: string
 }
 
 /** A referral offer: a contacts glyph, a title over a line of copy, then Copy link and Share capsules. */
@@ -17,9 +22,11 @@ export function InviteCard({
   shareLabel,
   onCopy,
   onShare,
+  layout = "card",
+  link,
 }: InviteCardProps) {
   return (
-    <section className="zkm-invite-card">
+    <section className={`zkm-invite-card zkm-invite-card--${layout}`}>
       <div className="zkm-invite-card__info">
         <span className="zkm-invite-card__icon">
           <Icon name="contacts-line" size={16} />
@@ -33,9 +40,10 @@ export function InviteCard({
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable zkm-invite-card__action"
+          aria-label={link ? copyLabel : undefined}
           onClick={onCopy}
         >
-          {copyLabel}
+          {link ? <span className="zkm-invite-card__link">{link}</span> : copyLabel}
           <Icon name="copy" size={16} className="zkm-invite-card__action-icon" />
         </button>
         <button

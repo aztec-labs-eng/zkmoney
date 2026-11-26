@@ -96,8 +96,9 @@ const ProfilePanel =
 const DevMock = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
   : null
-import { ActivityScreen } from "./ui/screens/ActivityScreen/ActivityScreen"
-import { HomeScreen } from "./ui/screens/HomeScreen/HomeScreen"
+import { ActivityScreen } from "./features/activity/ActivityScreen/ActivityScreen"
+import { WalletScreen } from "./features/wallet/WalletScreen/WalletScreen"
+import { SavingsScreen } from "./features/savingsAccount/SavingsScreen/SavingsScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
@@ -456,9 +457,9 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                   >
                                     <Route element={<WalletGate />}>
                                       <Route index element={<PortfolioScreen />} />
-                                      <Route path="wallet" element={<HomeScreen />} />
+                                      <Route path="wallet" element={<WalletScreen />} />
                                       <Route path="payments" element={<PaymentsScreen />} />
-                                      <Route path="savings" element={<HomeScreen />} />
+                                      <Route path="savings" element={<SavingsScreen />} />
                                       <Route path="invest" element={<InvestScreen />} />
                                       <Route path="pots" element={<PotsScreen />} />
                                       <Route path="settings" element={<SettingsScreen />} />

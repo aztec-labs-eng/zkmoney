@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { selectRequests } from "@obsidion/front-core"
-import { GradientText, Icon } from "@obsidion/web-ds"
+import { PageHeader, PillButton, SegmentedControl } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import {
   ActivityDetailHost,
@@ -9,17 +9,16 @@ import {
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
 import { ActivityListSkeleton } from "../../../ui/Skeletons"
-import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { NonContactRequestsEntry, useNonContactInbox } from "../NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../RequestsUnavailableNotice/RequestsUnavailableNotice"
 import copy from "@obsidion/wallet-features/requests/RequestsScreen/RequestsScreen.copy"
 import styles from "./RequestsScreen.module.css"
 
-type Box = "sent" | "received"
+type Box = "received" | "sent"
 
 /**
- * Unpaid requests in one place, under a row for your code. Sent holds the ones you made; Received
- * holds those made to you, with requests from people outside your contacts behind their own entry.
+ * Unpaid requests in one place. Sent holds the ones you made; Received holds those made to you,
+ * with requests from people outside your contacts behind their own entry.
  */
 export function RequestsScreen() {
   return (
@@ -31,82 +30,58 @@ export function RequestsScreen() {
 
 function Requests() {
   const navigate = useNavigate()
-  const phone = usePhoneLayout()
   const { feed } = useActivityHost()
-  const [box, setBox] = useState<Box>("sent")
+  const [box, setBox] = useState<Box>("received")
   const others = useNonContactInbox().requests.length
   const { sent, received, receivedCount } = selectRequests(feed, others)
   const visible = box === "received" ? received : sent
   const { hydrated } = feed
 
-  const tab = (value: Box, label: string, icon: string) => (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={box === value}
-      className="zkm-btn-reset ww-request-who__tab"
-      onClick={() => setBox(value)}
-    >
-      <Icon name={icon} size={18} />
-      {label}
-    </button>
-  )
-
   return (
-    <div className={`ww-panel ww-receive ${styles.requests}`}>
-      <div className="ww-panel__head">
-        <GradientText size={24} weight={700}>
-          {copy.title}
-        </GradientText>
-      </div>
-      <div className={`ww-panel__scroll ${styles.requestsBody}`}>
-        <div className={styles.requestsCode}>
-          <span className={styles.requestsQr} aria-hidden>
-            <Icon name="qr-code" size={36} color="#141413" />
-          </span>
-          <span className={styles.requestsCodeText}>
-            <b>{copy.getPaid}</b>
-            <span>{copy.getPaidBody}</span>
-          </span>
-          <div className={`ww-chip-row ${styles.requestsCodeActions}`}>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-activity__chip"
-              data-active
-              onClick={() => navigate("/receive")}
-            >
-              {copy.newRequest}
-            </button>
-          </div>
-        </div>
-        <div className="ww-request-who" role="tablist" aria-label={copy.tabs.label} data-who={box}>
-          {tab("sent", copy.tabs.sent, "send")}
-          {tab(
-            "received",
-            receivedCount
-              ? fmt(copy.tabs.receivedCount, { count: receivedCount })
-              : copy.tabs.received,
-            "receive",
-          )}
-        </div>
+    <div className={styles.page} data-testid="requests">
+      <PageHeader
+        title={copy.title}
+        trailing={
+          <PillButton
+            label={copy.newRequest}
+            icon="add-large-line"
+            onClick={() => navigate("/receive")}
+          />
+        }
+      />
+      <section className={styles.section}>
+        <SegmentedControl
+          options={[
+            {
+              value: "received",
+              label: receivedCount
+                ? fmt(copy.tabs.receivedCount, { count: receivedCount })
+                : copy.tabs.received,
+            },
+            { value: "sent", label: copy.tabs.sent },
+          ]}
+          value={box}
+          onChange={setBox}
+          ariaLabel={copy.tabs.label}
+        />
         {box === "received" && hydrated && feed.requestsUnavailable && (
           <RequestsUnavailableNotice />
         )}
         {!hydrated && <ActivityListSkeleton rows={3} />}
         {hydrated && (
-          <div className={`${styles.requestsList}${phone ? "" : ` ${styles.requestsListHover}`}`}>
+          <div className={styles.list}>
             {visible.map((item) => (
-              <ActivityRow key={item.id} item={item} compact={phone} />
+              <ActivityRow key={item.id} item={item} />
             ))}
             {box === "received" && <NonContactRequestsEntry title={copy.notInContacts} />}
             {visible.length === 0 && (box === "sent" || others === 0) && (
-              <span className={styles.requestsEmpty}>
+              <span className={styles.empty}>
                 {box === "received" ? copy.emptyReceived : copy.emptySent}
               </span>
             )}
           </div>
         )}
-      </div>
+      </section>
     </div>
   )
 }

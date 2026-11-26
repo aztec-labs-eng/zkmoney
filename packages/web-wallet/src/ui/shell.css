@@ -377,51 +377,10 @@
   color: var(--text-secondary);
   white-space: nowrap;
 }
-.ww-home__balance {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.ww-home__balance-value {
-  color: var(--text-primary);
-  font-size: 50px;
-  font-weight: 600;
-  line-height: normal;
-}
-/* The small digits that tick under the Savings figure between reads; count scales with the balance. */
-.ww-home__balance-value small,
-.ww-home__balance .ww-home__earned small {
-  margin-left: 2px;
-  font-size: 0.42em;
-  font-weight: 600;
-  color: inherit;
-  opacity: 0.6;
-  font-variant-numeric: tabular-nums;
-}
-/* Earnings to date under the Savings balance (Harry's growth figure, #2198). */
-.ww-home__balance .ww-home__earned {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-}
-.ww-home__balance .ww-home__earned b {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
-.ww-home__balance .ww-home__earned b[data-positive] {
-  color: var(--accent-green);
-}
-.ww-home__balance .ww-home__earned small {
-  font-size: 0.85em;
-}
 /* The loading shimmer clipped to the glyphs: the figure may still rise as replayed deposits land
    (beside the "Syncing deposits" pill), or is cached and not yet read this session. A spend
    sheet's "Available" figure shimmers the same way until that read. A pay method's line waiting on
    its answer pulses the same way, over its own color: its disabled row already dims it. */
-.ww-home__balance-value--syncing,
 .ww-available[aria-busy="true"],
 .ww-deposit__connect-text > [aria-busy="true"] {
   --glyph-shimmer-base: rgba(var(--ink-rgb), 0.55);
@@ -444,7 +403,6 @@
   --glyph-shimmer-base: var(--text-secondary);
 }
 @media (prefers-reduced-motion: reduce) {
-  .ww-home__balance-value--syncing,
   .ww-available[aria-busy="true"],
   .ww-deposit__connect-text > [aria-busy="true"] {
     animation: none;
@@ -515,17 +473,6 @@
   font-size: 6.31px;
   color: #fff;
 }
-.ww-home-txns {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 16px;
-  box-sizing: border-box;
-  border-radius: var(--radius-12);
-  background: var(--surface-card);
-}
-
 .ww-shell .ww-banner {
   position: relative;
   display: flex;
@@ -541,13 +488,6 @@
   color: var(--ink);
   text-align: left;
   cursor: pointer;
-}
-.ww-quick__arrows {
-  display: flex;
-  gap: 16px;
-}
-.ww-quick__arrows button:first-child svg {
-  transform: scaleX(-1);
 }
 /* The one registration sheet (Figma 10788:26927 / 10788:27111). The sheet sizes to its content up
    to the viewport, then clips while the card inside it scrolls, which keeps the close button in
@@ -1392,8 +1332,7 @@
   line-height: 1.2;
   opacity: 0.75;
 }
-.ww-banner__chevron,
-.ww-shell .ww-quick__arrows button {
+.ww-banner__chevron {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1626,9 +1565,6 @@ dialog.ww-modal-overlay[data-closing] {
   .ww-shell .ww-search {
     max-width: none;
   }
-  .ww-home-txns {
-    padding: 12px;
-  }
 }
 
 /* Phone content grows with its header and scrolls as one page. Fixed overlays own their insets. */
@@ -1673,6 +1609,10 @@ dialog.ww-modal-overlay[data-closing] {
   /* The docked bar's 75px plus 24px of air above it. */
   .ww-shell--tabbar .ww-content {
     padding-bottom: calc(99px + var(--ww-safe-area-bottom));
+  }
+  /* Scrolling an element into view stops 28px above the docked bar: its 75px plus that air. */
+  .ww-shell--tabbar .ww-main {
+    scroll-padding-bottom: calc(103px + var(--ww-safe-area-bottom));
   }
   /* The tab bar is docked to the bottom edge; its background runs into the safe areas and its tabs
      sit inside them. */
@@ -1750,26 +1690,6 @@ dialog.ww-modal-overlay[data-closing] {
   }
   .ww-shell--home .ww-content {
     gap: 39px;
-  }
-  .ww-home__phone-actions .zkm-quick-action {
-    min-width: 0;
-  }
-  /* "Add to Savings" and "Move to Main Account" run to two lines in a four-up row. */
-  .ww-home__phone-actions .zkm-quick-action__caption {
-    text-align: center;
-    line-height: 1.2;
-  }
-  .ww-home__phone-actions .zkm-quick-action__tile {
-    width: 100%;
-    height: 70.5px;
-    color: var(--text-secondary);
-  }
-  .ww-home__balance-value {
-    font-size: 50px;
-    overflow-wrap: anywhere;
-  }
-  .ww-home-txns {
-    padding: 16px;
   }
   /* A plain dim: a blur would repaint the screen on every frame of the sheet's slide. The sheet scrolls
      within itself, so the overlay is clipped: a dialog scrolls to reveal what it focuses, which would

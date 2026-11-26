@@ -32,3 +32,17 @@ export const Phone: Story = {
   args: Portfolio.args,
   decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
 }
+
+/** Savings: the earning line in green, and three actions. */
+export const Earning: Story = {
+  args: {
+    amount: "$12,406",
+    fraction: ".8034",
+    caption: "Earning 4.5% · +$42.18 earned",
+    captionTone: "positive",
+    actions: [
+      { title: "Add funds", icon: "arrow-down-line" },
+      { title: "Move to Wallet", icon: "arrow-left-right-fill" },
+    ],
+  },
+}

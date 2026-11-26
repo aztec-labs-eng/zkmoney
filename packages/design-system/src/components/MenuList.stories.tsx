@@ -1,5 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { MenuList, MenuListRow } from "@obsidion/web-ds"
+import {
+  AvatarStack,
+  ComingSoonPill,
+  CountBadge,
+  GradientInitialAvatar,
+  MenuList,
+  MenuListRow,
+} from "@obsidion/web-ds"
 
 const open = () => {}
 
@@ -131,5 +138,69 @@ export const Verbs: Story = {
 /** On a phone, long labels end in an ellipsis. */
 export const Phone: Story = {
   ...Accounts,
+  decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
+}
+
+/** Rows that lead with an avatar instead of an icon disc, as Savings' positions and Contacts. */
+export const WithLeading: Story = {
+  args: { ariaLabel: "Your position", children: null },
+  render: (args) => (
+    <MenuList {...args}>
+      <MenuListRow
+        leading={<GradientInitialAvatar name="Sky Savings" size={40} />}
+        title="Sky Savings"
+        subtitle="USDS · 4.5% APY"
+        value="$12,406.80"
+        onClick={open}
+      />
+      <MenuListRow
+        leading={<GradientInitialAvatar name="alex" size={40} />}
+        title="@alex"
+        subtitle="zk.money"
+        onClick={open}
+      />
+    </MenuList>
+  ),
+}
+
+/** A "New" pill leading the subtitle line, as a vault just added to Savings. */
+export const WithBadge: Story = {
+  args: { ariaLabel: "Your position", children: null },
+  render: (args) => (
+    <MenuList {...args}>
+      <MenuListRow
+        leading={<GradientInitialAvatar name="Sky Savings" size={40} />}
+        title="Sky Savings Rate"
+        subtitle="USDS · 3.8% APY"
+        value="$0.98"
+        onClick={open}
+      />
+      <MenuListRow
+        leading={<GradientInitialAvatar name="Steakhouse" size={40} />}
+        title="Steakhouse Prime on Morpho"
+        badge={<ComingSoonPill size="sm" label="New" />}
+        subtitle="USDC · 4.5% APY"
+        value="$20.00"
+        onClick={open}
+      />
+    </MenuList>
+  ),
+}
+
+/** A row whose labels wrap rather than end in an ellipsis, as the Contacts requests entry. */
+export const Wrapping: Story = {
+  args: { ariaLabel: "Requests", children: null },
+  render: (args) => (
+    <MenuList {...args}>
+      <MenuListRow
+        leading={<AvatarStack names={["mina", "paul", "jo"]} />}
+        title="Requests from people not in your contacts"
+        subtitle="@mina.zk.money, @paul.zk.money and 1 more requested funds from you."
+        value={<CountBadge count={3} label="3 requests" />}
+        wrap
+        onClick={open}
+      />
+    </MenuList>
+  ),
   decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
 }
