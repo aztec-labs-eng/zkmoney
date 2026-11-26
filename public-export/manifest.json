@@ -1,5 +1,5 @@
 {
-  "walletSeeds": ["@obsidion/web-wallet", "@obsidion/auth-web"],
+  "walletSeeds": ["@obsidion/web-wallet", "@obsidion/auth-web", "@obsidion/oxide-relayer", "@obsidion/resolver-service"],
   "publicRootScripts": [
     "codegen",
     "build-contracts",
@@ -14,55 +14,54 @@
     "build:web-wallet"
   ],
   "walletPackages": [
+    "@obsidion/app-client",
     "@obsidion/auth-web",
     "@obsidion/config-client",
     "@obsidion/contracts",
     "@obsidion/core",
     "@obsidion/front-core",
     "@obsidion/generation-v5",
+    "@obsidion/l1-contracts",
     "@obsidion/lint-config",
     "@obsidion/metrics-policy",
     "@obsidion/oxide-build",
+    "@obsidion/oxide-relayer",
     "@obsidion/passkey-web",
+    "@obsidion/resolver-lib",
+    "@obsidion/resolver-proof",
+    "@obsidion/resolver-service",
     "@obsidion/sdk",
     "@obsidion/wallet-features",
+    "@obsidion/watcher-lib",
     "@obsidion/web-ds",
     "@obsidion/web-wallet"
   ],
   "excludedTestDependencies": {
-    "@obsidion/front-core": ["@obsidion/e2e-harness", "@obsidion/l1-sim", "@oxide/migration-lib"],
+    "@obsidion/front-core": ["@obsidion/e2e-harness", "@obsidion/l1-sim", "@obsidion/migration-lib"],
     "@obsidion/sdk": ["@obsidion/account-service", "@obsidion/e2e-harness", "@obsidion/l1-sim"],
     "@obsidion/web-wallet": ["@obsidion/e2e-harness", "@obsidion/sandbox-env", "@obsidion/zkmoney-api"]
   },
   "oxideSeeds": [
-    "@oxide/experiments",
     "@oxide/oxide-client",
-    "@oxide/oxide-relayer",
     "@oxide/tee-enclave",
     "@oxide/tee-proxy",
-    "@oxide/resolver-lib"
+    "@oxide/telemetry"
   ],
   "oxidePackages": [
-    "@oxide/experiments",
     "@oxide/l1-contracts",
     "@oxide/noir-contracts.js",
     "@oxide/oxide-client",
     "@oxide/oxide-lib",
     "@oxide/oxide-lib-tee",
-    "@oxide/oxide-relayer",
     "@oxide/refund-proof",
-    "@oxide/resolver-lib",
     "@oxide/tee-enclave",
     "@oxide/tee-proxy",
-    "@oxide/telemetry",
-    "@oxide/watcher-lib"
+    "@oxide/telemetry"
   ],
   "oxideSourceRoots": [
     "l1-contracts",
-    "noir-projects/broadcaster_contract",
     "noir-projects/frozen_deposits_refund",
     "noir-projects/frozen_notes_refund",
-    "noir-projects/name_notification_test_contract",
     "noir-projects/oxide_lib",
     "noir-projects/oxide_token_contract",
     "noir-projects/oxide_token_lib",
@@ -70,7 +69,6 @@
     "noir-projects/pinned-noir-artifacts.json",
     "noir-projects/pinned-noir-artifacts.tar.gz",
     "noir-projects/refund_lib",
-    "noir-projects/resolver_circuit",
     "noir-projects/unprocessed_deposit_refund"
   ]
 }

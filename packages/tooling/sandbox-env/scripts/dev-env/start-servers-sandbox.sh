@@ -369,11 +369,10 @@ stop_services() {
   "$SANDBOX_ENV_DIR/oxide-relayer/run.sh") &
 PID_RELAYER=$!
 
-# run.sh builds its runtime copy before the relayer process exists — minutes on a cold checkout.
-# Steady state does not include it: nothing needs a sweeper until a deposit is funded, and the
-# caller reaches that long after this returns (the e2e blocks on the sweeper in its own global
-# setup). A short probe still catches a runner that dies on the spot.
-RELAYER_BIN="$SANDBOX_ENV_DIR/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
+# Nothing needs a sweeper until a deposit is funded, and the caller reaches that long after this
+# returns (the e2e blocks on the sweeper in its own global setup). A short probe still catches a
+# runner that dies on the spot.
+RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/dist/bin/oxide-relayer.js"
 echo "Oxide relayer starting in the background..."
 for _ in $(seq 1 6); do
   pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 && break
@@ -385,9 +384,8 @@ for _ in $(seq 1 6); do
   sleep 5
 done
 
-# run.sh builds the resolver runtime before the process exists, so a refused connection means
-# "still building" or "died" and only the pid separates them. sandbox-up.sh derives this deadline
-# from its own, so this wait always expires first.
+# A refused connection means "still starting" or "died", and only the pid separates them.
+# sandbox-up.sh derives this deadline from its own, so this wait always expires first.
 RESOLVER_READY_SECS="${RESOLVER_READY_SECS:-420}"
 # A caller that shrinks the outer budget below the 60s sandbox-up.sh subtracts would hand us a
 # useless deadline. Take the floor instead of failing a bring-up over it.

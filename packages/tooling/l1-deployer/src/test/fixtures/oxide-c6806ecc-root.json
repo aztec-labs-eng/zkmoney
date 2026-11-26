@@ -1,0 +1,1418 @@
+{
+  "ids": [
+    {
+      "id": "call:module2_13_forwardingRow_k11_row0abcdef0_configure"
+    },
+    {
+      "id": "call:module2_13_forwardingRow_k11_row1abcdef0_configure"
+    },
+    {
+      "id": "call:module2_13_forwardingRow_k11_row2abcdef0_configure"
+    },
+    {
+      "id": "call:module2_15_forwardingTable_k4_main_setBeneficiary"
+    },
+    {
+      "id": "call:module2_6_bridge_k3_dai_setFlowPricing0"
+    },
+    {
+      "id": "call:module2_6_bridge_k3_dai_setFlowPricing1"
+    },
+    {
+      "id": "call:module2_6_bridge_k3_dai_setFlowPricing2"
+    },
+    {
+      "id": "call:module2_6_bridge_k3_dai_setFlowPricing3"
+    },
+    {
+      "id": "call:module2_6_bridge_k3_dai_setProverSubsidy"
+    },
+    {
+      "id": "call:module2_6_bridge_k3_dai_setStablecoinPricing"
+    },
+    {
+      "id": "call:module2_6_bridge_k5_susds_setFlowPricing0"
+    },
+    {
+      "id": "call:module2_6_bridge_k5_susds_setFlowPricing1"
+    },
+    {
+      "id": "call:module2_6_bridge_k5_susds_setFlowPricing2"
+    },
+    {
+      "id": "call:module2_6_bridge_k5_susds_setFlowPricing3"
+    },
+    {
+      "id": "call:module2_6_bridge_k5_susds_setProverSubsidy"
+    },
+    {
+      "id": "call:module2_6_bridge_k5_susds_setStablecoinPricing"
+    },
+    {
+      "id": "call:module2_6_bridge_k9_steakusdc_setFlowPricing0"
+    },
+    {
+      "id": "call:module2_6_bridge_k9_steakusdc_setFlowPricing1"
+    },
+    {
+      "id": "call:module2_6_bridge_k9_steakusdc_setFlowPricing2"
+    },
+    {
+      "id": "call:module2_6_bridge_k9_steakusdc_setFlowPricing3"
+    },
+    {
+      "id": "call:module2_6_bridge_k9_steakusdc_setProverSubsidy"
+    },
+    {
+      "id": "call:module2_6_bridge_k9_steakusdc_setStablecoinPricing"
+    },
+    {
+      "id": "call:module2_6_portal_k3_dai_deployPortal"
+    },
+    {
+      "id": "call:module2_6_portal_k5_susds_deployPortal"
+    },
+    {
+      "id": "call:module2_6_portal_k9_steakusdc_deployPortal"
+    },
+    {
+      "id": "call:module2_7_nameRow_k3_dai_setDepositConfig"
+    },
+    {
+      "id": "call:module2_7_nameRow_k5_susds_setDepositConfig"
+    },
+    {
+      "id": "call:module2_7_nameRow_k9_steakusdc_setDepositConfig"
+    },
+    {
+      "id": "call:module2_8_accounts_k4_main_setAccountMetadataRegistry"
+    },
+    {
+      "id": "call:module2_8_nameCore_k4_main_addFeeTokenBeneficiary"
+    },
+    {
+      "id": "call:module2_8_nameCore_k4_main_blessAddPasskeySIPA"
+    },
+    {
+      "id": "call:module2_8_nameCore_k4_main_blessDepositSIPA"
+    },
+    {
+      "id": "call:module2_8_nameCore_k4_main_blessRegistrationSIPA"
+    },
+    {
+      "id": "call:module2_8_nameCore_k4_main_blessTable"
+    },
+    {
+      "id": "call:module2_8_nameCore_k4_main_setRegistrationController"
+    },
+    {
+      "id": "call:module2_8_nameCore_k4_main_setResolver"
+    },
+    {
+      "id": "call:module2_9_migration_k6_migdai_setConfig"
+    },
+    {
+      "id": "call:module2_9_migration_k8_migsusds_setConfig"
+    },
+    {
+      "id": "call:module4_7_nameRow_k3_dai_7_ceiling_k12_registration_setSweepGasCeiling"
+    },
+    {
+      "id": "call:module4_7_nameRow_k3_dai_7_ceiling_k7_deposit_setSweepGasCeiling"
+    },
+    {
+      "id": "call:module4_7_nameRow_k5_susds_7_ceiling_k12_registration_setSweepGasCeiling"
+    },
+    {
+      "id": "call:module4_7_nameRow_k5_susds_7_ceiling_k7_deposit_setSweepGasCeiling"
+    },
+    {
+      "id": "call:module4_7_nameRow_k9_steakusdc_7_ceiling_k12_registration_setSweepGasCeiling"
+    },
+    {
+      "id": "call:module4_7_nameRow_k9_steakusdc_7_ceiling_k7_deposit_setSweepGasCeiling"
+    },
+    {
+      "id": "contract:module1_13_bridgeFactory_certManager"
+    },
+    {
+      "id": "contract:module1_13_bridgeFactory_frozenDepositsVerifier"
+    },
+    {
+      "id": "contract:module1_13_bridgeFactory_frozenNotesVerifier"
+    },
+    {
+      "id": "contract:module1_13_bridgeFactory_nitroValidator"
+    },
+    {
+      "id": "contract:module1_13_bridgeFactory_portalFactory"
+    },
+    {
+      "id": "contract:module1_13_bridgeFactory_teeRegistry"
+    },
+    {
+      "id": "contract:module1_13_bridgeFactory_unprocessedDepositVerifier"
+    },
+    {
+      "id": "contract:module2_15_forwardingTable_k4_main_forwardingTable"
+    },
+    {
+      "id": "contract:module2_3_sky_k3_sky_skyEscrowFactory"
+    },
+    {
+      "id": "contract:module2_3_sky_k3_sky_skyWithdrawalExecutor"
+    },
+    {
+      "id": "contract:module2_4_cctp_k4_cctp_cctpBridgeEscrowFactory"
+    },
+    {
+      "id": "contract:module2_4_swap_k4_swap_swapEscrowFactory"
+    },
+    {
+      "id": "contract:module2_6_across_k6_across_acrossBridgeEscrowFactory"
+    },
+    {
+      "id": "contract:module2_6_bridge_k3_dai_firstProverProofSubmitter"
+    },
+    {
+      "id": "contract:module2_6_bridge_k3_dai_fpcFunder"
+    },
+    {
+      "id": "contract:module2_6_bridge_k3_dai_plainWithdrawalExecutor"
+    },
+    {
+      "id": "contract:module2_6_bridge_k3_dai_proverSubsidy"
+    },
+    {
+      "id": "contract:module2_6_bridge_k3_dai_stablecoinWithdrawalExecutor"
+    },
+    {
+      "id": "contract:module2_6_bridge_k3_dai_stablecoinWithdrawalSubsidy"
+    },
+    {
+      "id": "contract:module2_6_bridge_k5_susds_firstProverProofSubmitter"
+    },
+    {
+      "id": "contract:module2_6_bridge_k5_susds_fpcFunder"
+    },
+    {
+      "id": "contract:module2_6_bridge_k5_susds_plainWithdrawalExecutor"
+    },
+    {
+      "id": "contract:module2_6_bridge_k5_susds_proverSubsidy"
+    },
+    {
+      "id": "contract:module2_6_bridge_k5_susds_stablecoinWithdrawalExecutor"
+    },
+    {
+      "id": "contract:module2_6_bridge_k5_susds_stablecoinWithdrawalSubsidy"
+    },
+    {
+      "id": "contract:module2_6_bridge_k9_steakusdc_firstProverProofSubmitter"
+    },
+    {
+      "id": "contract:module2_6_bridge_k9_steakusdc_fpcFunder"
+    },
+    {
+      "id": "contract:module2_6_bridge_k9_steakusdc_plainWithdrawalExecutor"
+    },
+    {
+      "id": "contract:module2_6_bridge_k9_steakusdc_proverSubsidy"
+    },
+    {
+      "id": "contract:module2_6_bridge_k9_steakusdc_stablecoinWithdrawalExecutor"
+    },
+    {
+      "id": "contract:module2_6_bridge_k9_steakusdc_stablecoinWithdrawalSubsidy"
+    },
+    {
+      "id": "contract:module2_6_portal_k3_dai_portal"
+    },
+    {
+      "id": "contract:module2_6_portal_k5_susds_portal"
+    },
+    {
+      "id": "contract:module2_6_portal_k9_steakusdc_portal"
+    },
+    {
+      "id": "contract:module2_7_channel_k4_main_operationExecutor"
+    },
+    {
+      "id": "contract:module2_7_nameRow_k3_dai_depositSubsidy"
+    },
+    {
+      "id": "contract:module2_7_nameRow_k5_susds_depositSubsidy"
+    },
+    {
+      "id": "contract:module2_7_nameRow_k9_steakusdc_depositSubsidy"
+    },
+    {
+      "id": "contract:module2_8_accounts_k4_main_accountFactory"
+    },
+    {
+      "id": "contract:module2_8_accounts_k4_main_accountMetadataRegistry"
+    },
+    {
+      "id": "contract:module2_8_accounts_k4_main_nameRegistry"
+    },
+    {
+      "id": "contract:module2_8_nameCore_k4_main_addPasskeySIPA"
+    },
+    {
+      "id": "contract:module2_8_nameCore_k4_main_depositSIPA"
+    },
+    {
+      "id": "contract:module2_8_nameCore_k4_main_namePortal"
+    },
+    {
+      "id": "contract:module2_8_nameCore_k4_main_registrationController"
+    },
+    {
+      "id": "contract:module2_8_nameCore_k4_main_registrationSIPA"
+    },
+    {
+      "id": "contract:module2_8_nameCore_k4_main_resolver"
+    },
+    {
+      "id": "contract:module2_8_nameCore_k4_main_resolverRelations"
+    },
+    {
+      "id": "contract:module2_8_nameCore_k4_main_resolverTranscript"
+    },
+    {
+      "id": "contract:module2_8_nameCore_k4_main_resolverVerifier"
+    },
+    {
+      "id": "contract:module2_8_nameCore_k4_main_sipaFactory"
+    },
+    {
+      "id": "contract:module2_9_migration_k6_migdai_migrationExecutor"
+    },
+    {
+      "id": "contract:module2_9_migration_k8_migsusds_migrationExecutor"
+    },
+    {
+      "id": "contract:module2_9_multistep_k9_multistep_acrossAdapter"
+    },
+    {
+      "id": "contract:module2_9_multistep_k9_multistep_cctpAdapter"
+    },
+    {
+      "id": "contract:module2_9_multistep_k9_multistep_checkAdapter"
+    },
+    {
+      "id": "contract:module2_9_multistep_k9_multistep_curveAdapter"
+    },
+    {
+      "id": "contract:module2_9_multistep_k9_multistep_erc4626Adapter"
+    },
+    {
+      "id": "contract:module2_9_multistep_k9_multistep_lifiIntentAdapter"
+    },
+    {
+      "id": "contract:module2_9_multistep_k9_multistep_makerPsmAdapter"
+    },
+    {
+      "id": "contract:module2_9_multistep_k9_multistep_multiStepExecutor"
+    },
+    {
+      "id": "contract:module2_9_multistep_k9_multistep_portalDepositAdapter"
+    },
+    {
+      "id": "contract:module2_9_multistep_k9_multistep_skyConverterAdapter"
+    },
+    {
+      "id": "contract:module2_9_multistep_k9_multistep_uniswapV3Adapter"
+    },
+    {
+      "id": "contract:module2_9_multistep_k9_multistep_userOpAdapter"
+    },
+    {
+      "id": "contract:module2_9_multistep_k9_multistep_wethAdapter"
+    },
+    {
+      "id": "external:module1_13_bridgeFactory_registry"
+    },
+    {
+      "id": "external:module2_3_sky_k3_sky_daiPortal"
+    },
+    {
+      "id": "external:module2_3_sky_k3_sky_skyDai"
+    },
+    {
+      "id": "external:module2_3_sky_k3_sky_skyDaiUsds"
+    },
+    {
+      "id": "external:module2_3_sky_k3_sky_skySUsds"
+    },
+    {
+      "id": "external:module2_3_sky_k3_sky_skyUsds"
+    },
+    {
+      "id": "external:module2_3_sky_k3_sky_withdrawalPriceFeed"
+    },
+    {
+      "id": "external:module2_4_cctp_k4_cctp_cctpTokenMessenger"
+    },
+    {
+      "id": "external:module2_4_cctp_k4_cctp_curveThreePool"
+    },
+    {
+      "id": "external:module2_4_cctp_k4_cctp_dai"
+    },
+    {
+      "id": "external:module2_4_cctp_k4_cctp_usdc"
+    },
+    {
+      "id": "external:module2_4_swap_k4_swap_curveThreePool"
+    },
+    {
+      "id": "external:module2_4_swap_k4_swap_dai"
+    },
+    {
+      "id": "external:module2_4_swap_k4_swap_ethUsdFeed"
+    },
+    {
+      "id": "external:module2_4_swap_k4_swap_uniswapUniversalRouter"
+    },
+    {
+      "id": "external:module2_4_swap_k4_swap_uniswapV2DaiWethPair"
+    },
+    {
+      "id": "external:module2_4_swap_k4_swap_usdc"
+    },
+    {
+      "id": "external:module2_4_swap_k4_swap_usdt"
+    },
+    {
+      "id": "external:module2_4_swap_k4_swap_weth"
+    },
+    {
+      "id": "external:module2_6_across_k6_across_acrossSpokePool"
+    },
+    {
+      "id": "external:module2_6_across_k6_across_curveThreePool"
+    },
+    {
+      "id": "external:module2_6_across_k6_across_dai"
+    },
+    {
+      "id": "external:module2_6_across_k6_across_usdc"
+    },
+    {
+      "id": "external:module2_6_across_k6_across_usdt"
+    },
+    {
+      "id": "external:module2_6_bridge_k3_dai_registry"
+    },
+    {
+      "id": "external:module2_6_bridge_k3_dai_underlying"
+    },
+    {
+      "id": "external:module2_6_bridge_k3_dai_withdrawalPriceFeed"
+    },
+    {
+      "id": "external:module2_6_bridge_k5_susds_registry"
+    },
+    {
+      "id": "external:module2_6_bridge_k5_susds_underlying"
+    },
+    {
+      "id": "external:module2_6_bridge_k5_susds_withdrawalPriceFeed"
+    },
+    {
+      "id": "external:module2_6_bridge_k9_steakusdc_registry"
+    },
+    {
+      "id": "external:module2_6_bridge_k9_steakusdc_underlying"
+    },
+    {
+      "id": "external:module2_6_bridge_k9_steakusdc_withdrawalPriceFeed"
+    },
+    {
+      "id": "external:module2_6_portal_k3_dai_underlying"
+    },
+    {
+      "id": "external:module2_6_portal_k5_susds_underlying"
+    },
+    {
+      "id": "external:module2_6_portal_k9_steakusdc_underlying"
+    },
+    {
+      "id": "external:module2_7_nameRow_k3_dai_priceFeed"
+    },
+    {
+      "id": "external:module2_7_nameRow_k5_susds_priceFeed"
+    },
+    {
+      "id": "external:module2_7_nameRow_k9_steakusdc_priceFeed"
+    },
+    {
+      "id": "external:module2_8_nameCore_k4_main_aztecRegistry"
+    },
+    {
+      "id": "external:module2_8_nameCore_k4_main_feeToken"
+    },
+    {
+      "id": "external:module2_9_migration_k6_migdai_payoutToken"
+    },
+    {
+      "id": "external:module2_9_migration_k6_migdai_priceFeed"
+    },
+    {
+      "id": "external:module2_9_migration_k6_migdai_sourcePortal"
+    },
+    {
+      "id": "external:module2_9_migration_k8_migsusds_payoutToken"
+    },
+    {
+      "id": "external:module2_9_migration_k8_migsusds_priceFeed"
+    },
+    {
+      "id": "external:module2_9_migration_k8_migsusds_sourcePortal"
+    },
+    {
+      "id": "external:module2_9_multistep_k9_multistep_acrossSpokePool"
+    },
+    {
+      "id": "external:module2_9_multistep_k9_multistep_cctpTokenMessenger"
+    },
+    {
+      "id": "external:module2_9_multistep_k9_multistep_skyDaiUsds"
+    },
+    {
+      "id": "external:module2_9_multistep_k9_multistep_uniswapUniversalRouter"
+    },
+    {
+      "id": "external:module2_9_multistep_k9_multistep_usdc"
+    },
+    {
+      "id": "external:module2_9_multistep_k9_multistep_weth"
+    }
+  ],
+  "contracts": {
+    "module1_13_bridgeFactory_certManager": {
+      "salt": "0x5b2f6e0c722b9644e029ecdcc5965aca9a2eb9f2df0244c7df2e2ede97df1484",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/bfc-v6"
+      },
+      "args": []
+    },
+    "module1_13_bridgeFactory_frozenDepositsVerifier": {
+      "salt": "0x5b2f6e0c722b9644e029ecdcc5965aca9a2eb9f2df0244c7df2e2ede97df1484",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/bfc-v6"
+      },
+      "args": []
+    },
+    "module1_13_bridgeFactory_frozenNotesVerifier": {
+      "salt": "0x5b2f6e0c722b9644e029ecdcc5965aca9a2eb9f2df0244c7df2e2ede97df1484",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/bfc-v6"
+      },
+      "args": []
+    },
+    "module1_13_bridgeFactory_nitroValidator": {
+      "salt": "0x5b2f6e0c722b9644e029ecdcc5965aca9a2eb9f2df0244c7df2e2ede97df1484",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/bfc-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module1_13_bridgeFactory_certManager.address"
+        }
+      ]
+    },
+    "module1_13_bridgeFactory_portalFactory": {
+      "salt": "0x5b2f6e0c722b9644e029ecdcc5965aca9a2eb9f2df0244c7df2e2ede97df1484",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/bfc-v6"
+      },
+      "args": [
+        "0x9999999999999999999999999999999999999999",
+        {
+          "ref": "contracts.module1_13_bridgeFactory_teeRegistry.address"
+        },
+        {
+          "ref": "externals.module1_13_bridgeFactory_registry.address"
+        },
+        "2070860440",
+        [
+          {
+            "ref": "contracts.module1_13_bridgeFactory_frozenNotesVerifier.address"
+          },
+          {
+            "ref": "contracts.module1_13_bridgeFactory_frozenDepositsVerifier.address"
+          },
+          {
+            "ref": "contracts.module1_13_bridgeFactory_unprocessedDepositVerifier.address"
+          }
+        ]
+      ]
+    },
+    "module1_13_bridgeFactory_teeRegistry": {
+      "salt": "0x5b2f6e0c722b9644e029ecdcc5965aca9a2eb9f2df0244c7df2e2ede97df1484",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/bfc-v6"
+      },
+      "args": [
+        "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        {
+          "ref": "contracts.module1_13_bridgeFactory_certManager.address"
+        },
+        {
+          "ref": "contracts.module1_13_bridgeFactory_nitroValidator.address"
+        },
+        {
+          "ref": "externals.module1_13_bridgeFactory_registry.address"
+        },
+        "2070860440",
+        "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      ]
+    },
+    "module1_13_bridgeFactory_unprocessedDepositVerifier": {
+      "salt": "0x5b2f6e0c722b9644e029ecdcc5965aca9a2eb9f2df0244c7df2e2ede97df1484",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/bfc-v6"
+      },
+      "args": []
+    },
+    "module2_15_forwardingTable_k4_main_forwardingTable": {
+      "salt": "0x143edafc096e94c43693b0d5237658f51d4bf29b61005c50f80455694e3066b7",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/ftb-v6a",
+        "label": "forwarding-table"
+      },
+      "args": [
+        [
+          "0x9999999999999999999999999999999999999999",
+          "2070860440",
+          "0x2222222222222222222222222222222222222222",
+          []
+        ]
+      ]
+    },
+    "module2_3_sky_k3_sky_skyEscrowFactory": {
+      "salt": "0xe4e1b355825ffa71befe80032b806b7aee48bfd479a98d5eb1fb751ea1ab2744",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-sky-v6"
+      },
+      "args": [
+        [
+          {
+            "ref": "externals.module2_3_sky_k3_sky_skyDai.address"
+          },
+          {
+            "ref": "externals.module2_3_sky_k3_sky_skyUsds.address"
+          },
+          {
+            "ref": "externals.module2_3_sky_k3_sky_skySUsds.address"
+          },
+          {
+            "ref": "externals.module2_3_sky_k3_sky_skyDaiUsds.address"
+          }
+        ],
+        {
+          "ref": "externals.module2_3_sky_k3_sky_daiPortal.address"
+        },
+        {
+          "ref": "contracts.module2_6_portal_k5_susds_portal.address",
+          "requiresLive": true
+        },
+        {
+          "ref": "contracts.module2_3_sky_k3_sky_skyWithdrawalExecutor.address"
+        }
+      ]
+    },
+    "module2_3_sky_k3_sky_skyWithdrawalExecutor": {
+      "salt": "0xe4e1b355825ffa71befe80032b806b7aee48bfd479a98d5eb1fb751ea1ab2744",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-sky-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module2_6_portal_k5_susds_portal.address",
+          "requiresLive": true
+        },
+        [
+          {
+            "ref": "externals.module2_3_sky_k3_sky_skyDai.address"
+          },
+          {
+            "ref": "externals.module2_3_sky_k3_sky_skyUsds.address"
+          },
+          {
+            "ref": "externals.module2_3_sky_k3_sky_skySUsds.address"
+          },
+          {
+            "ref": "externals.module2_3_sky_k3_sky_skyDaiUsds.address"
+          }
+        ],
+        "0x9999999999999999999999999999999999999999",
+        {
+          "ref": "externals.module2_3_sky_k3_sky_withdrawalPriceFeed.address"
+        }
+      ]
+    },
+    "module2_4_cctp_k4_cctp_cctpBridgeEscrowFactory": {
+      "salt": "0xf742e4169ec5da54378e7a4db7fc0ddd771d8f16d557e974a71860900057decc",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-cctp-v6"
+      },
+      "args": [
+        {
+          "ref": "externals.module2_4_cctp_k4_cctp_dai.address"
+        },
+        {
+          "ref": "externals.module2_4_cctp_k4_cctp_usdc.address"
+        },
+        {
+          "ref": "externals.module2_4_cctp_k4_cctp_curveThreePool.address"
+        },
+        {
+          "ref": "externals.module2_4_cctp_k4_cctp_cctpTokenMessenger.address"
+        },
+        "0x6666666666666666666666666666666666666666"
+      ]
+    },
+    "module2_4_swap_k4_swap_swapEscrowFactory": {
+      "salt": "0x8bfc3b04e41532ac3d060afeb16b9156df87f1e950a7b1e0817b336c950286b6",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-swap-v6"
+      },
+      "args": [
+        {
+          "ref": "externals.module2_4_swap_k4_swap_dai.address"
+        },
+        {
+          "ref": "externals.module2_4_swap_k4_swap_usdc.address"
+        },
+        {
+          "ref": "externals.module2_4_swap_k4_swap_usdt.address"
+        },
+        {
+          "ref": "externals.module2_4_swap_k4_swap_weth.address"
+        },
+        {
+          "ref": "externals.module2_4_swap_k4_swap_uniswapUniversalRouter.address"
+        },
+        {
+          "ref": "externals.module2_4_swap_k4_swap_curveThreePool.address"
+        },
+        {
+          "ref": "externals.module2_4_swap_k4_swap_ethUsdFeed.address"
+        },
+        {
+          "ref": "externals.module2_4_swap_k4_swap_uniswapV2DaiWethPair.address"
+        }
+      ]
+    },
+    "module2_6_across_k6_across_acrossBridgeEscrowFactory": {
+      "salt": "0x7dd1bd52d1fd40332f399fa8287e6c963cc72988be95ad92aa4387d5d1d491fe",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-across-v6"
+      },
+      "args": [
+        {
+          "ref": "externals.module2_6_across_k6_across_dai.address"
+        },
+        {
+          "ref": "externals.module2_6_across_k6_across_usdc.address"
+        },
+        {
+          "ref": "externals.module2_6_across_k6_across_usdt.address"
+        },
+        {
+          "ref": "externals.module2_6_across_k6_across_curveThreePool.address"
+        },
+        {
+          "ref": "externals.module2_6_across_k6_across_acrossSpokePool.address"
+        }
+      ]
+    },
+    "module2_6_bridge_k3_dai_firstProverProofSubmitter": {
+      "salt": "0x6f53c7df5ec32837aba7ed556453fba1a60cd11fe5549dcecb973c40fc37ed71",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-dai-v6"
+      },
+      "args": [
+        "0x4444444444444444444444444444444444444444"
+      ]
+    },
+    "module2_6_bridge_k3_dai_fpcFunder": {
+      "salt": "0x6f53c7df5ec32837aba7ed556453fba1a60cd11fe5549dcecb973c40fc37ed71",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-dai-v6"
+      },
+      "args": [
+        {
+          "ref": "externals.module2_6_bridge_k3_dai_registry.address"
+        },
+        "2070860440",
+        "0x8888888888888888888888888888888888888888888888888888888888888888",
+        {
+          "ref": "externals.module2_6_bridge_k3_dai_withdrawalPriceFeed.address"
+        }
+      ]
+    },
+    "module2_6_bridge_k3_dai_plainWithdrawalExecutor": {
+      "salt": "0x6f53c7df5ec32837aba7ed556453fba1a60cd11fe5549dcecb973c40fc37ed71",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-dai-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module2_6_portal_k3_dai_portal.address",
+          "requiresLive": true
+        },
+        "100",
+        {
+          "ref": "contracts.module2_6_bridge_k3_dai_fpcFunder.address"
+        },
+        "0x9999999999999999999999999999999999999999",
+        {
+          "ref": "externals.module2_6_bridge_k3_dai_withdrawalPriceFeed.address"
+        }
+      ]
+    },
+    "module2_6_bridge_k3_dai_proverSubsidy": {
+      "salt": "0x6f53c7df5ec32837aba7ed556453fba1a60cd11fe5549dcecb973c40fc37ed71",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-dai-v6"
+      },
+      "args": [
+        "0x9999999999999999999999999999999999999999",
+        {
+          "ref": "contracts.module2_6_portal_k3_dai_portal.address",
+          "requiresLive": true
+        }
+      ]
+    },
+    "module2_6_bridge_k3_dai_stablecoinWithdrawalExecutor": {
+      "salt": "0x6f53c7df5ec32837aba7ed556453fba1a60cd11fe5549dcecb973c40fc37ed71",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-dai-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module2_6_portal_k3_dai_portal.address",
+          "requiresLive": true
+        },
+        "100",
+        {
+          "ref": "contracts.module2_6_bridge_k3_dai_fpcFunder.address"
+        },
+        {
+          "ref": "externals.module2_6_bridge_k3_dai_withdrawalPriceFeed.address"
+        }
+      ]
+    },
+    "module2_6_bridge_k3_dai_stablecoinWithdrawalSubsidy": {
+      "salt": "0x6f53c7df5ec32837aba7ed556453fba1a60cd11fe5549dcecb973c40fc37ed71",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-dai-v6"
+      },
+      "args": [
+        "0x9999999999999999999999999999999999999999",
+        {
+          "ref": "externals.module2_6_bridge_k3_dai_underlying.address"
+        },
+        {
+          "ref": "contracts.module2_6_portal_k3_dai_portal.address",
+          "requiresLive": true
+        },
+        {
+          "ref": "contracts.module2_6_bridge_k3_dai_stablecoinWithdrawalExecutor.address"
+        },
+        "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        {
+          "ref": "externals.module2_6_bridge_k3_dai_withdrawalPriceFeed.address"
+        }
+      ]
+    },
+    "module2_6_bridge_k5_susds_firstProverProofSubmitter": {
+      "salt": "0x322035375b99a73746d936ff5a0ae8729b318ad2ae60245984f8309da64cadc8",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-susds-v6"
+      },
+      "args": [
+        "0x4444444444444444444444444444444444444444"
+      ]
+    },
+    "module2_6_bridge_k5_susds_fpcFunder": {
+      "salt": "0x322035375b99a73746d936ff5a0ae8729b318ad2ae60245984f8309da64cadc8",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-susds-v6"
+      },
+      "args": [
+        {
+          "ref": "externals.module2_6_bridge_k5_susds_registry.address"
+        },
+        "2070860440",
+        "0x8888888888888888888888888888888888888888888888888888888888888888",
+        {
+          "ref": "externals.module2_6_bridge_k5_susds_withdrawalPriceFeed.address"
+        }
+      ]
+    },
+    "module2_6_bridge_k5_susds_plainWithdrawalExecutor": {
+      "salt": "0x322035375b99a73746d936ff5a0ae8729b318ad2ae60245984f8309da64cadc8",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-susds-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module2_6_portal_k5_susds_portal.address",
+          "requiresLive": true
+        },
+        "100",
+        {
+          "ref": "contracts.module2_6_bridge_k5_susds_fpcFunder.address"
+        },
+        "0x9999999999999999999999999999999999999999",
+        {
+          "ref": "externals.module2_6_bridge_k5_susds_withdrawalPriceFeed.address"
+        }
+      ]
+    },
+    "module2_6_bridge_k5_susds_proverSubsidy": {
+      "salt": "0x322035375b99a73746d936ff5a0ae8729b318ad2ae60245984f8309da64cadc8",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-susds-v6"
+      },
+      "args": [
+        "0x9999999999999999999999999999999999999999",
+        {
+          "ref": "contracts.module2_6_portal_k5_susds_portal.address",
+          "requiresLive": true
+        }
+      ]
+    },
+    "module2_6_bridge_k5_susds_stablecoinWithdrawalExecutor": {
+      "salt": "0x322035375b99a73746d936ff5a0ae8729b318ad2ae60245984f8309da64cadc8",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-susds-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module2_6_portal_k5_susds_portal.address",
+          "requiresLive": true
+        },
+        "100",
+        {
+          "ref": "contracts.module2_6_bridge_k5_susds_fpcFunder.address"
+        },
+        {
+          "ref": "externals.module2_6_bridge_k5_susds_withdrawalPriceFeed.address"
+        }
+      ]
+    },
+    "module2_6_bridge_k5_susds_stablecoinWithdrawalSubsidy": {
+      "salt": "0x322035375b99a73746d936ff5a0ae8729b318ad2ae60245984f8309da64cadc8",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-susds-v6"
+      },
+      "args": [
+        "0x9999999999999999999999999999999999999999",
+        {
+          "ref": "externals.module2_6_bridge_k5_susds_underlying.address"
+        },
+        {
+          "ref": "contracts.module2_6_portal_k5_susds_portal.address",
+          "requiresLive": true
+        },
+        {
+          "ref": "contracts.module2_6_bridge_k5_susds_stablecoinWithdrawalExecutor.address"
+        },
+        "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        {
+          "ref": "externals.module2_6_bridge_k5_susds_withdrawalPriceFeed.address"
+        }
+      ]
+    },
+    "module2_6_bridge_k9_steakusdc_firstProverProofSubmitter": {
+      "salt": "0x5067ec1ccf79b64085653469a8ec30850f26d86a29f8d67cf38a569af3e4d64d",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-steakusdc-v6"
+      },
+      "args": [
+        "0x4444444444444444444444444444444444444444"
+      ]
+    },
+    "module2_6_bridge_k9_steakusdc_fpcFunder": {
+      "salt": "0x5067ec1ccf79b64085653469a8ec30850f26d86a29f8d67cf38a569af3e4d64d",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-steakusdc-v6"
+      },
+      "args": [
+        {
+          "ref": "externals.module2_6_bridge_k9_steakusdc_registry.address"
+        },
+        "2070860440",
+        "0x8888888888888888888888888888888888888888888888888888888888888888",
+        {
+          "ref": "externals.module2_6_bridge_k9_steakusdc_withdrawalPriceFeed.address"
+        }
+      ]
+    },
+    "module2_6_bridge_k9_steakusdc_plainWithdrawalExecutor": {
+      "salt": "0x5067ec1ccf79b64085653469a8ec30850f26d86a29f8d67cf38a569af3e4d64d",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-steakusdc-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module2_6_portal_k9_steakusdc_portal.address",
+          "requiresLive": true
+        },
+        "100",
+        {
+          "ref": "contracts.module2_6_bridge_k9_steakusdc_fpcFunder.address"
+        },
+        "0x9999999999999999999999999999999999999999",
+        {
+          "ref": "externals.module2_6_bridge_k9_steakusdc_withdrawalPriceFeed.address"
+        }
+      ]
+    },
+    "module2_6_bridge_k9_steakusdc_proverSubsidy": {
+      "salt": "0x5067ec1ccf79b64085653469a8ec30850f26d86a29f8d67cf38a569af3e4d64d",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-steakusdc-v6"
+      },
+      "args": [
+        "0x9999999999999999999999999999999999999999",
+        {
+          "ref": "contracts.module2_6_portal_k9_steakusdc_portal.address",
+          "requiresLive": true
+        }
+      ]
+    },
+    "module2_6_bridge_k9_steakusdc_stablecoinWithdrawalExecutor": {
+      "salt": "0x5067ec1ccf79b64085653469a8ec30850f26d86a29f8d67cf38a569af3e4d64d",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-steakusdc-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module2_6_portal_k9_steakusdc_portal.address",
+          "requiresLive": true
+        },
+        "100",
+        {
+          "ref": "contracts.module2_6_bridge_k9_steakusdc_fpcFunder.address"
+        },
+        {
+          "ref": "externals.module2_6_bridge_k9_steakusdc_withdrawalPriceFeed.address"
+        }
+      ]
+    },
+    "module2_6_bridge_k9_steakusdc_stablecoinWithdrawalSubsidy": {
+      "salt": "0x5067ec1ccf79b64085653469a8ec30850f26d86a29f8d67cf38a569af3e4d64d",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/brg-steakusdc-v6"
+      },
+      "args": [
+        "0x9999999999999999999999999999999999999999",
+        {
+          "ref": "externals.module2_6_bridge_k9_steakusdc_underlying.address"
+        },
+        {
+          "ref": "contracts.module2_6_portal_k9_steakusdc_portal.address",
+          "requiresLive": true
+        },
+        {
+          "ref": "contracts.module2_6_bridge_k9_steakusdc_stablecoinWithdrawalExecutor.address"
+        },
+        "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        {
+          "ref": "externals.module2_6_bridge_k9_steakusdc_withdrawalPriceFeed.address"
+        }
+      ]
+    },
+    "module2_6_portal_k3_dai_portal": {},
+    "module2_6_portal_k5_susds_portal": {},
+    "module2_6_portal_k9_steakusdc_portal": {},
+    "module2_7_channel_k4_main_operationExecutor": {
+      "salt": "0x42ef58b2c2b4d0b2e7a39afc37bb417d902bf5fe4d37febe668e42ea9e0a385b",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/chn-v6"
+      },
+      "args": []
+    },
+    "module2_7_nameRow_k3_dai_depositSubsidy": {
+      "salt": "0x4fdf2d917ba255df75d20b6ae8aae62812d1779cc78034db04452e84d97431cc",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/nc-v6"
+      },
+      "args": [
+        "0x9999999999999999999999999999999999999999",
+        "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        {
+          "ref": "contracts.module2_7_channel_k4_main_operationExecutor.address"
+        },
+        {
+          "ref": "externals.module2_7_nameRow_k3_dai_priceFeed.address"
+        },
+        {
+          "ref": "contracts.module2_8_nameCore_k4_main_sipaFactory.address"
+        },
+        []
+      ]
+    },
+    "module2_7_nameRow_k5_susds_depositSubsidy": {
+      "salt": "0x4fdf2d917ba255df75d20b6ae8aae62812d1779cc78034db04452e84d97431cc",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/nc-v6"
+      },
+      "args": [
+        "0x9999999999999999999999999999999999999999",
+        "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        {
+          "ref": "contracts.module2_7_channel_k4_main_operationExecutor.address"
+        },
+        {
+          "ref": "externals.module2_7_nameRow_k5_susds_priceFeed.address"
+        },
+        {
+          "ref": "contracts.module2_8_nameCore_k4_main_sipaFactory.address"
+        },
+        []
+      ]
+    },
+    "module2_7_nameRow_k9_steakusdc_depositSubsidy": {
+      "salt": "0x4fdf2d917ba255df75d20b6ae8aae62812d1779cc78034db04452e84d97431cc",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/nc-v6"
+      },
+      "args": [
+        "0x9999999999999999999999999999999999999999",
+        "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        {
+          "ref": "contracts.module2_7_channel_k4_main_operationExecutor.address"
+        },
+        {
+          "ref": "externals.module2_7_nameRow_k9_steakusdc_priceFeed.address"
+        },
+        {
+          "ref": "contracts.module2_8_nameCore_k4_main_sipaFactory.address"
+        },
+        []
+      ]
+    },
+    "module2_8_accounts_k4_main_accountFactory": {
+      "salt": "0x3502e473b6a045a2d936a6b0bc1ed0a11543ba5552b0547f813bcac428665cac",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/acc-v6"
+      },
+      "args": []
+    },
+    "module2_8_accounts_k4_main_accountMetadataRegistry": {
+      "salt": "0x3502e473b6a045a2d936a6b0bc1ed0a11543ba5552b0547f813bcac428665cac",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/acc-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module2_8_accounts_k4_main_nameRegistry.address"
+        }
+      ]
+    },
+    "module2_8_accounts_k4_main_nameRegistry": {
+      "salt": "0x3502e473b6a045a2d936a6b0bc1ed0a11543ba5552b0547f813bcac428665cac",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/acc-v6"
+      },
+      "args": [
+        "0x9999999999999999999999999999999999999999",
+        "0x8888888888888888888888888888888888888888"
+      ]
+    },
+    "module2_8_nameCore_k4_main_addPasskeySIPA": {
+      "salt": "0x4fdf2d917ba255df75d20b6ae8aae62812d1779cc78034db04452e84d97431cc",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/nc-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module2_8_accounts_k4_main_accountFactory.address"
+        },
+        {
+          "ref": "contracts.module2_8_accounts_k4_main_nameRegistry.address"
+        },
+        {
+          "ref": "contracts.module2_8_nameCore_k4_main_namePortal.address"
+        }
+      ]
+    },
+    "module2_8_nameCore_k4_main_depositSIPA": {
+      "salt": "0x4fdf2d917ba255df75d20b6ae8aae62812d1779cc78034db04452e84d97431cc",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/nc-v6"
+      },
+      "args": []
+    },
+    "module2_8_nameCore_k4_main_namePortal": {
+      "salt": "0x4fdf2d917ba255df75d20b6ae8aae62812d1779cc78034db04452e84d97431cc",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/nc-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module2_8_accounts_k4_main_nameRegistry.address"
+        },
+        {
+          "ref": "externals.module2_8_nameCore_k4_main_aztecRegistry.address"
+        },
+        {
+          "ref": "contracts.module2_8_accounts_k4_main_accountFactory.address"
+        }
+      ]
+    },
+    "module2_8_nameCore_k4_main_registrationController": {
+      "salt": "0x4fdf2d917ba255df75d20b6ae8aae62812d1779cc78034db04452e84d97431cc",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/nc-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module2_8_accounts_k4_main_nameRegistry.address"
+        },
+        {
+          "ref": "contracts.module2_8_nameCore_k4_main_sipaFactory.address"
+        },
+        {
+          "ref": "contracts.module2_8_accounts_k4_main_accountFactory.address"
+        },
+        {
+          "ref": "contracts.module2_8_nameCore_k4_main_namePortal.address"
+        },
+        {
+          "ref": "externals.module2_8_nameCore_k4_main_feeToken.address"
+        },
+        "1",
+        "1",
+        "0x2222222222222222222222222222222222222222"
+      ]
+    },
+    "module2_8_nameCore_k4_main_registrationSIPA": {
+      "salt": "0x4fdf2d917ba255df75d20b6ae8aae62812d1779cc78034db04452e84d97431cc",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/nc-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module2_8_accounts_k4_main_nameRegistry.address"
+        }
+      ]
+    },
+    "module2_8_nameCore_k4_main_resolver": {
+      "salt": "0x4fdf2d917ba255df75d20b6ae8aae62812d1779cc78034db04452e84d97431cc",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/nc-v6"
+      },
+      "args": [
+        {
+          "ref": "contracts.module2_8_accounts_k4_main_nameRegistry.address"
+        },
+        {
+          "ref": "contracts.module2_8_nameCore_k4_main_sipaFactory.address"
+        },
+        {
+          "ref": "contracts.module2_8_nameCore_k4_main_resolverVerifier.address"
+        }
+      ]
+    },
+    "module2_8_nameCore_k4_main_resolverRelations": {
+      "salt": "0x4fdf2d917ba255df75d20b6ae8aae62812d1779cc78034db04452e84d97431cc",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/nc-v6"
+      },
+      "args": []
+    },
+    "module2_8_nameCore_k4_main_resolverTranscript": {
+      "salt": "0x4fdf2d917ba255df75d20b6ae8aae62812d1779cc78034db04452e84d97431cc",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/nc-v6"
+      },
+      "args": []
+    },
+    "module2_8_nameCore_k4_main_resolverVerifier": {
+      "salt": "0x4fdf2d917ba255df75d20b6ae8aae62812d1779cc78034db04452e84d97431cc",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/nc-v6"
+      },
+      "args": []
+    },
+    "module2_8_nameCore_k4_main_sipaFactory": {
+      "salt": "0xf2355c011ad069b07d8f73f5e024649d63f023c17f95dd017fe2b1d30aa41f90",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/nc-v6",
+        "label": "sipa-factory"
+      },
+      "args": [
+        "0x9999999999999999999999999999999999999999"
+      ]
+    },
+    "module2_9_migration_k6_migdai_migrationExecutor": {
+      "salt": "0xd08c380fb885a5750c9f02b3cefae0ea430b377c40c8c37a92bb2d382db3fa8b",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-migdai-v6"
+      },
+      "args": [
+        {
+          "ref": "externals.module2_9_migration_k6_migdai_sourcePortal.address"
+        },
+        {
+          "ref": "contracts.module2_6_portal_k3_dai_portal.address",
+          "requiresLive": true
+        },
+        {
+          "ref": "externals.module2_9_migration_k6_migdai_payoutToken.address"
+        },
+        "0x9999999999999999999999999999999999999999",
+        "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        {
+          "ref": "externals.module2_9_migration_k6_migdai_priceFeed.address"
+        }
+      ]
+    },
+    "module2_9_migration_k8_migsusds_migrationExecutor": {
+      "salt": "0x7623838101f8aebf5a68c4780bb2ba44b3635762bfc5ba5c6afa22b3c1be2f26",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-migsusds-v6"
+      },
+      "args": [
+        {
+          "ref": "externals.module2_9_migration_k8_migsusds_sourcePortal.address"
+        },
+        {
+          "ref": "contracts.module2_6_portal_k5_susds_portal.address",
+          "requiresLive": true
+        },
+        {
+          "ref": "externals.module2_9_migration_k8_migsusds_payoutToken.address"
+        },
+        "0x9999999999999999999999999999999999999999",
+        "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        {
+          "ref": "externals.module2_9_migration_k8_migsusds_priceFeed.address"
+        }
+      ]
+    },
+    "module2_9_multistep_k9_multistep_acrossAdapter": {
+      "salt": "0x80cae2e9af1e48a9e35ea790b78530926c17174ec80a0e22a3bcadd90d0bea87",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-multistep-v6"
+      },
+      "args": [
+        {
+          "ref": "externals.module2_9_multistep_k9_multistep_acrossSpokePool.address"
+        }
+      ]
+    },
+    "module2_9_multistep_k9_multistep_cctpAdapter": {
+      "salt": "0x80cae2e9af1e48a9e35ea790b78530926c17174ec80a0e22a3bcadd90d0bea87",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-multistep-v6"
+      },
+      "args": [
+        {
+          "ref": "externals.module2_9_multistep_k9_multistep_cctpTokenMessenger.address"
+        },
+        {
+          "ref": "externals.module2_9_multistep_k9_multistep_usdc.address"
+        }
+      ]
+    },
+    "module2_9_multistep_k9_multistep_checkAdapter": {
+      "salt": "0x80cae2e9af1e48a9e35ea790b78530926c17174ec80a0e22a3bcadd90d0bea87",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-multistep-v6"
+      },
+      "args": []
+    },
+    "module2_9_multistep_k9_multistep_curveAdapter": {
+      "salt": "0x80cae2e9af1e48a9e35ea790b78530926c17174ec80a0e22a3bcadd90d0bea87",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-multistep-v6"
+      },
+      "args": []
+    },
+    "module2_9_multistep_k9_multistep_erc4626Adapter": {
+      "salt": "0x80cae2e9af1e48a9e35ea790b78530926c17174ec80a0e22a3bcadd90d0bea87",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-multistep-v6"
+      },
+      "args": []
+    },
+    "module2_9_multistep_k9_multistep_lifiIntentAdapter": {
+      "salt": "0x80cae2e9af1e48a9e35ea790b78530926c17174ec80a0e22a3bcadd90d0bea87",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-multistep-v6"
+      },
+      "args": []
+    },
+    "module2_9_multistep_k9_multistep_makerPsmAdapter": {
+      "salt": "0x80cae2e9af1e48a9e35ea790b78530926c17174ec80a0e22a3bcadd90d0bea87",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-multistep-v6"
+      },
+      "args": []
+    },
+    "module2_9_multistep_k9_multistep_multiStepExecutor": {
+      "salt": "0x80cae2e9af1e48a9e35ea790b78530926c17174ec80a0e22a3bcadd90d0bea87",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-multistep-v6"
+      },
+      "args": []
+    },
+    "module2_9_multistep_k9_multistep_portalDepositAdapter": {
+      "salt": "0x80cae2e9af1e48a9e35ea790b78530926c17174ec80a0e22a3bcadd90d0bea87",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-multistep-v6"
+      },
+      "args": []
+    },
+    "module2_9_multistep_k9_multistep_skyConverterAdapter": {
+      "salt": "0x80cae2e9af1e48a9e35ea790b78530926c17174ec80a0e22a3bcadd90d0bea87",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-multistep-v6"
+      },
+      "args": [
+        {
+          "ref": "externals.module2_9_multistep_k9_multistep_skyDaiUsds.address"
+        }
+      ]
+    },
+    "module2_9_multistep_k9_multistep_uniswapV3Adapter": {
+      "salt": "0x80cae2e9af1e48a9e35ea790b78530926c17174ec80a0e22a3bcadd90d0bea87",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-multistep-v6"
+      },
+      "args": [
+        {
+          "ref": "externals.module2_9_multistep_k9_multistep_uniswapUniversalRouter.address"
+        }
+      ]
+    },
+    "module2_9_multistep_k9_multistep_userOpAdapter": {
+      "salt": "0x80cae2e9af1e48a9e35ea790b78530926c17174ec80a0e22a3bcadd90d0bea87",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-multistep-v6"
+      },
+      "args": []
+    },
+    "module2_9_multistep_k9_multistep_wethAdapter": {
+      "salt": "0x80cae2e9af1e48a9e35ea790b78530926c17174ec80a0e22a3bcadd90d0bea87",
+      "saltDerivation": {
+        "mixer": "oxide/v6-prod/fea-multistep-v6"
+      },
+      "args": [
+        {
+          "ref": "externals.module2_9_multistep_k9_multistep_weth.address"
+        }
+      ]
+    }
+  }
+}

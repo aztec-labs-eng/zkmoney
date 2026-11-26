@@ -1,13 +1,9 @@
 // @vitest-environment node
 /** Who a chat is with, each item's bubble words, and each role's side, label, icon and mark. */
 import { describe, expect, it } from "vitest"
-import {
-  formatDateLabel,
-  formatTimeLabel,
-  type ChatItem,
-  type ChatRole,
-} from "@obsidion/front-core/headless"
+import type { ChatItem, ChatRole } from "@obsidion/front-core/headless"
 import { bubbleViewOf, chatContactOf, chatMessageOf } from "../../src/contacts/contactChat"
+import { formatDateLabel, formatTimeLabel } from "../../src/dateLabels"
 import { usdCents } from "../../src/money"
 import copy from "../../src/contacts/contactChat.copy"
 

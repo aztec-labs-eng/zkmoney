@@ -16,7 +16,7 @@ import {
 import type { WebWalletConfig } from "../config/env"
 import type { Analytics } from "../lib/analytics"
 import { provingDevice } from "../lib/provingDevice"
-import type { PxeBootTarget } from "../ui/PxeBoot"
+import type { PxeBootTarget } from "../ui/shell/PxeBoot"
 import { barretenbergWasm } from "./barretenberg"
 import { clearDownloadReloads, isModuleDownloadFailure, takeDownloadReload } from "./moduleDownload"
 import { isActiveTab, type TabState } from "./storage/activeTab"

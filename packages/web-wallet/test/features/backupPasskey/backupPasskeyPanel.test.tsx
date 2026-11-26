@@ -41,15 +41,15 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
 }))
 
 /** The explorer links read the booted app's config, which a unit test has none of. */
-vi.mock("../../../src/ui/detailRows", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/ui/detailRows")>()),
+vi.mock("../../../src/ui/parts/detailRows", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/ui/parts/detailRows")>()),
   l1TxUrl: () => undefined,
   l1AddressUrl: () => undefined,
   whenLabel: () => "19 August, 12:00",
 }))
 
 /** The Settings recovery sheet: its wallet and its L1 transaction are not the panel's to test. */
-vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () => ({
+vi.mock("../../../src/ui/deposit/DepositExitModal/DepositExitModal", () => ({
   DepositExitModal: ({
     stranded,
     onRecovered,
@@ -68,7 +68,7 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
   ),
 }))
 
-import { BackupPasskeyScreens } from "../../../src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
+import { BackupPasskeyScreens } from "../../../src/ui/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import { startBackupAdd } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import {
   holdCopy,
@@ -77,9 +77,9 @@ import {
 } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import approveCopy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
-import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
+import { BackupStandIn } from "../../../src/ui/backupPasskey/BackupPasskeyPanel"
 import type { BackupActions } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/features/withdraw/speedChoice"
+import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/ui/withdraw/speedChoice"
 import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
 import { fmt } from "../../../src/lib/fmt"

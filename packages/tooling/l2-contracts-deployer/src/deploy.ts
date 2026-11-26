@@ -64,7 +64,7 @@ import {
 import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory.js"
 import { createPublicClient, http } from "viem"
 import { publicKeyToAddress } from "viem/accounts"
-import { readDomainOwner } from "@oxide/l1-contracts"
+import { readDomainOwner } from "@obsidion/l1-contracts/name_registry.js"
 import type { Address, Hex } from "viem"
 import {
   buildClaimFpcConfig,

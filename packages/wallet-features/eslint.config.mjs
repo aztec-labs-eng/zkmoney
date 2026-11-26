@@ -15,10 +15,11 @@ const lint = migrated({
 // view code and no browser global, and it reaches front-core only through ./headless. Only
 // src/flows/ runs front-core, the SDK and viem, and Hermes does not load it until S9: every other
 // file imports them, and src/flows/ itself, for their types only. src/flows/ also holds the hooks,
-// each in a use*.ts file, and only those files import react and front-core's ./react.
+// each in a use*.ts file, and only those files import react and front-core's ./react. The package
+// README says why src/flows/ stands apart and what ends the split.
 const VIEWS = "Keep view code out of wallet-features: a view draws what a Selector returns."
 const HOOKS =
-  "Only a hook file, src/flows/<domain>/use*.ts, imports React: put this hook there, beside its domain's flows."
+  "Only a hook file, src/flows/<x>/use*.ts, imports React: put this hook there, beside its feature's flows."
 const FRONT_CORE = "Import front-core through @obsidion/front-core/headless."
 const FLOWS_FRONT_CORE =
   "Import front-core through @obsidion/front-core/headless, or ./react for a hook."
@@ -27,8 +28,8 @@ const BARREL = "Import the file that defines the name: wallet-features has no ba
 const BROWSER =
   "Hermes has no browser globals: take what this code needs as an input when it is built."
 const COPY =
-  "A copy file imports nothing: it holds its domain's words, and Selectors return codes for them."
-const ENGINE =
+  "A copy file imports nothing: it holds its feature's words, and Selectors return codes for them."
+const HERMES =
   "Hermes runs this file: import front-core, the SDK, viem and src/flows/ for types only, and put code that runs them in src/flows/."
 const SHARED = [
   {
@@ -49,13 +50,13 @@ const HOOK_IMPORTS = [
   ...SHARED,
   { regex: "^@obsidion/front-core(?!/(headless|react)$)(/.*)?$", message: FLOWS_FRONT_CORE },
 ]
-const OUTSIDE_ENGINE = [
+const OUTSIDE_FLOWS = [
   ...SHARED,
   { regex: "^react$", message: HOOKS },
   { regex: "^@obsidion/front-core(?!/headless$)(/.*)?$", message: FRONT_CORE },
-  { regex: "^@obsidion/(front-core/headless|sdk(/.*)?)$", message: ENGINE, allowTypeImports: true },
-  { regex: "^viem(/.*)?$", message: ENGINE, allowTypeImports: true },
-  { regex: "^(\\.\\.?/)+flows(/.*)?$", message: ENGINE, allowTypeImports: true },
+  { regex: "^@obsidion/(front-core/headless|sdk(/.*)?)$", message: HERMES, allowTypeImports: true },
+  { regex: "^viem(/.*)?$", message: HERMES, allowTypeImports: true },
+  { regex: "^(\\.\\.?/)+flows(/.*)?$", message: HERMES, allowTypeImports: true },
 ]
 const BROWSER_GLOBALS = [
   ...["window", "self", "document", "navigator", "location", "history", "screen"],
@@ -157,8 +158,8 @@ export default [
     files: ["src/**/*.{ts,tsx}"],
     ignores: ["src/flows/**"],
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: OUTSIDE_ENGINE }],
-      "features/no-restricted-dynamic-imports": ["error", { patterns: OUTSIDE_ENGINE }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: OUTSIDE_FLOWS }],
+      "features/no-restricted-dynamic-imports": ["error", { patterns: OUTSIDE_FLOWS }],
     },
   },
   { files: ["src/**/*.copy.ts"], rules: { "features/copy-imports-nothing": "error" } },

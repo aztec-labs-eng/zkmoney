@@ -118,7 +118,7 @@ const registryPage = {
 } as never
 const lookup = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: registryPage })
 const miss = (e: object, t: string) => byTag.diagnoseMiss(e as never, t, registryPage)
-const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
+const { predictAccountAddressLocally } = await import("@obsidion/l1-contracts/account.js")
 
 const ADDR = `0x${"aa".repeat(32)}`
 const OTHER = `0x${"bb".repeat(32)}`

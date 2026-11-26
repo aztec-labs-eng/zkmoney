@@ -6,24 +6,25 @@ import { describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DepositSubsidyAbi, ForwardingTableAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
-  DepositSubsidyAbi,
-  ForwardingTableAbi,
-  SipaIntent,
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
-  encodeR1UserOpSignature,
-  packU128LimbsToBytes32,
   type AddPasskeyIntent,
+} from "@obsidion/l1-contracts/add_passkey_intent.js"
+import {
+  encodeR1UserOpSignature,
   type AuthKeyEntry,
   type R1PublicKeyArg,
-  type UserRecordArg,
-} from "@oxide/l1-contracts"
-import { MAX_ADD_PASSKEY_CALL_GAS } from "@oxide/oxide-client/add_passkey.js"
-import { USER_OP_VERIFICATION_GAS } from "@oxide/oxide-client/record_update.js"
+} from "@obsidion/l1-contracts/account.js"
+import { packU128LimbsToBytes32 } from "@obsidion/l1-contracts/entrypoint.js"
+import type { UserRecordArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { MAX_ADD_PASSKEY_CALL_GAS } from "@obsidion/app-client/add_passkey.js"
+import { USER_OP_VERIFICATION_GAS } from "@obsidion/app-client/record_update.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
-import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import {
   ContractFunctionRevertedError,
   decodeFunctionData,

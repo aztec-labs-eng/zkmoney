@@ -30,7 +30,7 @@ import {
   publishCode,
   requestLinkSummary,
 } from "@obsidion/wallet-features/flows/requests/shortRequest"
-import { requestAmountLabel } from "../../../src/ui/format"
+import { requestAmountLabel } from "../../../src/ui/parts/format"
 import { operationEntry, operationRecord } from "../../support/operations"
 import { openTestSession } from "../../support/session"
 import { checksHolding } from "../../support/sponsors"

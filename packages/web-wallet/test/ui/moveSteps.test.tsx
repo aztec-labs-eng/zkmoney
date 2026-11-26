@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest"
 import { renderToStaticMarkup } from "react-dom/server"
 import { fmt } from "../../src/lib/fmt"
-import { approvalsLeft, MoveSteps } from "../../src/ui/MoveSteps/MoveSteps"
-import copy from "../../src/ui/MoveSteps/MoveSteps.copy"
+import { approvalsLeft, MoveSteps } from "../../src/ui/parts/MoveSteps/MoveSteps"
+import copy from "../../src/ui/parts/MoveSteps/MoveSteps.copy"
 
 const CAPTION = "caption"
 const WARNING = "held"

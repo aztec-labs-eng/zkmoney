@@ -15,13 +15,15 @@ import { FunctionSelector } from "@aztec-labs/stdlib/abi"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import {
   SipaIntent,
+  predictSIPA,
+  type SipaDeployArgs,
+} from "@obsidion/l1-contracts/sipa_factory.js"
+import {
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
-  predictSIPA,
   type RegistrationIntent,
-  type SipaDeployArgs,
-} from "@oxide/l1-contracts"
-import { extractL1Operations } from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/l1-contracts/intent.js"
+import { extractL1Operations } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { keccak256, toBytes, toHex, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import {

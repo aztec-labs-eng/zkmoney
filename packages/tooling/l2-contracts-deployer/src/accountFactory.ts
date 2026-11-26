@@ -8,7 +8,8 @@
  */
 
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
-import { OxideAccountFactoryAbi, predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { OxideAccountFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import type { Address, Hex } from "viem"
 
 /**

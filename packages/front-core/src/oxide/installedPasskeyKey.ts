@@ -1,5 +1,5 @@
 import type { Address } from "viem"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 
 import { deriveBootstrapKey, type FieldLike } from "./oxideAccountKeys"
 import { isZeroHash } from "./oxideIdentityGeneration"

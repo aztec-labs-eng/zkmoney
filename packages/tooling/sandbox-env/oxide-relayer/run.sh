@@ -1,26 +1,18 @@
 #!/usr/bin/env bash
-# Runs oxide's upstream relayer against the local SANDBOX only. It submits broadcast
-# L1 operations, which release L2->L1 withdrawals through the portal, or through the
-# stablecoin withdrawal subsidy to the portal, from source at the vendor/oxide pin
-# (configuration only, no fork). The resolver service sweeps SIPA deposits. Production and
-# staging withdrawal finalization is run by OXIDE's own hosted relayer; this
-# script is sandbox tooling and has no production path.
+# Runs the relayer (@obsidion/oxide-relayer, packages/backend/oxide-relayer) against the local SANDBOX only. It
+# submits broadcast L1 operations, which release L2->L1 withdrawals through the portal, or through the stablecoin
+# withdrawal subsidy to the portal. The resolver service sweeps SIPA deposits. This script is sandbox tooling and has
+# no production path.
 #
 # Withdrawals ride --allow-unprofitable: the relayer EOA (a local anvil key)
 # absorbs the finalization gas, so only the stablecoin withdrawal subsidy, which the
 # sandbox deploy funds, pays the relayer.
 #
-# The relayer is built and run from a SELF-CONTAINED COPY of
-# vendor/oxide/yarn-project under ./runtime (gitignored). Building it
-# in-place inside vendor/oxide does not work: the wallet's pnpm install
-# plants node_modules inside the vendored packages, so an in-tree yarn build
-# mixes two copies of @aztec-labs/foundation (pnpm's and yarn's) and `instanceof
-# EthAddress` checks fail at runtime ("address.replace is not a function" in
-# OxidePortalContract). One module realm per process — hence the copy. This
-# directory is deliberately NOT a pnpm workspace member for the same reason.
+# It runs the workspace package's build: run `pnpm build:backend` first. Its state databases live in ./state
+# (gitignored).
 #
 # Usage:
-#   ./run.sh [--rebuild | --build-only] [--build-test-signer] [extra relayer args…]
+#   ./run.sh [extra relayer args…]
 #   OXIDE_RELAYER_DRY=1 ./run.sh   (pnpm start:dry) runs the relayer with submission disabled
 #   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts,
 #   which sets OXIDE_RELAYER_MODES=l1-operations — the mode submits broadcast L1
@@ -41,7 +33,7 @@
 #                          relayer serves (deploySandboxOxide.ts writes the pin)
 #   L1_RPC_URL             optional L1 RPC (default: http://localhost:8545)
 #   AZTEC_NODE_URL         optional Aztec node RPC (default: http://localhost:8080)
-#   RELAYER_WORKDIR        optional override for the runtime copy location
+#   RELAYER_STATE_DIR      optional override for the state database directory
 set -euo pipefail
 
 SERVICE_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -64,26 +56,9 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 
 REPO_ROOT="$(git -C "$SERVICE_DIR" rev-parse --show-toplevel)"
-VENDOR="$REPO_ROOT/vendor/oxide"
-WORKDIR="${RELAYER_WORKDIR:-$SERVICE_DIR/runtime}"
-# Rebuild the runtime copy whenever vendor/oxide moves (the stamp records the
-# sha it was built from), so a bumped pin never silently runs a stale relayer.
-STAMP="$WORKDIR/.vendor-sha"
-VENDOR_SHA="$(git -C "$VENDOR" rev-parse HEAD)"
-RESOLVER_PINNED_JSON="$VENDOR/noir-projects/resolver_circuit/pinned/resolver_circuit.json"
-RESOLVER_PINNED_VK="$VENDOR/noir-projects/resolver_circuit/pinned/vk"
-RUNTIME_RESOLVER_PINNED_JSON="$WORKDIR/noir-projects/resolver_circuit/pinned/resolver_circuit.json"
-RUNTIME_RESOLVER_PINNED_VK="$WORKDIR/noir-projects/resolver_circuit/pinned/vk"
-
-REBUILD=0
-BUILD_ONLY=0
-BUILD_TEST_SIGNER=0
-while [[ "${1:-}" == "--rebuild" || "${1:-}" == "--build-only" || "${1:-}" == "--build-test-signer" ]]; do
-  [[ "$1" == "--rebuild" ]] && REBUILD=1
-  [[ "$1" == "--build-only" ]] && BUILD_ONLY=1
-  [[ "$1" == "--build-test-signer" ]] && BUILD_TEST_SIGNER=1
-  shift
-done
+RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/dist/bin/oxide-relayer.js"
+STATE_DIR="${RELAYER_STATE_DIR:-$SERVICE_DIR/state}"
+[[ -f "$RELAYER_BIN" ]] || { echo "ERROR: $RELAYER_BIN is not built. Run: pnpm build:backend" >&2; exit 1; }
 
 # run.sh owns the state DB and the submission mode, so a dry run cannot write the real state DB and a
 # real run cannot turn dry.
@@ -101,56 +76,11 @@ if [[ "$DRY" != "1" && -n "${DISABLE_SUBMISSION:-}" ]]; then
   exit 1
 fi
 
-if [[ "$BUILD_ONLY" == "0" && "$DRY" != "1" ]]; then
+if [[ "$DRY" != "1" ]]; then
   : "${L1_PRIVATE_KEY:?set L1_PRIVATE_KEY (a dry run, OXIDE_RELAYER_DRY=1, needs none)}"
 fi
 
-[[ -f "$RESOLVER_PINNED_JSON" && -f "$RESOLVER_PINNED_VK" ]] || {
-  echo "ERROR: resolver_circuit pinned artifacts not found. Run packages/tooling/sandbox-env/scripts/build-oxide-resolver-circuit.sh first." >&2
-  exit 1
-}
-
-if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$REBUILD" == "1" || "$(cat "$STAMP" 2>/dev/null)" != "$VENDOR_SHA" || ! -f "$RUNTIME_RESOLVER_PINNED_JSON" || ! -f "$RUNTIME_RESOLVER_PINNED_VK" ]]; then
-  echo "== building relayer runtime copy in $WORKDIR (vendor $VENDOR_SHA) =="
-  mkdir -p "$WORKDIR"
-  rsync -a --delete --exclude node_modules --exclude dest "$VENDOR/yarn-project" "$WORKDIR/"
-  # noir artifacts the yarn build's codegen steps read (extracted by
-  # `pnpm build-contracts`; build-oxide-tee.mjs extracts the refund circuits).
-  for pkg in oxide_token_contract broadcaster_contract; do
-    mkdir -p "$WORKDIR/noir-projects/$pkg/target"
-    cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
-  done
-  # @oxide/noir-contracts.js also binds oxide's test contracts, which the wallet does not bundle;
-  # sandbox-up.sh extracts their Oxide pins into the vendor tree.
-  for pkg in passkey_test_account_contract:PasskeyTestAccount name_notification_test_contract:NameNotificationTest; do
-    dir="${pkg%%:*}"
-    target="$VENDOR/noir-projects/$dir/target"
-    [[ -f "$target/$dir-${pkg##*:}.json" ]] || {
-      echo "ERROR: $target has no artifact. Run: node packages/oxide-build/scripts/oxide-pins.mjs $dir" >&2
-      exit 1
-    }
-    mkdir -p "$WORKDIR/noir-projects/$dir"
-    rsync -a "$target" "$WORKDIR/noir-projects/$dir/"
-  done
-  rsync -a "$VENDOR/noir-projects/frozen_deposits_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
-    "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"
-  mkdir -p "$WORKDIR/noir-projects/resolver_circuit/pinned"
-  cp "$RESOLVER_PINNED_JSON" "$WORKDIR/noir-projects/resolver_circuit/pinned/"
-  cp "$RESOLVER_PINNED_VK" "$WORKDIR/noir-projects/resolver_circuit/pinned/"
-  (cd "$WORKDIR/yarn-project" && yarn install --immutable && yarn workspaces foreach -Rpt --from @oxide/oxide-relayer run build)
-  echo "$VENDOR_SHA" > "$STAMP"
-fi
-
-if [[ "$BUILD_ONLY" == "1" ]]; then
-  # front-core's metadata-migration e2e worker builds its withdrawal signer in this module realm.
-  if [[ "$BUILD_TEST_SIGNER" == "1" ]]; then
-    (cd "$WORKDIR/yarn-project" && yarn workspace @oxide/tee-enclave build)
-  fi
-  echo "== build complete: $WORKDIR/yarn-project/oxide-relayer/dest =="
-  exit 0
-fi
-
-# Required to run (not to --build-only); a missing manifest or pin fails loudly here, not mid-run.
+# A missing manifest or pin fails loudly here, not mid-run.
 ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written to .env.sandbox by deploySandboxOxide.ts}"
 PORTAL="${OXIDE_PORTAL:?set OXIDE_PORTAL, written to .env.sandbox by deploySandboxOxide.ts}"
 # The relayer's state DB is deployment-scoped: it refuses to reuse one deployment's
@@ -201,7 +131,8 @@ ARGS=(run
 # {portal} is resolved per deployment by the relayer: one manifest can serve several (a roll
 # appends the new portal beside the retired ones), and it refuses to let them share a database.
 # The l2Token tag still scopes the whole set to one anvil run.
-STATE="$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.{portal}.sqlite3"
+mkdir -p "$STATE_DIR"
+STATE="$STATE_DIR/oxide-relayer.$DEPLOYMENT_TAG.{portal}.sqlite3"
 if [[ -n "${L1_PRIVATE_KEY:-}" ]]; then
   ARGS+=(--signer env --private-key-env L1_PRIVATE_KEY)
 fi
@@ -213,4 +144,4 @@ if [[ "$DRY" == "1" ]]; then
 fi
 ARGS+=(--state "$STATE")
 
-exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" "${ARGS[@]}" "$@"
+exec node "$RELAYER_BIN" "${ARGS[@]}" "$@"

@@ -5,7 +5,7 @@ import {
   requestShareStatus,
   requestShareText,
 } from "@obsidion/wallet-features/requests/shareView"
-import { requestAmountLabel } from "../../../src/ui/format"
+import { requestAmountLabel } from "../../../src/ui/parts/format"
 
 const DAY = 86_400_000
 const NOW = 1_700_000_000_000

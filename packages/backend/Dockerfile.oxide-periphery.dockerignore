@@ -1,0 +1,55 @@
+# Keep the docker build context small: sources only. The build extracts the contract artifacts from their pins and
+# compiles everything else, so no host output reaches it.
+**/dist
+**/dest
+**/out
+**/target
+**/node_modules
+**/.tsbuildinfo
+**/.next
+**/build
+**/.turbo
+
+# The sandbox's runtime copies of the Oxide services, and Foundry's fetched dependencies and caches, which the
+# build fetches and writes itself.
+packages/tooling/sandbox-env/*/runtime
+**/.deps
+packages/l1-contracts/solidity/cache
+vendor/oxide/l1-contracts/cache
+
+# Tests + fixtures
+**/test
+**/tests
+**/__tests__
+**/coverage
+# Exception: the Solidity mocks whose Foundry artifacts the gen_abis.mjs scripts read, as in
+# Dockerfile.service.dockerignore.
+!vendor/oxide/l1-contracts/test
+!vendor/oxide/l1-contracts/test/**
+!packages/l1-contracts/solidity/test
+!packages/l1-contracts/solidity/test/**
+# Exception: the Noir test modules, which the pin extractor's source digest covers.
+!packages/contracts/contracts/**/src/test
+!packages/contracts/contracts/**/src/test/**
+!packages/contracts/contracts/**/src/tests
+!packages/contracts/contracts/**/src/tests/**
+!packages/contracts/circuits/**/src/test
+!packages/contracts/circuits/**/src/test/**
+!packages/contracts/circuits/**/src/tests
+!packages/contracts/circuits/**/src/tests/**
+
+# Local state
+**/.env
+**/.env.local
+**/*.log
+**/pxe-*
+**/data
+
+# Git + editor
+**/.git
+**/.terraform
+.context
+.deploy-state
+.github
+.vscode
+.idea
