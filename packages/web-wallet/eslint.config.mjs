@@ -20,9 +20,6 @@ export default migrated({
     "src/features/cutover/parts.tsx",
     "src/features/cutover/withdrawSheets.tsx",
     "src/features/migration/OldVersionLeftoversNotice.tsx",
-    // ZKM-1940
-    "src/features/deposit/FundingCapacityPanel.tsx",
-    "src/features/deposit/OneTimeAddressWarning.tsx",
     // ZKM-1941
     "src/features/receive/PrintedCard.tsx",
     "src/features/receive/ReceiveCodeFace.tsx",
