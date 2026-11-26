@@ -47,9 +47,6 @@ export {
 } from "./withdrawalGroups"
 export type { WithdrawalGroup } from "./withdrawalGroups"
 
-export { WITHDRAWAL_STEPS, withdrawalStepIndex, withdrawalSteps } from "./withdrawalSteps"
-export type { WithdrawalStep } from "./withdrawalSteps"
-
 export {
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
   SWAP_STUCK_THRESHOLD_MS,

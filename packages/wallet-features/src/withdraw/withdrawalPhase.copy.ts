@@ -1,7 +1,7 @@
 /**
  * The words a user sees for each withdrawal phase, in one table that every surface reads: the
- * activity pill, the detail sheet, the live notification row and the step ladder. From the burn
- * landing on Aztec until the funds reach Ethereum the user sees one state,
+ * activity pill, the detail sheet and the live notification row. From the burn landing on Aztec
+ * until the funds reach Ethereum the user sees one state,
  * "Releasing to Ethereum": the proof on Ethereum is never called "proven" or "finalized", words
  * that read as the proof the device makes.
  */
