@@ -220,6 +220,7 @@
   "packages/wallet-features/src/amountBucket.ts",
   "packages/wallet-features/src/contacts/ContactDetailScreen/ContactDetailScreen.copy.ts",
   "packages/wallet-features/src/registration/subscriptionChecks.ts",
+  "packages/wallet-features/src/requests/RequestsScreen/RequestsScreen.copy.ts",
   "packages/wallet-features/test/amountBucket.test.ts",
   "packages/web-wallet-desktop/assets/OFL.txt",
   "packages/web-wallet-desktop/assets/Sen-VariableFont.ttf",

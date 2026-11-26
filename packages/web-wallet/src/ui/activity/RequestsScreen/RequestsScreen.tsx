@@ -3,16 +3,16 @@ import { useNavigate } from "react-router-dom"
 import { selectRequests } from "@obsidion/front-core"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
-import {
-  ActivityDetailHost,
-  useActivityHost,
-} from "../../activity/ActivityDetailHost/ActivityDetailHost"
-import { ActivityRow } from "../../activity/ActivityRow/ActivityRow"
+import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
+import { ActivityRow } from "../ActivityRow/ActivityRow"
 import { ActivityListSkeleton } from "../../parts/Skeletons"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
-import { NonContactRequestsEntry, useNonContactInbox } from "../NonContactRequestsScreen"
-import { RequestsUnavailableNotice } from "../RequestsUnavailableNotice/RequestsUnavailableNotice"
-import copy from "@obsidion/wallet-features/requests/RequestsScreen/RequestsScreen.copy"
+import {
+  NonContactRequestsEntry,
+  useNonContactInbox,
+} from "../../requests/NonContactRequestsScreen"
+import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
+import copy from "@obsidion/wallet-features/activity/RequestsScreen/RequestsScreen.copy"
 import styles from "./RequestsScreen.module.css"
 
 type Box = "sent" | "received"

@@ -38,7 +38,7 @@ import { DonateLanding } from "./ui/donate/DonateLanding/DonateLanding"
 import { DonateScreen } from "./ui/donate/DonateScreen/DonateScreen"
 import { DonationLookup } from "./ui/donate/DonationLookup/DonationLookup"
 import { NonContactRequestsScreen } from "./ui/requests/NonContactRequestsScreen"
-import { RequestsScreen } from "./ui/requests/RequestsScreen/RequestsScreen"
+import { RequestsScreen } from "./ui/activity/RequestsScreen/RequestsScreen"
 import {
   NON_CONTACT_REQUESTS_PATH,
   REQUESTS_PATH,
