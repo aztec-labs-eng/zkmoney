@@ -51,3 +51,14 @@ test("EAS builds the app with the Xcode that the release workflow builds the pro
     assert.equal(profile.ios.image.match(/xcode-(\d+\.\d+)$/)?.[1], prover, name)
   }
 })
+
+test("no .easignore pattern ends in a slash, since EAS tests a folder's path without one", () => {
+  const patterns = readFileSync(resolve(app, "../../.easignore"), "utf8")
+    .split("\n")
+    .filter((line) => line !== "" && !line.startsWith("#"))
+  assert.ok(patterns.includes("!/packages/mobile"))
+  assert.deepEqual(
+    patterns.filter((pattern) => pattern.endsWith("/")),
+    [],
+  )
+})

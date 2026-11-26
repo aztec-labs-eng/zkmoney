@@ -363,9 +363,9 @@ jobs:
             const builds = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8") || "[]")
             const lines = ["### EAS builds", ""]
             for (const b of builds) {
-              const url = `https://expo.dev/accounts/${b.project.ownerAccount.name}/projects/${b.project.slug}/builds/${b.id}`
-              const sent = (b.submissions ?? []).map((s) => `, sent: ${s.status}`).join("")
-              lines.push(`- ${b.platform} ${b.appVersion}: ${b.status}${sent}, [build](${url})`)
+              const url = `https://expo.dev/accounts/${b.app.ownerAccount.name}/projects/${b.app.slug}/builds/${b.id}`
+              const error = b.error ? ` (${b.error.message})` : ""
+              lines.push(`- ${b.platform} ${b.appVersion} (${b.appBuildVersion}): ${b.status}${error}, [build](${url})`)
             }
             console.log(lines.join("\n"))
           ' "$RUNNER_TEMP/builds.json" >> "$GITHUB_STEP_SUMMARY" || true
