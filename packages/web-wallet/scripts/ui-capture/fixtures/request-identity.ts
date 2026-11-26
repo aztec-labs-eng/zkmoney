@@ -1,8 +1,8 @@
 import type { ChainIdentity } from "@obsidion/core/types"
-import * as actual from "../../../src/ui/PxeBoot"
+import * as actual from "../../../src/ui/shell/PxeBoot"
 import { fixtureState, pause } from "./control"
 import { ROLLUP } from "./data"
-export * from "../../../src/ui/PxeBoot"
+export * from "../../../src/ui/shell/PxeBoot"
 /** The real identity read, with only the pay page's rollup answered while a fixture is active. */
 export const verifiedIdentity: typeof actual.verifiedIdentity = async (...args) => {
   if (!fixtureState()) return actual.verifiedIdentity(...args)

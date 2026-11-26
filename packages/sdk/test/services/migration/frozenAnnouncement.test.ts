@@ -6,7 +6,7 @@ import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib
 import { TxExecutionResult, TxStatus, type TxHash } from "@aztec-labs/stdlib/tx"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import {
   KIND_BY_ANY,
   buildClaimFpcPolicy,

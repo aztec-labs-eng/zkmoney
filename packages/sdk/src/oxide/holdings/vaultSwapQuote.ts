@@ -4,7 +4,7 @@
  * route, held to those floors, is what says the swap runs.
  */
 import { WalletError } from "@obsidion/core/errors"
-import { calculateMultiStepRemainder } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
+import { calculateMultiStepRemainder } from "@obsidion/app-client/executors/multi_step_withdrawal.js"
 import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import type { EthUsdSource } from "../tip/tipQuote.js"
 import type { HoldingRoute } from "./holdingDeployment.js"

@@ -1,8 +1,8 @@
 // A swap: one withdrawal that moves a vault's shares into another vault. The source's steps out
 // run first, then the destination's steps in, on the executor both vaults share.
 import { WalletError } from "@obsidion/core/errors"
-import { adapters, withdrawalRoute } from "@oxide/l1-contracts/multi_step/index.js"
-import type { LaneBuilder, Step } from "@oxide/l1-contracts/multi_step/index.js"
+import { adapters, withdrawalRoute } from "@obsidion/l1-contracts/multi_step/index.js"
+import type { LaneBuilder, Step } from "@obsidion/l1-contracts/multi_step/index.js"
 import { isAddressEqual } from "viem"
 import type { Hex } from "viem"
 import type { HoldingRoute } from "./holdingDeployment.js"

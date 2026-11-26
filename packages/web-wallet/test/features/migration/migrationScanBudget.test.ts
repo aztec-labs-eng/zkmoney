@@ -14,7 +14,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { OxidePortalEventsAbi } from "@oxide/l1-contracts"
+import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {

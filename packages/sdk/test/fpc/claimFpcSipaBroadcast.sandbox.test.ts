@@ -31,12 +31,9 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
-import {
-  buildSipaDeployAndSweepOperation,
-  encodeDeploySIPA,
-  encodeSweep,
-  SipaIntent,
-} from "@oxide/l1-contracts"
+import { buildSipaDeployAndSweepOperation } from "@obsidion/l1-contracts/sipa_sweep_operation.js"
+import { encodeDeploySIPA, SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { encodeSweep } from "@obsidion/l1-contracts/sipa.js"
 import { BroadcasterContract, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   SELF_BROADCAST_RESWEEPABLE,

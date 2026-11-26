@@ -1,8 +1,6 @@
-import {
-  deployAccountMetadataRegistry,
-  NameRegistryAbi,
-  readMetadataStateHash,
-} from "@oxide/l1-contracts"
+import { deployAccountMetadataRegistry } from "@obsidion/l1-contracts/deploy/index.js"
+import { NameRegistryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { readMetadataStateHash } from "@obsidion/l1-contracts/registration_controller.js"
 import { zeroHash, type Address } from "viem"
 import type { OxideTokenSandbox } from "../../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 

@@ -3,7 +3,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CameraState } from "../../../src/platform/scan/cameraSession"
-import { useQrCamera } from "../../../src/features/scan/useQrCamera"
+import { useQrCamera } from "../../../src/ui/scan/useQrCamera"
 
 const instances = vi.hoisted(
   () =>

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # The E2E world's runtime, as `sandbox-up.sh` step 3 makes it (this is that step, without the rest of the stack): the
-# generated @oxide/noir-contracts.js and the resolver's and relayer's runtime copies. The repository's Makefile runs it
-# (its e2e-runtime target) after what it reads: the vendored oxide packages (oxide-build) and the compiled contracts
-# (contracts).
+# generated @oxide/noir-contracts.js. The repository's Makefile runs it (its e2e-runtime target) after what it reads:
+# the vendored oxide packages (oxide-build) and the compiled contracts (contracts).
 set -euo pipefail
 SANDBOX_ENV_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 REPO_ROOT=$(cd "$SANDBOX_ENV_DIR/../../.." && pwd)
@@ -13,8 +12,8 @@ mkdir -p "$LOG_DIR"
 say() { echo "[e2e-world prepare] $*"; }
 
 # ── 3. Generated noir-contracts.js ──────────────────────────────────────────
-# The token and Broadcaster reuse `pnpm build-contracts`' artifacts, which @obsidion/contracts and the relayer and
-# resolver runtime builds read too, so every deploy and binding uses one class.
+# The token and Broadcaster reuse `pnpm build-contracts`' artifacts, which @obsidion/contracts reads too, so every
+# deploy and binding uses one class.
 BUILT_ARTIFACTS=(
   "$REPO_ROOT/packages/contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json"
   "$REPO_ROOT/packages/contracts/src/artifacts/target/broadcaster_contract/broadcaster_contract-Broadcaster.json"
@@ -28,8 +27,7 @@ for artifact in "${BUILT_ARTIFACTS[@]}"; do
   pkg=$(basename "$(dirname "$artifact")")
   mkdir -p "$NOIR_PROJECTS/$pkg/target" && cp "$artifact" "$NOIR_PROJECTS/$pkg/target/"
 done
-node "$REPO_ROOT/packages/oxide-build/scripts/oxide-pins.mjs" passkey_test_account_contract \
-  name_notification_test_contract
+node "$REPO_ROOT/packages/oxide-build/scripts/oxide-pins.mjs" passkey_test_account_contract
 # generate-types.sh expects @aztec-labs/builder under yarn-project/node_modules; link the repo's pin.
 # It's nobody's direct dependency (pnpm pulls it in under @aztec-labs/pxe), so there's no hoisted copy
 # to resolve — reach into the store.
@@ -54,13 +52,3 @@ ln -sfn "$(realpath "$builder_dir")" "$VENDOR_YP/node_modules/@aztec-labs/builde
   > "$LOG_DIR/noir-contracts-codegen.log" 2>&1 || {
   echo "noir-contracts.js codegen failed (see $LOG_DIR/noir-contracts-codegen.log)"; exit 1; }
 say "@oxide/noir-contracts.js OK"
-
-# The resolver's and relayer's runtime copies.
-say "resolver and relayer runtimes"
-(cd "$SANDBOX_ENV_DIR/resolver-service" && ./run.sh --build-only > "$LOG_DIR/resolver-build.log" 2>&1) &
-RESOLVER_BUILD=$!
-(cd "$SANDBOX_ENV_DIR/oxide-relayer" && pnpm build:test > "$LOG_DIR/relayer-build.log" 2>&1) &
-RELAYER_BUILD=$!
-wait $RESOLVER_BUILD || { echo "resolver build failed (see $LOG_DIR/resolver-build.log)"; exit 1; }
-wait $RELAYER_BUILD || { echo "relayer build failed (see $LOG_DIR/relayer-build.log)"; exit 1; }
-say "runtimes OK"

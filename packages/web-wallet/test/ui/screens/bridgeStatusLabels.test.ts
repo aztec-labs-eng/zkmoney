@@ -20,13 +20,13 @@ import {
   depositRowAmount,
   depositRowStatusLabel,
   upgradeRowStatusLabel,
-} from "../../../src/ui/screens/activityView"
-import { tokenAmount, usdFigure } from "../../../src/ui/format"
-import { depositStatus } from "../../../src/ui/screens/DepositDetailModal/DepositDetailModal"
-import { backupFeeStatus, backupHoldLine, backupNote } from "../../../src/ui/screens/backupFee"
+} from "../../../src/ui/parts/activityView"
+import { tokenAmount, usdFigure } from "../../../src/ui/parts/format"
+import { depositStatus } from "../../../src/ui/parts/DepositDetailModal/DepositDetailModal"
+import { backupFeeStatus, backupHoldLine, backupNote } from "../../../src/ui/parts/backupFee"
 import { fmt } from "../../../src/lib/fmt"
-import rowCopy from "../../../src/ui/activity/ActivityRow.copy"
-import modalCopy from "../../../src/ui/screens/WithdrawalDetailModal.copy"
+import rowCopy from "../../../src/ui/parts/ActivityRow.copy"
+import modalCopy from "../../../src/ui/withdraw/WithdrawalDetailModal.copy"
 import { statusBadgeStyle } from "@obsidion/web-ds"
 
 const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(

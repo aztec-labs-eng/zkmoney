@@ -10,7 +10,11 @@ The compiled artifacts of every Noir package the wallet builds are committed und
 
 `pins.json` lists them, and `pinnedContracts.test.ts` fails when a compilable package is missing. Circuits have no class id, so their entries record only a sha256. The verification keys of `golden_ticket` and `eligibility` stay in `@obsidion/core/constants`.
 
-The Oxide token and broadcaster are `upstream` entries. They record the sha256 and class id of Oxide's pin, `vendor/oxide/noir-projects/pinned-noir-artifacts.tar.gz`, and the wallet keeps no copy. `packages/oxide-build/scripts/oxide-pins.mjs` extracts Oxide's other pins, the three refund circuits and two test contracts, into the vendor tree without a check.
+The Oxide token is an `upstream` entry. It records the sha256 and class id of Oxide's pin, `vendor/oxide/noir-projects/pinned-noir-artifacts.tar.gz`, and the wallet keeps no copy. `packages/oxide-build/scripts/oxide-pins.mjs` extracts Oxide's other pins, the three refund circuits and the passkey test account, into the vendor tree without a check.
+
+The Broadcaster, the name-notification test contract and the resolver circuit moved here from Oxide. Their pins hold Oxide's last artifacts byte for byte, so the Broadcaster keeps the class id Oxide deployed. The constants only zk.money reads come from `contracts/libs/zk_money_constants`. The test contract and the circuit take the rest of `oxide_lib` by path from `vendor/oxide/noir-projects`, so a `vendor/oxide` bump that changes `oxide_lib` fails their source check until they are re-pinned. `movedFromOxide.test.ts` compares the three with Oxide's copies while `vendor/oxide` still holds them. A re-pin compiles them here: the bytecode and class ids stay the same, but each sha256 changes, because the artifacts then name this repository's source paths.
+
+The resolver circuit's pin also holds its EVM verification key, `vk`. The deployed Resolver module's verifier, `PinnedResolverVerifier.sol`, is generated from it, and the resolver proves with the pinned circuit.
 
 CI compiles no Noir. Every CI job that sets up the Aztec toolchain puts `.github/scripts/noir-compile-guard.sh` in front of `aztec`, `aztec-nargo` and `nargo`, and the guard fails any compile. Re-pinning runs locally, where the guard is not installed.
 
@@ -46,13 +50,15 @@ A contract re-pin deploys a new class: an account migration, an FPC redeploy, a 
 
 For an `upstream` entry, the command compiles nothing and records Oxide's new pin. Run `pnpm codegen` afterwards.
 
+The resolver circuit cannot be re-pinned this way. The compile writes no `vk`, so `pin:contracts resolver_circuit` fails instead of dropping it from the pin. A new resolver circuit needs a new `vk`, a new `PinnedResolverVerifier.sol` and a new Resolver module.
+
 Re-pinning unchanged output gives identical bytes.
 
 ## Oxide re-pins
 
 Oxide re-pins with its `noir-projects/pin.sh`, and a `vendor/oxide` bump brings the new pin here.
 
-- **Token or broadcaster.** Re-pin the entry and compare the class id it prints with `pins.json`. A new class id needs a deploy decision with Oxide. Then run `pnpm codegen`.
+- **Token.** Re-pin the entry and compare the class id it prints with `pins.json`. A new class id needs a deploy decision with Oxide. Then run `pnpm codegen`.
 - **Refund circuit.** It is extracted without a check. A new verification key no longer matches the verifiers of deployed portals, so ask Oxide before you bump past it.
 - **Test contract.** No action is needed.
 

@@ -17,7 +17,7 @@ import {
   savedRotations,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, type AlphaAuthProvider } from "@obsidion/sdk"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { flush, later, sessions, table } from "../../../front-core/test/engine/taskTable"

@@ -7,7 +7,7 @@ import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { startTabBoundOperation, testSession } from "../support/operations"
 import { pageRoot } from "../support/page"
-import { BakedProfileNotice } from "../../src/ui/ConfigNotice"
+import { BakedProfileNotice } from "../../src/ui/shell/ConfigNotice"
 
 let container: HTMLDivElement
 let root: Root

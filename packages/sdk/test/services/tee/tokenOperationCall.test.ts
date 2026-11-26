@@ -12,7 +12,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Contract } from "@aztec-labs/aztec.js/contracts"
 import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
-import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 
 import { buildTokenOperationCall } from "../../../src/services/tee/tokenOperationCall.js"
 import type { Operation } from "../../../src/oxide/index.js"

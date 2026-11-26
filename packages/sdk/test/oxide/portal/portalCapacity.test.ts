@@ -4,7 +4,7 @@ import {
   ContractFunctionZeroDataError,
   type PublicClient,
 } from "viem"
-import { OxidePortalAbi } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 
 import {
   PortalCapacityUnsupportedError,
