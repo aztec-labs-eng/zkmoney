@@ -55,6 +55,26 @@ terraform apply "/tmp/oxide-periphery-$TARGET.tfplan"
 
 A second plan must show no changes.
 
+## Adopt Oxide's records
+
+At each target's switch-over, after the first apply and before the first workflow run, an operator copies the records of the units that zk.money's root takes over from Oxide's records bucket into the target's records bucket. Without them the root preparation computes first-deployment inputs: on `dev` its `previous` values and forwarding rows differ from those of Oxide's root, and on `staging` it refuses, because the adopted NameRegistry points at a name-core it has no record of. Three deployer commands do it, from a workstation and never from CI. Run them in `packages/tooling/l1-deployer` after `pnpm build:l1-deployer`, with `AWS_REGION` unset:
+
+1. **Write the selection.** `selection.json` is the root selection that the workflow's preflight prints in its step summary for the switch-over's dispatch inputs: `{environment, oxideDeployment, bridgeFactory, bridges, channel, accounts, forwardingTables, nameCore, features}`.
+2. **Export**, with Oxide's read-only credentials for the environment. It reads the current revision of each selected unit and of every name-core of the environment, then every catalog object they reference, history included. It doesn't follow references into Oxide's bridge factories and TEE hosts. It writes the file with mode 600 and reports what it read:
+   ```sh
+   AWS_PROFILE=<oxide profile> node dist/cli.js export_oxide_records selection.json <oxide records bucket> <its region> export.json
+   ```
+3. **Convert**, offline but for read-only chain calls (`ETH_RPC_URL`) and the bridges file that the profile names (or `OXIDE_BRIDGES_FILE`, a saved copy of it). Each selected bridge gets a first revision in zk.money's format, with the bridges file's reference and only the owner calls on its gadgets. Each current revision that depends on a replaced revision names the new one instead, in a revision whose `previous` is Oxide's; a Sky or migration feature gets a new anchor with its bridges'. Everything else keeps Oxide's bytes. It refuses unless Oxide's records agree with the bridges file (Portal, L2 token, cap, TEE registry, Portal factory, prover subsidy, proof submitter, refund verifiers and their keys, Portal code hash, listed gadgets), the chain has the recorded code at the Portal, the underlying token, each gadget and each selected unit's contracts, the NameRegistry links the selected name-core's controller and resolver, and every dependency of a selected unit names a revision in the file with the identity it recorded:
+   ```sh
+   ETH_RPC_URL=<L1 RPC> node dist/cli.js convert_oxide_records export.json converted.json
+   ```
+4. **Import**, with the target's credentials, into the bucket that `records/bucket` names. It refuses before writing anything when the bucket already has one of the keys, writes each object with `if-none-match`, the `current.json` pointers last, and reads every key back:
+   ```sh
+   AWS_PROFILE=<target profile> node dist/cli.js import_oxide_records converted.json zkmoney-periphery-records-<target>-<account>
+   ```
+
+Keep the three files and the reports with the switch-over record, then delete the files. Export doesn't take app deployment entries, resolver operators or relayers.
+
 ## Services
 
 The same root and state hold the target's resolver gateway, relayers, L1 observer and OTel collector. [services.md](services.md) covers their releases; a run without a release changes none of them. The resolver gateway answers at `<operator_id>.<tier zone>` for `dev`, `staging` and `prod`, and at `<operator_id>.devnext.dev.zk.money` for `devnext`, with `origin-<operator_id>` the same way. At each switch-over, check that hostname against the gateway URL that the app manifest and the on-chain resolver carry.

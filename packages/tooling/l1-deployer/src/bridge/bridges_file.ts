@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { getAddress } from 'viem';
 
 import { address, bytes32, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 import { rollupVersionPattern } from '../lib/environment.js';
@@ -86,7 +87,10 @@ export function readBridgesFile(url: string, file?: string): BridgesFile {
   return { url, sha256: sha256(bytes), bytes, value };
 }
 
-// The deployment `deploymentId` of a bridges file, with every field zk.money's root and records read.
+// The deployment `deploymentId` of a bridges file, with every field zk.money's root and records read. Etherplan hashes
+// constructor inputs as strings, so an address that becomes a root variable takes the form that Oxide's root recorded
+// it in, whatever the case the file lists: the Portal owner in lowercase, as Oxide's variable gave it, and the Portal
+// in EIP-55, as Etherplan derived its CREATE2 address.
 export function oxideDeployment(file: BridgesFile, deploymentId: string): OxideDeployment {
   parseUnitId('entry', deploymentId, 'deployment ID');
   const listed = (file.value.deployments as unknown[]).map((item, index) => record(item, `deployments[${index}]`));
@@ -107,7 +111,7 @@ export function oxideDeployment(file: BridgesFile, deploymentId: string): OxideD
       deployedAtBlock: field('deployedAtBlock', decimal),
       underlying: field('underlying', address),
       underlyingCodeHash: field('underlyingCodeHash', bytes32),
-      portal: field('portal', address),
+      portal: getAddress(field('portal', address)),
       portalCodeHash: field('portalCodeHash', bytes32),
       l2Token: field('l2Token', bytes32),
       l2TokenImmutables: record(bridge.l2TokenImmutables, what(`${key} l2TokenImmutables`)),
@@ -132,7 +136,7 @@ export function oxideDeployment(file: BridgesFile, deploymentId: string): OxideD
     rollupVersion: stringField(deployment.rollupVersion, what('rollupVersion'), rollupVersionPattern),
     teeRegistry: stringField(deployment.teeRegistry, what('teeRegistry'), address),
     portalFactory: stringField(deployment.portalFactory, what('portalFactory'), address),
-    portalOwner: stringField(deployment.portalOwner, what('portalOwner'), address),
+    portalOwner: stringField(deployment.portalOwner, what('portalOwner'), address).toLowerCase(),
     certManager: stringField(deployment.certManager, what('certManager'), address),
     nitroValidator: stringField(deployment.nitroValidator, what('nitroValidator'), address),
     pcr0: stringField(deployment.pcr0, what('pcr0'), /^[a-f0-9]{96}$/),

@@ -8,7 +8,7 @@ set -euo pipefail
 service=$1
 repository=$2
 output=$3
-repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd -P)
 # shellcheck source=bash/lib/service_images.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/service_images.sh"
 recipe=$(service_build_args "$service")

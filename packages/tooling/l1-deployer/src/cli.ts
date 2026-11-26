@@ -17,6 +17,7 @@ import { rememberPointers } from './lib/unit_record.js';
 import { loadAwsParams } from './load_aws_params.js';
 import { publishNamesPlan } from './names/common.js';
 import { namesSmoke } from './names/names_smoke.js';
+import { convertOxideRecords, exportOxideRecords, importOxideRecords } from './operations/adopt_oxide_records.js';
 import { ensCutover } from './operations/ens_cutover.js';
 import { freezePortals } from './operations/freeze_portals.js';
 import { fundMigrationSubsidies } from './operations/fund_migration_subsidies.js';
@@ -48,6 +49,9 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   freeze_portals: freezePortals,
   ens_cutover: ensCutover,
   fund_migration_subsidies: fundMigrationSubsidies,
+  export_oxide_records: exportOxideRecords,
+  convert_oxide_records: convertOxideRecords,
+  import_oxide_records: importOxideRecords,
   verify_etherscan: verifyEtherscan,
   load_aws_params: loadAwsParams,
   seed_aws_params: seedAwsParams,
