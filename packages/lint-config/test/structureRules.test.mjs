@@ -188,7 +188,7 @@ test("copyBaseline switches off only local/view-copy, so a listed component keep
   assert.ok(result.messages.some((m) => m.ruleId === "no-restricted-syntax"))
 })
 
-test("engine code imports React only where hooks lists it, which keeps the other engine bans and gains the hook rules", async () => {
+test("framework-free code imports React only where hooks lists it, which keeps the engine list's other bans and gains the hook rules", async () => {
   const engine = ["src/flows/*.ts"]
   const eslint = new ESLint({
     cwd: import.meta.dirname,
