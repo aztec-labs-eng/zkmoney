@@ -11,6 +11,13 @@ const { RELEASE_SIGNING, releaseSigning, versionCode } = createRequire(import.me
 const CERTIFICATE =
   "FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6"
 
+/** Another variant's upload certificate's SHA-256. */
+const OTHER_CERTIFICATE =
+  "85:22:D2:81:4E:89:E2:DD:02:35:11:58:F0:66:8D:A6:9C:B4:76:32:2F:DC:41:E6:AF:84:D7:E0:26:23:ED:43"
+
+/** The lines `releaseSigning` writes around its settings and key check. */
+const MARKERS = /^\/\/ @generated (?:begin|end) zkm-release-signing.*\n/gm
+
 /** Google Play's largest versionCode. */
 const PLAY_MAX = 2_100_000_000
 
@@ -81,6 +88,27 @@ test("a release build signs only with the key whose certificate is its upload ce
   assert.ok(
     check.includes(`if (zkmSha256 != "${CERTIFICATE}") {\n        throw new GradleException(`),
   )
+})
+
+test("a prebuild with --no-clean replaces the key check that a prebuild for another variant wrote", () => {
+  const signed = releaseSigning(template, CERTIFICATE)
+  const resigned = releaseSigning(signed, OTHER_CERTIFICATE)
+  assert.equal(resigned, releaseSigning(template, OTHER_CERTIFICATE))
+  assert.ok(!resigned.includes(CERTIFICATE))
+  assert.equal(releaseSigning(resigned, CERTIFICATE), signed)
+})
+
+test("the prebuild stops on a signing block without both markers, which it can't tell checks the key", () => {
+  const signed = releaseSigning(template, CERTIFICATE)
+  const unmarked = signed.replace(MARKERS, "")
+  const unchecked = unmarked.replace(/^if \(!zkmReleaseMissing\) \{\n[\s\S]*?^\}\n/m, "")
+  const unended = signed.replace(/^\/\/ @generated end zkm-release-signing.*\n/m, "")
+  assert.ok(unmarked.includes("MessageDigest"))
+  assert.ok(!unchecked.includes("MessageDigest") && unchecked.includes("signingConfigs.release"))
+  assert.ok(unended.includes("@generated begin zkm-release-signing"))
+  for (const older of [unmarked, unchecked, unended]) {
+    assert.throws(() => releaseSigning(older, CERTIFICATE), /older prebuild.*--clean/)
+  }
 })
 
 test("the prebuild stops when the upload certificate isn't a SHA-256 fingerprint as keytool prints it", () => {
