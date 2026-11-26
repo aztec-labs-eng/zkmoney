@@ -20,6 +20,7 @@ import {
   space,
   Text,
   themedStyles,
+  usePageSides,
   Viewfinder,
 } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
@@ -52,6 +53,7 @@ export function ScanScreen({
 }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
+  const sides = usePageSides()
   const [permission, ask, recheck] = useCameraPermissions()
   const [broken, setBroken] = useState(false)
   const [shown, setShown] = useState<Shown>({ kind: "scanning" })
@@ -152,7 +154,12 @@ export function ScanScreen({
         <ScrollView
           contentContainerStyle={[
             styles.body,
-            { paddingTop: insets.top + space[16], paddingBottom: insets.bottom + space[16] },
+            {
+              paddingTop: insets.top + space[16],
+              paddingBottom: insets.bottom + space[16],
+              paddingLeft: sides.left,
+              paddingRight: sides.right,
+            },
           ]}
           keyboardShouldPersistTaps="handled"
         >
@@ -198,6 +205,6 @@ export function ScanScreen({
 
 const useStyles = themedStyles(({ color }) => ({
   screen: { flex: 1, backgroundColor: color.canvas },
-  body: { flexGrow: 1, gap: space[24], paddingHorizontal: space[16] },
+  body: { flexGrow: 1, gap: space[24] },
   paste: { gap: space[12], marginTop: "auto" },
 }))

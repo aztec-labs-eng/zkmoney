@@ -29,6 +29,7 @@ import {
   type TabBarItem,
   themedStyles,
   TopBar,
+  usePageSides,
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
@@ -244,8 +245,9 @@ export function Shell({
 }
 
 /**
- * A page in a tab's stack, scrolling under its top bar and the tab bar, whose safe area counts the tab bar. The top
- * bar is the page's own, so it leaves with the page.
+ * A page in a tab's stack, scrolling under its top bar and the tab bar, whose safe area counts the tab bar, at the
+ * bottom or in iPhone Duo's side rail. Its content stands at the page's sides, in a centered column on a wide window.
+ * The top bar is the page's own, so it leaves with the page.
  */
 function Page({
   bare,
@@ -265,6 +267,7 @@ function Page({
 }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
+  const sides = usePageSides()
   const keyboard = useAndroidKeyboardOverlap()
   const [scrolled, setScrolled] = useState(false)
   const [searching, setSearching] = useState(false)
@@ -302,6 +305,8 @@ function Page({
           {
             paddingTop: insets.top + (bare ? space[16] : layout.pageInset),
             paddingBottom: insets.bottom + space[24],
+            paddingLeft: sides.left,
+            paddingRight: sides.right,
           },
         ]}
       >
@@ -370,6 +375,7 @@ function Menu({
 }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
+  const sides = usePageSides()
   return (
     <View style={styles.menuLayer} accessibilityViewIsModal onAccessibilityEscape={onClose}>
       <Pressable
@@ -381,7 +387,7 @@ function Menu({
       <View
         style={[
           styles.menu,
-          { top: insets.top + layout.topBarInset + size.iconButton + space[10] },
+          { top: insets.top + layout.topBarInset + size.iconButton + space[10], left: sides.left },
         ]}
       >
         <MenuItem
@@ -414,12 +420,11 @@ function Menu({
 const useStyles = themedStyles(({ color, shadow }) => ({
   screen: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   page: { flex: 1 },
-  pageBody: { flexGrow: 1, paddingHorizontal: layout.pageSide, gap: space[24] },
+  pageBody: { flexGrow: 1, gap: space[24] },
   demo: { alignItems: "center" },
   menuLayer: { ...StyleSheet.absoluteFill, zIndex: layer.overlay },
   menu: {
     position: "absolute",
-    left: layout.topBarInset,
     width: size.menu,
     gap: space[4],
     padding: space[8],

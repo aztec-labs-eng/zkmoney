@@ -72,7 +72,7 @@ The state carries the bridge's version, `protocol`. The app compares it with its
 
 The PXE's data is sqlite over OPFS, in the web view's own storage, named by the rollup the boot checks settle on. Beside it, a second sqlite database named the same way holds what the web wallet keeps on disk of each account: its transfers, links and deposits, how far each of their scans got, and its contact book. A relaunch reads them back and scans only what is new, so a contact someone deleted stays deleted. Both databases are encrypted with a key the app keeps on the phone ([Where keys rest](#where-keys-rest)). A web view without OPFS keeps both databases in memory, and the state says so. Signing out deletes both.
 
-On iOS, the app is built for iPhone only. Nobody has run it on an iPad.
+On iOS, the app is built for iPhone only. iPadOS 27 runs it at a phone's width. iPhone Duo gives it the whole of either display, and folded, or open in landscape, puts the status items and the tab bar in a rail along the right edge. So every page stands `layout.pageSide` inside the safe area's left and right insets, which count that rail, and on a window wider than a phone its content is a centered column no wider than `layout.column` (`usePageSides` in the design system). The top bar and the scanner stand at the same sides. The iPad's window controls still sit over the top bar's leading corner, because the safe area doesn't count them.
 
 ## The boot checks
 

@@ -4,14 +4,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { Backdrop } from "./Backdrop"
 import { layer, layout, size, space } from "./tokens"
 import { themedStyles } from "./theme"
+import { usePageSides } from "./usePageSides"
 
 /**
  * The phone shell's top bar, floating over the page: the menu's button and the search. It fills in
- * once the page scrolls under it, with the page's color and grain.
+ * once the page scrolls under it, with the page's color and grain. Its row stands at the page's
+ * sides, so it lines up with the page's column and stays clear of a side rail.
  */
 export function TopBar({ scrolled, children }: { scrolled: boolean; children: ReactNode }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
+  const sides = usePageSides()
   const fill = useRef(new Animated.Value(0)).current
   useEffect(() => {
     Animated.timing(fill, {
@@ -29,7 +32,9 @@ export function TopBar({ scrolled, children }: { scrolled: boolean; children: Re
       >
         <Backdrop />
       </Animated.View>
-      <View style={[styles.bar, { paddingTop: top }]}>{children}</View>
+      <View style={[styles.bar, { paddingTop: top, left: sides.left, right: sides.right }]}>
+        {children}
+      </View>
     </>
   )
 }
@@ -47,8 +52,6 @@ const useStyles = themedStyles(({ color }) => ({
   bar: {
     position: "absolute",
     top: 0,
-    left: layout.topBarInset,
-    right: layout.topBarInset,
     flexDirection: "row",
     alignItems: "center",
     gap: space[16],
