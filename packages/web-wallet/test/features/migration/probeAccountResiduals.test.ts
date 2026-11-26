@@ -62,7 +62,6 @@ vi.mock("@obsidion/sdk", async (original) => ({
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: h.fetchSipaEvents,
   fetchHistoricalSipaResolverOperators: async () => [{ l2Address: h.resolverSender }],
-  resolverSelectionPolicy: () => ({ failOnAmbiguousMatch: true }),
   frozenSourceSummary: h.frozenSourceSummary,
   readSipaDepositsConsumed: h.readSipaDepositsConsumed,
   migrationRouteFor: h.route,
