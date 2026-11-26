@@ -1,12 +1,5 @@
 /** The activity's words, as the web wallet's rows and detail sheet say them. */
 export const copy = {
-  counterparty: {
-    deposit: "Deposit",
-    faucet: "Faucet",
-    unknown: "Unknown",
-    unknownSender: "Unknown sender",
-    tag: "@{tag}",
-  },
   status: {
     pending: "Pending",
     failed: "Failed",
@@ -14,7 +7,6 @@ export const copy = {
     sending: "Sending",
     receiving: "Receiving",
   },
-  amount: { detecting: "Detecting amount…", unknown: "—" },
   filters: { All: "All", Sent: "Sent", Received: "Received", Pending: "Pending" },
   type: { send: "Send", receive: "Receive" },
   title: { sent: "Sent", received: "Received" },

@@ -1,29 +1,29 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { EngineState } from "@obsidion/mobile-engine/protocol"
 import { screenFor, type AppScreen } from "./screen.ts"
+import type { WalletState } from "../engineClient/engineClient.ts"
 
 const page = {
-  protocol: 4,
+  protocol: 6,
   build: "b",
   network: "sandbox",
   threads: true,
   prover: "wasm",
   prefs: { hideBalances: false },
 } as const
-const LOADING: EngineState = { ...page, wallet: "loading" }
-const READY: EngineState = { ...page, wallet: "ready" }
-const FAILED: EngineState = { ...page, wallet: "failed", failure: { code: "config.invalid" } }
+const LOADING: WalletState = { ...page, wallet: "loading" }
+const READY: WalletState = { ...page, wallet: "ready" }
+const FAILED: WalletState = { ...page, wallet: "failed", failure: { code: "config.invalid" } }
 const account = { address: "0x1f" }
 const HOME: AppScreen = { name: "home", account }
 const WAY_IN: AppScreen = { name: "wayIn" }
 /** A page bundled from a build before the app's protocol, which posts no version. */
-const UNVERSIONED = { ...READY, account, protocol: undefined } as unknown as EngineState
-const NEWER = { ...READY, account, protocol: 5 } as unknown as EngineState
+const UNVERSIONED = { ...READY, account, protocol: undefined } as unknown as WalletState
+const NEWER = { ...READY, account, protocol: 7 } as unknown as WalletState
 /** A page from before a sign-in asked for the @tag its passkey lacks, which the app answers. */
-const OLDER = { ...READY, account, protocol: 3 } as unknown as EngineState
+const OLDER = { ...READY, account, protocol: 5 } as unknown as WalletState
 
-const cases: [what: string, state: EngineState | undefined, AppScreen][] = [
+const cases: [what: string, state: WalletState | undefined, AppScreen][] = [
   ["a page that has posted nothing", undefined, WAY_IN],
   ["a wallet that is starting", LOADING, WAY_IN],
   ["a wallet that failed to start", FAILED, WAY_IN],
@@ -32,8 +32,8 @@ const cases: [what: string, state: EngineState | undefined, AppScreen][] = [
   ["a signed-in account", { ...READY, account }, HOME],
   ["an account whose wallet is restarting", { ...LOADING, account }, HOME],
   ["a page with no protocol version", UNVERSIONED, { name: "outdated", protocol: undefined }],
-  ["a page of a newer protocol", NEWER, { name: "outdated", protocol: 5 }],
-  ["a page of an older protocol", OLDER, { name: "outdated", protocol: 3 }],
+  ["a page of a newer protocol", NEWER, { name: "outdated", protocol: 7 }],
+  ["a page of an older protocol", OLDER, { name: "outdated", protocol: 5 }],
 ]
 
 for (const [what, state, screen] of cases) {

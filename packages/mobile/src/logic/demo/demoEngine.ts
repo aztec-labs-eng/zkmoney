@@ -1,16 +1,19 @@
 import type {
   ActivityItem,
   BusyWork,
-  EngineAccount,
   EngineContact,
   EngineFailure,
   EngineMethod,
   EngineReply,
   EngineRequests,
-  EngineState,
   PaymentRunningStep,
 } from "@obsidion/mobile-engine/protocol"
-import type { EngineClient, EngineStore } from "../engineClient/engineClient.ts"
+import type {
+  EngineClient,
+  EngineStore,
+  WalletAccount,
+  WalletState,
+} from "../engineClient/engineClient.ts"
 import type { EnginePayment } from "../payment/payment.ts"
 import { copy } from "./demo.copy.ts"
 import { demoTag, readDemoScan } from "./demoScan.ts"
@@ -20,8 +23,10 @@ import {
   demoLink,
   demoState,
   FAILING_TAG,
+  figureOf,
   PEOPLE,
   recentTags,
+  titleOf,
 } from "./demoState.ts"
 
 /**
@@ -90,18 +95,18 @@ const saved = ({ tag, name, address }: EngineContact): EngineContact => ({ tag, 
  * call. A payment runs its steps on timers and moves the balance and the activity once it lands.
  */
 export function createDemoEngineClient(clock: DemoClock = realClock): EngineClient {
-  let state: EngineState = demoState(clock.now())
+  let state: WalletState = demoState(clock.now())
   /** A payment runs until it lands or fails: the page takes one at a time. */
   let paying = false
   /** Payments and links made so far, which number the next. */
   let made = 0
   const listeners = new Set<() => void>()
-  const set = (next: EngineState) => {
+  const set = (next: WalletState) => {
     state = next
     for (const listener of listeners) listener()
   }
-  const account = () => state.account as Required<EngineAccount>
-  const setAccount = (change: (current: Required<EngineAccount>) => EngineAccount) =>
+  const account = () => state.account as Required<WalletAccount>
+  const setAccount = (change: (current: Required<WalletAccount>) => WalletAccount) =>
     set({ ...state, account: change(account()) })
   const setContacts = (change: (all: readonly EngineContact[]) => EngineContact[]) =>
     setAccount((current) => {
@@ -137,7 +142,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     kind: BusyWork,
     { amount, note }: { amount: string; note?: string },
     tag: string | undefined,
-    listed: (at: number, figure: ActivityItem["amount"], id: number) => ActivityItem,
+    listed: (at: number, id: number) => ActivityItem,
   ) => {
     if (paying) refuse("operation.running", "a demo payment is on its way")
     const atomic = atomicOf(amount)
@@ -166,7 +171,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       // payment to, so the payment goes as its row arrives.
       step(undefined)
       setAccount((current) => {
-        const item = listed(clock.now(), { atomic: String(atomic), decimals: DECIMALS }, id)
+        const item = listed(clock.now(), id)
         const items = [{ ...item, ...(note && { note }) }, ...current.activity.items]
         return {
           ...current,
@@ -195,12 +200,13 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     async send(payment) {
       const payee = PEOPLE.find((p) => p.tag === demoTag(payment.tag))
       if (!payee) refuse("contact.unregistered", `nobody in the demo is @${payment.tag}`)
-      const { txHash } = await pay("send", payment, payee.tag, (ts, figure, id) => ({
+      const { txHash } = await pay("send", payment, payee.tag, (ts, id) => ({
         id: `demo-sent-${id}`,
         ts,
         direction: "out",
         pending: false,
-        amount: figure,
+        title: titleOf(payee.tag),
+        amount: figureOf(payment.amount, "-"),
         kind: "transfer",
         state: "success",
         counterparty: { tag: payee.tag, address: payee.address },
@@ -209,16 +215,16 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       return { txHash }
     },
     async createPaylink(payment) {
-      const { txHash, id } = await pay("createPaylink", payment, undefined, (ts, figure, id) => ({
+      const { txHash, id } = await pay("createPaylink", payment, undefined, (ts, id) => ({
         id: `demo-link-${id}`,
         ts,
         direction: "out",
         pending: false,
-        amount: figure,
+        title: "Sent via paylink",
+        amount: figureOf(payment.amount, "-"),
         kind: "paylink",
         state: "success",
         created: true,
-        title: "Sent via paylink",
         label: "Unclaimed",
         url: demoLink("paylink", id),
         claimableUntil: Math.floor((ts + CLAIMABLE_MS) / 1000),
@@ -275,7 +281,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     requestSigned: (method, params) => answer(method, params),
     requestCreating: async () => ({ ok: false, failure: REFUSED }),
     passkeyDomain: undefined,
-    // ponytail: the demo serves no Store: its screens read EngineState and `payment`.
+    // ponytail: the demo serves no Store: its screens read WalletState and `payment`.
     store: () => ({ get: () => undefined, subscribe: () => () => {} }),
     payment: paymentStore,
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
