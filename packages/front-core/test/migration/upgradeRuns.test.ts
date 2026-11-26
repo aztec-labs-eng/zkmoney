@@ -105,7 +105,7 @@ describe("upgrade runs", () => {
       ["funded", "Receiving"],
       ["broadcast", "Receiving"],
       ["sweeping", "Receiving"],
-      ["pendingClaim", "Crediting"],
+      ["pendingClaim", "Updating balance"],
       ["claimed", "Completed"],
       ["recoverable", "Needs recovery"],
       ["recovered", "Recovered"],

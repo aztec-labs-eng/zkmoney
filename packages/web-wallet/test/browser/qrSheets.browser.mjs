@@ -57,9 +57,9 @@ const sheets = [
       await page.locator(".ww-shell").waitFor({ state: "visible" })
       await page.goto(`${base.origin}/deposit?flowFixture=success`, { waitUntil: "domcontentloaded" })
       await page.locator(".ww-deposit-disclaimer").waitFor({ state: "visible" })
-      await page.getByRole("button", { name: "Got it!" }).click()
+      await page.getByRole("button", { name: "Got it" }).click()
       await page.getByRole("button", { name: "Show" }).click()
-      await dialogFor(page, "One-time deposit address").getByRole("button", { name: "Got it!" }).click()
+      await dialogFor(page, "One-time deposit address").getByRole("button", { name: "Got it" }).click()
     },
   },
   {
@@ -71,7 +71,7 @@ const sheets = [
       await external.click()
       await dialogFor(page, "Pay with an Ethereum wallet").getByRole("button", { name: "Show", exact: true }).click()
       // The link's own address has no proven portal, so its capacity warning comes first.
-      await dialogFor(page, "Network capacity").getByRole("button", { name: "Got it!" }).click()
+      await dialogFor(page, "Network capacity").getByRole("button", { name: "Got it" }).click()
     },
   },
 ]

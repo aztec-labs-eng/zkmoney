@@ -111,13 +111,13 @@
     {
       "action": "waitFor",
       "role": "button",
-      "name": "Open transaction details",
+      "name": "Open payment details",
       "first": true
     },
     {
       "action": "click",
       "role": "button",
-      "name": "Open transaction details",
+      "name": "Open payment details",
       "first": true
     },
     {

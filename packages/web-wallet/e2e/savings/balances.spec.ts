@@ -147,7 +147,7 @@ async function move(
     .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Wallet" })
     .first()
     .click()
-  const sheet = page.getByRole("dialog", { name: "Move funds" })
+  const sheet = page.getByRole("dialog", { name: "Move money" })
   await sheet.getByRole("textbox", { name: "Amount to move" }).fill(typed)
   await sheet.getByRole("button", { name: "Review" }).click()
   if (direction === "in")

@@ -112,6 +112,8 @@ export function ProtocolFeeNote({ fee, beneficiary }: { fee?: bigint; beneficiar
   )
 }
 
+const HIGH_NETWORK_FEE = "Ethereum network fees are over 20% of this amount"
+
 export function SwapGasWarning({
   state,
   amountAtomic,
@@ -121,7 +123,7 @@ export function SwapGasWarning({
 }) {
   if (!swapTipIsHigh(state, amountAtomic)) return null
   return (
-    <Warning title="L1 gas is over 20% of this amount">
+    <Warning title={HIGH_NETWORK_FEE}>
       It costs the same whatever you withdraw, so a larger amount loses less of it. Withdrawing DAI
       costs less.
     </Warning>

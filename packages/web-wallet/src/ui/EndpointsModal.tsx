@@ -15,8 +15,7 @@ export { customEndpointsLabel } from "./endpointsEditor"
 
 /** The config field each dialed default comes from; the old network's node shows no host. */
 const CONFIG_KEYS = { node: "nodeUrl", l1Rpc: "l1RpcUrl", enclave: "enclaveUrl" } as const
-const BUSY =
-  "A transaction is still being sent, and saving reloads the wallet. Wait for it to finish."
+const BUSY = "A payment is still being sent, and saving reloads the wallet. Wait for it to finish."
 
 type EndpointsModalProps = { config: WebWalletConfig; onClose: () => void; reload?: () => void }
 

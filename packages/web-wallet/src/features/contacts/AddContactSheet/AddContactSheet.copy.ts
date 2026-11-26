@@ -23,8 +23,8 @@ export default {
     results: "Search results",
     lookingUp: "Looking up…",
     network: "zk.money",
-    notFound: "User not found",
-    notFoundHint: "To find a user type full @tag",
+    notFound: "No one found",
+    notFoundHint: "Type their full @tag to find them",
     // Proposed copy, pending review.
     saved: "Already in your contacts",
     reserved: "@{tag} is reserved",

@@ -32,7 +32,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog:modal >> role=button[name=\"Sweep now\"]",
+      "selector": "dialog:modal >> role=button[name=\"Finish deposit\"]",
       "state": "detached"
     },
     {
@@ -46,12 +46,12 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog:modal >> role=button[name=\"Sweep now\"]"
+      "selector": "dialog:modal >> role=button[name=\"Finish deposit\"]"
     },
     {
       "action": "screenshot",
       "file": "sweep-offered.png",
-      "state": "Check again reads capacity: the open sheet now offers Sweep now beside recovery"
+      "state": "Check again reads capacity: the open sheet now offers Finish deposit beside recovery"
     },
     {
       "action": "press",
@@ -77,7 +77,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog:modal >> role=button[name=\"Sweep now\"]",
+      "selector": "dialog:modal >> role=button[name=\"Finish deposit\"]",
       "state": "detached"
     },
     {

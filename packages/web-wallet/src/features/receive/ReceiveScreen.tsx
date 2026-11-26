@@ -252,7 +252,7 @@ export function ReceiveScreen() {
                   value={shortLink.qrUrl ?? code.url}
                   mark={<BrandTile />}
                   busy={publishing}
-                  label="Your pay code"
+                  label="Your QR code"
                 />
               )
             }

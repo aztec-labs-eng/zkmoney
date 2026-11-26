@@ -56,7 +56,7 @@ function Thanks({ onClose }: { onClose: () => void }) {
     <>
       <div className="ww-feedback__thanks" role="status">
         <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
-        <span>Got it.</span>
+        <span>Sent. Thank you.</span>
       </div>
       <PrimaryGradientButton title="Done" onClick={onClose} />
     </>
@@ -66,7 +66,7 @@ function Thanks({ onClose }: { onClose: () => void }) {
 function SendFailed() {
   return (
     <p className="ww-feedback__error" role="alert">
-      Couldn't send — please try again.
+      Couldn't send. Try again.
     </p>
   )
 }
@@ -200,7 +200,7 @@ export function BugReportModal({ onClose, ...usageData }: { onClose: () => void 
           </div>
           {status === "failed" && <SendFailed />}
           <PrimaryGradientButton
-            title="Submit"
+            title="Send report"
             isLoading={status === "sending"}
             isDisabled={!text.trim()}
             onClick={submit}

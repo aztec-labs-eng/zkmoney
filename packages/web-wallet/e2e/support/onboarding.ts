@@ -106,7 +106,7 @@ export async function onboard(
   },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "You're in" })).toBeVisible({
     timeout: FIRST_LOAD_MS,
   })
   // The claim-link handle prefills the input; Unlock access adopts it directly and the claim
@@ -167,7 +167,7 @@ export async function onboard(
   await expect(consent).toBeVisible({ timeout: flowTimeout })
   await page
     .getByRole("button", {
-      name: (opts?.consent ?? "decline") === "grant" ? "Share anonymous data" : "No thanks",
+      name: (opts?.consent ?? "decline") === "grant" ? "Share usage data" : "No thanks",
     })
     .click()
   // The dialog closes once the answer is stored; a reload before that loses it.

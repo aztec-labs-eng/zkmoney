@@ -109,7 +109,7 @@ function FreshAddressHowTo() {
             ))}
           </div>
           <p className="ww-sheet__note">
-            A new account in a wallet you already own is fine: onchain it has no history. Your main
+            A new account in a wallet you already own is fine: onchain it has no activity. Your main
             account does.
           </p>
         </div>

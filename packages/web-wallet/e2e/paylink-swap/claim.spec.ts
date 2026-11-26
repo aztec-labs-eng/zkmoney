@@ -49,7 +49,7 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
     await openCreatePaymentLink(page)
     await page.getByLabel("Amount", { exact: true }).fill("20")
     await page.getByRole("button", { name: "Next" }).click()
-    await page.getByRole("button", { name: "Confirm", exact: true }).click()
+    await page.getByRole("button", { name: "Review", exact: true }).click()
     await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
     await page.getByTestId("paylink-create").click()
     await raceErrorModal(page, "Date created")

@@ -40,7 +40,7 @@ function waitLabel(seconds: bigint): string {
   return rest ? `about ${hours} h ${rest} min` : `about ${hours} h`
 }
 
-const FUNDS_STAY = "Your funds remain at your Ethereum deposit address."
+const FUNDS_STAY = "Your money stays at your Ethereum deposit address."
 
 /** What a remembered blocker established, for a read that cannot confirm it. Only a capacity wait can clear. */
 const LAST_KNOWN: Record<SipaSweepBlocker["kind"], string> = {
@@ -60,7 +60,7 @@ export function processingCopy(state: SipaProcessingState, symbol: string): Proc
   // A blocker survives a read that cannot confirm it is gone; say why the sweep still waits.
   if (blocker && !isBlockerKind(state.reason.kind)) {
     copy.lines.push(
-      `${LAST_KNOWN[blocker.kind]}, so the manual sweep stays unavailable${
+      `${LAST_KNOWN[blocker.kind]}, so finishing it yourself stays unavailable${
         blocker.kind === "capacity" ? " until a new reading shows enough" : ""
       }.`,
     )
@@ -102,7 +102,7 @@ function reasonCopy(state: SipaProcessingState, symbol: string): ProcessingCopy 
       return {
         headline,
         funds: FUNDS_STAY,
-        lines: [need, ...refill, "When capacity is available you can sweep it yourself."],
+        lines: [need, ...refill, "When capacity is available you can finish it yourself."],
         checkedAt: reason.observedAt,
         canCheckAgain: true,
       }
@@ -119,7 +119,7 @@ function reasonCopy(state: SipaProcessingState, symbol: string): ProcessingCopy 
             reason.decimals,
           )}. Waiting won't change this.`,
         ],
-        funds: `${FUNDS_STAY} Only a recovery can move them.`,
+        funds: `${FUNDS_STAY} Only a recovery can move it.`,
         checkedAt: reason.observedAt,
         canCheckAgain: false,
       }
@@ -129,7 +129,7 @@ function reasonCopy(state: SipaProcessingState, symbol: string): ProcessingCopy 
         lines: [
           "This deposit is larger than the network can process in one deposit. Waiting won't change this.",
         ],
-        funds: `${FUNDS_STAY} Only a recovery can move them.`,
+        funds: `${FUNDS_STAY} Only a recovery can move it.`,
         canCheckAgain: false,
       }
     case "processing":

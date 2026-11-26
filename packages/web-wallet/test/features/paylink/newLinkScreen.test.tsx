@@ -145,7 +145,7 @@ describe("NewLinkScreen", () => {
       await act(async () => button("Next")?.click())
       await act(async () => toggle()?.click())
       expect(toggle()?.getAttribute("aria-checked")).toBe("false")
-      await act(async () => button("Confirm")?.click())
+      await act(async () => button("Review")?.click())
       await act(async () => button("Create paylink")?.click())
       expect(createSponsoredLink).toHaveBeenCalledOnce()
       expect(sentTag()).toBeUndefined()

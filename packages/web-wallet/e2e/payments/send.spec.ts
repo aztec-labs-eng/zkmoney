@@ -61,8 +61,8 @@ async function sendToTag(page: Page, tag: string, amount: number) {
   await page.getByRole("main").getByRole("button", { name: "Send", exact: true }).click()
   await page.getByLabel("Amount", { exact: true }).fill(String(amount))
   await page.getByLabel("Add note (optional)").fill("e2e dinner")
-  await page.getByRole("button", { name: "Send funds" }).click()
-  const confirm = page.getByRole("button", { name: "Confirm & send" })
+  await page.getByRole("button", { name: "Send money" }).click()
+  const confirm = page.getByRole("dialog").getByRole("button", { name: "Send", exact: true })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
 }
@@ -100,7 +100,7 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
 
   // ...and the feed carries one outgoing row, for that person and that amount.
   await navigateTo(page, "Activity")
-  const rows = page.getByRole("main").getByRole("button", { name: "Open transaction details" })
+  const rows = page.getByRole("main").getByRole("button", { name: "Open payment details" })
   await expect(rows.filter({ hasText: recipientTag })).toContainText(`-$${SEND_AMOUNT}.00`, {
     timeout: 60_000,
   })

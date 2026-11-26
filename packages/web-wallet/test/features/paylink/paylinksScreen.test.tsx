@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { Network } from "@obsidion/sdk"
 import { PaylinkEntry } from "../../../src/features/paylink/PaylinksScreen/PaylinksScreen"
 import type { RowItem } from "../../../src/ui/screens/activityView"
+import rowCopy from "../../../src/ui/activity/ActivityRow.copy"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -92,9 +93,9 @@ describe("PaylinkEntry", () => {
     },
   )
 
-  it("names the action Reclaim funds when the engine offers a reclaim", async () => {
+  it("names the action Reclaim money when the engine offers a reclaim", async () => {
     await render(link("reclaim"), fakeHost().host)
-    expect(button("Reclaim funds")).toBeDefined()
+    expect(button(rowCopy.action.reclaim)).toBeDefined()
     expect(button("Cancel")).toBeUndefined()
   })
 

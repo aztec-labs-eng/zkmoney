@@ -13,6 +13,7 @@ import type { WithdrawalRecord } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
+import { STAGE_LABEL } from "../../../src/features/withdraw/ManualExitSheet"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
@@ -309,7 +310,7 @@ describe("WithdrawalExitModal", () => {
     it("offers a way back after 30 seconds, and a late rejection reports nothing", async () => {
       const held = atPrompt()
       await finalize()
-      expect(container.textContent).toContain("Approve the transaction in your wallet")
+      expect(container.textContent).toContain(STAGE_LABEL.signing)
       await act(async () => vi.advanceTimersByTime(29_999))
       expect(note()).toBeNull()
       await act(async () => vi.advanceTimersByTime(1))

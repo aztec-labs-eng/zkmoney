@@ -421,8 +421,8 @@ export async function runBurn<R extends BurnResult>(
       throw new PendingTxConflictError(
         conflict,
         earlier
-          ? "An earlier withdrawal of these funds is still pending. It is back in your activity."
-          : "These funds are held by a transaction that is still pending. Try again once it finishes.",
+          ? "An earlier withdrawal of this money is still pending. It is back in your Activity."
+          : "This money is held by a payment that is still pending. Try again once it finishes.",
         err,
       )
     }

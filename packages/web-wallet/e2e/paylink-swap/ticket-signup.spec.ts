@@ -40,7 +40,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
   await page.getByLabel("Amount", { exact: true }).fill("20")
   await page.getByLabel("Add note (optional)").fill("golden ticket")
   await page.getByRole("button", { name: "Next" }).click()
-  await page.getByRole("button", { name: "Confirm", exact: true }).click()
+  await page.getByRole("button", { name: "Review", exact: true }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
   await raceErrorModal(page, "Date created")
@@ -78,7 +78,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     await expect(visitor.getByTestId("phone-steps")).toBeVisible({ timeout: 60_000 })
     await expect(visitor.getByRole("heading", { name: "Get instant access" })).toHaveCount(0)
     // Continue opens the browser's prompt with no second sheet between.
-    await expect(visitor.getByRole("button", { name: "Create account with passkey" })).toHaveCount(
+    await expect(visitor.getByRole("button", { name: "Create account", exact: true })).toHaveCount(
       0,
     )
     await continuePastPhoneSteps(visitor)

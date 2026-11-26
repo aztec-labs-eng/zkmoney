@@ -1,6 +1,6 @@
 export default {
   title: "Add a backup passkey",
-  lead: "A backup passkey lets you recover your funds if you lose access to your sign-up passkey.",
+  lead: "A backup passkey lets you get back into your account if you lose your first one.",
   back: "Back",
   cost: "Cost",
   costValue: "About {amount}",
@@ -27,13 +27,13 @@ export default {
     finishDetail: "We'll remind you on Home",
   },
   links: {
-    one: "Your open payment link will be cancelled",
-    oneDetail: "Its funds move with your balance.",
-    many: "Your {count} open payment links will be cancelled",
-    manyDetail: "Their funds move with your balance.",
+    one: "Your open paylink will be cancelled",
+    oneDetail: "The money in it moves with your balance.",
+    many: "Your {count} open paylinks will be cancelled",
+    manyDetail: "The money in them moves with your balance.",
   },
   // Opens the picker.
-  choose: "Choose where to save it",
+  choose: "Choose a place",
   // Opens the browser's passkey prompt where there is no picker.
   continue: "Continue",
 } as const

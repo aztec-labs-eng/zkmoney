@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  DESKTOP_REQUEST_SUPERSEDED,
   DesktopBridgeUpdateRequiredError,
   DesktopRecheckTimeoutError,
   DesktopSendOpenError,
@@ -119,7 +120,7 @@ describe("submitViaDesktopBridge without a recheck", () => {
     statuses = [{ state: "superseded" }]
     const error = await settle(submitViaDesktopBridge(params)).catch((e: unknown) => e)
     expect(error).not.toBeInstanceOf(DesktopSendUnresolvedError)
-    expect((error as Error).message).toBe("This transaction request was replaced by a newer one")
+    expect((error as Error).message).toBe(DESKTOP_REQUEST_SUPERSEDED)
   })
 })
 

@@ -64,7 +64,7 @@ async function openSource(ws: WithdrawableSource) {
   const session = await ws.open()
   if (!(session.source instanceof FrozenMetadataMigrationSource))
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("This version's funds can't be withdrawn yet")
+    throw new Error("Money on this version can't be withdrawn yet") // debt-check-ignore: copy sweep AZT-354 reworded an existing message
   return session.source
 }
 

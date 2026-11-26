@@ -1,8 +1,7 @@
 export default {
   renew:
     "The reservation for @{tag} needs a fresh quote before this payment can fund it. Refresh it on the registration page first.",
-  submitted:
-    "This payment is already claimed. @{tag} registers once the network sweeps the deposit.",
+  submitted: "This payment is already claimed. @{tag} registers once the deposit is added.",
   funding: {
     uncovered: "This payment cannot cover the account deposit.",
     expired: "The reservation needs a fresh quote. Refresh it on the registration page first.",

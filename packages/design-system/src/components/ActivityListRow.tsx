@@ -43,7 +43,7 @@ export const STATUS_STYLE = {
   "Deposit failed": "failed",
   "Expired": "failed",
   "Needs recovery": "failed",
-  "Funds not sent": "failed",
+  "Money not sent": "failed",
   "Cancelled": "cancelled",
   "Recovered": "cancelled",
   "Reclaimed": "cancelled",
@@ -66,9 +66,9 @@ export const STATUS_STYLE = {
   "Waiting for approval": "pending",
   "Approved": "pending",
   // A deposit on its way in.
-  "Awaiting funds": "pending",
+  "Waiting for deposit": "pending",
   "Receiving": "pending",
-  "Crediting": "pending",
+  "Updating balance": "pending",
   // A paylink refund on its way back to the creator.
   "Cancelling": "pending",
   "Reclaiming": "pending",

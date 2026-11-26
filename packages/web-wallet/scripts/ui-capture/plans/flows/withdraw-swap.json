@@ -73,7 +73,7 @@
     },
     {
       "action": "click",
-      "selector": "[role=\"group\"][aria-label=\"ETH for gas\"] button:has-text(\"None\")"
+      "selector": "[role=\"group\"][aria-label=\"ETH for network fees\"] button:has-text(\"None\")"
     },
     {
       "action": "click",

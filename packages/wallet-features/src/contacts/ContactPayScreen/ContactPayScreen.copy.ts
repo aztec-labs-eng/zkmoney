@@ -1,13 +1,13 @@
 export default {
   title: {
-    pay: "Pay",
+    pay: "Send",
     send: "Send",
     request: "Request",
   },
   requestSent: "Request sent",
   sendingRequest: "Sending request…",
   tag: "@{handle}.zk.money",
-  notFound: "Contact not found.",
+  notFound: "No one found with this @tag. Check the spelling, since a @tag must match exactly.",
   checking: "Checking @{handle}…",
   payTag: "Pay @{handle}",
   payExternal: "Pay with an Ethereum wallet instead",

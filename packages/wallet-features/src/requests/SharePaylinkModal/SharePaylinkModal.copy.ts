@@ -1,11 +1,11 @@
 export default {
   cancelRequest: "Cancel request",
-  shareTitle: "Payment request",
+  shareTitle: "Request link",
   ready: "Your request link is ready",
   title: "Request link",
   nextStepAmount: "Share it with whoever owes you {amount}.",
   nextStep: "Share it with whoever owes you.",
-  copied: "Copied!",
+  copied: "Copied",
   share: "Share",
   copyLink: "Copy link",
   notShareable: "This older request cannot be shared again.",

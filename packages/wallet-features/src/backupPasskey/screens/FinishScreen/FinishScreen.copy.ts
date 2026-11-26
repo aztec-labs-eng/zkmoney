@@ -2,7 +2,7 @@ export default {
   title: "Approve to finish",
   // The button that asks for the approval, and `finishTitle` the same words as its sheet's
   // title, where the word joiner keeps a balanced title from breaking at "sign-".
-  finish: "Finish with sign-up passkey",
+  finish: "Finish with passkey",
   finishTitle: "Finish with sign-\u2060up passkey",
   lead: {
     one: "Almost there. Confirm once more with the passkey you signed up with.",
@@ -22,7 +22,7 @@ export default {
     title: "Finishing your backup",
     lead: "Almost there. You can close the tab. We'll keep working on it.",
     detail: "Getting the last step ready",
-    linkExpiring: "A paylink is about to expire. Its funds come back to you once it does.",
+    linkExpiring: "A paylink is about to expire. The money comes back to you when it does.",
     // Proposed copy, pending review.
     keepOpen: {
       one: "Keep this open. 1 more approval to go.",
@@ -35,7 +35,7 @@ export default {
   rows: {
     link: "Take back 1 paylink",
     links: "Take back {count} paylinks",
-    funds: "Move your funds",
+    funds: "Move your money",
     main: "Main Account",
     savings: "Savings",
     other: "Other balance",

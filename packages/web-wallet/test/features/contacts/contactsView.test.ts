@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { Contact, ContactRow, InlineResolveResult } from "@obsidion/front-core"
 import {
   addressKindLabel,
+  PENDING_HANDSHAKE_LABEL,
   contactDetail,
   filterContacts,
   findContactEntry,
@@ -126,7 +127,7 @@ describe("findContactEntry / addressKindLabel", () => {
 
   it("labels routable L2, pending-handshake, and L1 kinds distinctly", () => {
     expect(addressKindLabel(l2)).toBe("zk.money (Aztec L2)")
-    expect(addressKindLabel(pending)).toBe("Handshake pending — not yet payable")
+    expect(addressKindLabel(pending)).toBe(PENDING_HANDSHAKE_LABEL)
     expect(addressKindLabel(l1)).toBe("Ethereum wallet (L1)")
   })
 

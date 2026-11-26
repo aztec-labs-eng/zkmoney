@@ -6,8 +6,8 @@ export default {
   quoting: "…",
   bridgeTitle: "Claim to a wallet on {chain}",
   searchChains: "Search chains",
-  chainsSection: "Where the funds land",
-  directDetail: "Direct withdrawal · no bridge fee",
+  chainsSection: "Where the money goes",
+  directDetail: "Direct withdrawal · no extra fee",
   emailFailed: "Email verification failed",
   swapUnavailable: "Swap unavailable",
   confirm: {
@@ -43,7 +43,7 @@ export default {
   checkAddress: "Check the address. External claims can't be undone.",
   emailStage: {
     signingIn: "Verify your email in the Google window",
-    proving: "Proving your email — this can take a minute",
+    proving: "Checking your email. This can take a minute.",
   },
   belowDirectFloor: "This link holds too little to cover the withdrawal fee.",
   emailVerified: "Email verified for this Ethereum address.",

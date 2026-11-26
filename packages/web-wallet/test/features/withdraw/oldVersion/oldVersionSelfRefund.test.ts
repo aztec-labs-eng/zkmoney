@@ -110,7 +110,7 @@ describe("processing an old-version refund from the user's wallet", () => {
 
   it.each([
     ["a relayer ran it meanwhile", true, /A relayer sent this withdrawal first/],
-    ["nothing ran", false, /reverted, so nothing moved/],
+    ["nothing ran", false, /didn't go through, so nothing moved/],
   ])("explains a reverted transaction when %s", async (_, ran, message) => {
     channel.waitForReceipt.mockImplementationOnce(async () => {
       ranOnL1 = ran

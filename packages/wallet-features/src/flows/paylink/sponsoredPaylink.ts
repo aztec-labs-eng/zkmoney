@@ -721,7 +721,7 @@ export async function voucherAvailable(
 /** An email-locked link, or an email lock at creation, while the build's `emailLocked` is off. */
 export class EmailPaylinkUnsupportedError extends Error {
   constructor() {
-    super("Email-locked payment links aren't supported in this wallet.")
+    super("Email-locked paylinks aren't supported in this wallet.")
     this.name = "EmailPaylinkUnsupportedError"
   }
 }
@@ -779,9 +779,7 @@ async function createSponsoredLinkFlow(
     )
     if (!registryAddress) {
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(
-        "Identity registry not available — email links can't be created on this network",
-      )
+      throw new Error("Email paylinks can't be created on this network.")
     }
     emailInit = { address: email, registryAddress, vkeyHash: Fr.fromString(ZKJWT_VKEY_HASH) }
   }
@@ -978,7 +976,7 @@ async function claimSponsoredLinkFlow(
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("This link is locked to an email — sign in first to prove ownership")
+    throw new Error("This link is locked to an email. Sign in with that email first.")
   }
   // The operation's row is up already; the note read fills it in. The payload names the link, so
   // every failure after it, the voucher's refusal included, is the link's claim's.

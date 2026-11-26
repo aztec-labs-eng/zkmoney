@@ -5,7 +5,7 @@ export default {
   newPaylink: "New paylink",
   emptyTitle: "No payments waiting",
   // Proposed copy, pending review.
-  emptyBody: "When you send funds by link, it stays here until the other person claims it.",
+  emptyBody: "When you send money by paylink, it stays here until the other person claims it.",
   // Proposed copy, pending review.
   label: "Unclaimed paylinks",
 } as const

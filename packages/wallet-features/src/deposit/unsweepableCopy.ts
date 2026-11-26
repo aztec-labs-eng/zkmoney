@@ -42,10 +42,10 @@ export function unsweepableCopy(
   const forwarded = feeKnown ? grossAtomic - feeAtomic : grossAtomic
   // The note's message secret is half the recovery key: without it nothing can sign the exit.
   const recovery = record.messageSecret
-    ? "recover the funds by sending them back out to an Ethereum address you control."
+    ? "recover the money by sending it back out to an Ethereum address you control."
     : undefined
   const undiscovered =
-    "Recovering the funds needs details this wallet hasn't discovered yet. Check back later."
+    "Recovering the money needs details this wallet hasn't discovered yet. Check back later."
   if (nativeEth) {
     const cause =
       "This deposit address received ETH, which can't be moved into your private balance."

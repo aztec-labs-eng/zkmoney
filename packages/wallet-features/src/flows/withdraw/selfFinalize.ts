@@ -42,7 +42,7 @@ import type { WithdrawSession } from "./withdrawGateway"
 
 /** Said whenever the withdrawal turns out to be released already, from either check. */
 const ALREADY_RELEASED =
-  "A relayer finalized this withdrawal first and the funds have already reached the recipient. Refresh to see it complete."
+  "A relayer finalized this withdrawal first and the money has already reached the recipient. Refresh to see it complete."
 
 /** The wallet the finalization needs, held in React context rather than reachable from a module. */
 export interface FinalizeWallet {
@@ -178,7 +178,7 @@ export async function selfFinalizeWithdrawal(
     }
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
-      `Finalization transaction ${hash} reverted, so nothing moved and the withdrawal is still finalizable. Try again in a little while.`,
+      "It didn't go through, so nothing moved and the withdrawal can still be finalized. Try again in a little while.",
     )
   }
   // Deliberately phase-preserving: only the tracker's `isSpent` pass may write `done`, and it needs

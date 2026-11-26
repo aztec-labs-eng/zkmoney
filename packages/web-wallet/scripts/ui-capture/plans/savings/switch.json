@@ -8,15 +8,15 @@
     {
       "action": "screenshot",
       "file": "switch-page.png",
-      "state": "Two vaults that switch: the move out reads Move funds"
+      "state": "Two vaults that switch: the move out reads Move money"
     },
-    { "action": "click", "role": "button", "name": "Move funds", "exact": true },
+    { "action": "click", "role": "button", "name": "Move money", "exact": true },
     { "action": "fill", "label": "Amount to move", "value": "100" },
     { "action": "waitFor", "selector": "dialog button:has-text(\"Review\"):enabled" },
     {
       "action": "screenshot",
       "file": "switch-to-main.png",
-      "state": "Move funds: From the USDC vault, To Wallet, in the transfer widget"
+      "state": "Move money: From the USDC vault, To Wallet, in the transfer widget"
     },
     { "action": "click", "testId": "move-change-to" },
     { "action": "waitFor", "selector": "[role=listbox]" },
@@ -57,7 +57,7 @@
       "path": "/savings?demo=fresh&flowFixture=success&savingsFixture=switchUnworded"
     },
     { "action": "waitFor", "selector": "[data-testid=savings-holdings][data-hydrated]" },
-    { "action": "click", "role": "button", "name": "Move funds", "exact": true },
+    { "action": "click", "role": "button", "name": "Move money", "exact": true },
     { "action": "fill", "label": "Amount to move", "value": "100" },
     { "action": "waitFor", "selector": "dialog button:has-text(\"Review\"):enabled" },
     {

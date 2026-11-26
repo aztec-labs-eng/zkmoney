@@ -1,6 +1,6 @@
 export default {
   decline: "Decline",
-  label: "Payment request",
+  label: "Request",
   youOwe: "You owe",
   notContact: "{handle} is not in your contacts",
   notContactWarning:

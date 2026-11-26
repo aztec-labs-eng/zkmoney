@@ -51,7 +51,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog:modal >> role=button[name=\"Sweep now\"]",
+      "selector": "dialog:modal >> role=button[name=\"Finish deposit\"]",
       "state": "detached"
     },
     {

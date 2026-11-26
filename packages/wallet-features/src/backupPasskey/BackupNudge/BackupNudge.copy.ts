@@ -1,7 +1,7 @@
 export default {
   oneKey: {
     title: "Protect your account",
-    body: "Add a second passkey on another device so you can always recover your funds.",
+    body: "Add a second passkey on another device, so you can get back into your account if you lose this one.",
   },
   oneDevice: {
     title: "Protect your account",
@@ -24,16 +24,16 @@ export default {
     body: "The network is confirming it.",
     left: "About {minutes} min left. You can close the tab in the meantime.",
     almost: "Almost done.",
-    delayed: "This is taking longer than usual. Your funds are safe.",
+    delayed: "This is taking longer than usual. Your money is safe.",
     view: "View",
   },
   // Proposed copy, pending review.
   moveFunds: {
-    title: "Finish moving your funds",
-    body: "Some funds are still at your earlier address.",
+    title: "Finish moving your money",
+    body: "Some of your money is still at your earlier address.",
     continue: "Continue",
   },
-  add: "Add a backup passkey",
+  add: "Add backup passkey",
   notNow: "Not now",
   // Proposed copy, pending review.
   badge: "Your account has no backup passkey",

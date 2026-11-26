@@ -191,7 +191,7 @@ const render = async (
 const addressButton = () => document.querySelector<HTMLButtonElement>(`button[title="${SIPA}"]`)
 const gotIt = () =>
   [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
-    b.textContent?.includes("Got it!"),
+    b.textContent?.includes("Got it"),
   )!
 const capacityWarning = () => document.querySelector("[data-testid='address-capacity-warning']")
 const panel = () => document.querySelector("[data-testid='funding-capacity-panel']")
