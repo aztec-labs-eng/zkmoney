@@ -39,7 +39,6 @@ export default {
   accountReady: {
     title: "Your account is ready",
     lead: "Either passkey opens your wallet. If you lose one, use the other.",
-    onAccount: "On this account",
     signup: "Sign-up passkey",
     backup: "Backup passkey",
   },
