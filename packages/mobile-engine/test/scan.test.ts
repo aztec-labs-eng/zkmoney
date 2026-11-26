@@ -1,5 +1,6 @@
 import {
   createContacts,
+  encodeInline,
   encodeRequestInline,
   memoryBackend,
   openDatabase,
@@ -19,6 +20,15 @@ const REQUEST = encodeRequestInline({
   tokenAddress: `0x${"1b".repeat(32)}`,
 })
 
+const CONNECT = encodeInline({
+  version: "1.0:testnet",
+  kind: "handshake",
+  tag: "alice",
+  l2Address: `0x${"12".repeat(32)}`,
+  xmtpHandle: `0x${"23".repeat(20)}`,
+  uuid: "a1b2c3d4-e5f6-4a7b-89ab-cdef01234567",
+})
+
 async function read(text: string) {
   const book = createContacts({ db: openDatabase(memoryBackend()), now: () => 1 })
   await book.addEntry({ name: "bob", tag: "bob", address: BOB })
@@ -35,6 +45,7 @@ describe("readScan", () => {
     ],
     [`https://wallet.zk.money/link#${PAYLINK}`, { kind: "paylink", fragment: PAYLINK }],
     [REQUEST, { kind: "request", fragment: REQUEST }],
+    [`https://wallet.zk.money/connect#${CONNECT}`, { kind: "connect", packet: CONNECT }],
     ["bob", { kind: "contact", id: "bob" }],
     [BOB, { kind: "contact", id: "bob" }],
   ])("reads %s as the web wallet routes it", async (text, reading) => {
