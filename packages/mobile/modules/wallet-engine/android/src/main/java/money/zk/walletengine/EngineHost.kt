@@ -214,6 +214,8 @@ internal class EngineHost(activity: Activity) {
     val origin = setOf(EnginePage.ORIGIN)
     WebViewCompat.addWebMessageListener(this, CHANNEL, origin, this@EngineHost::hear)
     WebViewCompat.addDocumentStartJavaScript(this, handlers(prover), origin)
+    val isolated = page.isolate(this)
+    if (debug) Log.i(TAG, "[wallet page] cross-origin isolation ${if (isolated) "allowed" else "not supported"}")
     loadUrl(EnginePage.START)
   }
 
