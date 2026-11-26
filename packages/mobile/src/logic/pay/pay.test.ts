@@ -87,6 +87,10 @@ test("a lookup's reply says whether the tag can be paid, and which account it na
       { ok: true, value: { tag: "bob", payable: false } },
       { status: "unknown", tag: "bob", typed: "bob" },
     ],
+    [
+      { ok: true, value: { tag: "bob", payable: false, notUpgraded: true } },
+      { status: "notUpgraded", tag: "bob", typed: "bob" },
+    ],
     [{ ok: false, failure: { code: "name.invalid" } }, { status: "invalid" }],
     [
       { ok: false, failure: { code: "wallet.notReady" } },

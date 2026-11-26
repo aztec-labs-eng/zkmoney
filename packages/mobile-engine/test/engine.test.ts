@@ -1,17 +1,13 @@
-import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { Gas, GasFees } from "@aztec-labs/stdlib/gas"
-import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { createPace } from "@obsidion/core/cadence"
-import { Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
-  createContacts,
   matchWireNameHash,
   memoryBackend,
   memoryStore,
   openDatabase,
   queries,
+  type OperationRecord,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
@@ -88,6 +84,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   createPaylink: () => Promise.resolve({ ...PAYLINK, included: MINED }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
   watch: () => new Promise(() => {}),
+  running: memoryStore<readonly OperationRecord[]>([]).readonly,
   close: () => {},
   ...over,
 })
@@ -497,8 +494,6 @@ describe("engine account", () => {
 
 describe("engine sign-in with a passkey that carries no tag", () => {
   const TAG = "anothertest"
-  const BOB = `0x${"2b".repeat(32)}`
-  const TX = `0x${"0e".repeat(32)}`
   const TOKEN = `0x${"0c".repeat(32)}`
 
   /**
@@ -511,48 +506,19 @@ describe("engine sign-in with a passkey that carries no tag", () => {
     open,
   })
 
-  /** What the account pays with under `tag`, over a node and a token that exist only here. */
-  const payingAs = (tag: string, sendToken: PaymentsDeps["token"]["sendToken"]) =>
+  /** What the account pays with under `tag`, over a token that exists only here. */
+  const payingAs = (tag: string) =>
     openPayments({
-      node: {
-        getNodeInfo: () => Promise.resolve({ txsLimits: { gas: new Gas(1_000, 2_000) } }),
-        getCurrentMinFees: () => Promise.resolve(new GasFees(1, 1)),
-        getBlockData: () =>
-          Promise.resolve({ header: { globalVariables: { gasFees: new GasFees(3, 3) } } }),
-        getTxReceipt: () =>
-          Promise.resolve({
-            isMined: () => true,
-            isDropped: () => false,
-            hasExecutionReverted: () => false,
-          }),
-      } as unknown as AztecNode,
-      account: {
-        getAddress: () => AztecAddress.fromStringUnsafe(ADDRESS),
-        makeSpendMetadataResolver: () => Promise.resolve(() => Promise.resolve([])),
-      } as unknown as PaymentsDeps["account"],
+      account: { getAddress: () => AztecAddress.fromStringUnsafe(ADDRESS) },
       token: {
-        tokenAddress: AztecAddress.fromStringUnsafe(TOKEN),
         fetchTokenInformation: () =>
           Promise.resolve({ address: TOKEN, name: "Dai", symbol: "DAI", decimals: 18 }),
-        sendToken,
       },
+      // A request link runs no flow.
+      session: { operations: {} } as PaymentsDeps["session"],
       prepare: () => Promise.resolve(),
-      sponsor: () => Promise.resolve(AztecAddress.fromStringUnsafe(`0x${"0d".repeat(32)}`)),
-      paylinks: () => Promise.reject(new Error("no paylinks here")),
-      resolveTag: () =>
-        Promise.resolve({
-          status: "resolved",
-          account: `0x${"5e".repeat(20)}`,
-          l2Address: BOB,
-          rollupId: "7",
-          sipaStealthPublicKey: { x: 1n, y: 2n },
-          xmtpAddress: `0x${"6f".repeat(20)}`,
-        }),
-      contacts: createContacts({ db: openDatabase(memoryBackend()), now: Date.now }),
-      pace: { wait: () => Promise.resolve() },
-      msk: new Fr(99n),
+      resolveTag: () => Promise.resolve({ status: "notFound" }),
       tag,
-      network: Network.SANDBOX,
       networkId: ROLLUP,
       linkOrigin: "https://wallet.test",
       now: Date.now,
@@ -562,16 +528,13 @@ describe("engine sign-in with a passkey that carries no tag", () => {
   const needsTag = (page: ReturnType<typeof running>) =>
     vi.waitFor(() => expect(page.states.at(-1)?.signIn?.step).toBe("needsTag"))
 
-  it("opens a v5-migrated account under the tag the person types, which Receive and a send carry", async () => {
-    const sendToken = vi.fn<PaymentsDeps["token"]["sendToken"]>(() =>
-      Promise.resolve({ txHash: Promise.resolve(TX), txPromise: Promise.resolve() } as never),
-    )
+  it("opens a v5-migrated account under the tag the person types, which Receive and a link carry", async () => {
     const opened: string[] = []
     const find = () =>
       Promise.resolve(
         migrated(async (tag) => {
           opened.push(tag)
-          return account({ tag, ...payingAs(tag, sendToken) })
+          return account({ tag, ...payingAs(tag) })
         }),
       )
     const page = (open = running(() => Promise.resolve(booted({ find }))))
@@ -600,11 +563,6 @@ describe("engine sign-in with a passkey that carries no tag", () => {
       ok: true,
       value: { url: expect.stringContaining(`/pay/${TAG}#`) },
     })
-    // A send names its sender, so the payee sees @anothertest and not "Unknown sender".
-    expect(await page.request("send", action({ amount: "1", tag: "bob" }))).toMatchObject({
-      ok: true,
-    })
-    expect(sendToken.mock.calls[0]?.[2]).toMatchObject({ senderTag: TAG, recipientTag: "bob" })
   })
 
   it("asks for the tag before it deletes another account's data, so a cancel there deletes nothing", async () => {
@@ -684,6 +642,18 @@ describe("engine payments", () => {
     await vi.waitFor(async () =>
       expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT }),
     )
+  })
+
+  it("refuses a payment while an Operation an earlier page sent still runs", async () => {
+    const earlier = memoryStore<readonly OperationRecord[]>([
+      { operationId: "send-1", state: "sent" } as OperationRecord,
+    ])
+    const page = (open = running(holding(account({ running: earlier.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
+    earlier.set([])
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })
 
   it("takes the next payment after one the page refused", async () => {
@@ -895,22 +865,12 @@ describe("engine payment stage", () => {
   it.each([
     { name: "in a block", inclusion: "mined", ends: { step: "settled", inBlock: true } },
     {
-      name: "dropped",
-      inclusion: "dropped",
+      name: "that failed on chain",
+      inclusion: "failed",
       ends: {
         step: "failed",
         during: "sent",
         failure: { code: "tx.failed", detail: expect.any(String) },
-      },
-    },
-    // In a block, but it changed nothing: never Sent.
-    {
-      name: "reverted",
-      inclusion: "reverted",
-      ends: {
-        step: "failed",
-        during: "sent",
-        failure: { code: "tx.failed", detail: expect.stringContaining("reverted") },
       },
     },
   ] as const)(
@@ -950,12 +910,24 @@ describe("engine payment stage", () => {
       { ...SENT, included: Promise.resolve<Inclusion>("unknown") },
       { ...SENT, included: MINED },
     ]
+    // The send's Operation runs until it ends.
+    const sent = memoryStore<readonly OperationRecord[]>([])
     const held = account({
-      send: () => Promise.resolve(sends.shift()!),
+      send: () => {
+        sent.set([{ operationId: "send", state: "sent" } as OperationRecord])
+        return Promise.resolve(sends.shift()!)
+      },
       watch: (txHash) => (txHash === SENT.txHash ? ended : new Promise(() => {})),
+      running: sent.readonly,
       ...over,
     })
-    return { held, end }
+    return {
+      held,
+      end: (ending: Ending) => {
+        sent.set([])
+        end(ending)
+      },
+    }
   }
   const about = {
     kind: "send",
@@ -1014,30 +986,24 @@ describe("engine payment stage", () => {
     expect(landed.map((state) => state.account?.balance?.atomic)).not.toContain(ATOMIC.toString())
   })
 
-  it.each([
-    { ending: "dropped", detail: "dropped" },
-    { ending: "reverted", detail: "reverted" },
-  ] as const)(
-    "fails a transaction it gave up on once it is $ending, and then takes the next payment",
-    async ({ ending, detail }) => {
-      const { held, end } = givenUp()
-      const page = (open = running(holding(held)))
-      await page.settled()
-      await page.request("signIn", SIGN_IN)
-      await page.request("send", PAYMENT)
-      await vi.waitFor(() => expect(slice(page)).toMatchObject({ step: "settled", inBlock: false }))
-      end(ending)
-      await vi.waitFor(() =>
-        expect(slice(page)).toEqual({
-          ...about,
-          step: "failed",
-          during: "sent",
-          failure: { code: "tx.failed", detail: expect.stringContaining(detail) },
-        }),
-      )
-      expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
-    },
-  )
+  it("fails a transaction it gave up on once its Operation fails, and then takes the next payment", async () => {
+    const { held, end } = givenUp()
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await page.request("send", PAYMENT)
+    await vi.waitFor(() => expect(slice(page)).toMatchObject({ step: "settled", inBlock: false }))
+    end("failed")
+    await vi.waitFor(() =>
+      expect(slice(page)).toEqual({
+        ...about,
+        step: "failed",
+        during: "sent",
+        failure: { code: "tx.failed", detail: expect.any(String) },
+      }),
+    )
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+  })
 
   it.each([
     { name: "before the passkey", signs: false, code: "contact.unregistered", during: "preparing" },

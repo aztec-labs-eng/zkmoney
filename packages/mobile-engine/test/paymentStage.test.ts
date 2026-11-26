@@ -70,7 +70,7 @@ describe("payment transition", () => {
     {
       name: "a block heard twice",
       from: at("settled", { txHash: HASH, inBlock: true }),
-      event: { kind: "included", txHash: HASH, inclusion: "dropped" },
+      event: { kind: "included", txHash: HASH, inclusion: "failed" },
     },
     {
       name: "a second give-up",
@@ -120,35 +120,14 @@ describe("payment transition", () => {
     expect(paymentTransition(proving, { kind: "lastSend", waiting: true }, AT)).toBe(proving)
   })
 
-  it("fails a payment whose transaction reverted in its block, as a dropped one", () => {
-    const reverted = { kind: "included", txHash: HASH, inclusion: "reverted" } as const
-    expect(paymentTransition(at("sent", { txHash: HASH }), reverted, AT)).toEqual({
-      ...SEND,
-      step: "failed",
-      since: AT,
-      during: "sent",
-      failure: { code: "tx.failed", detail: expect.stringContaining("reverted") },
-      txHash: HASH,
-    })
-  })
-
   it.each([
     { inclusion: "mined", ends: { step: "settled", txHash: HASH, inBlock: true } },
     {
-      inclusion: "dropped",
+      inclusion: "failed",
       ends: {
         step: "failed",
         during: "sent",
-        failure: { code: "tx.failed", detail: expect.stringContaining("dropped") },
-        txHash: HASH,
-      },
-    },
-    {
-      inclusion: "reverted",
-      ends: {
-        step: "failed",
-        during: "sent",
-        failure: { code: "tx.failed", detail: expect.stringContaining("reverted") },
+        failure: { code: "tx.failed", detail: expect.any(String) },
         txHash: HASH,
       },
     },

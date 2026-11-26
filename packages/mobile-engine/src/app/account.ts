@@ -30,7 +30,6 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   DEFAULT_CONTRACTS,
-  PaylinkService,
   TokenService,
   WebAuthnAlphaAuthProvider,
   predictAccountAddressLocally,
@@ -229,7 +228,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       getTuple: () => tuple,
       oxideClient: () => contracts.getOxideClient(),
     })
-    const session = openAccountSession(ctx.page, { account, token: main, teeSignerSource })
+    const session = openAccountSession(ctx.page, {
+      account,
+      token: main,
+      keys: { secretKey: found.msk, authProvider: provider },
+      teeSignerSource,
+    })
     const { teeSigner } = session
     // A sign-in and a balance need none of these, so each exists once a payment asks for it.
     const connected = async () => {
@@ -238,18 +242,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       if (teeSigner.get().status === "failed") teeSigner.retry()
       return within(teeSigner.ready(), "TEE signer", { ms: TEE_READY_MS })
     }
-    const sponsor = keyedService<[], AztecAddress>("sponsorFpc", { retry: "manual" }, async () => {
-      await contracts.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
-      const address = await contracts.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-      if (!address) throw new WalletError("config.invalid", "the profile names no SponsorFPC")
-      return address
-    })
-    const paylinks = keyedService<[], PaylinkService>(
-      "paylinks",
-      { retry: "manual" },
-      async () =>
-        new PaylinkService(wallet, account, main, contracts, undefined, await connected()),
-    )
     const registry = {
       publicClient: l1,
       manifestUrl: ctx.oxide.manifestUrl,
@@ -260,18 +252,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
     const book = accountContacts(session)
     const payments = openPayments({
-      node: wallet.node,
       account,
       token: main,
+      session,
       prepare: connected,
-      sponsor: () => sponsor().ready(),
-      paylinks: () => paylinks().ready(),
-      pace: wallet.pace,
       resolveTag,
-      contacts: book,
-      msk: found.msk,
       tag,
-      network,
       networkId: wallet.networkId,
       linkOrigin: ctx.linkOrigin,
       now: page.now,
