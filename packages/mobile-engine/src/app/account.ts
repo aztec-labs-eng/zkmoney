@@ -70,6 +70,9 @@ export interface PageDeps {
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
 const TEE_READY_MS = 90_000
 
+/** The Session's token wraps main's, built already, so only a build that keeps failing waits this long. */
+const TOKEN_READY_MS = 30_000
+
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K) => {
@@ -154,8 +157,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       },
     })
     const { teeSigner } = session
-    // A sign-in and a balance need none of these, so each exists once a payment or a request to a
-    // contact asks for it: a request names its token, which the token Service reads.
+    // A sign-in and a balance need neither, so each exists once a payment asks for it. A request to a
+    // contact asks only for the token, whose details it names, and never for the TEE signer.
     const connected = async () => {
       session.assetsWanted.set(true)
       // A payment connects now, where the service would wait out its backoff after a failure.
@@ -172,7 +175,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       linkOrigin: ctx.linkOrigin,
       requests: session.requests,
       askContact: async (request) => {
-        await connected()
+        session.assetsWanted.set(true)
+        if (session.token) await within(session.token.ready(), "token", { ms: TOKEN_READY_MS })
         await requestFromContact(session, request)
       },
       now: page.now,

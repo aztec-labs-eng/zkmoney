@@ -194,6 +194,7 @@ export function ContactScreen({
             leading="$"
             value={ask.amount}
             onChangeText={(text) => setAsk({ ...ask, amount: amountText(text) })}
+            editable={!requesting}
             placeholder="0.00"
             keyboardType="decimal-pad"
             autoFocus
@@ -209,6 +210,7 @@ export function ContactScreen({
             placeholder={copy.requestForm.notePlaceholder}
             value={ask.note}
             onChangeText={(note) => setAsk({ ...ask, note })}
+            editable={!requesting}
             onSubmitEditing={() => void request()}
             autoCorrect
           />

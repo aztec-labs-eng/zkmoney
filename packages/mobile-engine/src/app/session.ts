@@ -190,7 +190,7 @@ const mobileFront =
     const { account, balanceStore, contacts, transfers, milestones } = core
     if (!account || !balanceStore || !contacts)
       throw new WalletError("invariant", "the Session has no account")
-    // Built already: the Session's token waits for a payment, which connects the TEE signer.
+    // Built already: the Session's token waits until a payment or a request to a contact asks for it.
     const token = fixed("scanToken", main.token)
     // The web Session's wiring in wallet-features' sessionFront.ts `views()`, which is private to it.
     const reads = activityReads(transfers, core.paylinks, core.operations)
