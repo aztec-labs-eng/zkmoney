@@ -1,4 +1,5 @@
 import type {
+  BridgedStores,
   CreatingMethod,
   EngineMethod,
   EngineReply,
@@ -7,10 +8,13 @@ import type {
   ProtocolVersion,
   SignedMethod,
   SignedParams,
+  StoreName,
+  StoreValues,
 } from "@obsidion/mobile-engine/protocol"
+import { followPayment, type EnginePayment } from "../payment/payment.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 3
+export const PROTOCOL: ProtocolVersion = 4
 
 /**
  * The account the phone remembers: the last that signed in, by its @tag and its passkey's id
@@ -36,6 +40,16 @@ export interface EngineNative {
     event: "onState",
     listener: (event: { state: string | null }) => void,
   ): { remove(): void }
+  addListener(event: "onStores", listener: (event: { values: string }) => void): { remove(): void }
+}
+
+/**
+ * One of the page's Stores, as front-core's `ReadonlyStore`, for `useSyncExternalStore`. Undefined
+ * until the page posts its first value, and while no account is signed in.
+ */
+export interface EngineStore<T> {
+  get(): T | undefined
+  subscribe(listener: () => void): () => void
 }
 
 /** The wallet page, as the app's screens read it. */
@@ -86,6 +100,13 @@ export interface EngineClient {
    * the page and its wallet. Never rejects. Undefined when the user dismissed the passkey sheet.
    */
   signInWithPasskey(credentialId?: string): Promise<EngineReply<"signIn"> | undefined>
+  /**
+   * The signed-in account's Store named `name`. The page sends its value while something
+   * subscribes, and the same object comes back for the same name.
+   */
+  store<S extends StoreName>(name: S): EngineStore<BridgedStores[S]>
+  /** The payment the account runs, or ran last, from `paymentRun` and `operations`. */
+  payment: EngineStore<EnginePayment>
   /** The demo's sample wallet, served from memory in place of the wallet page. */
   demo?: true
 }
@@ -111,6 +132,14 @@ function rememberedFrom(json: string | null): RememberedAccount | undefined {
   }
 }
 
+/** front-core writes a bigint as `{ "$bigint": "<decimal>" }`, so its exact value crosses. */
+const revive = (_key: string, value: unknown) =>
+  value !== null &&
+  typeof value === "object" &&
+  typeof (value as { $bigint?: unknown }).$bigint === "string"
+    ? BigInt((value as { $bigint: string }).$bigint)
+    : value
+
 export function createEngineClient(native: EngineNative): EngineClient {
   let state: EngineState | undefined
   let remembered = rememberedFrom(native.rememberedAccount())
@@ -119,8 +148,32 @@ export function createEngineClient(native: EngineNative): EngineClient {
   const notify = () => {
     for (const listener of listeners) listener()
   }
+  type Held = { name: string; value: unknown; listeners: Set<() => void> }
+  /** Each Store something subscribes to, by name, which is also its subscription's id. */
+  const stores = new Map<string, Held>()
+  const handles = new Map<string, EngineStore<unknown>>()
+  /**
+   * Gives each Store its next value, then tells their listeners, so a listener that reads several
+   * Stores never sees half of a batch.
+   */
+  const settle = (held: Held[], next: (name: string) => unknown) => {
+    for (const h of held) h.value = next(h.name)
+    for (const h of held) for (const listener of h.listeners) listener()
+  }
+  const subscribeStore = (name: string) =>
+    void ask("request", "storeSubscribe", { id: name, store: name })
   const take = (json: string | null) => {
+    const before = state
     state = json === null ? undefined : (JSON.parse(json) as EngineState)
+    if (before?.account?.address !== state?.account?.address) {
+      // The values were the last account's. A new page, or a new account, holds no
+      // subscriptions: each Store subscribes again.
+      settle(
+        [...stores.values()].filter((held) => held.value !== undefined),
+        () => undefined,
+      )
+      if (state?.account) for (const name of stores.keys()) subscribeStore(name)
+    }
     notify()
   }
   /** After a sign-in, which may have changed the account the phone remembers. */
@@ -136,6 +189,12 @@ export function createEngineClient(native: EngineNative): EngineClient {
       if (last && !state) take(last)
     }))
   native.addListener("onState", (event) => take(event.state))
+  native.addListener("onStores", (event) => {
+    const values = JSON.parse(event.values, revive) as StoreValues
+    const changed = Object.keys(values).flatMap((name) => stores.get(name) ?? [])
+    // The page posts a Store that empties as null.
+    settle(changed, (name) => values[name] ?? undefined)
+  })
   const ask = async (
     via: "request" | "requestSigned" | "requestCreating",
     method: string,
@@ -150,6 +209,28 @@ export function createEngineClient(native: EngineNative): EngineClient {
       // A development build's recorded sign-in goes this way.
       if (method === "signIn") reread()
     }
+  }
+  const store = <S extends StoreName>(name: S): EngineStore<BridgedStores[S]> => {
+    let handle = handles.get(name)
+    if (!handle) {
+      handle = {
+        get: () => stores.get(name)?.value,
+        subscribe(listener) {
+          let held = stores.get(name)
+          if (!held) stores.set(name, (held = { name, value: undefined, listeners: new Set() }))
+          held.listeners.add(listener)
+          if (held.listeners.size === 1) subscribeStore(name)
+          return () => {
+            held.listeners.delete(listener)
+            if (held.listeners.size > 0) return
+            stores.delete(name)
+            void ask("request", "storeUnsubscribe", { id: name })
+          }
+        },
+      }
+      handles.set(name, handle)
+    }
+    return handle as EngineStore<BridgedStores[S]>
   }
   return {
     getState: () => state,
@@ -167,6 +248,8 @@ export function createEngineClient(native: EngineNative): EngineClient {
     requestSigned: (method, params) => ask("requestSigned", method, params),
     requestCreating: (method, params) => ask("requestCreating", method, params),
     passkeyDomain: native.passkeyDomain() ?? undefined,
+    store,
+    payment: followPayment(store("paymentRun"), store("operations")),
     async signInWithPasskey(credentialId) {
       try {
         await start()

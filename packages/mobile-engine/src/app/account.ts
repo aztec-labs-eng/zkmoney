@@ -47,6 +47,7 @@ import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
 import type { PaymentStage } from "./paymentStage"
+import { bridgedSession } from "./bridged"
 import { openPayments, paylinkUrl } from "./payments"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
@@ -254,8 +255,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const payments = openPayments({
       account,
       token: main,
-      session,
-      prepare: connected,
       resolveTag,
       tag,
       networkId: wallet.networkId,
@@ -292,8 +291,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
     return {
       ...payments,
+      running: session.operations.running,
       activity,
       contacts,
+      bridged: bridgedSession(session, {
+        prepare: connected,
+        tag,
+        networkId: wallet.networkId,
+      }),
       address: recipient.toString(),
       tag,
       async replayDeposits(signal, reread) {

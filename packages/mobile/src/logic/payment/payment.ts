@@ -1,9 +1,14 @@
 import type {
+  BusyWork,
   EngineActivity,
-  EnginePayment,
+  EngineFailure,
+  OperationView,
+  PaymentRun,
   PaymentRunningStep,
+  RecordsView,
 } from "@obsidion/mobile-engine/protocol"
 import type { ActivityRowProps } from "@obsidion/mobile-ds"
+import type { EngineStore } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { exactDollars } from "../amount/amount.ts"
 import { shownAmount, type Balance } from "../pay/pay.ts"
@@ -15,6 +20,149 @@ export const SENT_NOTE_MS = 4_000
 
 /** How long Preparing runs before its sheet says so. */
 export const SLOW_PREPARING_MS = 20_000
+
+/** How long after the node has a payment Wallet stops waiting for its block, and says so. */
+export const INCLUDED_WAIT_MS = 5 * 60_000
+
+/**
+ * The payment the account runs, or the last it ran, from its request until its transaction is in a
+ * block (docs/mobile/README.md, "Paying and requesting"). A closed passkey sheet sends nothing and
+ * leaves no payment.
+ */
+export type EnginePayment = {
+  /** The request that pays: a send to a name, or a paylink. */
+  kind: BusyWork
+  /** Decimal text in whole tokens, as the request gave it. */
+  amount: string
+  /** Whom a send pays, in its registered form without the @. */
+  tag?: string
+  /** A paylink's address, once its flow names it. */
+  url?: string
+  /** When the step began, in ms since the epoch, by the phone's clock. */
+  since: number
+} & (
+  | {
+      step: PaymentRunningStep
+      /**
+       * Only in `preparing`: the sdk holds the payment until the last one's transaction is in a
+       * block, for up to five minutes.
+       */
+      waitsForLast?: true
+    }
+  /** The Operation holds the transaction's hash. It is not in a block yet. */
+  | { step: "sent"; txHash: string }
+  /**
+   * `inBlock` when the transaction is in a block. False once five minutes passed with its Operation
+   * still open: the page still takes no payment until the Operation ends.
+   */
+  | { step: "settled"; txHash: string; inBlock: boolean }
+  /** `during` is the step it failed in: a transaction the node dropped fails during `sent`. */
+  | {
+      step: "failed"
+      during: PaymentRunningStep | "sent"
+      failure: EngineFailure
+      txHash?: string
+    }
+)
+
+/**
+ * The page's run's Operation: the newest of the run's flow that began with it. The page runs one
+ * payment at a time, so no other of that flow can begin in between.
+ */
+const operationOfRun = (run: PaymentRun, operations: readonly OperationView[]) =>
+  operations
+    .filter((r) => r.flow === run.flow && r.startedAt >= run.startedAt)
+    .sort((a, b) => b.startedAt - a.startedAt)[0]
+
+/**
+ * The payment from the page's run and its Operation: the run's steps until the Operation holds the
+ * transaction, then the Operation's. `sentAt` is when the app first saw the Operation sent.
+ */
+export function paymentOf(
+  run: PaymentRun | undefined,
+  operation: OperationView | undefined,
+  sentAt: number,
+  now: number,
+): EnginePayment | undefined {
+  if (!run) return undefined
+  const about = {
+    kind: run.kind,
+    amount: run.amount,
+    ...(run.tag && { tag: run.tag }),
+    ...(run.url && { url: run.url }),
+  }
+  const txHash = operation?.txHash
+  if (operation && operation.state !== "local" && txHash) {
+    const since = operation.endedAt ?? sentAt
+    if (operation.state === "settled")
+      return { ...about, step: "settled", since, txHash, inBlock: true }
+    if (operation.state === "failed")
+      return {
+        ...about,
+        step: "failed",
+        since,
+        during: "sent",
+        failure: { code: operation.failure?.code ?? "tx.failed" },
+        txHash,
+      }
+    return now - sentAt >= INCLUDED_WAIT_MS
+      ? { ...about, step: "settled", since: sentAt + INCLUDED_WAIT_MS, txHash, inBlock: false }
+      : { ...about, step: "sent", since: sentAt, txHash }
+  }
+  if (run.failure)
+    return { ...about, step: "failed", since: run.since, during: run.step, failure: run.failure }
+  return {
+    ...about,
+    step: run.step,
+    since: run.since,
+    ...(run.waitsForLast && { waitsForLast: true }),
+  }
+}
+
+/**
+ * The payment as a Store, from the page's `paymentRun` and `operations`. It moves on by itself once
+ * five minutes pass with no block.
+ */
+export function followPayment(
+  run: EngineStore<PaymentRun | undefined>,
+  operations: EngineStore<RecordsView<OperationView>>,
+  now: () => number = Date.now,
+): EngineStore<EnginePayment> {
+  let current: EnginePayment | undefined
+  let seen: { operationId: string; at: number } | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const listeners = new Set<() => void>()
+  let stops: (() => void)[] = []
+  const update = () => {
+    const r = run.get()
+    const operation = r && operationOfRun(r, operations.get()?.records ?? [])
+    if (operation && operation.state !== "local" && seen?.operationId !== operation.operationId)
+      seen = { operationId: operation.operationId, at: now() }
+    const next = paymentOf(r, operation, seen?.at ?? now(), now())
+    clearTimeout(timer)
+    if (next?.step === "sent") timer = setTimeout(update, next.since + INCLUDED_WAIT_MS - now())
+    // The same object while nothing changed, for useSyncExternalStore.
+    if (JSON.stringify(next) === JSON.stringify(current)) return
+    current = next
+    for (const listener of listeners) listener()
+  }
+  return {
+    get: () => current,
+    subscribe(listener) {
+      listeners.add(listener)
+      if (listeners.size === 1) {
+        stops = [run.subscribe(update), operations.subscribe(update)]
+        update()
+      }
+      return () => {
+        listeners.delete(listener)
+        if (listeners.size > 0) return
+        for (const stop of stops) stop()
+        clearTimeout(timer)
+      }
+    },
+  }
+}
 
 /** A pay sheet's beat: the payment's step, or `landing` while the page holds it for the last one. */
 export type SheetBeat = PaymentRunningStep | "landing"
