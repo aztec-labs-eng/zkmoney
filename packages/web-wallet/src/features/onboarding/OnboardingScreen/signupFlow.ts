@@ -835,7 +835,13 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     if (ran !== op) return
     const passkey = made ? madePasskeyOf(session.auth, made) : signupPasskeyOf(session)
     dispatch({ type: "passkeyReady", passkey, offered: offered === true })
-    if (pick && offered === true) dispatch({ type: "backupPick" })
+    if (pick && offered === true) toBackup()
+  }
+
+  /** The backup picker. A phone has nothing to pick, so its prompt opens on the same tap. */
+  const toBackup = () => {
+    dispatch({ type: "backupPick" })
+    if (currentDevicePosture() !== "laptop") void addBackup()
   }
 
   /**
@@ -974,7 +980,12 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       dispatch({ type: "keys", keys: next, address, created: address, recovered: s().recovered })
       dispatch({ type: "backupAdded", passkey: added.passkey })
     } catch (err) {
-      if (ran !== op || isPasskeyCancelled(err)) return
+      if (ran !== op) return
+      // A phone's closed prompt goes back to the Add it opened from.
+      if (isPasskeyCancelled(err)) {
+        if (currentDevicePosture() !== "laptop") dispatch({ type: "to", step: "ready" })
+        return
+      }
       if (err instanceof BackupPasskeyRefusedError && err.kind === "same-manager")
         return dispatch({ type: "backupRefused" })
       // Any other refused backup shows the card a refused sign-up passkey shows.
@@ -1950,7 +1961,14 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       // Straight to the creation sheet, so the frame stays up and the step slides back.
       void dropAccount("create").then(createChosenAccount)
     }),
-    pickBackup: () => dispatch({ type: "backupPick" }),
+    pickBackup: onTap(toBackup),
+    /** A refused backup's way on: a laptop's picker again; a phone's Add, which opened its prompt. */
+    backFromBackupRefusal: () =>
+      dispatch(
+        currentDevicePosture() === "laptop"
+          ? { type: "backupPick" }
+          : { type: "to", step: "ready" },
+      ),
     backFromBackup: () => dispatch({ type: "to", step: "ready" }),
     addBackup: onTap((choice?: BackupAddChoice) => void addBackup(choice)),
     enterGo: go,

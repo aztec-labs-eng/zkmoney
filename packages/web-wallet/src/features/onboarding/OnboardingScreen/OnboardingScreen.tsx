@@ -982,7 +982,7 @@ export function OnboardingScreen({
           busy={s.backupBusy === true}
           onAdd={flow.addBackup}
           onBack={flow.backFromBackup}
-          onChooseAgain={flow.pickBackup}
+          onChooseAgain={flow.backFromBackupRefusal}
           onClose={backupClose}
         />
       )}
