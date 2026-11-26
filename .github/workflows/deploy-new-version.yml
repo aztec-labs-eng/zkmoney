@@ -343,8 +343,10 @@ jobs:
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-          # Optional; "true" shows the add-a-backup-passkey entry in settings.
-          VITE_BACKUP_PASSKEY_SETTINGS: ${{ vars.WEB_WALLET_BACKUP_PASSKEY_SETTINGS }}
+          # Optional; "true" shows the add-a-backup-passkey entry in settings. Staging builds without
+          # it, as production does, until backup passkeys are ready.
+          VITE_BACKUP_PASSKEY_SETTINGS:
+            ${{ inputs.target != 'staging' && vars.WEB_WALLET_BACKUP_PASSKEY_SETTINGS || '' }}
           # Optional; "true" mints short links on the network's zk.money apex.
           VITE_ZK_MONEY_LINK_HOST: ${{ vars.WEB_WALLET_ZK_MONEY_LINK_HOST }}
           # Named deployments resolve their own registration mode in the build wrapper.
