@@ -19,4 +19,6 @@ export default {
   choose: "Donate with zk.money",
   logIn: "Log in",
   create: "Create account",
+  // Proposed copy, pending review.
+  openInBrowser: "Tap ⋮ below, then Open in browser to donate.",
 } as const
