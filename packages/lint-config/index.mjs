@@ -53,17 +53,24 @@ const MATCHER =
 // `expect.objectContaining(…)` and its kin; `expect.not.…` is negated.
 const ASYMMETRIC =
   "CallExpression[callee.object.name='expect'][callee.property.name=/^(objectContaining|arrayContaining|stringContaining|stringMatching)$/]"
+const COPY = "Assert through the constant or error code that owns this copy, not a literal string."
 const copy = (target) => ({
   selector: [MATCHER, ASYMMETRIC]
     .flatMap((m) => [`${m} > ${target}`, `${m} > :matches(ObjectExpression, ArrayExpression) ${target}`])
     .join(", "),
-  message: "Assert through the constant or error code that owns this copy, not a literal string.",
+  message: COPY,
 })
+// A case-insensitive pattern with a word in it, a run of three letters that starts after no `/`,
+// matches wording. So it pins copy under `not` too: a privacy check, a code, a hex value or a path
+// matches exactly.
+const TEXT_MATCHER = "CallExpression[callee.property.name=/^(toMatch|toHaveTextContent|stringMatching)$/]"
+const WORDING = String.raw`Literal[regex.flags=/i/][regex.pattern=/(^|[^\x2fA-Za-z])[A-Za-z]{3}/]`
 // Prose is a literal with a space.
 const NO_COPY = [
   copy("Literal[value=/\\s/]"),
   copy("Literal[regex.pattern=/ /]"),
   copy("TemplateLiteral:has(TemplateElement[value.raw=/\\s/])"),
+  { selector: `${TEXT_MATCHER} > ${WORDING}`, message: COPY },
 ]
 const COPY_ATTR = "JSXAttribute[name.name=/^(title|label|placeholder|aria-label|alt)$/]"
 // Preamble "Storage": only platform storage touches browser storage or walletStorage's copy.

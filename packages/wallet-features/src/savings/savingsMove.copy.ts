@@ -6,6 +6,8 @@ export default {
   delayed: "Delayed",
   recoveredTo: "Recovered to {address}",
   switching: "Switching",
+  movingIn: "Moving to Savings",
+  movingOut: "Moving to Main Account",
   // Proposed copy, pending review.
   vaultName: "Savings ({symbol})",
 } as const

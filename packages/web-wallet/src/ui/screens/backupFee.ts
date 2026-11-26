@@ -8,6 +8,7 @@ import {
 import type { StatusLabel } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import { recoveryCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import backupFunding from "@obsidion/wallet-features/withdraw/backupFunding.copy"
 import { fmt } from "../../lib/fmt"
 import rowCopy from "../activity/ActivityRow.copy"
 import { toCents, usdFigure } from "../format"
@@ -22,7 +23,7 @@ export function backupFundingTitle(
   untilAdded: string = rowCopy.counterparty.backupPasskeyFunding,
 ): string {
   if (item.stopped || (item.recovery && item.recovery.state !== "unread"))
-    return recoveryCopy.activity.notAdded
+    return backupFunding.recovery.notAdded
   return item.added ? rowCopy.counterparty.backupPasskeyAdded : untilAdded
 }
 
