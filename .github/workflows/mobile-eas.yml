@@ -8,14 +8,14 @@
 #
 # Start it from the Actions tab or with `gh workflow run mobile-eas.yml --ref <branch>`. GitHub
 # offers a workflow_dispatch workflow only from the default branch, so until this file is on main a
-# label on a pull request starts it for the pull request's head: eas-<staging|store>-build builds
-# that variant on both platforms, and eas-<staging|store>-submit also sends it to TestFlight and to
+# label on a pull request starts it for the pull request's head: eas-<staging|production>-build builds
+# that variant on both platforms, and eas-<staging|production>-submit also sends it to TestFlight and to
 # the Play internal track. A label that ends in -ios or -android builds that platform alone.
 #
 # Secrets: EXPO_TOKEN, a token of the Expo account that owns the project; OXIDE_SUBMODULE_PAT; and,
-# for the store page, MOBILE_STORE_NODE_API_KEY and optionally MOBILE_STORE_L1_RPC_URL. The staging
+# for the production page, MOBILE_PRODUCTION_NODE_API_KEY and optionally MOBILE_PRODUCTION_L1_RPC_URL. The staging
 # page's settings are the `Preview` environment's, which mirror staging, as the web wallet's staging
-# previews use them. The signing credentials and the store keys stay on EAS.
+# previews use them. The signing credentials and the App Store Connect and Play keys stay on EAS.
 
 name: Mobile — EAS build
 
@@ -25,7 +25,7 @@ on:
       variant:
         description: Build to make
         type: choice
-        options: [staging, store]
+        options: [staging, production]
         default: staging
       platform:
         description: Platforms to build
@@ -68,8 +68,8 @@ jobs:
           SUBMIT: ${{ inputs.submit }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            if [[ ! "$LABEL" =~ ^eas-(staging|store)-(build|submit)(-(ios|android))?$ ]]; then
-              echo "::error::$LABEL names no release. The labels are eas-<staging|store>-<build|submit>, such as eas-staging-submit, and may end in -ios or -android."
+            if [[ ! "$LABEL" =~ ^eas-(staging|production)-(build|submit)(-(ios|android))?$ ]]; then
+              echo "::error::$LABEL names no release. The labels are eas-<staging|production>-<build|submit>, such as eas-staging-submit, and may end in -ios or -android."
               exit 1
             fi
             VARIANT=${BASH_REMATCH[1]} PLATFORM=${BASH_REMATCH[4]:-all} SUBMIT=false
@@ -117,21 +117,21 @@ jobs:
           VITE_PASSKEY_ENVIRONMENT: staging
         run: pnpm --filter @obsidion/mobile-engine build --mode staging
 
-      # The web wallet's production settings (packages/mobile/README.md#build-the-store-version). The
+      # The web wallet's production settings (packages/mobile/README.md#build-the-production-version). The
       # `production` environment that holds its node key admits only `v*` tags, so a repository secret
       # carries the key here. The key ships in the page, as it ships in the web wallet.
-      - name: Build the page for the store
-        if: needs.plan.outputs.variant == 'store'
+      - name: Build the page for production
+        if: needs.plan.outputs.variant == 'production'
         env:
           VITE_NETWORK: mainnet
           VITE_CONFIG_PROFILE_URL: https://cdn.zk.money/profiles/v6/current.json
           VITE_CONFIG_EXPECTED_PROFILE_ID: prod-v6
-          VITE_NODE_API_KEY: ${{ secrets.MOBILE_STORE_NODE_API_KEY }}
-          VITE_L1_RPC_URL: ${{ secrets.MOBILE_STORE_L1_RPC_URL }}
+          VITE_NODE_API_KEY: ${{ secrets.MOBILE_PRODUCTION_NODE_API_KEY }}
+          VITE_L1_RPC_URL: ${{ secrets.MOBILE_PRODUCTION_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT: production
         run: |
           if [ -z "$VITE_NODE_API_KEY" ]; then
-            echo "::error::Set the MOBILE_STORE_NODE_API_KEY secret: the node key of the web wallet's production build (packages/mobile/README.md#build-the-store-version)."
+            echo "::error::Set the MOBILE_PRODUCTION_NODE_API_KEY secret: the node key of the web wallet's production build (packages/mobile/README.md#build-the-production-version)."
             exit 1
           fi
           pnpm --filter @obsidion/mobile-engine build --mode mainnet

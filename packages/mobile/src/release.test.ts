@@ -28,7 +28,7 @@ function ids(env: Record<string, string>) {
 test("each EAS profile builds its own variant, numbered by app.config.ts, and sends only to internal testers", () => {
   const expected: Record<string, string> = {
     staging: "money.zk.mobile.staging",
-    store: "money.zk.mobile",
+    production: "money.zk.mobile",
   }
   assert.deepEqual(Object.keys(eas.build).sort(), Object.keys(expected).sort())
   assert.equal(eas.cli.appVersionSource, "local")
@@ -52,13 +52,26 @@ test("EAS builds the app with the Xcode that the release workflow builds the pro
   }
 })
 
+const easignore = readFileSync(resolve(app, "../../.easignore"), "utf8")
+  .split("\n")
+  .filter((line) => line !== "" && !line.startsWith("#"))
+
 test("no .easignore pattern ends in a slash, since EAS tests a folder's path without one", () => {
-  const patterns = readFileSync(resolve(app, "../../.easignore"), "utf8")
-    .split("\n")
-    .filter((line) => line !== "" && !line.startsWith("#"))
+  const patterns = easignore
   assert.ok(patterns.includes("!/packages/mobile"))
   assert.deepEqual(
     patterns.filter((pattern) => pattern.endsWith("/")),
     [],
   )
+})
+
+test("the EAS upload keeps each package the app links from the monorepo", () => {
+  const { dependencies, devDependencies } = JSON.parse(
+    readFileSync(resolve(app, "package.json"), "utf8"),
+  )
+  const linked = Object.values<string>({ ...dependencies, ...devDependencies })
+    .filter((spec) => spec.startsWith("link:../"))
+    .map((spec) => "!/packages/" + spec.slice("link:../".length))
+  assert.ok(linked.length > 0)
+  for (const pattern of linked) assert.ok(easignore.includes(pattern), pattern)
 })

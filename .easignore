@@ -1,18 +1,20 @@
 # EAS uploads the repository from its root, and when this file exists it uses it instead of every
 # .gitignore (https://docs.expo.dev/build-reference/easignore/). So it names what the app's build
-# reads and leaves out the rest of the monorepo: the app, its design system and design-core.
+# reads and leaves out the rest of the monorepo: the app, its design system, design-core, and
+# wallet-features, whose source files the app bundles (metro.config.js).
 # EAS tests each folder's path without a trailing slash, so no pattern here ends in one: a pattern
 # that does never matches a folder, and the upload then holds nothing or everything.
 /*
 !/packages
 /packages/*
 !/packages/mobile
+!/packages/wallet-features
 !/packages/design
 /packages/design/*
 !/packages/design/core
 !/packages/design/mobile
 
-# What the .gitignore files leave out of those three folders, but for the wallet page and the
+# What the .gitignore files leave out of those folders, but for the wallet page and the
 # native prover. Git ignores both, and `pnpm engine:sync` and `pnpm prover:sync` copy them into
 # modules/wallet-engine before a build, so the upload carries them.
 node_modules

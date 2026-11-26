@@ -19,9 +19,9 @@
         "buildType": "app-bundle"
       }
     },
-    "store": {
+    "production": {
       "env": {
-        "APP_VARIANT": "store"
+        "APP_VARIANT": "production"
       },
       "node": "24.22.2",
       "pnpm": "9.14.4",
@@ -46,7 +46,7 @@
         "releaseStatus": "completed"
       }
     },
-    "store": {
+    "production": {
       "ios": {
         "appleTeamId": "YL5MS3Z639",
         "ascAppId": "6838345195"

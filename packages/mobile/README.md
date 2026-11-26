@@ -80,7 +80,7 @@ The framework sets the app's minimum iOS, which `app.config.ts` (`ios.deployment
 
 ## Sign in with a passkey
 
-The app has two builds, and `APP_VARIANT` picks one when `ios/` or `android/` is generated. `staging`, the default, is `money.zk.mobile.staging` and asks for passkeys of `staging.zk.money`. `store` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the store version](#build-the-store-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
+The app has two builds, and `APP_VARIANT` picks one when `ios/` or `android/` is generated. `staging`, the default, is `money.zk.mobile.staging` and asks for passkeys of `staging.zk.money`. `production` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the production version](#build-the-production-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
 
 1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`). The node's key is the `Preview` environment's `WEB_WALLET_PREVIEW_NODE_API_KEY` variable. The L1 RPC is the `WEB_WALLET_L1_RPC_URL` secret, or the `Preview` environment's `WEB_WALLET_PREVIEW_L1_RPC_URL` variable when the secret is unset:
 
@@ -128,9 +128,9 @@ A simulator holds none of your passkeys, so signing in to an account of yours ta
 
 After step 1, `pnpm bootstrap:mobile:staging` from the repository root bootstraps the checkout and runs steps 2 and 3. Add `--prover` to also build the [native prover](#prove-natively).
 
-## Build the store version
+## Build the production version
 
-The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It cannot sign in yet: no build signs in on mainnet while the page cannot pay mainnet's fees ([why](../../docs/mobile/README.md#where-keys-rest)). On Android, the store build also needs `auth.zk.money` to name it, which #4284, a draft on `main`, does once it lists the fingerprints of the keys Google Play signs the store app with ([why](../../docs/mobile/android.md#signing-in)).
+The production build, `APP_VARIANT=production`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It cannot sign in yet: no build signs in on mainnet while the page cannot pay mainnet's fees ([why](../../docs/mobile/README.md#where-keys-rest)). On Android, the production build also needs `auth.zk.money` to name it, which #4284, a draft on `main`, does once it lists the fingerprints of the keys Google Play signs the production app with ([why](../../docs/mobile/android.md#signing-in)).
 
 1. Give the page mainnet's settings, in `packages/mobile-engine/.env.mainnet.local`. They are the web wallet's production settings. The `prod` target (`targets/prod.json`, as `packages/tooling/deployctl` resolves it) gives the network, the profile and the profile's ID. The deploy workflow (`.github/workflows/deploy-new-version.yml`) gives the passkey environment, and the node's key from its `WEB_WALLET_NODE_API_KEY` secret:
 
@@ -144,20 +144,20 @@ The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It run
 
    Git ignores the file. The key ships in the page, as it ships in the web wallet. The web wallet's production build also takes its L1 RPC from the `WEB_WALLET_L1_RPC_URL` secret. Without `VITE_L1_RPC_URL`, the page reads the profile's.
 
-2. Build the page in that mode and copy it into the store build:
+2. Build the page in that mode and copy it into the production build:
 
    ```sh
    cd packages/mobile-engine && pnpm build --mode mainnet
    cd ../mobile
-   APP_VARIANT=store pnpm engine:sync
+   APP_VARIANT=production pnpm engine:sync
    ```
 
-   `engine:sync` refuses a page whose passkey domain the build does not name, so a staging page cannot enter the store build.
+   `engine:sync` refuses a page whose passkey domain the build does not name, so a staging page cannot enter the production build.
 
-3. Build it on EAS with the `store` profile:
+3. Build it on EAS with the `production` profile:
 
    ```sh
-   pnpm dlx eas-cli@27.11.0 build --platform ios --profile store
+   pnpm dlx eas-cli@27.11.0 build --platform ios --profile production
    ```
 
    This build carries the page this checkout built. For a build that a tester gets, let the release workflow build the page and the app instead ([Release a build on EAS](#release-a-build-on-eas)).
@@ -167,7 +167,7 @@ The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It run
 EAS builds the release versions and sends them to the testers. [The mobile app](../../docs/mobile/README.md#releasing-the-app) explains how, and what each part guards.
 
 1. Start the release workflow, "Mobile — EAS build", on the commit to release:
-   - **On a pull request,** add one of its labels. `eas-staging-build` and `eas-store-build` build that variant for both platforms. `eas-staging-submit` and `eas-store-submit` also send both builds to the testers. A label that ends in `-ios` or `-android`, such as `eas-staging-submit-ios`, builds that platform alone. To run a label again, remove it and add it again.
+   - **On a pull request,** add one of its labels. `eas-staging-build` and `eas-production-build` build that variant for both platforms. `eas-staging-submit` and `eas-production-submit` also send both builds to the testers. A label that ends in `-ios` or `-android`, such as `eas-staging-submit-ios`, builds that platform alone. To run a label again, remove it and add it again.
    - **On a branch,** once the workflow is on `main`: open Actions, then "Mobile — EAS build", and pick the build, the platforms, and whether to send them to the testers. From a checkout:
 
      ```sh
@@ -186,11 +186,11 @@ EAS builds the release versions and sends them to the testers. [The mobile app](
 
 These steps hold secrets, so the person who holds the team's Apple and Google accounts runs them, from `packages/mobile` in a checkout of the branch.
 
-1. **The project.** The Expo account that `app.config.ts` names as `owner` owns the project, and `extra.eas.projectId` is its ID. The repository secret `EXPO_TOKEN` holds a robot token of that account, which the workflow builds with. The repository secret `MOBILE_STORE_NODE_API_KEY` holds the store page's node key: the `production` environment's `WEB_WALLET_NODE_API_KEY`.
+1. **The project.** The Expo account that `app.config.ts` names as `owner` owns the project, and `extra.eas.projectId` is its ID. The repository secret `EXPO_TOKEN` holds a robot token of that account, which the workflow builds with. The repository secret `MOBILE_PRODUCTION_NODE_API_KEY` holds the production page's node key: the `production` environment's `WEB_WALLET_NODE_API_KEY`.
 2. **iOS.** EAS makes the distribution certificate and each app ID's App Store provisioning profile through the team's App Store Connect API key. The key needs the Admin role, or App Manager with access to Certificates, Identifiers and Profiles. With the key in `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID` and `EXPO_ASC_ISSUER_ID`, and `EXPO_APPLE_TEAM_ID=YL5MS3Z639`, run `pnpm dlx eas-cli@27.11.0 credentials -p ios` for each build profile, and set up the same key there as the App Store Connect API key for submissions. Set up that submit key with the three `EXPO_ASC_*` variables unset: answer No when EAS offers to log in to Apple, then give the key's path, its ID and its issuer ID. With them set, EAS asks for an Apple ID login to look up the issuer ID. Each submit profile's `ios.ascAppId` in `eas.json` is the app's Apple ID in App Store Connect.
 3. **Android.** Each variant's upload key goes to EAS from the computer that keeps it. Run `pnpm dlx eas-cli@27.11.0 credentials -p android`, pick the build profile, then "Keystore: Manage everything needed to build your project" and "Set up a new keystore". Answer No to "Generate a new Android Keystore?", then give the keystore's absolute path, its password, the key's alias and the key's password:
    - **`staging`:** `~/zkmoney-keys/zkmoney-staging.jks`, alias `staging`, whose certificate's SHA-256 is `FA:AA:FD:87:…:CA:D6`.
-   - **`store`:** `~/zkmoney-keys/zkmoney-store-upload.jks`, whose certificate's SHA-256 is `85:22:D2:81:…:23:ED:43`.
+   - **`production`:** `~/zkmoney-keys/zkmoney-store-upload.jks`, whose certificate's SHA-256 is `85:22:D2:81:…:23:ED:43`.
 
    Do this before the first Android build. EAS makes up a keystore for an app that has none when it builds without a person, and Play refuses a bundle that key signs, so the workflow stops while EAS holds no upload key for the app.
 
@@ -256,18 +256,18 @@ The native module's JVM unit tests, such as the signing policy's, need no phone.
 Google Play takes an Android App Bundle (AAB) signed with the app's upload key. Each build has its own, and `app.config.ts` names its SHA-256 as the build's `uploadCertificate`:
 
 - **Staging**, `money.zk.mobile.staging`, uploads with the team's staging key, `FA:AA:FD:87:…:CA:D6`. It is also the key Play signs the staging app with on each phone.
-- **Store**, `money.zk.mobile`, uploads with the store upload key, `85:22:D2:81:…:23:ED:43`. Play signs the store app with keys Google generates and holds ([why](../../docs/mobile/android.md#google-play)).
+- **Production**, `money.zk.mobile`, uploads with the production upload key, `85:22:D2:81:…:23:ED:43`. Play signs the production app with keys Google generates and holds ([why](../../docs/mobile/android.md#google-play)).
 
-1. Build the page and the prover's Android libraries, and copy both into the app, as above. For the store build, build the page in mainnet mode and copy it with `APP_VARIANT=store pnpm engine:sync`, as in [Build the store version](#build-the-store-version).
+1. Build the page and the prover's Android libraries, and copy both into the app, as above. For the production build, build the page in mainnet mode and copy it with `APP_VARIANT=production pnpm engine:sync`, as in [Build the production version](#build-the-production-version).
 2. Generate `android/` anew for the build you release. Its `versionCode` is the minute of this prebuild, and Play refuses a versionCode it already has, so each upload needs its own prebuild:
 
    ```sh
    APP_VARIANT=staging pnpm exec expo prebuild --platform android --clean
    ```
 
-   For the store build, set `APP_VARIANT=store`.
+   For the production build, set `APP_VARIANT=production`.
 
-3. Name the key, in the shell that builds. A release build signs with it once all four settings are set. With none of them set, it signs with the debug key. With only some, Gradle stops and names the missing ones. With all four, Gradle also stops unless the key's certificate is the build's `uploadCertificate`, so the staging key can never sign a store build.
+3. Name the key, in the shell that builds. A release build signs with it once all four settings are set. With none of them set, it signs with the debug key. With only some, Gradle stops and names the missing ones. With all four, Gradle also stops unless the key's certificate is the build's `uploadCertificate`, so the staging key can never sign a production build.
 
    ```sh
    export ZKM_RELEASE_STORE_FILE="$HOME/zkmoney-keys/zkmoney-staging.jks" ZKM_RELEASE_KEY_ALIAS=staging
@@ -276,7 +276,7 @@ Google Play takes an Android App Bundle (AAB) signed with the app's upload key. 
    export ZKM_RELEASE_STORE_PASSWORD ZKM_RELEASE_KEY_PASSWORD
    ```
 
-   For the store build, the store file is `$HOME/zkmoney-keys/zkmoney-store-upload.jks` and the alias is `upload`. Its key password is the keystore password. Give the store file as an absolute path: Gradle reads a relative one from `android/app`, and expands no `~`. Gradle properties of the same names work too, such as in `~/.gradle/gradle.properties`, but that file keeps the passwords in plain text.
+   For the production build, the store file is `$HOME/zkmoney-keys/zkmoney-store-upload.jks` and the alias is `upload`. Its key password is the keystore password. Give the store file as an absolute path: Gradle reads a relative one from `android/app`, and expands no `~`. Gradle properties of the same names work too, such as in `~/.gradle/gradle.properties`, but that file keeps the passwords in plain text.
 
 4. Build the bundle:
 
@@ -292,7 +292,7 @@ Google Play takes an Android App Bundle (AAB) signed with the app's upload key. 
    keytool -printcert -jarfile app/build/outputs/bundle/release/app-release.aab | grep SHA256
    ```
 
-6. Upload it to the internal testing track in Play Console. A new app's first upload sets its app signing key, and Play allows a change only until a release reaches open testing or production. The staging app's key is the staging key: before its first upload, on the Play app signing page, choose Change key and give Play a copy of the staging key with Google's PEPK tool, as the page says. The store app keeps Play's default, keys that Google generates.
+6. Upload it to the internal testing track in Play Console. A new app's first upload sets its app signing key, and Play allows a change only until a release reaches open testing or production. The staging app's key is the staging key: before its first upload, on the Play app signing page, choose Change key and give Play a copy of the staging key with Google's PEPK tool, as the page says. The production app keeps Play's default, keys that Google generates.
 
 When the key is on another computer than the build, build without it, then sign the bundle where the key is. Remove the debug key's signature first, so that the bundle has one signer:
 
@@ -302,7 +302,7 @@ jarsigner -keystore ~/zkmoney-keys/zkmoney-staging.jks -signedjar zk-money-stagi
 keytool -printcert -jarfile zk-money-staging.aab | grep SHA256
 ```
 
-For the store build, sign with `-keystore ~/zkmoney-keys/zkmoney-store-upload.jks` and the alias `upload`.
+For the production build, sign with `-keystore ~/zkmoney-keys/zkmoney-store-upload.jks` and the alias `upload`.
 
 ## Send and request
 
@@ -318,7 +318,7 @@ VITE_LINK_ORIGIN=http://localhost:5173 pnpm build
 
 The demo is a sample account in the app's memory, for App Review and for walking the screens without an account ([how it works](../../docs/mobile/README.md#the-demo)). On the way-in sheet, press and hold the title for 2 seconds until the phone taps, then let go: "Money that moves privately" on a first run, "Welcome back, @tag", "No wallet for this passkey", or "No zk.money passkey on this phone". Leave the demo from the menu.
 
-It runs on every build and network, the store build included, with no passkey and no funds. Payments to @unlucky-lou fail on purpose.
+It runs on every build and network, the production build included, with no passkey and no funds. Payments to @unlucky-lou fail on purpose.
 
 ## Sign in on a sandbox build
 
@@ -340,9 +340,9 @@ The answer holds the keys to its account. Record it from a sandbox account you c
 ## Working on it
 
 - `ios/` and `android/` are generated by `expo prebuild` and are not committed. Native code lives in `modules/wallet-engine`, and native settings in `app.config.ts`.
-- An upload to App Store Connect needs a build number it has not seen, which `expo prebuild` takes from the clock. Run `pnpm exec expo prebuild --platform ios --clean` before each archive ([the store build's settings](../../docs/mobile/README.md#the-store-builds-settings)). An upload to Google Play needs a new `versionCode` in the same way, from `pnpm exec expo prebuild --platform android --clean`. An EAS build runs its own prebuild, so it needs neither ([Release a build on EAS](#release-a-build-on-eas)).
+- An upload to App Store Connect needs a build number it has not seen, which `expo prebuild` takes from the clock. Run `pnpm exec expo prebuild --platform ios --clean` before each archive ([the production build's settings](../../docs/mobile/README.md#the-production-builds-settings)). An upload to Google Play needs a new `versionCode` in the same way, from `pnpm exec expo prebuild --platform android --clean`. An EAS build runs its own prebuild, so it needs neither ([Release a build on EAS](#release-a-build-on-eas)).
 - Add a dependency with `pnpm exec expo install <package>`, which picks the version the Expo SDK supports.
 - Expo changes its APIs with each SDK. Read the docs for the SDK in `package.json` (`https://docs.expo.dev/versions/v<major>.0.0/`) before using one.
-- The app icon, the launch screens' tile and the Play listing's graphics are rendered from `assets/brand-tile.svg`. After changing it, run `pnpm brand:render` and commit the images it writes ([the store build's settings](../../docs/mobile/README.md#the-store-builds-settings)).
+- The app icon, the launch screens' tile and the Play listing's graphics are rendered from `assets/brand-tile.svg`. After changing it, run `pnpm brand:render` and commit the images it writes ([the production build's settings](../../docs/mobile/README.md#the-production-builds-settings)).
 - `pnpm typecheck` and `pnpm test` run without Xcode. CI runs neither yet.
 - `pnpm test:swift` runs the XCTests in `modules/wallet-engine/ios/Tests`, which cover the native module's Foundation-only logic. It uses `swift test` where Swift is installed, as on a Mac with Xcode, and Docker's `swift:6.0-noble` image elsewhere. A test file's sources are listed in `scripts/test-swift.mjs`.
