@@ -16,6 +16,8 @@ export function flowFixturePlugin(walletDir) {
       ["../../wallet-features/src/flows/broadcasts/slotExecutor.ts", "slot-executor.ts"],
       ["session/useL1Wallet.ts", "l1-wallet.ts"],
       ["../../front-core/src/engine/deposits/l1DepositTokenBalance.ts", "deposit-balance.ts"],
+      ["../../front-core/src/engine/deposits/depositCapacity.ts", "capacity.ts"],
+      ["../../front-core/src/engine/withdrawals/routeQuote.ts", "withdraw-quote.ts"],
       ["app/depositProcessing.ts", "deposit-processing.ts"],
       ["../../front-core/src/engine/sponsorship/readAllowance.ts", "allowance.ts"],
       ["ui/withdraw/withdrawQuote.tsx", "swap-simulation.ts"],
@@ -57,15 +59,6 @@ export function flowFixturePlugin(walletDir) {
       "ui/backupPasskey/PasskeysModal.tsx",
     ].map((file) => path.join(walletDir, "src", file)),
   )
-  // The screens and the page read capacity stores and keys through the capacity fixture.
-  const capacityReaders = new Set(
-    [
-      "../../wallet-features/src/flows/pageChain.ts",
-      "../../wallet-features/src/flows/deposit/useTargetCapacity.ts",
-      "../../wallet-features/src/flows/deposit/useFundingCapacity.ts",
-      "../../wallet-features/src/flows/limits/useAboutLimitsCapacity.ts",
-    ].map((file) => path.join(walletDir, "src", file)),
-  )
   const rotationReaders = new Set(
     [
       "ui/backupPasskey/PasskeysModal.tsx",
@@ -98,17 +91,6 @@ export function flowFixturePlugin(walletDir) {
         owner === path.join(walletDir, "../wallet-features/src/flows/sessionFront.ts")
       ) {
         return path.join(fixtures, "savings-quotes.ts")
-      }
-      // The page prices a swap-on-withdraw through the withdraw quote fixture, which carries the
-      // capacity fixture's reads too.
-      if (
-        source === "@obsidion/front-core/headless" &&
-        owner === path.join(walletDir, "../wallet-features/src/flows/pageChain.ts")
-      ) {
-        return path.join(fixtures, "withdraw-quote.ts")
-      }
-      if (/^@obsidion\/front-core(\/headless)?$/.test(source) && capacityReaders.has(owner)) {
-        return path.join(fixtures, "capacity.ts")
       }
       const resolved = await this.resolve(source, importer, { skipSelf: true })
       // The Passkeys sheet and Home's card read the backup fixture's saved attempt.
