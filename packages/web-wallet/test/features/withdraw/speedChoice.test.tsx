@@ -27,7 +27,7 @@ vi.mock(
 const { useSpeedChoice, useSpeedOutcome } = await import(
   "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 )
-const { FASTER_BLOCKED_COPY } = await import("../../../src/features/withdraw/speedChoice")
+const { FASTER_BLOCKED_COPY } = await import("../../../src/ui/withdraw/speedChoice")
 const { openTestSession } = await import("../../support/session")
 const { useSession } = await import("../../../src/session/session")
 const { closeTestSession, pageRoot } = await import("../../support/page")

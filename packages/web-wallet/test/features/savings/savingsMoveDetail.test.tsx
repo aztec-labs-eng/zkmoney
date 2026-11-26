@@ -33,19 +33,19 @@ vi.mock("@obsidion/web-ds", () => ({
     <button onClick={onClick}>{title}</button>
   ),
 }))
-vi.mock("../../../src/ui/Modal", () => ({
+vi.mock("../../../src/ui/parts/Modal", () => ({
   Modal: ({ children, label }: { children: ReactNode; label: string }) => (
     <div role="dialog" aria-label={label}>
       {children}
     </div>
   ),
 }))
-vi.mock("../../../src/features/operations/TabLine", () => ({ TabLine: () => null }))
+vi.mock("../../../src/ui/operations/TabLine", () => ({ TabLine: () => null }))
 const sources = vi.hoisted(() => ({ list: [] as { savings: boolean }[] }))
 vi.mock("../../../../wallet-features/src/flows/migration/oldVersionWithdraw", () => ({
   withdrawableSources: { subscribe: () => () => {}, get: () => sources.list },
 }))
-import { SavingsMoveDetailModal } from "../../../src/features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
+import { SavingsMoveDetailModal } from "../../../src/ui/savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
 import { moveRecord } from "../../support/moves"
 import { openTestSession } from "../../support/session"
 import { closeTestSession, pageRoot } from "../../support/page"

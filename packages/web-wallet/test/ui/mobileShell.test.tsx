@@ -91,16 +91,15 @@ const fakeAuth = () => ({ getSecretKey: async () => new Uint8Array([1]) })
 vi.mock("../../src/platform/desktopBridge", () => ({
   getDesktopL1Bridge: () => (state.launcher ? { l1SubmitPath: "/bridge" } : null),
 }))
-vi.mock("../../src/features/scan/ScannerModal", () => ({
+vi.mock("../../src/ui/scan/ScannerModal", () => ({
   ScannerModal: ({ onClose }: { onClose: () => void }) => (
     <div role="dialog" aria-label="Scan QR code">
       <button onClick={onClose}>Close scanner</button>
     </div>
   ),
 }))
-vi.mock("../../src/features/scan/scanPayload", () => ({ scanPayload: vi.fn() }))
 vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
-vi.mock("../../src/features/contacts/TagSearchBar", () => ({
+vi.mock("../../src/ui/contacts/TagSearchBar", () => ({
   TagSearchBar: ({
     autoFocus,
     onDismiss,
@@ -118,23 +117,23 @@ vi.mock("../../src/features/contacts/TagSearchBar", () => ({
     />
   ),
 }))
-vi.mock("../../src/ui/LogoutModal", () => ({
+vi.mock("../../src/ui/parts/LogoutModal", () => ({
   LogoutModal: ({ onConfirm }: { onConfirm: () => void }) => (
     <div role="dialog" aria-label="Log out">
       <button onClick={onConfirm}>Confirm logout</button>
     </div>
   ),
 }))
-vi.mock("../../src/ui/LogoutBlockedModal", () => ({
+vi.mock("../../src/ui/parts/LogoutBlockedModal", () => ({
   LogoutBlockedModal: ({ onClose }: { onClose: () => void }) => (
     <div role="dialog" aria-label="Registration in progress">
       <button onClick={onClose}>OK</button>
     </div>
   ),
 }))
-import { SidebarLayout } from "../../src/ui/AppShell/AppShell"
+import { SidebarLayout } from "../../src/ui/shell/AppShell/AppShell"
 import { activeNamespace, switchSession } from "../../src/session/session"
-import shellCopy from "../../src/ui/AppShell/AppShell.copy"
+import shellCopy from "../../src/ui/shell/AppShell/AppShell.copy"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"

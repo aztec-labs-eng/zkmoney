@@ -13,10 +13,12 @@ const boot = vi.hoisted(() => ({
   made: undefined as unknown as ReturnType<typeof import("../../support/backupAdd").makeFlowDeps>,
 }))
 
-vi.mock("../../../src/ui/PxeBoot", () => ({ usePxeBoot: () => ({ bootStatus: boot.status }) }))
+vi.mock("../../../src/ui/shell/PxeBoot", () => ({
+  usePxeBoot: () => ({ bootStatus: boot.status }),
+}))
 
 import type { BackupFlowInput } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
-import { BackupRotationMount } from "../../../src/features/backupPasskey/BackupRotationMount"
+import { BackupRotationMount } from "../../../src/ui/backupPasskey/BackupRotationMount"
 import {
   OWNER,
   SIPA,

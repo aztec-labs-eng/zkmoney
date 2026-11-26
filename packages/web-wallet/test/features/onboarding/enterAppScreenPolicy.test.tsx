@@ -85,11 +85,11 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
   failureCode: (e: unknown) => (e instanceof Error ? e.name : "err"),
 }))
-vi.mock("../../../src/features/onboarding/InvitationChrome", () => ({
+vi.mock("../../../src/ui/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
 // The sign-in cancel sits on this body and is handed the exit as the function itself.
-vi.mock("../../../src/features/onboarding/OnboardingCard", () => ({
+vi.mock("../../../src/ui/onboarding/OnboardingCard", () => ({
   OnboardingSpinnerBody: ({
     label,
     cancelLabel,
@@ -109,7 +109,7 @@ vi.mock("../../../src/features/onboarding/OnboardingCard", () => ({
 }))
 // The card's two roles: the start role's actions and the confirm step's way back are what the
 // screen wires, so the stand-in exposes them; the real card has its own suite.
-vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal", () => ({
+vi.mock("../../../src/ui/onboarding/steps/ConfirmTagModal/ConfirmTagModal", () => ({
   ConfirmTagModal: ({
     initialHandle,
     error,
@@ -123,7 +123,7 @@ vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal"
     initialHandle?: string
     error?: string
     submitTitle?: string
-    start?: import("../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal").SignInStart
+    start?: import("../../../src/ui/onboarding/steps/ConfirmTagModal/ConfirmTagModal").SignInStart
     onConfirm: (handle: string) => void
     onShowPasskeys?: () => void
     onBack?: () => void
@@ -170,11 +170,11 @@ vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal"
     )
   },
 }))
-vi.mock("../../../src/features/onboarding/steps/InvitationStep/InvitationStep", () => ({
+vi.mock("../../../src/ui/onboarding/steps/InvitationStep/InvitationStep", () => ({
   InvitationStep: () => null,
 }))
 // The backdrop behind the modals mounts the boot splash, whose fade timer outlives the file.
-vi.mock("../../../src/features/onboarding/steps/CreateWalletStep/CreateWalletStep", () => ({
+vi.mock("../../../src/ui/onboarding/steps/CreateWalletStep/CreateWalletStep", () => ({
   CreateWalletStep: () => null,
 }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -260,7 +260,7 @@ async function openPage() {
 
 async function render(path: string | Entry = "/enter") {
   const { EnterAppScreen } = await import(
-    "../../../src/features/onboarding/EnterAppScreen/EnterAppScreen"
+    "../../../src/ui/onboarding/EnterAppScreen/EnterAppScreen"
   )
   await openPage()
   await act(async () => {
