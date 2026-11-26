@@ -21,6 +21,7 @@ import {
   walletStorage,
 } from "../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
+import { closeSession } from "../../src/session/currentSession"
 import { testWalletDbs } from "../support/fakeWalletDb"
 import { closeTestSession } from "../support/page"
 const pace = createPace()
@@ -67,6 +68,8 @@ const injected = () =>
 let config: WebWalletConfig
 /** The last seeded page. */
 let seeded: Page
+/** Every page this test seeded, whose sessions close after it. */
+const pages: Page[] = []
 /** The seeded page's open session. */
 const seededSession = () => seeded.current.open.get()!
 async function bootConfig() {
@@ -81,7 +84,7 @@ async function seed(scenario: string): Promise<boolean> {
   const boot = await bootConfig()
   const { seedDemo } = await import("../../src/dev/seedDemo")
   const page = await seedDemo(scenario as never, boot)
-  if (page) seeded = page
+  if (page) pages.push((seeded = page))
   return page !== null
 }
 
@@ -113,6 +116,7 @@ async function withdrawalStore() {
 
 afterEach(async () => {
   closeTestSession()
+  for (const page of pages.splice(0)) closeSession(page.current)
   globalThis.fetch = originalFetch
   vi.restoreAllMocks()
 })
