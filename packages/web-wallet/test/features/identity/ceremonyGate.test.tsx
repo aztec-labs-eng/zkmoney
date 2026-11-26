@@ -1,6 +1,6 @@
 /** Guards: the gate holds its own sheet and a stale pick, and refuses a below-floor creation. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../support/session"
 import {
@@ -14,13 +14,14 @@ import type {
   GateResult,
   GateState,
   UnheldPick,
-} from "@obsidion/wallet-features/engine/identity/ceremonyGate"
+} from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../../src/platform/browserPlatform"
 import {
   type DevicePosture,
   KEPT_PASSKEY_API_KEY,
   type LaptopCreation,
 } from "@obsidion/passkey-web"
+import { pageRoot } from "../../support/page"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -84,8 +85,8 @@ const fakeAuth = () => ({
   suggestedRoute: h.suggestedRoute,
 })
 
-const { isGateCancelled } = await import("@obsidion/wallet-features/engine/identity/ceremonyGate")
-const { useCeremonyGate } = await import("../../../src/features/identity/useCeremonyGate")
+const { isGateCancelled } = await import("@obsidion/wallet-features/flows/identity/ceremonyGate")
+const { useCeremonyGate } = await import("@obsidion/wallet-features/flows/identity/useCeremonyGate")
 
 type Handle = {
   gate: CeremonyGate<BrowserPasskey>
@@ -94,8 +95,21 @@ type Handle = {
   dismiss: () => void
 }
 let handle: Handle
-function Harness({ posture, holdsSignIn }: { posture: DevicePosture; holdsSignIn?: boolean }) {
-  handle = useCeremonyGate(() => posture, { holdsSignIn })
+let opened: ReturnType<typeof openTestSession>
+/** The open session's gate reads, on a device of `posture`. */
+const atPosture = (posture: DevicePosture) => {
+  const { auth, device, page } = opened
+  const passkey = { ...page.platform.passkey, onLaptop: () => posture === "laptop" }
+  return { auth, device, page: { platform: { passkey } } }
+}
+function Harness({
+  session,
+  holdsSignIn,
+}: {
+  session: ReturnType<typeof atPosture>
+  holdsSignIn?: boolean
+}) {
+  handle = useCeremonyGate(session, { holdsSignIn })
   return <span>{handle.state.kind}</span>
 }
 
@@ -103,7 +117,7 @@ let container: HTMLDivElement
 let root: Root
 const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 const mount = (posture: DevicePosture, holdsSignIn?: boolean) =>
-  act(async () => root.render(<Harness posture={posture} holdsSignIn={holdsSignIn} />))
+  act(async () => root.render(<Harness session={atPosture(posture)} holdsSignIn={holdsSignIn} />))
 
 beforeEach(() => {
   h.probePhoneReach.mockReset().mockResolvedValue("unknown")
@@ -112,7 +126,7 @@ beforeEach(() => {
   h.suggestedRoute.mockReset().mockResolvedValue("this-device")
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -121,7 +135,9 @@ afterEach(() => {
   delete (navigator as { credentials?: unknown }).credentials
 })
 
-beforeEach(() => void openTestSession({ auth: fakeAuth() }))
+beforeEach(() => {
+  opened = openTestSession({ auth: fakeAuth() })
+})
 
 describe("useCeremonyGate", () => {
   it("a sign-in ignores a creation sheet's pick and still holds its own sheet", async () => {
@@ -404,7 +420,7 @@ describe("useCeremonyGate", () => {
     })
     await flush()
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     expect(isGateCancelled(error)).toBe(true)
   })
 
@@ -475,7 +491,7 @@ describe("useCeremonyGate", () => {
     })
     await flush()
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     expect(isGateCancelled(unmounted)).toBe(true)
   })
 
@@ -516,7 +532,7 @@ describe("useCeremonyGate", () => {
       state.proceed()
       root.unmount()
     })
-    root = createRoot(container)
+    root = pageRoot(container)
     await new Promise((r) => setTimeout(r, 0))
     expect(settled).toBe(false)
     expect(isGateCancelled(error)).toBe(true)
@@ -529,7 +545,7 @@ describe("useCeremonyGate", () => {
       result = await handle.gate()
     })
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     expect(result.signal.aborted).toBe(false)
     let error: unknown
     await handle.gate({ again: result.signal }).catch((e) => (error = e))

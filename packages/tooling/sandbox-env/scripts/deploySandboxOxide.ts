@@ -940,7 +940,7 @@ export async function ensureSandboxResolver(params: {
    * at the current table, so re-point it in place instead of failing on the mismatch.
    */
   adoptingShared?: boolean
-}): Promise<void> {
+}): Promise<Address> {
   const relayerKey = env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex
   const publicClient = anvilPublicClient(params.l1RpcUrl, { ccipRead: false })
   const account = privateKeyToAccount(relayerKey)
@@ -971,7 +971,7 @@ export async function ensureSandboxResolver(params: {
       existing.l2Address.toLowerCase() === l2Address.toLowerCase()
     if (matches) {
       console.log(`Sandbox resolver-operator record already registered for ${account.address}.`)
-      return
+      return account.address
     }
     const staticFieldsMatch =
       existing.url === desired.url && sameAddress(existing.oxidePortal, desired.oxidePortal)
@@ -983,8 +983,7 @@ export async function ensureSandboxResolver(params: {
       )
     }
     // Shared registry (adopt path): re-point the operator at this band's table + gateway URL. The
-    // table is the SIPA-derivation input; the URL must match the manifest or
-    // selectManifestResolverOperator fails closed (the table can match and still throw).
+    // table is the SIPA-derivation input and the URL the gateway the resolver serves.
     console.log(`Re-pointing shared resolver-operator record for ${account.address}...`)
   } else {
     console.log(`Registering sandbox resolver-operator record for ${account.address}...`)
@@ -995,6 +994,7 @@ export async function ensureSandboxResolver(params: {
     params.accountMetadataRegistry,
     desired,
   )
+  return account.address
 }
 
 /**
@@ -2233,7 +2233,7 @@ for the DAI bridge from those supplied addresses.`)
   )
   const enclaveUrl = requireHttpUrl("OXIDE_SANDBOX_ENCLAVE_URL", `${hostUrl}:${port(5071)}/rpc`)
 
-  await ensureSandboxResolver({
+  const resolverOperator = await ensureSandboxResolver({
     l1RpcUrl,
     accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
     forwardingTable: outputs.forwardingTable as Address,
@@ -2252,6 +2252,7 @@ for the DAI bridge from those supplied addresses.`)
     ensDomain: env("OXIDE_SANDBOX_ENS_DOMAIN", "sandbox.oxide"),
     ensNode: env("OXIDE_SANDBOX_ENS_NODE"),
     resolverGatewayUrl,
+    resolverOperator,
     accountServiceUrl: env("OXIDE_SANDBOX_ACCOUNT_SERVICE_URL", `${hostUrl}:${port(5060)}`),
     ...(await sandboxClaimFpcPin()),
     frozenNotesRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VK_SHA256"),

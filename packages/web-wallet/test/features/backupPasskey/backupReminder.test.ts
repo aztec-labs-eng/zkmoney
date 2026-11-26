@@ -8,7 +8,7 @@ import {
   balanceThreshold,
   homeNudge,
   type HomeNudgeFacts,
-} from "../../../src/features/backupPasskey/backupReminder"
+} from "@obsidion/wallet-features/backupPasskey/backupReminder"
 import type { BackupRecord } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 
 const DOLLAR = 10n ** 18n

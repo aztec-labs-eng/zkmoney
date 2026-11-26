@@ -2,14 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { openTestSession } from "../../support/session"
-import { closeSession, openedSession } from "../../../src/session/session"
 
 import { type ErrorModalPayload, subscribeErrorModal } from "../../../src/errors/errorModal"
-import { logout } from "@obsidion/wallet-features/engine/identity/logout"
+import { logout } from "@obsidion/wallet-features/flows/identity/logout"
 import { setIdentity, savedIdentity } from "../../support/identity"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { testPage, committed } from "../../support/page"
+import {
+  testPage,
+  committed,
+  closeTestSession,
+  testCore,
+  openedTestSession,
+} from "../../support/page"
 
 const page = testPage(undefined, { profileRollupVersion: "r", features: {} } as never)
 const deviceDb = page.database
@@ -55,9 +60,9 @@ describe("logout", () => {
     await writeDeviceKeys(deviceDb, { storageId: "aaa" })
     const open = openTestSession()
     const reads: unknown[] = []
-    const stop = openedSession.subscribe(() => {
+    const stop = testCore().current.open.subscribe(() => {
       try {
-        reads.push(openedSession.get())
+        reads.push(openedTestSession())
       } catch (e) {
         reads.push(e)
       }
@@ -66,8 +71,8 @@ describe("logout", () => {
     stop()
     expect(assign).toHaveBeenCalledWith("/claim")
     expect(reads.every((read) => read === open)).toBe(true)
-    expect(openedSession.get()).toBe(open)
-    closeSession()
+    expect(openedTestSession()).toBe(open)
+    closeTestSession()
   })
 
   it("stops the session's work before the PXE, so no task runs against a stopped PXE", async () => {
@@ -82,7 +87,7 @@ describe("logout", () => {
     })
     await logout(page, stopPxe)
     expect(stopped).toBe(false)
-    closeSession()
+    closeTestSession()
   })
 
   it("a store that refuses the removal is reported and nothing reloads", async () => {

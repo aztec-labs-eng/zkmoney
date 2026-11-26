@@ -1223,6 +1223,19 @@ importers:
         version: 8.60.1(eslint@9.39.5(jiti@2.7.0))(typescript@5.7.3)
 
   packages/marketing-web:
+    dependencies:
+      '@obsidion/config-client':
+        specifier: workspace:*
+        version: link:../config-client
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../core
+      '@obsidion/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      viem:
+        specifier: 2.57.1
+        version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
       '@types/jsdom':
         specifier: ^21.1.7
@@ -1931,6 +1944,9 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@aztec-labs/foundation':
+        specifier: v6.0.0
+        version: 6.0.0
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../lint-config
@@ -1940,6 +1956,9 @@ importers:
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@types/react':
+        specifier: ^19.1.0
+        version: 19.1.17
       eslint:
         specifier: ^9.36.0
         version: 9.39.5(jiti@2.7.0)
@@ -1949,6 +1968,9 @@ importers:
       metro:
         specifier: 0.87.3
         version: 0.87.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+      react:
+        specifier: 19.2.0
+        version: 19.2.0
       typescript:
         specifier: 5.7.3
         version: 5.7.3

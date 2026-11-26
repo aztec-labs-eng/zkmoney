@@ -7,8 +7,8 @@
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
-import type { Config } from "wagmi"
-import { testPage, testCore } from "../../support/page"
+import { testPage, testCore, closeTestSession } from "../../support/page"
+import { browserL1Exits } from "../../../src/app/browserHost"
 import type { Address, Hex } from "viem"
 import {
   memoryBackend,
@@ -54,7 +54,7 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
 
 const { WithdrawFinalizationError } = await import("@obsidion/sdk")
 const { finalizeChannel, finalizeWalletFor, selfFinalize, selfFinalizeWithdrawal } = await import(
-  "../../../src/features/withdraw/selfFinalize"
+  "@obsidion/wallet-features/flows/withdraw/selfFinalize"
 )
 
 const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
@@ -71,17 +71,13 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   ...patch,
 })
 
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, switchSession } = await import("../../../src/session/session")
 
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 beforeEach(
   () => void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())),
 )
-afterEach(closeSession)
-
-const WAGMI = {} as Config
+afterEach(closeTestSession)
 
 describe("selfFinalizeWithdrawal", () => {
   const channel = {
@@ -184,20 +180,27 @@ describe("selfFinalizeWithdrawal", () => {
   })
 })
 
+const L1_CONFIG = { l1ChainId: 11155111, l1RpcUrl: "http://l1.test" }
 /** The session whose burns these are. */
 const session = {
   withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() }),
   page: {
     pace,
-    config: { l1ChainId: 11155111, l1RpcUrl: "http://l1.test" },
-    chain: fakeReads({
-      oxideTuple: async () => ({
-        portal: PORTAL,
-        l2Token: `0x${"0b".repeat(32)}`,
-        plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+    config: L1_CONFIG,
+    // The web's own exits, over the injected wallet and the desktop bridge this suite stubs.
+    platform: { l1: browserL1Exits(L1_CONFIG as never, {} as never, pace) },
+    chain: {
+      ...fakeReads({
+        oxideTuple: async () => ({
+          portal: PORTAL,
+          l2Token: `0x${"0b".repeat(32)}`,
+          plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+        }),
+        portalDomain: sdk.portalDomain,
       }),
-      portalDomain: sdk.portalDomain,
-    }),
+      // Never read: each finalize here stops before its already-released check.
+      l1Client: () => ({}),
+    },
   } as never,
 }
 
@@ -247,7 +250,7 @@ describe("finalizeWalletFor", () => {
 describe("selfFinalize", () => {
   // A link's burn has no recovery events to build the calldata from.
   it("leaves a paylink claim's burn to the relayer, before asking for the wallet", async () => {
-    const opts = { session, wagmi: WAGMI }
+    const opts = { session }
     await expect(selfFinalize(record({ source: "paylink" }), null, opts)).rejects.toThrow(
       "A relayer releases a link's withdrawal.",
     )
@@ -275,7 +278,6 @@ describe("selfFinalize", () => {
       await expect(
         selfFinalize(record({ withdrawalId: undefined, ...patch }), wallet, {
           session,
-          wagmi: WAGMI,
           from: WALLET,
         }),
       ).rejects.toThrow(STOP)
@@ -288,7 +290,7 @@ describe("selfFinalize", () => {
         selfFinalize(
           record({ withdrawalId: undefined, source: "paylink", finalizationRequest: request }),
           { node: {}, signer: {} } as never,
-          { session, wagmi: WAGMI, from: WALLET },
+          { session, from: WALLET },
         ),
       ).rejects.toThrow(STOP)
       const [deps, args] = sdk.buildWithdrawFinalizationCall.mock.calls[0]!
@@ -328,7 +330,7 @@ describe("selfFinalize", () => {
         selfFinalize(
           record({ withdrawalId: undefined, deployment: { portal: retired, l2Token: "0x2a" } }),
           wallet,
-          { session, wagmi: WAGMI, from: WALLET },
+          { session, from: WALLET },
         ),
       ).rejects.toThrow("made on an earlier deployment")
       expect(sdk.buildWithdrawFinalizationCall).not.toHaveBeenCalled()
@@ -353,7 +355,7 @@ describe("finalizeChannel", () => {
       config,
       record: record(),
       publicClient: { waitForTransactionReceipt } as never,
-      opts: { session, wagmi: WAGMI },
+      opts: { session },
     })
 
     // The helper page's account is unknown when the calldata is built, so the recipient is tipped.
@@ -377,7 +379,7 @@ describe("finalizeChannel", () => {
       config,
       record: record({ swapOutput: "USDC", swapEscrow: escrow }),
       publicClient: {} as never,
-      opts: { session, wagmi: WAGMI },
+      opts: { session },
     })
     expect(channel.target).toBe(RECIPIENT)
   })

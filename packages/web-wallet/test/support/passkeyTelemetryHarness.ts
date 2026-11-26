@@ -16,6 +16,7 @@ import type {
   PasskeyRequestSignal,
   PasskeyTelemetry,
 } from "@obsidion/passkey-web"
+import { testAnalytics } from "./analytics"
 
 type Kind = PasskeyRequestSignal["kind"]
 
@@ -89,15 +90,11 @@ class HeldCeremony implements PasskeyCeremony {
   }
 }
 
-/**
- * Build it from the same module registry as the screen, so both share one tracker, or over the
- * tracker a flow was handed.
- */
+/** Built over the suite page's tracker, which its screens share, or over the tracker a flow was handed. */
 export async function passkeyTelemetryHarness(
   tracker?: Pick<PasskeyTelemetry, "requestHook" | "wrap">,
 ) {
-  const passkeyTelemetry =
-    tracker ?? (await import("../../src/lib/passkeyTelemetry")).passkeyTelemetry
+  const passkeyTelemetry = tracker ?? testAnalytics().passkeys.tracker
   const held = new HeldCeremony((signal) => passkeyTelemetry.requestHook(signal))
   const ceremony = passkeyTelemetry.wrap(held)
 

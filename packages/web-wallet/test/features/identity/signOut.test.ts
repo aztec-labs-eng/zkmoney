@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { browserHost } from "../../../src/app/browserHost"
-import { signOut } from "@obsidion/wallet-features/engine/identity/signOut"
+import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import {
@@ -17,8 +17,9 @@ import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { testPage, committed, testCore } from "../../support/page"
 import { savedIdentity, setIdentity } from "../../support/identity"
+import { testDemo } from "../../support/demo"
 
-const platform = browserHost()
+const platform = browserHost(testCore().current, testCore().analytics, testDemo())
 
 const deviceDb = testPage().database
 const lockOut = vi.fn()

@@ -1,13 +1,13 @@
 /** A deep-linked row joins Home's rows: opening its sheet hides nothing else Home lists. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { testPage, testCore } from "../../support/page"
+import { testPage, testCore, closeTestSession } from "../../support/page"
 import { fundingOf, recordOf, scannedRow } from "@obsidion/front-core"
-import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { activeNamespace, switchSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { feedRows } from "../../../src/ui/activity/useFeed"
 
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 const token = {
   address: "0xt",

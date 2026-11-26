@@ -109,7 +109,7 @@ Design documents and scorecards that came from oxide with the code they describe
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `contributor` | [`conventions/wallet-architecture.md`](conventions/wallet-architecture.md) | The wallet architecture and coding guidelines: the engine, the data model, the **Page**, **Session**, **Services**, **Queries** and **Tasks**, operations, layout, copy, errors, tests, lint, performance and debt. The reference for every change to `web-wallet`, `front-core` and `passkey-web`. |
+| `contributor` | [`conventions/wallet-architecture.md`](conventions/wallet-architecture.md) | The wallet architecture and coding guidelines: the engine and the features, the data model, the **Page**, **Session**, **Services**, **Queries** and **Tasks**, operations, layout, copy, errors, tests, lint, performance and debt. The reference for every change to `web-wallet`, `wallet-features`, `front-core` and `passkey-web`. |
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
 | `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned task graph, atomic package scripts, the Oxide build adapter, and graph checks. |
 | `contributor` | [`conventions/public-immutable-reads.md`](conventions/public-immutable-reads.md) | Why the sdk reads a `PublicImmutable` through the node, what it relies on, its parity test and removal condition. |

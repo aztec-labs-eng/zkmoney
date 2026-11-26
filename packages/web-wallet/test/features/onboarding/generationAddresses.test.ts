@@ -8,13 +8,7 @@ const h = vi.hoisted(() => ({
   load: vi.fn(),
 }))
 
-vi.mock("../../../src/platform/sourceGeneration", () => ({
-  loadSourceGeneration: h.load,
-}))
-
-const { generationAddresses } = await import(
-  "../../../src/features/registration/generationAddresses"
-)
+const { generationAddresses } = await import("@obsidion/front-core")
 
 const V5_PORTAL = "0x" + "ab".repeat(20)
 const V5_NODE = "https://v5.rpc.example"
@@ -28,6 +22,7 @@ const nodeGenerations = { isOther: h.otherGeneration, major: async () => "5" }
 const page = {
   config,
   chain: { ...fakeReads({ retiredRollupSources: h.retired }), nodeGenerations },
+  platform: { generations: { load: h.load } },
 } as never
 const msk = { toString: () => "0x01" } as never
 

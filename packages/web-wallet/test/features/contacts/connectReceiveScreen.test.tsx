@@ -1,13 +1,12 @@
 // Guard: closing during verification works, and a late error is ignored.
 import React, { act, StrictMode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { pageRoot } from "../../support/page"
+import type { RegistryTagResolution } from "@obsidion/front-core"
 
 const mocks = vi.hoisted(() => ({
-  preview: vi.fn(),
-  confirm: vi.fn(),
-  take: vi.fn(),
   report: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -32,32 +31,43 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: mocks.report }))
 vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({ getXmtpSender: () => null }))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({ verifyTag: vi.fn() }))
-vi.mock("../../../src/features/contacts/ContactsScreen/ContactsScreen", () => ({
+vi.mock("../../../src/ui/contacts/ContactsScreen/ContactsScreen", () => ({
   ContactsScreen: () => <div>Directory background</div>,
 }))
-vi.mock("../../../src/features/contacts/connectReceive", () => ({
-  confirmConnect: mocks.confirm,
-  previewConnect: mocks.preview,
-  stashInboundConnect: vi.fn(),
-  stashToPayload: (stash: { hash: string }) => stash.hash,
-  takeConnectStash: mocks.take,
-}))
 
-const { ConnectReceiveScreen } = await import("../../../src/features/contacts/ConnectReceiveScreen")
+const { decodeInline } = await import("@obsidion/front-core")
+const { ConnectReceiveScreen } = await import("../../../src/ui/contacts/ConnectReceiveScreen")
+const { captureConnectStash } = await import("@obsidion/wallet-features/connectStash")
+const { tabStash } = await import("../../../src/platform/storage/tabStash")
 const { openTestSession } = await import("../../support/session")
 const { setIdentity } = await import("../../support/identity")
+const { assignReads } = await import("../../support/fakeReads")
 let root: Root
 let container: HTMLDivElement
+/** Settles the Registry read the verification waits on. */
+let answer: (resolution: RegistryTagResolution) => void
 
 beforeEach(async () => {
   vi.resetAllMocks()
-  openTestSession()
+  assignReads(openTestSession().page.chain, {
+    resolveTag: () =>
+      new Promise<RegistryTagResolution>((settle) => {
+        answer = settle
+      }),
+  })
   await setIdentity({ handle: "me" })
-  mocks.take.mockReturnValue({ hash: "#packet" })
+  vi.mocked(decodeInline).mockReturnValue({
+    version: "1.0:testnet",
+    kind: "handshake",
+    xmtpHandle: `0x${"ab".repeat(20)}`,
+    uuid: "a1b2c3d4-e5f6-4a7b-89ab-cdef01234567",
+    l2Address: `0x${"2".repeat(64)}`,
+    tag: "alice",
+  })
+  captureConnectStash({ pathname: "/connect", hash: "#packet" }, tabStash)
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -81,12 +91,6 @@ async function render() {
 it.each(["close", "escape", "backdrop"])(
   "allows %s during verification and ignores late errors",
   async (method) => {
-    let reject!: (error: Error) => void
-    mocks.preview.mockReturnValue(
-      new Promise((_, fail) => {
-        reject = fail
-      }),
-    )
     await render()
     const dialog = container.querySelector("dialog")!
     await act(async () => {
@@ -99,7 +103,9 @@ it.each(["close", "escape", "backdrop"])(
         )
     })
     expect(container.textContent).toBe("Contacts destination")
-    await act(async () => reject(new Error("Late network failure")))
+    await act(async () =>
+      answer({ status: "resolved", l2Address: `0x${"9".repeat(64)}` } as RegistryTagResolution),
+    )
     expect(mocks.report).not.toHaveBeenCalled()
   },
 )

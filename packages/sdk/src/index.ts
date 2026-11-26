@@ -8,6 +8,7 @@ export * from "./oxide/withdrawal/withdrawalFinalization.js"
 export * from "./oxide/portal/portalIdentity.js"
 export * from "./oxide/withdrawal/withdrawFinalizationCall.js"
 export * from "./oxide/withdrawal/withdrawalExecutor.js"
+export * from "./oxide/withdrawal/donationTotal.js"
 export * from "./oxide/withdrawal/multiStepRecovery.js"
 export * from "./oxide/withdrawal/stablecoinPayoutQuote.js"
 export * from "./oxide/withdrawal/stablecoinWithdrawalRecovery.js"
@@ -47,6 +48,11 @@ export {
 export type { PlainWithdrawalContext } from "./oxide/withdrawal/plainWithdrawal.js"
 export { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
 export { Fr } from "@aztec-labs/aztec.js/fields"
+export {
+  encodeAddPasskeyIntentData,
+  encodeAddPasskeyProofs,
+} from "@obsidion/l1-contracts/add_passkey_intent.js"
+export { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 export * from "./email/index.js"
 export * from "./feePaymentMethod/index.js"
 export * from "./obsidion/index.js"

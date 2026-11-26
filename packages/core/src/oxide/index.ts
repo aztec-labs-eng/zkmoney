@@ -141,6 +141,10 @@ export function assertProdOxideTuple(
     requireNonZeroL1Address(tuple.plainWithdrawalExecutor, "plainWithdrawalExecutor")
     requireNonZeroL2Address(tuple.l2Broadcaster, "l2Broadcaster")
     requireHttpUrl(tuple.resolverGatewayUrl, "resolverGatewayUrl")
+    // A deployment that serves a forwarding table names the operator whose record serves it.
+    if (tuple.forwardingTable !== undefined) {
+      requireNonZeroL1Address(tuple.resolverOperator, "resolverOperator")
+    }
     requireNonZeroL1Address(tuple.token, "token")
     requireNonZeroL1Address(tuple.portal, "portal")
     requireNonZeroL2Address(tuple.l2Token, "l2Token")
@@ -309,6 +313,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     sipaResolver: optionalString(entry.sipaResolver),
     resolverProofVerifier: optionalString(entry.resolverProofVerifier),
     resolverGatewayUrl: optionalString(entry.resolverGatewayUrl),
+    resolverOperator: optionalString(entry.resolverOperator),
     depositSIPAImplementation: optionalString(entry.depositSIPAImplementation),
     registrationSIPAImplementation: optionalString(entry.registrationSIPAImplementation),
     forwardingTable: optionalString(entry.forwardingTable),

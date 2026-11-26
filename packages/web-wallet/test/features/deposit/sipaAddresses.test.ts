@@ -17,7 +17,7 @@ import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addr
 import {
   createSipaAddresses,
   sipaPoolDeployment,
-} from "../../../src/features/deposit/sipaAddresses"
+} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig, testPage } from "../../support/page"
 
 const NODE_DOWN = new Error("node down")

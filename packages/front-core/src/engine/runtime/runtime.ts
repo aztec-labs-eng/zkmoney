@@ -103,16 +103,22 @@ export interface Task {
   readonly name: string
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const specs = new WeakMap<Task, TaskSpec<Needs, Ons>>()
+/** The handle `task` builds: it carries its spec to the runtime that runs it. */
+class SpecifiedTask implements Task {
+  readonly name: string
+  readonly spec: TaskSpec<Needs, Ons>
+
+  constructor(name: string, spec: TaskSpec<Needs, Ons>) {
+    this.name = name
+    this.spec = spec
+  }
+}
 
 export function task<const N extends Needs, const O extends Ons = Record<never, never>>(
   name: string,
   spec: TaskSpec<N, O>,
 ): Task {
-  const handle: Task = { name }
-  specs.set(handle, spec as unknown as TaskSpec<Needs, Ons>)
-  return handle
+  return new SpecifiedTask(name, spec as unknown as TaskSpec<Needs, Ons>)
 }
 
 export interface RuntimeDeps {
@@ -234,8 +240,9 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
   const ended = new AbortController()
   const slots = new Map<Task, Slot>(
     tasks.map((task) => {
-      const spec = specs.get(task)
-      if (!spec) throw new WalletError("invariant", `runtime: ${task.name} is not a task`)
+      if (!(task instanceof SpecifiedTask))
+        throw new WalletError("invariant", `runtime: ${task.name} is not a task`)
+      const { spec } = task
       const flags = {
         gated: false,
         held: false,

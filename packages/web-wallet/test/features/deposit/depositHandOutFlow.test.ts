@@ -19,12 +19,12 @@ import {
 import type { Address } from "viem"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
 import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
-import { openDepositHandOutFlow } from "../../../src/features/deposit/depositHandOutFlow"
+import { openDepositHandOutFlow } from "@obsidion/wallet-features/flows/deposit/depositHandOutFlow"
 import {
   createSipaAddresses,
   type SipaAddresses,
-} from "../../../src/features/deposit/sipaAddresses"
-import { defaultConfig } from "../../support/page"
+} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import { defaultConfig, testPlatform } from "../../support/page"
 import { answered } from "../../support/query"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
@@ -73,7 +73,7 @@ const publishing = (n: number, state: "queued" | "landed" = "queued") =>
 function open(source: Source, held: SipaDeposit[] = [], sheetOpen = false) {
   const records = memoryStore({ records: held })
   const live = () => ({ handle: "alice", account: ACCOUNT, addresses: source, sheetOpen })
-  const flow = openDepositHandOutFlow(live, records.readonly, String)
+  const flow = openDepositHandOutFlow(live, records.readonly, String, testPlatform())
   const screen = new AbortController()
   flow.start(screen.signal)
   return { flow, screen, records }
@@ -218,7 +218,11 @@ describe("the fake address source", () => {
       () => new Promise<never>(() => {}),
     )
     return createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
+      page: {
+        config: defaultConfig,
+        chain: { oxideTuple: answered(TUPLE) },
+        now: () => Date.now(),
+      } as never,
       store: createSipaDeposits({
         db: openDatabase(memoryBackend()),
         account: true,

@@ -3,8 +3,10 @@
  * show before the wallet database opens.
  */
 import { afterEach, describe, expect, it } from "vitest"
-import { __resetFreshOriginForTests, originWasFresh } from "../../../src/platform/storage/freshOrigin"
+import { createFreshOrigin } from "../../../src/platform/storage/freshOrigin"
 import { testWalletDbs } from "../../support/fakeWalletDb"
+
+const originWasFresh = () => createFreshOrigin().check()
 
 const realStorage = Object.getOwnPropertyDescriptor(navigator, "storage")
 
@@ -13,12 +15,11 @@ function withOpfs(getDirectory: () => Promise<unknown>) {
 }
 
 afterEach(() => {
-  __resetFreshOriginForTests()
   if (realStorage) Object.defineProperty(navigator, "storage", realStorage)
   else delete (navigator as { storage?: unknown }).storage
 })
 
-describe("originWasFresh", () => {
+describe("fresh origin", () => {
   it("is not fresh where any rollup's wallet database exists", async () => {
     withOpfs(async () => ({}))
     testWalletDbs().db("1234")
@@ -45,8 +46,10 @@ describe("originWasFresh", () => {
 
   it("answers once per page, so a database this page opens later does not change it", async () => {
     withOpfs(async () => ({}))
-    expect(await originWasFresh()).toBe(true)
+    const origin = createFreshOrigin()
+    expect(await origin.check()).toBe(true)
     testWalletDbs().db("1234")
-    expect(await originWasFresh()).toBe(true)
+    expect(await origin.check()).toBe(true)
+    expect(origin.fresh.get()).toBe(true)
   })
 })

@@ -9,9 +9,10 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 vi.mock("../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "unknown" }))
 
-const { useAsyncAction } = await import("../../src/ui/hooks")
+const { AnalyticsContext } = await import("../../src/lib/analytics")
+const { useAsyncAction } = await import("../../src/ui/parts/hooks")
+const { testAnalytics } = await import("../support/analytics")
 
 let latest: ReturnType<typeof useAsyncAction>
 function Probe() {
@@ -25,7 +26,13 @@ beforeEach(async () => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  await act(async () => root.render(<Probe />))
+  await act(async () =>
+    root.render(
+      <AnalyticsContext.Provider value={testAnalytics()}>
+        <Probe />
+      </AnalyticsContext.Provider>,
+    ),
+  )
 })
 afterEach(() => {
   act(() => root.unmount())

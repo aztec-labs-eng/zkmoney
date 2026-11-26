@@ -58,6 +58,11 @@ export function codeIsStale(code: ReceiveCode, now: number, requester?: string):
   return code.day !== undefined && code.day <= (now - CODE_ADDRESS_MAX_AGE_MS) / DAY_MS
 }
 
+/** A shown code is replaced while it waits for an address, or once it is stale. */
+export function codeNeedsReplacing(code: ReceiveCode, now: number, requester?: string): boolean {
+  return !code.address || codeIsStale(code, now, requester)
+}
+
 /**
  * Mints the code anew. An unpaid code it replaces is cancelled, so it leaves the requests list; a
  * paid one stays for its fulfillment.

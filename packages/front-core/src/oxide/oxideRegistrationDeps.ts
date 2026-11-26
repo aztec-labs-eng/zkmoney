@@ -33,13 +33,11 @@ import type { SipaDeposits } from "../engine/deposits/sipaDeposits"
 import {
   MAX_NONCE,
   deriveRecoveryAddress,
-  type Network,
   SipaSelfResolver,
   deriveSharedSecret,
   readDepositFee,
   type SipaRoute,
   readRegistrationSIPAImplementation,
-  resolverSelectionPolicy,
   selectManifestResolverOperator,
   type SipaK1Point,
   type SipaResolverOperatorRecord,
@@ -63,23 +61,21 @@ import {
 
 /**
  * The operator EOA to record into `UserRecord.resolverOperator` at signup, read from the live
- * AccountMetadataRegistry: the `ResolverOperatorUpdated` history → the record matching the
- * manifest's forwarding table (+ gateway URL), preferring the known operator EOA among matches.
- * Same selection the SIPA discovery path uses, so signup and discovery always agree on the operator.
+ * AccountMetadataRegistry: the manifest's operator, once its record serves the manifest's
+ * forwarding table. Same selection the SIPA discovery path uses, so signup and discovery always
+ * agree on the operator.
  */
 export async function fetchSignupResolverOperator(
   scans: DeploymentScans,
   tuple: OxideEnvTuple,
-  network: Network,
 ): Promise<Address> {
-  return (await fetchSignupResolverRecord(scans, tuple, network)).owner as Address
+  return (await fetchSignupResolverRecord(scans, tuple)).owner as Address
 }
 
 /** The resolver operator record {@link fetchSignupResolverOperator} selects. */
 export async function fetchSignupResolverRecord(
   scans: DeploymentScans,
   tuple: OxideEnvTuple,
-  network: Network,
 ): Promise<SipaResolverOperatorRecord> {
   const { accountMetadataRegistry, forwardingTable } = tuple
   if (!accountMetadataRegistry || !forwardingTable) {
@@ -92,8 +88,8 @@ export async function fetchSignupResolverRecord(
   const records = await scans.operatorRecords(accountMetadataRegistry as Address, tuple).read()
   const record = selectManifestResolverOperator(records, {
     forwardingTable,
+    resolverOperator: tuple.resolverOperator,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
-    ...resolverSelectionPolicy(network),
   })
   logger.info(
     "[oxideRegistration] signup resolver operator:",

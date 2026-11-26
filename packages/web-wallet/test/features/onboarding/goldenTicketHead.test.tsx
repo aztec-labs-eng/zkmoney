@@ -1,9 +1,8 @@
 /** Guards: the ticket intro hands the signup form back, and is saved as seen only after. */
 import { act } from "react"
-import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { GoldenTicketIntro } from "../../../src/features/onboarding/steps/GoldenTicketHead"
-import { testCore } from "../../support/page"
+import { GoldenTicketIntro } from "../../../src/ui/onboarding/steps/GoldenTicketHead"
+import { testCore, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
@@ -36,7 +35,7 @@ function stubPhoneScreen() {
 async function renderIntro(onGone: () => void) {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   const container = document.createElement("div")
-  const root = createRoot(container)
+  const root = pageRoot(container)
   await act(async () =>
     root.render(
       <GoldenTicketIntro amount={25n * ONE} tokenDecimals={18} tokenSymbol="DAI" onGone={onGone} />,

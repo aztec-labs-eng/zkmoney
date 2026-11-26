@@ -1,29 +1,23 @@
 import { WalletError } from "@obsidion/core/errors"
 import { describe, expect, it, vi } from "vitest"
-import {
-  baseMetricsId,
-  bindAnalyticsConsent,
-  failureCode,
-  fireEvent,
-  lapTimer,
-  reportId,
-  requestAmountBucket,
-  sessionId,
-  viewportBucket,
-} from "../../src/lib/analytics"
-import { resetDemoFlagForTests } from "../../src/dev/demoFlag"
+import { createAnalytics, failureCode, lapTimer, viewportBucket } from "../../src/lib/analytics"
+import { captureLanding } from "../../src/lib/trafficSource"
 import { sendErrorReport } from "../../src/errors/shareErrorReport"
 
-/** Latches ?demo=<scenario> for the callback, then restores a clean flag. */
+/** The page's demo switch, which {@link inDemoMode} turns on. */
+let demoOn = false
+const pageDemo = { active: () => demoOn }
+
+/** A page load's analytics. */
+const pageAnalytics = () => createAnalytics(captureLanding(), pageDemo)
+
+/** Runs the callback with the page in demo mode. */
 async function inDemoMode(run: () => void | Promise<void>): Promise<void> {
-  window.history.replaceState({}, "", "/?demo=activity")
-  resetDemoFlagForTests()
+  demoOn = true
   try {
     await run()
   } finally {
-    window.history.replaceState({}, "", "/")
-    sessionStorage.removeItem("webwallet.demo")
-    resetDemoFlagForTests()
+    demoOn = false
   }
 }
 
@@ -48,20 +42,22 @@ describe("base metrics identifier", () => {
   }
 
   it("derives both wire ids from the base id (pinned vectors)", () => {
+    const analytics = pageAnalytics()
     withBase(KNOWN_BASE, () => {
-      expect(sessionId()).toBe(KNOWN_SID)
-      expect(reportId()).toBe(KNOWN_RID)
+      expect(analytics.sessionId()).toBe(KNOWN_SID)
+      expect(analytics.reportId()).toBe(KNOWN_RID)
     })
   })
 
   it("baseMetricsId returns the persisted base itself, minting one when absent", () => {
-    withBase(KNOWN_BASE, () => expect(baseMetricsId()).toBe(KNOWN_BASE))
+    const analytics = pageAnalytics()
+    withBase(KNOWN_BASE, () => expect(analytics.baseMetricsId()).toBe(KNOWN_BASE))
     localStorage.removeItem("zkm_bid")
     try {
-      const minted = baseMetricsId()
+      const minted = analytics.baseMetricsId()
       expect(minted).toBe(localStorage.getItem("zkm_bid"))
-      expect(minted).not.toBe(sessionId())
-      expect(minted).not.toBe(reportId())
+      expect(minted).not.toBe(analytics.sessionId())
+      expect(minted).not.toBe(analytics.reportId())
     } finally {
       localStorage.removeItem("zkm_bid")
     }
@@ -71,7 +67,7 @@ describe("base metrics identifier", () => {
     localStorage.removeItem("zkm_bid")
     localStorage.setItem("zkm_sid", "legacy-sid")
     localStorage.setItem("zkm_rid", "legacy-rid")
-    const sid = sessionId()
+    const sid = pageAnalytics().sessionId()
     expect(localStorage.getItem("zkm_sid")).toBeNull()
     expect(localStorage.getItem("zkm_rid")).toBeNull()
     expect(localStorage.getItem("zkm_bid")).not.toBeNull()
@@ -84,13 +80,17 @@ describe("base metrics identifier", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
     localStorage.setItem("zkm_bid", KNOWN_BASE)
     try {
-      const analytics = await import("../../src/lib/analytics")
-      analytics.bindAnalyticsConsent(() => true)
+      const { createAnalytics: freshAnalytics } = await import("../../src/lib/analytics")
+      const { captureLanding: freshLanding } = await import("../../src/lib/trafficSource")
+      const analytics = freshAnalytics(freshLanding(), pageDemo)
+      analytics.bindConsent(() => true)
       analytics.fireEvent("send_submitted", { flow: "send" })
       const { sendErrorReport: freshSendErrorReport } = await import(
         "../../src/errors/shareErrorReport"
       )
-      await expect(freshSendErrorReport({ title: "t", message: "m" })).resolves.toBe(true)
+      await expect(
+        freshSendErrorReport({ title: "t", message: "m" }, analytics, pageDemo),
+      ).resolves.toBe(true)
       expect(fetchSpy).toHaveBeenCalledTimes(2)
       const bodies = fetchSpy.mock.calls.map(
         ([url, init]) => `${String(url)} ${String((init as RequestInit).body)}`,
@@ -119,26 +119,27 @@ describe("storage-hostile environments", () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("QuotaExceededError")
     })
+    const analytics = pageAnalytics()
     try {
-      bindAnalyticsConsent(() => true)
-      expect(() => fireEvent("send_submitted", { flow: "send" })).not.toThrow()
-      expect(sessionId()).toBe(sessionId())
-      expect(reportId()).toBe(reportId())
-      expect(reportId()).not.toBe(sessionId())
+      analytics.bindConsent(() => true)
+      expect(() => analytics.fireEvent("send_submitted", { flow: "send" })).not.toThrow()
+      expect(analytics.sessionId()).toBe(analytics.sessionId())
+      expect(analytics.reportId()).toBe(analytics.reportId())
+      expect(analytics.reportId()).not.toBe(analytics.sessionId())
     } finally {
       getItem.mockRestore()
       setItem.mockRestore()
-      bindAnalyticsConsent(() => false)
     }
   })
 
   it("read-only storage (writes throw) still yields a stable id", () => {
     localStorage.removeItem("zkm_bid")
+    const analytics = pageAnalytics()
     const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("QuotaExceededError")
     })
     try {
-      expect(sessionId()).toBe(sessionId())
+      expect(analytics.sessionId()).toBe(analytics.sessionId())
     } finally {
       setItem.mockRestore()
     }
@@ -162,15 +163,6 @@ describe("viewportBucket", () => {
   })
 })
 
-describe("requestAmountBucket", () => {
-  it("reports any-amount links as 'any' and buckets the rest", () => {
-    expect(requestAmountBucket(0)).toBe("any")
-    expect(requestAmountBucket(Number.NaN)).toBe("any")
-    expect(requestAmountBucket(3)).toBe("<5")
-    expect(requestAmountBucket(2000)).toBe(">=1k")
-  })
-})
-
 // Demo mode drives UI reviews and recordings off fixture data; none of it may reach PostHog or
 // Postgres, even on an origin whose user granted consent.
 describe("demo mode", () => {
@@ -178,9 +170,9 @@ describe("demo mode", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch")
     try {
       await inDemoMode(async () => {
-        await expect(sendErrorReport({ title: "Demo", message: "fixture error" })).resolves.toBe(
-          true,
-        )
+        await expect(
+          sendErrorReport({ title: "Demo", message: "fixture error" }, pageAnalytics(), pageDemo),
+        ).resolves.toBe(true)
         expect(fetchSpy).not.toHaveBeenCalled()
       })
     } finally {
@@ -262,7 +254,9 @@ describe("reportLanding", () => {
     vi.stubGlobal("fetch", fetch)
     sessionStorage.removeItem("zkm.once.landing_viewed")
     try {
-      const analytics = await import("../../src/lib/analytics")
+      const { createAnalytics: freshAnalytics } = await import("../../src/lib/analytics")
+      const { captureLanding: freshLanding } = await import("../../src/lib/trafficSource")
+      const analytics = freshAnalytics(freshLanding(), pageDemo)
       analytics.reportLanding("paylink")
       analytics.reportLanding("signup")
       expect(fetch).toHaveBeenCalledOnce()

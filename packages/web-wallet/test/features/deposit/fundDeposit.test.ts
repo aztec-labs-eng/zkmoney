@@ -19,14 +19,15 @@ import {
   holdEnds,
   type FundDepositDeps,
   type FundDepositParams,
-} from "../../../src/features/deposit/fundDeposit"
+} from "@obsidion/wallet-features/flows/deposit/fundDeposit"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import {
   isFundingRefusal,
   runFundingPreflight,
-} from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
+} from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { testQuery } from "../../support/query"
+import { testPlatform } from "../../support/page"
 const pace = createPace()
 
 const TOKEN = `0x${"ee".repeat(20)}` as Address
@@ -74,7 +75,7 @@ const deps: FundDepositDeps = {
       },
     } as never,
   }),
-  desktop: { active: () => bridge.active, submit: bridge.submit },
+  desktop: { viaHelperPage: () => bridge.active, helperPageTransfer: bridge.submit },
 }
 const deposit = (params: Record<string, unknown>) =>
   fundDeposit(params as unknown as FundDepositParams, deps)
@@ -151,7 +152,7 @@ describe("fundDeposit hold before the wallet prompt", () => {
       false,
     ],
   ])("ends on %s: %s", (_, submission, error, ends) => {
-    expect(holdEnds(submission, error)).toBe(ends)
+    expect(holdEnds(submission, error, testPlatform())).toBe(ends)
   })
 
   it("requests no transfer when it cannot be saved", async () => {

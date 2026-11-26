@@ -1,38 +1,47 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AccountServiceError, type AccountServiceClient } from "@obsidion/front-core"
+import {
+  AccountServiceError,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  TICKET_SPENT_KEY,
+  type AccountServiceClient,
+  type MemoryBackend,
+  type TicketDevice,
+  deriveBootstrapKey,
+} from "@obsidion/front-core"
 import { GoldenTicketWitnessError } from "@obsidion/sdk"
+import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 
 const h = vi.hoisted(() => ({
   prepare: vi.fn(),
   settled: vi.fn(),
   redeem: vi.fn(),
-  prove: vi.fn(async (_inputs: Record<string, unknown>) => ({ proof: new Uint8Array([1, 2]) })),
+  prove: vi.fn(async (_inputs: Record<string, unknown>) => ({
+    proof: new Uint8Array([1, 2]),
+    publicInputs: [] as string[],
+  })),
   warm: vi.fn(async () => {}),
+  /** What the link's fragment decodes to. */
+  params: { paylinkType: "ticket", secret: "secret" },
 }))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   prepareGoldenTicketWitness: h.prepare,
   assertGoldenTicketNoteSettled: h.settled,
-  decodePaylinkInline: () => ({}),
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  deriveBootstrapKey: () => ({ address: `0x${"11".repeat(20)}` }),
-}))
-const rememberTicketSpent = vi.fn()
-vi.mock("../../../src/features/paylink/ticketSpent", () => ({ rememberTicketSpent }))
-vi.mock("../../../src/features/paylink/goldenTicketProver", () => ({
-  proveGoldenTicketInBrowser: h.prove,
-  warmGoldenTicketProver: h.warm,
+  decodePaylinkInline: () => h.params,
 }))
 
-const ticket = await import("../../../src/features/onboarding/goldenTicket")
+const ticket = await import("@obsidion/wallet-features/flows/onboarding/goldenTicket")
 const { PREPARED_ROOT_MAX_AGE_BLOCKS, prewarmGoldenTicket, redeemGoldenTicketForLink } = ticket
-const prepared = ticket.createPreparedTicket(async () => {})
+const prepared = ticket.createPreparedTicket({ prove: h.prove, warm: h.warm })
 
 const DAI = 10n ** 18n
+/** The passkey's master secret, and the bootstrap owner it derives. */
+const secretKey = new Fr(7n)
+const owner = deriveBootstrapKey(secretKey).address.toLowerCase()
 const offer = {
   goldenTicket: { threshold: (2n * DAI).toString(), schedule: { fee: "1", minDeposit: "0" } },
 }
@@ -57,20 +66,31 @@ const preparedAt = (blockNumber: number) => ({
   nullifier: new Fr(2n),
 })
 
+/** The device's saved keys, where a ticket refused as spent is remembered. */
+let backend: MemoryBackend
+let device: TicketDevice
+const knownSpent = () =>
+  ticketKnownSpent({ ticketSpent: backend.entries.get(TICKET_SPENT_KEY) ?? null }, "frag")
+
 const redeem = (wallet = walletAt({ block: 5 }), info: object = offer, onProving?: () => void) =>
   redeemGoldenTicketForLink({
     wallet,
     contractService: {} as never,
     accountService: service(info),
-    secretKey: {} as never,
+    secretKey,
     fragment: "frag",
-    device: {} as never,
+    device,
     prepared,
     onProving,
   })
 
 describe("redeemGoldenTicketForLink", () => {
   beforeEach(() => {
+    backend = memoryBackend()
+    device = {
+      database: openDatabase(backend),
+      device: memoryStore({ loaded: true, ticketSignups: new Map(), ticketSpent: null }),
+    }
     h.prepare.mockReset()
     h.settled.mockReset()
     h.redeem.mockReset()
@@ -98,13 +118,13 @@ describe("redeemGoldenTicketForLink", () => {
     await expect(redeem()).rejects.toThrow("store unavailable")
     h.redeem.mockResolvedValueOnce({ status: "created" })
     await expect(redeem()).resolves.toEqual({ status: "created", amount: 3n * DAI })
-    expect(rememberTicketSpent).not.toHaveBeenCalled()
+    expect(knownSpent()).toBe(false)
   })
 
   it("remembers a ticket the service refused as spent, and still surfaces the refusal", async () => {
     h.redeem.mockRejectedValueOnce(new AccountServiceError(409, "ticket_spent"))
     await expect(redeem()).rejects.toThrow("ticket_spent")
-    expect(rememberTicketSpent).toHaveBeenCalledWith(expect.anything(), "frag")
+    await vi.waitFor(() => expect(knownSpent()).toBe(true))
   })
 
   it("binds the passkey's owner and the live threshold to the prepared witness, and says when it proves", async () => {
@@ -114,13 +134,13 @@ describe("redeemGoldenTicketForLink", () => {
     expect(onProving).toHaveBeenCalledTimes(1)
     expect(h.prove.mock.calls[0]![0]).toMatchObject({
       note: "n",
-      owner: new Fr(BigInt(`0x${"11".repeat(20)}`)).toString(),
+      owner: new Fr(BigInt(owner)).toString(),
       threshold: `0x${(2n * DAI).toString(16)}`,
     })
     expect(h.redeem).toHaveBeenCalledWith(
       expect.objectContaining({
         blockNumber: 5,
-        owner: `0x${"11".repeat(20)}`,
+        owner,
         classIds: [new Fr(3n).toString(), new Fr(4n).toString()],
       }),
     )
@@ -187,7 +207,7 @@ describe("redeemGoldenTicketForLink", () => {
       await expect(redeem(wallet)).rejects.toBe(spent)
       expect(h.settled).toHaveBeenCalledWith(
         expect.objectContaining({ wallet }),
-        {},
+        h.params,
         expect.objectContaining({ uniqueNoteHash: new Fr(5n) }),
       )
       expect(h.redeem).not.toHaveBeenCalled()

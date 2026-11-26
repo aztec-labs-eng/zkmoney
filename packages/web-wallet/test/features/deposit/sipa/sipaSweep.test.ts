@@ -48,9 +48,9 @@ const { SELF_BROADCAST_RESWEEPABLE, buildDepositIntent, encodeSweep, MULTICALL3_
 const { selfSweepDeposit, sweepDeployArgs, sweepManifestFrom, SweepRefusedError } = await import(
   "@obsidion/front-core"
 )
-const { sweepChannel } = await import("@obsidion/wallet-features/engine/sipa/selfSweep")
+const { sweepChannel } = await import("@obsidion/wallet-features/flows/sipa/selfSweep")
 const { encodeErrorResult, toFunctionSelector } = await import("viem")
-const { STUCK_SWEEP_MS } = await import("../../../../src/features/deposit/recovery/sipaRecovery")
+const { STUCK_SWEEP_MS } = await import("@obsidion/front-core")
 
 /** The deposit intent this wallet's stealth `recipientHash` (COMMITMENT) commits to. */
 const depositIntent = buildDepositIntent({ implementation: IMPL, recipientCommitment: COMMITMENT })
@@ -498,6 +498,9 @@ describe("sweepChannel", () => {
           ...channel,
           target: params.destination,
         })),
+        helperPageTransfer: vi.fn(),
+        isTransferUnresolved: () => false,
+        isTransferRefused: (_error: unknown): _error is Error => false,
       },
     }
   }

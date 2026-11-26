@@ -18,7 +18,7 @@ import {
   nextToasts,
   toastKey,
   type Toasts,
-} from "../../src/ui/NotificationsPanel/NotificationsPanel"
+} from "../../src/ui/shell/NotificationsPanel/NotificationsPanel"
 
 const entry = (patch: Partial<NotificationEntry>): NotificationEntry => ({
   id: "contact:added:0x1",

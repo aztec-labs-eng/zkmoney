@@ -23,28 +23,29 @@ const reports = async (rule, file, code) => {
   return result.messages.filter((m) => m.ruleId === rule).length
 }
 
-test("a ui/ file that imports from session/ reads the Session, types included", async () => {
+test("a ui/parts/ file that imports from session/ reads the Session, types included", async () => {
   for (const code of [
-    'import { useSession } from "../session/session"\nexport const a = useSession\n',
-    'import type { Session } from "../session/session"\nexport type S = Session\n',
-    'export { walletChains } from "../session/walletChains"\n',
-    'export const load = () => import("../session/account")\n',
-    "export const load = () => import(`../session/account`)\n",
-    'export * from "../session/walletChains"\n',
-    'export type S = import("../session/session").Session\n',
+    'import { useSession } from "../../session/session"\nexport const a = useSession\n',
+    'import type { Session } from "../../session/session"\nexport type S = Session\n',
+    'export { walletChains } from "../../session/walletChains"\n',
+    'export const load = () => import("../../session/account")\n',
+    "export const load = () => import(`../../session/account`)\n",
+    'export * from "../../session/walletChains"\n',
+    'export type S = import("../../session/session").Session\n',
   ])
-    assert.equal(await reports("local/ui-session", "src/ui/Row.tsx", code), 1, code)
-  const nested = 'import { useSession } from "../../session/session"\nexport const a = useSession\n'
-  assert.equal(await reports("local/ui-session", "src/ui/x/Row.tsx", nested), 1)
+    assert.equal(await reports("local/ui-session", "src/ui/parts/Row.tsx", code), 1, code)
+  const nested = 'import { useSession } from "../../../session/session"\nexport const a = useSession\n'
+  assert.equal(await reports("local/ui-session", "src/ui/parts/x/Row.tsx", nested), 1)
 })
 
-test("session/ imports outside ui/, and ui/ imports of anything else, are allowed", async () => {
+test("session/ imports outside ui/parts/, and ui/parts/ imports of anything else, are allowed", async () => {
   const session =
     'import { useSession } from "../../session/session"\nexport const a = useSession\n'
-  assert.equal(await reports("local/ui-session", "src/features/x/Row.tsx", session), 0)
+  assert.equal(await reports("local/ui-session", "src/ui/x/Row.tsx", session), 0)
+  assert.equal(await reports("local/ui-session", "src/ui/shell/Row.tsx", session), 0)
   const other =
-    'import { fmt } from "../copy/fmt"\nimport { a } from "./sessionRows"\nexport const b = [fmt, a]\n'
-  assert.equal(await reports("local/ui-session", "src/ui/Row.tsx", other), 0)
+    'import { fmt } from "../../copy/fmt"\nimport { a } from "./sessionRows"\nexport const b = [fmt, a]\n'
+  assert.equal(await reports("local/ui-session", "src/ui/parts/Row.tsx", other), 0)
 })
 
 test("an export named for tests is reported, whatever form the export takes", async () => {
@@ -131,6 +132,36 @@ test("text a component writes into its JSX is reported: a child, a copy attribut
     assert.equal(await count(code), 0, code)
 })
 
+test("a test that asserts copy through a pattern is reported: a space, or a word matched in any case, under not too", async () => {
+  const eslint = linter(import.meta.dirname, { tests: ["test/**/*.ts"], copyFreeTests: true })
+  const count = async (code) => {
+    const [result] = await eslint.lintText(code, {
+      filePath: path.join(import.meta.dirname, "test/probe.test.ts"),
+    })
+    return result.messages.filter((m) => m.message.startsWith("Assert through the constant")).length
+  }
+  for (const code of [
+    "expect(text).toMatch(/Send funds/)\n",
+    "expect(word).not.toMatch(/prov|finali/i)\n",
+    "expect(text).toMatch(/^proving/i)\n",
+    "expect(text).not.toMatch(/\\b(minute|hour)\\b/i)\n",
+    "expect(row).toHaveTextContent(/sent/i)\n",
+    "expect(row).toEqual({ line: expect.stringMatching(/\\bfee\\b/i) })\n",
+    "expect(row).toEqual(expect.not.stringMatching(/try again/i))\n",
+  ])
+    assert.equal(await count(code), 1, code)
+  for (const code of [
+    "expect(report).not.toMatch(/0xsecret|abab/)\n",
+    "expect(report).not.toMatch(/rpc down|unknown provider/)\n",
+    "expect(hash).toMatch(/^0x[0-9a-f]{64}$/i)\n",
+    "expect(script).not.toMatch(/<\\/script|<!--/i)\n",
+    "expect(link).toMatch(/\\/pay\\/current#/i)\n",
+    "expect(kind).toEqual(expect.stringMatching(/^own(Code|Tag)$/))\n",
+    "await expect(run).rejects.toThrow(/abort/i)\n",
+  ])
+    assert.equal(await count(code), 0, code)
+})
+
 test("a component that copyBaseline lists keeps its text, and no other rule reports the text", async () => {
   const eslint = linter(import.meta.dirname, {
     views: ["src/**/*.tsx"],
@@ -155,4 +186,28 @@ test("copyBaseline switches off only local/view-copy, so a listed component keep
     filePath: path.join(import.meta.dirname, "src/ui/Old.tsx"),
   })
   assert.ok(result.messages.some((m) => m.ruleId === "no-restricted-syntax"))
+})
+
+test("framework-free code imports React only where hooks lists it, which keeps the engine list's other bans and gains the hook rules", async () => {
+  const engine = ["src/flows/*.ts"]
+  const eslint = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: [
+      ...migrated({ tsconfigRootDir: import.meta.dirname, engine, hooks: ["src/flows/use*.ts"] }),
+      { files: engine, languageOptions: { parserOptions: { projectService: { allowDefaultProject: engine } } } },
+    ],
+  })
+  const rules = async (file, code) => {
+    const [result] = await eslint.lintText(code, { filePath: path.join(import.meta.dirname, file) })
+    return result.messages.map((m) => m.ruleId)
+  }
+  const react = 'import { useMemo } from "react"\n\nexport const useProbe = () => useMemo(() => 1, [])\n'
+  const emitter = 'import EventEmitter from "eventemitter3"\n\nexport const Probe = EventEmitter\n'
+  const conditional =
+    'import { useMemo } from "react"\n\nexport const useProbe = (on: boolean) => (on ? useMemo(() => 1, []) : 0)\n'
+  assert.deepEqual(await rules("src/flows/probeTask.ts", react), ["no-restricted-imports"])
+  assert.deepEqual(await rules("src/flows/useProbe.ts", react), [])
+  assert.deepEqual(await rules("src/flows/useProbe.ts", emitter), ["no-restricted-imports"])
+  assert.deepEqual(await rules("src/flows/useProbe.ts", conditional), ["react-hooks/rules-of-hooks"])
 })

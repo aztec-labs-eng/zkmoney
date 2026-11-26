@@ -7,11 +7,11 @@ import {
   linkDeployment,
   MISMATCH_REASON_TIMEOUT_MS,
   resolveAccountlessRequest,
-} from "../../../src/features/requests/accountlessRequest"
+} from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import {
   RequestDecimalsMismatchError,
   RequesterNotUpgradedError,
-} from "../../../src/features/requests/accountlessRequestErrors"
+} from "@obsidion/wallet-features/requests/accountlessRequestErrors"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const CCIP_SIPA = `0x${"bb".repeat(20)}`

@@ -5,8 +5,8 @@
  * recovery sheet offers once a read clears it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { closeTestSession } from "../../support/page"
 import type { Address, Hex } from "viem"
-import type { Config } from "wagmi"
 import { WalletError } from "@obsidion/core/errors"
 import {
   memoryStore,
@@ -24,12 +24,13 @@ import {
   type DepositExitDeps,
   type DepositExitInputs,
   type ExitAction,
-} from "../../../src/features/deposit/DepositExitModal/depositExitFlow"
-import { GateCancelledError } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
-import { closeSession } from "../../../src/session/session"
-import { WalletPromptOpenError } from "../../../src/session/walletPrompt"
+} from "@obsidion/wallet-features/flows/deposit/depositExitFlow"
+import { signInDeps } from "../../../src/app/signInDeps"
+import { askRules } from "../../../src/app/askRules"
+import { GateCancelledError } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { seedRegistration } from "../../support/registrationFixtures"
 import { openTestSession } from "../../support/session"
+import { WalletPromptOpenError } from "@obsidion/front-core"
 
 type Exits = DepositExitDeps["exits"]
 type Opts = Parameters<Exits["sweep"]>[1]
@@ -71,7 +72,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   unsubscribe()
-  return closeSession()
+  closeTestSession()
 })
 
 function world({
@@ -89,7 +90,6 @@ function world({
   const closed = vi.fn()
   const latest: DepositExitInputs = {
     ready: true,
-    wagmi: {} as Config,
     from: ACCOUNT,
     reason: "stuck",
     sweepable: false,
@@ -106,6 +106,8 @@ function world({
       session,
       record: STUCK,
       action,
+      rules: askRules,
+      signInDeps,
       exits: {
         recover: unexpected,
         sweep: async () => HASH,
@@ -146,8 +148,9 @@ describe("an exit's run", () => {
 
   it("words a refusal from the catalog, never from the error's own message", () => {
     const wordless = new SweepRefusedError("tx.failed")
-    expect(refusedNote(wordless)).toBe(errorMessage(wordless))
-    expect(refusedNote(wordless)).not.toBe(wordless.message)
+    const { errors } = openTestSession().page.platform
+    expect(refusedNote(wordless, errors)).toBe(errorMessage(wordless))
+    expect(refusedNote(wordless, errors)).not.toBe(wordless.message)
   })
 
   it("hands a recovery's hash to the caller, and never a sweep's", async () => {

@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
-import { canManualRegistrationSweep, type PendingRegistrationRecord } from "@obsidion/front-core"
-import { assertScreened } from "../../../../src/features/registration/registrationSweep"
-import { registrationRecordForSipa } from "../../../../src/features/registration/webRegistration"
+import {
+  canManualRegistrationSweep,
+  type PendingRegistrationRecord,
+  registrationRecordForSipa,
+} from "@obsidion/front-core"
+import { assertScreened } from "@obsidion/wallet-features/flows/registration/registrationSweep"
 import { openTestSession } from "../../../support/session"
 import { accountRecords, seedRegistration } from "../../../support/registrationFixtures"
 

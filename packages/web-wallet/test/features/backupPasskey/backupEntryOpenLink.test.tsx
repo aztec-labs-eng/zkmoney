@@ -3,9 +3,9 @@
  * the chain again as Main Account's balance changes.
  */
 import { act } from "react"
-import { testPage, testCore } from "../../support/page"
+import { testPage, testCore, closeTestSession, pageRoot } from "../../support/page"
 import { assignReads } from "../../support/fakeReads"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
 import {
@@ -23,40 +23,25 @@ declare global {
 const ONE_KEY = `0x${"11".repeat(32)}`
 const NOW = 1_800_000_000
 
-vi.mock("../../../src/features/withdraw/useWithdrawals", () => ({
-  useWithdrawals: () => ({ hydrated: true, records: [] }),
-}))
-vi.mock("../../../src/features/migration/useOldVersionHoldings", () => ({
-  useOldVersionHoldings: () => ({ pending: false, total: 0n }),
-}))
-vi.mock("../../../src/features/migration/useUpgradeLock", () => ({
-  useUpgradeLock: () => ({ state: "released" }),
-}))
-vi.mock("../../../src/features/registration/registrationResume", () => ({
-  unlockedSessionKeys: async () => ({
-    account: { getAddress: () => ({ toString: () => ONE_KEY }) },
-  }),
-}))
 const DAI = 10n ** 18n
-vi.mock("../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({}),
-  requireTupleField: () => "0x",
-}))
 /** What the add moves, as each test sets it: Main Account's token, and Savings' shares. */
 let moving = [{ token: "0xmain", cap: 5n * DAI }]
 /** What each balance the add moves holds on chain. */
 let held = 3n * DAI
-vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../src/features/backupPasskey/backupMoveTokens")
-  >()),
-  readMoveBalances: async () =>
-    moving.map(({ token, cap }) => ({
-      token,
-      cap,
-      shape: { notes: [held], depositTotal: 0n, balance: held },
-    })),
-}))
+vi.mock(
+  "../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens")
+    >()),
+    readMoveBalances: async () =>
+      moving.map(({ token, cap }) => ({
+        token,
+        cap,
+        shape: { notes: [held], depositTotal: 0n, balance: held },
+      })),
+  }),
+)
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readBridgeDestination: async () => ({}),
@@ -69,11 +54,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { useBackupEntryFacts } = await import(
-  "../../../src/features/backupPasskey/backupPasskeyFacts"
+  "@obsidion/wallet-features/flows/backupPasskey/useBackupEntryFacts"
 )
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, switchSession, useSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
@@ -97,7 +80,10 @@ const rebuilt: PaylinkTransaction = {
 let entry: ReturnType<typeof useBackupEntryFacts> | undefined
 let facts: ReturnType<typeof useBackupEntryFacts>["facts"] | undefined
 function Probe() {
-  entry = useBackupEntryFacts(true)
+  entry = useBackupEntryFacts(useSession(), true, {
+    holdings: { pending: false, total: 0n, recordedMain: 0n, recordedSavings: 0n },
+    upgrade: "released",
+  })
   facts = entry.facts
   return null
 }
@@ -135,11 +121,12 @@ beforeEach(async () => {
   )
   assignReads(open.page.chain, {
     currentTxAmountCap: async () => 5n * DAI,
-    feeTokenBridgeTuple: async () => ({}),
+    feeTokenBridgeTuple: async () => ({ plainWithdrawalExecutor: "0x" }),
   })
   Object.assign(open, {
     wallet: fixed("wallet", {
       node: { getL1Constants: async () => ({ epochDuration: 32, slotDuration: 36 }) },
+      createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => ONE_KEY }) }),
     }),
     contractService: fixed("contractService", {}),
     savingsReplayed: memoryStore(true).readonly,
@@ -149,6 +136,11 @@ beforeEach(async () => {
       recheck: wake,
     },
   })
+  // The session is unlocked: its wallet builds the one-key account.
+  vi.spyOn(open.auth, "sessionKeys").mockResolvedValue({
+    secretKey: {},
+    authProvider: { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] },
+  } as never)
   Object.defineProperty(open, "balances", {
     configurable: true,
     value: {
@@ -159,14 +151,14 @@ beforeEach(async () => {
   facts = undefined
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   await act(async () => root.render(<Probe />))
 })
 
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
-  closeSession()
+  closeTestSession()
   moving = [{ token: "0xmain", cap: 5n * DAI }]
   held = 3n * DAI
   mainBalance.set(MAIN)

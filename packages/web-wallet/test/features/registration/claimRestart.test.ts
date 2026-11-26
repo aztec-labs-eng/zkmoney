@@ -9,15 +9,14 @@ import {
   type PendingRegistrationRecord,
   type Session,
   loadRegistrationTerms,
+  registrationRecordForSipa,
 } from "@obsidion/front-core"
-import { claimWith, type ClaimRequest } from "../../../src/features/onboarding/oxideOnboarding"
+import { claimWith, type ClaimRequest } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { hasDepositAdmission } from "@obsidion/wallet-features/registration/admission"
-import { admissionRules } from "../../../src/features/registration/askRules"
-import { registrationRecordForSipa } from "../../../src/features/registration/webRegistration"
+import { admissionRules } from "../../../src/app/askRules"
 import { setIdentity } from "../../support/identity"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { DAI, accountRecords, earnedTerms, nameClaim } from "../../support/registrationFixtures"
 import { PAID, PAID_ASK, RANDOM } from "../../support/registrationPrices"
 import {
@@ -107,7 +106,7 @@ beforeEach(async () => {
   harness.h.sign.mockResolvedValue(randomClaim())
   harness.h.receipt.mockResolvedValue(transfer(REFUND))
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("a restart from a refund", () => {
   it("replaces the refunded commitment with the earned terms, the spent broadcast inherited", async () => {

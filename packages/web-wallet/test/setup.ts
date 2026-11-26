@@ -9,7 +9,6 @@ import { testWalletDbs } from "./support/fakeWalletDb"
 // the config's module graph; the reset drops that graph, so a suite's mocks reach those modules.
 ;(globalThis as { [key: symbol]: unknown })[TEST_CONFIG] = await sandboxConfig()
 vi.resetModules()
-const { activateTab } = await import("../src/platform/storage/activeTab")
 const { __setWalletDbBackendForTests, closeWalletStore, openWalletStore } = await import(
   "../src/platform/storage/walletStorage"
 )
@@ -30,9 +29,6 @@ beforeEach(async () => {
   const page = (globalThis as { [TEST_PAGE]?: { device: { load(): Promise<void> } } })[TEST_PAGE]
   await page?.device.load()
 })
-
-// Suites run as the active tab; takeover suites change this.
-activateTab()
 
 // The fixture's hosts resolve nowhere, and a real lookup can fail after the file's last test, where
 // the failed read's log breaks Vitest's teardown. Every host but loopback fails at the call; a suite
@@ -83,7 +79,13 @@ if (typeof window !== "undefined") {
 // jsdom has the dialog element but no top-layer API. Browser capture tests verify native focus
 // and inert behavior; component tests need only the open/close state to exercise their controls.
 if (typeof HTMLDialogElement !== "undefined") {
-  HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
-  HTMLDialogElement.prototype.show ??= function () { this.open = true }
-  HTMLDialogElement.prototype.close ??= function () { this.open = false }
+  HTMLDialogElement.prototype.showModal ??= function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.show ??= function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close ??= function () {
+    this.open = false
+  }
 }
