@@ -29,7 +29,6 @@ import { Modal } from "../parts/Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import copy from "./PasskeysModal.copy"
 import { fmt } from "../../lib/fmt"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 
 type KeysState = QueryState<AccountKeys | "unverified">

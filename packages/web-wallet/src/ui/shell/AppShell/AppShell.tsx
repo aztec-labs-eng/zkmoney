@@ -14,7 +14,6 @@ import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { useTagUnpicked } from "@obsidion/wallet-features/flows/onboarding/useTagUnpicked"
 import { TagSearchBar } from "../../contacts/TagSearchBar"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { enteredIdentity } from "../../../session/account"
 import { LogoutPrompt, type LogoutKind } from "../../identity/LogoutPrompt/LogoutPrompt"
 import {
@@ -25,7 +24,6 @@ import {
   WalletError,
 } from "@obsidion/front-core"
 import { useTagPresentationPending } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useOpenSession, useSession } from "../../../session/session"
 import { getDesktopL1Bridge } from "../../../platform/desktopBridge"
 import { nextTheme, type Theme } from "../../../platform/storage/theme"

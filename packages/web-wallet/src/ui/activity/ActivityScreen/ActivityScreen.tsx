@@ -15,7 +15,6 @@ import {
 } from "@obsidion/front-core"
 import { formatDateLabel } from "@obsidion/wallet-features/dateLabels"
 import { useStore } from "@obsidion/front-core/react"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { useDemoMode } from "../../../dev/demoFlag"

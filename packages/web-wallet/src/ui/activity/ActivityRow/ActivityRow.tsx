@@ -26,7 +26,6 @@ import withdrawalPhaseCopy from "@obsidion/wallet-features/withdraw/withdrawalPh
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import { useEnsName } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"

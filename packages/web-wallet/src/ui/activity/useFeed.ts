@@ -18,11 +18,9 @@ import {
   useHoldingPrices,
   useSavingsTokens,
 } from "@obsidion/wallet-features/flows/savings/useSavings"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 

@@ -10,7 +10,6 @@ import {
 import { type AnswerRecord, answerRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { bestEffort } from "@obsidion/core/errors"
 import { countHintShowing, savePrefs, type DeviceState } from "../../platform/storage/deviceKeys"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 
 /** Signature attempts the line accompanies before it stops by itself. */

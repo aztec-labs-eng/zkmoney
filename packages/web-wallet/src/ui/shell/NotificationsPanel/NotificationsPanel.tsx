@@ -20,7 +20,6 @@ import { notificationText } from "../notificationText"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import type { Bell } from "@obsidion/wallet-features/notifications/notifications"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"

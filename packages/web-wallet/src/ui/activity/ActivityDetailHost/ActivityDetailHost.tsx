@@ -52,7 +52,6 @@ import {
   settlementDecimals,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import type { LinkOrigins } from "@obsidion/front-core"
@@ -63,7 +62,6 @@ import type { RemindState } from "@obsidion/wallet-features/contacts/remind"
 import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
 import { BridgeInDetailModal } from "../../deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
@@ -112,7 +110,6 @@ import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRo
 import copy from "../../parts/ActivityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 

@@ -11,7 +11,6 @@ import { decodeLink, type LinkPage } from "@obsidion/wallet-features/flows/payli
 import type { FreshOrigin } from "../../platform/storage/freshOrigin"
 import { tabStash } from "../../platform/storage/tabStash"
 import { ShellRoot } from "./AppShell/AppShell"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { PreBoot } from "../../session/preBoot"
 import type { Store } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"

@@ -1,6 +1,5 @@
 import { l2ExplorerTxEffectsBase, UNREAD } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 
 /**

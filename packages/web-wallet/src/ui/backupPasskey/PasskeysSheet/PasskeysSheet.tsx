@@ -5,7 +5,6 @@ import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backup
 import { LogoutPrompt, type LogoutKind } from "../../identity/LogoutPrompt/LogoutPrompt"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { isLogoutBlockedByRegistration } from "@obsidion/front-core"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { PasskeysModal } from "../PasskeysModal"
 

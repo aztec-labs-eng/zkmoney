@@ -23,28 +23,29 @@ const reports = async (rule, file, code) => {
   return result.messages.filter((m) => m.ruleId === rule).length
 }
 
-test("a ui/ file that imports from session/ reads the Session, types included", async () => {
+test("a ui/parts/ file that imports from session/ reads the Session, types included", async () => {
   for (const code of [
-    'import { useSession } from "../session/session"\nexport const a = useSession\n',
-    'import type { Session } from "../session/session"\nexport type S = Session\n',
-    'export { walletChains } from "../session/walletChains"\n',
-    'export const load = () => import("../session/account")\n',
-    "export const load = () => import(`../session/account`)\n",
-    'export * from "../session/walletChains"\n',
-    'export type S = import("../session/session").Session\n',
+    'import { useSession } from "../../session/session"\nexport const a = useSession\n',
+    'import type { Session } from "../../session/session"\nexport type S = Session\n',
+    'export { walletChains } from "../../session/walletChains"\n',
+    'export const load = () => import("../../session/account")\n',
+    "export const load = () => import(`../../session/account`)\n",
+    'export * from "../../session/walletChains"\n',
+    'export type S = import("../../session/session").Session\n',
   ])
-    assert.equal(await reports("local/ui-session", "src/ui/Row.tsx", code), 1, code)
-  const nested = 'import { useSession } from "../../session/session"\nexport const a = useSession\n'
-  assert.equal(await reports("local/ui-session", "src/ui/x/Row.tsx", nested), 1)
+    assert.equal(await reports("local/ui-session", "src/ui/parts/Row.tsx", code), 1, code)
+  const nested = 'import { useSession } from "../../../session/session"\nexport const a = useSession\n'
+  assert.equal(await reports("local/ui-session", "src/ui/parts/x/Row.tsx", nested), 1)
 })
 
-test("session/ imports outside ui/, and ui/ imports of anything else, are allowed", async () => {
+test("session/ imports outside ui/parts/, and ui/parts/ imports of anything else, are allowed", async () => {
   const session =
     'import { useSession } from "../../session/session"\nexport const a = useSession\n'
-  assert.equal(await reports("local/ui-session", "src/features/x/Row.tsx", session), 0)
+  assert.equal(await reports("local/ui-session", "src/ui/x/Row.tsx", session), 0)
+  assert.equal(await reports("local/ui-session", "src/ui/shell/Row.tsx", session), 0)
   const other =
-    'import { fmt } from "../copy/fmt"\nimport { a } from "./sessionRows"\nexport const b = [fmt, a]\n'
-  assert.equal(await reports("local/ui-session", "src/ui/Row.tsx", other), 0)
+    'import { fmt } from "../../copy/fmt"\nimport { a } from "./sessionRows"\nexport const b = [fmt, a]\n'
+  assert.equal(await reports("local/ui-session", "src/ui/parts/Row.tsx", other), 0)
 })
 
 test("an export named for tests is reported, whatever form the export takes", async () => {
