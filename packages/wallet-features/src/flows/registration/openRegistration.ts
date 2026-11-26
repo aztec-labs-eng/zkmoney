@@ -16,8 +16,7 @@ import {
   type RegistrationStage,
   type SipaDeposit,
   type Session,
-  isTagPresentationPending,
-  loadedRegistrations,
+  openRegistrationRecord,
   registrationAddressPublished,
 } from "@obsidion/front-core/headless"
 import { readRegistrationStage, stageOf, type StageReads } from "./registrationStage"
@@ -40,11 +39,9 @@ export function openRegistration(
   own: OpenRegistrationReads,
   burns?: readonly FundingBurn[],
 ): OpenRegistration | null {
-  const identity = own.identity.get().value
-  if (identity && own.registrations.view.get().failed) return { failed: true }
-  const record = currentRegistration(loadedRegistrations(own.registrations))
-  if (!identity || !isTagPresentationPending(own.registrations, identity) || !record) return null
-  if (record.l2Address.toLowerCase() !== identity.address.toLowerCase()) return null
+  if (own.identity.get().value && own.registrations.view.get().failed) return { failed: true }
+  const record = openRegistrationRecord(own)
+  if (!record) return null
   return {
     record,
     stage: burns ? readRegistrationStage(own, record, burns) : readRegistrationStage(own, record),

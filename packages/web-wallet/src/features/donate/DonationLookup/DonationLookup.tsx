@@ -9,7 +9,7 @@ import { donationFromQuery, type DonationLink } from "@obsidion/sdk"
 import { donationDecimals } from "@obsidion/wallet-features/donate/donationAmounts"
 import { useSession } from "../../../session/session"
 import { BootSplash } from "../../../ui/PxeBoot"
-import copy from "./DonationLookup.copy"
+import copy from "@obsidion/wallet-features/donate/DonationLookup/DonationLookup.copy"
 import styles from "./DonationLookup.module.css"
 
 export function DonationLookup({

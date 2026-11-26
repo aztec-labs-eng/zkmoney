@@ -3,12 +3,12 @@
 import {
   INTERRUPTED_ERRORS,
   paylinkWindowRevert,
-  truncateMiddle,
   type NotificationEntry,
   type OperationRecord,
   type TokenTransaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { describe, expect, it } from "vitest"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import { operationText } from "@obsidion/wallet-features/operations/operationEntries"
