@@ -10,7 +10,7 @@ Paste everything below the line at the top of every prompt that builds part of t
 
 ---
 
-You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/front-core`, `packages/passkey-web`). Before writing code, read [the wallet architecture and coding guidelines](../conventions/wallet-architecture.md) and then `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The guidelines are the rules for all wallet code, and they win over this preamble. This preamble holds the refactor's process. The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is better code with the same product, and no change alters behavior beyond what the task approves.
+You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/wallet-features`, `packages/front-core`, `packages/passkey-web`). Before writing code, read [the wallet architecture and coding guidelines](../conventions/wallet-architecture.md) and then `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The guidelines are the rules for all wallet code, and they win over this preamble. This preamble holds the refactor's process. The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is better code with the same product, and no change alters behavior beyond what the task approves.
 
 ## Stop and report instead of guessing
 
@@ -45,7 +45,7 @@ These rules apply to wallet code together with the guidelines.
 
 ## Layout
 
-Each slice moves the code it converts to its target place in the layout below, which follows the guidelines' [Repository structure](../conventions/wallet-architecture.md#repository-structure). No big-bang move happens.
+Each slice moves the code it converts to its target place in the layout below. The block is the layout `debt-check` enforces today, and the `ui/` rename after S1 brings it to the guidelines' [Repository structure](../conventions/wallet-architecture.md#repository-structure). No big-bang move happens.
 
 ```
 app/        composition root: entry, routes, gates, boot views, AppShell, sessionTasks.ts
@@ -58,8 +58,8 @@ copy/  errors/  telemetry/  dev/
 
 - Features are ranked, lowest first. A feature imports only features below it, and nothing adds an import cycle. The order: `token`, `fees`, `identity`, `sipa`, `registration`, `invite`, `cutover`, `allowance`, `operations`, `limits`, `deposit`, `withdraw`, `savings`, `broadcasts`, `migration`, `paylink`, `contacts`, `onboarding`, `backupPasskey`, `requests`, `donate`, `receive`, `scan`, `notifications`, then `home`, `activity`, `settings` and `upgrade`. A slice may reorder two features once it removes the imports that forced the order, and it updates this list.
 - `registration` holds the headless registration rail (rails, sponsorship, `webRegistration`, terms, resume), and `onboarding` holds the onboarding screens. `sipa` holds the low-level SIPA L1 code that registration and deposit share.
-- `session/` reaches features through `app/sessionTasks.ts`. `platform/` may also import workspace packages. Production code imports nothing from `dev/` except `dev/demoFlag.ts`.
-- Move what you convert. Every file a slice converts or substantially rewrites moves to its target path. Every component it touches moves into its folder (`Foo/Foo.tsx`, `Foo.module.css`, `Foo.copy.ts`), with its copy and its own CSS rules extracted. Make each move a pure `git mv` commit before the commit that edits the file, so review and rebases follow the rename. Update every importer, lint list, ui-capture fixture and doc path in the same PR.
+- `session/` reaches the features only through `app/`, which builds each **Session**'s **Tasks** and parts with wallet-features and adds the parts that only the web has. `platform/` may also import workspace packages. Production code imports nothing from `dev/` except `dev/demoFlag.ts`.
+- Move what you convert. Every file a slice converts or substantially rewrites moves to its target path. Every component it touches moves into its folder (`Foo/Foo.tsx`, `Foo.module.css`), with its own CSS rules extracted. A feature view's words move to the feature's copy file in wallet-features, and a presentational part's or a page-level view's words move to `Foo.copy.ts` in its folder. Make each move a pure `git mv` commit before the commit that edits the file, so review and rebases follow the rename. Update every importer, lint list, ui-capture fixture and doc path in the same PR.
 
 **Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 100. US spelling.
 
@@ -71,7 +71,7 @@ Lint checks every source file in web-wallet, front-core and passkey-web: each pa
 | --- | --- |
 | The wallet only throws `WalletError` with a code, and an error's message never reaches the UI | lint throw rule on all of `src/` in web-wallet, front-core and passkey-web; each existing throw carries a disable that names its owning issue. Lint on every file but tests in web-wallet, front-core and passkey-web reports each read of an error's `message` in a component or hook: a catch or rejection handler's parameter, a cast to an `Error` type, a new `…Error`, an `instanceof` check's subject, or a binding named `e`, `err`, `error`, `cause` or `exception` (`local/message-in-state`). Each existing case carries a disable that names its owning issue |
 | An error is never swallowed (`.catch(() => {})`, an empty `catch`) | lint |
-| A component holds no user-facing text: it imports it from its `.copy.ts` | lint on every component in web-wallet, front-core and passkey-web: JSX text, and `title`/`label`/`placeholder`/`aria-label`/`alt` literals (`local/view-copy`). The rule skips the components web-wallet's `copyBaseline` lists, which held text when the check arrived; the list names each one's owning issue and may only shrink. A listed component can gain new text that lint won't see, so review has to catch it |
+| A component holds no user-facing text: it imports its words from a `.copy.ts` file | lint on every component in web-wallet, front-core and passkey-web: JSX text, and `title`/`label`/`placeholder`/`aria-label`/`alt` literals (`local/view-copy`). The rule skips the components web-wallet's `copyBaseline` lists, which held text when the check arrived; the list names each one's owning issue and may only shrink. A listed component can gain new text that lint won't see, so review has to catch it |
 | Tests never assert copy text | `copyFreeTests` + `debt-check` |
 | Tests never mock the wallet's own modules, the design system or the router (`vi.mock`) | lint + `debt-check` |
 | Components never run their own timers or loops, a pace's polls included | lint on every file but tests in web-wallet, front-core and passkey-web: each `setTimeout`, `setInterval` or pace `every`/`after`/`wait` in a component, a `use*.ts` file or a file that defines a hook (`local/timer-in-view`). Each existing case carries a disable that names its owning issue |
@@ -84,7 +84,7 @@ Lint checks every source file in web-wallet, front-core and passkey-web: each pa
 | Hooks never return JSX | lint debt rule on all of `src/` in web-wallet, front-core and passkey-web: each JSX that a function named `use…` creates in its own body or in a `useMemo` inside it (`local/hook-jsx`). A render function the hook returns is a component, and is not checked |
 | No barrel `index.ts` files | lint debt rule on all of `src/` in web-wallet and passkey-web: each `index` file that its package's `exports` does not name (`local/barrel`). Front-core sets `allowBarrels`: the ban covers components, and front-core builds its entries from folder barrels (the owner's answer, 2026-11-20). Each existing barrel carries a `-- ZKM-1668` disable |
 | No `*ForTests` exports | lint debt rule on all of `src/` in web-wallet, front-core and passkey-web: each export, and each class member, whose name ends in `ForTests` (`local/test-export`). Each existing export carries a disable that names its owning issue |
-| Front-core's `src/core/services/` takes no new file: new domain code goes on the engine | `debt-check` on each file the slice adds to that folder or moves into it from outside (ZKM-1989) |
+| Front-core's `src/core/services/` takes no new file: new engine code goes in `engine/<x>/`, and new features code in wallet-features | `debt-check` on each file the slice adds to that folder or moves into it from outside (ZKM-1989) |
 | Persistent storage only uses the **Database**: no direct `localStorage`, `sessionStorage` or `indexedDB` outside `platform/storage/`, `storageMigrations/` and `dev/`, and no `walletStorage` outside `platform/storage/` and `storageMigrations/` | lint on all of `src/` in web-wallet, front-core and passkey-web (`migrated({ debt: true })`), and on migrated paths for `walletStorage`; the package's `storageBaseline` lists the files not yet fixed. Each legacy store channel (`@obsidion/lint-config`'s `legacyStores.mjs`, which `scripts/store-map.mjs` counts) is lint debt on all of `src/` (`local/legacy-store`), reported at its first use in the file. Each existing channel carries a disable that names its owning issue |
 | Code that reads an older build's storage lives under `storageMigrations/`, and each file there opens with a block comment that names it ("Storage migration:") and states "Remove when" | lint on every file under a `storageMigrations/` directory in web-wallet, front-core and passkey-web (`local/storage-migration-header`) |
 | Code outside React never reads the current **Session**: a flow receives the **Session** it runs in | lint on every file but tests in web-wallet, front-core and passkey-web: each reach for a page's `current.open` store, read, subscribed to or destructured, outside `session/session.ts` and `session/currentSession.ts`, which hold and switch it (`local/session-accessor`) |
@@ -110,7 +110,7 @@ Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migr
 
 ## Tests in a slice
 
-- When you convert a module, delete its mock-mirroring tests and replace them at the engine layer. Never patch them to pass.
+- When you convert a module, delete its mock-mirroring tests and replace them with tests of the engine or the features. Never patch them to pass.
 - Run the e2e journeys the slice touches, each in its own in-process E2E world: `packages/web-wallet/scripts/run_test.sh e2e/<spec>`, after `./bootstrap.sh` (or `make wallet-dist`) builds the world snapshot and the wallet (`docs/conventions/test-all.md`). A journey against the shared sandbox needs one: if none answers, start it with `pnpm sandbox:up` and stop it afterwards with `pnpm sandbox:down`. Never skip an e2e run.
 
 ## Process
