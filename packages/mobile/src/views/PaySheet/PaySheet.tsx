@@ -1,7 +1,7 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { AccessibilityInfo, Alert, AppState, Share, View } from "react-native"
+import { AccessibilityInfo, AppState, Share, View } from "react-native"
 import {
   AmountField,
   Button,
@@ -18,10 +18,12 @@ import {
   SheetHead,
   size,
   space,
+  StatusBadge,
   Text,
   themedStyles,
   usePalette,
 } from "@obsidion/mobile-ds"
+import { copy as activityCopy } from "../../logic/activity/activity.copy"
 import { dollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill, sentences } from "../../logic/fill/fill"
@@ -37,9 +39,11 @@ import {
   type TagCheck,
 } from "../../logic/pay/pay"
 import {
+  linkConfirmation,
   onWallet,
   paymentSince,
   queuePayment,
+  shownLink,
   sheetBeat,
   slowFor,
   spendable,
@@ -48,6 +52,7 @@ import {
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { copy } from "./PaySheet.copy"
 
 /** Where a payment goes: the account of a tag the search found, or a paylink. */
@@ -83,8 +88,8 @@ const IDLE: TagCheck = { status: "idle" }
 
 /**
  * The pay sheet: the amount, then the wait, first for the last payment to land when it has not, then
- * until the passkey answers, after which Wallet carries a send. A paylink's sheet waits until the
- * node has it, and shows the link.
+ * until the passkey answers, after which Wallet carries a send. A paylink's sheet shows its link
+ * from then, as the web wallet's does, pending until its transaction is in a block.
  */
 export function PaySheet({
   engine,
@@ -106,12 +111,17 @@ export function PaySheet({
   const [held, setHeld] = useState(false)
   /** When the sheet asked the page for the payment, while the page pays. */
   const [askedAt, setAskedAt] = useState<number>()
-  const working = askedAt !== undefined
+  /** The page replied, so the sheet waits no longer: it follows the payment, or shows the form. */
+  const [replied, setReplied] = useState(false)
+  const working = askedAt !== undefined && !replied
+  /** The sheet's latest ask, so a reply to an earlier one changes nothing. */
+  const attempt = useRef(0)
   const [amount, setAmount] = useState(to.kind === "tag" ? to.amount ?? "" : "")
   const [note, setNote] = useState("")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
-  const [kept, setKept] = useState(false)
+  /** The link this ask showed, kept should iOS end the page, which empties its Stores. */
+  const [shown, setShown] = useState<string>()
   // A send's reply can come after the sheet closed, which is no time to set its state. A payment
   // still waiting for the last one never goes.
   const mounted = useRef(false)
@@ -129,11 +139,6 @@ export function PaySheet({
     return () => listener.remove()
   }, [])
 
-  // A form has nothing to send from. An outcome stays: its link exists nowhere else.
-  useEffect(() => {
-    if (signedOut && !outcome && !working) onClose()
-  }, [signedOut, outcome, working, onClose])
-
   // A payment confirmed now goes after the last one, out of what that one leaves.
   const balance = spendable(account.balance, payment)
   const toTag = to.kind === "tag"
@@ -147,32 +152,47 @@ export function PaySheet({
   const figure = shownAmount(amount)
   const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
   const carried = toTag && !!ours && onWallet(ours)
+  // The page names a paylink's link before the passkey asks, and its reply comes once it is in a block.
+  const early = shownLink(ours)
+  useEffect(() => {
+    if (early) setShown(early)
+  }, [early])
+  const link = outcome?.kind === "link" ? outcome.url : early ?? shown
+  // A form has nothing to send from. A link stays, since the person may have shared it already.
+  useEffect(() => {
+    if (signedOut && !outcome && !working && !link) onClose()
+  }, [signedOut, outcome, working, link, onClose])
   useEffect(() => {
     if (carried) toWallet()
   }, [carried, toWallet])
-  // A paylink's reply comes once it is in a block, and its link is ready once the node has it.
-  const ready = !toTag && ours && onWallet(ours) ? ours.url : undefined
-  const shownLink = useRef(false)
-  useEffect(() => {
-    if (!ready) return
-    shownLink.current = true
-    setOutcome({ kind: "link", url: ready, asks: false })
-  }, [ready])
 
   const send = async (confirmed: PayRequest) => {
+    const mine = ++attempt.current
     setWaitingSince(undefined)
+    setReplied(false)
+    setShown(undefined)
     setAskedAt(Date.now())
     // Only a payment may ask the passkey, and only one the person confirmed.
     const reply =
       confirmed.method === "createRequestLink"
         ? await engine.request(confirmed.method, confirmed.params)
         : await engine.requestSigned(confirmed.method, confirmed.params)
-    if (!mounted.current || shownLink.current) return
+    if (!mounted.current || attempt.current !== mine) return
     const next = afterPay(confirmed, reply)
     if (next.outcome?.kind === "sent") return toWallet()
     setFailure(next.failure)
     setOutcome(next.outcome)
+    // A paylink's sheet follows its payment on to the block, or to its failure once the link showed.
+    setReplied(true)
+  }
+  // The paylink didn't go through after its link showed: the form again, with its amount and note.
+  const retry = () => {
+    attempt.current++
+    setOutcome(undefined)
+    setFailure(undefined)
+    setShown(undefined)
     setAskedAt(undefined)
+    setReplied(false)
   }
   // The page takes no payment until the last one has landed, so the sheet asks for this one then.
   const onConfirm = () => {
@@ -196,15 +216,24 @@ export function PaySheet({
     if (queue.current?.cancel() ?? true) onClose()
   }
 
-  if (outcome?.kind === "link") {
+  if (link) {
+    const confirmation = linkConfirmation(ours)
+    // A failed reply after the link showed: the page failed it, or iOS ended the page.
+    if (confirmation === "failed" || failure) {
+      return (
+        <Sheet onClose={onClose}>
+          <Unsent onRetry={retry} onClose={onClose} />
+        </Sheet>
+      )
+    }
     return (
-      <Sheet onClose={kept ? onClose : undefined}>
+      <Sheet onClose={onClose}>
         <Ready
           amount={figure}
-          url={outcome.url}
+          url={link}
           demo={demo}
-          kept={kept}
-          onKept={() => setKept(true)}
+          pending={confirmation === "pending"}
+          paused={paused}
           onClose={onClose}
         />
       </Sheet>
@@ -216,7 +245,7 @@ export function PaySheet({
 
   const what = toTag
     ? fill(paymentCopy.sending, { amount: figure, tag: `@${to.tag}` })
-    : fill(copy.wait.creating, { amount: figure })
+    : fill(paymentCopy.creating, { amount: figure })
   if (waitingSince !== undefined) {
     return (
       <Sheet onClose={cancel}>
@@ -235,7 +264,7 @@ export function PaySheet({
       </Sheet>
     )
   }
-  if (askedAt !== undefined) {
+  if (working) {
     return (
       <Sheet>
         <Wait
@@ -314,8 +343,8 @@ export function PaySheet({
 
 /**
  * The wait from the tap: the beat, and whom the payment pays. Either sheet first waits for the last
- * payment to land when it has not, and closes only then. Then a send's sheet holds Preparing and the
- * passkey, and a paylink's every beat until the node has it.
+ * payment to land when it has not, and closes only then. Then either sheet holds Preparing and the
+ * passkey: a send's closes once the passkey answers, and a paylink's shows its link.
  */
 function Wait({
   beat,
@@ -444,57 +473,98 @@ function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCanc
   )
 }
 
-/** A paylink the node took, to share before leaving: the app shows it nowhere else. */
+/**
+ * The paylink whose link showed, then didn't go through, in its proof, on its way or in its block:
+ * it holds nothing, and the money stayed in the balance. Wallet's notice says the same once the
+ * sheet closes.
+ */
+function Unsent({ onRetry, onClose }: { onRetry(): void; onClose(): void }) {
+  const styles = useStyles()
+  const { failedLink: title, failedBody: body, tryAgain } = noticeCopy
+  // VoiceOver's focus was on the link, which is gone.
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(sentences(title, body))
+  }, [title, body])
+  return (
+    <View style={styles.wait}>
+      <View style={styles.close}>
+        <RoundButton
+          icon="close"
+          iconSize={18}
+          size={size.sheetButton}
+          label={copy.wait.close}
+          onPress={onClose}
+        />
+      </View>
+      <View style={styles.beat} accessible accessibilityLabel={sentences(title, body)}>
+        <Disc icon="alert" tone="bad" size={size.waitMark} />
+        <Text variant="heading" align="center">
+          {title}
+        </Text>
+        <Text variant="caption" tone="secondary" align="center">
+          {body}
+        </Text>
+      </View>
+      <View style={styles.submit}>
+        <Button title={tryAgain} onPress={onRetry} />
+      </View>
+    </View>
+  )
+}
+
+/**
+ * A paylink, to share or copy, which Activity also lists. It shows once the passkey has answered
+ * and reads Pending, as the web wallet's link sheet does, until its transaction is in a block.
+ */
 function Ready({
   amount,
   url,
   demo,
-  kept,
-  onKept,
+  pending,
+  paused,
   onClose,
 }: {
   amount: string
   url: string
   /** A demo paylink, which opens nothing. */
   demo: boolean
-  kept: boolean
-  onKept(): void
+  /** The network has not confirmed it yet, so it can't be claimed yet. */
+  pending: boolean
+  /** The phone ended the app's background time while the paylink still proved or sent. */
+  paused: boolean
   onClose(): void
 }) {
   const styles = useStyles()
   const [copied, setCopied] = useState(false)
   const lead = fill(copy.ready.lead, { amount })
   const shown = url.replace(/^https?:\/\//, "")
+  const line = demo ? copy.demo.ready.note : pending ? copy.ready.pending : copy.ready.note
+  // Said again when the network confirms it, as the line under the buttons changes then.
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(`${copy.ready.title}. ${lead}`)
-  }, [lead])
+    AccessibilityInfo.announceForAccessibility(`${copy.ready.title}. ${lead} ${line}`)
+  }, [lead, line])
   const onShare = async () => {
     try {
-      const { action } = await Share.share({
+      await Share.share({
         message: fill(demo ? copy.demo.ready.shareText : copy.ready.shareText, { amount }),
         url,
       })
-      if (action === Share.sharedAction) onKept()
     } catch {
-      // The sheet could not open: Copy paylink still keeps it.
+      // The share sheet could not open: Copy paylink still works.
     }
   }
   const onCopy = async () => {
     await Clipboard.setStringAsync(url)
-    onKept()
     setCopied(true)
-  }
-  const onLeave = () => {
-    if (kept) return onClose()
-    const { title, body, stay, leave } = copy.ready.leave
-    Alert.alert(title, body, [
-      { text: stay, style: "cancel" },
-      { text: leave, style: "destructive", onPress: onClose },
-    ])
   }
   return (
     <>
-      <SheetHead title={copy.ready.title} subtitle={lead} onClose={onLeave} />
+      <SheetHead
+        title={copy.ready.title}
+        subtitle={lead}
+        mark={pending && <StatusBadge label={activityCopy.status.pending} tone="pending" />}
+        onClose={onClose}
+      />
       <View style={styles.qr}>
         <Qr value={url} size={size.paylinkQr} label={copy.ready.code} />
       </View>
@@ -520,8 +590,9 @@ function Ready({
         </View>
       </View>
       <Text variant="fine" tone="secondary" align="center">
-        {demo ? copy.demo.ready.note : copy.ready.note}
+        {line}
       </Text>
+      {paused && <NoteLine icon="info" label={paymentCopy.paused} />}
     </>
   )
 }

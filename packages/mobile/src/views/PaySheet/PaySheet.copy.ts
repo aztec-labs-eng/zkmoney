@@ -29,7 +29,7 @@ export const copy = {
   notePlaceholder: "Add a message (optional)",
   overspent: "Not enough available",
   amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
-  /** From the tap until a send's passkey answers, or until the node has a paylink. */
+  /** From the tap until the passkey answers. */
   wait: {
     beat: {
       /** While the page holds the payment until the last one is in a block. */
@@ -39,7 +39,6 @@ export const copy = {
       proving: "Proving privately…",
       sending: "Sending to the network…",
     },
-    creating: "Creating a {amount} paylink",
     /** After 20 s of Preparing, `{time}` as `0:23`, as it shows and as VoiceOver reads it. */
     slow: "Taking longer than usual · {time}",
     slowSpoken: "Taking longer than usual, {time}",
@@ -64,13 +63,8 @@ export const copy = {
     copied: "Copied!",
     /** Under the buttons. */
     note: "If it isn't claimed, cancel it from Activity to get your money back.",
-    /** Asked before leaving a paylink that was never shared. */
-    leave: {
-      title: "Leave without sharing?",
-      body: "The app won't show this paylink again.",
-      stay: "Stay",
-      leave: "Leave",
-    },
+    /** Under the buttons in place of `note` until the paylink is in a block, as the web wallet says. */
+    pending: "The link can be claimed once the network confirms it.",
   },
   /** The demo's words: its payments run on sample funds, and nothing is sent. */
   demo: {

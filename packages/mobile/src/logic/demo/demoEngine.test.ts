@@ -105,6 +105,19 @@ test("a send runs its steps on timers, answers once the node would have it, then
   assert.equal(account().contacts!.recent[0], "ada-lumen")
 })
 
+test("a demo paylink carries its link from its first step, the one its reply holds", async () => {
+  const { client, tick } = demo()
+  const reply = client.requestSigned("createPaylink", { amount: "5.00" })
+  await tick()
+  const early = client.payment.get()?.url
+  assert.ok(early)
+  assertDemoLink(early)
+  await tick(STEPS.length)
+  const answer = await reply
+  assert.ok(answer.ok)
+  assert.equal(answer.value.url, early)
+})
+
 test("the passkey step is simulated: the demo has no module to ask, and steps through it", async () => {
   assert.ok(STEPS.some(([step]) => step === "passkey"))
   const { client, tick, steps } = demo()
