@@ -418,6 +418,8 @@
   "packages/web-wallet/src/features/deposit/unsweepableCopy.ts",
   "packages/web-wallet/src/features/deposit/useFundingCapacity.ts",
   "packages/web-wallet/src/features/deposit/useL1TokenBalance.ts",
+  "packages/web-wallet/src/features/donate/DonateScreen/DonateScreen.copy.ts",
+  "packages/web-wallet/src/features/donate/DonationLookup/DonationLookup.copy.ts",
   "packages/web-wallet/src/features/fees/HighGasNotice/HighGasNotice.copy.ts",
   "packages/web-wallet/src/features/fees/fpcFundingCut.ts",
   "packages/web-wallet/src/features/fees/fpcRefuel.ts",
