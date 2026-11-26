@@ -69,8 +69,7 @@ export function transferTransition(
   }
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const FENCED = new Set<TransferEvent["type"]>(["confirmed"])
+const FENCED: ReadonlySet<TransferEvent["type"]> = new Set(["confirmed"])
 
 /** The fields only `transferTransition` writes. */
 const OWNED = [

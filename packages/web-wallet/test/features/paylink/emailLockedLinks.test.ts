@@ -2,17 +2,20 @@
 /** Email-locked links: off unless VITE_EMAIL_LOCKED_LINKS is "true"; while off, refused at decode and at creation. */
 import { describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../support/session"
+import { testAnalytics } from "../../support/analytics"
+import { testDemo } from "../../support/demo"
 
 vi.stubGlobal("location", { origin: "https://wallet.test" })
 vi.stubEnv("VITE_EMAIL_LOCKED_LINKS", undefined)
 const config = await (await import("../../support/seedBootConfig")).sandboxConfig()
 
 const { createSponsoredLink, decodeLink, EmailPaylinkUnsupportedError } = await import(
-  "../../../src/features/paylink/sponsoredPaylink"
+  "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 )
 const { demoClaimFragments } = await import("../../../src/dev/demoFixtures")
 const { browserHost } = await import("../../../src/app/browserHost")
-const page = { config, platform: browserHost() }
+const { currentSession } = await import("../../../src/session/currentSession")
+const page = { config, platform: browserHost(currentSession(), testAnalytics(), testDemo()) }
 
 describe("email-locked links", () => {
   it("decodeLink refuses an email link by its paylink type and decodes a direct one", () => {

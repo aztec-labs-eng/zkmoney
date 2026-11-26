@@ -3,10 +3,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
 import { PasskeyEnvelopeError } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
-import { PasskeySetUnreadError } from "../../../src/features/onboarding/oxideOnboarding"
-import { closeSession } from "../../../src/session/session"
+import { PasskeySetUnreadError } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { savedIdentity } from "../../support/identity"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
   confirmResult,
   flush,
@@ -44,7 +43,7 @@ beforeEach(() => sessionStorage.clear())
 afterEach(() => {
   for (const end of ended) end.abort()
   ended = []
-  closeSession()
+  closeTestSession()
 })
 
 describe("a reservation", () => {
@@ -58,7 +57,7 @@ describe("a reservation", () => {
     flow.login()
     await flush()
     expect(io.claimTag).toHaveBeenCalledTimes(1)
-    expect(io.claimTag.mock.calls[0]![1]).toBe("bob")
+    expect(io.claimTag.mock.calls[0]![2]).toBe("bob")
     expect(await savedIdentity()).toMatchObject({ handle: "bob", pending: true })
     expect(navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(flow.state.get().refusal).toBeUndefined()
@@ -86,7 +85,7 @@ describe("a reservation", () => {
     flow.showPasskeys()
     await flush()
     expect(flow.state.get().confirming).toBe(false)
-    expect(io.claimTag.mock.calls[0]?.[1]).toBe(tag)
+    expect(io.claimTag.mock.calls[0]?.[2]).toBe(tag)
   })
 
   it("nothing names asks for its tag, which a carried name never fills", async () => {

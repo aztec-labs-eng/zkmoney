@@ -23,7 +23,7 @@ the scope of this document. See the
 [PasswordFPC contract](../../packages/contracts/contracts/fee_paying/password_fpc/src/main.nr).
 
 These files show how each mechanism is used:
-[web ClaimFPC onboarding](../../packages/web-wallet/src/features/registration/claimSponsorship.ts), the
+[web ClaimFPC onboarding](../../packages/front-core/src/engine/sponsorship/claimSponsorship.ts), the
 [account-service paymaster](../../packages/backend/account-service/src/services/paymaster/paymaster_service.ts),
 and the
 [SponsorFPC contract](../../packages/contracts/contracts/fee_paying/sponsor_fpc/src/main.nr).
@@ -76,7 +76,7 @@ and `railByName` resolves the name to the `rail_id` the entrypoints take. A name
 not offer fails loudly instead of producing a batch the FPC refuses. See
 [`railByName`](../../packages/sdk/src/feePaymentMethod/claimFpc/claimSponsoredCall.ts#L418),
 [the manifest shape](../../packages/sdk/src/feePaymentMethod/claimFpc/claimSponsoredCall.ts#L89), and
-[the wallet's declared names](../../packages/web-wallet/src/features/registration/rails.ts).
+[the wallet's declared names](../../packages/front-core/src/engine/sponsorship/rails.ts).
 
 ### 1.2 Entrypoints and gate dispatch
 
@@ -140,7 +140,7 @@ The sdk's sandbox suite covers the gate without a deployed portal: it sends the 
 an anvil EOA pinned as `name_portal_address`, and since the gate checks only the sender, an EOA is a
 faithful portal for it. See
 [`sendRegistrationMessage`](../../packages/sdk/test/utils/claimFpc/claimFpcFixture.ts#L132) and
-[`registrationRail.ts`](../../packages/web-wallet/src/features/registration/registrationRail.ts).
+[`registrationRail.ts`](../../packages/front-core/src/engine/sponsorship/registrationRail.ts).
 
 ### 1.5 General `sponsor` batches
 
@@ -237,7 +237,7 @@ tests are in
 
 ### 1.9 Subscription-gated SIPA self-broadcast
 
-ClaimFPC contains no SIPA code. A self-broadcast is a batch of plain whitelisted calls: the pinned token's `notify_sipa_recipient`, which delivers the private `SIPA` event to the recipient, and the Broadcaster's `broadcast_l1_operation_*` calls carrying one deploy-and-sweep L1 operation per token the forwarding table accepts, two per `broadcast_l1_operation_pair_2k` call where both fit the 2k tier. Both functions are permissionless (no msg_sender gate, no authwit, no nullifier), so their per-call leaves are `BY_ADDRESS` entries on the token and the Broadcaster, like the token's `transfer`, and need no class witness and no signature; the ClaimFPC entrypoint only pays. A first web receive rides `subscribe` with these calls as its dispatched batch — the account itself makes no call, since nothing in the batch needs its authorization; later broadcasts use `sponsor`. The web implementation is in [`slotExecutor.ts`](../../packages/web-wallet/src/features/broadcasts/slotExecutor.ts); the calls come from the sdk's [`buildSipaSweepBroadcasts`](../../packages/sdk/src/services/sipa/sipaIntents.ts) through the ordinary typed contract-call path. The wallet may show an address before this batch can be sponsored: while a registration is still reaching the rollup the `registered` rail cannot bill the account, and the address derives from the account alone, so the deposit screen hands it out and the `sipaBroadcasts` task sends the broadcast once the rail admits the account.
+ClaimFPC contains no SIPA code. A self-broadcast is a batch of plain whitelisted calls: the pinned token's `notify_sipa_recipient`, which delivers the private `SIPA` event to the recipient, and the Broadcaster's `broadcast_l1_operation_*` calls carrying one deploy-and-sweep L1 operation per token the forwarding table accepts, two per `broadcast_l1_operation_pair_2k` call where both fit the 2k tier. Both functions are permissionless (no msg_sender gate, no authwit, no nullifier), so their per-call leaves are `BY_ADDRESS` entries on the token and the Broadcaster, like the token's `transfer`, and need no class witness and no signature; the ClaimFPC entrypoint only pays. A first web receive rides `subscribe` with these calls as its dispatched batch — the account itself makes no call, since nothing in the batch needs its authorization; later broadcasts use `sponsor`. The implementation is in [`slotExecutor.ts`](../../packages/wallet-features/src/flows/broadcasts/slotExecutor.ts); the calls come from the sdk's [`buildSipaSweepBroadcasts`](../../packages/sdk/src/services/sipa/sipaIntents.ts) through the ordinary typed contract-call path. The wallet may show an address before this batch can be sponsored: while a registration is still reaching the rollup the `registered` rail cannot bill the account, and the address derives from the account alone, so the deposit screen hands it out and the `sipaBroadcasts` task sends the broadcast once the rail admits the account.
 
 `notify_sipa_recipient` is a fixed private shape (the event's commitment, which aztec-nr pushes as a nullifier, and one delivery log), priced exactly (`sipaNotifyEffects`). An L1-operation broadcast enqueues a public call, so a tx carrying one pays the per-tx public overhead and every side effect at the AVM's prices. Every per-call entry therefore prices its own call's side effects at AVM rates, whatever else rides the batch, and a call that enqueues public calls also carries the public surcharge: the public overhead over the private one, AVM startup, the call's execution gas, and the AVM rates on the base's and the gate's effects (`publicCallSurcharge`). A broadcast emits nothing privately, so each committed tier (`broadcast_l1_operation_2k`, `_4k`, `_pair_2k`) is its surcharge alone, read off its measured lone broadcast (`sponsor[broadcaster.broadcast_l1_operation_2k]` and its siblings). `publish_da` runs once per TEE-op batch, so its capsule ceiling is its own entry rather than part of each spend. Entries also budget one tagging handshake (a registry note, its delivery log and an announcement log) per delivery to an address the sending wallet holds no keys for: PXE's default tagging strategy opens one for any such pair without a handshake yet. zk.money registers paylink escrows as wallet accounts, so only a transfer's recipient, a gift's recipient and a new escrow's constrained PaylinkNote count. The first-deposit shape (registration gate, notify and broadcast in one tx, `subscribe[registration,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k]`) must reproduce its measured row exactly from the lone broadcast's execution gas — see `firstDepositTxGas` in [`claimFpcGasModel.ts`](../../packages/sdk/src/feePaymentMethod/claimFpc/gas/claimFpcGasModel.ts) and the rows `claimFpcSipaBroadcast.sandbox.test.ts` records.
 
@@ -298,7 +298,7 @@ The web wallet shows the registered-rail allowance under Settings > Sponsored tr
 - "Renewal status unknown" for a stored zero on a rail that refills;
 - "No sponsored transactions left" only for a stored zero on a rail that never refills.
 
-It states the configured allowance and refill period, but never a renewal date or countdown ([`sponsorship`](../../packages/front-core/src/core/sponsorship), [`features/allowance`](../../packages/web-wallet/src/features/allowance)).
+It states the configured allowance and refill period, but never a renewal date or countdown ([`sponsorship`](../../packages/front-core/src/core/sponsorship), [`ui/allowance`](../../packages/web-wallet/src/ui/allowance)).
 
 The sheet also splits the uses the current allowance has spent between the user's own batches and deposit-address broadcasts, most of which the SIPA pool sends in the background. Every sponsored batch replaces the user's SubscriptionNote, and the PXE keeps spent notes with the tx that wrote them, so the notes sharing the newest `refilled_at` are the current allowance's spends ([`readClaimFpcSubscriptionNotes`](../../packages/sdk/src/services/claimFpc/claimFpcSpends.ts)). A tx that also sent the user a `SIPA` event was a broadcast. Each note's drop in `uses` from the one before it is what that tx spent, because a batch that gifts a voucher spends two uses but leaves one note ([`allowanceUsage`](../../packages/front-core/src/core/sponsorship/allowanceUsage.ts)). A failed read hides the split and keeps the count. `refuel` spends no allowance.
 

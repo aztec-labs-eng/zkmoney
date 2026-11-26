@@ -7,12 +7,12 @@ import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { encodePaylinkInline } from "@obsidion/sdk"
 import { loadRecords } from "@obsidion/front-core"
-import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { activeNamespace, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
+import { runLinkBurn } from "@obsidion/wallet-features/flows/paylink/linkBurn"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { testCore, testPage } from "../../support/page"
+import { testCore, testPage, closeTestSession } from "../../support/page"
 
 const fragment = encodePaylinkInline({
   secret: new Fr(7n),
@@ -42,7 +42,7 @@ function burn() {
   return { run, release, sends }
 }
 
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 it("refuses an L1 claim of a link while its cash-out burns", async () => {
   const session = opened()
@@ -62,7 +62,7 @@ it("refuses a burn of a link whose hash was saved, after the stores reopen", asy
   const first = burn()
   first.release()
   await runLinkBurn(opened(), cancelled, fragment, "Cash-out to Ethereum", first.run)
-  closeSession()
+  closeTestSession()
   const session = opened()
   const [held] = await loadRecords(session.operations.view)
   const retry = burn()

@@ -100,7 +100,7 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "backup_recovery",
   "account_history_checked",
   "account_history_move_ended",
-  // The v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts).
+  // The v5 to v6 upgrade funnel (wallet-features/src/flows/migration/useMigrationFunnel.ts).
   "migration_prompted",
   "migration_started",
   "migration_stage",
@@ -213,6 +213,10 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   // each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The sign-up sheet's hand-off to the phone where the computer can't reach one: its QR code
+  // shown, and a control tapped.
+  "onboarding_phone_handoff_shown",
+  "onboarding_phone_handoff_exit",
   // The all-user daily count: at most one per browser per UTC day, from a wallet holding an account.
   "wallet_opened",
 ])
@@ -433,7 +437,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unreachable",
     "corrupt",
     "other",
-    // migration_step_failed (migrationFunnel.ts MigrationStopCode, MIGRATION_ERROR_CODES).
+    // migration_step_failed (useMigrationFunnel.ts MigrationStopCode, MIGRATION_ERROR_CODES).
     "wrong_account",
     "reverted",
     "recipient",
@@ -561,7 +565,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "withdraw",
     "savings",
     "paylink",
-    // migration_step_failed (migrationFunnel.ts MigrationFailKind).
+    // migration_step_failed (useMigrationFunnel.ts MigrationFailKind).
     "user",
     "plan",
     "chain",
@@ -613,7 +617,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   notes_used: INT,
   // backup_place_chosen: how many places the picker offered.
   options: INT,
-  // campaign_phone_help_*: the laptop's OS family, in passkey_ceremony's values.
+  // campaign_phone_help_* and onboarding_phone_handoff_*: the laptop's OS family, in
+  // passkey_ceremony's values.
   os: enumOf("ios", "macos", "android", "windows", "linux", "chromeos", "unknown"),
   // admission_checked ("unreachable" is the wire name for a failed verify transport), how a
   // backup passkey add or sign-in ended, an unreadable backup rotation's latest funding, and how
@@ -759,7 +764,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule) + marketing-web's
   // landing source, in the wallet's TrafficSource values.
   // migration_prompted / migration_started / migration_step_failed: the old deployments' labels,
-  // joined with "+" (migrationFunnel.ts migrationSource).
+  // joined with "+" (useMigrationFunnel.ts migrationSource).
   source: enumOf(
     "contact",
     "link",
@@ -807,7 +812,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "link_opened",
     "claimed",
     "refunded",
-    // migration_stage / migration_resumed (migrationFunnel.ts MigrationStage); `check` is a stop
+    // migration_stage / migration_resumed (useMigrationFunnel.ts MigrationStage); `check` is a stop
     // before any run.
     "preparing",
     "awaiting_messages",
@@ -821,7 +826,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   state: enumOf("held", "sent", "recovered", "empty"),
   // tx_timing outcomes + campaign_name_checked verdicts.
   status: enumOf("ok", "incomplete", "failed", "available", "taken", "blocked"),
-  // migration_step_failed: the stage the upgrade stopped in (migrationFunnel.ts MigrationStage).
+  // migration_step_failed: the stage the upgrade stopped in (useMigrationFunnel.ts MigrationStage).
   step: enumOf(
     "check",
     "preparing",
@@ -1326,6 +1331,13 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
       in_app: FORWARDED_PROPS.in_app,
       screen: enumOf("enter", "onboarding"),
       control: enumOf("open_link", "copy_link", "update_link"),
+    },
+    // The sign-up sheet's hand-off to the phone where the computer can't reach one: every showing
+    // of its QR code, and every control tapped. Displays and taps, never people, and never the link.
+    onboarding_phone_handoff_shown: { os: FORWARDED_PROPS.os },
+    onboarding_phone_handoff_exit: {
+      os: FORWARDED_PROPS.os,
+      control: enumOf("copy_link", "back"),
     },
     // At most one per browser per UTC day, once a wallet's account opens, whatever the consent
     // answer: the all-user count of daily wallets. It carries no props.

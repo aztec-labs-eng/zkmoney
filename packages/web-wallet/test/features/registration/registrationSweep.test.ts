@@ -1,7 +1,5 @@
-import { createPace } from "@obsidion/core/cadence"
 // The manual registration sweep over its injected deployment, L1 reads, claim and channel.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
-import type { Config } from "wagmi"
 import { toFunctionSelector, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
@@ -18,10 +16,9 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   runRegistrationSweep,
   type RegistrationSweepDeps,
-} from "../../../src/features/registration/registrationSweep"
-import { closeSession } from "../../../src/session/session"
+} from "@obsidion/wallet-features/flows/registration/registrationSweep"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
   DAI,
   FAR_DEADLINE,
@@ -179,9 +176,9 @@ const deps = (): RegistrationSweepDeps => ({
   channel: async () => ({ target: OWNER, sendTransaction: send, waitForReceipt: wait }),
   registrations: session.registrations,
   sipaDeposits: session.sipaDeposits,
+  now: () => Date.now(),
 })
-const pace = createPace()
-const sweep = () => runRegistrationSweep(deps(), record, { pace, wagmi: WAGMI, keys })
+const sweep = () => runRegistrationSweep(deps(), record, { keys })
 const hold = (token: Address, amount: bigint) => held.set(token.toLowerCase(), amount)
 /** What the address showed the rail, as the seeder wrote it. */
 const seedRail = (patch: {
@@ -248,9 +245,7 @@ beforeEach(async () => {
   send.mockResolvedValue(TX)
   wait.mockResolvedValue(true)
 })
-afterEach(closeSession)
-
-const WAGMI = {} as Config
+afterEach(closeTestSession)
 
 describe("runRegistrationSweep", () => {
   it("sweeps a funded address and stamps the record and the rail with the sweep", async () => {
@@ -390,9 +385,7 @@ describe("a submitted sweep", () => {
 
   it("settles before another is signed: a landed one is stamped, and nothing is sent", async () => {
     await seedRegistration(submitted())
-    await expect(
-      runRegistrationSweep(deps(), submitted(), { pace, wagmi: WAGMI, keys }),
-    ).resolves.toBe(TX)
+    await expect(runRegistrationSweep(deps(), submitted(), { keys })).resolves.toBe(TX)
     signedNothing()
     expect(await storedRegistration(SIPA)).toMatchObject({ sweepTxHash: TX })
   })
@@ -400,16 +393,14 @@ describe("a submitted sweep", () => {
   it("is cleared once its receipt shows it failed; the next run signs a new one", async () => {
     await seedRegistration(submitted())
     wait.mockResolvedValueOnce(false)
-    await expect(
-      runRegistrationSweep(deps(), submitted(), { pace, wagmi: WAGMI, keys }),
-    ).rejects.toMatchObject({ code: "registration.sweepReverted" })
+    await expect(runRegistrationSweep(deps(), submitted(), { keys })).rejects.toMatchObject({
+      code: "registration.sweepReverted",
+    })
     signedNothing()
     const cleared = await storedRegistration(SIPA)
     expect(cleared?.submittedSweep).toBeUndefined()
     send.mockResolvedValueOnce(SECOND)
-    await expect(
-      runRegistrationSweep(deps(), cleared!, { pace, wagmi: WAGMI, keys }),
-    ).resolves.toBe(SECOND)
+    await expect(runRegistrationSweep(deps(), cleared!, { keys })).resolves.toBe(SECOND)
     expect(await storedRegistration(SIPA)).toMatchObject({ sweepTxHash: SECOND })
   })
 
@@ -418,9 +409,7 @@ describe("a submitted sweep", () => {
     await seedRegistration(submitted())
     passed()
     send.mockResolvedValueOnce(SECOND)
-    await expect(
-      runRegistrationSweep(deps(), submitted(), { pace, wagmi: WAGMI, keys }),
-    ).resolves.toBe(SECOND)
+    await expect(runRegistrationSweep(deps(), submitted(), { keys })).resolves.toBe(SECOND)
     expect(wait).not.toHaveBeenCalledWith(TX)
     expect(await storedRegistration(SIPA)).toMatchObject({ sweepTxHash: SECOND })
   })
@@ -430,16 +419,14 @@ describe("a submitted sweep", () => {
     await seedRegistration(alone)
     // The page closes while the receipt is still out.
     wait.mockImplementationOnce(() => new Promise(() => {}))
-    void runRegistrationSweep(deps(), alone, { pace, wagmi: WAGMI, keys })
+    void runRegistrationSweep(deps(), alone, { keys })
     await vi.waitFor(async () =>
       expect((await storedRegistration(SIPA))?.submittedSweep).toEqual(submitted().submittedSweep),
     )
     passed()
     send.mockResolvedValueOnce(SECOND)
     const learned = (await storedRegistration(SIPA))!
-    await expect(runRegistrationSweep(deps(), learned, { pace, wagmi: WAGMI, keys })).resolves.toBe(
-      SECOND,
-    )
+    await expect(runRegistrationSweep(deps(), learned, { keys })).resolves.toBe(SECOND)
     expect(await storedRegistration(SIPA)).toMatchObject({ sweepTxHash: SECOND })
   })
 
@@ -448,15 +435,13 @@ describe("a submitted sweep", () => {
     await seedRegistration(alone)
     node.drop(TX)
     wait.mockImplementationOnce(() => new Promise(() => {}))
-    void runRegistrationSweep(deps(), alone, { pace, wagmi: WAGMI, keys })
+    void runRegistrationSweep(deps(), alone, { keys })
     await vi.waitFor(() => expect(wait).toHaveBeenCalledWith(TX))
     signedNothing()
     const later = vi.spyOn(Date, "now").mockReturnValue(SENT + UNKNOWN_HASH_MS + 1)
     onTestFinished(() => later.mockRestore())
     send.mockResolvedValueOnce(SECOND)
-    await expect(runRegistrationSweep(deps(), alone, { pace, wagmi: WAGMI, keys })).resolves.toBe(
-      SECOND,
-    )
+    await expect(runRegistrationSweep(deps(), alone, { keys })).resolves.toBe(SECOND)
     expect(await storedRegistration(SIPA)).toMatchObject({ sweepTxHash: SECOND })
   })
 
@@ -464,9 +449,9 @@ describe("a submitted sweep", () => {
     await seedRegistration(submitted())
     passed()
     hold(TOKEN, 0n)
-    await expect(
-      runRegistrationSweep(deps(), submitted(), { pace, wagmi: WAGMI, keys }),
-    ).rejects.toMatchObject({ code: "deposit.alreadySwept" })
+    await expect(runRegistrationSweep(deps(), submitted(), { keys })).rejects.toMatchObject({
+      code: "deposit.alreadySwept",
+    })
     signedNothing()
     expect((await storedRegistration(SIPA))?.submittedSweep).toBeUndefined()
   })

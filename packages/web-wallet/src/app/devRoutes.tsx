@@ -9,11 +9,12 @@ import type { ChainIdentity } from "@obsidion/core/types"
 import { useLinkClickHandler, useParams } from "react-router-dom"
 import { showReportableError } from "../errors/errorModal"
 import { useSession } from "../session/session"
-import { useOpened } from "../ui/useScreenFlow"
-import { DepositScreen } from "../features/deposit/DepositScreen/DepositScreen"
-import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
-import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
-import { claimChosenName } from "../features/onboarding/oxideOnboarding"
+import { useOpened } from "../ui/parts/useScreenFlow"
+import { DepositScreen } from "../ui/deposit/DepositScreen/DepositScreen"
+import { WithdrawMethodScreen } from "../ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
+import { RequestLandingScreen } from "../ui/requests/RequestLandingScreen"
+import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+import { askRules } from "./askRules"
 import copy from "./devRoutes.copy"
 
 export type MockArea = "deposit" | "withdraw" | "pay"
@@ -24,6 +25,9 @@ interface MockListing {
   about: string
   error?: { context: string; text: string }
 }
+
+/** The chosen-name claim under this build's asks. */
+const claimName = claimChosenName(askRules)
 
 const SEND = "Send from wallet (Ethereum)"
 const BRIDGE = "Bridge in"
@@ -253,8 +257,7 @@ export function DevMock({
   if (!name) return <MockList area={area} />
   const { screens } = page
   if (!screens) return <p className="ww-move-landing">{copy.notSeeded}</p>
-  if (area === "deposit")
-    return <DepositScreen claimName={claimChosenName} start={screens.deposit} />
+  if (area === "deposit") return <DepositScreen claimName={claimName} start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
 }

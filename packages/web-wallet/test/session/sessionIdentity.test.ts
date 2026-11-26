@@ -2,16 +2,16 @@ import { afterEach, describe, expect, it } from "vitest"
 import { LEGACY_IDENTITY_KEY } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { enteredIdentity } from "../../src/session/account"
-import {
-  closeSession,
-  followSavedSession,
-  namespaceOf,
-  openedSession,
-  switchSession,
-} from "../../src/session/session"
-import { bootWaitsForStart } from "../../src/ui/PxeBoot"
+import { followSavedSession, namespaceOf, switchSession } from "../../src/session/session"
+import { bootWaitsForStart } from "../../src/ui/shell/PxeBoot"
 import { testWalletDbs } from "../support/fakeWalletDb"
-import { seedDeviceKeys, testCore, testPage } from "../support/page"
+import {
+  seedDeviceKeys,
+  testCore,
+  testPage,
+  closeTestSession,
+  openedTestSession,
+} from "../support/page"
 
 const ADDRESS = `0x${"1d".repeat(32)}`
 const LEGACY = { handle: "taga", address: ADDRESS, claimedAt: 1 }
@@ -44,7 +44,7 @@ function holdIdentityOpen(fail = false) {
 }
 
 const follow = () => followSavedSession(testCore().device, pageSessionDeps(testPage()))
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("the session's identity", () => {
   it("is loaded before an account switch makes its session current", async () => {
@@ -53,11 +53,11 @@ describe("the session's identity", () => {
     const release = holdIdentityOpen()
     const following = follow()
     await new Promise((resolve) => setTimeout(resolve, 10))
-    expect(openedSession.get()).toBe(visitor)
+    expect(openedTestSession()).toBe(visitor)
 
     release()
     await following
-    const open = openedSession.get()!
+    const open = openedTestSession()!
     expect(open.namespace.id).toBe("acct-a")
     expect(open.identity.get()).toEqual({ value: LEGACY, loaded: true, failed: false })
   })
@@ -66,7 +66,7 @@ describe("the session's identity", () => {
     switchSession(namespaceOf(null), pageSessionDeps(testPage()))
     await signedIn(`0x${"2e".repeat(32)}`)
     await follow()
-    expect(openedSession.get()?.identity.get()).toMatchObject({ value: null, loaded: true })
+    expect(openedTestSession()?.identity.get()).toMatchObject({ value: null, loaded: true })
   })
 
   it("waits for a slow identity when the registrations fail to open, and reads it unloaded as unknown", async () => {
@@ -80,12 +80,12 @@ describe("the session's identity", () => {
     }
     const following = follow()
     await new Promise((resolve) => setTimeout(resolve, 10))
-    expect(openedSession.get()?.namespace.id).toBeNull()
+    expect(openedTestSession()?.namespace.id).toBeNull()
     const unloaded = { value: null, loaded: false, failed: false }
     expect(enteredIdentity(unloaded, passkeyFor(ADDRESS), "localhost")).toBeUndefined()
     release()
     await following
-    const { identity, device } = openedSession.get()!
+    const { identity, device } = openedTestSession()!
     expect(enteredIdentity(identity.get(), device.get().passkeyMap, "localhost")).toEqual(LEGACY)
   })
 
@@ -94,7 +94,7 @@ describe("the session's identity", () => {
     await signedIn()
     holdIdentityOpen(true)
     await follow()
-    const { identity, device } = openedSession.get()!
+    const { identity, device } = openedTestSession()!
     expect(identity.get()).toMatchObject({ failed: true })
     expect(enteredIdentity(identity.get(), device.get().passkeyMap, "localhost")).toBeUndefined()
     expect(bootWaitsForStart(identity.get(), "/pay/river")).toBe(false)

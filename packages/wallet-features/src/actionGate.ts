@@ -7,6 +7,11 @@
  * of them.
  */
 import type { UpgradeState } from "./migration/upgradeState"
+import {
+  balanceMovingCopy,
+  linkWaitsCopy,
+  savingsWaitsCopy,
+} from "./backupPasskey/backupPasskeyCopy"
 
 export type WalletAction =
   | "send"
@@ -54,7 +59,7 @@ export interface ActionState {
    * the rotations are not read.
    */
   rerootPending: boolean | undefined
-  /** The account's upgrade lock is released: it is current on this version. */
+  /** The account is current on this version: its lock is released, or no lock is held and its L1 record names it here. */
   current: boolean
   /** The account's upgrade lock is held: an upgrade it started is not done. */
   locked: boolean
@@ -101,6 +106,19 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
   if (!needs.rail || s.demo) return "open"
   if (s.railPending === undefined) return "checking"
   return s.railPending ? "registering" : "open"
+}
+
+/**
+ * What a press says for an action that waits on a backup passkey: the balance move, or an add that
+ * has yet to switch the account. Nothing for any other verdict.
+ */
+export function actionWaitNotice(
+  action: WalletAction,
+  verdict: ActionVerdict,
+): { title: string; message: string } | undefined {
+  if (verdict === "moving") return balanceMovingCopy
+  if (verdict === "backup") return action === "savings" ? savingsWaitsCopy : linkWaitsCopy
+  return undefined
 }
 
 /** A held lock waits for its upgrade; an account current here waits only on one it is known to need. */

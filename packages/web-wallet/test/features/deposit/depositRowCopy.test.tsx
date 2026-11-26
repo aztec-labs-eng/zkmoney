@@ -12,13 +12,13 @@ import {
   singleToken,
   twoRowTokens,
 } from "../../support/depositTokens"
-import { tokenFigure } from "../../../src/ui/format"
+import { tokenFigure } from "../../../src/ui/parts/format"
 import { fmt } from "../../../src/lib/fmt"
 import {
   formatDepositAmount,
   fundingAssetsLabel,
   swapAssetsLabel,
-} from "../../../src/features/deposit/DepositTermsRows/DepositTermsRows"
+} from "../../../src/ui/deposit/DepositTermsRows/DepositTermsRows"
 import copy from "@obsidion/wallet-features/deposit/DepositTermsRows/DepositTermsRows.copy"
 import { settlementToken } from "@obsidion/front-core"
 

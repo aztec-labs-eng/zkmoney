@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
 import {
-  askedTotal,
   floorExceedsAsk,
   quotedRegistrationKind,
   registrationQuote,
@@ -9,9 +8,9 @@ import {
   registrationOffer,
   wireTermsFundTicket,
   termsUnpriced,
-} from "../../../src/features/registration/registrationTerms"
-import { reportShortAsk } from "@obsidion/wallet-features/registration/registrationAsk"
-import { askRules } from "../../../src/features/registration/askRules"
+  reportShortAsk,
+} from "@obsidion/wallet-features/registration/registrationAsk"
+import { askedTotal, askRules } from "../../../src/app/askRules"
 import { PAID_ASK, RANDOM, RANDOM_ASK } from "../../support/registrationPrices"
 import { dai } from "../../support/registrationFixtures"
 

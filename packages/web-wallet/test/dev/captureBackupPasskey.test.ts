@@ -6,13 +6,14 @@ import {
   type BackupScreenId,
   type BackupScreenInput,
   type KeysRead,
-} from "../../src/features/backupPasskey/backupScreen"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import {
   BACKUP_FIXTURES,
   CAPTURE_NOW,
   keyPubkey,
   type FixtureKeys,
 } from "../../scripts/ui-capture/fixtures/backup-passkey"
+import { BACKUP_PASSKEY } from "../support/backupAdd"
 
 const SESSION = "5e".repeat(64)
 const SCREENS: Record<BackupScreenId, true> = {
@@ -56,6 +57,7 @@ function keysRead(keys: FixtureKeys): KeysRead {
 const HOST: Omit<BackupScreenInput, "keys"> = {
   saved: null,
   deps: "building",
+  passkey: BACKUP_PASSKEY,
   addable: false,
   laptop: false,
   busy: false,

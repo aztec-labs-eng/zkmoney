@@ -9,14 +9,16 @@ import {
 import {
   CONNECT_STASH_KEY,
   captureConnectStash,
-  confirmConnect,
   hasConnectStash,
-  previewConnect,
   stashInboundConnect,
-  stashToPayload,
   takeConnectStash,
   type ConnectStash,
-} from "../../../src/features/contacts/connectReceive"
+} from "@obsidion/wallet-features/connectStash"
+import {
+  confirmConnect,
+  previewConnect,
+  stashToPayload,
+} from "@obsidion/wallet-features/flows/contacts/connectReceive"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { fakeTabStash } from "../../support/tabStash"
 
@@ -102,14 +104,14 @@ describe("stashInboundConnect", () => {
 
   it("stashes the tab's /connect fragment and drops it from the URL, keeping the query", () => {
     history.replaceState(null, "", `/connect?ref=qr#${packet()}`)
-    stashInboundConnect()
+    stashInboundConnect(location, history, tabStash)
     expect(location.pathname + location.search + location.hash).toBe("/connect?ref=qr")
     expect(takeConnectStash(tabStash)).toEqual({ hash: `#${packet()}` })
   })
 
   it("leaves any other URL and the stash alone", () => {
     history.replaceState(null, "", "/contacts#section")
-    stashInboundConnect()
+    stashInboundConnect(location, history, tabStash)
     expect(location.hash).toBe("#section")
     expect(hasConnectStash(tabStash)).toBe(false)
   })

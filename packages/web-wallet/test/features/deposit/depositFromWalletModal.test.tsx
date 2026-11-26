@@ -1,7 +1,7 @@
 /** Guards: no send past balance, fee, limit or the row's capacity; one send; a hold saved first. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Root } from "react-dom/client"
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { formatUnits, parseUnits, type Hex } from "viem"
 import {
@@ -22,13 +22,15 @@ import {
   twoRowTokens,
 } from "../../support/depositTokens"
 import { fmt } from "../../../src/lib/fmt"
-import { tokenFigure } from "../../../src/ui/format"
+import { tokenFigure } from "../../../src/ui/parts/format"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
-import amountCopy from "../../../src/ui/flow/AmountStep/AmountStep.copy"
-import flowCopy from "../../../src/ui/flow/flow.copy"
+import amountCopy from "../../../src/ui/parts/flow/AmountStep/AmountStep.copy"
+import flowCopy from "../../../src/ui/parts/flow/flow.copy"
 import { LIMIT, LIMIT_USD, typed } from "../../support/publicLimit"
 import type { CapacityFake } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
+import { testAnalytics } from "../../support/analytics"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
 const balanceLine = (figure: string) => `${amountCopy.balance} ${figure}`
@@ -54,15 +56,17 @@ const deposit = vi.fn(async (_params: DepositParams) => ({
 const useL1TokenBalance = vi.hoisted(() => vi.fn())
 const TX_AMOUNT_CAP = vi.hoisted(() => 5166n * 10n ** 18n)
 const rowCap = vi.hoisted(() => ({ asked: [] as (string | undefined)[], twoRows: false }))
-vi.mock("../../../src/features/token/useTxAmountCap", () => ({
+vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
   useTxAmountCap: () => TX_AMOUNT_CAP,
-  useRowTxAmountCap: (rowToken?: string) => {
+  useRowTxAmountCap: (_session: unknown, rowToken?: string) => {
     rowCap.asked.push(rowToken)
     return TX_AMOUNT_CAP
   },
 }))
-vi.mock("../../../src/features/deposit/useL1TokenBalance", () => ({ useL1TokenBalance }))
-vi.mock("../../../src/ui/screening", () => ({
+vi.mock("../../../../wallet-features/src/flows/deposit/useL1TokenBalance", () => ({
+  useL1TokenBalance,
+}))
+vi.mock("../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => ({ verdict: undefined, cleared: screening.cleared, rescreen: vi.fn() }),
   ScreeningNotice: () => <span>screening-notice</span>,
 }))
@@ -111,23 +115,17 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
     rowCap.twoRows ? twoRowTokens() : mainnetTokens(),
   )
 })
-const fireEvent = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent,
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-  amountBucket: () => "b",
-}))
 
 const { DepositFromWalletModal } = await import(
-  "../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal"
+  "../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal"
 )
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 // Not sandbox: the balance ceiling only applies where nothing is minted on the way.
 const config = await (await import("../../support/seedBootConfig")).testnetConfig()
 beforeEach(() => void openTestSession({ config, fundDeposit: deposit, capacity: capacityFake }))
-afterEach(closeSession)
+afterEach(closeTestSession)
+const fireEvent = vi.spyOn(testAnalytics(), "fireEvent")
+afterAll(() => fireEvent.mockRestore())
 
 const l1 = {
   account: ACCOUNT,
@@ -233,7 +231,7 @@ const checkedDeposit = (feeDisplay = "0.5", approval = false) =>
 beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   balance.current = holds("10")
   useL1TokenBalance.mockReset().mockImplementation(() => balance.current)
   screening.cleared = true

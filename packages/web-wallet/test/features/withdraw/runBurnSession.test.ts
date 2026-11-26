@@ -3,10 +3,10 @@ import { afterEach, expect, it } from "vitest"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { runBurn } from "../../../src/features/withdraw/withdrawGateway"
+import { runBurn } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { closeSession, handOffAccount } from "../../../src/session/session"
-import { testPage } from "../../support/page"
+import { handOffAccount } from "../../../src/session/session"
+import { testPage, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const L2_TX = `0x${"2a".repeat(32)}`
@@ -22,7 +22,7 @@ const seed: Omit<WithdrawalRecord, "localId" | "operationId"> = {
   startTime: 1_700_000_000_000,
 }
 
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 it("keeps a visitor's burn in the visitor's session after a sign-in makes another current", async () => {
   const visitor = openTestSession({ auth: {}, wallet: { networkId: "0xnet", node: {} } })

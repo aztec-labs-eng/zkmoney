@@ -5,7 +5,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import type { Address, Hex } from "viem"
 import {
   passThroughScreener,
@@ -15,10 +15,13 @@ import {
   type Session,
 } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
-import { l1ExitChannel, type MoveSendWatch } from "../../../src/features/withdraw/swapRecovery"
+import {
+  l1ExitChannel,
+  type MoveSendWatch,
+} from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { moveRecord } from "../../support/moves"
-import { testScreenings } from "../../support/page"
+import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 const pace = createPace()
 
 const h = vi.hoisted(() => ({
@@ -39,13 +42,15 @@ vi.mock("../../../src/session/useL1Wallet", () => ({
     switchNetwork: vi.fn(),
   }),
 }))
-vi.mock("../../../src/features/withdraw/swapRecovery", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/withdraw/swapRecovery")>()),
+vi.mock("../../../../wallet-features/src/flows/withdraw/swapRecovery", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@obsidion/wallet-features/flows/withdraw/swapRecovery")
+  >()),
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,
 }))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
+vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
   failureCode: () => "x",
   lapTimer: () => () => 0,
 }))
@@ -92,8 +97,7 @@ vi.mock("@obsidion/web-ds", () => ({
   TopNavIconButton: () => null,
 }))
 
-const { SwapExitModal } = await import("../../../src/features/withdraw/SwapExitModal")
-const { closeSession } = await import("../../../src/session/session")
+const { SwapExitModal } = await import("../../../src/ui/withdraw/SwapExitModal")
 const { openTestSession } = await import("../../support/session")
 
 declare global {
@@ -178,13 +182,13 @@ describe("SwapExitModal", () => {
     session = openTestSession({ moveCommands: { recover: h.recoverMove, run: h.runMove } })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
-    closeSession()
+    closeTestSession()
     vi.clearAllMocks()
   })
 

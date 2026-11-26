@@ -1,9 +1,7 @@
 import {
-  WalletError,
   memoryStore,
   selectContactDirectory,
   type ContactDirectory,
-  type Contacts,
   type ReadonlyStore,
   type RecordSet,
   type StoredContact,
@@ -26,9 +24,3 @@ export const contactBook = (
 /** The payment directory over the account's contact book. */
 export const useContactDirectory = (): ContactDirectory =>
   useStore(contactBook(useSession()), selectContactDirectory)
-
-/** The account's contact book, for flows only an account reaches. */
-export function accountContacts(open: Pick<Session, "contacts">): Contacts {
-  if (!open.contacts) throw new WalletError("wallet.notReady", "no account session")
-  return open.contacts
-}

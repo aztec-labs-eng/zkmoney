@@ -3,7 +3,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PageChain } from "../../../src/session/pageChain"
+import type { PageChain } from "@obsidion/wallet-features/flows/pageChain"
 import {
   drawTag,
   nameCheck,
@@ -13,7 +13,7 @@ import {
   type NameKey,
   type ProbePage,
   type TagField,
-} from "../../../src/features/registration/nameAvailability"
+} from "@obsidion/front-core"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { answered, testQuery } from "../../support/query"
 

@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { testPage, testCore } from "../../support/page"
+import { testPage, testCore, closeTestSession } from "../../support/page"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import { PaylinkActionEnum, encodePaylinkInline, type PaylinkParams } from "@obsidion/sdk"
@@ -19,7 +19,7 @@ import {
   type Transfers,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
-import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { activeNamespace, switchSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
@@ -31,7 +31,7 @@ import {
   savePreparedLink,
   saveRefundSubmitted,
   type LinkDraft,
-} from "../../../src/features/paylink/sponsoredPaylink"
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 
 const TX_HASH = `0x${"ab".repeat(32)}`
@@ -136,7 +136,7 @@ let store: Transfers
 beforeEach(() => {
   store = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).transfers
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("paylink activity rows", () => {
   it("create: its prepared link, funded as its operation says, and no activity row", async () => {

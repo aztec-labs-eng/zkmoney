@@ -36,7 +36,7 @@ import { makePaylinkSpendMetadataResolver } from "./claim/paylinkSpendMetadata.j
 import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
 import { type MethodOptions, ServiceBase } from "../ServiceBase.js"
 import { prepareDepositSubmit } from "./create/paylinkDepositSubmit.js"
-import { TokenService } from "../token/TokenService.js"
+import type { TokenService } from "../token/TokenService.js"
 import type { FieldLike } from "@aztec-labs/aztec.js/abi"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
@@ -1221,7 +1221,7 @@ export class PaylinkService extends ServiceBase {
     await ensureContractRegisteredInPXE(this.wallet.pxe, this.wallet.node, token, () =>
       Promise.resolve(artifact),
     )
-    await TokenService.ensureImmutablesStored(this.wallet, this.contractService, token)
+    await this.wallet.ensureTokenImmutablesStored(this.contractService, token)
   }
 
   private async readDepositMetaOf(
