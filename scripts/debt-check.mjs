@@ -394,10 +394,11 @@ for (const [file, text] of contents) {
     layout.add(`engine ${path.posix.relative(SRC, file)}`)
 }
 
-// Each component a lint list names, by path or by glob, has its folder, a copy file when it holds
-// text of its own, and a CSS module when it has styles of its own: it imports a CSS module, or one of
-// its class names appears in no other file. A component styled only by shared sheets, or whose text
-// all comes from a shared copy file, needs none.
+// Each component a lint list names, by path or by glob, has its folder, a copy file when it sits in
+// ui/parts/ or ui/shell/ and holds text of its own, and a CSS module when it has styles of its own:
+// it imports a CSS module, or one of its class names appears in no other file. A component styled
+// only by shared sheets, or whose text all comes from a shared copy file, needs none. A feature's
+// view takes its words from the feature's copy file in wallet-features.
 const linted = srcFiles.filter(
   (f) => f.endsWith(".tsx") && onList(f, [...SOURCE_LISTS, "tests"]),
 )
@@ -407,7 +408,8 @@ for (const file of linted) {
   const dir = path.posix.dirname(file)
   const where = path.posix.relative(SRC, file)
   if (path.posix.basename(dir) !== name) layout.add(`folder ${where} no-folder`)
-  if (!headFiles.has(`${dir}/${name}.copy.ts`) && holdsText(contents.get(file) ?? ""))
+  const ownsCopy = where.startsWith("ui/") && UI_SHARED.has(where.split("/")[1])
+  if (ownsCopy && !headFiles.has(`${dir}/${name}.copy.ts`) && holdsText(contents.get(file) ?? ""))
     layout.add(`folder ${where} no-copy`)
   if (!headFiles.has(`${dir}/${name}.module.css`) && hasOwnStyles(contents.get(file), classUsers))
     layout.add(`folder ${where} no-css`)
