@@ -68,6 +68,7 @@ async function open(
       useLaptopCreation: vi.fn(),
       recoverFromCache: async () => undefined,
       recordsStale: () => false,
+      createdFacts: () => ({ securityKey: false }),
     },
   })
   await session.registrations.ready
@@ -81,7 +82,8 @@ async function open(
     report: vi.fn(),
     drawTag,
     getClaimStatus: vi.fn(async (): Promise<"reserved" | "claimed"> => "reserved"),
-    createAccount: vi.fn(),
+    makePasskey: vi.fn(),
+    saveMadeAccount: vi.fn(async () => built),
     discardPasskey: vi.fn(),
     offersBackup: vi.fn(async () => true),
     reuse: vi.fn(),
@@ -112,16 +114,10 @@ async function open(
 }
 
 /** The next create asks the browser once and waits for the test. */
-function heldCreate(io: { createAccount: ReturnType<typeof vi.fn> }) {
+function heldCreate(io: { makePasskey: ReturnType<typeof vi.fn> }) {
   const held: { request?: HeldRequest; signal?: AbortSignal } = {}
-  io.createAccount.mockImplementationOnce(
-    async (
-      _d: unknown,
-      _t: unknown,
-      status: unknown,
-      _h: unknown,
-      opts: { signal: AbortSignal },
-    ) => {
+  io.makePasskey.mockImplementationOnce(
+    async (_a: unknown, status: unknown, _h: unknown, opts: { signal: AbortSignal }) => {
       held.signal = opts.signal
       held.request = harness.request(
         "create",
@@ -129,7 +125,7 @@ function heldCreate(io: { createAccount: ReturnType<typeof vi.fn> }) {
         scopeOfStatus(status) as PasskeyRequestScope,
       )
       await held.request.settled
-      return built
+      return { credentialId: "made" }
     },
   )
   return held
@@ -168,8 +164,8 @@ describe("the signup's passkey attempts", () => {
 
   it("end with the screen, which reports no failed create whatever the request then throws", async () => {
     const { flow, io } = await open()
-    io.createAccount.mockImplementationOnce(
-      (_d: unknown, _t: unknown, _s: unknown, _h: unknown, opts: { signal: AbortSignal }) =>
+    io.makePasskey.mockImplementationOnce(
+      (_a: unknown, _s: unknown, _h: unknown, opts: { signal: AbortSignal }) =>
         new Promise((_, reject) =>
           opts.signal.addEventListener("abort", () => reject(new Error("unreadable answer"))),
         ),
@@ -206,6 +202,26 @@ describe("the signup's passkey attempts", () => {
     await flush()
     flow.leaveTerms(true)
     expect(flow.state.get().creationWarning).toBeUndefined()
+  })
+})
+
+describe("a passkey made before the claim", () => {
+  it("is held with no account saved, and a new tag gives it up", async () => {
+    const { flow, io, session } = await open(undefined, "drawn")
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    flow.createChosenAccount()
+    await flush()
+    expect(flow.state.get()).toMatchObject({ step: "ready", rootPasskey: { securityKey: false } })
+    expect(session.device.get().storageId).toBeNull()
+    expect(io.saveMadeAccount).not.toHaveBeenCalled()
+    expect(io.fireOnboarding.mock.calls.map(([name]) => name)).not.toContain(
+      "onboarding_account_created",
+    )
+
+    await flow.rerollDrawnTag()
+    expect(flow.state.get()).toMatchObject({ step: "invite", rootPasskey: undefined })
+    expect(session.device.get().storageId).toBeNull()
+    expect(io.discardPasskey).toHaveBeenCalledWith(expect.anything(), "made")
   })
 })
 

@@ -938,8 +938,8 @@ export function OnboardingScreen({
           continueLabel={signupContinueLabel}
           onAdd={flow.pickBackup}
           onContinue={flow.readyContinue}
-          // An account this tab made can be given up for another until its tag is claimed.
-          onBack={s.created && !s.oxideAccount ? flow.backFromReady : undefined}
+          // A held passkey can be given up for another; a saved account's cannot.
+          onBack={s.keys ? undefined : flow.backFromReady}
           onClose={backupClose}
         />
       )}
