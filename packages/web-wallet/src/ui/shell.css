@@ -864,20 +864,17 @@
   flex-direction: column;
   gap: 8px;
 }
-/* A step beside the past-user banner; the hero takes the rest of the row. */
-.ww-activation__pair {
+/* The block, then the past-user banner under it at the same width. */
+.ww-activation-stack {
   display: flex;
-  gap: 8px;
-}
-.ww-activation__pair > .ww-activation__hero,
-.ww-activation__pair > .ww-activation__step {
-  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
   min-width: 0;
+  margin-bottom: 32px;
 }
-@media (max-width: 720px) {
-  .ww-activation__pair {
-    flex-direction: column;
-  }
+.ww-activation-stack > .ww-activation {
+  margin-bottom: 0;
 }
 
 .ww-past-user {
@@ -887,7 +884,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  width: 252px;
+  width: 100%;
   min-height: 184px;
   padding: 24px;
   box-sizing: border-box;
@@ -897,15 +894,12 @@
   color: var(--ink);
   transition: transform 200ms ease, box-shadow 200ms ease;
 }
-@media (max-width: 720px) {
-  .ww-past-user {
-    width: 100%;
-  }
-}
+/* The art keeps its shape at any width, against the right edge. */
 .ww-past-user__art {
   position: absolute;
-  inset: 0;
-  width: 100%;
+  inset: 0 0 0 auto;
+  width: auto;
+  max-width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: right bottom;
@@ -984,6 +978,12 @@
 .ww-activation__hero .zkm-hero-card__footer {
   margin-top: auto;
   padding-bottom: 20px;
+}
+@media (max-width: 640px) {
+  .ww-activation__hero .zkm-hero-card__body,
+  .ww-activation__hero .zkm-hero-card__footer {
+    padding-right: 20px;
+  }
 }
 .ww-activation__eyebrow {
   font-size: 11px;

@@ -79,8 +79,8 @@ function ActivationSteps(props: {
   subtitle?: string
   steps: ActivationStep[]
   detail: Record<ActivationStep["id"], string>
-  /** Shown beside a row. */
-  beside?: Partial<Record<ActivationStep["id"], ReactNode>>
+  /** Under the block, at its width: the past-user banner. */
+  below?: ReactNode
   /** Under the passkey step once it is done. */
   passkeys?: ReactNode
   current: ReactNode
@@ -88,7 +88,7 @@ function ActivationSteps(props: {
   onBack?: () => void
 }) {
   const at = props.steps.findIndex((step) => !step.done)
-  return (
+  const section = (
     <section className="ww-activation" data-testid={props.testId}>
       {props.onBack && (
         <span className="ww-activation__back">
@@ -113,36 +113,39 @@ function ActivationSteps(props: {
           i === at ? (
             <div key={step.id}>{props.current}</div>
           ) : (
-            <WithPastUser key={step.id} banner={props.beside?.[step.id]}>
-              <div className="ww-activation__step" data-step-done={step.done}>
-                {step.id === "passkey" && props.passkeys ? (
-                  props.passkeys
-                ) : (
-                  <>
-                    {step.done && (
-                      <Icon name="check-circle" size={24} color="var(--accent-green)" />
+            <div key={step.id} className="ww-activation__step" data-step-done={step.done}>
+              {step.id === "passkey" && props.passkeys ? (
+                props.passkeys
+              ) : (
+                <>
+                  {step.done && <Icon name="check-circle" size={24} color="var(--accent-green)" />}
+                  <span>
+                    {!step.done && (
+                      <span className="ww-activation__eyebrow">
+                        {fmt(copy.stepOf, {
+                          step: activationStepNumber(step.id),
+                          count: ACTIVATION_STEP_COUNT,
+                        })}
+                      </span>
                     )}
-                    <span>
-                      {!step.done && (
-                        <span className="ww-activation__eyebrow">
-                          {fmt(copy.stepOf, {
-                            step: activationStepNumber(step.id),
-                            count: ACTIVATION_STEP_COUNT,
-                          })}
-                        </span>
-                      )}
-                      <b>{TITLES[step.id]}</b>
-                      <span>{props.detail[step.id]}</span>
-                    </span>
-                  </>
-                )}
-              </div>
-            </WithPastUser>
+                    <b>{TITLES[step.id]}</b>
+                    <span>{props.detail[step.id]}</span>
+                  </span>
+                </>
+              )}
+            </div>
           ),
         )}
       </div>
       {props.children}
     </section>
+  )
+  if (!props.below) return section
+  return (
+    <div className="ww-activation-stack">
+      {section}
+      {props.below}
+    </div>
   )
 }
 
@@ -342,16 +345,6 @@ function PastUserBanner(props: { verified: boolean }) {
   )
 }
 
-/** A step with the past-user banner beside it. */
-function WithPastUser(props: { banner: ReactNode; children: ReactNode }) {
-  return (
-    <div className="ww-activation__pair">
-      {props.children}
-      {props.banner}
-    </div>
-  )
-}
-
 /** Home before any account: the drawn tag in the header, then the passkey named after it. */
 export function ActivationDraft(props: {
   /** The tag the claim server drew. */
@@ -414,6 +407,7 @@ export function ActivationDraft(props: {
       passkeys={
         root && <AccountPasskeys root={root} backup={backup} onAddBackup={props.onAddBackup} />
       }
+      below={<PastUserBanner verified={verified !== undefined} />}
       current={
         <>
           {props.notice?.kind === "error" && (
@@ -421,30 +415,28 @@ export function ActivationDraft(props: {
               {props.notice.message}
             </p>
           )}
-          <WithPastUser banner={<PastUserBanner verified={verified !== undefined} />}>
-            {root ? (
-              <StepHero
-                step="deposit"
-                title={TITLES.deposit}
-                body={deposit}
-                cta={
-                  <ActivateButton
-                    onClick={() => {
-                      pick()
-                      props.onActivate()
-                    }}
-                  />
-                }
-              />
-            ) : (
-              <PasskeyHero
-                onCreate={() => {
-                  pick()
-                  props.onCreate()
-                }}
-              />
-            )}
-          </WithPastUser>
+          {root ? (
+            <StepHero
+              step="deposit"
+              title={TITLES.deposit}
+              body={deposit}
+              cta={
+                <ActivateButton
+                  onClick={() => {
+                    pick()
+                    props.onActivate()
+                  }}
+                />
+              }
+            />
+          ) : (
+            <PasskeyHero
+              onCreate={() => {
+                pick()
+                props.onCreate()
+              }}
+            />
+          )}
         </>
       }
     >
@@ -525,13 +517,13 @@ export function ActivationHome() {
         deposit: depositPitch(total),
       }}
       passkeys={root && <AccountPasskeys root={root} backup={backup} />}
-      beside={{
-        passkey: pastUser ? (
+      below={
+        pastUser ? (
           <PastUserBanner verified />
         ) : paidPending ? (
           <PastUserBanner verified={false} />
-        ) : null,
-      }}
+        ) : null
+      }
       current={
         <SecureNameNoticeCard
           ask={(note) => (
