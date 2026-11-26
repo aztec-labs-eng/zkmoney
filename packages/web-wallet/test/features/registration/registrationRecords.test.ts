@@ -34,7 +34,6 @@ import {
   registrationCustody,
   registrationTagConfirmed,
 } from "@obsidion/wallet-features/flows/registration/openRegistration"
-import { useOwedRegistration } from "@obsidion/wallet-features/flows/registration/useOwedRegistration"
 import { holdAtSipa } from "../../support/sipaDeposits"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import {
@@ -393,18 +392,11 @@ describe("openRegistration and custody", () => {
     await setIdentity(identity)
     await seed({ route: "random" })
     await holdAtSipa(SIPA, 10n ** 21n)
-    let owed: ReturnType<typeof useOwedRegistration> = null
-    const root = pageRoot(document.createElement("div"))
-    const Probe = () => {
-      owed = useOwedRegistration(useSession())
-      return null
-    }
-    await act(async () => root.render(createElement(Probe)))
+    const { owedRegistration } = openTestSession()
     // The deposit screen spots it first.
-    expect(owed).toMatchObject({ needsCheck: false })
-    await act(async () => void (await seed({ route: "random", phase: "funded" })))
-    expect(owed).toMatchObject({ needsCheck: true })
-    await act(async () => root.unmount())
+    expect(owedRegistration.get()).toMatchObject({ needsCheck: false })
+    await seed({ route: "random", phase: "funded" })
+    expect(owedRegistration.get()).toMatchObject({ needsCheck: true })
   })
 })
 

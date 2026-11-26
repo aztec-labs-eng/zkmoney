@@ -116,6 +116,7 @@ export function registrationAsk(
     derived([open], (o) => o !== null),
     railWatch,
   )
+  // `watched` is a source only to hold the rail's watch while an ask is open; its value is unused.
   return derived(
     [open, chainSchedule, watched],
     (o, schedule): RegistrationAskFacts | null => o && { ...o, chainSchedule: schedule },

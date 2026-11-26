@@ -3,24 +3,16 @@
  * registration's fee and needs its floor, and what is seen there feeds the registration.
  */
 import type { Address } from "viem"
-import {
-  derived,
-  type Page,
-  type ReadonlyStore,
-  type RegistrationRecovery,
-  type Session,
-} from "@obsidion/front-core/headless"
-import { admittedIn } from "../../registration/admission"
+import { derived, type Page, type ReadonlyStore, type Session } from "@obsidion/front-core/headless"
 import { selectRegistrationAsk } from "../../registration/registrationAskView"
 import type { DepositTarget } from "../../sipa/depositTarget"
-import { registrationOwed, type OpenRegistrationReads } from "./openRegistration"
-import { owedRegistration } from "./owedRegistration"
 
-export type RegistrationTargetReads = OpenRegistrationReads &
-  Pick<Session, "registrationAsk"> & {
-    registrationRecovery: Pick<RegistrationRecovery, "refunded">
-    page: Pick<Page, "wallClock" | "platform">
-  }
+export type RegistrationTargetReads = Pick<
+  Session,
+  "registrationAsk" | "owedRegistration" | "identity"
+> & {
+  page: Pick<Page, "platform">
+}
 
 const sameTarget = (a: DepositTarget | undefined, b: DepositTarget | undefined) =>
   a === b ||
@@ -35,34 +27,20 @@ const sameTarget = (a: DepositTarget | undefined, b: DepositTarget | undefined) 
     a.held === b.held)
 
 /**
- * The registration's target while it owes its deposit and the deposit screen may ask for it, under
+ * The registration's target while the owed registration lets the deposit screen ask for it, under
  * the wallet's name. The pending step resolves the rest first.
  */
 export function registrationDepositTarget(
   session: RegistrationTargetReads,
 ): ReadonlyStore<DepositTarget | undefined> {
-  const { registrationAsk, identity, registrations, sipaDeposits, page } = session
+  const { registrationAsk, owedRegistration, identity, page } = session
   const rules = page.platform.registrationAsks.admissionRules
   return derived(
-    [
-      registrationAsk,
-      registrationOwed(session),
-      identity,
-      registrations.view,
-      sipaDeposits.view,
-      page.wallClock,
-    ],
-    (facts, owed, { value }, _view, deposits, now): DepositTarget | undefined => {
+    [registrationAsk, owedRegistration, identity],
+    (facts, owed, { value }): DepositTarget | undefined => {
       const name = value?.handle
-      if (!facts || !owed || !name) return undefined
+      if (!facts || owed?.needsCheck !== false || !name) return undefined
       const { record } = facts
-      const reads = {
-        terms: facts.terms,
-        stalled: false,
-        admitted: admittedIn(rules, deposits, record),
-        refunded: session.registrationRecovery.refunded(record),
-      }
-      if (owedRegistration(record, reads, now)?.needsCheck !== false) return undefined
       const ask = selectRegistrationAsk(facts, rules)
       return {
         kind: "registration",

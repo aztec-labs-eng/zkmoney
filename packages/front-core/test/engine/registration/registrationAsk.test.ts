@@ -90,16 +90,16 @@ describe("registrationAsk", () => {
     off()
   })
 
-  it("reads the deployment's schedule only while the terms leave it to price the registration", async () => {
-    const signed = await world({ deadline: DEADLINE, fee: "1", minDeposit: "5" })
-    expect(signed.ask.get()?.chainSchedule).toBeUndefined()
-    expect(signed.scheduleLoads()).toBe(0)
-    signed.off()
+  it("follows the schedule only while `readsSchedule` asks for it", async () => {
+    const unasked = await world({ deadline: DEADLINE })
+    expect(unasked.ask.get()?.chainSchedule).toBeUndefined()
+    expect(unasked.scheduleLoads()).toBe(0)
+    unasked.off()
 
-    const unsigned = await world({ deadline: DEADLINE }, () => true)
+    const asked = await world({ deadline: DEADLINE }, () => true)
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(unsigned.ask.get()?.chainSchedule).toEqual(SCHEDULE)
-    expect(unsigned.scheduleLoads()).toBe(1)
-    unsigned.off()
+    expect(asked.ask.get()?.chainSchedule).toEqual(SCHEDULE)
+    expect(asked.scheduleLoads()).toBe(1)
+    asked.off()
   })
 })

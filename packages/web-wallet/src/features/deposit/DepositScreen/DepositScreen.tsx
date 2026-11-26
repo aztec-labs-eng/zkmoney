@@ -39,7 +39,6 @@ import {
   useRegistrationEscalated,
   useTagPresentationPending,
 } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
-import { useOwedRegistration } from "@obsidion/wallet-features/flows/registration/useOwedRegistration"
 import type { ChosenNameClaim } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
 import { settledInCoin } from "@obsidion/wallet-features/sipa/depositTarget"
@@ -198,7 +197,7 @@ export function DepositScreen(props: {
   start?: DepositStart
 }) {
   const session = useSession()
-  const owed = useOwedRegistration(session) !== null
+  const owed = useStore(session.owedRegistration) !== null
   // Unknown while the withdrawals load: the screen waits rather than offer a plain deposit.
   const open = useOpenRegistration(session)
   const known = open === null || open.stage !== undefined
@@ -247,7 +246,7 @@ function DepositScreenBody({
   // publishing a deposit address for a name that may be lost must not happen at all.
   const claiming = useTagPresentationPending(session)
   const escalated = useRegistrationEscalated(session)
-  const owedRegistration = useOwedRegistration(session)
+  const owedRegistration = useStore(session.owedRegistration)
   const owed = owedRegistration !== null
   const registration = owedRegistration?.needsCheck === false ? owedRegistration.record : null
   const [choosingName, setChoosingName] = useState(false)
@@ -388,7 +387,7 @@ function DepositScreenBody({
   // a sent deposit's detail is open, the next address waits for the user to come back to the sheet.
   const opens =
     !target && !deposit && !capped && !resolveFailed && !busy && !sent && hold.status === "none"
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945 the owed registration's address is read in React
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945 the view, not the flow, starts the pool read on open
   useEffect(() => {
     if (opens) void handOut.handOut(0)
   }, [opens, handle, addresses, handOut])
