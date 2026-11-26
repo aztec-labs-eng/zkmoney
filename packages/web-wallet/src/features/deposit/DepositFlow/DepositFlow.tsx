@@ -16,27 +16,28 @@ import {
   lastDepositNetwork,
   rememberDepositNetwork,
 } from "../../../platform/storage/lastDepositNetwork"
-import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import { useSession } from "../../../session/session"
-import { tokenName } from "../../token/tokenName"
-import { firstDepositNetwork, tokenAddress } from "../bridgeChains"
-import type { BridgeRoute } from "../bridgeChains"
+import { tokenName } from "@obsidion/wallet-features/token/tokenName"
+import {
+  firstDepositNetwork,
+  tokenAddress,
+} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import type { BridgeRoute } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import type { AcrossChain } from "@obsidion/config-client"
 import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { CoinBalance } from "../CoinBalance/CoinBalance"
-import { coinPricing } from "../coinBalance"
+import { coinPricing } from "@obsidion/wallet-features/deposit/coinBalance"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPrivacyDisclaimer"
-import walletCopy from "../ChangeWalletPicker/ChangeWalletPicker.copy"
-import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
-import copy from "./DepositFlow.copy"
+import walletCopy from "@obsidion/wallet-features/deposit/ChangeWalletPicker/ChangeWalletPicker.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositFlow/DepositFlow.copy"
 import styles from "./DepositFlow.module.css"
-
-type Step = "pick" | "intro" | "method" | "privacy"
-export type DepositFlowStep = Step
-
-export type WalletKind = "fund" | "bridge"
-
-/** What the landing entry asked for: after the pick, the wallet, the address or the method. */
-export type DepositIntent = "wallet" | "address" | "bridge"
+import type { DepositTokenOption } from "@obsidion/front-core"
+import type { SavedL1Wallet } from "@obsidion/front-core"
+import type {
+  DepositFlowStep,
+  DepositIntent,
+  WalletKind,
+} from "@obsidion/wallet-features/deposit/depositStart"
 
 /**
  * "start" picks for the intro step and moves on; "change" changes the open step in place; "wallet"
@@ -125,7 +126,7 @@ export function DepositFlow({
   token: DepositTokenOption
   onPickToken: (token: DepositTokenOption) => void
   /** The other chains, in profile order. */
-  routes: BridgeRoute[]
+  routes: BridgeRoute<AcrossChain>[]
   /** The saved wallet the flow was opened from. */
   saved?: SavedL1Wallet
   /** The connected wallet; named over the picker when the flow sends from it. */
@@ -167,8 +168,8 @@ export function DepositFlow({
   onClose: () => void
 }) {
   const { device, database } = useSession()
-  const first: Step = intro ? "intro" : "pick"
-  const [history, setHistory] = useState<Step[]>(steps ?? [first])
+  const first: DepositFlowStep = intro ? "intro" : "pick"
+  const [history, setHistory] = useState<DepositFlowStep[]>(steps ?? [first])
   const [chainId, setChainId] = useState(startChainId ?? l1ChainId)
   const [symbol, setSymbol] = useState(startSymbol ?? token.symbol)
   const [picking, setPicking] = useState<PickerMode | null>(null)
@@ -237,7 +238,7 @@ export function DepositFlow({
     if (l1Coin) onPickToken(l1Coin)
     return { chainId: nextChain, symbol: kept.symbol }
   }
-  const go = (next: Step) => setHistory((h) => [...h, next])
+  const go = (next: DepositFlowStep) => setHistory((h) => [...h, next])
   /** `l1` is the network about to be picked, where it is not yet the shown one. */
   const toWallet = (l1 = onL1) => onWallet(l1 ? "fund" : "bridge", saved)
   /** Where the first pick leads: the step the intent names when it can start, else the method. */

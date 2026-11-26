@@ -10,9 +10,8 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import { isDemoMode } from "../../../dev/demoFlag"
-import { failureCode, fireEvent } from "../../../lib/analytics"
-import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
+import { useDemoMode } from "../../../dev/demoFlag"
+import { failureCode, useAnalytics } from "../../../lib/analytics"
 import {
   PHONE_STEPS_COPY,
   currentMacCopyMayBeWrong,
@@ -29,16 +28,11 @@ import { useAsyncAction } from "../../../ui/hooks"
 import { BootSplash } from "../../../ui/PxeBoot"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
-import copy from "./UnlockGate.copy"
-import {
-  BACKUP_ENVELOPE,
-  PasskeyRefusal,
-  STORED_ADDRESS_MISMATCH,
-  isPasskeyNotOffered,
-  type RouteRefusal,
-} from "../PasskeyRefusal"
+import copy from "@obsidion/wallet-features/identity/UnlockGate/UnlockGate.copy"
+import { PasskeyRefusal, isPasskeyNotOffered, type RouteRefusal } from "../PasskeyRefusal"
+import { BACKUP_ENVELOPE, STORED_ADDRESS_MISMATCH } from "@obsidion/front-core"
 import { KeyCards } from "../KeyCards"
-import { signOut } from "../signOut"
+import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
 import { useSession } from "../../../session/session"
 
 /** Another key of the session's wallet: one this browser holds a record for, or the way to find it. */
@@ -171,6 +165,8 @@ function retryUnlock(account: Service<ObsidionAccount> | null): Promise<void> {
  * with that key alone.
  */
 export function UnlockGate({ children }: { children: ReactNode }) {
+  const demoMode = useDemoMode()
+  const analytics = useAnalytics()
   const session = useSession()
   const { credentialId, passkeyMap } = useStore(session.device)
   const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
@@ -195,7 +191,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   const phoneRef = useRef(false)
 
   // Leaving the screen ends the attempt behind its prompt: nothing commits for a pane that is gone.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(
     () => () => {
       attemptRef.current?.unmounted()
@@ -205,7 +201,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   )
 
   // Demo mode holds the master key in memory but builds no account contract — there is no PXE.
-  if (unlocked || isDemoMode()) return <>{children}</>
+  if (unlocked || demoMode.active()) return <>{children}</>
   if (accountExists === false || toEnter) return <Navigate to="/enter" replace />
   if (
     accountExists &&
@@ -228,7 +224,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     attemptRef.current?.superseded()
     const controller = new AbortController()
     attempt.current = controller
-    const tracked = passkeyTelemetry.begin({ ceremony: "unlock", flow: "unlock" })
+    const tracked = analytics.passkeys.tracker.begin({ ceremony: "unlock", flow: "unlock" })
     attemptRef.current = tracked
     void run(async () => {
       try {
@@ -264,7 +260,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         // verdict that picks the copy.
         const verdict = mismatchVerdictOf(e)
         if (verdict) {
-          fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
+          analytics.fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
           const mac = currentMacCopyMayBeWrong(observedOf(e))
           refuse({
             name: STORED_ADDRESS_MISMATCH,
@@ -277,14 +273,14 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         }
         // A backup record's envelope did not open, or the policy refused: the card by name.
         if (isPasskeyPolicyError(e) || (e instanceof Error && e.name === BACKUP_ENVELOPE)) {
-          fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
+          analytics.fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
           refuse({ name: e.name, message: errorMessage(e) })
           return
         }
         // Closed prompts returned above, an iOS app's included: only a NotSupportedError is left.
         const unusable = inAppBrowserRefusal(e)
         if (unusable) {
-          fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
+          analytics.fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
           refuse({ ...unusable, cause: e })
           return
         }

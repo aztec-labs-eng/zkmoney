@@ -4,12 +4,12 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 
 vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", () => ({}))
-vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({}))
-vi.mock("../../../../src/features/withdraw/oldVersionWithdrawals", () => ({}))
+vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
+vi.mock("../../../../../wallet-features/src/flows/migration/oldVersionWithdraw", () => ({}))
+vi.mock("../../../../../wallet-features/src/flows/withdraw/oldVersionWithdrawals", () => ({}))
 
 const { selfRefundOldVersionWithdrawal } = await import(
-  "../../../../src/features/withdraw/oldVersionSelfRefund"
+  "@obsidion/wallet-features/flows/withdraw/oldVersionSelfRefund"
 )
 
 const TO = `0x${"f1".repeat(20)}`

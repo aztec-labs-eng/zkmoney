@@ -2,29 +2,47 @@ import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { NO_SERVICE, serviceStatus } from "@obsidion/front-core"
+import {
+  requestAmountBucket,
+  NO_SERVICE,
+  parseRequestAmount,
+  serviceStatus,
+  type ReceiveCodes,
+} from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
-import { fireEvent, requestAmountBucket } from "../../lib/analytics"
+import { useAnalytics } from "../../lib/analytics"
+import { amountError } from "../../ui/format"
 import { BrandLockup } from "../../ui/BrandLockup"
 import { StyledQr } from "../../ui/StyledQr"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack, useLinkSharing, useWakeLock } from "../../ui/hooks"
-import { requestShareText } from "../requests/shareView"
-import { useShortRequestLink } from "../requests/shortRequestLink"
-import { useRegistrationDepositOwed } from "../registration/openRegistration"
-import { REQUESTS_PATH } from "../requests/nonContactView"
-import { RecipientNotUpgradedError, requestFromContact } from "../contacts/contactPay"
+import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
+import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
+import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
+import {
+  RecipientNotUpgradedError,
+  requestFromContact,
+} from "@obsidion/wallet-features/flows/contacts/contactPay"
 import { errorCopy } from "../../errors/catalog"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
 import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
-import { parseRequestAmount } from "./receiveView"
 import { RequestContactPicker } from "./RequestContactPicker/RequestContactPicker"
-import { useCodeForm } from "./useCodeForm"
-import { useReceiveCode } from "./useReceiveCode"
+import { useCodeForm } from "@obsidion/wallet-features/flows/receive/useCodeForm"
+import { useReceiveCode } from "@obsidion/wallet-features/flows/receive/useReceiveCode"
+import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
 import { useSession } from "../../session/session"
+import { useContactDirectory } from "../../session/contacts"
 import { useDomEffect } from "../../ui/useDomEffect"
+
+/** Dev demo: Receive's code with no wallet. A production build drops it and its import. */
+const demoCode = (tag: string, codes: ReceiveCodes) =>
+  import("../../dev/demoReceiveCode").then(({ demoCodeDeps, demoPayment }) => ({
+    deps: demoCodeDeps(tag, codes),
+    payment: demoPayment(location.search),
+  }))
 
 /**
  * New request, routed at /receive: the amount and note, then who from. A contact gets it in their
@@ -32,14 +50,19 @@ import { useDomEffect } from "../../ui/useDomEffect"
  * saves or prints the permanent one.
  */
 export function ReceiveScreen() {
+  const analytics = useAnalytics()
   const navigate = useNavigate()
   const back = useBack(REQUESTS_PATH)
+  const session = useSession()
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
-  const awaitingActivation = useRegistrationDepositOwed()
+  const awaitingActivation = useRegistrationDepositOwed(session)
+  const contacts = useContactDirectory()
   const { tag, code, payment, setAmount, clearAmount, showCode } = useReceiveCode(
+    session,
     !awaitingActivation,
+    { contacts, demo: import.meta.env.DEV && session.page.demo.active() ? demoCode : undefined },
   )
-  const shortLink = useShortRequestLink(code)
+  const shortLink = useShortRequestLink(session, code)
   const publishing = shortLink.status === "publishing"
   const { copied, copy, share } = useLinkSharing(
     shortLink.url,
@@ -55,7 +78,7 @@ export function ReceiveScreen() {
   const handOut = () => {
     if (!code || counted.current === code.requestId) return
     counted.current = code.requestId
-    fireEvent("request_created", {
+    analytics.fireEvent("request_created", {
       source: "link",
       amount_bucket: requestAmountBucket(code.amount),
     })
@@ -64,10 +87,12 @@ export function ReceiveScreen() {
   const enterFull = () => {
     handOut()
     setFull(true)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     document.documentElement.requestFullscreen?.().catch(() => {})
   }
   const exitFull = () => {
     setFull(false)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
   }
   // A payment closes full screen onto the paid state; the next code shows only after Show code.
@@ -90,10 +115,10 @@ export function ReceiveScreen() {
     }
   }, [full])
 
-  const form = useCodeForm(code, setAmount)
+  const form = useCodeForm(session, code, setAmount)
+  const amountProblem = amountError(form.amount.trim())
   const phone = usePhoneLayout()
   const card = useSaveCard(tag ?? "")
-  const session = useSession()
   const tokenBuilt = useStore(session.token ?? NO_SERVICE, serviceStatus) === "ready"
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [who, setWho] = useState<"contact" | "anyone">("anyone")
@@ -122,7 +147,7 @@ export function ReceiveScreen() {
         amountDisplay: String(amount),
         note: form.note.trim() || undefined,
       })
-      fireEvent("request_created", {
+      analytics.fireEvent("request_created", {
         source: "contact",
         amount_bucket: requestAmountBucket(amount),
       })
@@ -171,7 +196,7 @@ export function ReceiveScreen() {
   ) : (
     <>
       <section className="ww-request-form">
-        <label className={`zkm-field${form.amountError ? " zkm-field--error" : ""}`}>
+        <label className={`zkm-field${amountProblem ? " zkm-field--error" : ""}`}>
           <span className="zkm-field__label">Amount</span>
           <span
             className="zkm-field__box ww-request-form__amount"
@@ -190,7 +215,7 @@ export function ReceiveScreen() {
             />
             <span className="ww-request-form__unit">USD</span>
           </span>
-          {form.amountError && <span className="zkm-field__error">{form.amountError}</span>}
+          {amountProblem && <span className="zkm-field__error">{amountProblem}</span>}
         </label>
         <label className="zkm-field">
           <span className="zkm-field__label ww-request-form__label">
@@ -207,7 +232,7 @@ export function ReceiveScreen() {
             />
           </span>
         </label>
-        {form.error && <span className="ww-receive__error">{form.error}</span>}
+        {form.failed && <span className="ww-receive__error">{receiveCodeCopy.notUpdated}</span>}
       </section>
       <span className="ww-receive__who">Who from?</span>
       <div className="ww-request-who" role="tablist" aria-label="Who from" data-who={who}>

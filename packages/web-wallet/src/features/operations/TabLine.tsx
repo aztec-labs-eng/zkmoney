@@ -1,5 +1,7 @@
 /** The one line that says whether the tab may close for an operation, read off its record. */
-import { useTabLine, type TabLine as TabLineState } from "./operations"
+import type { TabLine as TabLineState } from "@obsidion/wallet-features/operations/operations"
+import { useTabLine } from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useOpenSession } from "../../session/session"
 
 /** A visitor's page is not a wallet tab to them. */
 export type TabPlace = "tab" | "page"
@@ -17,7 +19,7 @@ export function TabLine({
   operationId: string | undefined
   place?: TabPlace
 }) {
-  const line = useTabLine(operationId)
+  const line = useTabLine(useOpenSession(), operationId)
   return line ? (
     <span className={`ww-tabline ww-tabline--${line}`}>{tabLineText(line, place)}</span>
   ) : null

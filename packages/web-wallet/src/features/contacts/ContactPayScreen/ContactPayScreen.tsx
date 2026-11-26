@@ -1,47 +1,49 @@
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { fixedCents, floorToCents, parseAmount } from "../../../ui/format"
+import { floorToCents, parseAmount } from "../../../ui/format"
+import { fixedCents } from "@obsidion/wallet-features/money"
 import { Modal } from "../../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
+  requestAmountBucket,
+  accountContacts,
   exceedsBalance,
   TxInFlightError,
   type Contact,
   WalletError,
   NO_SERVICE,
   serviceStatus,
+  amountBucket,
 } from "@obsidion/front-core"
+import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import {
-  amountBucket,
-  failureCode,
-  fireEvent,
-  lapTimer,
-  requestAmountBucket,
-} from "../../../lib/analytics"
+import { failureCode, lapTimer, useAnalytics } from "../../../lib/analytics"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
-import { fireRequestOpened } from "../../requests/requestOpened"
+import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
 import { OperationHandOff } from "../../operations/OperationHandOff"
-import { RecipientNotUpgradedError, runContactPay, type PayStage } from "../contactPay"
-import { useRecipientUpgraded } from "../useRecipientUpgraded"
-import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
-import { useUserFlowActive } from "../../operations/operations"
-import { useActionVerdict } from "../../actionGate"
-import { findContactEntry } from "../contactsView"
-import { lookUpUnsavedContact } from "../unsavedContact"
+import {
+  RecipientNotUpgradedError,
+  runContactPay,
+  type PayStage,
+} from "@obsidion/wallet-features/flows/contacts/contactPay"
+import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
+import { findContactEntry } from "@obsidion/wallet-features/contacts/contactsView"
+import { lookUpUnsavedContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
 import { PayAmountForm } from "../PayAmountForm"
 import { PayConfirmForm } from "../PayConfirmForm"
 import { PayWorking } from "../PayWorking"
-import { sendLimitError } from "../../limits/withdrawalLimit"
-import { accountContacts } from "../../../session/contacts"
+import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { useSession } from "../../../session/session"
-import copy from "./ContactPayScreen.copy"
+import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
@@ -83,6 +85,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 }
 
 function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
+  const analytics = useAnalytics()
   const navigate = useNavigate()
   const { idOrTag } = useParams()
   const routerState = useLocation().state as PayScreenState | null
@@ -109,7 +112,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const cancelled = useRef(false)
   const left = useRef(false)
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (routerState?.contact) return
     let current = true
@@ -131,19 +134,25 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     return () => {
       current = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 the request is fixed for this entry
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943 the request is fixed for this entry
   }, [idOrTag])
 
   // Funnel top: a fulfilling send is the payer opening a request; a plain send starts at the
   // contact pick.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (request) {
-      fireRequestOpened(requestSource, request.id, request.amount, request.tag)
+      fireRequestOpened(
+        session.page.platform.telemetry,
+        requestSource,
+        request.id,
+        requestAmountBucket(request.amount),
+        request.tag,
+      )
     } else if (mode === "send") {
-      fireEvent("send_contact_selected")
+      analytics.fireEvent("send_contact_selected")
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 mount-only funnel entry
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943 mount-only funnel entry
   }, [])
 
   const outcome = useProvingOutcome("send")
@@ -162,20 +171,20 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const targetTag = entry?.tag ?? (isSend ? request?.tag : undefined)
   // A recipient still on a retired rollup can't be paid or asked. Found before the amount is typed,
   // their chat keeps the history and says why.
-  const upgraded = useRecipientUpgraded(targetTag)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  const upgraded = useRecipientUpgraded(session, targetTag)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (upgraded !== false) return
     if (routerState?.from === "detail") navigate(-1)
     else navigate(`/contacts/${idOrTag}`, { replace: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 leaves once, on the answer
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943 leaves once, on the answer
   }, [upgraded])
   // Found at send time, from a fresh manifest the chat's cached read may not agree with: the sheet
   // says why itself.
   const [refused, setRefused] = useState(false)
-  const railReady = useActionVerdict("send") === "open"
+  const railReady = useActionVerdict(session, "send", session.page.demo.active()) === "open"
   const ready = isSend ? railReady && allBuilt : tokenBuilt
-  const busy = useUserFlowActive()
+  const busy = useUserFlowActive(useSession())
   // Paying a request saves an unsaved payee; a sender the wallet added from a transfer is approved by
   // paying their request.
   const savesPayee = (routerState?.contact ? !routerState.saved : !entry) || !!entry?.autoAdded
@@ -195,10 +204,10 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   }
 
   // Brief success beat before the chat takes over; cleanup cancels it if the user leaves first.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (phase !== "sent") return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1943
     const timer = setTimeout(finish, 1500)
     return () => clearTimeout(timer)
   }, [phase, finish])
@@ -206,13 +215,13 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const toConfirm = () => {
     // Plain sends only: a fulfilling send belongs to the request funnel, and letting it enter the
     // contact-send funnel mid-way would fabricate step-2/3 conversions with no step 1.
-    if (isSend && !request) fireEvent("send_amount_confirmed")
+    if (isSend && !request) analytics.fireEvent("send_amount_confirmed")
     setPhase("confirm")
   }
 
   // Range only — never the exact amount or tag.
   const fireSendSubmitted = (props: { duration_ms: number } | { in_flight: true }) =>
-    fireEvent("send_submitted", {
+    analytics.fireEvent("send_submitted", {
       ...props,
       amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       // Lets the contact-send funnel exclude fulfilling sends (they enter via request_opened,
@@ -221,7 +230,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     })
 
   const submit = async () => {
-    if (failedOnce) fireEvent("retry_clicked", { flow: isSend ? "send" : "request" })
+    if (failedOnce) analytics.fireEvent("retry_clicked", { flow: isSend ? "send" : "request" })
     if (isSend) outcome.start("resolving")
     setPhase("working")
     setStage("resolving")
@@ -245,6 +254,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               note: note.trim() || undefined,
               request,
               saveUnsavedRequester: savesPayee,
+              walletAsset: resolveAssetConstants(session.network).DAI,
             }
           : {
               mode: "request",
@@ -268,14 +278,14 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       if (result.txHash) {
         fireSendSubmitted({ duration_ms: elapsed() })
         if (request) {
-          fireEvent("request_paid", {
+          analytics.fireEvent("request_paid", {
             source: requestSource,
             amount_bucket: requestAmountBucket(parsed),
           })
         }
       }
       if (!isSend) {
-        fireEvent("request_created", {
+        analytics.fireEvent("request_created", {
           source: "contact",
           amount_bucket: requestAmountBucket(parsed),
         })
@@ -301,7 +311,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         setPhase("confirm")
         return
       }
-      fireEvent("action_failed", {
+      analytics.fireEvent("action_failed", {
         action: isSend ? "contact:send" : "contact:request",
         code: failureCode(e),
       })

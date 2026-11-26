@@ -1,6 +1,6 @@
 /** Guards: the pay row pays in the fee token and holds while a payment or token read is pending. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import {
@@ -40,7 +40,7 @@ vi.mock("../../../../src/session/l1Wallet", async (importOriginal) => ({
     chain: { id: 11155111 },
   }),
 }))
-vi.mock("../../../../src/features/deposit/l1DepositTokenBalance", () => ({
+vi.mock("../../../../../front-core/src/engine/deposits/l1DepositTokenBalance", () => ({
   readL1DepositTokenBalance: async () => ({
     raw: 1_000n * 10n ** 18n,
     display: "1000 DAI",
@@ -83,7 +83,7 @@ vi.mock("../../../../src/config/env", () => ({
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
-vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken, usdcFeeTokens } = await import(
     "../../../support/depositTokens"
   )
@@ -97,11 +97,10 @@ vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal)
   )
 })
 import { DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress"
-import { closeSession } from "../../../../src/session/session"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../../support/fakeWalletDb"
-import { defaultConfig, seedDeviceKeys } from "../../../support/page"
+import { defaultConfig, seedDeviceKeys, closeTestSession, pageRoot } from "../../../support/page"
 import { pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
 import { openTestSession } from "../../../support/session"
 import { testQuery } from "../../../support/query"
@@ -146,6 +145,13 @@ let root: Root
 let el: HTMLDivElement
 let sequence = 0
 let props: Parameters<typeof DepositPayBlock>[0]
+let session: ReturnType<typeof openTestSession>
+const openSession = async () => {
+  session = openTestSession({ config: { ...defaultConfig, l1ChainId: 11155111 } })
+  await session.registrations.ready
+}
+/** Reads the accepted tokens again, as the page does once they change. */
+const readTokens = () => act(async () => session.page.depositTokens("registration").refresh())
 
 const row = () => el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
 const note = () => el.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')
@@ -191,11 +197,11 @@ beforeEach(async () => {
   }
   await seedDeviceKeys({ storageId: "a1" })
   await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: true })
-  await openTestSession({ config: { ...defaultConfig, l1ChainId: 11155111 } }).registrations.ready
+  await openSession()
   await seedRegistration(pendingRecord({ sipaAddress: props.address }))
   el = document.createElement("div")
   document.body.appendChild(el)
-  root = createRoot(el)
+  root = pageRoot(el)
   void render()
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
 })
@@ -203,7 +209,7 @@ afterEach(async () => {
   vi.useRealTimers()
   act(() => root.unmount())
   el.remove()
-  closeSession()
+  closeTestSession()
   await closeWalletStore()
 })
 
@@ -239,6 +245,7 @@ it("offers a way back after 30 seconds; Cancel closes the sheet and holds the ro
 
 it("pays a USDC fee token in USDC and names no DAI", async () => {
   h.tokens = "usdc"
+  await readTokens()
   await render()
   await act(async () => row().click())
   const dialog = el.querySelector("dialog")!
@@ -250,11 +257,15 @@ it("pays a USDC fee token in USDC and names no DAI", async () => {
 
 it("holds the payment and says so until the accepted tokens are read", async () => {
   h.tokens = "unread"
+  // A page that has not read them yet.
+  closeTestSession()
+  await openSession()
   await render()
   expect(row().disabled).toBe(true)
   expect(el.querySelector('[data-testid="deposit-tokens-loading"]')).not.toBeNull()
   expect(el.textContent).not.toContain("DAI")
   h.failed = true
+  await readTokens()
   await render()
   expect(el.querySelector('[data-testid="deposit-tokens-failed"]')).not.toBeNull()
   await act(async () =>

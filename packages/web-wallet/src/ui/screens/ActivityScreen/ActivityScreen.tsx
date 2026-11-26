@@ -6,17 +6,19 @@ import {
   activityCsvFileName,
   transferPages,
   bestEffort,
-  formatDateLabel,
+  mergedRows,
   savingsCsv,
   selectActivity,
   type ActivityCsvToken,
   type ActivityFilter,
   type TransferPages,
 } from "@obsidion/front-core"
+import { formatDateLabel } from "@obsidion/wallet-features/dateLabels"
 import { useStore } from "@obsidion/front-core/react"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
-import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
-import { isDemoMode } from "../../../dev/demoFlag"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
+import { useDemoMode } from "../../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { NonContactRequestsEntry } from "../../../features/requests/NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
@@ -27,7 +29,6 @@ import {
 } from "../../activity/ActivityDetailHost/ActivityDetailHost"
 import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/ActivityRow"
 import { PageEnd, pagedItems } from "../../activity/pagedRows/pagedRows"
-import { mergedRows } from "../../activity/feedSources"
 import { ActivityListSkeleton } from "../../Skeletons"
 import copy from "./ActivityScreen.copy"
 import styles from "./ActivityScreen.module.css"
@@ -85,12 +86,13 @@ export function ActivityScreen() {
 }
 
 function Activity({ pages }: { pages: TransferPages }) {
+  const demoMode = useDemoMode()
   const { feed, chainName } = useActivityHost()
   const { transfers, reads, page: sessionPage } = useSession()
   const page = useStore(pages.rows)
   const items = pagedItems(feed.items, page)
   const walletToken =
-    useWalletToken() ?? (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
+    useWalletToken() ?? (import.meta.env.DEV && demoMode.active() ? DEMO_WALLET_TOKEN : undefined)
   const navigate = useNavigate()
   const savings = useSearchParams()[0].get("account") === "savings"
   const [filter, setFilter] = useState<ActivityFilter>("All")

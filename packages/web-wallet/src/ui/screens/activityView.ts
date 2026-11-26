@@ -14,7 +14,6 @@ import {
   isNativeEth,
   isZeroAddress,
   neverCreditsL2,
-  truncateMiddle,
   upgradeRunStatus,
   validateAddress,
   type ContactRow,
@@ -29,15 +28,14 @@ import {
   type TransactionStatus,
   type UpgradeRun,
 } from "@obsidion/front-core"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { fmt } from "../../lib/fmt"
 import copy from "../activity/ActivityRow.copy"
-import { fixedCents, rowTimestamp, tokenAmount, usdFigure } from "../format"
-import { contactDisplayName } from "../../features/contacts/contactsView"
+import { rowTimestamp, tokenAmount, usdFigure } from "../format"
+import { usdCents } from "@obsidion/wallet-features/money"
+import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 
 export const DETECTING_AMOUNT = copy.amount.detecting
-
-/** `$12.34`, rounded half up to cents. */
-export const usdCents = (money: Money): string => `$${fixedCents(money)}`
 
 export interface ActivityRowView {
   id: string

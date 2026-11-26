@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from "react"
 import type { ScreeningReason } from "@obsidion/front-core"
 import { useLookup, useScreener, useScreenings } from "@obsidion/front-core/react"
-import { fireEvent } from "../lib/analytics"
+import { useAnalytics } from "../lib/analytics"
 
 /** `error` means the verdict is unknown: gate flows on "compliant", never on "not blocked". */
 export type ScreeningVerdict = {
@@ -23,6 +23,7 @@ export function useScreenedAddress(
   flow: "deposit" | "withdraw" | "deposit-exit",
   opts: { debounceMs?: number; waitMs?: number; chainId?: number } = {},
 ) {
+  const analytics = useAnalytics()
   const screener = useScreener()
   const screenings = useScreenings()
   const { chainId } = opts
@@ -39,10 +40,10 @@ export function useScreenedAddress(
       ? { address: asked, status: "compliant" }
       : { address: asked, status: "blocked", reason: lookup.value.reason }
     : { address: asked, status: lookup.status === "failed" ? "error" : "screening" }
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
-    if (verdict?.status === "blocked") fireEvent("screening_blocked", { flow })
-  }, [verdict?.status, verdict?.address, flow])
+    if (verdict?.status === "blocked") analytics.fireEvent("screening_blocked", { flow })
+  }, [verdict?.status, verdict?.address, flow, analytics])
 
   return {
     screener,

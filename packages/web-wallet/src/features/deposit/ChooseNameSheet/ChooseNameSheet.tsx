@@ -6,20 +6,23 @@ import { NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
-import { useInvite } from "../../invite/useInvite"
-import { fireOnboardingEvent } from "../../../lib/analytics"
+import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
+import { useAnalytics } from "../../../lib/analytics"
 import { usdFigure } from "../../../ui/format"
-import { chooseOwnName, type ChosenNameClaim } from "../../registration/chooseOwnName"
-import { openRegistration } from "../../registration/openRegistration"
-import { askedTotal } from "../../registration/registrationAsk"
+import {
+  chooseOwnName,
+  type ChosenNameClaim,
+} from "@obsidion/wallet-features/flows/registration/chooseOwnName"
+import { openRegistration } from "@obsidion/wallet-features/flows/registration/openRegistration"
+import { askedTotal } from "../../../app/askRules"
 import type { RegistrationRoute } from "@obsidion/front-core"
-import { usePastUserCheck } from "../../registration/pastUser"
+import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/usePastUserCheck"
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { TagPickSheet } from "../../registration/TagPickSheet/TagPickSheet"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import copy from "./ChooseNameSheet.copy"
-import { confirmsAtPick } from "./nameChoice"
+import copy from "@obsidion/wallet-features/deposit/ChooseNameSheet/ChooseNameSheet.copy"
+import { confirmsAtPick } from "@obsidion/wallet-features/deposit/ChooseNameSheet/nameChoice"
 
 export const PAY_PRICE = usdFigure(formatUnits(askedTotal("standard"), 18))
 const CHOSEN_ROUTES: Record<"invite" | "past-user" | "pay", string> = {
@@ -43,15 +46,16 @@ export function ChooseNameSheet({
   claim: ChosenNameClaim
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const session = useSession()
   const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [route, setRoute] = useState<"invite" | "past-user" | "pay">("pay")
-  const verified = usePastUserCheck().state.step === "confirmed"
+  const verified = usePastUserCheck(session).state.step === "confirmed"
   const verifying = useStore(session.pastUser.state, (s) => s.open)
-  const invite = useInvite()
+  const invite = useInvite(session)
 
   const deposit = () => {
     onClose()
@@ -66,7 +70,7 @@ export function ChooseNameSheet({
     ])
     const over = claimName(session, obsidionWallet, earned, REGISTRATION_ROUTES[route])
     await chooseOwnName(session, name, obsidionAccount, over)
-    fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
+    analytics.fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
     const open = openRegistration(session)?.record
     if (open && confirmsAtPick(route, pathname))
       void bestEffort("unknown", session.confirmTag(open))

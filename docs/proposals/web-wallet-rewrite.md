@@ -8,6 +8,8 @@ status: Draft
 
 Written 2026-10-22. Nothing here is decided; §9 lists the open decisions.
 
+Where this plan differs from the [wallet guidelines](../conventions/wallet-architecture.md), the guidelines win. §3, §4, §10 and §12 follow them, because every refactor slice reads those sections.
+
 ## 1. Scope and the headline number
 
 The rewrite covers `packages/web-wallet`, `packages/front-core` and `packages/passkey-web`. `packages/sdk`, `contracts`, `core` and `config-client` stay as dependencies: the sdk has nine consumers besides the wallet, so it is trimmed at the edges, not rewritten.
@@ -234,15 +236,16 @@ These are the things that cost real time to learn. Several of them are not visib
 
 ### 4.1 Packages
 
-Keep `core`, `contracts`, `sdk`, `config-client` and `passkey-web` (its tests trimmed). Replace `front-core` with a framework-free engine:
+Keep `core`, `contracts`, `sdk`, `config-client` and `passkey-web` (its tests trimmed). The wallet's own code splits into the engine, the features and the views, as the [wallet guidelines](../conventions/wallet-architecture.md#the-engine) describe:
 
-- **`wallet-engine`.** No React, no DOM, no copy.
+- **The engine, in `front-core`.** No React, no DOM, no copy, no display formatting.
   - Contents: storage kernel, store primitive, task runtime, error codes, generation registry, session, and every domain pipeline.
   - It runs and is tested in plain node.
-  - It is consumed by `web-wallet`, `cli/xmtp-bot` and the CI graph node.
-- **`web-wallet`.** Platform adapters (OPFS, WebAuthn, XMTP client), React views, view-model selectors and copy files. Nothing else.
+  - It is consumed by `wallet-features`, `web-wallet`, `cli/xmtp-bot` and the CI graph node.
+- **The features, in `wallet-features`.** Each feature's screen flows, view-model selectors, hooks, copy files and the tasks that only that feature relies on, which the web wallet and the mobile app share. It is `.ts` only and is tested in plain node too.
+- **`web-wallet`.** Platform adapters (OPFS, WebAuthn, XMTP client) and React views. Nothing else.
 
-This turns the layer rule from "shared front-end library" (which nothing shares) into "engine vs view". That split is what lets ~90% of tests run without jsdom.
+This turns the layer rule from "shared front-end library" (which nothing shares) into "engine, features and views". That split is what lets ~90% of tests run without jsdom.
 
 Gateways disappear. Domain services take a `Session` (§4.6) as an argument, instead of importing singletons and `getConfig()`.
 
@@ -304,7 +307,7 @@ Where the v6 branch stands against this model:
 - **A store's memory is its declared load plus its open queries, nothing else.** `view` holds what the spec's `load` declares: all, a window, or one index value. `store.where(index, key | range)` is a shared, read-only store of `{ records, loaded, failed }`: it loads on first subscribe, updates after commits that touch its range, and is released when unsubscribed. A new consumer gets an index, never a bigger window.
 - **A failed commit rejects and changes nothing. A failed load or query reports `failed`, never empty.** Stores never retry; flows and the runtime's backoff do.
 - **`walletStorage` keeps its synchronous full load only for the rollup migration** (§12). `opfsBackend` shares its connection and commit queue, so legacy writes and new transactions commit in call order. Its copy leaves out the persistent stores' `acct/` keys, which only the `Database` reads.
-- **A store holds what two screens read.** Component state is only form input, focus and whether a sheet is open.
+- **A store holds what two screens read.** Component state is only form input, focus, whether a sheet is open and measured layout.
 - **Device keys** (the session tuple, the passkey identity map, the local settings and this browser's preferences) live in the wallet database beside the accounts' namespaces. The page loads them once into `Page.device` after the database opens, and each commit's writes update it. The account's identity is its own store, `acct/identity/current`. **Cross-navigation stashes** go through one `sessionStorage` helper, `tabStash`.
 - **Nothing else touches storage.** `localStorage` keeps five keys, all read or captured before a database opens: `webwallet.endpoints`, `zkm_bid`, `webwallet.attribution`, `webwallet.inbound-invite` and `webwallet.theme`. A lint rule bans direct `localStorage` and `walletStorage` access outside platform storage. `scripts/store-map.mjs` lists every file that still keeps state through a legacy channel, and `slice-check` fails on one its baseline does not list.
 
@@ -412,6 +415,8 @@ Derived values are selectors (`select*`), never state: the activity feed, arrivi
 
 **Glossary**
 
+The [wallet guidelines](../conventions/wallet-architecture.md#services) call a resource a **Service**.
+
 | Name | Is | Never |
 |---|---|---|
 | `wallet` | the sdk `ObsidionWallet`: the PXE plus the node. It knows `wallet.networkId` (a string, the rollup's L1 address), read once at creation. | called `pxe` |
@@ -425,7 +430,7 @@ Derived values are selectors (`select*`), never state: the activity feed, arrivi
 
 **Resources and tasks**
 
-- **A resource is built, never fetched.** `resource(name, { from, lazy, backoff }, build)` builds its value from its `from` resources and rebuilds it when one changes. A `lazy` one builds on its first `start()`. Screens read one with `useResource`.
+- **A resource is built, never fetched.** `resource(name, { from, lazy, backoff }, build)` builds its value from its `from` resources and rebuilds it when one changes. A `lazy` one builds on its first `start()`. A screen never holds one: the flow it starts awaits it with `ready()`.
 - **A task runs while its needs are ready.** `task(name, spec)` declares its `needs` (resources), the milestones it waits for (`after`), its cadence (`every` ms or `"once"`), its pace while hidden (`whenHidden`, default `"pause"`) and its `backoff`. A run receives the need values. A task never builds a resource and never reads a global.
 - **The runtime runs every background job.** `startRuntime(tasks, { db, milestones, visible })` owns timers, visibility, single flight, persisted backoff and the abort signal. A need leaving ready aborts the run in flight. `wake(task)` runs a task now, or after the run in flight. A run started by a wake, the start, a show or its needs arriving sees `woken`.
 - **Runs are idempotent.** Running one twice gives the same state.
@@ -504,7 +509,7 @@ const CATALOG = { "tag.taken": { severity: "warn", retry: false, report: false }
 
 - **The engine emits codes and no prose.**
 - **Records store `{ code, data }`, and analytics sends `code`.**
-- **Copy for each code lives in `errors.copy.ts`** (§4.8).
+- **The words for each code live in `wallet-features`** (§4.8).
 - **`catch` is allowed in only three places:**
   1. I/O adapters, which call `toWalletError`;
   2. the per-screen boundary plus one `useErrorPresenter`;
@@ -515,7 +520,7 @@ const CATALOG = { "tag.taken": { severity: "warn", retry: false, report: false }
 
 ### 4.8 Copy
 
-- **Each screen or component gets a colocated `Foo.copy.ts`**: a plain object `as const`. Strings use `{name}` placeholders, and `fmt` reads them from the literal types, so a missing argument fails the typecheck. `copy/common.ts` holds phrases that recur.
+- **A feature's screens and components take their words from the feature's copy file in `wallet-features`,** which the web wallet and the mobile app share. A part in `ui/parts/` or a view in `ui/shell/` gets a colocated `Foo.copy.ts`. Each copy file is a plain object `as const`. Strings use `{name}` placeholders, and `fmt` reads them from the literal types, so a missing argument fails the typecheck. `copy/common.ts` holds phrases that recur.
 - **Components contain no literals:** `react/jsx-no-literals`, plus a rule covering the `title`, `label`, `placeholder` and `aria-label` props.
 - **`pnpm copy:lint` enforces the CLAUDE.md style rules:** "funds" not "money" outside the brand, US spelling, "reverted".
 - **`pnpm copy:extract` emits one table** of key, string and file for review.
@@ -689,7 +694,7 @@ With no feature cuts, the domain code gets ported line for line either way. A cl
 **Conditions**
 
 - **Each slice deletes its old path in the same PR stack.** Two patterns never coexist past one slice.
-- **Mock-mirroring tests of a converted module are deleted and replaced with engine tests,** never updated. The e2e journeys are the safety net.
+- **Mock-mirroring tests of a converted module are deleted and replaced with tests of the engine or the features,** never updated. The e2e journeys are the safety net.
 - **A LOC ratchet per area,** for source and tests separately, is reported in every slice.
 
 **Zero downtime**
@@ -704,7 +709,7 @@ With no feature cuts, the domain code gets ported line for line either way. A cl
 1. **Activity, balance and the transfer-scan task.**
    - Size: 9.5k source LOC in 27 files, 138 commits since June. Only 12 of these files (~213 lines) differ on `feat/v6`.
    - Deletes: `TxLifecycleService`, `PendingTxStore`, `TransactionTracker`, `GlobalEventEmitter`, `useTransactions`/`usePendingTx`, the notification producers and the triple `useActivityEntries`.
-   - Builds: persistent stores, `memoryStore` and `derived` with selectors, the first runtime task, error codes for stored rows, and `Foo.copy.ts` files for the row wording.
+   - Builds: persistent stores, `memoryStore` and `derived` with selectors, the first runtime task, error codes for stored rows, and copy files for the row wording.
 2. **Operations and the single `runSponsored` primitive.** The six copies of the sponsored sequence collapse into it.
 3. **The SIPA gateway, split onto the task runtime.**
 4. **Withdraw, paylinks, contacts/requests/XMTP, then savings.**
@@ -775,7 +780,7 @@ What the code still holds that the design above does not. A change that resolves
 | A retired deployment's unshown pool records, and other rollups' legacy `.pool` keys, stay on disk | ZKM-1625. |
 | English `Error`: `observeDeposit` in `backupRotationFlow.ts` | ZKM-1710 (backup rotation). |
 | `walletStorage` readers outside converted domains: auth's cross-rollup reads (`WebPasskeyIdentityMap.readFromOtherDatabases`, `retiredSession`) and the fenced migration files (`oldVersionBalance`, `upgradeLock`) | ZKM-1625. |
-| Test files over 600 lines with own-module `vi.mock`: the auth suites and backup's. `depositExitSheet` mocks auth and identity | ZKM-1712 (auth), ZKM-1710 (backup) and ZKM-1709 (`depositExitSheet`). |
+| Test files over 600 lines with own-module `vi.mock`: the auth suites and backup's | ZKM-1712 (auth) and ZKM-1710 (backup). |
 | The passkey identity map overwrites an unreadable map as empty | ZKM-1704. |
 | The registration rebuild catches a claim-server failure (`rebuildBody` in `oxideRegistration.ts`) and picks its own retry delay | Accepted exception: throwing would surface `broadcastFailed` where the rebuild now defers. |
 | Each identity save also writes the legacy `webwallet.identity` key, so a rollback build reads it | One release after ZKM-1631 ships: `stageIdentity` stops writing it. |

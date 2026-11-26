@@ -1,6 +1,7 @@
 ---
 title: Wallet architecture and coding guidelines
-description: The reference for every change to web-wallet, front-core and passkey-web
+description:
+  The reference for every change to web-wallet, wallet-features, front-core and passkey-web
 ---
 
 # Wallet architecture and coding guidelines
@@ -49,13 +50,28 @@ necessarily up to date with the repo)
 
 ## The engine
 
-The engine is the wallet's logic: the **Stores**, **Transitions**, **Selectors**, **Services**,
-**Queries**, **Coordinators**, **Tasks** and the **Runtime**, which mostly live in `front-core`. It
-has NO React, DOM or copy, so all of it runs in plain node.
+The engine defines the wallet's primitives: what each thing is and how it changes. It holds the
+**Stores** whose values outlive a screen and the **Transitions** that change them, the **Services**
+and **Queries** that reach the outside, the **Coordinators**, and the **Runtime** that runs every
+**Task**. The engine lives in `front-core`, and it has NO React, DOM, copy or display formatting, so
+all of it runs in plain node.
+
+The features compose those primitives into what a user does: a screen's flow and its state, the view
+**Selectors** that decide what a screen shows, the hooks a view calls, the words, and the
+composition of each **Session**. They live in `wallet-features`, and they hold no value that
+outlives a screen.
+
+When code could sit on either side, ask who relies on it. If the engine or more than one feature
+does, it is engine. The withdrawal limit, which both the withdrawal gateways and the withdrawal
+sheets check, is engine, and so is `operationsSettle`, the **Task** that settles every feature's
+**Operations**. If only one feature does, it belongs to that feature, like a screen flow's
+**Transition**, a view **Selector**, or `backupReports`, a **Task** that only the backup passkey
+feature needs.
 
 Everything the engine needs is passed in when it is built. There are no singletons and no
-module-level state, such as a top-level `Map` or a `let`. Time is an input too: a **Transition** or
-**Selector** that depends on the clock takes the current time as an argument, so it can be tested.
+module-level state, such as a top-level `Map` or a `let`, in the engine or the features. Time is an
+input too: a **Transition** or **Selector** that depends on the clock takes the current time as an
+argument, so it can be tested.
 
 There are no event emitters, listener sets or custom `subscribe` functions. When something happens,
 it becomes a record in a **Store**, and whoever cares reads that **Store**. A source that keeps a
@@ -309,12 +325,17 @@ run: async ({ wallet }) =>
 
 A **Query** is a remote value, cached by its arguments, such as a token's immutables per portal or
 an L1 balance per address. Each key is a live **Store**, so a view subscribes to it with `useStore`
-and a **Selector** can derive from it. Subscribing loads it if it is stale, and `read()` gives code
-outside of React a fresh value. It loads again when it is stale and someone reads it, or every
-`poll` ms while someone subscribes.
+and a **Selector** can derive from it. Code outside React reads a fresh value with `read()`.
 
-A failed read again keeps the value and marks it with an `error`, so a view can tell it from a fresh
-one.
+A **Query** can be refreshed in two ways. With `stale`, a value older than `stale` ms is loaded
+again by the next `read()` or subscribe. With `poll`, the **Query** loads it again every `poll` ms
+while someone subscribes. A polled value older than `poll` ms is stale too. With neither, it loads
+once. A value `final` accepts can no longer change: it is never stale again.
+
+An entry is `pending`, `ready` with a value, or `failed`. Each of them carries `refreshing`, which
+says a newer read is on its way, and `error`, which says the last load failed. A failed read again
+keeps the value beside its `error`, so a view can tell it from a fresh one. `refreshing` is for
+views: code outside React never infers loading status from it.
 
 #### Example: a Query
 
@@ -330,7 +351,6 @@ export function l1Balances(
   return query<Key, L1TokenBalance>("l1TokenBalance", {
     load: (account, token) => read(account, token),
     poll: L1_BALANCE_REFRESH_MS,
-    stale: L1_BALANCE_REFRESH_MS,
   })
 }
 ```
@@ -624,14 +644,18 @@ stale one.
 
 ### Component structure
 
-A React component lives in a folder, which is named after it. Inside, it keeps its `.tsx` file and,
-when it has styles of its own, its `.module.css` file. Additionally, a component does not hold
-user-facing text inside of it, but imports it from a colocated `.copy.ts` file and fills its
-placeholders with `fmt`. If a component uses a hook or util that no other component uses, it also
-lives in the same folder. Engine code (**Stores**, **Selectors**, **Transitions**, **Tasks**) never
-does; the one exception is a screen flow and its **Transition**. Text or styles that several
-components share live in the nearest shared copy file or stylesheet. There are no barrel `index.ts`
-files.
+A React component lives in a folder named after it. The folder holds the component's `.tsx` file,
+its `.module.css` file when it has styles of its own, and any util that no other component uses. A
+hook that needs the DOM or a browser global also sits there when only this component uses it,
+because `wallet-features` can't hold it. Nothing else from the engine or the features sits in the
+folder.
+
+A component holds no user-facing text. It imports its words from a `.copy.ts` file and fills their
+placeholders with `fmt`. A feature's views take their words from the feature's copy file in
+`wallet-features`, because the web wallet and the mobile app share them. A part in `ui/parts/` or a
+view in `ui/shell/` keeps its words in a `.copy.ts` file in its own folder, because each front draws
+its own. Words or styles that several parts share live in the nearest shared copy file or
+stylesheet. There are no barrel `index.ts` files.
 
 #### Example: a view
 
@@ -673,7 +697,7 @@ export function BroadcastStatusRow({
 }
 ```
 
-Every string comes from the folder's copy file:
+Every string comes from the feature's copy file in `wallet-features`:
 
 ```ts
 export default {
@@ -717,7 +741,7 @@ if (held?.state === "sent" || held?.state === "settled")
   throw new WalletError("operation.sent", operationId)
 ```
 
-The words for each code live with the views:
+The words for each code live in `wallet-features`:
 
 ```ts
 export default {
@@ -747,19 +771,26 @@ failure: toFailure(err, "deposit.broadcastFailed"),
 
 The wallet app is split by role:
 
-- `app/` composes the **Page**: the entry, the routes, the gates, and the code that builds each
-  **Session**'s **Tasks**
+- `app/` composes the **Page**: the entry, the routes, the gates, and the parts of each **Session**
+  that only the web has
 - `session/` builds the **Session** and the state shared across features, such as the account
   identity and the connected L1 wallet
 - `platform/` holds the browser adapters only: storage, passkeys, the PXE store, messaging
-- `features/<x>/` holds one domain each: its views, its view **Selectors**, its screen flows and its
-  **Tasks**
-- `ui/` holds presentational parts that never read the **Session**
+- `ui/<x>/` holds one feature's views
+- `ui/parts/` holds presentational parts that never read the **Session**
+- `ui/shell/` holds the page-level views
+
+The engine sits in front-core's `engine/<x>/`. The features sit in `wallet-features`, which the web
+wallet and the mobile app share: `src/<x>/` holds one feature each, and `src/session/` composes each
+**Session**'s **Tasks** and parts above every feature. Presentation code that several features
+share, such as `fmt` and the formatting of amounts, sits at the root of `src/`, below every feature.
+`wallet-features` holds `.ts` files only, with no JSX, DOM or browser globals, and only its hook
+files, named `use*.ts`, import React.
 
 Features are ranked, and a feature imports only features ranked below it, so there are no cycles.
-`session/` imports no feature, and `platform/` imports only `platform/`. A component that reads the
-**Session** and that several features use lives in the lowest feature that owns it. A component that
-never reads the **Session** goes to `ui/`. Engine logic goes down to front-core.
+The web's `session/` imports no feature, and `platform/` imports only `platform/`. A component that
+reads the **Session** and that several features use lives in the lowest feature that owns it. A
+component that never reads the **Session** goes to `ui/parts/`.
 
 Which package code belongs in, from core up to the wallet, follows
 [the package layering](../../CLAUDE.md#package-layering).
@@ -811,17 +842,17 @@ election or reload paths. A finding that only matters with two live tabs is not 
 
 ## Testing strategy
 
-Testing should be done on actual logic from the engine, avoiding React/view tests as much as
-possible. Components should be written in a way that allows this, so most of the repo's tests can
-run in plain node environments. The end-to-end journeys are the safety net for screens. Never change
-their assertions to make them pass.
+Testing should be done on actual logic from the engine and the features, avoiding React/view tests
+as much as possible. Components should be written in a way that allows this, so most of the repo's
+tests can run in plain node environments. The end-to-end journeys are the safety net for screens.
+Never change their assertions to make them pass.
 
-Engine tests replace real dependencies with in-memory fakes of their public interfaces. Every fake
-has a contract test that runs the same cases against the real implementation, so the fake can't
-drift from it. A fake never computes a value the code derives, such as a nullifier, an address or a
-key, from inputs the test controls. A test like that passes whatever key production uses. Stub such
-values at the boundary, and test the real derivation once, against the real implementation with a
-real account.
+Tests of the engine and the features replace real dependencies with in-memory fakes of their public
+interfaces. Every fake has a contract test that runs the same cases against the real implementation,
+so the fake can't drift from it. A fake never computes a value the code derives, such as a
+nullifier, an address or a key, from inputs the test controls. A test like that passes whatever key
+production uses. Stub such values at the boundary, and test the real derivation once, against the
+real implementation with a real account.
 
 A test asserts what a caller observes, such as a return value or stored state. It has to earn its
 place: it covers a line or branch no other test covers, it pins an ordering that coverage can't see

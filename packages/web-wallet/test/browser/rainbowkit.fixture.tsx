@@ -10,6 +10,7 @@ import "../../../design-system/src/styles/styles.css"
 import "../../src/ui/shell.css"
 import { Modal } from "../../src/ui/Modal"
 import { RainbowKitModalLayer } from "../../src/features/deposit/RainbowKitModalLayer"
+import { createDialogLayers, DialogLayersContext } from "../../src/ui/dialogLayers"
 
 const config = getDefaultConfig({
   appName: "Modal regression", projectId: "modal-regression",
@@ -33,9 +34,11 @@ function Fixture() {
   </>
 }
 createRoot(document.getElementById("root")!).render(<StrictMode>
-  <WagmiProvider config={config} reconnectOnMount={false}>
-    <QueryClientProvider client={new QueryClient()}>
-      <RainbowKitProvider><RainbowKitModalLayer><Fixture /></RainbowKitModalLayer></RainbowKitProvider>
-    </QueryClientProvider>
-  </WagmiProvider>
+  <DialogLayersContext.Provider value={createDialogLayers()}>
+    <WagmiProvider config={config} reconnectOnMount={false}>
+      <QueryClientProvider client={new QueryClient()}>
+        <RainbowKitProvider><RainbowKitModalLayer><Fixture /></RainbowKitModalLayer></RainbowKitProvider>
+      </QueryClientProvider>
+    </WagmiProvider>
+  </DialogLayersContext.Provider>
 </StrictMode>)

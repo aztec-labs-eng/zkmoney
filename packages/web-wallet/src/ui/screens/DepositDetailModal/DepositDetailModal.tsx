@@ -8,40 +8,40 @@ import {
   depositAmounts,
   depositPhaseCopy,
   fundingUnread,
+  isNativeEth,
   neverCreditsL2,
   type SIPADepositPhase,
   type BridgeInRecord,
   type SipaDeposit,
+  settlementDecimals,
+  settlementSymbol as settledSymbol,
+  settlementToken,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import walletLineIcon from "../../../assets/deposit/wallet-line.svg"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
-import {
-  settlementDecimals,
-  settlementSymbol as settledSymbol,
-  settlementToken,
-  useDepositTokens,
-} from "../../../features/sipa/loadDepositFacts"
-import { addDollars, bridgeFeeUsd } from "../../../features/deposit/bridgeChains"
+import { addDollars, bridgeFeeUsd } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { OriginTokenIcon } from "../../CoinIcon/CoinIcon"
+import { depositTokenIcon } from "../../CoinIcon/coinIcons"
 import { ChainIcon } from "../../ChainIcon/ChainIcon"
 import { Modal } from "../../Modal"
-import { unsweepableCopy } from "../../../features/deposit/unsweepableCopy"
+import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
 import copy from "./DepositDetailModal.copy"
 import { DepositProcessingNotice } from "../../../features/deposit/DepositProcessingNotice/DepositProcessingNotice"
-import { useSipaProcessing } from "../../../features/deposit/sipaProcessing"
+import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { PendingLimitsLink } from "../../../features/limits/AboutLimitsSheet"
 import { originAddressUrl, originTxUrl } from "../../../lib/explorer"
 import { useL1Links, whenLabel } from "../../detailRows"
 import { tokenFigure, usdFigure } from "../../format"
-import { coinFigure } from "../../coinDecimals"
+import { coinFigure } from "@obsidion/wallet-features/format"
 import { L1AddressLabel } from "../../L1AddressLabel"
 import { Hops } from "../../MoveReview/MoveReview"
 import { depositAttribution, depositGrossFigure, depositHeadline } from "../activityView"
 import { DepositFact } from "../DepositFact"
 import { DepositHashFact } from "../DepositHashFact"
 import { DepositStatusValue } from "../DepositStatusValue"
-import { useRowTxAmountCap } from "../../../features/token/useTxAmountCap"
+import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 /** The sheet's badge per phase; the word is front-core's `DEPOSIT_PHASE_COPY`. */
 const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
@@ -65,6 +65,7 @@ export function depositStatus(record: SipaDeposit): {
 }
 
 export function DepositDetailModal({
+  session,
   record,
   readsFills,
   registrationTag,
@@ -76,6 +77,9 @@ export function DepositDetailModal({
 }: {
   /** Full text of the notification that opened this detail. */
   notice?: string
+  session: Parameters<typeof useSipaProcessing>[0] &
+    Parameters<typeof useDepositTokens>[0] &
+    Parameters<typeof useRowTxAmountCap>[0]
   record: SipaDeposit
   /** Whether the profile reads deposits' funding for bridge fills. */
   readsFills: boolean
@@ -90,8 +94,11 @@ export function DepositDetailModal({
   onClose: () => void
 }) {
   const { l1TxUrl, l1AddressUrl } = useL1Links()
-  const depositTokens = useDepositTokens()
-  const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
+  const depositTokens = useDepositTokens(session)
+  const txAmountCap = useRowTxAmountCap(
+    session,
+    settlementToken(depositTokens, record.tokenAddress),
+  )
   const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
   const amounts = depositAmounts(record, rowDecimals)
   // A deposit that never credits L2 was charged no fee and receives nothing.
@@ -112,7 +119,7 @@ export function DepositDetailModal({
   const sipaUrl = l1AddressUrl(record.sipaAddress)
   // What the funder sent; a swept record's `tokenSymbol` is the credited token.
   const fundingSymbol = record.fundingTokenSymbol ?? record.tokenSymbol
-  const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
+  const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const settlementSymbol = settledSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const bridged = bridgeIn?.record
   const bridgedFigure = (atomic: string) =>
@@ -139,8 +146,8 @@ export function DepositDetailModal({
   // What it lands as: the bridge's output, else what the deposit settles in.
   const landedSymbol = bridged?.outputSymbol ?? settlementSymbol
   const coinIcon = (symbol: string) => {
-    const icon = depositTokens?.options.find((t) => t.symbol === symbol)?.icon
-    return icon && <img src={icon} alt="" width={16} height={16} />
+    const listed = depositTokens?.options.find((t) => t.symbol === symbol)
+    return listed && <img src={depositTokenIcon(listed.symbol)} alt="" width={16} height={16} />
   }
   const sentHop = {
     label: sentSymbol,
@@ -310,7 +317,13 @@ export function DepositDetailModal({
       </div>
 
       {record.phase === "recoverable" && (
-        <p className="ww-sheet__note">{unsweepableCopy(record, txAmountCap, rowDecimals)}</p>
+        <p className="ww-sheet__note">
+          {unsweepableCopy(record, {
+            amounts,
+            nativeEth: isNativeEth(record.tokenAddress),
+            txAmountCap,
+          })}
+        </p>
       )}
       {exit && (
         <PrimaryGradientButton

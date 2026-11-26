@@ -1,18 +1,17 @@
 import { useState, type ReactNode } from "react"
 import { Link } from "react-router-dom"
 import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
-import { useSession } from "../../../session/session"
+import { useSession, useOpenSession } from "../../../session/session"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
 import { StyledQr } from "../../../ui/StyledQr"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { useTabBoundOperation } from "../../operations/operations"
+import { useTabBoundOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { DepositFact } from "../../../ui/screens/DepositFact"
 import { tokenAmountLabel } from "../AddressLimits"
-import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import { WaitingBlock } from "../WaitingBlock/WaitingBlock"
 import { L1AddressText } from "../../../ui/L1AddressText"
 import { fmt, fmtNodes } from "../../../lib/fmt"
@@ -23,9 +22,11 @@ import {
   type RingPhase,
   type RingStageBlock,
 } from "../../../ui/flow/RingStage/RingStage"
-import sendCopy from "../sendFromWallet.copy"
-import copy from "./DepositAddressSheet.copy"
+import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import { depositTokenIcon } from "../../../ui/CoinIcon/coinIcons"
+import copy from "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
 import styles from "./DepositAddressSheet.module.css"
+import type { DepositTokenOption } from "@obsidion/front-core"
 
 /** Creating: no address to show yet. Waiting: copied, watching the address. Spotted: funds seen. */
 export type DepositSheetPhase = "creating" | "ready" | "waiting" | "spotted"
@@ -217,7 +218,7 @@ export function DepositAddressSheet({
   /** What the spotted amount credits after the fee, as a `$` figure; absent for a swapped coin. */
   arriving?: string
   /** The settlement token a spotted amount is swapped into, when the coin is not it. */
-  swapInto?: Pick<DepositTokenOption, "symbol" | "icon">
+  swapInto?: Pick<DepositTokenOption, "symbol">
   /** The `$` figure that fits right now, on the limits row. */
   limitNow: string
   /** The limits drawer's rows; no drawer without them. */
@@ -246,7 +247,7 @@ export function DepositAddressSheet({
   const { l1Chain } = useSession().page.config
   const phone = usePhoneLayout()
   // The bell's colors: gold while this page runs work that closing would lose, green when closing is safe.
-  const tabBound = !!useTabBoundOperation()
+  const tabBound = !!useTabBoundOperation(useOpenSession())
   const [limitsOpen, setLimitsOpen] = useState(false)
   const { symbol, decimals } = token
   const copiedNow = copied && phase === "ready"
@@ -323,7 +324,7 @@ export function DepositAddressSheet({
           showQr && (
             <div className={styles.qrWrap}>
               <div className={styles.qr} aria-label={copy.qr}>
-                <StyledQr value={paymentUri} icon={token.icon} />
+                <StyledQr value={paymentUri} icon={depositTokenIcon(token.symbol)} />
               </div>
               {copiedNow && (
                 <span className={styles.chip} data-testid="deposit-copied-chip">

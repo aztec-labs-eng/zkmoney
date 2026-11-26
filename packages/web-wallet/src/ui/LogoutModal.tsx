@@ -1,16 +1,21 @@
 import { Modal } from "./Modal"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { useLeavingLosesTransaction } from "../features/operations/operations"
+import {
+  useLeavingLosesTransaction,
+  type OpenSession,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
 
 export function LogoutModal({
+  session,
   onClose,
   onConfirm,
 }: {
+  session: OpenSession
   onClose: () => void
   onConfirm: () => void
 }) {
   // Read live: the warning clears by itself if the transaction settles while the sheet is open.
-  const losesTransaction = useLeavingLosesTransaction()
+  const losesTransaction = useLeavingLosesTransaction(session)
   return (
     <Modal variant="bare" label="Log out" className="ww-modal--create ww-logout" onClose={onClose}>
       <div className="ww-modal__close">

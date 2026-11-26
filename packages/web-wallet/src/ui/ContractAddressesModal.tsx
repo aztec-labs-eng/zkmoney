@@ -6,7 +6,9 @@ import { fmt } from "../lib/fmt"
 import copy from "./ContractAddressesModal.copy"
 import { Modal } from "./Modal"
 import { useCopy } from "./hooks"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { Row } from "../session/contractAddresses"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../session/session"
 
 function AddressRow({ row }: { row: Row }) {

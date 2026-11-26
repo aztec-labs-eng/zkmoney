@@ -6,7 +6,7 @@ import chainsArt from "../../../assets/onboarding/landing-withdraw-chains.webp"
 import paylinksArt from "../../../assets/onboarding/landing-paylinks.webp"
 import { apyPercent } from "../../savings/EarningsCalculator"
 import { useStore } from "@obsidion/front-core/react"
-import type { LandingRate } from "../../savings/landingRate"
+import type { LandingRate } from "@obsidion/front-core"
 import { useDomEffect } from "../../../ui/useDomEffect"
 
 const CARDS: {
@@ -61,7 +61,8 @@ export function useLandingRate(landing: LandingRate): { ready: boolean; apy: big
 
 /**
  * Desktop landing's feature column: auto-advancing cards, with the indicator as the hold timer.
- * `apy` is Sky's live rate; without one the Savings card names the reward, not a figure.
+ * `apy` is the highest live rate Savings offers; without one the Savings card names the reward, not
+ * a figure.
  */
 export function LandingFeatureCards({ apy }: { apy: bigint | undefined }) {
   // Unbounded so each step slides one card in the same direction, wrapping included.

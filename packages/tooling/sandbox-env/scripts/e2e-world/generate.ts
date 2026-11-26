@@ -178,7 +178,7 @@ try {
       l1RpcUrl: PLACEHOLDERS.l1,
       accountServiceUrl: PLACEHOLDERS.account,
       zkmoneyApiUrl: "http://analytics.e2e.invalid",
-      paylinkDomain: "https://paylink.zk.money",
+      paylinkDomain: "http://wallet.e2e.invalid",
       oxideManifestUrl: `${PLACEHOLDERS.config}/oxide/sandbox.json`,
     },
     readSymbol: (token: string) =>

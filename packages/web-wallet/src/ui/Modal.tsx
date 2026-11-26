@@ -1,9 +1,22 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type AnimationEventHandler, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type AnimationEventHandler,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+  type SyntheticEvent,
+} from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
-import { extensionAnswersPasskeys, onPasskeyRequest } from "@obsidion/passkey-web"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
+import { useDialogLayers, type DialogLayer, type DialogLayers } from "./dialogLayers"
 
 type ModalLifecycle = { suspend: () => void; resume: () => void }
 const SuspensionContext = createContext<{
@@ -12,14 +25,22 @@ const SuspensionContext = createContext<{
 } | null>(null)
 
 /** Body-portaled dialogs need native sheets to release both the top layer and background inertness. */
-export function ModalSuspension({ suspended, children }: { suspended: boolean; children: ReactNode }) {
+export function ModalSuspension({
+  suspended,
+  children,
+}: {
+  suspended: boolean
+  children: ReactNode
+}) {
   const modals = useRef(new Set<ModalLifecycle>())
   const active = useRef(false)
   const register = useCallback((modal: ModalLifecycle) => {
     modals.current.add(modal)
     if (active.current) modal.suspend()
     else modal.resume()
-    return () => { modals.current.delete(modal) }
+    return () => {
+      modals.current.delete(modal)
+    }
   }, [])
   useDomLayoutEffect(() => {
     active.current = suspended
@@ -32,31 +53,9 @@ export function ModalSuspension({ suspended, children }: { suspended: boolean; c
   return <SuspensionContext.Provider value={value}>{children}</SuspensionContext.Provider>
 }
 
-/**
- * An extension that answers WebAuthn inside the page (1Password, or Proton Pass through the wrapper
- * the page's lock kept aside) mounts its prompt in the topmost modal dialog. When that sheet
- * unmounts at hand-off the prompt goes with it before it can report closing, and the extension never
- * draws another: every later request hangs. While such a request is out, open sheets drop to
- * non-modal so the prompt mounts on the body.
- */
-type DialogLayer = { reopen: () => void }
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const layers = new Set<DialogLayer>()
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let nonModal = false
-
-if (typeof window !== "undefined") {
-  onPasskeyRequest((active, kept) => {
-    const next = active && (kept || extensionAnswersPasskeys())
-    if (next === nonModal) return
-    nonModal = next
-    // In show order, so reopened modals stack as they did.
-    for (const layer of [...layers]) layer.reopen()
-  })
-}
-
 /** Opens a sheet in the current mode; `aria-modal` follows, since a non-modal sheet leaves the page reachable. */
-function present(dialog: HTMLDialogElement) {
+function present(dialog: HTMLDialogElement, layers: DialogLayers) {
+  const nonModal = layers.nonModal()
   dialog.setAttribute("aria-modal", String(!nonModal))
   if (nonModal) dialog.show()
   else dialog.showModal()
@@ -114,11 +113,20 @@ function focusDialogAfterOpen(dialog: HTMLDialogElement) {
   const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
   if (!card?.getAnimations?.().length) return focusDialog(dialog)
   focusDialog(dialog, { preventScroll: true })
-  afterAnimations(card, (target) => target === card, () => {
-    const active = document.activeElement
-    if (dialog.open && active instanceof HTMLElement && active !== card && dialog.contains(active))
-      active.scrollIntoView?.({ block: "nearest" })
-  })
+  afterAnimations(
+    card,
+    (target) => target === card,
+    () => {
+      const active = document.activeElement
+      if (
+        dialog.open &&
+        active instanceof HTMLElement &&
+        active !== card &&
+        dialog.contains(active)
+      )
+        active.scrollIntoView?.({ block: "nearest" })
+    },
+  )
 }
 
 /**
@@ -138,7 +146,8 @@ function playClosing(dialog: HTMLDialogElement) {
   queueMicrotask(() => {
     if (dialog.isConnected) return
     // A sheet that replaced this one plays its own entrance.
-    if ([...document.querySelectorAll("dialog.ww-modal-overlay[open]")].some((d) => !shown.has(d))) return
+    if ([...document.querySelectorAll("dialog.ww-modal-overlay[open]")].some((d) => !shown.has(d)))
+      return
     const nodes = ghost.querySelectorAll("*")
     ghost.removeAttribute("open")
     ghost.removeAttribute("aria-modal")
@@ -157,15 +166,20 @@ function playClosing(dialog: HTMLDialogElement) {
     document.body.appendChild(ghost)
     ghost.showPopover()
     for (const [i, top] of scrolled) nodes[i].scrollTop = top
-    afterAnimations(ghost, () => true, () => {
-      if (ghost.matches(":popover-open")) ghost.hidePopover()
-      ghost.remove()
-    })
+    afterAnimations(
+      ghost,
+      () => true,
+      () => {
+        if (ghost.matches(":popover-open")) ghost.hidePopover()
+        ghost.remove()
+      },
+    )
   })
 }
 
 /** Native modal dialogs make the background inert and keep nested sheets in focus order. */
 function useDialogFocus() {
+  const layers = useDialogLayers()
   const suspension = useContext(SuspensionContext)
   const register = suspension?.register
   const overlay = useRef<HTMLDialogElement>(null)
@@ -181,7 +195,10 @@ function useDialogFocus() {
       closing.current = true
       opened.current = false
       const focused = document.activeElement
-      const destination = focused instanceof HTMLElement && focused !== document.body && !dialog?.contains(focused) ? focused : null
+      const destination =
+        focused instanceof HTMLElement && focused !== document.body && !dialog?.contains(focused)
+          ? focused
+          : null
       if (dialog?.open) {
         playClosing(dialog)
         cleanupCloseEvents.current += 1
@@ -191,9 +208,11 @@ function useDialogFocus() {
       if (destination?.isConnected) destination.focus({ preventScroll: true })
       // Dialog shims may leave focus in the closing surface instead of restoring the opener.
       else if (
-        opener.current instanceof HTMLElement && opener.current.isConnected &&
+        opener.current instanceof HTMLElement &&
+        opener.current.isConnected &&
         (document.activeElement === document.body || dialog?.contains(document.activeElement))
-      ) opener.current.focus({ preventScroll: true })
+      )
+        opener.current.focus({ preventScroll: true })
     }
   }, [])
   // Previous passive cleanups (including the menu) restore their opener before this capture.
@@ -229,9 +248,10 @@ function useDialogFocus() {
           cleanupCloseEvents.current += 1
           dialog.close()
         }
-        if (wasLowered) inPlace(dialog, () => present(dialog))
-        else present(dialog)
-        if (returnFocus?.isConnected && dialog.contains(returnFocus)) returnFocus.focus({ preventScroll: true })
+        if (wasLowered) inPlace(dialog, () => present(dialog, layers))
+        else present(dialog, layers)
+        if (returnFocus?.isConnected && dialog.contains(returnFocus))
+          returnFocus.focus({ preventScroll: true })
         if (!returnFocus || !dialog.contains(document.activeElement)) focusDialogAfterOpen(dialog)
         returnFocus = null
       },
@@ -243,26 +263,44 @@ function useDialogFocus() {
         const focused = document.activeElement
         cleanupCloseEvents.current += 1
         dialog.close()
-        inPlace(dialog, () => present(dialog))
-        if (focused instanceof HTMLElement && dialog.contains(focused)) focused.focus({ preventScroll: true })
+        inPlace(dialog, () => present(dialog, layers))
+        if (focused instanceof HTMLElement && dialog.contains(focused))
+          focused.focus({ preventScroll: true })
       },
     }
-    layers.add(layer)
+    const remove = layers.add(layer)
     const unregister = register?.(lifecycle)
     if (!register) lifecycle.resume()
     return () => {
-      layers.delete(layer)
+      remove()
       unregister?.()
     }
-  }, [register])
-  return { overlay, closing, opened, paused, cleanupCloseEvents, suspended: suspension?.suspended ?? false }
+  }, [register, layers])
+  return {
+    overlay,
+    closing,
+    opened,
+    paused,
+    cleanupCloseEvents,
+    suspended: suspension?.suspended ?? false,
+    layers,
+  }
 }
 
 const FrameContext = createContext(false)
 export const useModalFrame = () => useContext(FrameContext)
 
 /** A persistent overlay for sequences that replace their card between steps. */
-export function ModalFrame({ label, role = "dialog", onClose, closeOnBackdrop = true, overlayClassName, frameRef, onAnimationEnd, children }: {
+export function ModalFrame({
+  label,
+  role = "dialog",
+  onClose,
+  closeOnBackdrop = true,
+  overlayClassName,
+  frameRef,
+  onAnimationEnd,
+  children,
+}: {
   label?: string
   role?: "dialog" | "alertdialog"
   onClose?: () => void
@@ -274,17 +312,28 @@ export function ModalFrame({ label, role = "dialog", onClose, closeOnBackdrop = 
   onAnimationEnd?: AnimationEventHandler<HTMLElement>
   children: ReactNode
 }) {
-  const { overlay, closing, opened, paused, cleanupCloseEvents, suspended } = useDialogFocus()
-  const setOverlay = useCallback((node: HTMLDialogElement | null) => {
-    overlay.current = node
-    if (frameRef) frameRef.current = node
-  }, [overlay, frameRef])
+  const { overlay, closing, opened, paused, cleanupCloseEvents, suspended, layers } =
+    useDialogFocus()
+  const setOverlay = useCallback(
+    (node: HTMLDialogElement | null) => {
+      overlay.current = node
+      if (frameRef) frameRef.current = node
+    },
+    [overlay, frameRef],
+  )
   useKeyboardInset(overlay)
   useDomLayoutEffect(() => {
     const dialog = overlay.current
     // Native dismissal may change the step while keeping this frame mounted.
-    if (!suspended && !paused.current && opened.current && dialog?.isConnected && !dialog.open && !closing.current) {
-      present(dialog)
+    if (
+      !suspended &&
+      !paused.current &&
+      opened.current &&
+      dialog?.isConnected &&
+      !dialog.open &&
+      !closing.current
+    ) {
+      present(dialog, layers)
       focusDialog(dialog)
     }
     // A replaced sequence card can remove the focused control without replacing the dialog.
@@ -304,7 +353,7 @@ export function ModalFrame({ label, role = "dialog", onClose, closeOnBackdrop = 
     }
     if (e.key !== "Tab") return
     const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-      (item) => !item.closest('[hidden], [inert]') && item.closest("dialog") === dialog,
+      (item) => !item.closest("[hidden], [inert]") && item.closest("dialog") === dialog,
     )
     if (items.length === 0) {
       e.preventDefault()
@@ -322,48 +371,53 @@ export function ModalFrame({ label, role = "dialog", onClose, closeOnBackdrop = 
       first.focus()
     }
   }
-  return <FrameContext.Provider value={true}>
-    <dialog
-      ref={setOverlay}
-      tabIndex={-1}
-      role={role}
-      aria-modal="true"
-      aria-label={label}
-      className={["ww-modal-overlay", overlayClassName].filter(Boolean).join(" ")}
-      onKeyDown={onKeyDown}
-      onAnimationEnd={onAnimationEnd}
-      onFocus={(e) => {
-        const field = e.target
-        if (field instanceof HTMLElement && field.matches("input, textarea, select")) void revealFocusedField(field)
-      }}
-      onClose={(e) => {
-        e.stopPropagation()
-        if (e.target !== e.currentTarget) return
-        // Cleanup queues a close event, which can arrive after StrictMode reopens this node.
-        if (cleanupCloseEvents.current > 0) {
-          cleanupCloseEvents.current -= 1
-          return
-        }
-        const dialog = e.currentTarget
-        if (suspended || closing.current || !dialog.isConnected || dialog.open) return
-        if (onClose) onClose()
-        else {
-          present(dialog)
-          focusDialog(dialog)
-        }
-      }}
-      // A top sheet must not trigger an underlying panel’s document outside-click listener.
-      onMouseDown={(e) => e.stopPropagation()}
-      onClick={(e) => { if (closeOnBackdrop && e.target === e.currentTarget) onClose?.() }}
-      onCancel={(e: SyntheticEvent) => {
-        e.preventDefault()
-        e.stopPropagation()
-        onClose?.()
-      }}
-    >
-      {children}
-    </dialog>
-  </FrameContext.Provider>
+  return (
+    <FrameContext.Provider value={true}>
+      <dialog
+        ref={setOverlay}
+        tabIndex={-1}
+        role={role}
+        aria-modal="true"
+        aria-label={label}
+        className={["ww-modal-overlay", overlayClassName].filter(Boolean).join(" ")}
+        onKeyDown={onKeyDown}
+        onAnimationEnd={onAnimationEnd}
+        onFocus={(e) => {
+          const field = e.target
+          if (field instanceof HTMLElement && field.matches("input, textarea, select"))
+            void revealFocusedField(field)
+        }}
+        onClose={(e) => {
+          e.stopPropagation()
+          if (e.target !== e.currentTarget) return
+          // Cleanup queues a close event, which can arrive after StrictMode reopens this node.
+          if (cleanupCloseEvents.current > 0) {
+            cleanupCloseEvents.current -= 1
+            return
+          }
+          const dialog = e.currentTarget
+          if (suspended || closing.current || !dialog.isConnected || dialog.open) return
+          if (onClose) onClose()
+          else {
+            present(dialog, layers)
+            focusDialog(dialog)
+          }
+        }}
+        // A top sheet must not trigger an underlying panel’s document outside-click listener.
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          if (closeOnBackdrop && e.target === e.currentTarget) onClose?.()
+        }}
+        onCancel={(e: SyntheticEvent) => {
+          e.preventDefault()
+          e.stopPropagation()
+          onClose?.()
+        }}
+      >
+        {children}
+      </dialog>
+    </FrameContext.Provider>
+  )
 }
 
 /** The steps host a `Modal` renders into; null outside one and inside a step's own content. */
@@ -469,7 +523,8 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
   function swap(prev: HTMLElement, next: HTMLElement, from: { w: number; h: number }) {
     let cancel = () => {}
     const enterDelay = (delay: string) => {
-      for (const child of Array.from(next.children)) (child as HTMLElement).style.animationDelay = delay
+      for (const child of Array.from(next.children))
+        (child as HTMLElement).style.animationDelay = delay
     }
     const unsize = () => {
       next.style.transition = ""
@@ -541,7 +596,8 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
   const sync = useCallback(() => {
     if (!enabled) return
     // A leaving ghost is inert; the live card is the one React rendered.
-    const next = dialog.current?.querySelector<HTMLElement>(":scope > .ww-modal:not([inert])") ?? null
+    const next =
+      dialog.current?.querySelector<HTMLElement>(":scope > .ww-modal:not([inert])") ?? null
     if (next === card.current) return
     const prev = card.current
     const from = size.current
@@ -561,14 +617,18 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     })
     observer.observe(next)
     detach.current = () => observer.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1945
   }, [dialog, enabled])
   useDomLayoutEffect(sync)
-  useDomLayoutEffect(() => () => {
-    detach.current?.()
-    stop.current?.()
-    card.current = null
-    size.current = null
-  }, [])
+  useDomLayoutEffect(
+    () => () => {
+      detach.current?.()
+      stop.current?.()
+      card.current = null
+      size.current = null
+    },
+    [],
+  )
   return sync
 }
 
@@ -576,7 +636,14 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
  * One overlay for a flow whose steps are sheets: a `Modal` rendered directly inside becomes the
  * overlay's card, so steps swap in place. The current step's onClose is the overlay's.
  */
-export function ModalSteps({ label, className, dir, animateHeight = false, onAnimationEnd, children }: {
+export function ModalSteps({
+  label,
+  className,
+  dir,
+  animateHeight = false,
+  onAnimationEnd,
+  children,
+}: {
   label: string
   /** Added to every step's card. */
   className?: string
@@ -590,17 +657,25 @@ export function ModalSteps({ label, className, dir, animateHeight = false, onAni
   const sync = useCardSteps(dialog, animateHeight)
   const close = useRef<(() => void) | undefined>(undefined)
   const [closable, setClosable] = useState(false)
-  const host = useMemo<StepsHost>(() => ({
-    className,
-    dir,
-    setClose: (next) => {
-      close.current = next
-      setClosable(!!next)
-    },
-    sync,
-  }), [className, dir, sync])
+  const host = useMemo<StepsHost>(
+    () => ({
+      className,
+      dir,
+      setClose: (next) => {
+        close.current = next
+        setClosable(!!next)
+      },
+      sync,
+    }),
+    [className, dir, sync],
+  )
   return (
-    <ModalFrame label={label} frameRef={dialog} onClose={closable ? () => close.current?.() : undefined} onAnimationEnd={onAnimationEnd}>
+    <ModalFrame
+      label={label}
+      frameRef={dialog}
+      onClose={closable ? () => close.current?.() : undefined}
+      onAnimationEnd={onAnimationEnd}
+    >
       <StepsContext.Provider value={host}>{children}</StepsContext.Provider>
     </ModalFrame>
   )
@@ -658,7 +733,9 @@ export function Modal({
         variant === "page" && "ww-modal--page",
         className,
         steps?.className,
-      ].filter(Boolean).join(" ")}
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
       {variant === "create" && onBack && (
         <div className="ww-modal__back">
@@ -676,7 +753,11 @@ export function Modal({
             {onBack && <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />}
           </span>
           <span className="ww-modal__head-title">
-            {title && <GradientText size={24} weight={700}>{title}</GradientText>}
+            {title && (
+              <GradientText size={24} weight={700}>
+                {title}
+              </GradientText>
+            )}
           </span>
           <span className="ww-modal__head-slot">
             {onClose && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
@@ -701,7 +782,13 @@ export function Modal({
 }
 
 /** Large centered modal with a fixed header and footer. */
-export function PageModal({ title, onClose, footer, children, fitContent = false }: {
+export function PageModal({
+  title,
+  onClose,
+  footer,
+  children,
+  fitContent = false,
+}: {
   title: string
   onClose: () => void
   footer?: ReactNode
@@ -709,7 +796,12 @@ export function PageModal({ title, onClose, footer, children, fitContent = false
   fitContent?: boolean
 }) {
   return (
-    <Modal title={title} onClose={onClose} variant="page" className={fitContent ? "ww-modal--page-fit" : undefined}>
+    <Modal
+      title={title}
+      onClose={onClose}
+      variant="page"
+      className={fitContent ? "ww-modal--page-fit" : undefined}
+    >
       <div className="ww-page-modal__content">{children}</div>
       {footer && <div className="ww-page-modal__footer">{footer}</div>}
     </Modal>
@@ -734,7 +826,9 @@ export function PageModalPanel({
       }
     >
       <div className="ww-page-modal__scroll">
-        <div className={["ww-page-modal__panel", className].filter(Boolean).join(" ")}>{children}</div>
+        <div className={["ww-page-modal__panel", className].filter(Boolean).join(" ")}>
+          {children}
+        </div>
       </div>
     </div>
   )

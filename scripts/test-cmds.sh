@@ -121,6 +121,11 @@ medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/shellHead
 // The page behind an open sheet against a scroll bar that takes room (ZKM-2181), the same way.
 medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/sheetScrollLock.browser.mjs")}`)
 
+// wallet-features bundled with Metro and compiled with hermesc, as the React Native app runs it. hermesc ships no Linux
+// arm64 build, so such a host leaves the check out; run there by hand, the script says why it can't.
+if (process.platform !== "linux" || process.arch === "x64")
+  medium.push(runTest("packages/wallet-features", "test:hermes"))
+
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
 for (const check of ["graph-check", "tf-check", "stand-ins-only"]) medium.push(`scripts/run_test.sh ${check}`)

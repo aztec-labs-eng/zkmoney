@@ -2,15 +2,11 @@
 import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
-  SIPA_PROCESSING_COPY,
-  WITHDRAWAL_PHASE_COPY,
   depositAmounts,
   depositPhaseCopy,
   isNativeEth,
   isZeroAddress,
-  savingsMoveLabel,
   tokenAmount,
-  truncateMiddle,
   shortenAddressSm,
   type BridgeActivityItem,
   type BurnMove,
@@ -21,15 +17,27 @@ import {
   type TokenTransaction,
   type WithdrawalPhase,
   bridgeInReturned,
+  INTERRUPTED_ERRORS,
+  paylinkWindowRevert,
 } from "@obsidion/front-core"
+import { savingsMoveLabel } from "@obsidion/wallet-features/savings/savingsMoveLabel"
+import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
+import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import type { AcrossBridge } from "@obsidion/config-client"
-import { itemNote } from "../features/migration/residualNotes"
-import { operationText } from "../features/operations/operationEntries"
-import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
+import { itemNote } from "@obsidion/wallet-features/flows/migration/residualNotes"
+import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
+import {
+  operationText,
+  type FailureWords,
+} from "@obsidion/wallet-features/operations/operationEntries"
+import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
+import { withdrawalSent } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { fmt } from "../lib/fmt"
-import { fixedCents, shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
+import { shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
+import { fixedCents } from "@obsidion/wallet-features/money"
 import copy from "./notifications.copy"
-import { withdrawalFailureText } from "../features/withdraw/withdrawalFailure"
+import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
 
 export interface NotificationText {
   title: string
@@ -48,6 +56,23 @@ function dollarsOf(display: string): string {
   } catch {
     return dollars(0n)
   }
+}
+
+/** The activity row's tab-close text, by the flow whose row writes one. */
+const ROW_INTERRUPTED: Partial<Record<string, string>> = {
+  "send": INTERRUPTED_ERRORS.send,
+  "paylink-create": INTERRUPTED_ERRORS.paylinkCreate,
+  "paylink-claim": INTERRUPTED_ERRORS.paylinkClaim,
+}
+
+/** What an ended operation's failure repeats of other domains' words. */
+const FAILURE_WORDS: FailureWords = {
+  interrupted: (flow) => ROW_INTERRUPTED[flow],
+  named: (flow, error) =>
+    flow === "paylink-claim"
+      ? claimWindowRevertCopy(paylinkWindowRevert(error))?.message
+      : undefined,
+  refused: (error, context) => sponsorshipErrorCopy(error, context)?.message,
 }
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -146,7 +171,7 @@ function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): 
   const amount = bridgeAmount(about)
   if (savings) return { title, description: amount }
   const label = reason
-    ? SIPA_PROCESSING_COPY[reason].short
+    ? processingReasonCopy[reason].short
     : item.kind === "bridge.withdrawal"
     ? withdrawalLive(item.record.phase, bridgeOut?.chainName)
     : depositPhaseCopy(item.record).live ?? ""
@@ -262,7 +287,7 @@ function registrationLive(
   const r = copy.registration
   const securing = fmt(r.securing, { tag: about.tag })
   if (about.reason)
-    return { title: r.received, description: SIPA_PROCESSING_COPY[about.reason].short }
+    return { title: r.received, description: processingReasonCopy[about.reason].short }
   switch (about.stage) {
     case "funding":
       return { title: r.claimingTag, description: securing }
@@ -395,7 +420,7 @@ export function notificationText(
       }
     }
     case "operation":
-      return operationText(about.record)
+      return operationText(about.record, FAILURE_WORDS)
     case "oldVersionWithdrawal": {
       const { record } = about
       const words = copy.oldVersionWithdrawal

@@ -7,22 +7,28 @@
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegisteredTeeSigner } from "@obsidion/sdk"
+import type { Address } from "viem"
 import {
-  truncateMiddle,
   withdrawalRecipients,
   type WithdrawalRecord,
   NO_SERVICE,
   serviceStatus,
+  withdrawKind,
 } from "@obsidion/front-core"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { useStore } from "@obsidion/front-core/react"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
-import { l1ChainFor } from "../../config/env"
+import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent } from "../../lib/analytics"
-import { withdrawKind } from "./withdrawFunnel"
+import { failureCode, useAnalytics } from "../../lib/analytics"
+import type { DemoMode } from "../../dev/demoFlag"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { ManualExitSheet } from "./ManualExitSheet"
-import { finalizeWalletFor, selfFinalize } from "./selfFinalize"
+import {
+  finalizeWalletFor,
+  selfFinalize,
+  type FinalizationBuilder,
+} from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
 import { useSession } from "../../session/session"
 
 const WALLET_LEAD = "This withdrawal has already been deducted from your Aztec balance. "
@@ -41,6 +47,18 @@ const DESKTOP_EXPLAINER =
 const SWAP_EXPLAINER =
   "All that's left is one Ethereum transaction, and you can send it yourself. It releases the DAI to the swap escrow this withdrawal committed to — not to your recipient directly. The swap into your chosen asset is a separate step a relayer runs once the escrow is funded, so the recipient is paid after that, not by this transaction."
 
+/**
+ * The dev demo's calldata, which has no node or enclave to derive it from. `import.meta.env.DEV` is
+ * a build-time literal, so a production build drops this body and the dynamic import with it.
+ */
+async function demoFinalizationStub(
+  demo: Pick<DemoMode, "active">,
+  portal: Address,
+): Promise<FinalizationBuilder | undefined> {
+  if (!import.meta.env.DEV || !demo.active()) return undefined
+  return (await import("../../dev/demoFinalization")).demoFinalizationBuilder(portal)
+}
+
 export function WithdrawalExitModal({
   record,
   deployment,
@@ -51,6 +69,7 @@ export function WithdrawalExitModal({
   deployment?: () => Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }>
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const amount = `${record.amount} ${displayTokenSymbol(record.tokenSymbol)}`
   const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
   const { release, viaEscrow } = withdrawalRecipients(record)
@@ -91,7 +110,7 @@ export function WithdrawalExitModal({
         </>
       }
       buttonTitle="Finalize this withdrawal"
-      run={async ({ wagmi, from, onHelperOpened, onStage }) => {
+      run={async ({ from, onHelperOpened, onStage }) => {
         // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
         // the dev demo, whose stubbed builder needs no wallet at all.
         const own = deployment ? await deployment() : undefined
@@ -102,20 +121,26 @@ export function WithdrawalExitModal({
           own,
         )
         return await selfFinalize(record, wallet, {
-          wagmi,
           tuple: own?.tuple,
           session,
           from,
           onHelperOpened,
           onStage,
+          stubBuilder: (portal) => demoFinalizationStub(session.page.demo, portal),
         })
       }}
       // Timing only — the recipient is as identifying as the withdrawal itself.
       onSent={(duration_ms) =>
-        fireEvent("withdrawal_self_finalized", { duration_ms, kind: withdrawKind(record) })
+        analytics.fireEvent("withdrawal_self_finalized", {
+          duration_ms,
+          kind: withdrawKind(record),
+        })
       }
       onError={(e) => {
-        fireEvent("action_failed", { action: "withdrawal:self-finalize", code: failureCode(e) })
+        analytics.fireEvent("action_failed", {
+          action: "withdrawal:self-finalize",
+          code: failureCode(e),
+        })
         showReportableError(e, "withdrawal:finalize", { title: "Finalization failed" })
       }}
       done={

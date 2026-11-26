@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Builds packages/web-wallet/dist for a target, then checks the passkey settings it baked.
+# Builds packages/web-wallet/dist for a target, then checks the passkey settings it baked. The
+# build's source maps go to packages/web-wallet/dist-source-maps, with the release they belong to:
+# dist is published whole, and the maps are for upload_wallet_source_maps.sh alone.
 #
 # Usage: [BAKE_PROFILE_DIR=<dir>] build_wallet_bundle.sh <target>   (from the repository root)
 
@@ -26,5 +28,16 @@ if [ -n "${TARGET_DEPLOYMENT}" ]; then
 else
   [ "${VITE_ADMISSION_GATE:-}" = true ] || { echo "Canonical wallet deployments require admission" >&2; exit 1; }
 fi
-pnpm --filter @obsidion/web-wallet build
+DIST="packages/web-wallet/dist"
+SOURCE_MAPS="packages/web-wallet/dist-source-maps"
+# hidden: the JavaScript names no map, so the published bytes are those of a build without maps.
+pnpm --filter @obsidion/web-wallet build --sourcemap hidden
+rm -rf "${SOURCE_MAPS}"
+while IFS= read -r -d '' map; do
+  mkdir -p "${SOURCE_MAPS}/$(dirname "${map#"${DIST}/"}")"
+  mv "${map}" "${SOURCE_MAPS}/${map#"${DIST}/"}"
+done < <(find "${DIST}" -name '*.map' -print0)
+# The release this bundle's error reports carry (packages/web-wallet/src/lib/analytics.ts).
+mkdir -p "${SOURCE_MAPS}"
+printf '%s\n' "${VITE_APP_VERSION:-}" >"${SOURCE_MAPS}/release"
 node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "${VITE_PASSKEY_ENVIRONMENT}" --live

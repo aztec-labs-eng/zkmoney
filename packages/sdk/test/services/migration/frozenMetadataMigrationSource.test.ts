@@ -71,6 +71,7 @@ function fixture(
       rollupVersion: 5n,
     },
     registered: { user: AztecAddress.ZERO },
+    selfResolver: { resolve: async () => ({ messageSecret: { toBigInt: () => 7n } }) },
     wallet: { node: {} },
     client: {
       getBlockNumber: async () => 1n,
@@ -231,6 +232,21 @@ describe("a frozen source on the migration route", () => {
         .make()
         .movable(),
     ).toBe(true)
+  })
+
+  it("plans an unsent batch again once the deployments it was planned for changed", async () => {
+    const f = fixture([note("large")])
+    const source = f.make()
+    await source.prepareRemaining()
+    const planned = f.saved.get("remaining-0")!
+    f.saved.set("remaining-0", { ...planned, binding: "planned-for-the-old-deployments" })
+    await source.prepareRemaining()
+    expect(f.saved.get("remaining-0")).toMatchObject({ abandoned: true })
+    expect(f.saved.get("remaining-1")).toMatchObject({
+      binding: planned.binding,
+      sourceSelection: ["large"],
+    })
+    expect(f.saved.get("remaining-1")!.abandoned).toBeUndefined()
   })
 
   it("settles with a stranded residual below the subsidy's floor, after a fresh scan", async () => {

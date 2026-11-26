@@ -1,27 +1,25 @@
 /**
- * The page's wallet: one PXE per page, over the store the active tab opened. It boots once the page
- * wants it, so a pay page boots nothing until a screen needs it. A failed boot waits for a reload.
+ * The browser's PXE boot, over the store the active tab opened: the page's wallet runs it once the
+ * page wants the wallet. A failed module download reloads the page, twice at most.
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
+import type { OpenWallet, ReadonlyStore } from "@obsidion/front-core"
 import {
-  derived,
-  memoryStore,
-  service,
-  WalletError,
-  type ReadonlyStore,
-  type Service,
-} from "@obsidion/front-core"
-import { ObsidionWallet, type ContractServiceFactory, type SendTurns } from "@obsidion/sdk"
+  ObsidionWallet,
+  type ContractServiceFactory,
+  type OxideTokenImmutablesSource,
+  type SendTurns,
+} from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
-import { fireEvent } from "../lib/analytics"
+import type { Analytics } from "../lib/analytics"
 import { provingDevice } from "../lib/provingDevice"
 import type { PxeBootTarget } from "../ui/PxeBoot"
 import { barretenbergWasm } from "./barretenberg"
 import { clearDownloadReloads, isModuleDownloadFailure, takeDownloadReload } from "./moduleDownload"
-import { isActiveTab } from "./storage/activeTab"
+import { isActiveTab, type TabState } from "./storage/activeTab"
 import { reloadPage } from "./storage/walletStorage"
 
 export type PxeTarget = Extract<PxeBootTarget, { kind: "pxe" }>
@@ -52,11 +50,16 @@ function isNodeFetchFailure(e: unknown): boolean {
 }
 
 /**
- * The wallet pinned to the identity the active tab checked against L1, its waits on `pace` and its
- * sends on the page's `prover`.
+ * The wallet pinned to the identity the active tab checked against L1, its waits on `pace`, its
+ * sends on the page's `prover` and its tokens' immutables read from `tokenImmutables`.
  */
 export const createWallet =
-  (config: WebWalletConfig, pace: Pace, prover: SendTurns): CreateWallet =>
+  (
+    config: WebWalletConfig,
+    pace: Pace,
+    prover: SendTurns,
+    tokenImmutables: OxideTokenImmutablesSource,
+  ): CreateWallet =>
   (node, { store, identity }, bb, contractService) => {
     const pxeConfig = {
       proverEnabled: config.proverEnabled,
@@ -82,6 +85,7 @@ export const createWallet =
         pace,
         prover,
         contractService,
+        tokenImmutables,
       },
     )
   }
@@ -99,18 +103,20 @@ async function boot(
   target: PxeTarget,
   create: CreateWallet,
   contractService: ContractServiceFactory,
+  tab: ReadonlyStore<TabState>,
+  analytics: Analytics,
 ) {
   try {
     const wallet = await create(node, target, barretenbergWasm(), contractService)
-    fireEvent("pxe_boot_completed", {
+    analytics.fireEvent("pxe_boot_completed", {
       duration_ms: Math.round(performance.now() - target.bootStartedAt),
       attempts: target.attempts,
       ...provingDevice(),
     })
     clearDownloadReloads()
-    return isActiveTab() ? wallet : reloading()
+    return isActiveTab(tab) ? wallet : reloading()
   } catch (e) {
-    if (!isActiveTab()) return reloading()
+    if (!isActiveTab(tab)) return reloading()
     const error = isNodeFetchFailure(e) ? new NodeUnreachableError(e) : e
     if (isModuleDownloadFailure(error) && takeDownloadReload()) {
       void reloadPage()
@@ -120,42 +126,17 @@ async function boot(
   }
 }
 
-/** The page's wallet, the no-wallet stand-in until the active tab opens its store. */
-export interface PageWallet {
-  /** Pending until the page wants it over an opened store: demo mode opens none. `ready()` wants it. */
-  wallet: Service<ObsidionWallet>
-  /** The rollup address the wallet is pinned to, once it is built. */
-  networkId: ReadonlyStore<string | undefined>
-  /** The page wants the wallet; the PXE boots while it holds. */
-  walletWanted: ReadonlyStore<boolean>
-  /** The boot asks for the wallet. Before `openWallet` it asks for nothing. */
-  wantWallet(): void
-  /** Builds the wallet over the active tab's store; the first call wins. */
-  openWallet(node: AztecNode, target: PxeTarget, create: CreateWallet): void
-}
-
-/** A want before the store opens boots nothing, even once it opens. */
-export function createPageWallet(contractService: ContractServiceFactory): PageWallet {
-  const wanted = memoryStore(false)
-  const opened = memoryStore<(() => Promise<ObsidionWallet>) | undefined>(undefined)
-  const wallet = service(
-    "wallet",
-    { from: [], when: wanted.readonly, dispose: (w) => w.pxe.stop(), retry: "manual" },
-    () => {
-      const open = opened.get()
-      if (!open) throw new WalletError("invariant", "the wallet is wanted before its store opened")
-      return open()
-    },
-  )
-  const wantWallet = () => void (opened.get() && wanted.set(true))
-  return {
-    // A flow that waits for the wallet asks for it, as a boot screen does.
-    wallet: { ...wallet, ready: (signal) => (wantWallet(), wallet.ready(signal)) },
-    networkId: derived([wallet], (s) => (s.status === "ready" ? s.value.networkId : undefined)),
-    walletWanted: wanted.readonly,
-    wantWallet,
-    openWallet(node, target, create) {
-      if (!opened.get()) opened.set(() => boot(node, target, create, contractService))
-    },
-  }
-}
+/**
+ * The page wallet's boot over the active tab's `target`, the wallet built by `create`; `tab` says
+ * whether this page still runs the wallet, and `analytics` hears that it booted.
+ */
+export const pxeBoot =
+  (
+    node: AztecNode,
+    target: PxeTarget,
+    create: CreateWallet,
+    tab: ReadonlyStore<TabState>,
+    analytics: Analytics,
+  ): OpenWallet =>
+  (contractService) =>
+    boot(node, target, create, contractService, tab, analytics)

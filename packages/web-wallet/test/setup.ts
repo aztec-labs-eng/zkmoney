@@ -9,7 +9,6 @@ import { testWalletDbs } from "./support/fakeWalletDb"
 // the config's module graph; the reset drops that graph, so a suite's mocks reach those modules.
 ;(globalThis as { [key: symbol]: unknown })[TEST_CONFIG] = await sandboxConfig()
 vi.resetModules()
-const { activateTab } = await import("../src/platform/storage/activeTab")
 const { __setWalletDbBackendForTests, closeWalletStore, openWalletStore } = await import(
   "../src/platform/storage/walletStorage"
 )
@@ -31,8 +30,25 @@ beforeEach(async () => {
   await page?.device.load()
 })
 
-// Suites run as the active tab; takeover suites change this.
-activateTab()
+// The fixture's hosts resolve nowhere, and a real lookup can fail after the file's last test, where
+// the failed read's log breaks Vitest's teardown. Every host but loopback fails at the call; a suite
+// that needs an answer stubs `fetch`.
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"])
+const realFetch = globalThis.fetch
+const isLoopback = (url: string) => {
+  try {
+    return LOOPBACK.has(new URL(url).hostname)
+  } catch {
+    return true
+  }
+}
+globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+  if (!isLoopback(url)) {
+    return Promise.reject(new Error(`web-wallet tests must not reach the network: ${url}`))
+  }
+  return realFetch(input, init)
+}) as typeof fetch
 
 // jsdom ships no WebAuthn and no Web Locks, so the onboarding capability check would read every
 // jsdom test as an unsupported browser and disable the flow. Suites that opt into the node
@@ -63,7 +79,13 @@ if (typeof window !== "undefined") {
 // jsdom has the dialog element but no top-layer API. Browser capture tests verify native focus
 // and inert behavior; component tests need only the open/close state to exercise their controls.
 if (typeof HTMLDialogElement !== "undefined") {
-  HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
-  HTMLDialogElement.prototype.show ??= function () { this.open = true }
-  HTMLDialogElement.prototype.close ??= function () { this.open = false }
+  HTMLDialogElement.prototype.showModal ??= function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.show ??= function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close ??= function () {
+    this.open = false
+  }
 }

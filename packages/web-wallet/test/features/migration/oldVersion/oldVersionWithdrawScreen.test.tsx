@@ -1,9 +1,10 @@
 import { createPace } from "@obsidion/core/cadence"
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import { setIdentity } from "../../../support/identity"
+import { closeTestSession, pageRoot } from "../../../support/page"
 
 const m = vi.hoisted(() => ({
   zk: { fee: vi.fn(), run: vi.fn() },
@@ -49,39 +50,37 @@ vi.mock("../../../../src/session/useL1Wallet", () => ({
   useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
 }))
-vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", () => ({}))
-vi.mock("../../../../src/features/identity/logout", () => ({ logout: vi.fn() }))
-vi.mock("../../../../src/features/registration/webRegistration", () => ({
-  isLogoutBlockedByRegistration: () => false,
-}))
-vi.mock("../../../../src/features/migration/migrationDialog", () => ({
-  openMigrationDialog: vi.fn(),
-}))
-vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({
-  noteOldVersionWithdrawn: vi.fn(),
-  openOldVersionExit: async (_: unknown, ws: { savings: boolean; source: { portal: string } }) => {
-    if (ws.source.portal === "0xdown") throw new Error("savings node down")
-    return { runtime: { candidates: async () => ({}) }, symbol: ws.savings ? "sUSDS" : "DAI" }
-  },
-  skipUnrefundableSource: vi.fn(),
-  useWithdrawableSources: () => [m.source, ...m.extra],
-}))
-vi.mock("../../../../src/features/operations/operations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/operations/operations")>()),
-  isFlowCancelled: () => false,
-  runOperation: (_ops: unknown, _op: unknown, fn: () => Promise<unknown>) => fn(),
-}))
-vi.mock("../../../../src/features/withdraw/frozenExitRun", () => ({
+vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
+vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
+vi.mock("../../../../../wallet-features/src/flows/migration/oldVersionWithdraw", () => {
+  // One list for each `m.extra`, as the store keeps one until it changes.
+  const lists = new WeakMap<unknown[], unknown[]>()
+  return {
+    noteOldVersionWithdrawn: vi.fn(),
+    openOldVersionExit: async (
+      _: unknown,
+      ws: { savings: boolean; source: { portal: string } },
+    ) => {
+      if (ws.source.portal === "0xdown") throw new Error("savings node down")
+      return { runtime: { candidates: async () => ({}) }, symbol: ws.savings ? "sUSDS" : "DAI" }
+    },
+    skipUnrefundableSource: vi.fn(),
+    withdrawableSources: {
+      subscribe: () => () => {},
+      get: () => lists.get(m.extra) ?? lists.set(m.extra, [m.source, ...m.extra]).get(m.extra),
+    },
+  }
+})
+vi.mock("../../../../../wallet-features/src/flows/withdraw/frozenExitRun", () => ({
   frozenExitSummary: () => ({ refundable: m.refundable, links: 0n, waiting: 0n }),
   runFrozenExit: vi.fn(),
 }))
-vi.mock("../../../../src/features/withdraw/zkMoneyExit", () => ({ zkMoneyExit: () => m.zk }))
-vi.mock("../../../../src/features/cutover/networkReady", () => ({
-  useNetworkReady: () => m.networkReady,
+vi.mock("../../../../../wallet-features/src/flows/withdraw/zkMoneyExit", () => ({
+  zkMoneyExit: () => m.zk,
 }))
 
 const { reviewCopy, withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
-  "../../../../src/features/cutover/cutoverCopy"
+  "@obsidion/wallet-features/cutover/cutoverCopy"
 )
 const { shortL1Addr } = await import("../../../../src/ui/format")
 const { OldVersionWithdrawScreen } = await import(
@@ -126,23 +125,24 @@ const tick = () =>
 beforeEach(() => {
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = pageRoot(host)
 })
 
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
   // After the unmount: a mounted screen reads the session as it renders.
-  closeSession()
+  closeTestSession()
 })
 
 const { openTestSession } = await import("../../../support/session")
-const { closeSession } = await import("../../../../src/session/session")
 let session: ReturnType<typeof openTestSession>
 // The account's lines: the listed holdings only.
 beforeEach(async () => {
   session = openTestSession({
     primed: { tuple: { withdrawalSubsidy: "0xsubsidy" } as never },
+    // Built, so the screen reads whether the network has proven a checkpoint.
+    wallet: {},
     savingsLine: memoryStore({
       lines: [
         { line: { held: { underlying: "0xOther" } }, price: { sharePrice: 3n * 10n ** 18n } },
@@ -162,7 +162,12 @@ beforeEach(async () => {
     sharePrice,
   }))
   const savingsPrices = memoryStore({ status: "ready", refreshing: false, value }).readonly
-  const page = { ...session.page, chain: { ...session.page.chain, savingsPrices } }
+  // Read at each render, so a test sets whether the network has proven a checkpoint.
+  const networkReady = {
+    get: () => ({ status: "ready" as const, refreshing: false, value: m.networkReady }),
+    subscribe: () => () => {},
+  }
+  const page = { ...session.page, chain: { ...session.page.chain, savingsPrices }, networkReady }
   Object.defineProperty(session, "page", { configurable: true, value: page })
   await setIdentity({ handle: "brave-otter-42" })
 })

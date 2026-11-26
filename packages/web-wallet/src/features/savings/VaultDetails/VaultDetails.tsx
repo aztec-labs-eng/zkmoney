@@ -3,16 +3,16 @@ import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
-import { useActivityHost } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
-import { selectHoldingRows, type HoldingRowView } from "../holdingRows"
-import { selectVaultSwappable } from "../savingsLine"
-import { etaPhrase, moveNowEta, useSavingsMoveTiming } from "../savingsMoveTiming"
-import copy from "./VaultDetails.copy"
+import { moveNowEta, selectHoldingRows, selectVaultSwappable } from "@obsidion/front-core"
+import type { HoldingWords } from "../../../config/env"
+import { etaPhrase } from "@obsidion/wallet-features/savings/savingsEta"
+import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
+import copy from "@obsidion/wallet-features/savings/VaultDetails/VaultDetails.copy"
 import styles from "./VaultDetails.module.css"
 
 /** The profile's facts about a line; how long a move back takes, once timed. */
-function facts(words: NonNullable<HoldingRowView["words"]>, eta: string | undefined) {
+function facts(words: HoldingWords, eta: string | undefined) {
   return [
     { label: copy.fact.yieldFrom, value: words.yieldFrom },
     {
@@ -29,22 +29,24 @@ export function VaultDetails({
   onAdd,
   onMoveOut,
   onClose,
+  vaultSwapping,
 }: {
   holdingId: string
+  vaultSwapping: ReadonlyMap<string, bigint>
   onAdd: () => void
   onMoveOut: () => void
   onClose: () => void
 }) {
-  const { savingsLine, device, page, vaultSwapTargets } = useSession()
+  const session = useSession()
+  const { savingsLine, device, page, vaultSwapTargets } = session
   const savings = useStore(savingsLine)
   const hidden = useStore(device, (s) => s.hideBalances)
   const now = useStore(page.wallClock)
-  const timing = useSavingsMoveTiming()
+  const timing = useSavingsMoveTiming(session)
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
     selectVaultSwappable(savings, targets, holdingId),
   )
-  const { arriving } = useActivityHost().feed
-  const row = selectHoldingRows(savings, page.config.holdingCopy, arriving.vaultSwapping).find(
+  const row = selectHoldingRows(savings, page.config.holdingCopy, vaultSwapping).find(
     (r) => r.id === holdingId,
   )
   if (!row) return null

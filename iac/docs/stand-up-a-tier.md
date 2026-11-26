@@ -72,7 +72,6 @@ In the repository settings, create the environment from the table above and set:
 | Secret | role secret from the table | `deploy_role_arn` output of the account root |
 | Variable | `MANIFEST_AZTEC_VERSION` | `v5` |
 | Variable | `OXIDE_MANIFEST_URL`, `OXIDE_PORTAL` | The Oxide manifest entry this tier uses |
-| Variable | `PAYLINK_DOMAIN` | The tier's paylink domain |
 | Variable | `WEB_WALLET_NETWORK` | `testnet` or `mainnet` |
 | Variable | `WEB_WALLET_CONFIG_PROFILE_URL` | `https://cdn.<zone>/profiles/v5/current.json` |
 | Variable | `WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID` | `<env>-v5` |
@@ -164,7 +163,7 @@ For prod, check out the commit you will release, then run the same layers with `
 
 ```sh
 pnpm i && pnpm build-contracts && pnpm codegen
-export MANIFEST_AZTEC_VERSION=v5 PAYLINK_DOMAIN=<value> \
+export MANIFEST_AZTEC_VERSION=v5 \
   OXIDE_MANIFEST_URL=<value> OXIDE_PORTAL=<value>     # same values as the production environment
 AWS_PROFILE=zkmoney-prod pnpm deployctl deploy --target prod --bootstrap-generation --promote
 ```

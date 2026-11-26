@@ -25,7 +25,7 @@ import { showReportableError } from "../../../errors/errorModal"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
 import type { PickerItem } from "../../../ui/PickerList/PickerList"
 import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
-import { failureCode, fireEvent } from "../../../lib/analytics"
+import { failureCode, useAnalytics } from "../../../lib/analytics"
 import {
   amountError,
   decimalInput,
@@ -44,28 +44,43 @@ import {
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
 import { SavingsTermsAccept } from "../SavingsTerms/SavingsTerms"
-import { failureCodeOf, useBusyLabel, useUserFlowActive } from "../../operations/operations"
+import { failureCodeOf } from "@obsidion/wallet-features/operations/operations"
+import {
+  useCurrentOperation,
+  useUserFlowActive,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
-import { mainTransferAsset } from "../../withdraw/withdrawAssets"
-import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
+import { mainTransferAsset } from "../../withdraw/withdrawAssetIcons/withdrawAssetIcons"
+import { LimitNotice } from "../../limits/publicLimit"
 import {
   sharesBurnLimitProblem,
   sharesBurnMax,
   withdrawalLimitProblem,
   withdrawalMaxAtomic,
-} from "../../limits/withdrawalLimit"
+} from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
-import { moveOperationId } from "../movesSession"
-import { holdingRow, type HoldingRowView } from "../holdingRows"
+import { moveOperationId } from "@obsidion/wallet-features/flows/savings/movesSession"
+import {
+  holdingRow,
+  type HoldingRowView,
+  moveInLine,
+  moveLine,
+  moveLines,
+  type SavingsPosition,
+} from "@obsidion/front-core"
+import type { HoldingWords } from "../../../config/env"
 import { MoveVault, vaultPickerItem, vaultTransferAsset } from "../MoveVault/MoveVault"
-import { moveInLine, moveLine, moveLines, type SavingsPosition } from "../savingsLine"
-import { moveNowEta, savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
-import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { useSession } from "../../../session/session"
+import { moveNowEta } from "@obsidion/front-core"
+import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
+import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
+import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { useSession, useOpenSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
-import copy from "./MoveFundsSheet.copy"
+import copy from "@obsidion/wallet-features/savings/MoveFundsSheet/MoveFundsSheet.copy"
 import { fmt } from "../../../lib/fmt"
+import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 const QUOTE_DEBOUNCE_MS = 400
 
@@ -121,7 +136,7 @@ const NO_TARGETS: readonly string[] = []
 const MAIN = "main"
 
 /** A vault by the profile's name for it, else its asset's. */
-const vaultName = (vault: HoldingRowView | undefined) =>
+const vaultName = (vault: HoldingRowView<HoldingWords> | undefined) =>
   vault?.words?.rateName ??
   (vault?.symbol === undefined ? copy.savings : fmt(copy.vaultName, { symbol: vault.symbol }))
 
@@ -158,8 +173,9 @@ export function MoveFundsSheet({
   holdingId?: string
   onClose: () => void
 }) {
-  const txAmountCap = useTxAmountCap()
+  const analytics = useAnalytics()
   const session = useSession()
+  const txAmountCap = useTxAmountCap(session)
   const savings = useStore(session.savingsLine)
   // Lines the profile no longer lists only let their shares leave.
   const exitOnly = !moveInLine(savings) && savings.lines.length > 0
@@ -224,10 +240,10 @@ export function MoveFundsSheet({
     records.some((r) => r.operationId === running?.operationId),
   )
   const outcome = useProvingOutcome("savings")
-  const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busy = useUserFlowActive(useSession())
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
-  const timing = useSavingsMoveTiming()
+  const timing = useSavingsMoveTiming(session)
 
   const from = direction === "in" ? copy.main : copy.savings
   const intoSymbol = intoRow?.symbol
@@ -285,7 +301,7 @@ export function MoveFundsSheet({
       ? ""
       : `${line?.id}:${intoFigures?.line.id ?? direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (
       !key ||
@@ -331,7 +347,7 @@ export function MoveFundsSheet({
       }
       throw new WalletError("savings.feeUnsettled")
     }
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
     const timer = setTimeout(() => {
       priceMove()
         .then(
@@ -524,7 +540,7 @@ export function MoveFundsSheet({
         setPhase("confirm")
         return
       }
-      fireEvent("action_failed", { action: "savings:move", code: failureCode(e) })
+      analytics.fireEvent("action_failed", { action: "savings:move", code: failureCode(e) })
       if (left.current) return
       showReportableError(e, "savings:move")
       setPhase("confirm")

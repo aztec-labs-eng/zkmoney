@@ -1,15 +1,8 @@
 // @vitest-environment node
-/** A request row's amount face and the one timestamp shape every activity row shows. */
-import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
+/** The one timestamp shape every activity row shows, and the short address. */
+import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
 import { describe, expect, it } from "vitest"
-import { requestAmountLabel, rowTimestamp, shortAddr, usdBalance } from "../../src/ui/format"
-
-describe("requestAmountLabel", () => {
-  it("shows a fixed amount as grouped dollars, and no figure for an any-amount link", () => {
-    expect(requestAmountLabel(1234.5)).toBe(usdBalance("1234.5"))
-    expect(requestAmountLabel(0)).not.toMatch(/\$/)
-  })
-})
+import { rowTimestamp, shortAddr } from "../../src/ui/format"
 
 describe("rowTimestamp", () => {
   it("joins the date label and the time label", () => {

@@ -22,12 +22,20 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent } from "../../lib/analytics"
+import { failureCode, useAnalytics } from "../../lib/analytics"
 import { whenLabel } from "../../ui/detailRows"
-import { PAYLINK_WINDOW_MESSAGE } from "./claimWindow"
+import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import type { CreatorLinkAction } from "@obsidion/front-core"
-import { recoverSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
-import { useBusyLabel, useUserFlowActive } from "../operations/operations"
+import {
+  recoverSponsoredLink,
+  type SponsoredPaylinkDeps,
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import {
+  useCurrentOperation,
+  useUserFlowActive,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useOpenSession, useSession } from "../../session/session"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 
 const ALREADY_SPENT_TITLE = "Already claimed"
@@ -83,9 +91,10 @@ export function LinkRecoverModal({
   refundableUntilSec?: number
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const copy = COPY[action]
-  const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busy = useUserFlowActive(useSession())
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working">("form")
   const left = useRef(false)
@@ -112,7 +121,7 @@ export function LinkRecoverModal({
       }
       // At the node already: back to the form is an invitation to send it twice.
       if (e instanceof TxInFlightError) return
-      fireEvent("action_failed", { action: ACTION_TAG[action], code: failureCode(e) })
+      analytics.fireEvent("action_failed", { action: ACTION_TAG[action], code: failureCode(e) })
       if (left.current) return
       setPhase("form")
       if (isPaylinkAlreadySpentRevert(e)) {
@@ -124,7 +133,7 @@ export function LinkRecoverModal({
       } else if (isPaylinkWindowRevert(e)) {
         showErrorModal({
           title: "Window closed",
-          message: PAYLINK_WINDOW_MESSAGE,
+          message: claimWindowCopy.windowClosed,
           context: ACTION_TAG[action],
         })
       } else {

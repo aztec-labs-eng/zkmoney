@@ -1,14 +1,15 @@
-import { useStore } from "@obsidion/front-core/react"
+import { SAFE_SHOWN_MS } from "@obsidion/wallet-features/operations/operations"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { useState, type CSSProperties } from "react"
 import { fmt } from "../../../lib/fmt"
-import { openedSession, useSession } from "../../../session/session"
+import { useOpenSession } from "../../../session/session"
+import { useSession } from "../../../session/session"
 import { useDomEffect } from "../../../ui/useDomEffect"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { flowCopy } from "../operationCopy"
-import { SAFE_SHOWN_MS, useKeepOpenNotice } from "../operations"
+import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
+import { useKeepOpenNotice } from "@obsidion/wallet-features/flows/operations/useOperations"
 import type { TabPlace } from "../TabLine"
-import copy from "./KeepOpenNotice.copy"
+import copy from "@obsidion/wallet-features/operations/KeepOpenNotice.copy"
 import styles from "./KeepOpenNotice.module.css"
 
 const shown = { "--shown": `${SAFE_SHOWN_MS}ms` } as CSSProperties
@@ -19,11 +20,11 @@ const shown = { "--shown": `${SAFE_SHOWN_MS}ms` } as CSSProperties
  * a desktop gets a tab hanging from the window's top edge; the browser tab's title says it too.
  */
 export function KeepOpenNotice() {
-  return useStore(openedSession) ? <Notice /> : null
+  return useOpenSession() ? <Notice /> : null
 }
 
 function Notice() {
-  const notice = useKeepOpenNotice()
+  const notice = useKeepOpenNotice(useSession())
   const phone = usePhoneLayout()
   const [shrunk, shrink] = useState<string>()
   const place: TabPlace = useSession().account ? "tab" : "page"

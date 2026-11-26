@@ -1,22 +1,26 @@
 import { useState, type ReactNode } from "react"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Modal } from "../../ui/Modal"
-import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"
-import { useDepositTokens } from "../sipa/loadDepositFacts"
+import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
 import type { SipaCapacityKey } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { AboutLimitsContent, type LimitsDetails } from "./AboutLimitsContent"
-import { sourceFromSipaKey } from "./capacitySources"
-import { useAboutLimitsCapacity, type CapacitySource } from "./useAboutLimitsCapacity"
-import { productLimitFacts, sponsorshipFacts } from "./aboutLimitsFacts"
+import { sourceFromSipaKey } from "@obsidion/wallet-features/limits/capacitySources"
+import type { CapacitySource } from "@obsidion/wallet-features/limits/capacitySources"
+import { useAboutLimitsCapacity } from "@obsidion/wallet-features/flows/limits/useAboutLimitsCapacity"
+import {
+  productLimitFacts,
+  sponsorshipFacts,
+} from "@obsidion/wallet-features/limits/aboutLimitsFacts"
 import type {
   AboutLimitsFacts,
   AboutLimitsFormat,
   LimitsTopic,
   SponsorshipFacts,
-} from "./aboutLimitsView"
+} from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { InfoButton } from "../../ui/InfoButton/InfoButton"
-import { SHEET_TITLE } from "./limitsCopy"
+import { SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 /** The About limits sheet, drawn from the facts it is given. */
 export function AboutLimitsSheet({
@@ -77,10 +81,11 @@ function PolicyAndCapacitySheet({
   sponsorship,
   onRetrySponsorship,
 }: WalletSheetProps & { sponsorship: SponsorshipFacts; onRetrySponsorship?: () => void }) {
-  const depositTokens = useDepositTokens()
+  const session = useSession()
+  const depositTokens = useDepositTokens(session)
   const symbol = settlementSymbol ?? depositTokens?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   // An unresolved source reads no store.
-  const shared = useAboutLimitsCapacity(capacity || { kind: "unresolved" }, symbol)
+  const shared = useAboutLimitsCapacity(useSession(), capacity || { kind: "unresolved" }, symbol)
   const facts: AboutLimitsFacts = {
     product: productLimitFacts(),
     capacity: capacity ? shared.facts : undefined,
@@ -101,7 +106,7 @@ function PolicyAndCapacitySheet({
 
 /** Adds the signed-in account's allowance, which needs the account context. */
 function AccountAboutLimitsSheet(props: WalletSheetProps) {
-  const { snapshot, refresh } = useSponsoredAllowance()
+  const { snapshot, refresh } = useSponsoredAllowance(useSession())
   return (
     <PolicyAndCapacitySheet
       {...props}

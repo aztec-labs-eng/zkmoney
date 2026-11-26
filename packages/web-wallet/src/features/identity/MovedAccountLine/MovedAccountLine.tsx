@@ -1,8 +1,11 @@
 import { useState } from "react"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
-import { clearMovedAccountMark, movedAccountMark } from "../movedAccount"
-import copy from "./MovedAccountLine.copy"
+import {
+  clearMovedAccountMark,
+  movedAccountMark,
+} from "@obsidion/wallet-features/flows/identity/movedAccount"
+import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
 
 /**
  * Home's one-time line after the page reloaded into the account a backup add on another device
@@ -10,13 +13,14 @@ import copy from "./MovedAccountLine.copy"
  * alone.
  */
 export function MovedAccountLine() {
+  const session = useSession()
   const [mark] = useState(() => {
-    const mark = movedAccountMark()
-    clearMovedAccountMark()
+    const mark = movedAccountMark(session.page.platform.storage)
+    clearMovedAccountMark(session.page.platform.storage)
     return mark
   })
   const [dismissed, setDismissed] = useState(false)
-  const identity = useStore(useSession().identity).value
+  const identity = useStore(session.identity).value
   const show =
     !dismissed &&
     mark !== undefined &&

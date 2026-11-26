@@ -1,8 +1,9 @@
 import type { BackupRotationPhase } from "@obsidion/front-core"
 import { SheetShell } from "@obsidion/web-ds"
+import { useSession } from "../../../../session/session"
 import { Modal } from "../../../../ui/Modal"
-import { reportLeavePrompted } from "../../backupFunnel"
-import copy from "./LeaveSheet.copy"
+import { reportLeavePrompted } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/LeaveSheet/LeaveSheet.copy"
 
 /** Asks before a saved add's sheet closes (`leave`) or drops the attempt (`cancel`). */
 export function LeaveSheet({
@@ -18,12 +19,13 @@ export function LeaveSheet({
   onConfirm: () => void
 }) {
   const words = copy[kind]
+  const { telemetry } = useSession().page.platform
   const stay = () => {
-    reportLeavePrompted(kind, "stay", phase)
+    reportLeavePrompted(telemetry, kind, "stay", phase)
     onStay()
   }
   const confirm = () => {
-    reportLeavePrompted(kind, "confirm", phase)
+    reportLeavePrompted(telemetry, kind, "confirm", phase)
     onConfirm()
   }
   return (

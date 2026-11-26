@@ -12,32 +12,28 @@ import {
   WALLET_TOKEN_SYMBOL,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
-import { savingsValue } from "@obsidion/front-core"
+import { savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
-import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
+import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../../ui/format"
 import { useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type L1ExitStage,
-} from "../sipa/l1ExitChannels"
+import { desktopBridgeChannel, injectedWalletChannel } from "../../session/l1ExitChannels"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
   skipUnrefundableSource,
-  useWithdrawableSources,
+  withdrawableSources,
   type WithdrawableSource,
-} from "../migration/oldVersionWithdraw"
-import { openMigrationDialog } from "../migration/migrationDialog"
-import { isFlowCancelled, runOperation } from "../operations/operations"
+} from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {
   frozenExitSummary,
   runFrozenExit,
@@ -46,10 +42,14 @@ import {
   type FrozenExitSent,
   type FrozenFunds,
   type FrozenSourceFunds,
-} from "./frozenExitRun"
-import { reviewCopy, withdrawDoneCopy, withdrawingCopy } from "../cutover/cutoverCopy"
-import { useNetworkReady } from "../cutover/networkReady"
-import { notifyIfArmed } from "../cutover/notify"
+} from "@obsidion/wallet-features/flows/withdraw/frozenExitRun"
+import {
+  reviewCopy,
+  withdrawDoneCopy,
+  withdrawingCopy,
+} from "@obsidion/wallet-features/cutover/cutoverCopy"
+import { useNetworkReady } from "@obsidion/wallet-features/flows/cutover/useNetworkReady"
+import { notifyIfArmed } from "../../platform/notify"
 import { TextButton } from "../cutover/parts"
 import { WINDOW_ENDS } from "../../upgradeFreeze"
 import { DestinationSheet, ReviewSheet } from "../cutover/withdrawSheets"
@@ -59,8 +59,7 @@ import {
   type AccountAmounts,
   type ZkMoneyExitStage,
   type ZkMoneyQuote,
-} from "./zkMoneyExit"
-import { refundedMoves } from "../deposit/recovery/refundedMoves"
+} from "@obsidion/wallet-features/flows/withdraw/zkMoneyExit"
 import { useSession } from "../../session/session"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }
@@ -73,9 +72,12 @@ const add = (a: FrozenSourceFunds, b: FrozenSourceFunds) => ({
 type SourceRead = { ws: WithdrawableSource; read: FrozenExitRead; symbol: string }
 
 /** Each source's candidates, read once to its tip: every figure on the screen comes from them. */
-async function scanSources(config: WebWalletConfig, sources: readonly WithdrawableSource[]) {
+async function scanSources(
+  page: Parameters<typeof openOldVersionExit>[0],
+  sources: readonly WithdrawableSource[],
+) {
   const read = async (ws: WithdrawableSource): Promise<SourceRead> => {
-    const exit = await openOldVersionExit(config, ws)
+    const exit = await openOldVersionExit(page, ws)
     return { ws, read: await exit.runtime.candidates({ fresh: true }), symbol: exit.symbol }
   }
   const [main, savings] = await Promise.all([
@@ -110,7 +112,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const session = useSession()
   const { config } = session.page
   const navigate = useNavigate()
-  const sources = useWithdrawableSources()
+  const sources = useStore(withdrawableSources)
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const bridgeMode = isDesktopL1SubmitActive()
   // An old version's Savings shares are worth the price of the holding on their token, which the
@@ -133,7 +135,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const [done, setDone] = useState<FrozenExitDone>()
   const [view, setView] = useState<"choose" | "destination" | "zk-review" | "review">("choose")
   const [moves] = useState(() => refundedMoves(session))
-  const [zk] = useState(() => zkMoneyExit(moves, config, pace))
+  const [zk] = useState(() => zkMoneyExit(moves, session.page, pace))
   const [route, setRoute] = useState<"zk-money" | "wallet">("zk-money")
   const [typed, setTyped] = useState("")
   const [checked, setChecked] = useState(false)
@@ -151,7 +153,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const sourceUsd = (source: WithdrawableSource, amount: bigint) =>
     source.savings ? shareUsd(amount) : amount
   const home = () => navigate("/")
-  const networkReady = useNetworkReady()
+  const networkReady = useNetworkReady(session)
   const funds = scanned?.funds
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
@@ -163,7 +165,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     setQuote(undefined)
     setFeeFailed(false)
     setGasUsd(undefined)
-    scanSources(config, opened.current)
+    scanSources(session.page, opened.current)
       .then(({ reads, ...next }) => {
         if (!live) return
         setScanned(next)
@@ -190,6 +192,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     return () => {
       live = false
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943
   }, [config, zk, scan])
   // Withdraw stops offering what no batch refunds, such as a note above the portal's cap.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
@@ -238,6 +241,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     try {
       const result = await runOperation(
         session,
+        flowCancelled(session.page.platform),
         {
           operationId: crypto.randomUUID(),
           flow: "withdraw",
@@ -252,7 +256,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       else noteOldVersionWithdrawn()
     } catch (e) {
       noteOldVersionWithdrawn()
-      if (!isFlowCancelled(e))
+      if (!flowCancelled(session.page.platform)(e))
         showReportableError(e, "withdraw:zk-money", { title: "Withdrawal stopped" })
       setScan((n) => n + 1)
     } finally {
@@ -270,6 +274,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     try {
       await runOperation(
         session,
+        flowCancelled(session.page.platform),
         {
           operationId: crypto.randomUUID(),
           flow: "withdraw",
@@ -299,7 +304,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
           ]
           for (const source of order) {
             const usd = (amount: bigint) => (source.savings ? shareUsd(amount) : amount)
-            const exit = await openOldVersionExit(config, source, to)
+            const exit = await openOldVersionExit(session.page, source, to)
             let before = 0n
             const result = await exit.lock(() =>
               runFrozenExit(moves, exit.runtime, channel, (batch) => {
@@ -320,7 +325,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       else noteOldVersionWithdrawn()
     } catch (e) {
       if (moved) noteOldVersionWithdrawn()
-      if (!isFlowCancelled(e) && !isWalletRejection(e))
+      if (!flowCancelled(session.page.platform)(e) && !isWalletRejection(e))
         showReportableError(e, "withdraw:old-version", { title: "Withdrawal stopped" })
       setScan((n) => n + 1)
     } finally {

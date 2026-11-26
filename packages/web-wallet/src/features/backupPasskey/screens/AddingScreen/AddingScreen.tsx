@@ -1,6 +1,6 @@
 import { SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
-import type { BackupScreenProps } from "../../backupScreen"
+import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import {
   AddTracker,
   closeAction,
@@ -9,7 +9,7 @@ import {
   type StepLine,
 } from "../AddTracker/AddTracker"
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
-import copy from "./AddingScreen.copy"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/AddingScreen/AddingScreen.copy"
 
 /** A5: the add waits on the network after paying, safe to close. C6 once it is delayed. */
 export function AddingScreen({ screen, actions }: BackupScreenProps<"adding">) {

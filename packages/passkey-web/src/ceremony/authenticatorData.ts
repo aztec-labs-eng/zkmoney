@@ -49,6 +49,7 @@ export function parseAttestedAaguid(authenticatorData: Uint8Array): string | und
 /** Throws on a buffer too short to carry the flags; callers treat that as "unknown" and fail closed. */
 export function parseAuthenticatorDataFlags(authenticatorData: Uint8Array): AuthenticatorDataFlags {
   if (authenticatorData.length < MIN_LENGTH) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `authenticatorData is ${authenticatorData.length} bytes; the flags need at least ${MIN_LENGTH}`,
     )

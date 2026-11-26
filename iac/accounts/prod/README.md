@@ -16,18 +16,30 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 
 | Role | Can do | Trusted for | Wired as |
 | --- | --- | --- | --- |
-| `github-actions-admin-prod` | AdministratorAccess | `environment:production` | Secret `AWS_DEPLOY_ROLE_PROD` in env `production` |
+| `github-actions-admin-prod` | AdministratorAccess limited by the deployment boundary | `environment:production` | Secret `AWS_DEPLOY_ROLE_PROD` in env `production` |
 | `github-actions-marketing-web-prod` | Publish the apex site, invalidate prod distributions, read apex facts | `environment:marketing-production` | Variable `AWS_MARKETING_ROLE_ARN` in env `marketing-production` |
 | `github-actions-maintenance-prod` | Swap wallet pages, read two hosting facts, invalidate prod distributions | `environment:maintenance-production` | `AWS_MAINTENANCE_ROLE_ARN` variable in `maintenance-production` |
 | `github-actions-feature-config-prod` | Publish `features/v6/current.json`, read two config-store facts, invalidate prod distributions | `environment:cdn-production` | `AWS_ROLE_ARN` secret in `cdn-production` |
 | `obsidion-prod-slack-alerts` | CloudWatch read, for Amazon Q in Slack | `chatbot.amazonaws.com` | Slack channel configuration |
+
+## Deployment boundary
+
+The production release uses one role for every layer. Its boundary in app_deploy_boundary.tf permits existing ECS rollouts and migrations, image and wallet publication, contract deployment, and app DNS changes. PassRole is limited to the existing ECS task/execution roles, wallet proxy Lambda role, and bastion EC2 role, each for its own service.
+
+IAM mutations and KMS key administration require operator preparation before a release that needs them. App A/AAAA records and ACM-shaped validation CNAMEs remain writable in the existing zone; registrar, DNSSEC, delegation, account, and Identity Center administration are excluded. DNS destinations are not constrained.
+
+S3 access covers the app's hosting buckets, the exact app Terraform state and lock keys, and the two mainnet contract-resume objects. Hosting buckets permit normal Terraform configuration and content changes, including deletion and updates to older generations. State buckets retain deletion, version-history, lifecycle, encryption, policy, ACL, and replication protections. The Terraform lock remains deletable; the current state and contract-resume objects do not.
+
+The release session can read current SSM parameters and write infrastructure facts. Direct service/deploy-secret writes, alternate role sessions, interactive commands, direct KMS signing, and destructive key operations are blocked. Existing workload code retains its runtime permissions, including account-service signing and the bastion's database/parameter access.
+
+This boundary intentionally leaves broad control over app hosting and other deployment services, including SNS, Firehose, CloudTrail, and log management. It does not protect hosting history or policies from the release role. Review a production plan for identity, key, or state-bucket changes that need an operator before applying.
 
 ## Records in `dns.tf`
 
 | Name | Type | Points to |
 | --- | --- | --- |
 | `old` | A alias | A CloudFront distribution in the Labs management account |
-| `paylink`, `paylink.test`, `auth`, `docs` | CNAME | Vercel projects |
+| `auth`, `docs` | CNAME | Vercel projects |
 | apex, `_dmarc` | TXT | SPF and DMARC for `zk.money` |
 | `_ens` | TXT | ENS DNS-import anchor |
 | `mailgun`, `krs._domainkey.mailgun`, `_dmarc.mailgun`, `email.mailgun` | TXT, MX, CNAME | Mailgun sending domain (below) |

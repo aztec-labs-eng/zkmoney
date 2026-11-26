@@ -1,19 +1,21 @@
 import { Icon } from "@obsidion/web-ds"
 import { SavingsHoldings } from "../SavingsHoldings/SavingsHoldings"
-import copy from "./SavingsCards.copy"
+import copy from "@obsidion/wallet-features/savings/SavingsCards/SavingsCards.copy"
 import styles from "./SavingsCards.module.css"
 
 /** Under Home's card on the Savings account: what it earns on, then the calculator. */
 export function SavingsCards({
   onVault,
   onCalculator,
+  vaultSwapping,
 }: {
   onVault: (holdingId: string) => void
   onCalculator: () => void
+  vaultSwapping: ReadonlyMap<string, bigint>
 }) {
   return (
     <>
-      <SavingsHoldings onOpen={onVault} />
+      <SavingsHoldings onOpen={onVault} vaultSwapping={vaultSwapping} />
       <button
         type="button"
         className={`zkm-btn-reset zkm-pressable ${styles.card} ${styles.calc}`}

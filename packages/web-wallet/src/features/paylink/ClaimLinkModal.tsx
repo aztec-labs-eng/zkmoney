@@ -6,31 +6,34 @@ import {
   StatusBadge,
 } from "@obsidion/web-ds"
 import googleLogo from "../../assets/paylink/google-logo.png"
-import { useSession } from "../../session/session"
+import { useSession, useOpenSession } from "../../session/session"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
-import { closedLinkMessage, LINK_STATUS_LABEL } from "./claimWindow"
-import type { CreateStage, LinkStatus, PaymentLink } from "./types"
-import type { EmailClaimStage } from "./emailClaim"
-import { useBusyLabel, useUserFlowActive } from "../operations/operations"
+import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
+import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
+import type { LinkStatus, PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import {
+  useCurrentOperation,
+  useUserFlowActive,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { WORKING_WARNING } from "../contacts/PayWorking"
-import { actionUpgradeTitle, claimUpgradeLead } from "../migration/upgradeCopy"
-import copy from "./ClaimLinkModal.copy"
-
-export type ClaimStage = CreateStage | EmailClaimStage
-
-/** The beats the claim sheet holds the user for before the passkey. */
-export type ClaimBeat = EmailClaimStage | "building"
+import {
+  actionUpgradeTitle,
+  claimUpgradeLead,
+} from "@obsidion/wallet-features/migration/upgradeCopy"
+import type { ClaimBeat } from "@obsidion/wallet-features/flows/paylink/claimFlow"
+import { fmt } from "../../lib/fmt"
+import copy from "@obsidion/wallet-features/paylink/ClaimLinkModal/ClaimLinkModal.copy"
 
 const BEAT_LABEL: Record<ClaimBeat, string> = {
-  "signing-in": "Signing in with Google…",
-  "proving-jwt": "Proving your email — this can take a minute",
-  "building": "Preparing transaction…",
+  "signing-in": copy.beats.signingIn,
+  "proving-jwt": copy.beats.provingJwt,
+  "building": copy.beats.building,
 }
-const SIGNING_LABEL = "Confirm with passkey…"
 
 const BADGE_STYLE = {
   unclaimed: "awaitingClaim",
@@ -77,15 +80,15 @@ export function ClaimLinkModal({
 }) {
   const { config } = useSession().page
   const closed = closedLinkMessage(link.status)
-  const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busy = useUserFlowActive(useSession())
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const timingPending = claimWait === undefined
   return (
-    <Modal variant="create" label="Claim your payment" onClose={onClose}>
+    <Modal variant="create" label={copy.title} onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-claim-modal__head">
           <StatusBadge
-            label={LINK_STATUS_LABEL[link.status]}
+            label={claimWindowCopy.status[link.status]}
             badgeStyle={BADGE_STYLE[link.status]}
           />
           {loading ? (
@@ -94,7 +97,7 @@ export function ClaimLinkModal({
             link.amount && <span className="ww-claim-modal__amount">${link.amount}</span>
           )}
           <div className="ww-claim-modal__copy">
-            <span className="ww-claim-modal__title">Claim your payment</span>
+            <span className="ww-claim-modal__title">{copy.title}</span>
             <span className="ww-claim-modal__sub">
               {closed
                 ? closed
@@ -103,8 +106,8 @@ export function ClaimLinkModal({
                 : waiting
                 ? waiting
                 : link.flavor === "email"
-                ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
-                : "Accept to receive funds in your account"}
+                ? fmt(copy.confirmEmail, { email: link.email ?? copy.yourEmail })
+                : copy.acceptLead}
             </span>
           </div>
         </div>
@@ -112,13 +115,13 @@ export function ClaimLinkModal({
         <div className="ww-review-card">
           {/* Always shown: the note arrives after the modal opens, and a row that comes or goes shifts the buttons. */}
           <ConfirmationSheetDetailRow
-            label="Note"
+            label={copy.note}
             value={loading ? <TextSkeleton /> : link.memo || "—"}
           />
-          <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
+          <ConfirmationSheetDetailRow label={copy.date} value={rowTimestamp(Date.now())} />
           {link.txHash && (
             <ConfirmationSheetDetailRow
-              label="Tx hash"
+              label={copy.txHash}
               value={
                 <a
                   className="ww-request-detail__hash"
@@ -151,9 +154,7 @@ export function ClaimLinkModal({
           </div>
         ) : onRetryRead ? (
           <div className="ww-claim-modal__actions">
-            <span className="ww-claim-modal__sub">
-              Couldn't check when this link can be claimed.
-            </span>
+            <span className="ww-claim-modal__sub">{copy.timingUnknown}</span>
             <PrimaryGradientButton
               title={copy.tryAgain}
               buttonStyle="secondary"
@@ -164,9 +165,7 @@ export function ClaimLinkModal({
           <div className="ww-claim-modal__actions">
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <span className="ww-claim-modal__sub">{countdown}</span>
-              <span className="ww-claim-modal__sub">
-                New links wait a moment so the sender can cancel a mistake.
-              </span>
+              <span className="ww-claim-modal__sub">{copy.waitReason}</span>
             </div>
             <PrimaryGradientButton title={copy.close} buttonStyle="secondary" onClick={onClose} />
           </div>
@@ -179,7 +178,7 @@ export function ClaimLinkModal({
                 disabled={timingPending}
                 onClick={onClaimToL1}
               >
-                Claim to an Ethereum wallet instead
+                {copy.claimToL1}
               </button>
             )}
             <button
@@ -189,7 +188,7 @@ export function ClaimLinkModal({
               onClick={onClaim}
             >
               <img src={googleLogo} alt="" width={20} height={20} />
-              {link.commitment && !timingPending ? "Claim with Google" : "Reading link…"}
+              {link.commitment && !timingPending ? copy.claimWithGoogle : copy.readingLink}
             </button>
           </div>
         ) : (
@@ -201,7 +200,7 @@ export function ClaimLinkModal({
                 onClick={onClose}
               />
               <PrimaryGradientButton
-                title={busy ? busyLabel : timingPending ? "Checking…" : "Accept"}
+                title={busy ? busyLabel : timingPending ? copy.checking : copy.accept}
                 isDisabled={busy || timingPending}
                 onClick={onClaim}
               />
@@ -213,7 +212,7 @@ export function ClaimLinkModal({
                 disabled={timingPending}
                 onClick={onClaimToL1}
               >
-                Claim to an Ethereum wallet instead
+                {copy.claimToL1}
               </button>
             )}
           </>
@@ -239,7 +238,7 @@ export function ClaimProvingModal({
   onLeave: () => void
 }) {
   return (
-    <Modal variant="create" label="Claiming payment">
+    <Modal variant="create" label={copy.claiming}>
       <OperationHandOff
         onLeave={onLeave}
         renderWorking={(passkey, child, hint) => (
@@ -248,7 +247,7 @@ export function ClaimProvingModal({
               <GradientSpinner size={48} />
               <span className="ww-claim-proving__label">
                 {passkey === "signing"
-                  ? SIGNING_LABEL
+                  ? copy.signing
                   : (beat ?? "building") === "building" && child
                   ? child
                   : BEAT_LABEL[beat ?? "building"]}

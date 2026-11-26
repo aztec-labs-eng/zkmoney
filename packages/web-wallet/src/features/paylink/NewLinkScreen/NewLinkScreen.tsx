@@ -14,46 +14,43 @@ import {
   TextField,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, fireEvent } from "../../../lib/analytics"
+import { failureCode, useAnalytics } from "../../../lib/analytics"
 import { SendScreen } from "../../contacts/SendScreen/SendScreen"
-import type { CreateStage, PaymentLink } from "../types"
+import type { CreateStage, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
   hasPendingDeposits,
   voucherAvailable,
-} from "../sponsoredPaylink"
-import { usePaylinkDeps } from "../usePaylinkDeps"
-import { useGoldenTicketOffer } from "../goldenTicketOffer"
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+import { useGoldenTicketOffer } from "@obsidion/wallet-features/flows/paylink/useGoldenTicketOffer"
 import {
   linkBaseUnits,
-  linkTicketEligibility,
-  TICKET_GRANT_COPY,
-  ticketThresholdHint,
   ticketThresholdLabel,
-} from "../ticketThreshold"
+} from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
+import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
+import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
-import {
-  amountError,
-  decimalInput,
-  fixedCents,
-  floorToCents,
-  parseAmount,
-  usd,
-} from "../../../ui/format"
+import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../../ui/format"
+import { fixedCents } from "@obsidion/wallet-features/money"
 import { emailLockedLinksEnabled } from "../../../config/features"
-import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
+import {
+  useCurrentOperation,
+  useUserFlowActive,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
-import { paylinkRowUrl } from "../../shortLinks"
-import { useSession } from "../../../session/session"
+import { paylinkRowUrl } from "@obsidion/wallet-features/flows/shortLinks"
+import { useSession, useOpenSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
-import copy from "./NewLinkScreen.copy"
+import copy from "@obsidion/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import { fmt } from "../../../lib/fmt"
 import { useOpened } from "../../../ui/useScreenFlow"
@@ -71,9 +68,10 @@ const MIN_AMOUNT = 1
  * deposit proves under the bell.
  */
 export function NewLinkScreen() {
+  const analytics = useAnalytics()
   const navigate = useNavigate()
   const back = useBack("/send")
-  const deps = usePaylinkDeps()
+  const deps = usePaylinkDeps(useSession())
   const balance = useStore(useSession().balances.view)
   const device = useStore(useSession().device)
   const main = balance.main
@@ -86,7 +84,7 @@ export function NewLinkScreen() {
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
-  const { identity, paylinkSweep } = useSession()
+  const { identity, paylinkSweep, page } = useSession()
   const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
@@ -99,14 +97,16 @@ export function NewLinkScreen() {
   const left = useRef(false)
   const link = useRef<PaymentLink | null>(null)
 
-  useOpened(() => fireEvent("paylink_create_opened"))
+  useOpened(() => analytics.fireEvent("paylink_create_opened"))
   const outcome = useProvingOutcome("paylink-create")
 
   const leave = () => {
     left.current = true
     outcome.finish()
     // The row stores the full link, so the sheet is found by that, not the short one shared.
-    const state = link.current ? { openPaylink: paylinkRowUrl(link.current.fragment) } : undefined
+    const state = link.current
+      ? { openPaylink: paylinkRowUrl(page.platform.links, link.current.fragment) }
+      : undefined
     // The link's detail opens from the route, so it asks the chain here, as a row's tap does.
     if (state) paylinkSweep.recheck()
     navigate("/activity", { replace: true, state })
@@ -132,11 +132,11 @@ export function NewLinkScreen() {
   const canConfirm = !protectEnabled || validEmail
   // The token and co-signer connect async after mount; the CTA waits for the full deps set.
   const ready = !!deps
-  const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busy = useUserFlowActive(useSession())
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   // Resolved on the review sheet, so the row promises exactly what the create will do.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (phase !== "confirm" || !deps) return
     let stale = false
@@ -149,7 +149,7 @@ export function NewLinkScreen() {
   const voucherKnown = voucher !== undefined
   // The visitor page reads the same offer and amount: a link at the threshold, carrying a voucher,
   // pays a new user's tag.
-  const { offer } = useGoldenTicketOffer()
+  const { offer } = useGoldenTicketOffer(useSession())
   const ticketMinimum =
     offer && decimals !== undefined ? ticketThresholdLabel(offer.threshold, decimals) : undefined
   const amountUnits =
@@ -159,13 +159,13 @@ export function NewLinkScreen() {
 
   // Input complete (amount + options), review sheet next — email_locked is decided by here.
   const toConfirm = () => {
-    fireEvent("paylink_create_amount_confirmed", { email_locked: emailLocked })
+    analytics.fireEvent("paylink_create_amount_confirmed", { email_locked: emailLocked })
     setPhase("confirm")
   }
 
   const create = async () => {
-    fireEvent("paylink_create_submitted", { email_locked: emailLocked })
-    if (failedOnce) fireEvent("retry_clicked", { flow: "paylink-create" })
+    analytics.fireEvent("paylink_create_submitted", { email_locked: emailLocked })
+    if (failedOnce) analytics.fireEvent("retry_clicked", { flow: "paylink-create" })
     outcome.start("building")
     setPhase("working")
     setStage("building")
@@ -208,7 +208,7 @@ export function NewLinkScreen() {
         return
       }
       outcome.finish()
-      fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
+      analytics.fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
       // Past the hand-off the create's operation row reports it.
       if (left.current) return
       showReportableError(e, "paylink:create")
@@ -307,7 +307,7 @@ export function NewLinkScreen() {
                 {feeRows}
                 {ticketMinimum !== undefined && (
                   <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                    {ticketThresholdHint(ticketMinimum)}
+                    {fmt(ticketCopy.hint, { minimum: ticketMinimum })}
                   </span>
                 )}
                 <PrimaryGradientButton
@@ -419,7 +419,7 @@ export function NewLinkScreen() {
                 </div>
                 {grantsTicket && (
                   <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                    {TICKET_GRANT_COPY}
+                    {ticketCopy.grant}
                   </span>
                 )}
                 {/* Reachable when the balance lands after Next — the CTA is dead without this. */}

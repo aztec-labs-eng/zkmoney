@@ -8,6 +8,8 @@
  * guarded here to `false` and drops the demo chunk entirely.
  */
 
+import { WalletError } from "@obsidion/core/errors"
+import { createContext, useContext } from "react"
 import { tabStash } from "../platform/storage/tabStash"
 import scenarios from "./demoScenarios.json"
 
@@ -18,14 +20,6 @@ export const DEMO_SCENARIOS = /* @__PURE__ */ Object.keys(scenarios) as DemoScen
 export const DEMO_DEFAULT_SCENARIO: DemoScenario = "recovery"
 
 const SESSION_KEY = "webwallet.demo"
-
-/**
- * The scenario is latched on first read and mirrored into sessionStorage: in-app navigation drops
- * the query string, so re-parsing per render would switch demo mode off under the user's feet.
- * `?demo=off` clears the latch.
- */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let latched: DemoScenario | null | undefined
 
 function isScenario(value: string | null): value is DemoScenario {
   return DEMO_SCENARIOS.includes(value as DemoScenario)
@@ -60,22 +54,50 @@ function resolve(): DemoScenario | null {
   return requested
 }
 
-export function demoScenario(): DemoScenario | null {
-  if (latched === undefined) latched = resolve()
-  return latched
+/** The page's demo switch. The wallet's entry builds one, and the root and the Page hold it. */
+export interface DemoMode {
+  /** The scenario this page seeds, or null when it runs the real app. */
+  scenario(): DemoScenario | null
+  /** Read at each use: a seed that refuses this origin switches the page to the real app. */
+  active(): boolean
+  /** Seeding refusal seam: this origin holds a real wallet — boot the real app instead. */
+  disable(): void
+  /** True the first time a demo fixture asks for `key` on this page: one that fails once, then answers. */
+  firstTime(key: string): boolean
 }
 
-export function isDemoMode(): boolean {
-  return demoScenario() !== null
+/**
+ * The scenario is latched on first read and mirrored into sessionStorage: in-app navigation drops
+ * the query string, so re-parsing per render would switch demo mode off under the user's feet.
+ * `?demo=off` clears the latch.
+ */
+export function createDemoMode(): DemoMode {
+  let latched: DemoScenario | null | undefined
+  const asked = new Set<string>()
+  const scenario = () => {
+    if (latched === undefined) latched = resolve()
+    return latched
+  }
+  return {
+    scenario,
+    active: () => scenario() !== null,
+    disable() {
+      latched = null
+      session()?.remove(SESSION_KEY)
+    },
+    firstTime(key) {
+      if (asked.has(key)) return false
+      asked.add(key)
+      return true
+    },
+  }
 }
 
-/** Seeding refusal seam: this origin holds a real wallet — boot the real app instead. */
-export function disableDemoMode(): void {
-  latched = null
-  session()?.remove(SESSION_KEY)
-}
+/** The wallet's entry provides its `DemoMode` to every view under it. */
+export const DemoModeContext = createContext<DemoMode | null>(null)
 
-/** Test seam — drops the latch so a suite can exercise more than one URL. */
-export function resetDemoFlagForTests(): void {
-  latched = undefined
+export function useDemoMode(): DemoMode {
+  const demo = useContext(DemoModeContext)
+  if (!demo) throw new WalletError("invariant", "A view rendered outside the wallet's demo mode")
+  return demo
 }

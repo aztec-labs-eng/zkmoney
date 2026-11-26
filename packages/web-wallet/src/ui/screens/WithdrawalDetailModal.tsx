@@ -11,12 +11,13 @@
 import {
   swapWithdrawalAmounts,
   withdrawalOutput,
-  WITHDRAWAL_PHASE_COPY,
   withdrawalAmounts,
   type BackupFee,
   type FundingRecovery,
   type WithdrawalRecord,
+  withdrawalWait,
 } from "@obsidion/front-core"
+import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import { formatUnits } from "viem"
 import {
@@ -27,21 +28,23 @@ import {
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import { ChainIcon } from "../ChainIcon/ChainIcon"
-import { costCopy, recoveryCopy } from "../../features/backupPasskey/backupPasskeyCopy"
+import backupFunding from "@obsidion/wallet-features/withdraw/backupFunding.copy"
 import { migrationAmounts } from "@obsidion/front-core"
 import { TabLine } from "../../features/operations/TabLine"
-import { waitingNote } from "../../features/withdraw/waitingNote"
+import { waitingNote } from "@obsidion/wallet-features/withdraw/waitingNote"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
   withdrawalReceiveAsset,
-} from "../../features/withdraw/withdrawAssets"
+} from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { receiveAssetIcon } from "../../features/withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import { l2TxUrl, originAddressUrl } from "../../lib/explorer"
 import rowCopy from "../activity/ActivityRow.copy"
 import { l1Links, whenLabel } from "../detailRows"
 import copy from "./WithdrawalDetailModal.copy"
-import chainsCopy from "../chains.copy"
+import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
 import { tokenAmount, usdFigure } from "../format"
 import { L1AddressLabel } from "../L1AddressLabel"
@@ -117,6 +120,7 @@ export function withdrawalHeroAmount(
 
 export function WithdrawalDetailModal({
   record,
+  now,
   intent = record.intent,
   amount,
   fee,
@@ -132,6 +136,8 @@ export function WithdrawalDetailModal({
   /** Full text of the notification that opened this detail. */
   notice?: string
   record: WithdrawalRecord
+  /** The page clock's time, ms epoch, which the record's wait is measured against. */
+  now: number
   /** What the burn paid for, as the feed row reads it: a rebuilt record names none. */
   intent?: WithdrawalRecord["intent"]
   /** Headline figure, as the feed row shows it. */
@@ -150,17 +156,17 @@ export function WithdrawalDetailModal({
   onOpenPasskeys?: () => void
   onClose: () => void
 }) {
-  const { config } = useSession().page
-  const { l1TxUrl, l1AddressUrl } = l1Links(config)
+  const { config, demo } = useSession().page
+  const { l1TxUrl, l1AddressUrl } = l1Links({ config, demo })
   // A registration's or a backup passkey's burn pays this wallet's own deposit address, not a recipient.
   const registration = intent === "registration"
   const backup = intent === "backup"
   const dollars = (atomic: bigint) => usdFigure(formatUnits(atomic, record.tokenDecimals))
   const note = recovery
-    ? recoveryCopy.activity.line[recovery.state]
+    ? backupFunding.recovery.line[recovery.state]
     : backup
     ? backupNote({ record, fee, added, running, exit: !!exit })
-    : waitingNote(record)
+    : waitingNote(record, withdrawalWait(record, now))
   const backupLabel = backup ? backupFeeStatus({ record, added, running, recovery }) : undefined
   const held = fee && backupHold(fee, record.tokenDecimals)
   const deposited = recovery?.deposited
@@ -173,7 +179,8 @@ export function WithdrawalDetailModal({
   const tokenOption = swapOption ?? WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)
   // The Token row: the burned coin, then what the recipient receives where that differs.
   const receivedSymbol = tokenOption?.symbol ?? burnedSymbol
-  const burnedIcon = WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)?.icon
+  const burned = WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)
+  const burnedIcon = burned && receiveAssetIcon(burned.id)
   const burnedHop = {
     label: burnedSymbol,
     icon: burnedIcon && <img src={burnedIcon} alt="" width={16} height={16} />,
@@ -251,7 +258,7 @@ export function WithdrawalDetailModal({
                     {
                       label: receivedSymbol,
                       icon: tokenOption && (
-                        <img src={tokenOption.icon} alt="" width={16} height={16} />
+                        <img src={receiveAssetIcon(tokenOption.id)} alt="" width={16} height={16} />
                       ),
                     },
                   ]
@@ -287,7 +294,7 @@ export function WithdrawalDetailModal({
       )}
       {recoveryTx && (
         <DepositHashFact
-          label={recoveryCopy.activity.recoveryTx}
+          label={backupFunding.recovery.recoveryTx}
           hash={recoveryTx}
           url={l1TxUrl(recoveryTx)}
         />
@@ -366,7 +373,7 @@ export function WithdrawalDetailModal({
                   <b>-{dollars(fee.amount)}</b>
                 </DepositFact>
                 {held && (
-                  <DepositFact label={fee.returned ? costCopy.returned : copy.backup.hold}>
+                  <DepositFact label={fee.returned ? backupFunding.returned : copy.backup.hold}>
                     <b>{held}</b>
                   </DepositFact>
                 )}
@@ -377,7 +384,7 @@ export function WithdrawalDetailModal({
               </DepositFact>
             )}
             {deposited && (
-              <DepositFact label={recoveryCopy.activity.sentBack}>
+              <DepositFact label={backupFunding.recovery.sentBack}>
                 <b>{dollars(BigInt(deposited))}</b>
               </DepositFact>
             )}
@@ -487,7 +494,7 @@ export function WithdrawalDetailModal({
       {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
       {onOpenPasskeys && (
         <PrimaryGradientButton
-          title={recoveryCopy.activity.openPasskeys}
+          title={backupFunding.recovery.openPasskeys}
           onClick={onOpenPasskeys}
         />
       )}

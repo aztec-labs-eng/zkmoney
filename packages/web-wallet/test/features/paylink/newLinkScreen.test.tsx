@@ -1,12 +1,13 @@
 // Guard (privacy): a link leaves off the tag its creator turned off.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Routes, Route } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import { setIdentity } from "../../support/identity"
 import { balancesOf } from "../../support/balances"
 import { asOperation } from "../../support/handOff"
+import { pageRoot } from "../../support/page"
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -27,8 +28,9 @@ vi.mock("../../../src/ui/PayModalChrome", () => ({
     onBack ? <button onClick={onBack}>Back</button> : null,
 }))
 const deps = {}
-vi.mock("../../../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => deps }))
-vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
+vi.mock("../../../../wallet-features/src/flows/paylink/usePaylinkDeps", () => ({
+  usePaylinkDeps: () => deps,
+}))
 
 type Stage = (s: string) => void
 type Opts = {
@@ -50,7 +52,7 @@ const createSponsoredLink = vi.fn(
   }),
 )
 const voucherAvailable = vi.fn(async () => true)
-vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
+vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   voucherAvailable: () => voucherAvailable(),
   DEFAULT_CLAIM_WINDOW_DAYS: 30,
   hasPendingDeposits: () => false,
@@ -62,7 +64,7 @@ vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
 const ticket = vi.hoisted(() => ({
   offer: null as { threshold: string; schedule: { fee: string; minDeposit: string } } | null,
 }))
-vi.mock("../../../src/features/paylink/goldenTicketOffer", () => ({
+vi.mock("../../../../wallet-features/src/flows/paylink/useGoldenTicketOffer", () => ({
   useGoldenTicketOffer: () => ({ offer: ticket.offer, failed: false, retry: () => {} }),
 }))
 
@@ -81,12 +83,13 @@ describe("NewLinkScreen", () => {
     voucherAvailable.mockResolvedValue(true)
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     openTestSession({
-      mainToken: memoryStore({ address: "0xd4", name: "DAI", symbol: "DAI", decimals: 18 }).readonly,
+      mainToken: memoryStore({ address: "0xd4", name: "DAI", symbol: "DAI", decimals: 18 })
+        .readonly,
       balances: balancesOf({ main: 100n * 10n ** 18n, readThisSession: true, known: true }),
     })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
     createSponsoredLink.mockImplementation(
       async (_d: unknown, _a: string, _s: Stage, opts: Opts) => {
         opts.onLink?.(link)
@@ -119,7 +122,7 @@ describe("NewLinkScreen", () => {
   /** The ticket offer is read on mount, so a test that sets one opens the screen afresh. */
   const remount = async () => {
     act(() => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await mount()
   }
   const button = (title: string) =>

@@ -20,10 +20,10 @@ import {
   bestEffort,
   operationIndex,
   paylinkRowView,
-  truncateMiddle,
   type PaylinkRowStatusLabel,
   withOperation,
 } from "@obsidion/front-core"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { useStore } from "@obsidion/front-core/react"
 import {
   ConfirmationSheetDetailRow,
@@ -39,17 +39,18 @@ import { usePhoneLayout } from "../../usePhoneLayout"
 import { Modal } from "../../Modal"
 import { usdFigure } from "../../format"
 import { useL2TxUrl } from "../../useL2TxUrl"
-import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
+import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 import { creatorLinkAction, isOtherRollupLink, type CreatorLinkAction } from "@obsidion/front-core"
-import { paylinkRowShareUrl } from "../../../features/shortLinks"
+import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { LinkRecoverModal } from "../../../features/paylink/LinkRecoverModal"
-import { usePolledChainSeconds } from "../../../features/paylink/chainTime"
-import { usePaylinkDeps } from "../../../features/paylink/usePaylinkDeps"
-import { useTabLine } from "../../../features/operations/operations"
+import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
+import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+import { useTabLine } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { HashRow } from "../../detailRows"
 import { useCopy } from "../../hooks"
 import { linkFragmentOf, type ActivityRowView } from "../activityView"
 import { StatusWithReason } from "../DepositStatusValue"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./TxDetailModal.copy"
@@ -95,19 +96,19 @@ export function TxDetailModal({
   const phone = usePhoneLayout()
   const navigate = useNavigate()
   const pathname = useLocation().pathname
-  const deps = usePaylinkDeps()
+  const deps = usePaylinkDeps(useSession())
   const session = useSession()
   const networkId = useStore(session.page.networkId)
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const checking = useStore(session.paylinkSweep.checking)
-  const linkTabLine = useTabLine(row.paylinkRow?.operationId)
-  const pauseForMove = useBalanceMovingPause()
+  const linkTabLine = useTabLine(session, row.paylinkRow?.operationId)
+  const pauseForMove = useBalanceMovingPause(session)
 
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
   const linkStatus = row.paylinkStatus
   // Paylink windows are chain timestamps: the recovery on offer must flip as the tip crosses
   // them while the sheet is open, and stays withheld until the tip has been read.
-  const chainNow = usePolledChainSeconds(!!deps)
+  const chainNow = usePolledChainSeconds(session, !!deps)
   const ops = useStore(session.operations.view).records
   // Captured at the tap: the sheet follows its row, and a refund scrubs that row's link as it
   // lands, so the recovery modal must not depend on what the row carries afterwards.
@@ -330,7 +331,11 @@ export function TxDetailModal({
                       "unknown",
                       navigator.share({
                         text: fmt(copy.shareText, { amount: amountFace }),
-                        url: paylinkRowShareUrl(row.paylink!, session.network),
+                        url: paylinkRowShareUrl(
+                          session.page.platform.links,
+                          row.paylink!,
+                          session.network,
+                        ),
                       }),
                     )
                   }}
@@ -340,9 +345,9 @@ export function TxDetailModal({
                 title={copied ? copy.copied : copy.copyPaylink}
                 leadingIcon={copied ? "check" : "file-copy"}
                 onClick={() =>
-                  void copyText(paylinkRowShareUrl(row.paylink!, session.network)).then(
-                    (copiedLink) => copiedLink && onClose(),
-                  )
+                  void copyText(
+                    paylinkRowShareUrl(session.page.platform.links, row.paylink!, session.network),
+                  ).then((copiedLink) => copiedLink && onClose())
                 }
               />
             </div>

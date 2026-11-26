@@ -1,8 +1,8 @@
 /** Guards: the analytics consent prompt waits for the tag, asks once and saves the answer. */
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { committed, testPage } from "../../support/page"
+import { committed, testPage, closeTestSession, pageRoot } from "../../support/page"
 
 const deviceDb = testPage().database
 
@@ -18,7 +18,6 @@ const { L2_ADDRESS, SIPA, pendingRecord, seedRegistration } = await import(
   "../../support/registrationFixtures"
 )
 const { openTestSession } = await import("../../support/session")
-const { closeSession } = await import("../../../src/session/session")
 const { AnalyticsConsentPrompt } = await import(
   "../../../src/features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 )
@@ -31,14 +30,14 @@ beforeEach(async () => {
   await writeDeviceKeys(deviceDb, { analyticsConsent: null, storageId: "a1" })
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   openTestSession()
 })
 
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
-  closeSession()
+  closeTestSession()
 })
 
 const render = () => act(async () => root.render(<AnalyticsConsentPrompt />))

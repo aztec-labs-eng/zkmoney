@@ -53,6 +53,7 @@ const OXIDE_CHAIN = {
   addPasskeySIPAFactory: "L1",
   sipaResolver: "L1",
   resolverProofVerifier: "L1",
+  resolverOperator: "L1",
   depositSIPAImplementation: "L1",
   registrationSIPAImplementation: "L1",
   addPasskeySIPAImplementation: "L1",
@@ -163,4 +164,10 @@ async function addressGroups(
     { title: "Oxide deployment", rows: [...oxideRows, ...featureRows] },
     { title: "Aztec protocol", rows: nodeRows },
   ]
+}
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    contractAddresses: ReturnType<typeof contractAddresses>
+  }
 }

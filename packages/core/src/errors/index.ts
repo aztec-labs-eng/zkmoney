@@ -1,4 +1,4 @@
-/** Why something failed, as data. Copy for each code lives with the views. */
+/** Why something failed, as data. The words for each code live in wallet-features. */
 export type ErrorCode =
   | "tx.interrupted"
   | "tx.failed"
@@ -76,6 +76,10 @@ export type ErrorCode =
   | "savings.feeUnsettled"
   | "deposit.alreadySwept"
   | "deposit.untrackedEmpty"
+  /** The fee read for a send differs from the one the form showed; nothing was sent. */
+  | "deposit.feeChanged"
+  /** A new capacity read cannot take the deposit; nothing was sent. `detail` is the eligibility's kind. */
+  | "deposit.capacityChanged"
   | "account.unlockWithPasskey"
   | "recovery.detailsPending"
   | "recovery.detailsPendingRetry"
@@ -213,6 +217,18 @@ export class WalletError extends Error {
     super(detail ?? code, options)
     this.name = "WalletError"
     this.data = options?.data
+  }
+}
+
+/**
+ * The transaction reached the node but its outcome is unknown. Flows throw this in place of the
+ * transport error so callers report the row as pending and let the chain settle it; reporting a
+ * failure here is what invites a second payment.
+ */
+export class TxInFlightError extends Error {
+  constructor(readonly txHash: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause })
+    this.name = "TxInFlightError"
   }
 }
 

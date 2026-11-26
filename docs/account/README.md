@@ -241,8 +241,8 @@ typed tag pins the prompt to that account's passkey — and "Show passkeys" lets
 own prompt offer whatever holds one: this computer's synced copy, a phone over QR, or a security
 key. Every read evaluates both slots, derives one
 address per candidate with the passkey's settled public key, and commits only a candidate an anchor
-names — this browser's own record, the L1 Registry entry registration wrote, or a configured
-campaign's record — so a laptop's own copy is safe to read there, and to create from only on a
+names — this browser's own record, the L1 Registry entry registration wrote, or account-service's
+claim ledger — so a laptop's own copy is safe to read there, and to create from only on a
 row measured to read right. See
 [the web policy](./secret-key.md#slot-selection-fail-closed-and-persistence).
 
@@ -299,8 +299,8 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
 - The P-256 public key (64 bytes, `x || y`) is read at creation from the browser's `getPublicKey()`
   SPKI accessor, falling back to the attestation object's CBOR where the browser lacks it. In a
   fresh browser that holds no record, it is **recovered from the assertions**: ECDSA recovery yields
-  two candidates per signature, so a campaign hand-off that names the key, or an L1 account that
-  installed it, settles after one assertion, and otherwise a second assertion over another random
+  two candidates per signature, so an L1 account that installed the key settles it after one
+  assertion, and otherwise a second assertion over another random
   challenge picks the one candidate both share
   ([`pubkeyRecovery.ts`](../../packages/passkey-web/src/ceremony/pubkeyRecovery.ts)).
 
@@ -308,7 +308,7 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
 
 Because the address depends on the passkey set, a sign-in in a fresh browser settles the set
 **before** it resolves the MSK. The set comes from the first source that has it: this browser's
-stored record for the credential (its `passkeySet`), a campaign hand-off's `pk`, the keys the
+stored record for the credential (its `passkeySet`), the keys the
 by-tag sign-in reads off the L1 OxideAccount, the key registration installed on the L1 OxideAccount
 a PRF-slot candidate predicts (taken only when exactly one of the signature's two candidates is
 among those accounts' installed keys, read within five seconds), or the second-assertion
@@ -334,7 +334,7 @@ an envelope that does not open is refused ("This passkey can't open the wallet o
 another one.") and the browser keeps nothing. Either way the wallet derives one address per
 candidate with `deriveAccountAddress` bound to the settled set, probes the anchors, resolves the
 identity on L1, and adopts exactly one candidate (`settleRecovery` and `enterWithPasskey` in
-[`oxideOnboarding.ts`](../../packages/web-wallet/src/features/onboarding/oxideOnboarding.ts);
+[`oxideOnboarding.ts`](../../packages/wallet-features/src/flows/onboarding/oxideOnboarding.ts);
 `adoptAccountPasskey`, `beginRecovery` and `settle` in
 [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts);
 the selection in

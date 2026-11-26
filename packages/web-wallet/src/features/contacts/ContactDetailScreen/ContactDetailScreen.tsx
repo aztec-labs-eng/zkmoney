@@ -2,8 +2,10 @@ import { amountError, decimalInput, parseAmount } from "../../../ui/format"
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import type { Address } from "viem"
-import { useActionGuard } from "../../actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import {
+  requestAmountBucket,
+  accountContacts,
   WalletError,
   contactRowFromEntry,
   isPaymentContactEntry,
@@ -28,17 +30,17 @@ import {
   avatarColors,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { fireEvent, requestAmountBucket } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
 import { useBack } from "../../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { accountContacts, contactBook } from "../../../session/contacts"
+import { contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { peerRows } from "../../../ui/activity/feedSources"
+import { peerRows } from "@obsidion/wallet-features/flows/feedSources"
 import { useFeed } from "../../../ui/activity/useFeed"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import {
@@ -49,10 +51,14 @@ import {
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "../ChatBubble/ChatBubble"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
-import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { TxDetailModal } from "../../../ui/screens/TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
-import { chatContactOf, chatMessageOf, type ChatMessage } from "../contactChat"
+import {
+  chatContactOf,
+  chatMessageOf,
+  type ChatMessage,
+} from "@obsidion/wallet-features/contacts/contactChat"
 import {
   addressKindLabel,
   contactDetail,
@@ -62,17 +68,27 @@ import {
   l2ContactHeader,
   l2ContactLabel,
   removeIdentityOf,
-} from "../contactsView"
-import { declineRequestById, resolveXmtpAddress } from "../requestActions"
-import { REMIND_TITLE, useRemind } from "../useRemind"
-import { announceOutgoingRequest, newOutgoingRequest } from "../requestFlow"
+} from "@obsidion/wallet-features/contacts/contactsView"
+import {
+  declineRequestById,
+  resolveXmtpAddress,
+} from "@obsidion/wallet-features/flows/contacts/requestActions"
+import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
+import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
+import {
+  announceOutgoingRequest,
+  newOutgoingRequest,
+} from "@obsidion/wallet-features/flows/contacts/requestFlow"
 import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
-import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
-import { useRecipientUpgraded } from "../useRecipientUpgraded"
-import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
+import {
+  lookUpUnsavedContact,
+  saveUnsavedContact,
+} from "@obsidion/wallet-features/flows/contacts/unsavedContact"
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
-import copy from "./ContactDetailScreen.copy"
+import copy from "@obsidion/wallet-features/contacts/ContactDetailScreen/ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
 import { useDomEffect } from "../../../ui/useDomEffect"
 
@@ -91,9 +107,10 @@ export function ContactDetailScreen() {
 }
 
 function ContactDetail() {
+  const analytics = useAnalytics()
   const session = useSession()
   const navigate = useNavigate()
-  const guard = useActionGuard()
+  const guard = useActionGuard(session, session.page.demo.active())
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
@@ -124,6 +141,7 @@ function ContactDetail() {
   // A person still on an older zk.money keeps their history here but can't be paid or asked. A
   // request waits for the answer, and a form opened before it closes.
   const upgraded = useRecipientUpgraded(
+    session,
     entry?.addressKind === "ethereum-l1" ? undefined : entry?.tag,
   )
   const notUpgraded = upgraded === false
@@ -193,7 +211,7 @@ function ContactDetail() {
 
   // A person the book did not hold when the visit first read it is asked of the registry.
   const asksRegistry = loaded && firstSeen === null
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (!asksRegistry) return
     let cancelled = false
@@ -295,6 +313,7 @@ function ContactDetail() {
         entry.tag,
         requestDraft.amount,
         walletAsset.decimals,
+        Date.now(),
         requestDraft.note,
       )
       if (!row) {
@@ -302,7 +321,7 @@ function ContactDetail() {
         return
       }
       await session.requests.add(row)
-      fireEvent("request_created", {
+      analytics.fireEvent("request_created", {
         source: "contact",
         amount_bucket: requestAmountBucket(row.amount),
       })
@@ -345,7 +364,11 @@ function ContactDetail() {
     )
   }
 
-  const { remind, stateOf: remindStateOf } = useRemind(tokenAddress)
+  const { remind, stateOf: remindStateOf } = useRemind(
+    session,
+    tokenAddress,
+    import.meta.env.DEV && session.page.demo.active(),
+  )
 
   // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {
@@ -389,7 +412,7 @@ function ContactDetail() {
           onClick: () => setRequestDetail({ id: m.id, step: "confirm" }),
         },
         {
-          label: REMIND_TITLE[state],
+          label: remindCopy[state],
           loading: state === "sending",
           disabled: state === "sent",
           onClick: () => remind(m.id),
@@ -772,6 +795,7 @@ function ContactDetail() {
       )}
       {depositDetail && (
         <DepositDetailModal
+          session={session}
           readsFills={readsBridgeFills(session.page.config)}
           record={depositDetail.record}
           onClose={() => setDepositDetail(undefined)}

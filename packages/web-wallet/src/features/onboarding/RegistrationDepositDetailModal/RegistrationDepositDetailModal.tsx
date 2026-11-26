@@ -1,7 +1,10 @@
 import { Modal } from "../../../ui/Modal"
 import { useEffect, useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
-import { useDepositAdmission, useDepositShown } from "../../registration/admission"
+import {
+  useDepositAdmission,
+  useDepositShown,
+} from "@obsidion/wallet-features/flows/registration/useDepositAdmission"
 import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
@@ -10,15 +13,18 @@ import {
   fundsIn,
   isTerminalRegistrationPhase,
   sipaSweepAllowed,
-  truncateMiddle,
   type PendingRegistrationRecord,
   type RegistrationStage,
   serviceStatus,
+  reservedUntil,
+  type L1ExitStage,
+  registrationOverLimit,
 } from "@obsidion/front-core"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
-import { useRegistrationStage } from "../../registration/openRegistration"
-import { useSipaRecord } from "../../sipa/useDepositWatch"
+import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
+import { useSipaRecord } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import {
   ConfirmationSheetDetailRow,
   StatusBadge,
@@ -35,53 +41,47 @@ import {
 } from "../../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
-import type { L1ExitStage } from "../../sipa/l1ExitChannels"
-import {
-  useWalletPrompt,
-  useWalletPromptStall,
-  WalletPromptOpenError,
-} from "../../../session/walletPrompt"
-import type { WalletPromptToken } from "../../../session/walletPrompt"
+import { useWalletPrompt, useWalletPromptStall } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../../deposit/WalletPromptNote/WalletPromptNote"
-import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
+import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
-import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"
+import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { GateStep } from "../../identity/PhoneSteps"
-import { reusePasskeyAccount } from "../../identity/passkeyAccount"
+import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
+import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import { failureCode, fireEvent } from "../../../lib/analytics"
-import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
-import { canManualRegistrationSweep } from "@obsidion/front-core"
-import { registrationDepositState } from "./registrationDepositState"
-import { manualRegistrationSweep } from "../../registration/registrationSweep"
-import type { RegistrationTerms } from "@obsidion/front-core"
-import { reservedUntil } from "../../registration/registrationTerms"
-import { useRegistrationRefunded } from "../../registration/registrationRecovery"
+import { failureCode, useAnalytics } from "../../../lib/analytics"
+import { canManualRegistrationSweep, registrationDepositState } from "@obsidion/front-core"
+import { manualRegistrationSweep } from "@obsidion/wallet-features/flows/registration/registrationSweep"
+import { askRules } from "../../../app/askRules"
+import type { PasskeyAttempt } from "@obsidion/front-core"
+import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
-import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
-import { useSipaProcessing } from "../../deposit/sipaProcessing"
-import { useDepositTokens } from "../../sipa/loadDepositFacts"
+import exitCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
+import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {
   DepositAddressRow,
   DepositPayBlock,
-  registrationOverLimit,
   useRegistrationFunding,
 } from "../steps/DepositAddress/DepositAddress"
 import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
+import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { PendingLimitsLink, WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../../limits/capacitySources"
+import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
 import {
   DepositLimitRows,
   type DepositTerms,
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
-import type { LimitsTopic } from "../../limits/aboutLimitsView"
-import type { RegistrationFunding } from "../../registration/registrationFunding"
-import { useSession, signedInAccount } from "../../../session/session"
-import copy from "./RegistrationDepositDetailModal.copy"
+import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
+import { useSession } from "../../../session/session"
+import type { RegistrationDepositDetail } from "@obsidion/wallet-features/flows/onboarding/useRegistrationDepositEntry"
+import copy from "@obsidion/wallet-features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
 export function registrationDepositStatus(
@@ -100,7 +100,8 @@ export function registrationDepositStatus(
 
 /** The sweep that emptied the SIPA: the record's, else the one the rail saw. */
 function useSweepTx(record: PendingRegistrationRecord) {
-  const rail = useSipaRecord(record.sipaAddress)
+  const session = useSession()
+  const rail = useSipaRecord(session, record.sipaAddress)
   return record.sweepTxHash ?? rail?.sweepTxHash
 }
 
@@ -121,43 +122,15 @@ export function RegistrationDepositDetailModal({
   feeWaived,
   pay,
   onClose,
-}: {
-  record: PendingRegistrationRecord
-  terms: RegistrationTerms | null
-  /** Undefined while the funding read is out; null when nothing reached the address. The gross row
-   *  waits for a value. */
-  funding?: RegistrationFunding | null
-  /** The relayer's cut on a sweep. Undefined until it is known; the refund verdict waits on it
-   *  rather than guessing. */
-  sweepFee?: bigint
-  /** Headline figure, as the feed row shows it: the credit the sweep produces. */
-  amount?: string
-  /** What the sender actually put at the address (gross), when known. */
-  deposited?: string
-  /** The fee the deposit covers; absent until the schedule that prices it is known. */
-  fee?: string
-  /** An earned tag's: its fee row says the tag price was waived. */
-  feeWaived?: boolean
-  /** Set while the address still needs funds: renders the pay QR + address inline. */
-  pay?: {
-    token: Address
-    chainId: number
-    total: bigint
-    tokenSymbol: string
-    kind?: RegistrationKind
-    /** The token already at the address; a top-up stays in it. */
-    heldToken?: Address
-    /** What `total` covers, for a first payment. */
-    terms?: DepositTerms
-  }
-  onClose: () => void
-}) {
+}: RegistrationDepositDetail) {
   const { l1TxUrl } = useL1Links()
-  const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
-  const depositAdmitted = useDepositAdmission(record)
-  const seen = useDepositShown(record)
-  const refunded = useRegistrationRefunded(record)
-  const stage = useRegistrationStage(record)
+  const session = useSession()
+  const feeSymbol =
+    useDepositTokens(session, "registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
+  const depositAdmitted = useDepositAdmission(session, record)
+  const seen = useDepositShown(session, record)
+  const refunded = useRegistrationRefunded(session, record)
+  const stage = useRegistrationStage(session, record)
   const { needsRefund, publishing, fundingOpen } = registrationDepositState(
     record,
     terms,
@@ -169,10 +142,10 @@ export function RegistrationDepositDetailModal({
     ? { label: copy.status.refund, badge: "pending" as const }
     : stage && registrationDepositStatus(record.tag, stage)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
-  const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
+  const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
   // The manual sweep's passkey attempt: closing the modal is the user's cancel of it.
-  const sweepAttempt = useRef<PasskeyAttemptHandle | undefined>(undefined)
+  const sweepAttempt = useRef<PasskeyAttempt<BrowserPasskey> | undefined>(undefined)
   const close = () => {
     sweepAttempt.current?.userCancelled()
     onClose()
@@ -323,9 +296,10 @@ function PayAtAddress({
     terms?: DepositTerms
   }
 }) {
-  const { network } = useSession().page.config
+  const session = useSession()
+  const { network } = session.page.config
   const decimals = tokenDecimalsForNetwork(network)
-  const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? pay.tokenSymbol
+  const feeSymbol = useDepositTokens(session, "registration")?.settlement.symbol ?? pay.tokenSymbol
   const overLimit = registrationOverLimit({
     token: pay.token,
     chainId: pay.chainId,
@@ -395,20 +369,22 @@ export function ManualSweepAction({
 }: {
   record: PendingRegistrationRecord
   /** This action's passkey attempt, held where the modal's close can mark it. */
-  attempt: MutableRefObject<PasskeyAttemptHandle | undefined>
+  attempt: MutableRefObject<PasskeyAttempt<BrowserPasskey> | undefined>
   /** Whether to say why the sweep is held; false where the surface already states the reason. */
   showReason?: boolean
 }) {
-  const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
+  const analytics = useAnalytics()
   const session = useSession()
+  const feeSymbol =
+    useDepositTokens(session, "registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const screener = useScreener()
-  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate(session)
   // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to
   // sweep, whether it is at a prompt or adopting the key this tab already holds. The close has
   // already marked that cancel; any other removal is only an unmount.
   const op = useRef<AbortController | undefined>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(
     () => () => {
       attempt.current?.unmounted()
@@ -433,7 +409,7 @@ export function ManualSweepAction({
     setStage("idle")
   }
   // Capacity gates the sweep live; recovery never waits on it.
-  const { state: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
+  const { state: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const sweepBlocked = !sipaSweepAllowed(processing)
 
   const run = async () => {
@@ -470,13 +446,16 @@ export function ManualSweepAction({
       op.current?.abort()
       op.current = new AbortController()
       const signal = op.current.signal
-      const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
+      const signIn = session.page.platform.passkey.passkeyTelemetry.begin({
+        ceremony: "unlock",
+        flow: "deposit",
+      })
       attempt.current = signIn
       const obsidionWallet = await session.wallet.ready(signal)
       const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
           obsidionWallet,
-          { session, accounts: () => signedInAccount(session) },
+          session.page.signInDeps(session),
           record.l2Address,
           undefined,
           gate,
@@ -489,10 +468,9 @@ export function ManualSweepAction({
       // The paid address (typed destination or the connected account) is only known once the
       // channel resolves, so it is screened at submit rather than in the form.
       await manualRegistrationSweep(session, record, {
-        wagmi: l1.wagmi,
+        rules: askRules,
         keys,
         ...opts,
-        pace: session.page.pace,
         screen: (a) => screener.screen(a),
         onStage,
         onNotice: setNotice,
@@ -505,7 +483,10 @@ export function ManualSweepAction({
         return
       }
       if (isGateCancelled(err) || prompt.cancelled(request)) return
-      fireEvent("action_failed", { action: "registration_deposit", code: failureCode(err) })
+      analytics.fireEvent("action_failed", {
+        action: "registration_deposit",
+        code: failureCode(err),
+      })
       if (isPasskeyPolicyError(err)) {
         setRefusal({ name: err.name, message: errorMessage(err) })
         return

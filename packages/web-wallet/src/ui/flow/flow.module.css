@@ -231,7 +231,8 @@
 
 /* The network and coin, centered between the corner buttons; the step starts below it. */
 .card.card:has(> .crumbBar) {
-  padding-top: 68px;
+  --sheet-pad-top: 68px;
+  padding-top: var(--sheet-pad-top);
 }
 .crumbBar {
   position: absolute;
@@ -287,7 +288,8 @@
 }
 @media (min-width: 641px) {
   .card.card.method:has(> .crumbBar) {
-    padding-top: 86px;
+    --sheet-pad-top: 86px;
+    padding-top: var(--sheet-pad-top);
   }
   .method > .crumbBar {
     top: 40px;
@@ -309,13 +311,19 @@
   padding: 24px 24px 20px;
   border-bottom: 1px solid rgba(var(--ink-rgb), 0.08);
 }
-/* On a phone the bar stays over the body as it scrolls (ZKM-2199). */
+/* On a phone the bar stays over the body as it scrolls, and the crumb stays between the corner
+   buttons, fixed at its static place as they are (flow-layout.css) (ZKM-2199). */
 @media (max-width: 640px) {
   .bar {
     position: sticky;
     top: 0;
     z-index: 3;
     background: var(--surface-sheet);
+  }
+  .card.card > .crumbBar {
+    position: fixed;
+    top: auto;
+    margin-top: calc(24px - var(--sheet-pad-top));
   }
 }
 /* The network and coin picker: two panes on a wide card, one view at a time on a phone. */

@@ -513,6 +513,20 @@ export function reorgEvent(
   }
 }
 
+/** Records the event a reorg outcome reports, if any. */
+export async function recordReorgOutcome(
+  notifications: Notifications,
+  outcome: ConfirmationOutcome,
+  now: () => number,
+): Promise<void> {
+  // A re-confirmation answers the failure the bell reported.
+  const failed =
+    outcome.type === "re-confirmed" ? reorgFailedId(outcome.txHash, outcome.reorgEpoch) : undefined
+  const reported = failed !== undefined && (await notifications.has(failed))
+  const event = reorgEvent(outcome, now(), (id) => reported && id === failed)
+  if (event) await notifications.record(event)
+}
+
 /** True once the views hold sources: a visitor's open on first read. */
 const opened = (sources: ReadonlyStore<NotificationSources | undefined>) =>
   derived([sources], (held) => held !== undefined)

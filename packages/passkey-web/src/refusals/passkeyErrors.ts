@@ -288,7 +288,8 @@ function unsupportedProviderMessage(
   options: UnsupportedProviderOptions,
 ): string {
   if (kind === "security-key") {
-    const lead = "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today."
+    const lead =
+      "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today."
     if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`
     return `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password.`
   }
@@ -409,7 +410,8 @@ function backupRefusalCopy(
         return {
           title: "Proton Pass's iPhone app can't make a backup passkey",
           fix: "It doesn't return the key a backup needs. Try again with iCloud Keychain or 1Password.",
-          cleanup: "If Proton Pass kept a zk.money passkey from this attempt, delete it in the app.",
+          cleanup:
+            "If Proton Pass kept a zk.money passkey from this attempt, delete it in the app.",
         }
       if (overQr)
         return {
@@ -450,9 +452,7 @@ function backupRefusalCopy(
 /** Neither candidate key was named by any anchor: nothing was written. */
 export class NoWalletForPasskeyError extends PasskeyPolicyError {
   constructor() {
-    super(
-      "Try the passkey you signed up with.",
-    )
+    super("Try the passkey you signed up with.")
     this.name = "NoWalletForPasskeyError"
   }
 }
@@ -537,21 +537,22 @@ export function isPasskeyCancelled(err: unknown): boolean {
 }
 
 /**
- * Errors thrown after the browser returned a credential: whatever the prompt saved is still there.
- * A side table rather than a property, since the browser's and an extension's errors are not ours.
+ * Marks an error thrown after the browser returned a credential: whatever the prompt saved is still
+ * there. A non-enumerable symbol property, since the browser's and an extension's errors are not
+ * ours.
  */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const written = new WeakSet<object>()
+const WRITTEN = Symbol("passkeyWritten")
 
 export function markPasskeyWritten<T>(err: T): T {
-  if (typeof err === "object" && err !== null) written.add(err)
+  if (typeof err === "object" && err !== null)
+    Reflect.defineProperty(err, WRITTEN, { value: true, configurable: true })
   return err
 }
 
 /** Whether a passkey was written before this error, or before the error it carries as `cause`. */
 export function passkeyWritten(err: unknown): boolean {
   if (typeof err !== "object" || err === null) return false
-  if (written.has(err)) return true
+  if (Object.hasOwn(err, WRITTEN)) return true
   const cause = (err as { cause?: unknown }).cause
-  return typeof cause === "object" && cause !== null && written.has(cause)
+  return typeof cause === "object" && cause !== null && Object.hasOwn(cause, WRITTEN)
 }

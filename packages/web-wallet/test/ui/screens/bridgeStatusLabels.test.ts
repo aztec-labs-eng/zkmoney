@@ -6,13 +6,13 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import {
-  WITHDRAWAL_PHASE_COPY,
   upgradeRunsOf,
   type ActivityItem,
   type SIPADepositPhase,
   type SipaDeposit,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import {
   depositAttribution,
   depositGrossFigure,

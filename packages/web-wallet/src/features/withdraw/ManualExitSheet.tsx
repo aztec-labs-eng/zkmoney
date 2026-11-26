@@ -15,15 +15,11 @@ import { useCopy } from "../../ui/hooks"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
-import type { L1ExitStage } from "../sipa/l1ExitChannels"
-import {
-  useWalletPrompt,
-  useWalletPromptStall,
-  WalletPromptOpenError,
-} from "../../session/walletPrompt"
-import type { WalletPromptToken } from "../../session/walletPrompt"
+import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPrompt"
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
+import type { L1ExitStage } from "@obsidion/front-core"
+import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
 
 const STAGE_LABEL: Record<L1ExitStage, string> = {
   "signing": "Approve the transaction in your wallet",
@@ -83,8 +79,8 @@ export function ManualExitSheet({
   onClose: () => void
 }) {
   const { page } = useSession()
-  const { config, pace } = page
-  const { l1TxUrl } = l1Links(config)
+  const { config, pace, demo } = page
+  const { l1TxUrl } = l1Links({ config, demo })
   const { copied, copy } = useCopy()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })

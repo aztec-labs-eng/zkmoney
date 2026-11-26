@@ -7,15 +7,16 @@ import {
   composeWireNameHash,
   loadRecords,
   type PendingRegistrationRecord,
+  type Session,
+  loadRegistrationTerms,
+  registrationRecordForSipa,
 } from "@obsidion/front-core"
-import { claimWith, type ClaimRequest } from "../../../src/features/onboarding/oxideOnboarding"
-import { hasDepositAdmission } from "../../../src/features/registration/admission"
-import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
-import { registrationRecordForSipa } from "../../../src/features/registration/webRegistration"
+import { claimWith, type ClaimRequest } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
+import { hasDepositAdmission } from "@obsidion/wallet-features/registration/admission"
+import { admissionRules } from "../../../src/app/askRules"
 import { setIdentity } from "../../support/identity"
-import { closeSession, type Session } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { DAI, accountRecords, earnedTerms, nameClaim } from "../../support/registrationFixtures"
 import { PAID, PAID_ASK, RANDOM } from "../../support/registrationPrices"
 import {
@@ -104,7 +105,7 @@ beforeEach(async () => {
   harness.h.sign.mockResolvedValue(randomClaim())
   harness.h.receipt.mockResolvedValue(transfer(REFUND))
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("a restart from a refund", () => {
   it("replaces the refunded commitment with the earned terms, the spent broadcast inherited", async () => {
@@ -118,7 +119,9 @@ describe("a restart from a refund", () => {
       refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(REFUND) },
       replaced: { sipaAddress: OLD, refunded: true, broadcastSpent: true },
     })
-    expect(hasDepositAdmission(openTestSession().sipaDeposits, replacement)).toBe(false)
+    expect(hasDepositAdmission(admissionRules, openTestSession().sipaDeposits, replacement)).toBe(
+      false,
+    )
     // A manual sweep needs the claim cached; the spent rail leaves no payload to send.
     expect((await session.nameClaims.get(L2))?.terms?.fee).toBe(String(RANDOM.fee))
     expect(harness.payloads.has(NEW.toLowerCase())).toBe(false)
@@ -203,7 +206,9 @@ describe("a restart from a refund", () => {
     })
     harness.h.derive.mockResolvedValue({ ...DERIVATION, sipaAddress: OLD })
     await holdAtSipa(OLD, 5n * DAI)
-    expect(hasDepositAdmission(openTestSession().sipaDeposits, current())).toBe(true)
+    expect(hasDepositAdmission(admissionRules, openTestSession().sipaDeposits, current())).toBe(
+      true,
+    )
     await pending(restart())
     expect(current()).toMatchObject({
       sipaAddress: OLD,
@@ -223,7 +228,9 @@ describe("a restart from a refund", () => {
     expect(viewedSipaDeposit(OLD)?.recoveryTxHash).toBeUndefined()
     // Once the rail reads it empty, the resumed registration asks again.
     await holdAtSipa(OLD, 0n)
-    expect(hasDepositAdmission(openTestSession().sipaDeposits, current())).toBe(false)
+    expect(hasDepositAdmission(admissionRules, openTestSession().sipaDeposits, current())).toBe(
+      false,
+    )
   })
 
   it("leaves the broadcast to the relayer rail when the refunded address never used it", async () => {

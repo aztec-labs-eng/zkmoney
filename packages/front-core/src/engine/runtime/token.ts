@@ -1,14 +1,23 @@
-import type {
-  ContractService,
-  ObsidionAccount,
-  ObsidionWallet,
-  RegisteredTeeSigner,
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import {
   TokenService,
+  type ContractService,
+  type ObsidionAccount,
+  type ObsidionWallet,
+  type RegisteredTeeSigner,
 } from "@obsidion/sdk"
 import type { TeeSignerSource } from "../../tee/teeSignerSource"
 import { logger } from "../../utils/logger"
 import { within } from "./runtime"
-import { service, valueOf, type Backoff, type Service, type ServiceState } from "./service"
+import {
+  keyedService,
+  service,
+  valueOf,
+  type Backoff,
+  type KeyedService,
+  type Service,
+  type ServiceState,
+} from "./service"
 import type { ReadonlyStore } from "../store/store"
 
 const RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
@@ -89,3 +98,25 @@ export function openToken(deps: TokenDeps): Service<TokenService> {
     },
   )
 }
+
+/** The page's token services, by account and token, over the page's wallet. */
+export type TokenServices = KeyedService<[ObsidionAccount, string], TokenService>
+
+/**
+ * One service per L2 token and account: every reader of a token shares it, so the PXE registers
+ * the token once. A new wallet builds each again. A failed create is tried again on the next call.
+ */
+export const pageTokenServices = (wallet: Service<ObsidionWallet>): TokenServices =>
+  keyedService(
+    "tokenService",
+    {
+      from: [wallet],
+      retry: "manual",
+      key: (account: ObsidionAccount, l2Token: string) => [
+        account.getAddress().toString(),
+        l2Token,
+      ],
+    },
+    ([account, l2Token], [wallet]) =>
+      TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(l2Token)),
+  )

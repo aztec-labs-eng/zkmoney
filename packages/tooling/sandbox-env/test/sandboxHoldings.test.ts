@@ -205,6 +205,7 @@ describe("a deployment with a vault", () => {
     ensDomain: "sandbox.oxide",
     ensNode: "",
     resolverGatewayUrl: "http://localhost:5070/{sender}/{data}.json",
+    resolverOperator: L1("a"),
     accountServiceUrl: "http://localhost:5060",
     fpcBeneficiary: L2("d"),
     fpcBeneficiarySalt: L2("e"),

@@ -4,7 +4,7 @@
  * keeps an inbound name grant, and old wallet keys stay until this tab holds the wallet.
  */
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PageBoot } from "../../src/app/sessionDeps"
 import type { WebBootConfig } from "../../src/config/env"
@@ -12,26 +12,27 @@ import { ACTIVE_TAB_LOCK } from "../../src/platform/storage/activeTabLifecycle"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { FakeLocks } from "../support/fakeLocks"
 
-const h = vi.hoisted(() => ({
-  app: vi.fn(),
-  store: { close: vi.fn(async () => {}) },
-  createPxeStore: vi.fn(),
-  nodeRollup: "",
-  profileRollup: "",
-  nodeDigest: undefined as string | undefined,
-  readPortal: vi.fn(),
-  reload: vi.fn(async () => {}),
-}))
+const h = vi.hoisted(() => {
+  const createPxeStore = vi.fn()
+  return {
+    app: vi.fn(),
+    store: { close: vi.fn(async () => {}) },
+    createPxeStore,
+    opfs: { createPxeStore, opfsAvailable: async () => false },
+    nodeRollup: "",
+    profileRollup: "",
+    nodeDigest: undefined as string | undefined,
+    readPortal: vi.fn(),
+    reload: vi.fn(async () => {}),
+  }
+})
 vi.mock("../../src/App", () => ({
   App: (props: unknown) => {
     h.app(props)
     return <div>Wallet ready</div>
   },
 }))
-vi.mock("../../src/platform/storage/createPxeStore", () => ({
-  createPxeStore: h.createPxeStore,
-  opfsAvailable: async () => false,
-}))
+vi.mock("@obsidion/front-core/opfs", async (load) => ({ ...(await load<object>()), ...h.opfs })) // debt-check-ignore: the base mocked web's createPxeStore.ts, now behind ./opfs
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createNode: () => ({
@@ -67,7 +68,7 @@ beforeAll(async () => {
   await import("../../src/BootGate")
 }, 60_000)
 
-beforeEach(() => {
+beforeEach(async () => {
   // The gate keeps one lifecycle per page; each test is a new page.
   vi.resetModules()
   localStorage.clear()
@@ -94,7 +95,7 @@ beforeEach(() => {
   )
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = (await import("../support/page")).pageRoot(container)
 })
 afterEach(() => {
   vi.useRealTimers()

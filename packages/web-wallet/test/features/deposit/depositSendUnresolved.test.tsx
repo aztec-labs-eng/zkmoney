@@ -1,12 +1,13 @@
 /** Guards: a hold is saved before approval, or refused; no reused address; no repeat payment. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
-import { testScreenings } from "../../support/page"
+import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
+import { defaultConfig, testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const FIRST = `0x${"a1".repeat(20)}`
@@ -14,9 +15,7 @@ const SECOND = `0x${"b2".repeat(20)}`
 
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
-)
+const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 const pool = vi.hoisted(() => ({ next: [] as string[] }))
 const gateway = {
   // An open with nothing queued stays resolving.
@@ -35,29 +34,12 @@ const loadDepositDisplayFacts = vi.hoisted(() =>
     txAmountCap: 5166n * 10n ** 18n,
   })),
 )
-vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const tokens = singleToken("0x00000000000000000000000000000000000000bb", "TEST")
   return mockLoadDepositFacts(importOriginal, () => tokens, loadDepositDisplayFacts)
 })
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-// A test's own target stands in for the registration's.
-const targeted = vi.hoisted(() => ({
-  target: undefined as import("../../../src/features/sipa/depositTarget").DepositTarget | undefined,
-}))
-vi.mock("../../../src/features/registration/registrationDepositTarget", async (importOriginal) => {
-  const real = await importOriginal<
-    typeof import("../../../src/features/registration/registrationDepositTarget")
-  >()
-  return {
-    useRegistrationDepositTarget: (
-      ...args: Parameters<typeof real.useRegistrationDepositTarget>
-    ) => {
-      const made = real.useRegistrationDepositTarget(...args)
-      return targeted.target ?? made
-    },
-  }
-})
 vi.mock("../../../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => true,
   getDesktopL1Bridge: () => ({ l1SubmitPath: "/desktop/l1-submit" }),
@@ -134,6 +116,7 @@ function Navigator() {
   return null
 }
 const { setIdentity } = await import("../../support/identity")
+const { pendingRecord, seedRegistration } = await import("../../support/registrationFixtures")
 const noClaim = () => async () => {}
 import { shortL1Addr } from "../../../src/ui/format"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
@@ -144,18 +127,22 @@ const dbs = testWalletDbs()
 const ROLLUP = sandboxProfile().shared.rollupVersion
 const openSaved = () => openWalletStore(ROLLUP, { persistent: true })
 
-const { activeNamespace, closeSession } = await import("../../../src/session/session")
+const { activeNamespace } = await import("../../../src/session/session")
 const { testCore } = await import("../../support/page")
 const { openTestSession } = await import("../../support/session")
 const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
 beforeEach(
   () =>
-    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
-      .ready,
+    openTestSession({
+      capacity: capacityFake,
+      wallet: {},
+      contractService: {},
+      sipaAddresses: gateway,
+    }).registrations.ready,
 )
 /** The address as discovery recorded it: its own casing, not the pool's. */
 const FIRST_RECORDED = FIRST.toUpperCase().replace("0X", "0x")
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("DepositScreen after an unresolved desktop send", () => {
   let container: HTMLDivElement
@@ -202,7 +189,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await act(async () => root.unmount())
     await closeWalletStore()
     await openSaved()
-    root = createRoot(container)
+    root = pageRoot(container)
     await render()
   }
   const openSheet = async (address = FIRST) => {
@@ -221,10 +208,11 @@ describe("DepositScreen after an unresolved desktop send", () => {
     )
   /** Copies in the address sheet and waits out the copied feedback, so the sheet waits for funds. */
   const copyAndWait = async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
     try {
       await act(async () => byTestId("deposit-copy")!.click())
-      await act(async () => void (await vi.advanceTimersByTimeAsync(2000)))
+      // The copied note ends on the first Page clock second past its two.
+      await act(async () => void (await vi.advanceTimersByTimeAsync(COPIED_MS + 1_000)))
     } finally {
       vi.useRealTimers()
     }
@@ -247,7 +235,9 @@ describe("DepositScreen after an unresolved desktop send", () => {
     `${activeNamespace(testCore().device).prefix}acct/unresolved-send/send`
   /** Another send's hold, saved after this screen mounted. */
   const holdOther = (send: { address: string; at: number; submission: string }) =>
-    act(() => openTestSession().unresolvedSends.apply({ type: "held", send }))
+    act(() =>
+      openTestSession({ capacity: capacityFake }).unresolvedSends.apply({ type: "held", send }),
+    )
 
   beforeEach(async () => {
     // Copy hands the sheet to the waiting state only when the clipboard took the address.
@@ -260,9 +250,13 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await closeWalletStore()
     await openSaved()
     // The session reads the database just opened.
-    closeSession()
-    await openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
-      .ready
+    closeTestSession()
+    await openTestSession({
+      capacity: capacityFake,
+      wallet: {},
+      contractService: {},
+      sipaAddresses: gateway,
+    }).registrations.ready
     // Discovery records every published address before anything is sent to it.
     await seedSipaDeposit({
       sipaAddress: FIRST_RECORDED as `0x${string}`,
@@ -281,12 +275,11 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
   afterEach(async () => {
     dbs.onApply = undefined
     await act(async () => root.unmount())
-    targeted.target = undefined
     container.remove()
   })
 
@@ -501,18 +494,19 @@ describe("DepositScreen after an unresolved desktop send", () => {
   }
 
   it("ends the screen when a registration's sent detail closes, so its deposit is not asked again", async () => {
-    const fee = 5n * 10n ** 17n
-    targeted.target = {
-      kind: "registration",
-      address: { address: SECOND as Hex, name: "alice" },
-      fee,
-      floor: fee + 1n,
-      ask: 10n ** 18n,
-      onFunded: () => {},
-      onShown: () => {},
-    }
+    await seedRegistration(
+      pendingRecord({
+        tag: "alice",
+        l2Address: L2_ADDRESS,
+        l1ChainId: defaultConfig.l1ChainId,
+        sipaAddress: SECOND,
+      }),
+    )
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
     await renderRouted()
-    await openSheet(SECOND)
+    // The registration's landing sends from a wallet straight to its own address.
+    await act(async () => byTestId("deposit-connect-link")!.click())
+    expect(byTestId("fund-sheet")!.dataset.address).toBe(SECOND)
     await click("sent")
     await closeTop()
     expect(byTestId("home")).not.toBeNull()

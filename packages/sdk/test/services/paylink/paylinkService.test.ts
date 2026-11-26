@@ -5,6 +5,7 @@ import {
   PaylinkService,
 } from "../../../src/services/paylink/PaylinkService.js"
 import { derivePaylinkKeys } from "../../../src/services/paylink/escrow/paylinkKeys.js"
+import { encodePaylinkInline } from "../../../src/services/paylink/link/paylinkInlineCodec.js"
 import { buildTransferMetaForSend } from "../../../src/services/token/transferMeta.js"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
@@ -22,8 +23,8 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 describe("PaylinkService Encryption and URL Tests", () => {
   const bare = () => new PaylinkService(null as never, null as never, null as never, null as never)
 
-  describe("serverless link (generate + parse)", () => {
-    it("generates an inline link and parses it back to the original params", async () => {
+  describe("serverless link (parse)", () => {
+    it("parses an inline link back to the original params", async () => {
       const keys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
       const params = {
         secret: Fr.random(),
@@ -35,10 +36,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
         escrowTagSecret: Grumpkin.generator,
       }
 
-      const url = await bare().generatePaymentLink(params)
-
-      expect(url).toContain("paylink.zk.money/claim#")
-      expect(url.split("#")).toHaveLength(2)
+      const url = `https://wallet.zk.money/link#${encodePaylinkInline(params)}`
 
       const parsed = await PaylinkService.parsePaylinkUrl(url)
       expect(parsed.secret.toString()).toBe(params.secret.toString())
@@ -50,9 +48,9 @@ describe("PaylinkService Encryption and URL Tests", () => {
     })
 
     it("throws on a URL with no fragment", async () => {
-      await expect(
-        PaylinkService.parsePaylinkUrl("https://paylink.zk.money/claim"),
-      ).rejects.toThrow("Invalid paylink URL format")
+      await expect(PaylinkService.parsePaylinkUrl("https://wallet.zk.money/link")).rejects.toThrow(
+        "Invalid paylink URL format",
+      )
     })
   })
 

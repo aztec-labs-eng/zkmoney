@@ -19,7 +19,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react"
 import { createPortal } from "react-dom"
 import { serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { profiler, type ProfileReport, type ProfileRecord, type Category } from "./index"
+import { Profiler, type ProfileReport, type ProfileRecord, type Category } from "./index"
 import { useSession } from "../session/session"
 import { useDomEffect } from "../ui/useDomEffect"
 
@@ -1012,7 +1012,15 @@ function SummaryTable({ report, minDuration }: { report: ProfileReport; minDurat
 
 // ─── Full-screen profile page ────────────────────────────────────────────────
 
-function ProfilePage({ report, onClose }: { report: ProfileReport; onClose: () => void }) {
+function ProfilePage({
+  profiler,
+  report,
+  onClose,
+}: {
+  profiler: Profiler
+  report: ProfileReport
+  onClose: () => void
+}) {
   const [minDuration, setMinDuration] = useState(0.5)
 
   useDomEffect(() => {
@@ -1112,26 +1120,29 @@ function EnvChips({ report }: { report: ProfileReport }) {
 // ─── Main panel — compact pill ──────────────────────────────────────────────
 
 export function ProfilePanel() {
+  const [profiler] = useState(
+    () => (window as unknown as { __profiler?: Profiler }).__profiler ?? new Profiler(),
+  )
   const [recording, setRecording] = useState(false)
   const [report, setReport] = useState<ProfileReport | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const session = useSession()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     void profiler.install(session.page.config)
     // The same handle the panel drives, for scripted recordings from the console or a Playwright
     // run: `__profiler.start()` / `.stop()` around a flow, `.download(report)` to save it.
     ;(window as unknown as { __profiler: typeof profiler }).__profiler = profiler
-  }, [session.page.config])
+  }, [profiler, session.page.config])
 
   // instrumentWallet is idempotent per wallet instance, so a re-render cannot double-wrap.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!walletBuilt) return
     void session.wallet.ready().then((wallet) => profiler.instrumentWallet(wallet))
-  }, [session, walletBuilt])
+  }, [profiler, session, walletBuilt])
 
   const handleToggle = useCallback(() => {
     if (recording) {
@@ -1143,7 +1154,7 @@ export function ProfilePanel() {
       setRecording(true)
       setReport(null)
     }
-  }, [recording])
+  }, [profiler, recording])
 
   return (
     <>
@@ -1190,7 +1201,9 @@ export function ProfilePanel() {
         )}
       </div>
 
-      {fullscreen && report && <ProfilePage report={report} onClose={() => setFullscreen(false)} />}
+      {fullscreen && report && (
+        <ProfilePage profiler={profiler} report={report} onClose={() => setFullscreen(false)} />
+      )}
     </>
   )
 }

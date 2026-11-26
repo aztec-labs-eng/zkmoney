@@ -1,15 +1,15 @@
 /** Guards: copy and scan wait on the fee; the row's own fee, cap and bucket; failed reads show. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
-import { testScreenings } from "../../support/page"
+import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
-const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
+const MANIFEST_TOKEN = vi.hoisted(() => "0x00000000000000000000000000000000000000bb" as Hex)
 const primed = { tuple: { token: MANIFEST_TOKEN } as never }
 
 const loadDepositDisplayFacts = vi.hoisted(() => vi.fn())
@@ -31,14 +31,12 @@ const capacity = vi.hoisted(() => ({
   epoch: 0,
   rowTokens: [] as (string | undefined)[],
 }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
-)
+const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
 // The sandbox's one coin, or a case's own table.
-vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mockLoadDepositFacts, pinnedSavingsRowTokens, singleToken, twoRowTokens } = await import(
     "../../support/depositTokens"
   )
@@ -62,7 +60,7 @@ const { DepositScreen } = await import("../../../src/features/deposit/DepositScr
 const noClaim = () => async () => {}
 const { setIdentity } = await import("../../support/identity")
 const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
-import * as copy from "../../../src/features/limits/limitsCopy"
+import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 import { ROW_USDC } from "../../support/depositTokens"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
 
@@ -73,14 +71,18 @@ const FACTS = {
   txAmountCap: 5166n * 10n ** 18n,
 }
 
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
-    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway, primed })
-      .registrations.ready,
+    openTestSession({
+      capacity: capacityFake,
+      wallet: {},
+      contractService: {},
+      sipaAddresses: gateway,
+      primed,
+    }).registrations.ready,
 )
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("DepositScreen limits in the address sheet", () => {
   let container: HTMLDivElement
@@ -149,7 +151,7 @@ describe("DepositScreen limits in the address sheet", () => {
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {

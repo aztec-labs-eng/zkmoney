@@ -156,6 +156,7 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   if (!deployed) {
     origin = await matchDeployArgs(deps.deployment, record.sipaAddress)
     if (!origin) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
         "This deposit's address has not been deployed yet, and its deployment details could not " +
           "be reconstructed. The funds are safe at the deposit address.",
@@ -182,6 +183,7 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   logger.log(`[sipaRecovery] recovery tx ${hash} sent — awaiting receipt`)
   const confirmed = await deps.waitForReceipt(hash)
   if (!confirmed) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`recovery transaction ${hash} reverted`)
   }
   // The record names the token the recovery moved; what it displayed may have been another token
@@ -207,6 +209,7 @@ async function signRecovery(
 ): Promise<Recovery> {
   const { record } = deps
   const nonceBytes = deps.makeNonce?.() ?? crypto.getRandomValues(new Uint8Array(32))
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (nonceBytes.length !== 32) throw new Error("Recovery nonce must be 32 bytes")
   const nonce = `0x${Buffer.from(nonceBytes).toString("hex")}` as Hex
   const common = { sipa: record.sipaAddress, target: deps.target, token, nonce }
@@ -214,8 +217,10 @@ async function signRecovery(
     const account = record.origin.recoveryAccount
     const commitment = deriveRecoveryCommitment(messageSecret, EthAddress.fromString(account))
     if (commitment.toString().toLowerCase() !== record.origin.recoveryCommitment.toLowerCase()) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("Recovery account does not match the SIPA commitment")
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!deps.signAccount) throw new Error("Account recovery signer is unavailable")
     const chainId = BigInt(deps.chainId)
     const signature = await deps.signAccount(
@@ -234,6 +239,7 @@ async function signRecovery(
   }
   const derivedAddress = deriveRecoveryAddress(deps.stealthKey.publicKey, messageSecret)
   if (derivedAddress.toString() !== record.recoveryAddress.toLowerCase()) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "derived recovery address does not match the SIPA's — wrong stealth key for this deposit",
     )

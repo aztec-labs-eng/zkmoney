@@ -1,6 +1,6 @@
 // @vitest-environment node
 // One `passkey_ceremony` per sign-in, read from what the sign-in returned or threw.
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { StoredAddressMismatchError } from "@obsidion/front-core"
 import {
   createPasskeyTelemetry,
@@ -8,11 +8,12 @@ import {
   type PasskeyRequestScope,
   type PasskeyTelemetry,
 } from "@obsidion/passkey-web"
-import {
-  openSignInFlow,
-  SIGN_IN_IO,
-} from "../../../src/features/onboarding/EnterAppScreen/signInFlow"
-import { passkeyTelemetry } from "../../../src/lib/passkeyTelemetry"
+import { openSignInFlow, signInIo } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
+import { browserHost } from "../../../src/app/browserHost"
+import { currentSession } from "../../../src/session/currentSession"
+import { signInDeps } from "../../../src/app/signInDeps"
+import { browserIdentityMap } from "../../../src/platform/browserPlatform"
+import { testAnalytics } from "../../support/analytics"
 import { seedDeviceKeys } from "../../support/page"
 import { passkeyTelemetryHarness, type HeldRequest } from "../../support/passkeyTelemetryHarness"
 import {
@@ -26,6 +27,8 @@ import {
   unknownResult,
 } from "../../support/signIn"
 import { signInSuite } from "../../support/signInFlow"
+import { askRules } from "../../../src/app/askRules"
+import { testDemo } from "../../support/demo"
 
 const open = signInSuite()
 let events: PasskeyCeremonyProps[]
@@ -55,7 +58,13 @@ async function arrive(search = "", prepare: (opened: Opened) => void = () => {})
   const io = { ...opened.io, telemetry: () => telemetry }
   const params = new URLSearchParams(search)
   const flow = openSignInFlow(
-    { session: opened.session, origin: "http://localhost:3000", io: io as never },
+    {
+      session: opened.session,
+      signIn: signInDeps(opened.session),
+      origin: "http://localhost:3000",
+      rules: askRules,
+      io: io as never,
+    },
     () => ({ navigate: opened.navigate, params, gate: opened.gate }),
   )
   flow.start(opened.ended.signal)
@@ -84,7 +93,15 @@ const held = (opened: Opened) => {
 
 describe("the sign-in's own IO", () => {
   it("reports to the page's passkey telemetry", () => {
-    expect(SIGN_IN_IO.telemetry()).toBe(passkeyTelemetry)
+    const analytics = testAnalytics()
+    const begin = vi.spyOn(analytics.passkeys.tracker, "begin")
+    const io = signInIo({
+      ...browserHost(currentSession(), analytics, testDemo()),
+      identityMap: browserIdentityMap,
+    })
+    io.telemetry().begin({ ceremony: "sign_in", flow: "enter" })
+    expect(begin).toHaveBeenCalledWith({ ceremony: "sign_in", flow: "enter" })
+    begin.mockRestore()
   })
 })
 

@@ -1,6 +1,11 @@
-import { type PasskeyReportEnv, isWedgedTabError, passkeyReportEnvFor } from "@obsidion/passkey-web"
-import { passkeyTelemetry } from "../lib/passkeyTelemetry"
-import { sponsorshipErrorCopy } from "../features/allowance/sponsorshipError"
+import {
+  type PasskeyReportEnv,
+  type PasskeyTelemetry,
+  isWedgedTabError,
+  passkeyReportEnvFor,
+} from "@obsidion/passkey-web"
+import { LIMITS_DOCS_URL } from "../lib/links"
+import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { errorCopy } from "./catalog"
 
@@ -40,16 +45,16 @@ let listener: ((payload: ErrorModalPayload) => void) | null = null
 let pending: ErrorModalPayload[] = []
 const MAX_PENDING = 3
 
+/** The host adds the device and passkey provider as it receives the payload. */
 export function showErrorModal(raised: Omit<ErrorModalPayload, "env">): void {
-  const payload = { ...raised, env: reportEnv() }
-  if (listener) listener(payload)
-  else if (pending.length < MAX_PENDING) pending.push(payload)
+  if (listener) listener(raised)
+  else if (pending.length < MAX_PENDING) pending.push(raised)
 }
 
 /** The device and passkey provider a report sends; undefined when they can't be described. */
-export function reportEnv(): PasskeyReportEnv | undefined {
+export function reportEnv(tracker: PasskeyTelemetry): PasskeyReportEnv | undefined {
   try {
-    return passkeyReportEnvFor(passkeyTelemetry.snapshot())
+    return passkeyReportEnvFor(tracker.snapshot())
   } catch {
     return undefined
   }
@@ -85,7 +90,8 @@ export function showReportableError(
   }
   const sponsorship = sponsorshipErrorCopy(raw, context)
   if (sponsorship) {
-    showErrorModal({ ...sponsorship, context })
+    const { link, ...words } = sponsorship
+    showErrorModal({ ...words, ...(link && { link: { ...link, href: LIMITS_DOCS_URL } }), context })
     return
   }
   if (isWedgedTabError(raw)) {

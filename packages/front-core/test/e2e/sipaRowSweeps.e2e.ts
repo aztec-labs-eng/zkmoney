@@ -24,7 +24,6 @@ import {
   DEPOSIT_SWEEP_GAS_CEILING,
   ForwardingTableAbi,
   OxidePortalAbi,
-  OxidePortalContract,
   addForwardingTableFactories,
   deployDepositSIPAFactory,
   setSweepGasCeiling,
@@ -55,7 +54,6 @@ import {
   EcdsaK256AlphaAuthProvider,
   OxideTokenContract,
   SipaSelfResolver,
-  TokenService,
   assertSubsidySweepsSipa,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -69,6 +67,7 @@ import {
   type SipaSweepRoute,
 } from "@obsidion/sdk"
 import { readSweepEvents } from "../../../sdk/test/utils/oxide/sipaSweeps.js"
+import { shareStackTokenImmutables } from "../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 import {
   setupAdditionalPXE,
   setupTest,
@@ -84,7 +83,6 @@ import {
   setupClaimFPC,
 } from "../../../sdk/test/utils/claimFpc/claimFpcFixture.js"
 import { getChainTimestamp } from "../../../sdk/test/utils/index.js"
-import { readOxideTokenImmutables } from "@oxide/oxide-client/token_registration.js"
 import { sipaSweepRoutes } from "../../src/oxide/sipaSweepRoutes"
 import { claimSipaDeposits, type SipaClaimDeps } from "../../src/oxide/sipaClaim"
 import { scanSipaDeposits, type SipaScanDeps } from "../../src/oxide/sipaScan"
@@ -331,17 +329,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     table = await readDeploymentTable(l1, deployment)
     expect(table.rows.length).toBeGreaterThanOrEqual(2)
     // As the wallet does: a token's immutables come off its portal, and every token call reads them.
-    const portals = new Map(
-      deployment.bridges.map((b) => [
-        AztecAddress.fromStringUnsafe(b.l2Token).toString(),
-        b.portal,
-      ]),
-    )
-    TokenService.setImmutablesSource(async (address) =>
-      readOxideTokenImmutables(
-        new OxidePortalContract(l1 as never, portals.get(address.toString()) as Address),
-      ),
-    )
+    shareStackTokenImmutables(l1, ...deployment.bridges)
 
     setup = await setupTest()
     recipientKeys = { secret: Fr.random(), salt: Fr.random() }
@@ -401,11 +389,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
       tokenServiceFor: async (l2Token) => {
         const token = await notifier(wallet, l2Token)
         // As the wallet's token service does: every token function reads the stored immutables.
-        await TokenService.ensureImmutablesStored(
-          wallet as never,
-          setup.contractService,
-          token.address,
-        )
+        await wallet.ensureTokenImmutablesStored(setup.contractService, token.address)
         return {
           claimSweptDeposit: async (p) => {
             await token.methods

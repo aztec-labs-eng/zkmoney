@@ -49,40 +49,44 @@ import {
   type Transaction,
   WalletError,
   serviceStatus,
+  settlementDecimals,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../../session/contacts"
-import { useActionGuard } from "../../../features/actionGate"
-import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import type { LinkOrigins } from "@obsidion/front-core"
+import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
-import { declineRequestById } from "../../../features/contacts/requestActions"
-import { useRemind, type RemindState } from "../../../features/contacts/useRemind"
+import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
+import type { RemindState } from "@obsidion/wallet-features/contacts/remind"
+import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
 import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
-import { settlementDecimals, useDepositTokens } from "../../../features/sipa/loadDepositFacts"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
-import { acrossBridge } from "../../../session/walletChains"
-import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
-import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
+import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
-import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import {
   useRegistrationDepositEntry,
   type RegistrationDepositEntry,
-} from "../../../features/onboarding/useRegistrationDepositEntry"
+} from "@obsidion/wallet-features/flows/onboarding/useRegistrationDepositEntry"
 import { LinkRecoverModal } from "../../../features/paylink/LinkRecoverModal"
-import { usePaylinkDeps } from "../../../features/paylink/usePaylinkDeps"
+import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { CancelRequestLinkModal } from "../../../features/requests/CancelRequestLinkModal"
 import { IncomingRequestDetailModal } from "../../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
-import { moveFinalizeDeployment } from "../../../features/savings/movesSession"
-import { ledgerNote } from "../../../features/savings/savingsLine"
-import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
+import { moveFinalizeDeployment } from "@obsidion/wallet-features/flows/savings/movesSession"
+import { ledgerNote } from "@obsidion/front-core"
+import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
-import { useHoldingPrices } from "../../../features/savings/useSavings"
+import { useHoldingPrices } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
-import { useWithdrawals } from "../../../features/withdraw/useWithdrawals"
+import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitModal"
 import { writeClipboard } from "../../hooks"
 import { usdFigure } from "../../format"
@@ -102,11 +106,15 @@ import {
   rowView,
   type RowItem,
   type ActivityRowView,
+  DETECTING_AMOUNT,
 } from "../../screens/activityView"
+import { formatTokenAmount } from "../../../features/deposit/DepositTermsRows/DepositTermsRows"
 import copy from "../ActivityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 const hashOf = (item: RowItem) => (item.kind === "link" ? item.link.txHash : item.tx.txHash)
 
@@ -193,6 +201,8 @@ export interface ActivityHost {
   copyLink(id: string, url: string): void
   /** The page's network, which names the short-link host. */
   network: Network
+  /** The origins a row's shared link opens on. */
+  links: LinkOrigins
   /** The profile's L1. */
   l1ChainId: number
   /** A bridge chain's name from the profile; empty for a chain it does not list. */
@@ -255,28 +265,31 @@ export function ActivityDetailHost({
   rows?: ReadonlyStore<RecordSet<Transaction>>
 }) {
   const navigate = useNavigate()
-  const guard = useActionGuard()
-  const pauseForMove = useBalanceMovingPause()
   const session = useSession()
+  const guard = useActionGuard(session, session.page.demo.active())
+  const pauseForMove = useBalanceMovingPause(session)
   const tokenAddress = useStore(session.mainToken)?.address
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const { contacts } = useContactDirectory()
-  const paylinkDeps = usePaylinkDeps()
-  const { checkAgain } = useWithdrawals()
+  const paylinkDeps = usePaylinkDeps(session)
+  const { checkAgain } = useWithdrawals(session)
   const savingsLine = useStore(session.savingsLine)
-  const holdingPrices = useHoldingPrices()
+  const holdingPrices = useHoldingPrices(session)
   const movePrice = (holdingId: string | undefined) =>
     holdingId === undefined ? undefined : holdingPrices.get(holdingId)
   const settleTask = session.tasks.settleMoves
   const recoverable = useStore(session.recoverableRails)
   const runnable = useStore(session.runnableRails)
-  const depositTokens = useDepositTokens()
+  const depositTokens = useDepositTokens(session)
   const upgradePricing = useStore(session.upgradePricing)
-  const timing = useSavingsMoveTiming()
+  const timing = useSavingsMoveTiming(session)
   const { wallClock } = useSession().page
   const now = useStore(wallClock)
-  const registrationDeposit = useRegistrationDepositEntry()
+  const registrationDeposit = useRegistrationDepositEntry(session, {
+    detecting: DETECTING_AMOUNT,
+    formatTokenAmount,
+  })
   const savedWallets = useSavedL1Wallets(Infinity)
   // A just-created paylink or a tapped notification lands here with its row key in router state;
   // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
@@ -327,17 +340,21 @@ export function ActivityDetailHost({
   // flash on the one row that was clicked.
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null)
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => () => clearTimeout(copiedTimer.current), [])
   const copyLink = useCallback(async (id: string, url: string) => {
     if (!(await writeClipboard(url))) return
     setCopiedLinkId(id)
     clearTimeout(copiedTimer.current)
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
     copiedTimer.current = setTimeout(() => setCopiedLinkId(null), 2000)
   }, [])
 
-  const { remind, stateOf } = useRemind(tokenAddress)
+  const { remind, stateOf } = useRemind(
+    session,
+    tokenAddress,
+    import.meta.env.DEV && session.page.demo.active(),
+  )
   const requests = feed.csv.requests
   const requestById = (id: string) => requests.find((r) => r.id === id)
   const send = (request: PaymentRequest) =>
@@ -376,7 +393,7 @@ export function ActivityDetailHost({
     setSheet({ exit: { kind: "deposit", record, ...offer } })
   }
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     const notice = routedText ? { text: routedText, staleOn: routedStale } : undefined
     const settle = (target: DetailTarget, withNotice: DetailNotice | undefined = notice) => {
@@ -419,7 +436,7 @@ export function ActivityDetailHost({
 
   // The savings ledger's figure may be off: the console says why, once per change.
   const ledgerOff = ledgerNote(savingsLine)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (ledgerOff) console.info(`[savings] earnings: ${ledgerOff}`)
   }, [ledgerOff])
@@ -459,6 +476,7 @@ export function ActivityDetailHost({
     shareLink,
     copyLink: (id, url) => void copyLink(id, url),
     network: session.network,
+    links: session.page.platform.links,
     l1ChainId: session.page.config.l1ChainId,
     chainName: (chainId) =>
       acrossBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name ?? "",
@@ -516,6 +534,7 @@ export function ActivityDetailHost({
           return (
             <FreshWithdrawalDetailModal
               group={group}
+              now={now}
               notice={detailNoticeFor(notice, { phase: worstWithdrawalPhase(group) })}
               onViewLeg={(record) => open({ kind: "withdrawal", id: record.localId })}
               onClose={close}
@@ -535,6 +554,7 @@ export function ActivityDetailHost({
         return (
           <WithdrawalDetailModal
             record={record}
+            now={now}
             intent={intent}
             amount={withdrawalHeroAmount(record, fee)}
             fee={fee}
@@ -619,6 +639,7 @@ export function ActivityDetailHost({
           savedWallets.find((w) => w.address.toLowerCase() === bridgeIn.depositor.toLowerCase())
         return (
           <DepositDetailModal
+            session={session}
             readsFills={readsBridgeFills(session.page.config)}
             record={record}
             bridgeIn={

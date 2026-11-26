@@ -211,8 +211,8 @@ describe("wallet edge to ingest", () => {
       { event: "campaign_reminder_clicked", ...wallet, props: { source: "email" } },
     ],
     [
-      "the paylink landing beacon",
-      { event: "paylink_landing_view", platform: "paylink-web", props: { path: "/claim" } },
+      "a marketing page ping",
+      { event: "marketing_landing_view", platform: "marketing-web", props: { source: "direct" } },
     ],
   ])("keeps %s free of geography", async (_, body) => {
     const props = (body as { props?: Record<string, unknown> }).props

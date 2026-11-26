@@ -9,7 +9,8 @@ import {
   resolveWalletProfileDocument,
   type FeaturesDocument,
 } from "@obsidion/config-client"
-import { useLeavingLosesTransaction } from "../features/operations/operations"
+import { useLeavingLosesTransaction } from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useOpenSession } from "../session/session"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { Modal, PageModal, PageModalPanel } from "../ui/Modal"
 import { assertProfilePolicy, parseNetwork } from "../config/profilePolicy"
@@ -166,7 +167,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
   const [savedDraft] = useState(
     () => !!PROFILE_URL && configDraft(spec.kind, PROFILE_URL) !== undefined,
   )
-  const losesTransaction = useLeavingLosesTransaction()
+  const losesTransaction = useLeavingLosesTransaction(useOpenSession())
 
   const selectText = () => {
     userSelectedText.current = true
@@ -274,6 +275,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     let url: URL
     try {
       url = new URL(sourceUrl.trim(), location.href)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!sourceUrl.trim() || !["http:", "https:"].includes(url.protocol)) throw new Error()
     } catch {
       setUrlError(words.enterUrl)

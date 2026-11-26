@@ -208,6 +208,8 @@ interface SandboxDeploymentMeta {
   ensDomain: string
   ensNode: string
   resolverGatewayUrl: string
+  /** The resolver operator's record owner. */
+  resolverOperator: string
   accountServiceUrl: string
   fpcBeneficiary: string
   fpcBeneficiarySalt: string
@@ -358,6 +360,7 @@ export function sandboxDeployment(
     ensDomain: meta.ensDomain,
     ensNode: meta.ensNode,
     resolverGatewayUrl: meta.resolverGatewayUrl,
+    resolverOperator: meta.resolverOperator,
     accountServiceUrl: meta.accountServiceUrl,
   }
   return bridges.map((bridge) => ({
@@ -399,6 +402,7 @@ const MUTABLE_FIELDS = new Set([
   "enclaveUrl",
   "pcr0",
   "resolverGatewayUrl",
+  "resolverOperator",
   "accountServiceUrl",
   "relayerAddress",
   "firstProverProofSubmitter",

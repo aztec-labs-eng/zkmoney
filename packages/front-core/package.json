@@ -22,6 +22,11 @@
       "source": "./src/assets/index.ts",
       "types": "./dist/assets/index.d.ts",
       "default": "./dist/assets/index.js"
+    },
+    "./opfs": {
+      "source": "./src/opfs/index.ts",
+      "types": "./dist/opfs/index.d.ts",
+      "default": "./dist/opfs/index.js"
     }
   },
   "private": true,

@@ -1,7 +1,7 @@
 /**
  * The chrome every cutover screen shares (Figma "Migration" page): the page frame with its top bar,
- * the sheet, and the cards, pills, banners, ring and stepper the screens compose. Presentational
- * only: nothing here reads the wallet.
+ * the sheet, and the cards, pills, banners, ring and stepper the screens compose. Presentational,
+ * but for the account pill's logout prompt, which reads whether the open session sends a transaction.
  */
 import { useRef, useState, type ReactNode } from "react"
 import {
@@ -19,20 +19,9 @@ import { TipRow } from "../../ui/TipRow"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { usePickerDismiss } from "../../ui/usePickerDismiss"
+import { useOpenSession } from "../../session/session"
+import type { CutoverAccount } from "@obsidion/wallet-features/flows/cutover/cutoverAccount"
 import "./cutover.css"
-
-/** What the pill's menu signs out with: held behind its own ask while a registration lands. */
-export interface CutoverLogout {
-  blocked: () => boolean
-  run: () => Promise<void>
-}
-
-export interface CutoverAccount {
-  /** The tag without its "@". */
-  tag: string
-  /** With one, the pill opens the menu with Logout. */
-  logout?: CutoverLogout
-}
 
 function PillBody({ account, phone }: { account: CutoverAccount; phone: boolean }) {
   return (
@@ -55,6 +44,7 @@ function PillBody({ account, phone }: { account: CutoverAccount; phone: boolean 
 export function AccountPill({ account, phone }: { account: CutoverAccount; phone: boolean }) {
   const [open, setOpen] = useState(false)
   const [prompt, setPrompt] = useState<null | "confirm" | "blocked">(null)
+  const session = useOpenSession()
   const anchor = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   usePickerDismiss(open, setOpen, anchor, trigger)
@@ -102,7 +92,9 @@ export function AccountPill({ account, phone }: { account: CutoverAccount; phone
       {prompt === "blocked" && (
         <LogoutBlockedModal onClose={() => setPrompt(null)} onConfirm={run} />
       )}
-      {prompt === "confirm" && <LogoutModal onClose={() => setPrompt(null)} onConfirm={run} />}
+      {prompt === "confirm" && (
+        <LogoutModal session={session} onClose={() => setPrompt(null)} onConfirm={run} />
+      )}
     </div>
   )
 }

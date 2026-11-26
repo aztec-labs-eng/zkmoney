@@ -2,10 +2,14 @@ import { useState, type ReactNode } from "react"
 import { BrandLockup } from "../../ui/BrandLockup"
 import { EndpointsModal, customEndpointsLabel } from "../../ui/EndpointsModal"
 import { useEndpointsHeld } from "../../session/endpointsHold"
+import { useOpenSession } from "../../session/session"
+import type { Session } from "@obsidion/front-core"
 import { usePxeBoot, type BootPage } from "../../ui/PxeBoot"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import inviteGradient from "../../assets/onboarding/invite-gradient.svg"
 import landingGradient from "../../assets/onboarding/landing-gradient.svg"
+
+type ChromePage = BootPage & Pick<Session["page"], "endpointHolds">
 
 /**
  * Full-bleed invitation frame (ULT-667): the designed gradient canvas, top bar with
@@ -28,7 +32,7 @@ export function InvitationChrome({
   landing?: boolean
   /** The early-access pill; off for pages that are not an invitation (the 404). */
   pill?: boolean
-  page: BootPage
+  page: ChromePage
   children: ReactNode
 }) {
   const phone = usePhoneLayout()
@@ -61,10 +65,11 @@ export function InvitationChrome({
  * The way to the endpoint editor before sign-in, where Settings is out of reach. Saving reloads the
  * page, so it is disabled while the PXE boots or a screen holds it.
  */
-function EndpointsPill({ page }: { page: BootPage }) {
+function EndpointsPill({ page }: { page: ChromePage }) {
   const { config } = page
   const [open, setOpen] = useState(false)
-  const held = useEndpointsHeld()
+  const held = useEndpointsHeld(page.endpointHolds)
+  const session = useOpenSession()
   const { bootStatus } = usePxeBoot(page)
   const label = customEndpointsLabel(config.endpoints)
   return (
@@ -78,7 +83,7 @@ function EndpointsPill({ page }: { page: BootPage }) {
       >
         {(label ?? "Endpoints").toUpperCase()}
       </button>
-      {open && <EndpointsModal config={config} onClose={() => setOpen(false)} />}
+      {open && <EndpointsModal session={session} config={config} onClose={() => setOpen(false)} />}
     </>
   )
 }

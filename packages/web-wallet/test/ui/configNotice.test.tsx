@@ -3,9 +3,10 @@
  * the guard is pinned here.
  */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { startTabBoundOperation } from "../support/operations"
+import { startTabBoundOperation, testSession } from "../support/operations"
+import { pageRoot } from "../support/page"
 import { BakedProfileNotice } from "../../src/ui/ConfigNotice"
 
 let container: HTMLDivElement
@@ -14,7 +15,7 @@ let root: Root
 beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(async () => {
@@ -26,7 +27,13 @@ it("cannot reload over a running proof", async () => {
   const reload = vi.fn()
   const end = await startTabBoundOperation()
   await act(async () => {
-    root.render(<BakedProfileNotice publishedAt="2026-08-12T00:00:00.000Z" reload={reload} />)
+    root.render(
+      <BakedProfileNotice
+        publishedAt="2026-08-12T00:00:00.000Z"
+        reload={reload}
+        session={testSession()}
+      />,
+    )
   })
   const button = container.querySelector("button")!
   expect(button.disabled).toBe(true)

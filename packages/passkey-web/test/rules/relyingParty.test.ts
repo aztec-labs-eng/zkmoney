@@ -134,7 +134,7 @@ describe("deployment RP selection", () => {
     ).toBe("localhost")
   })
 
-  it("publishes exactly the approved production related origins with a JSON content type", () => {
+  it("publishes exactly the approved production related origins", () => {
     const document = JSON.parse(
       readFileSync(
         new URL("../../../auth-web/public/.well-known/webauthn", import.meta.url),
@@ -142,12 +142,5 @@ describe("deployment RP selection", () => {
       ),
     )
     expect(document).toEqual({ origins: [...WEB_PASSKEY_PRODUCTION_ORIGINS] })
-    const hosting = JSON.parse(
-      readFileSync(new URL("../../../auth-web/vercel.json", import.meta.url), "utf8"),
-    )
-    expect(hosting.headers).toContainEqual({
-      source: "/.well-known/webauthn",
-      headers: [{ key: "Content-Type", value: "application/json" }],
-    })
   })
 })

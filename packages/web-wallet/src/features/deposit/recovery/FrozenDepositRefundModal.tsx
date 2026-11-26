@@ -3,22 +3,23 @@ import { formatUnits, isAddress, type Address } from "viem"
 import { ConfirmationSheetDetailRow, TextField } from "@obsidion/web-ds"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, fireEvent } from "../../../lib/analytics"
+import { failureCode, useAnalytics } from "../../../lib/analytics"
 import { fmt } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { shortL1Addr, tokenFigure } from "../../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { TextButton } from "../../cutover/parts"
-import { openMigrationDialog } from "../../migration/migrationDialog"
-import { SourceBusyError } from "../../migration/migrationErrors"
-import { isFlowCancelled, runOperation } from "../../operations/operations"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { SourceBusyError } from "@obsidion/wallet-features/migration/migrationErrors"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { ManualExitSheet } from "../../withdraw/ManualExitSheet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
-import copy from "./FrozenDepositRefundModal.copy"
-import { refundFrozenDeposit } from "./frozenDepositRefund"
-import type { StrandedFrozenDeposit } from "./sipaRecovery"
-import { desktopBridgeChannel, injectedWalletChannel } from "../../sipa/l1ExitChannels"
+import copy from "@obsidion/wallet-features/deposit/recovery/FrozenDepositRefundModal.copy"
+import { refundFrozenDeposit } from "@obsidion/wallet-features/flows/deposit/frozenDepositRefund"
+import type { StrandedFrozenDeposit } from "@obsidion/wallet-features/flows/deposit/strandedToken"
+import { desktopBridgeChannel, injectedWalletChannel } from "../../../session/l1ExitChannels"
 
 /** Refunds a previous version's deposit stuck in its frozen portal, or hands it to the upgrade. */
 export function FrozenDepositRefundModal({
@@ -28,6 +29,7 @@ export function FrozenDepositRefundModal({
   found: StrandedFrozenDeposit
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const session = useSession()
   const { config, pace } = session.page
   const bridgeMode = isDesktopL1SubmitActive()
@@ -99,6 +101,7 @@ export function FrozenDepositRefundModal({
       run={({ wagmi, from, onHelperOpened, onStage, nextRequest }) =>
         runOperation(
           session,
+          flowCancelled(session.page.platform),
           {
             operationId: crypto.randomUUID(),
             flow: "withdraw",
@@ -127,8 +130,8 @@ export function FrozenDepositRefundModal({
       }
       refusal={(e) => (e instanceof SourceBusyError ? copy.upgradeBusy : undefined)}
       onError={(e) => {
-        if (isFlowCancelled(e)) return
-        fireEvent("action_failed", { action: "deposit:recover", code: failureCode(e) })
+        if (flowCancelled(session.page.platform)(e)) return
+        analytics.fireEvent("action_failed", { action: "deposit:recover", code: failureCode(e) })
         showReportableError(e, "deposit:frozen-refund", { title: copy.stopped })
       }}
       done={paid && fmt(copy.done, { amount: units(paid.amount), to: shortL1Addr(paid.to) })}

@@ -11,31 +11,31 @@ import { EndpointsModal } from "../../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { useCeremonyGate } from "../../identity/ceremonyGate"
+import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
-import { walletInAppUpFront } from "../../identity/inAppUpFront"
+import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
+import { PasskeyRefusal, promptCauses } from "../../identity/PasskeyRefusal"
 import {
   GRANTED_REGISTRATION,
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
-  PasskeyRefusal,
   SET_UNREAD,
   STORED_ADDRESS_MISMATCH,
-  promptCauses,
-} from "../../identity/PasskeyRefusal"
+} from "@obsidion/front-core"
 import { GateStep } from "../../identity/PhoneSteps"
-import { hasConnectStash } from "../../contacts/connectReceive"
-import { peekClaimStash } from "../../paylink/claimStash"
+import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
+import { peekClaimStash } from "@obsidion/front-core"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { InvitationChrome } from "../InvitationChrome"
 import { OnboardingSpinnerBody } from "../OnboardingCard"
 import { ConfirmTagModal } from "../steps/ConfirmTagModal/ConfirmTagModal"
 import { CreateWalletStep } from "../steps/CreateWalletStep/CreateWalletStep"
-import copy from "./EnterAppScreen.copy"
+import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import styles from "./EnterAppScreen.module.css"
-import { openSignInFlow } from "./signInFlow"
-import type { ConfirmError } from "./signInTransition"
+import { openSignInFlow } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
+import { askRules } from "../../../app/askRules"
+import type { ConfirmError } from "@obsidion/wallet-features/flows/onboarding/signInTransition"
 
 /** The refusal for a passkey that opens no wallet: `NoWalletForPasskeyError`'s name. */
 const NO_WALLET = "NoWalletForPasskeyError"
@@ -78,12 +78,22 @@ export function EnterAppScreen() {
     gate,
     state: gateState,
     cancel: cancelGate,
-  } = useCeremonyGate(currentDevicePosture, {
+  } = useCeremonyGate(opened, {
     holdsSignIn: false,
   })
   const flow = useScreenFlow(
     { navigate, params, nextRoute, gate: { gate, cancel: cancelGate } },
-    (latest) => openSignInFlow({ session: opened, origin: location.origin }, latest),
+    (latest) =>
+      openSignInFlow(
+        {
+          session: opened,
+          signIn: opened.page.signInDeps(opened),
+          origin: location.origin,
+          rules: askRules,
+          dev: import.meta.env.DEV,
+        },
+        latest,
+      ),
   )
   const s = useStore(flow.state)
   const { refusal, confirming, reserved, shown: start, busy } = s
@@ -110,7 +120,10 @@ export function EnterAppScreen() {
   const resuming = refusal?.name === GRANTED_REGISTRATION
 
   // The spinner and the security-key step: a sign-in is running.
-  useHoldEndpoints(!confirming && !refusal && (gateState.kind === "awaiting-action" || !start))
+  useHoldEndpoints(
+    page.endpointHolds,
+    !confirming && !refusal && (gateState.kind === "awaiting-action" || !start),
+  )
 
   if (refusal && !confirming) {
     const notOffered = refusal.name === PASSKEY_NOT_OFFERED
@@ -298,7 +311,11 @@ export function EnterAppScreen() {
           />
           {/* Beside the card, not in it: inside the card's form, Enter in a field would sign in. */}
           {endpointsOpen && (
-            <EndpointsModal config={page.config} onClose={() => setEndpointsOpen(false)} />
+            <EndpointsModal
+              session={opened}
+              config={page.config}
+              onClose={() => setEndpointsOpen(false)}
+            />
           )}
         </>
       </InvitationChrome>

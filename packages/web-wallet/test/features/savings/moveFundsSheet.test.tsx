@@ -4,18 +4,19 @@
  */
 import { act, type ReactNode } from "react"
 import type { Address } from "viem"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
-import { memoryStore, WalletError, type HoldingLine, type MoveQuote } from "@obsidion/front-core"
-import type {
-  SavingsLine,
-  SavingsLineFigures,
-  SavingsPosition,
-} from "../../../src/features/savings/savingsLine"
-import type { Session } from "../../../src/session/session"
+import {
+  memoryStore,
+  WalletError,
+  type HoldingLine,
+  type MoveQuote,
+  type Session,
+} from "@obsidion/front-core"
+import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
-import { defaultConfig } from "../../support/page"
+import { defaultConfig, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
@@ -24,7 +25,6 @@ const state = vi.hoisted(() => ({
   quote: vi.fn(),
   move: vi.fn(),
   balance: 50n * 10n ** 18n,
-  timing: undefined as { releaseSeconds: (at: number) => number } | undefined,
   savingsMoveEta: vi.fn(),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -34,8 +34,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   tokenAmount: (v: string) => v,
   AMOUNT_MAX_DECIMALS: 2,
   decimalPlaces: (v: string) => (v.split(".")[1] ?? "").length,
-  formatDateLabel: () => "Today",
-  formatTimeLabel: () => "14:32",
   isDecimalAmount: (v: string) => /^\d+(\.\d+)?$/.test(v),
   isSafeAmountNumber: () => true,
 }))
@@ -45,8 +43,10 @@ vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
 }))
 // A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
 const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
-vi.mock("../../../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: () => limits.cap }))
-vi.mock("../../../src/features/limits/withdrawalLimit", () => ({
+vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
+  useTxAmountCap: () => limits.cap,
+}))
+vi.mock("../../../../wallet-features/src/limits/withdrawalLimit", () => ({
   withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
   sharesBurnLimitProblem: (shares: bigint, cap?: bigint) =>
     cap !== undefined && shares > cap ? "protocol" : undefined,
@@ -82,10 +82,6 @@ vi.mock("../../../src/ui/hooks", () => ({
     cancel: vi.fn(),
   }),
 }))
-vi.mock("../../../src/features/operations/operations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/operations/operations")>()),
-  useBusyLabel: () => "Busy",
-}))
 const handOff = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/features/operations/OperationHandOff", () => ({
   OperationHandOff: (props: { until?: string; onCancel?: () => void }) => {
@@ -98,21 +94,12 @@ vi.mock("../../../src/features/operations/OperationHandOff", () => ({
     )
   },
 }))
-vi.mock("../../../src/features/savings/savingsMoveTiming", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/savings/savingsMoveTiming")>()),
-  useSavingsMoveTiming: () => state.timing,
-  savingsEtaCopy: (eta: { seconds: number; remaining: boolean }) =>
-    `${eta.remaining ? "About" : "Usually about"} ${Math.round(eta.seconds / 60)} min${
-      eta.remaining ? " left" : ""
-    }`,
-}))
 vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
   useSponsoredActionBlock: () => undefined,
 }))
 const reported = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: reported }))
-vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 import {
   MoveFundsSheet,
   sharesFor,
@@ -228,13 +215,12 @@ beforeEach(() => {
   state.balance = 50n * 10n ** 18n
   limits.cap = 10n ** 30n
   limits.dollars = 10n ** 30n
-  state.timing = undefined
   state.savingsMoveEta.mockReset()
   handOff.mockReset()
   reported.mockReset()
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = pageRoot(host)
   vi.useFakeTimers()
   state.quote.mockReset()
   state.move.mockReset()
@@ -932,7 +918,7 @@ describe("MoveFundsSheet, confirm step", () => {
     accept()
     expect(button("Confirm move").disabled).toBe(false)
     act(() => root.unmount())
-    root = createRoot(host)
+    root = pageRoot(host)
     await review()
     expect(termsBox()!.checked).toBe(false)
     expect(button("Confirm move").disabled).toBe(true)

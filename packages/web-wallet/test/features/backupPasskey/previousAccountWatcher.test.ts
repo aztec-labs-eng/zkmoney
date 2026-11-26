@@ -19,7 +19,10 @@ import {
   type AlphaAuthProvider,
   type TxHashCallback,
 } from "@obsidion/sdk"
-import type { PreviousAccountState } from "../../../src/features/backupPasskey/previousAccountWatcher"
+import type {
+  PreviousAccountReads,
+  PreviousAccountState,
+} from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 
 const h = vi.hoisted(() => {
   return {
@@ -49,44 +52,23 @@ const h = vi.hoisted(() => {
 })
 
 const fakeAuth = () => h.auth
-vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../src/features/registration/registrationResume")
-  >()),
-  unlockedSessionKeys: async () => h.unlocked,
-}))
-vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/classArtifacts")>()),
-  getWebOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({ l2Token }),
-}))
-vi.mock("../../../src/features/backupPasskey/backupMoveTokens", () => ({
+/** The identity check answers as each test sets it; a token's contract is its l2 address. */
+const READS: PreviousAccountReads = {
+  resolveOxideIdentity: h.identity,
+  getOxideToken: async (_wallet, _contracts, l2Token) => ({ l2Token } as never),
+}
+vi.mock("../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens", () => ({
   backupMoveTokens: async () => (h.savingsTuple ? [MAIN_L2, SAVINGS_L2] : [MAIN_L2]),
   moveCap: async (_reads: unknown, token: string) =>
     h.caps[token === SAVINGS_L2 ? SAVINGS_PORTAL : h.feeTuple.portal!] ?? 10n ** 19n,
-}))
-vi.mock("../../../src/features/token/l2TokenService", () => ({ l2TokenService: h.l2TokenService }))
-vi.mock("../../../src/features/registration/claimSponsorship", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
-  claimSponsorContext: h.sponsor,
-}))
-vi.mock("../../../src/features/registration/oxideGenerations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/oxideGenerations")>()),
-  loadOxideGenerations: async () => ({
-    rollupVersion: "7",
-    admissibleRollupVersions: new Set(["6", "7"]),
-  }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readSpendShape: h.shape,
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  resolveOxideIdentity: h.identity,
-}))
 
 const { getPreviousAccountWatcher, resetPreviousAccountWatcherForTests } = await import(
-  "../../../src/features/backupPasskey/previousAccountWatcher"
+  "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
 )
 const { openTestSession } = await import("../../support/session")
 
@@ -137,15 +119,13 @@ const backupRecord = () =>
 /** The session as the auth service hands it out: one signer object per session. */
 function signIn(key: string, record: unknown = key === ROOT ? rootRecord() : backupRecord()) {
   h.record = record
-  h.unlocked = {
-    account: { getAddress: () => SESSION },
-    secretKey: MSK,
-    authProvider: keyProvider(key),
-    pubkeyHex: `0x${key}`,
-  }
+  h.unlocked = { authProvider: keyProvider(key) }
 }
 
-/** The PXE side: one account per address, signed for by the newest registration's provider. */
+/**
+ * The PXE side: the session's account for its own signer, and one previous account per address,
+ * signed for by the newest registration's provider.
+ */
 function fakeWallet() {
   const previousAccount: ObsidionAccount = Object.assign(Object.create(ObsidionAccount.prototype), {
     getAddress: () => PREVIOUS,
@@ -153,6 +133,12 @@ function fakeWallet() {
   const created: AlphaAuthProvider[] = []
   let signer: AlphaAuthProvider | undefined
   let held = false
+  const create = vi.fn(async (_msk: unknown, provider: AlphaAuthProvider) => {
+    created.push(provider)
+    signer = provider
+    held = true
+    return previousAccount
+  })
   const wallet = {
     node: {
       getTxReceipt: vi.fn(async () => ({
@@ -171,16 +157,15 @@ function fakeWallet() {
       if (!held || !at.equals(PREVIOUS)) throw new Error("Account not found")
       return previousAccount
     },
-    createObsidionAccount: vi.fn(async (_msk: unknown, provider: AlphaAuthProvider) => {
-      created.push(provider)
-      signer = provider
-      held = true
-      return previousAccount
-    }),
+    createObsidionAccount: async (msk: unknown, provider: AlphaAuthProvider) =>
+      provider === (h.unlocked as { authProvider?: unknown } | undefined)?.authProvider
+        ? { getAddress: () => SESSION }
+        : create(msk, provider),
   }
   h.wallet = wallet
   return {
     wallet: wallet as never,
+    create,
     derive: wallet.deriveAccountAddress,
     receipts: wallet.node.getTxReceipt,
     previousAccount,
@@ -215,7 +200,7 @@ const idle = async () => {
 beforeEach(() => {
   h.now = T0
   vi.spyOn(Date, "now").mockImplementation(() => h.now)
-  resetPreviousAccountWatcherForTests()
+  resetPreviousAccountWatcherForTests(READS)
   saved = createSavedPreviousAccount(openDatabase(memoryBackend()))
   offSaved = saved.address.subscribe(() => {})
   h.balance = 0n
@@ -246,7 +231,18 @@ beforeEach(() => {
   h.unlocked = undefined
   h.pipeline.passFor.mockReset().mockResolvedValue({ completed: true })
   h.pipeline.historyFor.mockReset().mockResolvedValue({ completed: true })
-  const session = openTestSession({ auth: fakeAuth(), contractService: { contracts: true } })
+  const session = openTestSession({
+    auth: fakeAuth(),
+    contractService: { contracts: true },
+    sponsors: { context: h.sponsor as never },
+    oxideGenerations: async () =>
+      ({ rollupVersion: "7", admissibleRollupVersions: new Set(["6", "7"]) } as never),
+  })
+  Object.assign(session.page, {
+    tokenServices: (account: unknown, l2Token: string) => ({
+      ready: () => h.l2TokenService(session.page, account, l2Token),
+    }),
+  })
   assignReads(session.page.chain, {
     feeTokenBridgeTuple: async () => h.feeTuple,
     teeSignerOfToken: async () => ({ signer: true }),
@@ -346,8 +342,7 @@ describe("finding and registering the previous account", () => {
   it("throws when a new session takes over while it registers, so the scan retries soon", async () => {
     const pxe = fakeWallet()
     signIn(ROOT)
-    const create = (pxe.wallet as { createObsidionAccount: ReturnType<typeof vi.fn> })
-      .createObsidionAccount
+    const create = pxe.create as ReturnType<typeof vi.fn>
     const real = create.getMockImplementation()! as (...args: unknown[]) => unknown
     const gate = deferred()
     create.mockImplementationOnce(async (...args: unknown[]) => {
@@ -585,8 +580,7 @@ describe("the history read", () => {
     expect(await watcher.readHistory(pxe.wallet)).toBe(true)
     expect(pxe.created).toHaveLength(1)
     expect(h.pipeline.historyFor).toHaveBeenCalledWith(PREVIOUS)
-    const create = (pxe.wallet as { createObsidionAccount: ReturnType<typeof vi.fn> })
-      .createObsidionAccount
+    const create = pxe.create
     expect(create.mock.invocationCallOrder[0]!).toBeLessThan(
       h.pipeline.historyFor.mock.invocationCallOrder[0]!,
     )

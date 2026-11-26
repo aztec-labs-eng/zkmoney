@@ -13,8 +13,8 @@ finality.
 `L1_SETTLED_DEPTH` in `@obsidion/core/constants` is 1. The backup add counts an Ethereum event once
 its block is at least one block behind the latest block and the block's hash still matches: the
 sweep of the deposit address, the install of the new key, a funding's release on the portal, and a
-recovery. The sdk's `settledBlockNumber` derives the block number, the web wallet reads the block in
-`backupPasskeyRuntime.ts`, and the rotation flow in `backupRotationFlow.ts` acts on it.
+recovery. The sdk's `settledBlockNumber` derives the block number, the wallet reads the block in
+wallet-features' `backupFlowDeps.ts`, and the rotation flow in `backupRotationFlow.ts` acts on it.
 
 The sweep is the one read the add acts on irreversibly, so it is the one read again. Every resume of
 a record at `swept` or later (`rerooted`, `moved`, `done`, or parked over one of them) reads the

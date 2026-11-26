@@ -29,6 +29,7 @@ export async function deriveRefundableSipaSources(args: {
   const { tuple } = args
   const { depositSIPAFactory, depositSIPAImplementation } = tuple
   if (tuple.sipaRecoveryProtocol !== "account" || !args.recoveryAccount) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `oxide tuple for portal ${tuple.portal}: SIPA discovery needs the account recovery ` +
         "protocol and the owner's recovery account",
@@ -40,6 +41,7 @@ export async function deriveRefundableSipaSources(args: {
     !depositSIPAImplementation ||
     isAllZeroHex(depositSIPAImplementation)
   ) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `oxide tuple for portal ${tuple.portal} publishes no deposit SIPA factory and ` +
         "implementation — its SIPA addresses cannot be derived",
@@ -79,6 +81,7 @@ export async function deriveRefundableSipaSources(args: {
         : depositIntentHash
     const derivations = carried.equals(depositIntentHash) ? [deposit] : others
     if (!derivations.length) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
         `oxide tuple for portal ${tuple.portal} publishes no registration SIPA factory, so a ` +
           "SIPA announced with another intent cannot be derived",
