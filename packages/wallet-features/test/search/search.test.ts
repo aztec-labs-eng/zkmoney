@@ -35,6 +35,8 @@ describe("searchResults", () => {
     expect(linkLike("ada")).toBe(false)
     // A tag may start with 0x.
     expect(linkLike("0xbob")).toBe(false)
+    // A typed send may name a tag by its zk.money name.
+    expect(linkLike("send 10 to ada.zk.money")).toBe(false)
   })
 
   it("finds people by name or tag, with or without the @", () => {

@@ -20,7 +20,7 @@ import {
   size,
   space,
 } from "@obsidion/mobile-ds"
-import type { Person } from "../../logic/contacts/contacts"
+import { givenName, type Person } from "../../logic/contacts/contacts"
 import { rowView } from "../../logic/activity/activity"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { shownAmount } from "../../logic/pay/pay"
@@ -80,13 +80,17 @@ export function UniversalSearch({
   const [focused, setFocused] = useState(false)
   const [reading, setReading] = useState<{ text: string; reply: EngineReply<"readScan"> }>()
   const now = Date.now()
-  const shown = activity.map((item) => ({ ...item, status: rowView(item).status?.label }))
+  const shown = query.trim()
+    ? activity.map((item) => ({ ...item, status: rowView(item).status?.label }))
+    : []
   const found = searchResults(query, { people: contacts, activity: shown }, now)
   const { intent } = found
   const link = linkLike(query) ? query.trim() : undefined
   const tagLike = intent?.tag !== undefined || query.trim().startsWith("@")
-  // The registry is asked for one word only: a typed tag, or a query that could be a tag.
-  const lookupQuery = intent?.tag ?? (link || /\s/.test(query.trim()) ? "" : query)
+  const matched = found.people.length + found.activity.length + found.actions.length > 0
+  // The registry is asked for one word only: a typed tag, or a word nothing here matched.
+  const oneWord = !link && !/\s/.test(query.trim())
+  const lookupQuery = intent?.tag ?? (oneWord && (tagLike || !matched) ? query : "")
   const lookup = useTagLookup(engine, contacts, lookupQuery, ownTag)
   const open = focused || query !== ""
   const frame = useSafeAreaFrame()
@@ -111,14 +115,18 @@ export function UniversalSearch({
     setFocused(false)
     Keyboard.dismiss()
   }
-  // A typed tag names the contact it equals, else each contact or registry tag it matches.
+  // A typed tag names the contact it equals, else the registry's tag and the contacts it matches.
+  // A tag typed with its @ is exact, so the registry's tag comes first.
   const exact = contacts.find((c) => c.tag === intent?.tag)
+  const registered = lookup.kind === "add-offer" ? [{ tag: lookup.tag }] : []
   const named: Payee[] =
     intent?.tag === undefined
       ? []
       : exact
       ? [exact]
-      : [...found.people, ...(lookup.kind === "add-offer" ? [{ tag: lookup.tag }] : [])]
+      : query.includes(`@${intent.tag}`)
+      ? [...registered, ...found.people]
+      : [...found.people, ...registered]
   const offers = intent ? offersOf(intent, named) : []
   const take = (offer: Offer) => {
     if (!intent) return
@@ -135,7 +143,6 @@ export function UniversalSearch({
     if (offers[0]) take(offers[0])
     else if (next?.kind === "send" || next?.kind === "contact") go(next)
   }
-  const matched = found.people.length + found.activity.length + found.actions.length > 0
   // The registry's row shows for a tag, or when nothing here matched; a word it lacks is no result.
   const lookupShown = offers.length === 0 && (tagLike || !matched)
   const missing = lookup.kind === "none" || (lookup.kind === "not-found" && !tagLike)
@@ -143,7 +150,7 @@ export function UniversalSearch({
   const results = open && (
     <ScrollView
       keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
+      keyboardDismissMode={query ? "on-drag" : "none"}
       automaticallyAdjustKeyboardInsets
       contentContainerStyle={styles.results}
     >
@@ -152,7 +159,7 @@ export function UniversalSearch({
           key={offer.tag}
           icon={offer.icon}
           title={offer.title}
-          subtitle={offer.name || undefined}
+          subtitle={givenName({ tag: offer.tag, name: offer.name ?? "" })}
           onPress={() => take(offer)}
         />
       ))}
@@ -178,7 +185,9 @@ export function UniversalSearch({
           }}
         />
       )}
-      {lookupShown && !link && missing && <ListRow size="large" title={copy.noResults} announce />}
+      {lookupShown && !link && missing && !matched && (
+        <ListRow size="large" title={copy.noResults} announce />
+      )}
       {found.activity.length > 0 && <GroupLabel>{copy.sections.activity}</GroupLabel>}
       {found.activity.map((item) => (
         <ActivityItemRow

@@ -45,7 +45,7 @@ const SEND_AMOUNT = /^\$?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?$/
 
 /** Text the scan reader takes rather than the search: a link or an address. */
 export const linkLike = (text: string) =>
-  /^[a-z][a-z\d+.-]*:\/\/|zk\.money|^0x(?:[\da-f]{40}|[\da-f]{64})$/i.test(text.trim())
+  /^[a-z][a-z\d+.-]*:\/\/|^\S*zk\.money\S*$|^0x(?:[\da-f]{40}|[\da-f]{64})$/i.test(text.trim())
 
 /** What a typed query finds: a send or request it spells out, people, activity and pages. */
 export function searchResults<P extends SearchPerson, A extends SearchActivity>(
