@@ -29,7 +29,13 @@ export function AddingScreen({ screen, actions }: BackupScreenProps<"adding">) {
     <SheetShell
       hero={failure ? "warning" : "key"}
       title={copy.title}
-      lead={screen.progress.automatic ? copy.automatic : copy.lead}
+      lead={
+        screen.progress.automatic
+          ? copy.automatic
+          : screen.progress.partlyApproved
+          ? copy.partlyApproved
+          : copy.lead
+      }
       primary={failure ? retryAction(screen, actions) : closeAction(actions, "plain")}
       secondary={failure ? closeAction(actions) : undefined}
     >
