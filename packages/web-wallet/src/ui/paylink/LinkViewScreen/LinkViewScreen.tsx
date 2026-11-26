@@ -26,8 +26,9 @@ import { seededLink, watchLink } from "@obsidion/wallet-features/flows/paylink/l
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import { useShortLinkLookup } from "@obsidion/wallet-features/flows/useShortLinkLookup"
+import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
 import { useSession } from "../../../session/session"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
@@ -40,28 +41,39 @@ export function LinkViewScreen() {
     const decoded = decodeLinkFragment(fragment)
     return decoded?.kind === LinkKind.Paylink ? decoded.seed : undefined
   }, [fragment])
-  return short ? <ShortLinkView seed={short} /> : <FullLinkView fragment={fragment} />
+  return short ? (
+    <ShortLinkView key={fragment} seed={short} />
+  ) : (
+    <FullLinkView fragment={fragment} />
+  )
 }
 
 function ShortLinkView({ seed }: { seed: Uint8Array }) {
   const navigate = useNavigate()
   const session = useSession()
-  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const contracts = useStore(session.contractService, serviceStatus) === "ready"
-  const resolve = useMemo(() => {
-    if (!walletBuilt || !contracts) return undefined
-    return async () => {
-      const { wallet, contractService } = await chainOf(session)
-      const params = await resolveShortPaylink({ node: wallet.node, contractService }, seed)
-      return params && encodePaylinkInline(params)
-    }
-  }, [session, walletBuilt, contracts, seed])
-  const refused = useShortLinkLookup(
-    resolve,
-    (fragment) => navigate(`/link#${fragment}`, { replace: true }),
-    // eslint-disable-next-line local/message-in-state -- ZKM-1895
-    (e) => (e instanceof Error && e.message === LINK_CLASS_REFUSAL ? e.message : undefined),
+  const flow = useScreenFlow(
+    { open: (fragment: string) => navigate(`/link#${fragment}`, { replace: true }) },
+    (latest) =>
+      openShortLinkFlow(
+        {
+          page: session.page,
+          seed,
+          find: async (linkSeed, signal) => {
+            const { wallet, contractService } = await chainOf(session, signal)
+            const params = await resolveShortPaylink(
+              { node: wallet.node, contractService },
+              linkSeed,
+            )
+            return params && encodePaylinkInline(params)
+          },
+          refusal: (e) =>
+            // eslint-disable-next-line local/message-in-state -- ZKM-1895
+            e instanceof Error && e.message === LINK_CLASS_REFUSAL ? e.message : undefined,
+        },
+        latest,
+      ),
   )
+  const refused = useStore(flow.refused)
 
   if (!refused) return <BootSplash />
   return (
