@@ -399,6 +399,8 @@ export interface BackupRotationRecord {
   attemptId: string
   phase: BackupRotationPhase
   attention?: BackupRotationAttention
+  /** When the record entered its attention state, kept while the same one goes on. */
+  heldAt?: number
   /** The phase the attention state interrupted; the record returns to it. */
   suspended?: BackupRotationPhase
   backup: BackupRotationPasskey
@@ -698,6 +700,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
     )
   )
     return false
+  if (!optional(v.heldAt, isNum)) return false
   if (!optional(v.unswept, (u) => u === true)) return false
   if (!optional(v.dismissed, (d) => d === true)) return false
   if (!optional(v.recovery, (r) => isObj(r) && isWord(r.txHash))) return false

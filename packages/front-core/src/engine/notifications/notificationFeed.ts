@@ -233,15 +233,16 @@ function backupAddEntries(sources: NotificationSources, now: number): DerivedNot
     const ended = (
       outcome: "protected" | "stopped" | "attention",
       suffix: string,
+      at = record.updatedAt,
     ): DerivedNotification => ({
       id: `${id}${suffix}`,
       about: { kind: "backupAdd", step, outcome },
-      timestampMs: record.updatedAt,
+      timestampMs: at,
       severity: outcome === "protected" ? "success" : "error",
       icon: outcome === "protected" ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
       pending: false,
       target,
-      settledAt: record.updatedAt,
+      settledAt: at,
     })
     switch (record.phase) {
       case "done":
@@ -249,10 +250,14 @@ function backupAddEntries(sources: NotificationSources, now: number): DerivedNot
       case "conflict":
       case "recovered":
         return ended("stopped", "")
-      case "attention":
+      case "attention": {
         // A sweep route not paying is a delay the add waits out, as the sheet shows it.
         if (record.attention === "route") break
-        return ended("attention", `:attention:${record.updatedAt}`)
+        // One id per hold, which a save in the same hold, such as a poll's, keeps. A record held
+        // before holds were stamped keeps its attempt's time.
+        const since = record.heldAt ?? record.createdAt
+        return ended("attention", `:attention:${since}`, since)
+      }
     }
     const you =
       record.phase === "created" ||

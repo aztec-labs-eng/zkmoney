@@ -340,11 +340,27 @@ async function save(
     const fields = patch(current)
     if (!fields) return null
     applied = true
-    return { ...current, ...fields, updatedAt: deps.now() }
+    const at = deps.now()
+    return stampHold(current, { ...current, ...fields, updatedAt: at }, at)
   })
   if (stored?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
   if (!applied) throw new RotationFlowError("phase", "the record moved on")
   return stored
+}
+
+/**
+ * `next` stamped with the time it entered its attention state: kept while the same one goes on,
+ * stamped when the record enters one or its reason changes, and dropped once it leaves.
+ */
+function stampHold(
+  current: BackupRotationRecord,
+  next: BackupRotationRecord,
+  at: number,
+): BackupRotationRecord {
+  const { heldAt: _heldAt, ...left } = next
+  if (next.phase !== "attention") return left
+  if (current.phase === "attention" && current.attention === next.attention) return next
+  return { ...next, heldAt: at }
 }
 
 /** The side state, keeping the phase it interrupts so the record can return there. */
