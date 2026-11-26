@@ -174,6 +174,7 @@ export function PaySheet({
   }
   // The node dropped the paylink or it reverted: the form again, with its amount and note.
   const retry = () => {
+    shownLink.current = false
     setOutcome(undefined)
     setAskedAt(undefined)
     setKept(false)
