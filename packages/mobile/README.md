@@ -157,38 +157,43 @@ The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It run
 3. Build it on EAS with the `store` profile:
 
    ```sh
-   pnpm dlx eas-cli@27.10.0 build --platform ios --profile store
+   pnpm dlx eas-cli@27.11.0 build --platform ios --profile store
    ```
 
-   The release workflow builds staging pages only, so this build carries the page this checkout built. No submit profile sends a store build to a store.
+   This build carries the page this checkout built. For a build that a tester gets, let the release workflow build the page and the app instead ([Release a build on EAS](#release-a-build-on-eas)).
 
-## Release a staging build
+## Release a build on EAS
 
-EAS builds the release versions and sends them to the stores. [The mobile app](../../docs/mobile/README.md#releasing-the-app) explains how, and what each part guards.
+EAS builds the release versions and sends them to the testers. [The mobile app](../../docs/mobile/README.md#releasing-the-app) explains how, and what each part guards.
 
-1. In GitHub, open Actions, then "Mobile — EAS build", and run it on the branch to release. Pick the platforms, and whether to send the builds to the testers. From a checkout:
+1. Start the release workflow, "Mobile — EAS build", on the commit to release:
+   - **On a pull request,** add one of its labels. `eas-staging-build` and `eas-store-build` build that variant for both platforms. `eas-staging-submit` and `eas-store-submit` also send both builds to the testers. To run a label again, remove it and add it again.
+   - **On a branch,** once the workflow is on `main`: open Actions, then "Mobile — EAS build", and pick the build, the platforms, and whether to send them to the testers. From a checkout:
 
-   ```sh
-   gh workflow run mobile-eas.yml --ref claude/mobile-app-revival-53e3aa -f platform=all -f submit=true
-   ```
+     ```sh
+     gh workflow run mobile-eas.yml --ref claude/mobile-app-revival-53e3aa -f variant=staging -f platform=all -f submit=true
+     ```
 
-   GitHub offers the workflow from the Actions tab only once it is on `main`. Until then, `gh workflow run` starts it on any branch that has it, and the `eas-staging-build` label on a pull request starts it for the pull request's head, for both platforms, without sending anything.
+     GitHub offers a workflow this way only from `main`.
 
 2. The run builds the wallet page from the commit. It takes the native prover from GitHub's cache when an earlier run compiled the same pin, scripts and sources, and compiles it otherwise. Then it starts the EAS build and waits for it. Compiling the Android libraries can take 80 minutes, so after a prover change EAS can start an hour and a half into the run. The summary links each build on expo.dev, lists the hashes of the page and the prover it shipped, and names the run that compiled the prover.
 
-3. With sending on, EAS sends the iOS build to TestFlight, where the team's internal testers get it once App Store Connect has processed it, and the Android build to the Play internal testing track.
+3. With sending on, EAS sends the iOS build to TestFlight, where the team's internal testers can install it once App Store Connect has processed it, and the Android build to the Play internal testing track. Anything further, such as external testers, production or App Review, stays a step by hand.
 
 `eas build --profile staging` from a checkout makes the same build from that checkout's page and prover. Use the workflow for every build a tester gets: only its builds come from a known commit.
 
 ### Set up EAS once
 
-These steps hold secrets, so the person who holds the team's Apple and Google accounts runs them.
+These steps hold secrets, so the person who holds the team's Apple and Google accounts runs them, from `packages/mobile` in a checkout of the branch.
 
-1. The Expo account that `app.config.ts` names as `owner` owns the project, and `extra.eas.projectId` is its ID. The repository secret `EXPO_TOKEN` holds a robot token of that account, which the workflow builds with.
-2. Give EAS the signing credentials. From `packages/mobile`, with the team's App Store Connect API key in `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID` and `EXPO_ASC_ISSUER_ID`, run `APP_VARIANT=staging pnpm dlx eas-cli@27.10.0 credentials`:
-   - **iOS:** a distribution certificate and an App Store provisioning profile for the app ID, and the API key for submissions.
-   - **Android:** the upload keystore, and a Google service account key for submissions, with the Release manager permission on the app in Play Console. [The mobile app](../../docs/mobile/README.md#releasing-the-app) says which key the keystore holds.
-3. In App Store Connect, make the app record for the app ID, and put its Apple ID into `ascAppId` under `submit.staging.ios` in `eas.json`. In Play Console, make the app for the package and upload its first build by hand: Google's API cannot make an app's first upload.
+1. **The project.** The Expo account that `app.config.ts` names as `owner` owns the project, and `extra.eas.projectId` is its ID. The repository secret `EXPO_TOKEN` holds a robot token of that account, which the workflow builds with. The repository secret `MOBILE_STORE_NODE_API_KEY` holds the store page's node key: the `production` environment's `WEB_WALLET_NODE_API_KEY`.
+2. **iOS.** EAS makes the distribution certificate and each app ID's App Store provisioning profile through the team's App Store Connect API key. The key needs the Admin role, or App Manager with access to Certificates, Identifiers and Profiles. With the key in `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID` and `EXPO_ASC_ISSUER_ID`, and `EXPO_APPLE_TEAM_ID=YL5MS3Z639`, run `pnpm dlx eas-cli@27.11.0 credentials -p ios` for each build profile, and set up the same key there as the App Store Connect API key for submissions. Each submit profile's `ios.ascAppId` in `eas.json` is the app's Apple ID in App Store Connect.
+3. **Android.** Each variant's upload key goes to EAS from the computer that keeps it. Run `pnpm dlx eas-cli@27.11.0 credentials -p android`, pick the build profile, then "Keystore: Manage everything needed to build your project" and "Set up a new keystore". Answer No to "Generate a new Android Keystore?", then give the keystore's absolute path, its password, the key's alias and the key's password:
+   - **`staging`:** `~/zkmoney-keys/zkmoney-staging.jks`, alias `staging`, whose certificate's SHA-256 is `FA:AA:FD:87:…:CA:D6`.
+   - **`store`:** `~/zkmoney-keys/zkmoney-store-upload.jks`, whose certificate's SHA-256 is `85:22:D2:81:…:23:ED:43`.
+
+   Then, under "Google Service Account", upload the Google service account key for Play Store submissions. The account needs the Release manager permission on both apps in Play Console.
+4. **Google Play.** Google's API cannot make an app's first upload, so each Play app takes its first build by hand ([Release it on Google Play](#release-it-on-google-play)).
 
 ## Run it on Android
 

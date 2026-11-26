@@ -25,21 +25,24 @@ function ids(env: Record<string, string>) {
   return JSON.parse(out)
 }
 
-test("each EAS profile builds its own variant, numbered by EAS, and only staging submits", () => {
+test("each EAS profile builds its own variant, numbered by app.config.ts, and sends only to internal testers", () => {
   const expected: Record<string, string> = {
     staging: "money.zk.mobile.staging",
     store: "money.zk.mobile",
   }
   assert.deepEqual(Object.keys(eas.build).sort(), Object.keys(expected).sort())
-  assert.equal(eas.cli.appVersionSource, "remote")
+  assert.equal(eas.cli.appVersionSource, "local")
   for (const [name, profile] of Object.entries<{
     env: Record<string, string>
-    autoIncrement: boolean
+    autoIncrement?: boolean
   }>(eas.build)) {
     assert.deepEqual(ids(profile.env), [expected[name], expected[name]], name)
-    assert.equal(profile.autoIncrement, true, name)
+    assert.equal(profile.autoIncrement, undefined, name)
   }
-  assert.deepEqual(Object.keys(eas.submit), ["staging"])
+  assert.deepEqual(Object.keys(eas.submit).sort(), Object.keys(expected).sort())
+  for (const [name, profile] of Object.entries<{ android: { track: string } }>(eas.submit)) {
+    assert.equal(profile.android.track, "internal", name)
+  }
 })
 
 test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {

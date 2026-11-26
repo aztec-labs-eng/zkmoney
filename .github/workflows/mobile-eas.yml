@@ -1,4 +1,4 @@
-# Builds the mobile app's staging release on EAS from the checked-out commit.
+# Builds the mobile app on EAS from the checked-out commit, and can send each build to the testers.
 #
 # Git ignores the wallet page and the native prover, and EAS's images cannot build either. So this
 # workflow builds both from the commit, hands them to EAS with the app's source, and records their
@@ -7,19 +7,26 @@
 # inputs takes it instead of compiling, and the summary names the run that compiled each prover.
 #
 # Start it from the Actions tab or with `gh workflow run mobile-eas.yml --ref <branch>`. GitHub
-# offers a workflow_dispatch workflow only once a run has registered it, so until this file is on
-# main a pull request labelled `eas-staging-build` starts it too: that run builds the pull request's
-# head for both platforms and submits nothing.
+# offers a workflow_dispatch workflow only from the default branch, so until this file is on main a
+# label on a pull request starts it for the pull request's head, on both platforms:
+# eas-<staging|store>-build builds that variant, and eas-<staging|store>-submit also sends it to
+# TestFlight and to the Play internal track.
 #
-# Secrets: EXPO_TOKEN, a token of the Expo account that owns the project, and OXIDE_SUBMODULE_PAT.
-# The page's settings are the `Preview` environment's, which mirror staging, as the web wallet's
-# staging previews use them. The signing credentials and the store keys stay on EAS.
+# Secrets: EXPO_TOKEN, a token of the Expo account that owns the project; OXIDE_SUBMODULE_PAT; and,
+# for the store page, MOBILE_STORE_NODE_API_KEY and optionally MOBILE_STORE_L1_RPC_URL. The staging
+# page's settings are the `Preview` environment's, which mirror staging, as the web wallet's staging
+# previews use them. The signing credentials and the store keys stay on EAS.
 
 name: Mobile — EAS build
 
 on:
   workflow_dispatch:
     inputs:
+      variant:
+        description: Build to make
+        type: choice
+        options: [staging, store]
+        default: staging
       platform:
         description: Platforms to build
         type: choice
@@ -43,9 +50,37 @@ env:
   AZTEC_VERSION: "6.0.0"
 
 jobs:
+  plan:
+    name: Plan
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.label.name, 'eas-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      variant: ${{ steps.plan.outputs.variant }}
+      platform: ${{ steps.plan.outputs.platform }}
+      submit: ${{ steps.plan.outputs.submit }}
+    steps:
+      - id: plan
+        env:
+          LABEL: ${{ github.event.label.name }}
+          VARIANT: ${{ inputs.variant }}
+          PLATFORM: ${{ inputs.platform }}
+          SUBMIT: ${{ inputs.submit }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            if [[ ! "$LABEL" =~ ^eas-(staging|store)-(build|submit)$ ]]; then
+              echo "::error::$LABEL names no release. The labels are eas-staging-build, eas-staging-submit, eas-store-build and eas-store-submit."
+              exit 1
+            fi
+            VARIANT=${BASH_REMATCH[1]} PLATFORM=all SUBMIT=false
+            if [ "${BASH_REMATCH[2]}" = submit ]; then SUBMIT=true; fi
+          fi
+          { echo "variant=$VARIANT"; echo "platform=$PLATFORM"; echo "submit=$SUBMIT"; } >> "$GITHUB_OUTPUT"
+          echo "Builds \`$VARIANT\` for $PLATFORM. Sends to the testers: $SUBMIT." >> "$GITHUB_STEP_SUMMARY"
+
   page:
     name: Wallet page
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'eas-staging-build'
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment:
@@ -71,6 +106,7 @@ jobs:
 
       # The step env is the page's whole configuration (packages/mobile/README.md#sign-in-with-a-passkey).
       - name: Build the page for staging
+        if: needs.plan.outputs.variant == 'staging'
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
@@ -80,6 +116,25 @@ jobs:
             ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT: staging
         run: pnpm --filter @obsidion/mobile-engine build --mode staging
+
+      # The web wallet's production settings (packages/mobile/README.md#build-the-store-version). The
+      # `production` environment that holds its node key admits only `v*` tags, so a repository secret
+      # carries the key here. The key ships in the page, as it ships in the web wallet.
+      - name: Build the page for the store
+        if: needs.plan.outputs.variant == 'store'
+        env:
+          VITE_NETWORK: mainnet
+          VITE_CONFIG_PROFILE_URL: https://cdn.zk.money/profiles/v6/current.json
+          VITE_CONFIG_EXPECTED_PROFILE_ID: prod-v6
+          VITE_NODE_API_KEY: ${{ secrets.MOBILE_STORE_NODE_API_KEY }}
+          VITE_L1_RPC_URL: ${{ secrets.MOBILE_STORE_L1_RPC_URL }}
+          VITE_PASSKEY_ENVIRONMENT: production
+        run: |
+          if [ -z "$VITE_NODE_API_KEY" ]; then
+            echo "::error::Set the MOBILE_STORE_NODE_API_KEY secret: the node key of the web wallet's production build (packages/mobile/README.md#build-the-store-version)."
+            exit 1
+          fi
+          pnpm --filter @obsidion/mobile-engine build --mode mainnet
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -92,9 +147,8 @@ jobs:
   # and the selected Xcode. A miss compiles from an empty build cache.
   prover-ios:
     name: Native prover (iOS)
-    if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.platform != 'android') ||
-      github.event.label.name == 'eas-staging-build'
+    needs: plan
+    if: needs.plan.outputs.platform != 'android'
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
@@ -151,9 +205,8 @@ jobs:
   # two runs to compile both ABIs.
   prover-android:
     name: Native prover (Android)
-    if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.platform != 'ios') ||
-      github.event.label.name == 'eas-staging-build'
+    needs: plan
+    if: needs.plan.outputs.platform != 'ios'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -196,16 +249,17 @@ jobs:
 
   eas:
     name: EAS build
-    needs: [page, prover-ios, prover-android]
+    needs: [plan, page, prover-ios, prover-android]
     if: >-
       always() && needs.page.result == 'success' && !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
-      PLATFORM: ${{ inputs.platform || 'all' }}
-      SUBMIT: ${{ inputs.submit && 'true' || 'false' }}
-      APP_VARIANT: staging
+      VARIANT: ${{ needs.plan.outputs.variant }}
+      PLATFORM: ${{ needs.plan.outputs.platform }}
+      SUBMIT: ${{ needs.plan.outputs.submit }}
+      APP_VARIANT: ${{ needs.plan.outputs.variant }}
     defaults:
       run:
         working-directory: packages/mobile
@@ -250,7 +304,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # engine:sync refuses a page whose passkey domain the staging build does not name.
+      # engine:sync refuses a page whose passkey domain the APP_VARIANT build does not name.
       - name: Copy the page and the prover into the app
         run: pnpm engine:sync && pnpm prover:sync
 
@@ -260,7 +314,7 @@ jobs:
           {
             echo "### What this build ships"
             echo
-            echo "Commit $GITHUB_SHA. The wallet page's index.html: $(sha256sum ../mobile-engine/dist/index.html | cut -c1-64)."
+            echo "The \`$VARIANT\` build of commit $GITHUB_SHA. The wallet page's index.html: $(sha256sum ../mobile-engine/dist/index.html | cut -c1-64)."
             for origin in ../mobile-prover/dist/*.origin; do
               echo
               cat "$origin"
@@ -272,19 +326,25 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The store shows each build's number. EAS's page shows the number that app.config.ts gave on
+      # this runner, which can be a minute or more before the build machine's
+      # (docs/mobile/README.md#releasing-the-app).
       - name: Build on EAS
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
-          args=(--platform "$PLATFORM" --profile staging --non-interactive --json)
+          args=(--platform "$PLATFORM" --profile "$VARIANT" --non-interactive --json)
           if [ "$SUBMIT" = true ]; then args+=(--auto-submit); fi
-          npx --yes eas-cli@27.10.0 build "${args[@]}" > "$RUNNER_TEMP/builds.json"
+          status=0
+          npx --yes eas-cli@27.11.0 build "${args[@]}" > "$RUNNER_TEMP/builds.json" || status=$?
           node -e '
-            const builds = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+            const builds = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8") || "[]")
             const lines = ["### EAS builds", ""]
             for (const b of builds) {
               const url = `https://expo.dev/accounts/${b.project.ownerAccount.name}/projects/${b.project.slug}/builds/${b.id}`
-              lines.push(`- ${b.platform} ${b.appVersion} (${b.appBuildVersion}): ${b.status}, [build](${url})`)
+              const sent = (b.submissions ?? []).map((s) => `, sent: ${s.status}`).join("")
+              lines.push(`- ${b.platform} ${b.appVersion}: ${b.status}${sent}, [build](${url})`)
             }
             console.log(lines.join("\n"))
-          ' "$RUNNER_TEMP/builds.json" >> "$GITHUB_STEP_SUMMARY"
+          ' "$RUNNER_TEMP/builds.json" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
