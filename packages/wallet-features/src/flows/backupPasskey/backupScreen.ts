@@ -201,8 +201,6 @@ export interface BackupProgress {
   rows?: readonly BackupMoveRow[]
   /** The pay's approval also authorized every move it planned, which goes on with no prompt. */
   automatic?: true
-  /** The pay's approval authorized only part of the planned move, whose other sends still ask. */
-  partlyApproved?: true
   /** Where the pay's approval covers any of the move: the sends still to approve, which it does not cover. */
   asks?: number
 }
@@ -1115,11 +1113,7 @@ function progressAt(
 ): BackupProgress {
   const relanding = sweepGone(record) ? { relanding: true as const } : {}
   // A closed further prompt leaves part of the move to approve later, so only a whole plan says so.
-  const automatic = record.preauth?.complete
-    ? { automatic: true as const }
-    : record.preauth?.sends.length
-    ? { partlyApproved: true as const }
-    : {}
+  const automatic = record.preauth?.complete ? { automatic: true as const } : {}
   switch (phase) {
     case "created":
       return { step: 2, stage: "sign" }
