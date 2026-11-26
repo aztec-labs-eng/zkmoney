@@ -310,6 +310,6 @@ A package below both fronts should own them, beside `passkey-web`.
 It also orders shared rules its own way in two places, where the web wallet's ordering lives in its own sign-in and deposit flows:
 
 - `src/app/signIn.ts` settles the passkey's key, and maps the sign-in's outcomes to its errors, as the fresh-device branch of the web wallet's `enterOnce` does (`wallet-features/src/flows/onboarding/oxideOnboarding.ts`);
-- `src/app/account.ts` reads the deployment's facts as `app/pageChain.ts` does and builds the identity catalog as `oxideGenerations.ts` does.
+- `src/app/account.ts` builds the identity catalog as front-core's `oxideGenerations.ts` does, without the retired rollups, and reads the account's L1 identity through the boot's L1 client, which gives up within seconds. Its other chain reads go through front-core's page chain, as the web wallet's do.
 
 A rule that changes in front-core or passkey-web reaches both fronts. A step the web wallet adds to its own ordering does not reach the page. The page's bundle is also larger than it needs to be, about 80 MB: the page imports front-core through `./headless`, which re-exports all of front-core's React-free code, so importing its **Service** and **Store** brings in all of that.

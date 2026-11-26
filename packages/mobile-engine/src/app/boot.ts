@@ -157,7 +157,6 @@ export async function bootWallet(
         network,
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
-        oxide,
         linkOrigin,
         page: mobilePage(engine),
       },

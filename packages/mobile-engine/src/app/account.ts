@@ -4,15 +4,12 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { loadOxideDeployment, type PinnedOxideDeployment } from "@obsidion/core/oxide"
-import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createOxideL1Reader,
   createOxideTeeSignerSource,
   accountContacts,
-  resolveTagViaRegistry,
   within,
-  type QueryFactory,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import {
@@ -46,7 +43,6 @@ export interface WalletContext {
   l1ChainId: number
   /** The rollup version the boot checks settled on. */
   rollupVersion: string
-  oxide: OxideEnvProfile
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
   /** What each account's Session reads of the page. */
@@ -55,7 +51,6 @@ export interface WalletContext {
 
 /** The page's own primitives, which every reader and store here is built over. */
 export interface PageDeps {
-  query: QueryFactory
   now: () => number
   pace: Pace
   /** Whether the app is in front: the page's polls pause while it is not. */
@@ -82,13 +77,7 @@ const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K)
 export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const { wallet, l1, network, l1ChainId } = ctx
   const contracts = wallet.contractService
-
-  const deployment = page.query<[], PinnedOxideDeployment>("deployment", {
-    load: () => loadOxideDeployment({ ...ctx.oxide, network }),
-  })
-
-  /** The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain. */
-  const pinnedTuple = async () => (await deployment().read()).pinned.tuple
+  const { chain } = ctx.page
 
   /** What names an account on Ethereum, for this rollup alone. */
   const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
@@ -146,14 +135,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       getTuple: () => tuple,
       oxideClient: () => contracts.getOxideClient(),
     })
-    const registry = {
-      publicClient: l1,
-      manifestUrl: ctx.oxide.manifestUrl,
-      portal: ctx.oxide.portal,
-      network,
-      ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
-    }
-    const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
+    const resolveTag = (tag: string) => chain.resolveTag(tag, { fresh: false, signIn: false })
     const session = await openAccountSession(ctx.page, {
       account,
       token: main,
@@ -200,7 +182,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       book,
       transactions: session.accountSync.transactions,
       // A save commits to what a fresh manifest names, as the web wallet's does.
-      resolveFresh: (tag) => resolveTagViaRegistry(tag, registry),
+      resolveFresh: (tag) => chain.resolveTag(tag, { fresh: true, signIn: false }),
     })
 
     return {
@@ -223,7 +205,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
   return {
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
-      const tuple = await pinnedTuple()
+      const tuple = await chain.oxideTuple.read()
       const found = await signIn(await signInChain(tuple), assertion)
       const held = await wallet.pxe.getRegisteredAccounts()
       return {

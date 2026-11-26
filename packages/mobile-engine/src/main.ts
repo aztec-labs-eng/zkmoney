@@ -1,5 +1,4 @@
 import { createPace } from "@obsidion/core/cadence"
-import { queries } from "@obsidion/front-core/headless"
 import { bootWallet } from "./app/boot"
 import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
@@ -25,7 +24,6 @@ function openPage() {
   const lifecycle = createLifecycle(pace, nativeHold(window))
   const { visible } = lifecycle
   const now = Date.now
-  const query = queries({ pace, visible, now })
   // The account's signer and the app's prover each end one of a payment's steps.
   const payment = createPaymentStage(now)
   const prove = nativeProve(window, __AZTEC_MAJOR__, () => payment.hear({ kind: "proved" }))
@@ -38,7 +36,7 @@ function openPage() {
     boot: () =>
       bootWallet(
         config,
-        { query, now, pace, visible, rpId: __PASSKEY_RP_ID__, sign: nativeSign(window), payment },
+        { now, pace, visible, rpId: __PASSKEY_RP_ID__, sign: nativeSign(window), payment },
         { prove, storeKey },
       ),
     lifecycle,
