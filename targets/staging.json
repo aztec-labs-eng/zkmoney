@@ -1,5 +1,6 @@
 {
   "target": "staging",
+  "tier": "staging",
   "awsAccountId": "482881544723",
   "awsRegion": "eu-west-2",
   "network": "testnet",
@@ -30,5 +31,10 @@
         }
       ]
     }
+  },
+  "oxidePeriphery": {
+    "oxideEnvironment": "v6-staging",
+    "factsPath": "/obsidion/staging/facts/oxide-periphery/staging",
+    "ssmPath": "/obsidion/staging/oxide-periphery/staging"
   }
 }

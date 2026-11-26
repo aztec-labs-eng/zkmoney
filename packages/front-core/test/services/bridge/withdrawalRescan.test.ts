@@ -3,7 +3,7 @@ import { openDatabase } from "../../../src/engine/store/database"
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hash, type Hex } from "viem"
-import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeEscrowArgs,
   planSwapOnWithdraw,

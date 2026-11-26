@@ -1,5 +1,6 @@
 {
   "target": "prod",
+  "tier": "prod",
   "awsAccountId": "478111025638",
   "awsRegion": "eu-west-2",
   "network": "mainnet",
@@ -66,5 +67,10 @@
         }
       ]
     }
+  },
+  "oxidePeriphery": {
+    "oxideEnvironment": "v6-prod",
+    "factsPath": "/obsidion/prod/facts/oxide-periphery/prod",
+    "ssmPath": "/obsidion/prod/oxide-periphery/prod"
   }
 }

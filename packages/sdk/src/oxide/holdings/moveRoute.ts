@@ -6,15 +6,15 @@ import {
   adapters,
   decodeMultiStepPayload,
   withdrawalRoute,
-} from "@oxide/l1-contracts/multi_step/index.js"
+} from "@obsidion/l1-contracts/multi_step/index.js"
 import type {
   CompiledRoute,
   LaneBuilder,
   MultiStepPayload,
   Step,
-} from "@oxide/l1-contracts/multi_step/index.js"
-import { buildMultiStepWithdrawal } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
-import type { FeePoolCut } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
+} from "@obsidion/l1-contracts/multi_step/index.js"
+import { buildMultiStepWithdrawal } from "@obsidion/app-client/executors/multi_step_withdrawal.js"
+import type { FeePoolCut } from "@obsidion/app-client/executors/multi_step_withdrawal.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { zeroHash } from "viem"
 import type { Address, Hex } from "viem"

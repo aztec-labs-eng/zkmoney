@@ -1,11 +1,7 @@
 locals {
-  tier = var.environment == "devnext" ? "dev" : var.environment
-
-  account_id = {
-    dev     = "537528034684"
-    staging = "482881544723"
-    prod    = "478111025638"
-  }[local.tier]
+  target     = jsondecode(file("${path.module}/../../targets/${var.environment}.json"))
+  tier       = local.target.tier
+  account_id = local.target.awsAccountId
 }
 
 # A postcondition, not a `check` block, so a wrong account is an error rather than a warning.

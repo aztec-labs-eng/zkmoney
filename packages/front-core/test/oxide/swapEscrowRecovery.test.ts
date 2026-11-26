@@ -3,9 +3,9 @@ import { openDatabase } from "../../src/engine/store/database"
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { escrowERC20RecoveryDigest } from "@oxide/l1-contracts/escrow.js"
-import { SwapEscrowAbi } from "@oxide/l1-contracts"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { escrowERC20RecoveryDigest } from "@obsidion/l1-contracts/escrow.js"
+import { SwapEscrowAbi } from "@obsidion/l1-contracts/swap_on_withdraw.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import {
   acrossBridgeEscrowArgs,
   encodeAcrossBridgeEscrowDeploy,

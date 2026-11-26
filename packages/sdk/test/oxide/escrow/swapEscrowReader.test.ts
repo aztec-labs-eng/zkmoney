@@ -16,7 +16,11 @@ import {
   getAbiItem,
   toEventSelector,
 } from "viem"
-import { LegacySwapEscrowEventsAbi, SwapEscrowAbi, SwapEscrowFactoryAbi } from "@oxide/l1-contracts"
+import {
+  LegacySwapEscrowEventsAbi,
+  SwapEscrowAbi,
+  SwapEscrowFactoryAbi,
+} from "@obsidion/l1-contracts/swap_on_withdraw.js"
 import { L1SwapEscrowReader } from "../../../src/oxide/escrow/swapEscrowReader.js"
 import { encodeSwapEscrowExecute } from "../../../src/oxide/escrow/swapOnWithdraw.js"
 

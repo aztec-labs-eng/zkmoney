@@ -16,8 +16,9 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { deployContract, MintableTokenAbi, MintableTokenBytecode } from "@oxide/l1-contracts"
-import { MockSUsdsAbi, MockSUsdsBytecode } from "@oxide/l1-contracts/abis/MockSUsds.js"
+import { deployContract } from "@obsidion/l1-contracts/deploy/index.js"
+import { MintableTokenAbi, MintableTokenBytecode } from "@obsidion/l1-contracts/artifacts.js"
+import { MockSUsdsAbi, MockSUsdsBytecode } from "@obsidion/l1-contracts/abis/MockSUsds.js"
 import { SKY_HOLDING, fakeL1 } from "./fixtures"
 
 const deployer = privateKeyToAccount(

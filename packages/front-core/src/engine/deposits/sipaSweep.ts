@@ -16,7 +16,7 @@
  */
 import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { depositPayoutTokenFor } from "@oxide/l1-contracts"
+import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {

@@ -33,8 +33,8 @@ What every change to the build or the tests holds to. A change that breaks one s
 - **Tests start from a snapshot.** Building a world once and restoring it before each test is what
   makes the suite fast. The aim is one snapshot, built only when its inputs change, that initialises
   every test's state.
-- **A real network is the exception.** A test that needs one (today only the v5 migration suite) runs
-  in a container of its own and only under `ci-full`. Every test runner sources
+- **A real network is the exception.** A test that needs one (today the v5 migration suite and the app e2e
+  suites moved from Oxide) runs in a container of its own and only under `ci-full`. Every test runner sources
   `scripts/stand-ins-only.sh`, whose `anvil`, `aztec` and `docker` refuse to run and say why.
 - **A browser test runs in a container with only loopback.** The web wallet's Playwright tests run
   under CI3's `ISOLATE=1` on every run, though they need no network. Chromium aborts its in-flight requests with
@@ -113,7 +113,9 @@ its own (the light-node configs give each run one under the system's temporary d
 `unit-tests`, `chain-tests` and `e2e-tests` queue `./bootstrap.sh test_cmds --kind
 unit|chain|e2e` (`scripts/test-cmds.sh` behind a hash of the repository) as soon as what they need
 is built, and the test engine skips a command that already passed at the same hash. Under `make full`
-(`ci-full`), `v5-tests` also queues `--kind v5` once `v5-deps` has fetched its inputs.
+(`ci-full`), `v5-tests` also queues `--kind v5` once `v5-deps` has fetched its inputs, and `app-tests` queues
+`--kind app` once `app-deps` has installed the toolchain's anvil and built Oxide's e2e harness, and `v5-deps` has
+fetched the Oxide source runner that the inter-rollup migration suite pins.
 
 Labels: `ci-full` (also every push to `main`), `ci-skip`, `ci-no-fail-fast`, `no-cache`; a draft PR
 runs only with `ci-draft`. `.test_patterns.yml` lists tests CI3 skips or retries. The same run on
@@ -176,6 +178,7 @@ with GNU parallel, slowest kinds first, and writes each command's output and exi
 | A package typecheck, a repository check | As the package defines it. |
 | A Postgres suite (`test:pg`, the web wallet's `test:reports`) | A disposable Postgres 16 beside it, as a CI3 compose project (`scripts/postgres-suite.sh`), on the host's network: a project network's interface would make the E2E tests' browsers drop requests. The suite reads `TEST_DATABASE_URL` and runs no docker. |
 | The reader provisioner's suites (`zkmoney-api`'s `test:provisioner`, `ci-full` only) | Postgres 16's server and `psql`, fetched without root into a temporary directory of a container of its own (CI3's `ISOLATE=1`). |
+| An app e2e suite (`packages/app-e2e`, `ci-full` and pushes to `main` only) | Its own anvil (the Aztec toolchain's) and an in-process Aztec node, as upstream's e2e setup starts them, in a container with only loopback (CI3's `ISOLATE=1`). `app-deps` builds Oxide's bridge e2e harness, which the suites build on, so the package's typecheck runs in this kind too. The inter-rollup migration suite (`src/inter_rollup.migration.ts`) keeps the network (CI3's `NET=1`): its current-code source stages from the checkout and fetches the toolchain's solc and Barretenberg's reference strings when they are not cached, and its pinned older source is the copy of Oxide's private release that `v5-deps` fetches with the token. The resolver gateway's suite (`src/resolver_service.test.ts`) needs a Redis, as its rate limiter is fleet-wide, so it runs beside a disposable Valkey as a CI3 compose project on the host's network, like the Postgres suites (`scripts/valkey-suite.sh`); its container mounts `$HOME`, which holds the toolchain, as an `ISOLATE=1` container does. The relayer's suites that start their own anvil (`packages/backend/oxide-relayer`, `*.anvil.test.ts`) run in this kind too, on the same anvil. |
 | The v5 migration suite (`ci-full` and pushes to `main` only) | A local network (`aztec start --local-network`) in a container of its own: a CI3 compose project on the host's network, like the Postgres suites (`packages/front-core/scripts/v5-migration`). It reads the v5 bundle and Oxide's v5 source runner that the `v5-deps` target fetches. |
 
 Vitest runs with `--experimental.fsModuleCache`, so a source file is transformed once for every

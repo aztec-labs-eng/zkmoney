@@ -31,3 +31,7 @@ for root in \
   iac/oxide-periphery; do
   (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done
+
+# The periphery root's plans against mocked providers (iac/oxide-periphery/tests): the services' names agree with
+# the backend's, and each service keeps its recorded release. Credential-free like the rest.
+(cd iac/oxide-periphery && terraform init -backend=false -input=false >/dev/null && terraform test)

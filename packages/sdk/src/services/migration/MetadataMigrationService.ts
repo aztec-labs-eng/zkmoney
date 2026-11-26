@@ -6,15 +6,17 @@ import type { BlockParameter } from "@aztec-labs/stdlib/block"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import {
   encodeUserRecordMetadata,
-  readMetadataStateHash,
-  readNameOf,
-  getBootstrapOwner,
   userRecordStateHash,
-  type R1PublicKeyArg,
   type UserRecordArg,
+} from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { readMetadataStateHash } from "@obsidion/l1-contracts/registration_controller.js"
+import { readNameOf } from "@obsidion/l1-contracts/name_registry.js"
+import {
+  getBootstrapOwner,
+  type R1PublicKeyArg,
   type WebAuthnAuthArg,
-} from "@oxide/l1-contracts"
-import { readRecordUpdateResult } from "@oxide/oxide-client/record_update.js"
+} from "@obsidion/l1-contracts/account.js"
+import { readRecordUpdateResult } from "@obsidion/app-client/record_update.js"
 import { keccak256, toHex, type Address, type Hex } from "viem"
 import {
   checkRecordUpdate,
