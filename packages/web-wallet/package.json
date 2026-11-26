@@ -27,6 +27,7 @@
     "test:e2e:qa:two-rollup": "playwright test --config playwright.qa.config.ts frozenTwoRollup",
     "test:iac:viewer": "node --test ../../iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs",
     "ui:capture": "node scripts/ui-capture/capture.mjs",
+    "ui:serve": "node scripts/ui-capture/serve.mjs",
     "test:ui-capture": "node --test --test-concurrency=1 scripts/ui-capture/test/*.test.mjs",
     "test:contacts-layout": "node --test --test-concurrency=1 test/browser/contactsGeometry.browser.mjs",
     "test:wallet-modal": "node --test test/browser/rainbowkitModal.browser.mjs",

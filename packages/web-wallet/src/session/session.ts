@@ -142,6 +142,9 @@ export interface SignInDeps {
   }
 }
 
+/** A page exit: `leaving` from its sign-out to the reload, `stuck` when its shutdown failed. */
+export type Leaving = "no" | "leaving" | "stuck"
+
 export interface SessionDeps {
   namespace: Namespace
   database: Database
@@ -149,7 +152,7 @@ export interface SessionDeps {
   auth: WebAlphaAuthService
   device: ReadonlyStore<DeviceState>
   sessionLock: SessionLock
-  leaving: Store<boolean>
+  leaving: Store<Leaving>
   /** The page's: it outlives every session. */
   wallet: Service<ObsidionWallet>
   /** The page's, over `wallet`. */

@@ -76,6 +76,7 @@ import {
   accountsOfSession,
   followSavedSession,
   switchSession,
+  type Leaving,
   type PageSessionDeps,
   type PageSessions,
   type SessionDeps,
@@ -149,8 +150,10 @@ export interface Page extends PageSessions, PageWallet, PageReads {
   seconds: ReadonlyStore<number>
   /** Wall time every 30 s, for selectors: request expiry, stuck clocks, elapsed waits. */
   wallClock: ReadonlyStore<number>
-  /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
-  leaving: Store<boolean>
+  /** Set by a page exit that writes its sign-out first: the shell shows no route until it goes. */
+  leaving: Store<Leaving>
+  /** Home's deposit sheet is asked for: the page's overlay waits on it until the sheet mounts. */
+  depositSheet: Store<boolean>
   /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
   activeSince: Store<number>
   /** Loaded once the wallet database opens (`ActiveTabGate`, the demo seed). */
@@ -320,7 +323,8 @@ export function openPage(
     now,
     seconds: createClock(1000, now),
     wallClock: createClock(30_000, now),
-    leaving: memoryStore(false),
+    leaving: memoryStore<Leaving>("no"),
+    depositSheet: memoryStore(false),
     // The gate sets it once the tab is ready; the demo and the tests keep the page start.
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),

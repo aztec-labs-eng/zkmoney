@@ -5,6 +5,8 @@ export default {
     addBackup: "Add a backup passkey",
     fundAccount: "Fund account",
     withoutBackup: "Continue without a backup",
+    // Proposed copy, pending review.
+    addNote: "Adding a backup after your account is created moves it to a new address.",
   },
   passkey: {
     securityKey: "Security key",
@@ -18,23 +20,16 @@ export default {
     apple: "Syncs to your Apple devices",
   },
   backup: {
-    title: "Add a backup passkey",
     leadKey: "Save it on another device, so losing your security key never locks you out.",
     leadManager:
       "Save it somewhere other than {manager}, so losing access to it never locks you out.",
     // Proposed copy, pending review.
     leadDevice: "Save it on another device, so losing this one never locks you out.",
-    createdOnKey: "Sign-up passkey created on your security key",
-    // Proposed copy, pending review.
-    createdIn: "Sign-up passkey saved in {manager}",
-    created: "Sign-up passkey created",
     refusedTitle: "Your backup landed in {manager}",
     refusedTitleUnnamed: "Your backup landed in the same place",
     refusedBody: "That's where your sign-up passkey already is. Pick somewhere else.",
     anotherKey: "Another security key",
     add: "Add backup passkey",
-    skip: "Skip for now",
-    later: "Adding a backup later moves your account to a new address.",
   },
   accountReady: {
     title: "Your account is ready",

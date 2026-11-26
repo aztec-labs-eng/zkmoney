@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type AnimationEventHandler, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react"
+import { createPortal } from "react-dom"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { extensionAnswersPasskeys, onPasskeyRequest } from "@obsidion/passkey-web"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
@@ -406,7 +407,7 @@ const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: redu
  * `leave`; the new card, its step hidden, resizes from the old size (`resize`); then its step plays
  * `enter`. Content that changes in place eases the card's height. Reduced motion swaps at once.
  */
-function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: boolean) {
+function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: boolean, auto = true) {
   const card = useRef<HTMLElement | null>(null)
   const size = useRef<{ w: number; h: number } | null>(null)
   const detach = useRef<(() => void) | null>(null)
@@ -552,6 +553,8 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     if (!next) return
     if (prev && from && !prev.isConnected && !reducedMotion()) swap(prev, next, from)
     else {
+      // A first card plays the dialog's open animation, which a sideways direction would cancel.
+      if (!prev && next.dataset.dir !== "up") delete next.dataset.dir
       animate(next)
       if (!prev && next.dataset.dir === "up" && !reducedMotion()) open(next)
     }
@@ -562,21 +565,141 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     observer.observe(next)
     detach.current = () => observer.disconnect()
   }, [dialog, enabled])
-  useDomLayoutEffect(sync)
-  useDomLayoutEffect(() => () => {
+  /** Forgets the card in view: the overlay closed, so the next card is a first one. */
+  const reset = useCallback(() => {
     detach.current?.()
+    detach.current = null
     stop.current?.()
     card.current = null
     size.current = null
   }, [])
-  return sync
+  useDomLayoutEffect(() => {
+    if (auto) sync()
+  })
+  useDomLayoutEffect(() => reset, [reset])
+  return { sync, reset }
+}
+
+/** The page's sheet overlay, as a sequence hosted on it sees it. */
+type SheetHost = {
+  /** The overlay, once it is open. */
+  node: HTMLDialogElement | null
+  setClose: StepsHost["setClose"]
+  sync: () => void
+  /** Counts a mounted sequence, and returns its release. */
+  mount: () => () => void
+}
+const HostContext = createContext<SheetHost | null>(null)
+
+/**
+ * The page's one sheet overlay. A hosted sequence anywhere under it renders its cards into it, so
+ * the overlay stays up while one screen's sheet gives way to another's, and the cards swap as steps.
+ * `pending` is the card shown while a sheet is asked for and no sequence has mounted one.
+ */
+export function ModalHost({ label, pending, children }: {
+  label: string
+  pending?: ReactNode
+  children: ReactNode
+}) {
+  const dialog = useRef<HTMLDialogElement | null>(null)
+  const [node, setNode] = useState<HTMLDialogElement | null>(null)
+  const [mounted, setMounted] = useState(0)
+  const { sync, reset } = useCardSteps(dialog, true, false)
+  const close = useRef<(() => void) | undefined>(undefined)
+  const [closable, setClosable] = useState(false)
+  const setClose = useCallback((next: (() => void) | undefined) => {
+    close.current = next
+    setClosable(!!next)
+  }, [])
+  const mount = useCallback(() => {
+    setMounted((n) => n + 1)
+    return () => setMounted((n) => n - 1)
+  }, [])
+  const host = useMemo<SheetHost>(() => ({ node, setClose, sync, mount }), [node, setClose, sync, mount])
+  const waiting = mounted === 0 && pending !== undefined && pending !== null && pending !== false
+  const open = mounted > 0 || waiting
+  useDomLayoutEffect(() => {
+    setNode(open ? dialog.current : null)
+    if (!open) reset()
+  }, [open, reset])
+  const steps = useMemo<StepsHost>(() => ({ dir: "fwd", setClose, sync }), [setClose, sync])
+  return (
+    <HostContext.Provider value={host}>
+      {children}
+      {open && (
+        <ModalFrame label={label} frameRef={dialog} onClose={closable ? () => close.current?.() : undefined}>
+          {waiting && <StepsContext.Provider value={steps}>{pending}</StepsContext.Provider>}
+        </ModalFrame>
+      )}
+    </HostContext.Provider>
+  )
+}
+
+/** A sequence's cards, rendered into the page's overlay. */
+function Hosted({ host, steps, card, onClose, children }: {
+  host: SheetHost
+  /** The sequence's cards are `Modal` steps; without it they are cards of their own, as under `ModalFrame`. */
+  steps?: StepsHost
+  /** What a card of the sequence's own puts on itself to swap as a step. */
+  card?: HostedCard
+  onClose?: () => void
+  children: ReactNode
+}) {
+  const { mount, setClose, sync, node } = host
+  useDomLayoutEffect(() => mount(), [mount])
+  useDomLayoutEffect(() => {
+    if (steps) return
+    setClose(onClose)
+    sync()
+  })
+  if (!node) return null
+  return createPortal(
+    <FrameContext.Provider value={true}>
+      <CardContext.Provider value={card ?? null}>
+        <StepsContext.Provider value={steps ?? null}>{children}</StepsContext.Provider>
+      </CardContext.Provider>
+    </FrameContext.Provider>,
+    node,
+  )
+}
+
+type HostedCard = { className?: string; dir?: StepDir }
+const CardContext = createContext<HostedCard | null>(null)
+/** The class and `data-dir` a card of a `HostedFrame` takes, so the page's overlay swaps it as a step. */
+export const useHostedCard = () => useContext(CardContext)
+
+/**
+ * A sheet sequence whose cards are its own, as under `ModalFrame`, on the page's overlay where
+ * there is one.
+ */
+export function HostedFrame({ label, className, dir, onClose, children }: {
+  label?: string
+  /** Added to each card on the page's overlay. */
+  className?: string
+  /** The direction the current card swapped in from. */
+  dir?: StepDir
+  onClose?: () => void
+  children: ReactNode
+}) {
+  const host = useContext(HostContext)
+  const card = useMemo<HostedCard>(() => ({ className, dir }), [className, dir])
+  if (!host) return <ModalFrame label={label} onClose={onClose}>{children}</ModalFrame>
+  return <Hosted host={host} card={card} onClose={onClose}>{children}</Hosted>
 }
 
 /**
  * One overlay for a flow whose steps are sheets: a `Modal` rendered directly inside becomes the
  * overlay's card, so steps swap in place. The current step's onClose is the overlay's.
  */
-export function ModalSteps({ label, className, dir, animateHeight = false, onAnimationEnd, children }: {
+export function ModalSteps({ hosted = false, ...props }: StepsProps & {
+  /** On the page's overlay, where there is one: its steps swap with whatever sheet was up. */
+  hosted?: boolean
+}) {
+  const host = useContext(HostContext)
+  return hosted && host ? <HostedSteps host={host} {...props} /> : <OwnSteps {...props} />
+}
+
+type StepsProps = {
   label: string
   /** Added to every step's card. */
   className?: string
@@ -585,9 +708,17 @@ export function ModalSteps({ label, className, dir, animateHeight = false, onAni
   animateHeight?: boolean
   onAnimationEnd?: AnimationEventHandler<HTMLElement>
   children: ReactNode
-}) {
+}
+
+function HostedSteps({ host, className, dir, children }: StepsProps & { host: SheetHost }) {
+  const { setClose, sync } = host
+  const steps = useMemo<StepsHost>(() => ({ className, dir, setClose, sync }), [className, dir, setClose, sync])
+  return <Hosted host={host} steps={steps}>{children}</Hosted>
+}
+
+function OwnSteps({ label, className, dir, animateHeight = false, onAnimationEnd, children }: StepsProps) {
   const dialog = useRef<HTMLDialogElement | null>(null)
-  const sync = useCardSteps(dialog, animateHeight)
+  const { sync } = useCardSteps(dialog, animateHeight)
   const close = useRef<(() => void) | undefined>(undefined)
   const [closable, setClosable] = useState(false)
   const host = useMemo<StepsHost>(() => ({

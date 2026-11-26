@@ -42,6 +42,35 @@ describe("signupTransition", () => {
     ],
     ["a free tag", [{ type: "checked", taken: false }], { step: "terms" }],
     [
+      "an account dropped for a new tag",
+      [
+        { type: "keys", keys: KEYS, address: "0xa", created: "0xa", recovered: false },
+        {
+          type: "passkeyReady",
+          passkey: { securityKey: false, deviceBound: false },
+          offered: true,
+        },
+        { type: "accountDropped" },
+      ],
+      {
+        step: "invite",
+        keys: undefined,
+        address: undefined,
+        created: undefined,
+        rootPasskey: undefined,
+        backupOffered: undefined,
+      },
+    ],
+    [
+      "a tag chosen after a refusal",
+      [
+        { type: "checking", handle: "bob" },
+        { type: "checked", taken: true },
+        { type: "settled", route: "random", handle: "carol", chosen: "carol" },
+      ],
+      { handle: "carol", chosenTag: "carol", inviteNote: undefined },
+    ],
+    [
       "a free tag with keys in hand",
       [
         { type: "keys", keys: KEYS, recovered: false },

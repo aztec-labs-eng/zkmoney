@@ -21,6 +21,10 @@ import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import type { PageBoot } from "./app/sessionDeps"
 import { proveTxPerfLogsEnabled } from "./config/features"
 import { isDemoMode } from "./dev/demoFlag"
+import { Modal, ModalHost } from "./ui/Modal"
+import flowStyles from "./ui/flow/flow.module.css"
+import { OnboardingSpinnerBody } from "./features/onboarding/OnboardingCard"
+import signupCopy from "./features/onboarding/OnboardingScreen/OnboardingScreen.copy"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
@@ -91,6 +95,9 @@ const ProfilePanel =
 // Dev `/dev/mock/<area>/<name>` pages; a production build folds this to null and drops the chunk.
 const DevMock = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
+  : null
+const OnboardingMockList = import.meta.env.DEV
+  ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.OnboardingMockList })))
   : null
 import { ActivityScreen } from "./ui/screens/ActivityScreen/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen/HomeScreen"
@@ -181,8 +188,7 @@ export function WalletEntryGate() {
     device.passkeyMap,
     session.page.config.rpId,
   )
-  const leaving = useStore(session.leaving)
-  if (entered === null && !draft && !leaving)
+  if (entered === null && !draft)
     return (
       <>
         <Navigate to={session.auth.retiredSession() ? "/enter" : "/claim"} replace />
@@ -297,6 +303,36 @@ export function ContactRoute() {
   )
 }
 
+/**
+ * The page's sheet overlay. While Home's deposit sheet is asked for and has yet to mount, it holds
+ * a loader, so the sheet a signup leaves and the deposit that follows are one sheet.
+ */
+function SheetHost({ children }: { children: ReactNode }) {
+  const { page } = useSession()
+  const asked = useStore(page.depositSheet)
+  const leaving = useStore(page.leaving)
+  return (
+    <ModalHost
+      label={signupCopy.sheetLabel}
+      pending={
+        asked &&
+        leaving === "no" && (
+          <Modal
+            variant="bare"
+            step="preparing"
+            className={`ww-deposit-warning ww-deposit-sheet ${flowStyles.card}`}
+            onClose={() => page.depositSheet.set(false)}
+          >
+            <OnboardingSpinnerBody label={signupCopy.busyLabel.preparing} />
+          </Modal>
+        )
+      }
+    >
+      {children}
+    </ModalHost>
+  )
+}
+
 /** The wallet's router, opening on any route the pre-boot screen went to. */
 function AppRouter({ preBoot, children }: { preBoot: PreBoot; children: ReactNode }) {
   useState(() => preBoot.applyNavigation())
@@ -339,6 +375,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
               <AppRouter preBoot={boot.page.preBoot}>
                 <BootStarter wantWallet={page.wantWallet} />
                 {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
+                <SheetHost>
                 <ScanNavigationProvider>
                   <ScreeningProvider screenings={page.screening}>
                     <Routes>
@@ -412,6 +449,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                             <Route path="claim/:handle?" element={<ClaimRoute />} />
                             <Route path="enter" element={<EnterAppScreen />} />
                           </Route>
+                          {OnboardingMockList && (
+                            <Route
+                              path="dev/mock/onboarding"
+                              element={
+                                <Suspense fallback={null}>
+                                  <OnboardingMockList />
+                                </Suspense>
+                              }
+                            />
+                          )}
                           {/* Wallet + paylink surfaces start the token and its co-signer. */}
                           <Route element={<AssetGate />}>
                             {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
@@ -508,6 +555,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                     </Routes>
                   </ScreeningProvider>
                 </ScanNavigationProvider>
+                </SheetHost>
               </AppRouter>
               {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
               <ErrorModalHost network={page.config.network} />

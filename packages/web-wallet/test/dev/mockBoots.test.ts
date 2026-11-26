@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import type { PageBoot } from "../../src/app/sessionDeps"
+import type { Leaving } from "../../src/session/session"
 import { mockBoots, opensMock } from "../../src/dev/mockBoots"
 import { answered, testQuery } from "../support/query"
 
@@ -21,7 +22,7 @@ describe("opensMock", () => {
 describe("mockBoots", () => {
   /** A ready boot over a page that only carries `leaving`. */
   const booted = async () => {
-    const leaving = memoryStore(false)
+    const leaving = memoryStore<Leaving>("no")
     const boot = answered({ page: { leaving } } as unknown as PageBoot)
     await boot.read()
     return { boot, leaving }
@@ -35,12 +36,12 @@ describe("mockBoots", () => {
     history.pushState(null, "", "/dev/mock/deposit/address")
     boots.follow()
     expect(boots.current.get().boot).toBe(next)
-    expect(leaving.get()).toBe(true)
+    expect(leaving.get()).toBe("leaving")
   })
 
   it("lets the next boot seed only once a loading one lands, and marks the page it built", async () => {
     history.replaceState(null, "", "/dev/mock/withdraw/withdraw-journey")
-    const leaving = memoryStore(false)
+    const leaving = memoryStore<Leaving>("no")
     let land = (_: PageBoot) => {}
     const loading = testQuery()<[], PageBoot>("loading", {
       load: () => new Promise<PageBoot>((resolve) => (land = resolve)),
@@ -59,7 +60,7 @@ describe("mockBoots", () => {
     expect(settled).toBe(false)
     land({ page: { leaving } } as unknown as PageBoot)
     await after
-    expect(leaving.get()).toBe(true)
+    expect(leaving.get()).toBe("leaving")
   })
 
   it("keeps the page on a move that opens no other mock", async () => {
@@ -71,7 +72,7 @@ describe("mockBoots", () => {
     history.pushState(null, "", "/activity")
     boots.follow()
     expect(boots.current.get().boot).toBe(boot)
-    expect(leaving.get()).toBe(false)
+    expect(leaving.get()).toBe("no")
   })
 
   it("follows back and forward only while read", async () => {

@@ -1,4 +1,4 @@
-import { Modal, useModalFrame } from "../../ui/Modal"
+import { Modal, useHostedCard, useModalFrame } from "../../ui/Modal"
 import type { ReactNode } from "react"
 import { GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { ExtensionWarning } from "../identity/PhoneSteps"
@@ -24,7 +24,10 @@ export function OnboardingCard({
   children: ReactNode
 }) {
   const framed = useModalFrame()
-  const cardClass = [narrow && "ww-modal--narrow", className].filter(Boolean).join(" ")
+  const hosted = useHostedCard()
+  const cardClass = [narrow && "ww-modal--narrow", className, hosted?.className]
+    .filter(Boolean)
+    .join(" ")
   const content = <>
       {banner && (
         <div className="ww-invite-banner" role="status">
@@ -45,7 +48,11 @@ export function OnboardingCard({
       {children}
   </>
   return framed ? (
-    <div className={["ww-modal", cardClass].filter(Boolean).join(" ")} tabIndex={-1}>
+    <div
+      className={["ww-modal", cardClass].filter(Boolean).join(" ")}
+      data-dir={hosted?.dir || undefined}
+      tabIndex={-1}
+    >
       {content}
     </div>
   ) : (

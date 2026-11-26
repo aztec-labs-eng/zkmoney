@@ -1,4 +1,6 @@
-import { ModalFrame } from "../../../ui/Modal"
+import { HostedFrame } from "../../../ui/Modal"
+import flowStyles from "../../../ui/flow/flow.module.css"
+import { useStepDir } from "../../../ui/flow/useFlowSteps"
 import type { ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address } from "viem"
@@ -41,6 +43,7 @@ import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticke
 import type { SignupStage } from "../oxideOnboarding"
 import { registrationAddressPublished } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
+import { backupPasskeySignupEnabled } from "../../../config/features"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { useRegistrationStage } from "../../registration/openRegistration"
 import { InvitationChrome } from "../InvitationChrome"
@@ -99,13 +102,25 @@ import signupCopy from "../steps/SignupBackup/SignupBackup.copy"
 import styles from "./OnboardingScreen.module.css"
 import { retryChoiceFor } from "./createFailure"
 import { openSignupFlow, type SignupInputs } from "./signupFlow"
-import type { InviteNote } from "./signupTransition"
+import type { InviteNote, Step } from "./signupTransition"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 
 // Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
 // is never "stuck": the user has to send it.
 const PENDING_URGENCY_MS = 5 * 60_000
+/** The sheets' order: a card slides in forward from a shallower step, back from a deeper one. */
+const STEP_DEPTH: Record<Step, number> = {
+  invite: 0,
+  terms: 1,
+  tag: 2,
+  create: 3,
+  ready: 4,
+  backup: 5,
+  accountReady: 6,
+  claim: 7,
+  pending: 8,
+}
 /** What a paylink signup's claim is doing after the passkey, from the stage it last reached. */
 function paylinkSignupLabel(stage: SignupStage | undefined, tag: string): string {
   switch (stage) {
@@ -743,9 +758,21 @@ export function OnboardingScreen({
     s.busyPhase === "passkey" && gateState.kind === "idle" && !resumingTicket
       ? s.creationWarning
       : undefined
+  // A dev preview's laptop sheet: the probes it names, else this browser's own.
+  const mockSheet = step === "create" ? mock?.sheet : undefined
   // Cancel closes the sheet; a link's signup keeps its own way back.
   const termsActions =
-    termsBusy && gateState.kind === "awaiting-action" ? (
+    mockSheet?.reach && mockSheet.creation ? (
+      <PhoneSteps
+        reach={mockSheet.reach}
+        creation={mockSheet.creation}
+        reopened={mockSheet.reopened}
+        tag={handle}
+        onChoose={flow.chooseOnSheet}
+      />
+    ) : mockSheet ? (
+      <TicketSheet reopened={mockSheet.reopened} tag={handle} onChoose={flow.chooseOnSheet} />
+    ) : termsBusy && gateState.kind === "awaiting-action" ? (
       <GateStep state={gateState} details={ticketSplit} tag={handle} onPick={flow.warn} />
     ) : draftBusy ? (
       <PhoneSteps
@@ -820,8 +847,14 @@ export function OnboardingScreen({
   // A ticket signup holds its link's binding, so its backup sheets close only through their buttons.
   const backupClose = fromPaylink || s.backupBusy ? undefined : flow.closeToInvite
   const signupContinueLabel = fromPaylink ? copy.claimPayment : signupCopy.ready.fundAccount
+  const stepDir = useStepDir(step, STEP_DEPTH[step])
   const modals = step !== "invite" && (
-    <ModalFrame label={copy.sheetLabel} onClose={sheetClose}>
+    <HostedFrame
+      label={copy.sheetLabel}
+      className={flowStyles.stepped}
+      dir={stepDir}
+      onClose={sheetClose}
+    >
       {/* One frame from the terms through the ceremony + claim: the same sheet the address
           lands in, so nothing swaps out under the user mid-registration. */}
       {(step === "terms" || step === "create") &&
@@ -841,7 +874,7 @@ export function OnboardingScreen({
             tag={handle}
             // The passkey prompt carries its own heading.
             title={
-              (termsBusy && gateState.kind === "awaiting-action") || draftBusy
+              (termsBusy && gateState.kind === "awaiting-action") || draftBusy || mockSheet
                 ? undefined
                 : draftTag
                 ? copy.draftTitle
@@ -905,6 +938,8 @@ export function OnboardingScreen({
           continueLabel={signupContinueLabel}
           onAdd={flow.pickBackup}
           onContinue={flow.readyContinue}
+          // A held passkey can be given up for another; a saved account's cannot.
+          onBack={s.keys ? undefined : flow.backFromReady}
           onClose={backupClose}
         />
       )}
@@ -914,7 +949,6 @@ export function OnboardingScreen({
           refused={s.backupRefused === true}
           busy={s.backupBusy === true}
           onAdd={flow.addBackup}
-          onSkip={flow.readyContinue}
           onBack={flow.backFromBackup}
           onClose={backupClose}
         />
@@ -1146,7 +1180,7 @@ export function OnboardingScreen({
           }
         />
       )}
-    </ModalFrame>
+    </HostedFrame>
   )
 
   // The invitation page stays as the backdrop behind every modal step. A ticket-funded signup
@@ -1177,6 +1211,10 @@ export function OnboardingScreen({
           onKeep={flow.keepDrawnTag}
           onChooseOwn={() => flow.picking(true)}
           onCreate={flow.createChosenAccount}
+          onActivate={flow.activateAccount}
+          onAddBackup={backupPasskeySignupEnabled ? flow.backupFromHome : undefined}
+          madePasskey={s.rootPasskey}
+          madeBackup={s.backupPasskey}
           onReroll={flow.rerollDrawnTag}
           onBack={flow.dropDraft}
         />

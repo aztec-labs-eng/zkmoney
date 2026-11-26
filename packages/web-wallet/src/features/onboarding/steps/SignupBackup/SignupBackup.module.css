@@ -12,33 +12,39 @@
 .passkey {
   padding: var(--space-12) var(--space-16);
 }
-/* Two classes, to win over the button reset. */
-.card .add {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  width: 100%;
-  padding: var(--space-16);
-  border-top: 1px solid var(--border-hairline);
-  color: var(--purple-400);
-}
-.choices {
+.add {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-12) var(--space-16);
 }
-.done {
-  display: flex;
+/* Two classes, to win over the button reset. */
+.add .link {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-4);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.add .link:disabled {
   color: var(--text-secondary);
 }
-.done > svg {
-  flex: none;
-  color: var(--accent-green);
+.add .link:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
 }
-.later {
+@media (hover: hover) {
+  .add .link:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+}
+.note {
   margin: 0;
-  text-align: center;
   color: var(--text-secondary);
 }

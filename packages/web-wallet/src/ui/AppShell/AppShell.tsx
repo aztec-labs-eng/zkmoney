@@ -57,9 +57,17 @@ export function AppShell({ notice }: { notice?: ReactNode }) {
   return (
     <ShellRoot>
       {notice}
-      {open ? <Outlet /> : <BootSplash />}
+      {open ? <LeaveHold /> : <BootSplash />}
     </ShellRoot>
   )
+}
+
+/** The routes, off screen from a sign-out's commit to the reload: none may react to it. */
+function LeaveHold() {
+  const leaving = useStore(useSession().leaving)
+  if (leaving === "no") return <Outlet />
+  // The boot screen would cover a failed shutdown's retry.
+  return leaving === "leaving" ? <BootSplash /> : null
 }
 
 export function ShellRoot({ children }: { children: ReactNode }) {

@@ -126,6 +126,7 @@ export type SignupEvent =
   | { type: "backupRefused" }
   | { type: "backupAdded"; passkey: SignupPasskey }
   | { type: "backupFailed"; error: unknown }
+  | { type: "accountDropped" }
 
 const OP_ENDED = { modalBusy: false, busyPhase: "passkey" } as const
 
@@ -148,7 +149,14 @@ export function signupTransition(s: SignupState, e: SignupEvent): SignupState {
     case "inviteSettled":
       return { ...s, inviteBusy: false }
     case "settled":
-      return { ...s, route: e.route, handle: e.handle, chosenTag: e.chosen, pickingName: false }
+      return {
+        ...s,
+        route: e.route,
+        handle: e.handle,
+        chosenTag: e.chosen,
+        pickingName: false,
+        inviteNote: undefined,
+      }
     case "picking":
       return { ...s, pickingName: e.open }
     case "creating":
@@ -246,5 +254,21 @@ export function signupTransition(s: SignupState, e: SignupEvent): SignupState {
       return { ...s, step: "accountReady", backupPasskey: e.passkey }
     case "backupFailed":
       return { ...s, modalError: { kind: "passkey", error: e.error } }
+    case "accountDropped":
+      return {
+        ...s,
+        ...OP_ENDED,
+        step: "invite",
+        keys: undefined,
+        address: undefined,
+        created: undefined,
+        recovered: false,
+        rootPasskey: undefined,
+        backupOffered: undefined,
+        backupPasskey: undefined,
+        backupRefused: undefined,
+        modalError: undefined,
+        modalRefusal: undefined,
+      }
   }
 }
