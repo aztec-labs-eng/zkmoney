@@ -4,6 +4,7 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   createChainReads,
   createClock,
+  createRequests,
   createSubscriptionChecks,
   balanceScope,
   bestEffort,
@@ -45,7 +46,12 @@ import {
 import { refuse } from "../platform/mobilePlatform"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
-import { activityViews } from "@obsidion/wallet-features/flows/feedSources"
+import {
+  activityReads,
+  contactActivity,
+  feedBase,
+  feedSources,
+} from "@obsidion/wallet-features/flows/feedSources"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { PendingDepositsDevice } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import type { WithdrawAuth } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
@@ -186,21 +192,40 @@ const mobileFront =
       throw new WalletError("invariant", "the Session has no account")
     // Built already: the Session's token waits for a payment, which connects the TEE signer.
     const token = fixed("scanToken", main.token)
-    const activity = activityViews(core, {
-      sipaDeposits: core.sipaDeposits,
-      processing: NOTHING_WAITS,
-      movesReplayed: MOVES_REPLAYED,
-      rollup: {
+    // The web Session's wiring in wallet-features' sessionFront.ts `views()`, which is private to it.
+    const reads = activityReads(transfers, core.paylinks, core.operations)
+    const requests = createRequests({
+      db: core.db,
+      // A request this device paid is paid by its send's operation.
+      payments: derived(
+        [mergedRows([reads.paying, reads.transfers]), core.sipaDeposits.view] as const,
+        (rows, sipa) => ({
+          rows: rows.records,
+          deposits: sipa.records,
+          loaded: rows.loaded && sipa.loaded,
+          failed: rows.failed || sipa.failed,
+        }),
+      ),
+    })
+    const base = feedBase(
+      requests,
+      core.withdrawals,
+      core.sipaDeposits,
+      core.bridgeIns,
+      NOTHING_WAITS,
+      core.paylinks,
+      core.operations,
+      core.moves,
+      MOVES_REPLAYED,
+      {
         upgrades: core.rollup.upgrades,
         oldVersionWithdrawals: core.rollup.oldVersionWithdrawals(),
       },
-      rotations: rotationView(core),
-      wallClock: page.wallClock,
-    })
-    const transactions = mergedRows([
-      transfers.where("time", { reverse: true }),
-      activity.reads.transfers,
-    ])
+      rotationView(core),
+      page.wallClock,
+    )
+    const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
+    const transactions = mergedRows([transfers.where("time", { reverse: true }), reads.transfers])
     const { scan, paylinks } = accountScan({
       account,
       token,
@@ -278,7 +303,18 @@ const mobileFront =
         subscriptionChecks: createSubscriptionChecks(page.query),
         // Only the web's e2e funding parks deposits.
         device: memoryStore<PendingDepositsDevice>({ pendingDeposits: null }).readonly,
-        ...activity,
+        requests,
+        reads,
+        feedBase: base,
+        homeRows,
+        feed: feedSources(base, homeRows),
+        contactActivity: contactActivity(
+          transfers,
+          reads,
+          requests,
+          core.withdrawals,
+          core.sipaDeposits,
+        ),
         sipaKeys,
         sipaDiscovery,
         sipaPipeline: deposits,

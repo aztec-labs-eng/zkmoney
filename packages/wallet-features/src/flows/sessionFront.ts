@@ -13,6 +13,7 @@ import {
   bridgeInTracker,
   createBackupNudges,
   createCatchUp,
+  createRequests,
   createTagForwardResolver,
   claimReversalReports,
   derived,
@@ -178,7 +179,7 @@ import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
 import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
 import type { PaylinkPage, PendingDepositsDevice } from "./paylink/sponsoredPaylink"
-import { activityViews } from "./feedSources"
+import { activityReads, contactActivity, feedBase, feedSources } from "./feedSources"
 import type { CatchUpAuth, CatchUpDeps } from "./identity/movedAccountCatchUp"
 import type { UpgradeLockPage } from "./migration/upgradeLock"
 import type { ShownAddress } from "../sipa/depositTarget"
@@ -241,24 +242,43 @@ function views(
   session: SessionCore & { page: Page } & SponsorParts,
   pricing: ReadonlyStore<UpgradePricing>,
 ) {
-  const { transfers, paylinks, sipaDeposits, notifications, milestones } = session
+  const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = session
   const processing = session.sipaProcessingObserver()?.states ?? NOTHING_WAITS
-  const activity = activityViews(session, {
+  const reads = activityReads(transfers, paylinks, session.operations)
+  const requests = createRequests({
+    db,
+    // A request this device paid is paid by its send's operation.
+    payments: derived(
+      [mergedRows([reads.paying, reads.transfers]), sipaDeposits.view] as const,
+      (rows, sipa) => ({
+        rows: rows.records,
+        deposits: sipa.records,
+        loaded: rows.loaded && sipa.loaded,
+        failed: rows.failed || sipa.failed,
+      }),
+    ),
+    legacy: session.deps.database,
+  })
+  const base = feedBase(
+    requests,
+    withdrawals,
     sipaDeposits,
+    session.bridgeIns,
     processing,
-    movesReplayed: movesReplayed(milestones),
-    rollup: {
+    paylinks,
+    session.operations,
+    session.moves,
+    movesReplayed(milestones),
+    {
       upgrades: session.rollup.upgrades,
       // A visitor's read would load the page-wide store under no account.
       oldVersionWithdrawals: session.deps.signIn
         ? session.rollup.oldVersionWithdrawals()
         : NO_OLD_VERSION_WITHDRAWALS,
     },
-    rotations: rotationView(session),
-    wallClock: session.page.wallClock,
-    legacy: session.deps.database,
-  })
-  const { requests, reads, feedBase: base } = activity
+    rotationView(session),
+    session.page.wallClock,
+  )
   const rows = bellRows(transfers, paylinks, notifications, reads.open, session.page.now)
   const sources = notificationSources(
     base,
@@ -269,10 +289,17 @@ function views(
     session.operations,
     session.savedPreviousAccount.address,
   )
+  // Home: the window, with every pending row and request payment.
+  const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
   let history: ReadonlyStore<AccountHistory> | undefined
   return {
-    ...activity,
+    requests,
     shortLinks: sessionShortLinks(session, requests),
+    reads,
+    base,
+    homeRows,
+    feed: feedSources(base, homeRows),
+    contactActivity: contactActivity(transfers, reads, requests, withdrawals, sipaDeposits),
     bell: bell(sources, pricing, notifications, session.page.wallClock),
     sources,
     /** Only Settings reads it, so it is built on first read. */
@@ -1173,7 +1200,7 @@ export function sessionFront(
       },
       /** What every activity feed reads beside its rows. */
       get feedBase() {
-        return open().feedBase
+        return open().base
       },
       /** Home's reads beside its window. */
       get reads() {
