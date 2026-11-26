@@ -87,7 +87,7 @@ are built on it.)
 
 **"Funds", not "money", for anything the product acts on.** Buttons, sheet titles and status copy
 say "Deposit funds", "Request funds", "Send or request funds". "Money" is reserved for the brand
-`zk.money` and for marketing voice, where it is the warmer word — the campaign's "Your money,
+`zk.money` and for marketing voice, where it is the warmer word — the marketing site's "Your money,
 private by default" is deliberate and stays.
 
 Markdown in this repo is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the

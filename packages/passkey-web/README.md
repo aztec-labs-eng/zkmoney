@@ -1,6 +1,6 @@
 # @obsidion/passkey-web
 
-The browser passkey policy for the web fronts: which device may answer a ceremony, which PRF slot becomes the master key, the backup and provider gates, the typed refusals and their copy, and the WebAuthn ceremony wrapper that produces the evidence those rules read. The web wallet and the launch campaign both compose it. A front that composes it carries no rule of its own, so fronts cannot drift from one another.
+The browser passkey policy for the web fronts: which device may answer a ceremony, which PRF slot becomes the master key, the backup and provider gates, the typed refusals and their copy, and the WebAuthn ceremony wrapper that produces the evidence those rules read. The web wallet composes it. A front that composes it carries no rule of its own, so fronts cannot drift from one another.
 
 ## Why it sits beside the layering chain, not in it
 
@@ -46,4 +46,4 @@ pnpm typecheck:test   # typecheck the suite
 
 The consumers' own scripts build this package before they typecheck, test or bundle.
 
-`test/support/fakePasskeyCeremony.ts` is the one fake authenticator both web fronts' suites drive (real P-256 signatures, a manager × route PRF table). It is test support, not part of the package's exports: a consumer's test support imports it by relative path, the way `packages/web-wallet/test/support/fakePasskeyCeremony.ts` does.
+`test/support/fakePasskeyCeremony.ts` is the one fake authenticator the web wallet's suite drives (real P-256 signatures, a manager × route PRF table). It is test support, not part of the package's exports: a consumer's test support imports it by relative path, the way `packages/web-wallet/test/support/fakePasskeyCeremony.ts` does.
