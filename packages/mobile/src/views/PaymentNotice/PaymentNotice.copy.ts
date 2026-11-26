@@ -8,6 +8,6 @@ export const copy = {
   unconfirmedLink: "Your paylink is not confirmed yet. New payments wait until it does.",
   failed: "The payment didn't go through.",
   failedLink: "The paylink didn't go through.",
-  failedBody: "Your funds stay where they are.",
+  failedBody: "Your money stays where it is.",
   tryAgain: "Try again",
 }

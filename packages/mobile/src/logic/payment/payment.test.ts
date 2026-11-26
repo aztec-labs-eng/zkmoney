@@ -15,6 +15,7 @@ import {
   followPayment,
   holdsNext,
   INCLUDED_WAIT_MS,
+  linkConfirmation,
   onWallet,
   paymentFigure,
   paymentNotice,
@@ -244,6 +245,18 @@ test("the sheet's beat is the payment's step, and stays on Sending once the node
   assert.equal(sheetBeat(at("settled", { txHash: HASH, inBlock: true }, LINK)), "sending")
   assert.equal(sheetBeat(failed("proving", LINK)), "proving")
   assert.equal(sheetBeat(failed("passkey")), "passkey")
+})
+
+test("a paylink's sheet reads it pending until its block, and failed once the node drops it", () => {
+  // The reply with the link can come before the page posts that the node has it.
+  assert.equal(linkConfirmation(at("sending", {}, LINK)), "pending")
+  assert.equal(linkConfirmation(at("sent", { txHash: HASH }, LINK)), "pending")
+  // Past five minutes with no block, the page still watches it.
+  assert.equal(linkConfirmation(at("settled", { txHash: HASH, inBlock: false }, LINK)), "pending")
+  assert.equal(linkConfirmation(at("settled", { txHash: HASH, inBlock: true }, LINK)), "confirmed")
+  assert.equal(linkConfirmation(failed("sent", LINK)), "failed")
+  assert.equal(linkConfirmation(MINED), undefined)
+  assert.equal(linkConfirmation(undefined), undefined)
 })
 
 test("a slow Preparing says how long it has run, from 20 s on", () => {
