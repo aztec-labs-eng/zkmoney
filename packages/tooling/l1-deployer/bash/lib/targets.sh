@@ -19,9 +19,12 @@ target_field() {
     if $field == "target" or $field == "tier" then .[$field] else error("no field \($field)") end'
 }
 
-# target_path OXIDE_ENVIRONMENT {factsPath|ssmPath}: an SSM path of the environment's target.
+# target_path OXIDE_ENVIRONMENT {factsPath|ssmPath}: an SSM path of the environment's target, under its tier's SSM root.
 target_path() {
-  periphery_target "$1" | jq -er --arg name "$2" '.oxidePeriphery[$name] // error("no path \($name)")'
+  periphery_target "$1" | jq -er --arg name "$2" '
+    (.ssmPrefix | strings) as $root
+    | {factsPath: "\($root)/facts/oxide-periphery/\(.target)", ssmPath: "\($root)/oxide-periphery/\(.target)"}[$name]
+    // error("no path \($name)")'
 }
 
 # oxide_environment TARGET: the Oxide environment that the target deploys.

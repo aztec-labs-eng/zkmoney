@@ -16,10 +16,10 @@ Oxide keeps these files (they are at the `vendor/oxide` pin); the app half calls
 | `deployer/bash/shared/image_config_digest.sh` | `bash/shared/image_config_digest.sh` | byte for byte |
 | `deployer/bash/shared/load_deploy_env.sh` | `bash/shared/load_deploy_env.sh` | adapted |
 | `deployer/bash/shared/write_ref_output.sh` | `bash/shared/write_ref_output.sh` | byte for byte |
-| `environments/profiles/devnext.json` | `environments/profiles/devnext.json` | adapted |
-| `environments/profiles/v6-dev.json` | `environments/profiles/v6-dev.json` | adapted |
-| `environments/profiles/v6-prod.json` | `environments/profiles/v6-prod.json` | adapted |
-| `environments/profiles/v6-staging.json` | `environments/profiles/v6-staging.json` | adapted |
+| `environments/profiles/devnext.json` | `targets/devnext.json` `oxidePeriphery` | adapted |
+| `environments/profiles/v6-dev.json` | `targets/dev.json` `oxidePeriphery` | adapted |
+| `environments/profiles/v6-prod.json` | `targets/prod.json` `oxidePeriphery` | adapted |
+| `environments/profiles/v6-staging.json` | `targets/staging.json` `oxidePeriphery` | adapted |
 | `etherplan/.backend/devnext.json` | `etherplan/.backend/devnext.json` | adapted |
 | `etherplan/.backend/v6-dev.json` | `etherplan/.backend/v6-dev.json` | adapted |
 | `etherplan/.backend/v6-prod.json` | `etherplan/.backend/v6-prod.json` | adapted |

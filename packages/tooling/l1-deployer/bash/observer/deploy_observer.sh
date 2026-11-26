@@ -16,11 +16,12 @@ for t in aws docker jq terraform; do
   command -v "$t" >/dev/null 2>&1 || die "${t} not found on PATH."
 done
 
-profile="environments/profiles/${TARGET_ENVIRONMENT}.json"
-[ -f "$profile" ] || die "No profile for ${TARGET_ENVIRONMENT}."
-account="$(jq -er .accountId "$profile")"
-region="$(jq -er .region "$profile")"
-manifest_url="https://$(jq -er .domain "$profile")/manifest/v${MAJOR_VERSION}/${TARGET_ENVIRONMENT}/releases.json"
+# shellcheck source=bash/lib/targets.sh
+source bash/lib/targets.sh
+target="$(periphery_target "$TARGET_ENVIRONMENT")" || die "No target deploys ${TARGET_ENVIRONMENT}."
+account="$(jq -er .awsAccountId <<< "$target")"
+region="$(jq -er .awsRegion <<< "$target")"
+manifest_url="https://$(jq -er .oxidePeriphery.manifestCdnDomain <<< "$target")/manifest/v${MAJOR_VERSION}/${TARGET_ENVIRONMENT}/releases.json"
 
 export AWS_REGION="$region" AWS_DEFAULT_REGION="$region" AWS_PAGER=""
 caller="$(aws sts get-caller-identity --query Account --output text)"

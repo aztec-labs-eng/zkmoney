@@ -14,7 +14,7 @@ variable "tier" {
 }
 
 variable "ssm_prefix" {
-  description = "The target's SSM path, /obsidion/<tier>/oxide-periphery/<target> (targets/<target>.json oxidePeriphery.ssmPath)."
+  description = "The target's SSM path, <ssmPrefix>/oxide-periphery/<target>, under the tier root that targets/<target>.json names as ssmPrefix."
   type        = string
 }
 
@@ -99,7 +99,7 @@ variable "l1_observer_schedule_enabled" {
 }
 
 variable "l1_observer_token_symbols" {
-  description = "Token symbols that get the observer's token balance alarms: the l1ObserverTokenSymbols field of the environment's profile."
+  description = "Token symbols that get the observer's token balance alarms: the target's oxidePeriphery.l1ObserverTokenSymbols (targets/<target>.json)."
   type        = list(string)
 }
 

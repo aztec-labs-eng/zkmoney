@@ -12,6 +12,7 @@ const STAGING = {
   network: "testnet",
   ssmPrefix: "/obsidion/staging",
   l1RpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+  l1ChainId: 11155111,
   domain: "staging.zk.money",
   zkmoneyApi: true,
 }

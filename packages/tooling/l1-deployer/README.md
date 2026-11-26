@@ -11,14 +11,13 @@ The code is Oxide's deployer at c6806ecc: the app half that oxide#1678 deletes, 
 | `etherplan/deployment/` | The root. It calls the moved modules with Oxide's call names and keys, so every logical ID, mixer and salt is the one Oxide's root gave ([test_root_reuse](src/test/test_root_reuse.ts)) |
 | `etherplan/modules/` | The moved modules. Their artifacts come from `@obsidion/l1-contracts` (`packages/l1-contracts/solidity/out`) |
 | `etherplan/.backend/<environment>.json` | The region and the confirmations. The Etherplan table, bucket and KMS key are facts of the environment's deploy target (`iac/oxide-periphery/ssm-facts.tf`) |
-| `environments/profiles/` | zk.money's four environments: Oxide's settings, with zk.money's account, region and CDN |
 | `environments/deployments/seeds/` | The account, feature, forwarding-table and name-core seeds, byte for byte from Oxide. Their units' catalog records hold their hashes. Bridge seeds stay in `vendor/oxide` |
 | `src/` | The commands (`src/cli.ts`), run as `node dist/cli.js <command>` after `pnpm build` |
 | `bash/` | The Terraform, Etherplan and image stages that the workflows run. The images build from their recipes in `packages/backend/images.json` (`bash/lib/service_images.sh`) |
 
 ## Deploy targets
 
-The deployer works in Oxide environments: profiles, seeds, Etherplan workspaces, mixers, salts, catalog and record prefixes, the app manifest's URL and the observer's `deployment.environment.name` keep the Oxide ID. Every AWS and GitHub resource is named after the wallet target that deploys the environment, whose `targets/<target>.json` names its Oxide environment and tier (`src/lib/targets.ts`, `bash/lib/targets.sh`). The workflows take the target and resolve the Oxide environment once, into `TARGET_ENVIRONMENT`:
+The deployer works in Oxide environments: seeds, Etherplan workspaces, mixers, salts, catalog and record prefixes, the app manifest's URL and the observer's `deployment.environment.name` keep the Oxide ID. Every AWS and GitHub resource is named after the wallet target that deploys the environment, whose `targets/<target>.json` names its Oxide environment and tier (`src/lib/targets.ts`, `bash/lib/targets.sh`). The workflows take the target and resolve the Oxide environment once, into `TARGET_ENVIRONMENT`:
 
 | Target | Oxide environment | Tier |
 | --- | --- | --- |
@@ -26,6 +25,8 @@ The deployer works in Oxide environments: profiles, seeds, Etherplan workspaces,
 | `devnext` | `devnext` | `dev` |
 | `staging` | `v6-staging` | `staging` |
 | `prod` | `v6-prod` | `prod` |
+
+Each target's `oxidePeriphery` holds its environment's settings: Oxide's profile, with zk.money's CDN, and with the account, region and L1 chain ID taken from the target's `awsAccountId`, `awsRegion` and `l1ChainId` ([`targets/README.md`](../../../targets/README.md), `src/lib/environment.ts`). The local chain has no target; `run_local_root` writes its profile beside its seeds.
 
 The deployer reads the Etherplan backend and the records bucket from the target's facts, and plans the root with the state key `iac/envs/<target>/oxide-periphery/terraform.tfstate` in the tier's bucket (`iac/oxide-periphery/README.md`).
 
@@ -56,8 +57,8 @@ The environment secrets come from `iac/secrets/manifest.json` (`oxide-periphery/
 ## Choices made when moving the code
 
 - **One Terraform root.** Oxide ran each service from its own root and state. Here every service is a module of `iac/oxide-periphery`, so each stage plans that root with only its own release input and refuses a plan that changes another service (`bash/lib/periphery_root.sh`). The resolver's foundation and runtime are one module, and so are a relayer's. Their outputs keep Oxide's names, nested under `resolver`, `relayers` and `l1_observer`; the stages unnest them into Oxide's output shape.
-- **The root owns the resolver gateway's capacity and domains** (`iac/oxide-periphery/services.tf`). The profiles drop `resolverGateway`, and the operator stage no longer passes capacity, zone or domains.
-- **The app manifest** goes to the tier's config CDN, `https://cdn.<zone>/manifest/v<major>/<environment>/` (the profile's `domain`). Its first publication copies Oxide's files, checked by SHA-256 (`copy_oxide_manifest`).
+- **The root owns the resolver gateway's capacity and domains** (`iac/oxide-periphery/services.tf`). The targets drop Oxide's `resolverGateway`, and the operator stage no longer passes capacity, zone or domains.
+- **The app manifest** goes to the tier's config CDN, `https://cdn.<zone>/manifest/v<major>/<environment>/` (the target's `oxidePeriphery.manifestCdnDomain`). Its first publication copies Oxide's files, checked by SHA-256 (`copy_oxide_manifest`).
 - **Pinned artifacts.** The resolver circuit's hashes come from `packages/contracts/pinned/pins.json`, whose SHA-256 values are those of Oxide's pinned files, and the Broadcaster artifact from what `@obsidion/contracts` extracts.
 - **Images** are built from the wallet's checkout with the recipes in `packages/backend/images.json` (one Dockerfile, one stage per service), without Oxide's registry cache, pushed under `git-<commit>`, and released by digest.
 - **Not moved:** the bridge factory, Portal, TEE fleet and nightly code, the legacy backfills, Oxide's `build_*` commands (`@obsidion/l1-contracts` builds the contracts), and the scripts that prepared Oxide's yarn workspace for an image build.
