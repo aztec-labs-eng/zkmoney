@@ -1,10 +1,10 @@
 import type {
   ActivityItem,
-  EngineAmount,
   EngineContact,
   SignedInAccount,
   TxState,
 } from "@obsidion/mobile-engine/protocol"
+import { exactDollars } from "../amount/amount.ts"
 import { PROTOCOL, type WalletState } from "../engineClient/engineClient.ts"
 import { copy } from "./demo.copy.ts"
 
@@ -26,10 +26,13 @@ export function atomicOf(amount: string): bigint | undefined {
   return BigInt(`${parts[1]}${fraction.padEnd(DECIMALS, "0")}`)
 }
 
-const amount = (text: string): EngineAmount => ({
-  atomic: String(atomicOf(text)),
-  decimals: DECIMALS,
-})
+/** A row's figure for decimal text such as "12.50", signed as the page signs it: "-$12.50". */
+export const figureOf = (text: string, sign: "+" | "-") =>
+  `${sign}${exactDollars(String(atomicOf(text)), DECIMALS)}`
+
+/** Whom a row names, as the web wallet names a saved contact: their rename, else their @tag. */
+export const titleOf = (tag: string | undefined) =>
+  tag ? copy.names[tag] ?? `@${tag}` : copy.unknownSender
 
 /** A link the demo shows: on a host that resolves nowhere, with no name and no address in it. */
 export const demoLink = (kind: "paylink" | "request", id: number) =>
@@ -66,38 +69,42 @@ const contact = (tag: string, autoAdded?: true): EngineContact => ({
 })
 
 /** A sample transfer, `ago` ms before now. No sample item carries a transaction. */
-const transfer = (
-  ago: number,
-  direction: "in" | "out",
-  value: string,
-  state: TxState,
-  tag?: string,
-  note?: string,
-) => (now: number, id: number): ActivityItem => ({
-  id: `demo-${id}`,
-  ts: now - ago,
-  direction,
-  pending: state === "pending",
-  amount: amount(value),
-  ...(note && { note }),
-  kind: "transfer",
-  state,
-  counterparty: tag ? { tag, address: person(tag).address } : {},
-})
+const transfer =
+  (
+    ago: number,
+    direction: "in" | "out",
+    value: string,
+    state: TxState,
+    tag?: string,
+    note?: string,
+  ) =>
+  (now: number, id: number): ActivityItem => ({
+    id: `demo-${id}`,
+    ts: now - ago,
+    direction,
+    pending: state === "pending",
+    title: titleOf(tag),
+    amount: figureOf(value, direction === "in" ? "+" : "-"),
+    ...(note && { note }),
+    kind: "transfer",
+    state,
+    counterparty: tag ? { tag, address: person(tag).address } : {},
+  })
 
 /** A sample paylink this account made, with front-core's words for where it stands. */
-const madeLink = (ago: number, value: string, label: string, until: number, note?: string) =>
+const madeLink =
+  (ago: number, value: string, label: string, until: number, note?: string) =>
   (now: number, id: number): ActivityItem => ({
     id: `demo-${id}`,
     ts: now - ago,
     direction: "out",
     pending: false,
-    amount: amount(value),
+    title: "Sent via paylink",
+    amount: figureOf(value, "-"),
     ...(note && { note }),
     kind: "paylink",
     state: "success",
     created: true,
-    title: "Sent via paylink",
     label,
     ...(label === "Unclaimed" && { url: demoLink("paylink", 0) }),
     claimableUntil: Math.floor((now - ago + until) / 1000),
@@ -120,12 +127,12 @@ const SAMPLE_ITEMS = [
     ts: now - 3 * DAY_MS,
     direction: "in",
     pending: false,
-    amount: amount("15.00"),
+    title: "Received via paylink",
+    amount: figureOf("15.00", "+"),
     note: notes.plants,
     kind: "paylink",
     state: "success",
     created: false,
-    title: "Received via paylink",
   }),
   transfer(5 * DAY_MS, "out", "60.00", "success", "bo-marsh", notes.tickets),
   transfer(6 * DAY_MS, "in", "32.00", "success", "ada-lumen"),
@@ -172,7 +179,12 @@ export function demoState(now: number): WalletState {
     account: {
       ...ACCOUNT,
       openedAt: now,
-      balance: { ...amount("1284.50"), symbol: "DAI", complete: true },
+      balance: {
+        atomic: String(atomicOf("1284.50")),
+        decimals: DECIMALS,
+        symbol: "DAI",
+        complete: true,
+      },
       activity: { items, complete: true },
       contacts: { all, recent: recentTags(items, all), complete: true },
     },

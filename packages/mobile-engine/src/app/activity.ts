@@ -1,12 +1,8 @@
-// The account's activity: the Session's feed, put in the words the app lists.
+// The account's activity: the Session's feed, in the web wallet's words for each row.
 import { DEFAULT_DECIMALS, type Network } from "@obsidion/core/constants"
 import {
-  depositAmounts,
-  depositPhaseCopy,
   derived,
   fulfillingReceive,
-  FUNDING_STATUS,
-  isNativeEth,
   isZeroAddress,
   l2ExplorerTxEffectsBase,
   normalizeTag,
@@ -23,6 +19,13 @@ import {
   type Transaction,
 } from "@obsidion/front-core/headless"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import {
+  depositRow,
+  linkRow,
+  requestRow,
+  txRow,
+} from "@obsidion/wallet-features/flows/activity/activityRows"
 import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
 
 export interface ActivityDeps {
@@ -76,7 +79,7 @@ const tagOf = (value: string | undefined) => (value ? normalizeTag(value) ?? und
 function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
   const tx = item.tx as TokenTransaction
   const other = item.direction === "out" ? tx.to : tx.from
-  if (item.direction === "in" && isZeroAddress(other)) return { faucet: true }
+  if (item.direction === "in" && isZeroAddress(other)) return {}
   const address =
     (item.direction === "out" ? tx.recipientL2Address : tx.senderL2Address) ??
     (other && validateAddress(other) ? other : undefined)
@@ -101,74 +104,59 @@ export function activityItems(
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
     const onChain = (hash: string | undefined) => (hash ? { tx: { hash, url: txUrl(hash) } } : {})
     const noted = (note: string | undefined) => (note ? { note } : {})
-    const amount = (atomic: bigint, decimals: number) => ({
-      amount: { atomic: atomic.toString(), decimals },
-    })
+    const labeled = (label: string | undefined) => (label ? { label } : {})
+    const failed = (error: string | undefined) => (error ? { error } : {})
     switch (item.kind) {
       case "tx": {
-        const { tx } = item
+        const row = txRow(item)
         const shared = {
           ...base,
-          ...amount(item.amount.atomic, item.amount.decimals),
-          ...onChain(tx.txHash || undefined),
-          ...noted((tx as TokenTransaction).memo),
-          state: tx.status,
+          title: row.counterparty,
+          amount: row.amount,
+          ...labeled(row.statusLabel),
+          ...onChain(row.txHash),
+          ...noted(row.note),
+          ...failed(row.error),
+          state: row.status,
         }
-        if (item.link) {
-          return [
-            {
-              ...shared,
-              kind: "paylink",
-              created: false,
-              title: item.link.title,
-              ...(item.link.statusLabel && { label: item.link.statusLabel }),
-            },
-          ]
-        }
+        if (item.link) return [{ ...shared, kind: "paylink", created: false }]
         return [{ ...shared, kind: "transfer", counterparty: counterpartyOf(item) }]
       }
       case "link": {
-        const { link, view } = item
+        const row = linkRow(item)
         return [
           {
             ...base,
-            ...amount(item.amount.atomic, item.amount.decimals),
-            ...onChain(link.txHash || undefined),
-            ...noted(link.memo),
+            title: row.counterparty,
+            amount: row.amount,
+            ...labeled(row.statusLabel),
+            ...onChain(row.txHash),
+            ...noted(row.note),
+            ...failed(row.error),
             kind: "paylink",
-            state: FUNDING_STATUS[item.funding],
+            state: row.status,
             created: true,
-            title: view.title,
-            ...(view.statusLabel && { label: view.statusLabel }),
-            ...(view.canShare && link.paylink && { url: link.paylink }),
-            ...(link.untilClaimable !== undefined && { claimableUntil: link.untilClaimable }),
+            ...(row.canShare && row.paylink && { url: row.paylink }),
+            ...(item.link.untilClaimable !== undefined && {
+              claimableUntil: item.link.untilClaimable,
+            }),
           },
         ]
       }
       case "deposit": {
         const { record } = item
-        const label = depositPhaseCopy(record).pill
         // A record that swaps into its row token holds that token's amounts; a past payment its own.
         const decimals = record.rowToken
           ? DEFAULT_DECIMALS
           : record.tokenDecimals ?? DEFAULT_DECIMALS
-        const { grossAtomic, netAtomic, feeKnown } = depositAmounts(record, decimals)
-        // Only a net that the balance gains credits it; else the row shows what reached the address.
-        const credited = (feeKnown || record.netAmount != null) && netAtomic > 0n
-        const figure = isNativeEth(record.tokenAddress)
-          ? {}
-          : credited
-          ? amount(netAtomic, decimals)
-          : grossAtomic > 0n
-          ? amount(grossAtomic, decimals)
-          : {}
+        const row = depositRow(item, decimals)
         return [
           {
             ...base,
-            ...figure,
+            title: copy.counterparty.deposit,
+            amount: row.amount,
+            ...labeled(row.statusLabel),
             kind: "deposit",
-            ...(label && { label }),
-            ...(!credited && "amount" in figure && { gross: true as const }),
           },
         ]
       }
@@ -194,10 +182,13 @@ export function activityItems(
             txUrl,
           )
         }
+        const row = requestRow(item)
         return [
           {
             ...base,
-            ...amount(item.amount.atomic, item.amount.decimals),
+            title: row.counterparty,
+            amount: row.amount,
+            label: row.statusLabel,
             ...noted(item.request.note),
             kind: "request",
             paid: item.kind === "paidLink",

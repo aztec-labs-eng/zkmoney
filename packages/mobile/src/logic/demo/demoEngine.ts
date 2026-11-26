@@ -23,8 +23,10 @@ import {
   demoLink,
   demoState,
   FAILING_TAG,
+  figureOf,
   PEOPLE,
   recentTags,
+  titleOf,
 } from "./demoState.ts"
 
 /**
@@ -140,7 +142,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     kind: BusyWork,
     { amount, note }: { amount: string; note?: string },
     tag: string | undefined,
-    listed: (at: number, figure: ActivityItem["amount"], id: number) => ActivityItem,
+    listed: (at: number, id: number) => ActivityItem,
   ) => {
     if (paying) refuse("operation.running", "a demo payment is on its way")
     const atomic = atomicOf(amount)
@@ -169,7 +171,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       // payment to, so the payment goes as its row arrives.
       step(undefined)
       setAccount((current) => {
-        const item = listed(clock.now(), { atomic: String(atomic), decimals: DECIMALS }, id)
+        const item = listed(clock.now(), id)
         const items = [{ ...item, ...(note && { note }) }, ...current.activity.items]
         return {
           ...current,
@@ -198,12 +200,13 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     async send(payment) {
       const payee = PEOPLE.find((p) => p.tag === demoTag(payment.tag))
       if (!payee) refuse("contact.unregistered", `nobody in the demo is @${payment.tag}`)
-      const { txHash } = await pay("send", payment, payee.tag, (ts, figure, id) => ({
+      const { txHash } = await pay("send", payment, payee.tag, (ts, id) => ({
         id: `demo-sent-${id}`,
         ts,
         direction: "out",
         pending: false,
-        amount: figure,
+        title: titleOf(payee.tag),
+        amount: figureOf(payment.amount, "-"),
         kind: "transfer",
         state: "success",
         counterparty: { tag: payee.tag, address: payee.address },
@@ -212,16 +215,16 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       return { txHash }
     },
     async createPaylink(payment) {
-      const { txHash, id } = await pay("createPaylink", payment, undefined, (ts, figure, id) => ({
+      const { txHash, id } = await pay("createPaylink", payment, undefined, (ts, id) => ({
         id: `demo-link-${id}`,
         ts,
         direction: "out",
         pending: false,
-        amount: figure,
+        title: "Sent via paylink",
+        amount: figureOf(payment.amount, "-"),
         kind: "paylink",
         state: "success",
         created: true,
-        title: "Sent via paylink",
         label: "Unclaimed",
         url: demoLink("paylink", id),
         claimableUntil: Math.floor((ts + CLAIMABLE_MS) / 1000),

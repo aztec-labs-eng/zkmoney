@@ -161,7 +161,7 @@ export function chatOf(items: readonly ActivityItem[], person: Person, now: numb
         side,
         state,
         label: state === "done" ? done : copy.chat[state],
-        amount: rowView(item).amount,
+        amount: item.amount,
         time: state === "done" ? clock(item.ts) : copy.chat[state],
         ...(item.note && { memo: item.note }),
       }

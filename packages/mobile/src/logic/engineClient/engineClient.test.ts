@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { createEngineClient, type EngineNative } from "./engineClient.ts"
 
 const LOADING = {
-  protocol: 5,
+  protocol: 6,
   build: "b",
   network: "sandbox",
   wallet: "loading",

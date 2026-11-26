@@ -7,7 +7,7 @@ import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import { paymentNotice, paymentRow } from "../payment/payment.ts"
 import { copy } from "./demo.copy.ts"
 import { createDemoEngineClient, REFUSED, STEPS, type DemoClock } from "./demoEngine.ts"
-import { ACCOUNT, FAILING_TAG, PEOPLE } from "./demoState.ts"
+import { ACCOUNT, FAILING_TAG, figureOf, PEOPLE, titleOf } from "./demoState.ts"
 import type { WalletState } from "../engineClient/engineClient.ts"
 
 const NOW = Date.UTC(2026, 10, 23, 12)
@@ -92,7 +92,8 @@ test("a send runs its steps on timers, answers once the node would have it, then
       ts: 0,
       direction: "out",
       pending: false,
-      amount: { atomic: "24000000000000000000", decimals: 18 },
+      title: titleOf("ada-lumen"),
+      amount: figureOf("24.00", "-"),
       kind: "transfer",
       state: "success",
       counterparty: { tag: "ada-lumen", address: PEOPLE[0]!.address },

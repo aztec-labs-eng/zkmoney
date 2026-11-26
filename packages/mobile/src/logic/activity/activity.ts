@@ -1,6 +1,5 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import type { ActivityTone, BadgeTone, IconName } from "@obsidion/mobile-ds"
-import { exactDollars } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
 import { dayLabel } from "../time/time.ts"
 import { copy } from "./activity.copy.ts"
@@ -57,6 +56,9 @@ const TONES: Readonly<Record<string, BadgeTone>> = {
   "Migrated": "pending",
   "Unclaimed": "awaitingClaim",
   "Claimed": "paid",
+  "Unpaid": "request",
+  "Payment detected": "pending",
+  "Paid": "paid",
 }
 
 const badge = (label: string | undefined): Badge | undefined => {
@@ -74,39 +76,8 @@ function transferStatus({ state, direction }: Of<"transfer">): Badge {
   return { label: out ? copy.title.sent : copy.title.received, tone: "paid" }
 }
 
-/** A request link's word. */
-const requestStatus = ({ paid }: Of<"request">): Badge =>
-  paid ? { label: copy.status.paid, tone: "paid" } : { label: copy.status.unpaid, tone: "request" }
-
-/** `0x1234...cdef`: the web's `truncateMiddle`. */
-export const truncateMiddle = (text: string, max: number) => {
-  if (text.length <= max) return text
-  const shown = max - 3
-  return `${text.slice(0, Math.ceil(shown / 2))}...${text.slice(-Math.floor(shown / 2))}`
-}
-
-/** Who a transfer went to or came from: its verified name, else what the web wallet shows. */
-export function counterpartyName({ counterparty, direction }: Of<"transfer">): string {
-  if (counterparty.faucet) return copy.counterparty.faucet
-  if (counterparty.tag) return fill(copy.counterparty.tag, { tag: counterparty.tag })
-  if (direction === "in") return copy.counterparty.unknownSender
-  return counterparty.address ? truncateMiddle(counterparty.address, 15) : copy.counterparty.unknown
-}
-
-/** The figure without its sign, as a detail sheet shows it. */
-export function figure(item: ActivityItem): string {
-  if (item.amount) return exactDollars(item.amount.atomic, item.amount.decimals)
-  return item.pending ? copy.amount.detecting : copy.amount.unknown
-}
-
-/**
- * The figure as a row shows it: signed by where the funds move. A deposit's gross is what reached
- * its address, which the balance may never gain, so it carries no sign.
- */
-function signed(item: ActivityItem): string {
-  if (!item.amount || (item.kind === "deposit" && item.gross)) return figure(item)
-  return `${item.direction === "out" ? "-" : "+"}${figure(item)}`
-}
+/** The figure without its sign, as a detail sheet shows it and as the web shares a link's. */
+export const figure = (item: ActivityItem): string => item.amount.replace(/^[+-]/, "")
 
 export interface RowView {
   counterparty: string
@@ -134,39 +105,27 @@ function markOf(item: ActivityItem, status: Badge | undefined): RowView["mark"] 
   return { icon, tone: item.direction === "in" ? "credit" : "debit" }
 }
 
-/** What an item's row shows: the redesign's activity row. */
+/** What an item's row shows: the redesign's activity row, in the web wallet's words. */
 export function rowView(item: ActivityItem): RowView {
+  const { title: counterparty, amount } = item
   const view = ((): Omit<RowView, "mark"> => {
     switch (item.kind) {
-      case "transfer": {
-        const counterparty = counterpartyName(item)
+      case "transfer":
         return {
           counterparty,
-          amount: signed(item),
+          amount,
           status: transferStatus(item),
           avatar: item.state === "pending" ? { icon: "clock-outline" } : { name: counterparty },
         }
-      }
       case "paylink":
-        return {
-          counterparty: item.title,
-          amount: signed(item),
-          status: badge(item.label),
-          avatar: { icon: "link" },
-        }
+      case "request":
+        return { counterparty, amount, status: badge(item.label), avatar: { icon: "link" } }
       case "deposit":
         return {
-          counterparty: copy.counterparty.deposit,
-          amount: signed(item),
+          counterparty,
+          amount,
           status: badge(item.label),
           avatar: { icon: "arrow-down-circle" },
-        }
-      case "request":
-        return {
-          counterparty: copy.counterparty.requestLink,
-          amount: signed(item),
-          status: requestStatus(item),
-          avatar: { icon: "link" },
         }
     }
   })()
@@ -180,8 +139,7 @@ export interface SheetHead {
 
 /** A detail sheet's title and the line under it, as the web wallet's transaction detail. */
 export function sheetHead(item: ActivityItem): SheetHead {
-  if (item.kind === "deposit") return { title: copy.counterparty.deposit }
-  if (item.kind === "request") return { title: copy.counterparty.requestLink }
+  if (item.kind === "deposit" || item.kind === "request") return { title: item.title }
   if (item.kind === "paylink" && item.created) {
     return { title: item.state === "success" ? copy.linkTitle.sent : copy.linkTitle.unsettled }
   }
@@ -197,15 +155,15 @@ export function sheetHead(item: ActivityItem): SheetHead {
       : copy.type.receive
   if (item.kind === "paylink") return { title, subtitle: item.title }
   const { tag } = item.counterparty
-  return { title, subtitle: tag ? fill(copy.subtitle, { tag }) : counterpartyName(item) }
+  return { title, subtitle: tag ? fill(copy.subtitle, { tag }) : item.title }
 }
 
 /** A detail sheet's status: a link's or a deposit's own badge, else the transaction's state. */
 export function sheetStatus(item: ActivityItem): Badge {
-  if (item.kind === "request") return requestStatus(item)
   const own = item.kind === "transfer" ? undefined : badge(item.label)
   if (own) return own
-  if (item.kind !== "deposit" && item.state === "failed") return badge(copy.status.failed)!
+  if ((item.kind === "transfer" || item.kind === "paylink") && item.state === "failed")
+    return badge(copy.status.failed)!
   if (item.pending) return badge(copy.status.pending)!
   return { label: copy.status.completed, tone: "paid" }
 }

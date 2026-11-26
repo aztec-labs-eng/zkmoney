@@ -7,12 +7,16 @@ import {
   type SipaDeposit,
   type TokenTransaction,
 } from "@obsidion/front-core/headless"
+import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
+import { DETECTING_AMOUNT } from "@obsidion/wallet-features/flows/activity/activityRows"
 import { describe, expect, it } from "vitest"
 import { activityItems } from "../src/app/activity"
 
 const ME = `0x${"1f".repeat(32)}`
 const BOB = `0x${"2e".repeat(32)}`
 const ZERO = `0x${"00".repeat(32)}`
+const ZERO_L1 = `0x${"00".repeat(20)}` as const
 const DAI = 10n ** 18n
 const url = (hash: string) => `https://explorer.test/tx-effects/${hash}`
 /** The title front-core's row view gives a link this account made. */
@@ -110,15 +114,20 @@ const deposit = (record: Partial<SipaDeposit>): FeedItem =>
   } as FeedItem)
 
 describe("activityItems", () => {
-  it("names a transfer by the name the chain verified, else by its address, and the zero address as the faucet", () => {
+  it("names a transfer as the web's row does: a saved contact by name, the zero address as the faucet", () => {
+    const bob: ContactRow = {
+      id: "bob",
+      name: "Bobby",
+      tag: "bob",
+      address: BOB,
+      addressKind: "aztec-l2",
+    }
     const items = activityItems(
       [
         transfer(
           "out",
           { txHash: "0xa1", to: BOB, recipientL2Address: BOB, memo: "rent" },
-          {
-            contact: { id: "bob", name: "bob", tag: "bob", address: BOB, addressKind: "aztec-l2" },
-          },
+          { contact: bob },
         ),
         transfer("in", { txHash: "0xa2", from: BOB, senderL2Address: BOB, to: "ada" }),
         transfer("in", { txHash: "0xa3", from: ZERO, senderL2Address: ZERO, to: ME }),
@@ -132,16 +141,26 @@ describe("activityItems", () => {
         ts: 1_000,
         direction: "out",
         pending: false,
-        amount: { atomic: (5n * DAI).toString(), decimals: 18 },
+        title: contactDisplayName(bob),
+        amount: "-$5.00",
         tx: { hash: "0xa1", url: url("0xa1") },
         note: "rent",
         state: "success",
         kind: "transfer",
         counterparty: { tag: "bob", address: BOB },
       },
-      expect.objectContaining({ id: "0xa2", counterparty: { address: BOB } }),
-      expect.objectContaining({ id: "0xa3", counterparty: { faucet: true } }),
+      expect.objectContaining({ id: "0xa2", amount: "+$5.00", counterparty: { address: BOB } }),
+      expect.objectContaining({ id: "0xa3", title: copy.counterparty.faucet, counterparty: {} }),
     ])
+  })
+
+  it("says why a transfer failed", () => {
+    const [failed] = activityItems(
+      [transfer("out", { txHash: "0xf1", to: BOB, status: "failed" })],
+      url,
+    )
+    expect(failed).toMatchObject({ label: copy.status.failed })
+    expect(failed).toHaveProperty("error", expect.any(String))
   })
 
   it("gives a created link's address only while whoever holds it can claim it", () => {
@@ -151,14 +170,14 @@ describe("activityItems", () => {
       ts: 2_000,
       direction: "out",
       pending: false,
-      amount: { atomic: (3n * DAI).toString(), decimals: 18 },
+      title: SENT_LINK,
+      amount: "-$3.00",
+      label: "Unclaimed",
       tx: { hash: "0xl1", url: url("0xl1") },
       note: "lunch",
       kind: "paylink",
       state: "success",
       created: true,
-      title: SENT_LINK,
-      label: "Unclaimed",
       url: "https://wallet.test/link#s",
       claimableUntil: 1_900_000_000,
     })
@@ -166,11 +185,13 @@ describe("activityItems", () => {
     expect(claimed).toMatchObject({ label: "Claimed" })
   })
 
-  it("credits a deposit's net once its fee is known, and shows what never reaches the balance as gross", () => {
-    const [swept, failed, unread] = activityItems(
+  it("credits only a net headed for the balance, and shows any other deposit's gross unsigned", () => {
+    const net = { netAmount: (9n * DAI).toString(), fee: DAI.toString() }
+    const [swept, refunded, eth, unread] = activityItems(
       [
-        deposit({ phase: "claimed", netAmount: (9n * DAI).toString(), fee: DAI.toString() }),
-        deposit({ phase: "failed" }),
+        deposit({ phase: "claimed", ...net }),
+        deposit({ phase: "recovered", ...net }),
+        deposit({ phase: "funded", amount: "0.01", tokenAddress: ZERO_L1 }),
         deposit({ phase: "resolved", amount: "0" }),
       ],
       url,
@@ -180,15 +201,14 @@ describe("activityItems", () => {
       ts: 3_000,
       direction: "in",
       pending: false,
-      amount: { atomic: (9n * DAI).toString(), decimals: 18 },
+      title: copy.counterparty.deposit,
+      amount: "+$9",
       kind: "deposit",
     })
-    expect(failed).toMatchObject({
-      amount: { atomic: (10n * DAI).toString(), decimals: 18 },
-      label: DEPOSIT_PHASE_COPY.failed.pill,
-      gross: true,
-    })
-    expect(unread).not.toHaveProperty("amount")
+    expect(refunded).toMatchObject({ label: DEPOSIT_PHASE_COPY.recovered.pill })
+    expect(refunded.amount).not.toMatch(/^\+/)
+    expect(eth.amount).toMatch(/ETH$/)
+    expect(unread.amount).toBe(DETECTING_AMOUNT)
   })
 
   it("reads a deposit's amounts in its own token's units", () => {
@@ -211,8 +231,8 @@ describe("activityItems", () => {
       ],
       url,
     )
-    expect(swapped).toMatchObject({ amount: { atomic: (9n * DAI).toString(), decimals: 18 } })
-    expect(ownToken).toMatchObject({ amount: { atomic: (9n * usd).toString(), decimals: 6 } })
+    expect(swapped).toMatchObject({ amount: "+$9" })
+    expect(ownToken).toMatchObject({ amount: "+$9" })
   })
 
   it("lists the request links the account made, unpaid or paid, and no request to a contact", () => {
@@ -222,7 +242,9 @@ describe("activityItems", () => {
         ts: 4_000,
         direction: "in",
         pending: true,
-        amount: { atomic: (5n * DAI).toString(), decimals: 18 },
+        title: copy.counterparty.requestLink,
+        amount: "+$5.00",
+        label: copy.status.unpaid,
         note: "rent",
         kind: "request",
         paid: false,
@@ -232,7 +254,9 @@ describe("activityItems", () => {
         ts: 5_000,
         direction: "in",
         pending: false,
-        amount: { atomic: (5n * DAI).toString(), decimals: 18 },
+        title: copy.counterparty.requestLink,
+        amount: "+$5.00",
+        label: copy.status.paid,
         kind: "request",
         paid: true,
       },
@@ -258,6 +282,7 @@ describe("activityItems", () => {
       // The request's id, so a sheet open on it while unpaid follows it.
       id: "req-paid",
       kind: "transfer",
+      title: contactDisplayName(alice),
       counterparty: { tag: "alice", address: BOB },
       tx: { hash: "0xpaid" },
     })

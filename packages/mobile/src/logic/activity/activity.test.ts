@@ -4,11 +4,17 @@ import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import { fill } from "../fill/fill.ts"
 import { copy as days } from "../time/time.copy.ts"
 import { copy } from "./activity.copy.ts"
-import { expiryLabel, groupByDay, matches, rowView, sheetHead, sheetStatus } from "./activity.ts"
+import {
+  expiryLabel,
+  figure,
+  groupByDay,
+  matches,
+  rowView,
+  sheetHead,
+  sheetStatus,
+} from "./activity.ts"
 
-const BOB = `0x${"2e".repeat(32)}`
-const FIVE = { atomic: "5000000000000000000", decimals: 18 }
-const at = { id: "x", ts: 1, pending: false }
+const at = { id: "x", ts: 1, pending: false, title: "@bob" }
 
 const transfer = (
   direction: "in" | "out",
@@ -18,35 +24,21 @@ const transfer = (
   ...at,
   direction,
   pending: state === "pending",
-  amount: FIVE,
+  amount: direction === "in" ? "+$5.00" : "-$5.00",
   kind: "transfer",
   state,
   counterparty,
 })
 
-test("a transfer's row names its verified name, a sent-to address, else the web's fallback", () => {
-  const cases: [ActivityItem, string, string][] = [
-    [
-      transfer("out", { tag: "bob", address: BOB }),
-      fill(copy.counterparty.tag, { tag: "bob" }),
-      "-$5.00",
-    ],
-    [transfer("out", { address: BOB }), "0x2e2e...2e2e2e", "-$5.00"],
-    // An address the registry vouched for no name of reads as no one in particular.
-    [transfer("in", { address: BOB }), copy.counterparty.unknownSender, "+$5.00"],
-    [transfer("in", { faucet: true }), copy.counterparty.faucet, "+$5.00"],
-  ]
-  for (const [item, title, amount] of cases) {
-    const row = rowView(item)
-    const word = item.direction === "in" ? copy.title.received : copy.title.sent
-    assert.deepEqual(
-      [row.counterparty, row.amount, row.status],
-      [title, amount, { label: word, tone: "paid" }],
-    )
-    assert.deepEqual(row.avatar, { name: title })
+test("a settled transfer reads as done, its disc colored by which way the funds moved", () => {
+  for (const direction of ["in", "out"] as const) {
+    const row = rowView(transfer(direction, { tag: "bob" }))
+    const word = direction === "in" ? copy.title.received : copy.title.sent
+    assert.deepEqual(row.status, { label: word, tone: "paid" })
+    assert.deepEqual(row.avatar, { name: "@bob" })
     assert.deepEqual(
       row.mark,
-      item.direction === "in"
+      direction === "in"
         ? { icon: "arrow-down-left", tone: "credit" }
         : { icon: "arrow-up-right", tone: "debit" },
     )
@@ -65,26 +57,16 @@ test("a pending or failed transfer carries its badge, and a pending one the cloc
   assert.deepEqual(failed.mark, { icon: "arrow-up-right", tone: "failed" })
 })
 
-test("a deposit credits its net, and shows a gross that may never reach the balance unsigned", () => {
-  const deposit = (over: Partial<Extract<ActivityItem, { kind: "deposit" }>>): ActivityItem => ({
+test("a deposit's badge draws the tone of the web's label, and a detail sheet drops the sign", () => {
+  const deposit: ActivityItem = {
     ...at,
     direction: "in",
     kind: "deposit",
-    ...over,
-  })
-  assert.equal(rowView(deposit({ amount: FIVE })).amount, "+$5.00")
-  assert.equal(
-    rowView(deposit({ amount: FIVE, gross: true, label: "Deposit failed" })).amount,
-    "$5.00",
-  )
-  assert.equal(
-    rowView(deposit({ pending: true, label: "Receiving" })).amount,
-    copy.amount.detecting,
-  )
-  assert.deepEqual(rowView(deposit({ label: "Receiving" })).status, {
+    amount: "+$5",
     label: "Receiving",
-    tone: "pending",
-  })
+  }
+  assert.deepEqual(rowView(deposit).status, { label: "Receiving", tone: "pending" })
+  assert.equal(figure(deposit), "$5")
 })
 
 test("the filters split sent from received, and pending from the rest", () => {
@@ -106,7 +88,7 @@ test("a sheet names a settled transfer as done and an unsettled one by its actio
   const link: ActivityItem = {
     ...at,
     direction: "out",
-    amount: FIVE,
+    amount: "-$5.00",
     kind: "paylink",
     state: "success",
     created: true,
@@ -156,26 +138,24 @@ test("the Activity page groups items under their day, in the order it was given 
   )
 })
 
-test("a request link reads unpaid until paid, and only a paid one counts as received", () => {
-  const request = (paid: boolean): ActivityItem => ({
+test("a request link's badge reads as waiting until paid, and only a paid one counts as received", () => {
+  const request = (paid: boolean, label: string): ActivityItem => ({
     ...at,
     direction: "in",
     pending: !paid,
-    amount: FIVE,
+    amount: "+$5.00",
+    label,
     kind: "request",
     paid,
   })
-  const cases: [ActivityItem, string, string, boolean][] = [
-    [request(false), copy.status.unpaid, "request", false],
-    [request(true), copy.status.paid, "paid", true],
+  const cases: [ActivityItem, string, boolean][] = [
+    [request(false, "Unpaid"), "request", false],
+    [request(false, "Payment detected"), "pending", false],
+    [request(true, "Paid"), "paid", true],
   ]
-  for (const [item, label, tone, received] of cases) {
-    const row = rowView(item)
-    assert.equal(row.counterparty, copy.counterparty.requestLink)
-    assert.equal(row.amount, "+$5.00")
-    assert.deepEqual(row.status, { label, tone })
-    assert.deepEqual(sheetStatus(item), { label, tone })
-    assert.equal(sheetHead(item).title, copy.counterparty.requestLink)
+  for (const [item, tone, received] of cases) {
+    assert.deepEqual(rowView(item).status, { label: item.label, tone })
+    assert.deepEqual(sheetStatus(item), { label: item.label, tone })
     assert.equal(matches(item, "Received"), received)
     assert.equal(matches(item, "Sent"), false)
   }
