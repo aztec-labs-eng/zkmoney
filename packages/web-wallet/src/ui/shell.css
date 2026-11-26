@@ -899,12 +899,16 @@
   inset: auto 0 0 auto;
   width: auto;
   max-width: 100%;
-  height: 368px;
+  height: 280px;
   object-fit: cover;
   object-position: right bottom;
   pointer-events: none;
 }
-/* On a phone the art at full size would run under the text. */
+/* The verified banner has no button, so a larger coin would rise past its top. */
+.ww-past-user[data-verified] .ww-past-user__art {
+  height: 184px;
+}
+/* On a phone a larger coin would run under the text. */
 @media (max-width: 640px) {
   .ww-past-user__art {
     height: 184px;
