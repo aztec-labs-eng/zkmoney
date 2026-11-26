@@ -51,7 +51,14 @@ import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./PaySheet.copy"
 
 /** Where a payment goes: the account of a tag the search found, or a paylink. */
-export type PayTo = { kind: "tag"; tag: string } | { kind: "link" }
+export type PayTo =
+  | {
+      kind: "tag"
+      tag: string
+      /** What the sheet opens with: the dollars of a send typed into the search. */
+      amount?: string
+    }
+  | { kind: "link" }
 
 interface Props {
   engine: EngineClient
@@ -100,7 +107,7 @@ export function PaySheet({
   /** When the sheet asked the page for the payment, while the page pays. */
   const [askedAt, setAskedAt] = useState<number>()
   const working = askedAt !== undefined
-  const [amount, setAmount] = useState("")
+  const [amount, setAmount] = useState(to.kind === "tag" ? to.amount ?? "" : "")
   const [note, setNote] = useState("")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()

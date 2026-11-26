@@ -294,6 +294,16 @@ test("Scan reads the demo's own links and names, and no other link", async () =>
   assert.deepEqual(await read(`@${copy.tag}`), { kind: "error", reason: "ownTag" })
   assert.deepEqual(await read(ACCOUNT.address), { kind: "error", reason: "ownAddress" })
   assert.deepEqual(await read(""), { kind: "error", reason: "empty" })
+  const { samples } = copy
+  assert.deepEqual(await read(samples.pay), { kind: "pay", tag: "kai-rivers" })
+  assert.deepEqual(await read(samples.payAmount), {
+    kind: "pay",
+    tag: "ada-lumen",
+    fragment: "amount=12",
+  })
+  assert.equal((await read(samples.paylink)).kind, "paylink")
+  assert.equal((await read(samples.request)).kind, "request")
+  assert.equal((await read(samples.connect)).kind, "connect")
   for (const real of [
     "https://zk.money/pay/ada-lumen",
     "https://wallet.zk.money/link#abc",

@@ -285,7 +285,16 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
           tab === "activity" && !person ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
         }
         onOpen={setPerson}
-        onContacts={openContacts}
+        onSend={openSend}
+        onPay={(tag, amount) => pay({ kind: "tag", tag, amount })}
+        onDetail={setDetail}
+        onAction={(action) => {
+          if (action === "send") openSend()
+          else if (action === "receive") open("request")
+          else if (action === "scan") setScanning(true)
+          else if (action === "contacts") openContacts()
+          else open(action)
+        }}
         onScan={() => setScanning(true)}
         swipeBack={action?.kind === "page"}
         onSwipedBack={() => {
