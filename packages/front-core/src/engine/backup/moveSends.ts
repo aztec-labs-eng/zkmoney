@@ -21,15 +21,8 @@ export type MoveSendEvent =
   | { type: "planned"; send: RefundAt; plan: { link: string }; cover?: number }
   /** A send takes a planned send; it holds it until its hash. */
   | { type: "claimed"; send: MoveSendAt; claim: { id: string; session: string } }
-  /** The send holding it got its hash, taken at `submittedAt`. */
-  | {
-      type: "sent"
-      send: MoveSendAt
-      claim: string
-      txHash: Hex
-      expiresAtMs: number
-      submittedAt: number
-    }
+  /** The send holding it got its hash. */
+  | { type: "sent"; send: MoveSendAt; claim: string; txHash: Hex; expiresAtMs: number }
   /**
    * The send holding it failed before its hash: planned again, or `skipped` once the refund's link
    * was spent meanwhile. `refused` when the node refused its cover: the cover keeps the refusal so
@@ -69,8 +62,6 @@ export type MoveSendEvent =
       checkpointed: boolean
     })
   | (HashRead & { type: "mined" })
-  /** A send saved before `submittedAt` was kept, timed from its first read at `submittedAt`. */
-  | (HashRead & { type: "timed"; submittedAt: number })
   /** Reverted for good, or dead: nothing moved. */
   | (HashRead & { type: "dropped" })
   | (HashRead & { type: "pending" })
@@ -84,7 +75,6 @@ function replanned<S extends Send>(send: S): S {
     claim: _claim,
     txHash: _txHash,
     expiresAtMs: _expiresAtMs,
-    submittedAt: _submittedAt,
     inclusion: _inclusion,
     effect: _effect,
     ...kept
@@ -111,7 +101,6 @@ function sendTransition<S extends Send>(send: S, event: MoveSendEvent): S | unde
         claim: undefined,
         txHash: event.txHash,
         expiresAtMs: event.expiresAtMs,
-        submittedAt: event.submittedAt,
       }
     case "failed":
       if (!held(event.claim)) return undefined
@@ -149,10 +138,6 @@ function sendTransition<S extends Send>(send: S, event: MoveSendEvent): S | unde
       return heard(event) ? { ...send, state: "mined", effect: undefined } : undefined
     case "dropped":
       return heard(event) ? replanned(send) : undefined
-    case "timed":
-      return heard(event) && send.submittedAt === undefined
-        ? { ...send, submittedAt: event.submittedAt }
-        : undefined
     case "pending":
       return heard(event) && send.state === "included"
         ? { ...send, state: "submitted", inclusion: undefined, effect: undefined }

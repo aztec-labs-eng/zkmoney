@@ -78,36 +78,24 @@ export interface OutcomeNode {
   finalizedTimestampMs(): Promise<number>
 }
 
-/** How long a sent transaction may go unknown to the node before it counts as never sent. */
-export const UNHEARD_MS = 10 * 60_000
-
 /**
  * `included` at a reorgable tier, with the block kept for re-reading and whether an L1 checkpoint
  * holds it; `mined` once final; `reverted`
  * only when final; a transaction the node does not hold is `pending` until both the wallet's clock
  * and the finalized tip are past its expiry (for good, with no expiry known), and `dead` once a
  * read taken after that still misses it. The expiry is capped by the wallet's clock, so a chain
- * whose clock runs ahead of the wallet's cannot kill a transaction it has yet to receive. One the
- * node still has no record of `UNHEARD_MS` after `submittedAtMs` never reached it, since only this
- * wallet holds it: `dead` too. A read that fails answers `unknown` and moves nothing.
+ * whose clock runs ahead of the wallet's cannot kill a transaction it has yet to receive. A read
+ * that fails answers `unknown` and moves nothing.
  */
 export async function txOutcome(
   node: OutcomeNode,
   txHash: string,
   expiresAtMs: number | undefined,
   nowMs: number = Date.now(),
-  submittedAtMs?: number,
 ): Promise<TxOutcome> {
   try {
-    const receipt = await node.getTxReceipt(txHash)
-    const seen = held(receipt)
+    const seen = held(await node.getTxReceipt(txHash))
     if (seen) return seen
-    if (
-      receipt.status === TxStatus.DROPPED &&
-      submittedAtMs !== undefined &&
-      nowMs - submittedAtMs > UNHEARD_MS
-    )
-      return held(await node.getTxReceipt(txHash)) ?? { kind: "dead" }
     if (expiresAtMs === undefined || nowMs <= expiresAtMs) return { kind: "pending" }
     if ((await node.finalizedTimestampMs()) <= expiresAtMs) return { kind: "pending" }
     return held(await node.getTxReceipt(txHash)) ?? { kind: "dead" }
@@ -864,9 +852,8 @@ const sendOpen = (c: MoveSend<string>) =>
 
 /**
  * What the node shows of a send's transaction now, as the send's events; nothing is read for a send
- * with no hash, and one saved with no expiry ends by receipt alone. A send saved before
- * `submittedAt` was kept is timed from its first read. A claim reads as released, which plans it
- * again when it is from another life of the wallet.
+ * with no hash, and one saved with no expiry ends by receipt alone. A claim reads as released,
+ * which plans it again when it is from another life of the wallet.
  */
 async function sendRead(
   deps: RotationFlowDeps,
@@ -875,14 +862,11 @@ async function sendRead(
 ): Promise<MoveSendEvent[]> {
   if (send.state === "claimed") return [{ type: "released", send: at, session: deps.session }]
   if (!send.txHash || send.state === "mined") return []
-  const submittedAt = send.submittedAt ?? deps.now()
-  const outcome = await txOutcome(deps.node, send.txHash, send.expiresAtMs, deps.now(), submittedAt)
+  const outcome = await txOutcome(deps.node, send.txHash, send.expiresAtMs, deps.now())
   const read = { send: at, txHash: send.txHash }
-  const timed: MoveSendEvent = { ...read, type: "timed", submittedAt }
   switch (outcome.kind) {
     case "included":
       return [
-        timed,
         {
           ...read,
           type: "included",
@@ -892,14 +876,14 @@ async function sendRead(
         },
       ]
     case "mined":
-      return [timed, { ...read, type: "mined" }]
+      return [{ ...read, type: "mined" }]
     case "reverted":
     case "dead":
-      return [timed, { ...read, type: "dropped" }]
+      return [{ ...read, type: "dropped" }]
     case "pending":
-      return [timed, { ...read, type: "pending" }]
+      return [{ ...read, type: "pending" }]
     default:
-      return [timed]
+      return []
   }
 }
 
@@ -1169,7 +1153,6 @@ async function sendNextChunk(
       claim: claim.id,
       txHash: txHash as Hex,
       expiresAtMs,
-      submittedAt: deps.now(),
     })
     sent = txHash as Hex
   }
@@ -1341,7 +1324,6 @@ async function sendNextRefund(
       claim: claim.id,
       txHash: txHash as Hex,
       expiresAtMs,
-      submittedAt: deps.now(),
     })
     sent = txHash as Hex
   }

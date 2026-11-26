@@ -25,7 +25,6 @@ import {
   RotationFlowError,
   signRotation,
   txOutcome,
-  UNHEARD_MS,
   watchRotation,
   type FundingRow,
 } from "../../../src/core/rotation/backupRotationFlow"
@@ -134,16 +133,6 @@ describe("txOutcome", () => {
     }
     expect(await txOutcome(racing, "0x1", 10)).toEqual({ kind: "mined" })
     expect(receipts).toHaveLength(0)
-  })
-
-  it("a transaction the node never heard of is dead once UNHEARD_MS passed since it was sent", async () => {
-    const far = 10 ** 12
-    const dropped = node(receipt(TxStatus.DROPPED), 0)
-    expect(await txOutcome(dropped, "0x1", far, 100 + UNHEARD_MS, 100)).toEqual({ kind: "pending" })
-    expect(await txOutcome(dropped, "0x1", far, 101 + UNHEARD_MS, 100)).toEqual({ kind: "dead" })
-    // One the node holds waits for it, however long.
-    const held = node(receipt(TxStatus.PENDING), 0)
-    expect(await txOutcome(held, "0x1", far, far - 1, 100)).toEqual({ kind: "pending" })
   })
 
   it("a read that fails is unknown", async () => {

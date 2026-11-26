@@ -307,8 +307,6 @@ export interface MoveSend<State extends string = MoveChunkState> {
   claim?: { id: string; session: string }
   txHash?: Hex
   expiresAtMs?: number
-  /** When the wallet took the hash, just before sending it, epoch ms. */
-  submittedAt?: number
   /** The block the send was seen in, kept once `mined`; a send first read as final has none. */
   inclusion?: { blockNumber: number; blockHash: string }
   /** An included send whose transaction reverted; nothing moved, re-read like any inclusion. */
@@ -608,7 +606,6 @@ function isSend(v: Record<string, unknown>, states: readonly string[]): boolean 
     optional(v.claim, (k) => isObj(k) && isStr(k.id) && isStr(k.session)) &&
     optional(v.txHash, isWord) &&
     optional(v.expiresAtMs, isNum) &&
-    optional(v.submittedAt, isNum) &&
     optional(v.inclusion, (i) => isObj(i) && isNum(i.blockNumber) && isStr(i.blockHash)) &&
     optional(v.effect, (e) => e === "reverted")
   )
