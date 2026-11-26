@@ -6,7 +6,7 @@ import { LONG_SYNC_MS, SLOW_FIND_MS, wayIn, type WayIn } from "./wayIn.ts"
 
 const NOW = 1_800_000_000_000
 const page = {
-  protocol: 3,
+  protocol: 4,
   build: "b",
   network: "staging",
   threads: true,

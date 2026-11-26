@@ -9,8 +9,8 @@ import { sandboxBoot } from "../support/seedBootConfig"
 it("hands every session its page, over the boot's config", async () => {
   const boot = await sandboxBoot()
   const page = openPage(boot)
-  const visitor = pageSessionDeps(page)(namespaceOf(null))
-  const account = pageSessionDeps(page)(namespaceOf("a1"))
+  const visitor = pageSessionDeps(page).open(namespaceOf(null))
+  const account = pageSessionDeps(page).open(namespaceOf("a1"))
 
   expect(page.config).toBe(boot.config)
   expect(boot.contractServiceOptions.oxideEnvProfile).toBe(boot.config.oxideProfile)

@@ -8,7 +8,7 @@ import { walletFirst, type WalletFirst } from "./walletFirst.ts"
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 3,
+  protocol: 4,
   build: "b",
   network: "staging",
   threads: true,
@@ -99,7 +99,11 @@ test("a closed passkey sheet brings up Welcome back, and keeps a boot's trouble 
 })
 
 test("a passkey that opens no wallet offers to try again, and the remembered account when there is one", () => {
-  assert.deepEqual(show(READY, failed(NO_WALLET)).sheet, { kind: "noWallet", tag: TAG, failure: NO_WALLET })
+  assert.deepEqual(show(READY, failed(NO_WALLET)).sheet, {
+    kind: "noWallet",
+    tag: TAG,
+    failure: NO_WALLET,
+  })
   assert.deepEqual(show(READY, failed(NO_WALLET), { remembered: null }).sheet, {
     kind: "noWallet",
     failure: NO_WALLET,
@@ -163,7 +167,10 @@ test("a sign-in the app answers with the remembered @tag shows the account openi
 })
 
 test("a passkey that answered before the boot ended says so while the wallet starts", () => {
-  assert.deepEqual(show(step(LOADING, "waiting", 2_000), ASKED).notice, { kind: "starting", confirmed: true })
+  assert.deepEqual(show(step(LOADING, "waiting", 2_000), ASKED).notice, {
+    kind: "starting",
+    confirmed: true,
+  })
   assert.deepEqual(show(step(OFFLINE, "waiting", 2_000), ASKED).notice, { kind: "offline" })
 })
 
@@ -190,7 +197,10 @@ test("a first run marks the skeleton with the brand tile and offers Log in and C
       ...SHUT,
     })
   }
-  assert.deepEqual(show(READY, CLOSED, { remembered: null }).sheet, { kind: "firstRun", closed: true })
+  assert.deepEqual(show(READY, CLOSED, { remembered: null }).sheet, {
+    kind: "firstRun",
+    closed: true,
+  })
 })
 
 test("a first run on a phone with no zk.money passkey gets its own page", () => {

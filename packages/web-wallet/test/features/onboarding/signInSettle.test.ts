@@ -18,9 +18,15 @@ import {
 } from "@obsidion/wallet-features/flows/onboarding/signInSettle"
 import type { FailureCode } from "../../../src/lib/analytics"
 import { browserHost } from "../../../src/app/browserHost"
+import { currentSession } from "../../../src/session/currentSession"
 import { browserAuthErrors } from "../../../src/platform/browserPlatform"
+import { testAnalytics } from "../../support/analytics"
+import { testDemo } from "../../support/demo"
 
-const platform = { ...browserHost(), authErrors: browserAuthErrors }
+const platform = {
+  ...browserHost(currentSession(), testAnalytics(), testDemo()),
+  authErrors: browserAuthErrors,
+}
 
 const L2 = `0x${"ac".repeat(32)}`
 const OTHER = `0x${"bd".repeat(32)}`

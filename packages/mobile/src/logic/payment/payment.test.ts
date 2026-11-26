@@ -1,15 +1,25 @@
 import assert from "node:assert/strict"
-import { test } from "node:test"
-import type { ActivityItem, EngineActivity, EnginePayment } from "@obsidion/mobile-engine/protocol"
+import { mock, test } from "node:test"
+import type {
+  ActivityItem,
+  EngineActivity,
+  OperationView,
+  PaymentRun,
+  RecordsView,
+} from "@obsidion/mobile-engine/protocol"
+import type { EngineStore } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { rowTime } from "../time/time.ts"
 import { copy } from "./payment.copy.ts"
 import {
+  followPayment,
   holdsNext,
+  INCLUDED_WAIT_MS,
   linkConfirmation,
   onWallet,
   paymentFigure,
   paymentNotice,
+  paymentOf,
   paymentRow,
   paymentSince,
   queuePayment,
@@ -18,6 +28,7 @@ import {
   SLOW_PREPARING_MS,
   slowFor,
   spendable,
+  type EnginePayment,
 } from "./payment.ts"
 
 const NOW = 1_800_000_000_000
@@ -329,4 +340,143 @@ test("a send's row reads as the transfer's once it is in a block, and Failed whe
   assert.deepEqual(unconfirmed?.status, { label: activityCopy.status.pending, tone: "pending" })
   // The page stopped waiting, so the row no longer says Now.
   assert.equal(unconfirmed?.timestamp, rowTime(GAVE_UP.since, NOW))
+})
+
+const RUN: PaymentRun = {
+  kind: "send",
+  flow: "send",
+  amount: "25.00",
+  tag: "leo",
+  startedAt: NOW - 9_000,
+  step: "proving",
+  since: NOW - 2_000,
+}
+const op = (state: OperationView["state"], more: Partial<OperationView> = {}): OperationView => ({
+  operationId: "send-1",
+  flow: "send",
+  state,
+  startedAt: NOW - 8_000,
+  ...(state !== "local" && { txHash: HASH }),
+  ...more,
+})
+
+test("a payment follows the page's run until its Operation holds the transaction, then the Operation", () => {
+  const sentAt = NOW - 1_000
+  assert.equal(paymentOf(undefined, undefined, sentAt, NOW), undefined)
+  assert.deepEqual(paymentOf(RUN, op("local"), sentAt, NOW), {
+    ...SEND,
+    step: "proving",
+    since: RUN.since,
+  })
+  assert.deepEqual(paymentOf(RUN, op("sent"), sentAt, NOW), {
+    ...SEND,
+    step: "sent",
+    since: sentAt,
+    txHash: HASH,
+  })
+  assert.deepEqual(paymentOf(RUN, op("settled", { endedAt: NOW }), sentAt, NOW), {
+    ...SEND,
+    step: "settled",
+    since: NOW,
+    txHash: HASH,
+    inBlock: true,
+  })
+  assert.deepEqual(
+    paymentOf(RUN, op("failed", { endedAt: NOW, failure: { code: "tx.dropped" } }), sentAt, NOW),
+    {
+      ...SEND,
+      step: "failed",
+      since: NOW,
+      during: "sent",
+      failure: { code: "tx.dropped" },
+      txHash: HASH,
+    },
+  )
+})
+
+test("a payment gives up on its block five minutes after the node has it, and keeps its link", () => {
+  const sentAt = NOW - INCLUDED_WAIT_MS
+  const link = {
+    ...RUN,
+    kind: "createPaylink",
+    flow: "paylink-create",
+    tag: undefined,
+    url: "https://w/link#a",
+  } as const
+  assert.deepEqual(paymentOf(link, op("sent", { flow: "paylink-create" }), sentAt, NOW), {
+    ...LINK,
+    url: link.url,
+    step: "settled",
+    since: NOW,
+    txHash: HASH,
+    inBlock: false,
+  })
+})
+
+test("a payment that failed before its transaction names the step it failed in", () => {
+  const failure = { code: "aborted" }
+  assert.deepEqual(paymentOf({ ...RUN, failure }, undefined, NOW, NOW), {
+    ...SEND,
+    step: "failed",
+    since: RUN.since,
+    during: "proving",
+    failure,
+  })
+})
+
+/** A Store the test sets, as the client's are. */
+function held<T>(value: T) {
+  const listeners = new Set<() => void>()
+  const store: EngineStore<T> & { set(next: T): void } = {
+    get: () => value,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+    set(next) {
+      value = next
+      for (const listener of listeners) listener()
+    },
+  }
+  return store
+}
+
+test("the payment Store joins the run with its own Operation alone, and moves on with the clock", () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW })
+  try {
+    const run = held<PaymentRun | undefined>(undefined)
+    const operations = held<RecordsView<OperationView>>({
+      records: [],
+      loaded: true,
+      failed: false,
+    })
+    const payment = followPayment(run, operations)
+    const seen: (EnginePayment | undefined)[] = []
+    const stop = payment.subscribe(() => seen.push(payment.get()))
+    run.set(RUN)
+    // Another flow's Operation and one from before the run are not this payment's.
+    operations.set({
+      records: [
+        op("sent", { flow: "paylink-create" }),
+        op("sent", { startedAt: RUN.startedAt - 1 }),
+      ],
+      loaded: true,
+      failed: false,
+    })
+    assert.equal(payment.get()?.step, "proving")
+    operations.set({ records: [op("sent")], loaded: true, failed: false })
+    assert.deepEqual(payment.get(), { ...SEND, step: "sent", since: NOW, txHash: HASH })
+    mock.timers.tick(INCLUDED_WAIT_MS)
+    assert.deepEqual(
+      seen.map((p) => p && [p.step, "inBlock" in p && p.inBlock]),
+      [
+        ["proving", false],
+        ["sent", false],
+        ["settled", false],
+      ],
+    )
+    stop()
+  } finally {
+    mock.timers.reset()
+  }
 })

@@ -1,14 +1,22 @@
 import type { ExpoConfig } from "expo/config"
 import { versionCode } from "./plugins/androidRelease.js"
 
-const VARIANTS = {
+/**
+ * Each build of the app. `uploadCertificate` is the SHA-256 of the key that signs the variant's bundles
+ * for Google Play, the only key its release build signs with.
+ */
+export const VARIANTS = {
   staging: {
     bundleIdentifier: "money.zk.mobile.staging",
     passkeyDomain: "staging.zk.money",
+    uploadCertificate:
+      "FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6",
   },
   store: {
     bundleIdentifier: "money.zk.mobile",
     passkeyDomain: "auth.zk.money",
+    uploadCertificate:
+      "85:22:D2:81:4E:89:E2:DD:02:35:11:58:F0:66:8D:A6:9C:B4:76:32:2F:DC:41:E6:AF:84:D7:E0:26:23:ED:43",
   },
 }
 
@@ -16,7 +24,8 @@ const variant = process.env.APP_VARIANT || "staging"
 if (!Object.hasOwn(VARIANTS, variant)) {
   throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
 }
-const { bundleIdentifier, passkeyDomain } = VARIANTS[variant as keyof typeof VARIANTS]
+const { bundleIdentifier, passkeyDomain, uploadCertificate } =
+  VARIANTS[variant as keyof typeof VARIANTS]
 const now = new Date()
 
 const config: ExpoConfig = {
@@ -56,6 +65,11 @@ const config: ExpoConfig = {
     package: bundleIdentifier,
     versionCode: versionCode(now),
     allowBackup: false,
+    blockedPermissions: [
+      "android.permission.SYSTEM_ALERT_WINDOW",
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.WRITE_EXTERNAL_STORAGE",
+    ],
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon-foreground.png",
       backgroundImage: "./assets/adaptive-icon-background.png",
@@ -88,7 +102,7 @@ const config: ExpoConfig = {
       },
     ],
     "./plugins/withLaunchScreen",
-    "./plugins/withAndroidRelease",
+    ["./plugins/withAndroidRelease", { uploadCertificate }],
     "./plugins/withAndroidLargeScreens",
   ],
 }

@@ -4,6 +4,7 @@
  * WalletConnect otherwise.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { testDemo } from "../../../support/demo"
 import type { WebWalletConfig } from "../../../../src/config/env"
 
 // Shared with the hoisted mocks: the stock extension's installed flag and connector sentinels.
@@ -60,7 +61,10 @@ const params: Params = { projectId: "project" }
 
 describe("wagmiConfig wallet groups", () => {
   it("lists Rabby by name in Popular, between MetaMask and WalletConnect", () => {
-    wagmiConfig({ l1ChainId: 1, l1RpcUrl: "http://l1.test", features: {} } as WebWalletConfig)
+    wagmiConfig(
+      { l1ChainId: 1, l1RpcUrl: "http://l1.test", features: {} } as WebWalletConfig,
+      testDemo(),
+    )
     expect(getDefaultConfig).toHaveBeenCalledTimes(1)
     const args = vi.mocked(getDefaultConfig).mock.calls[0][0] as unknown as Args
     const popular = args.wallets.find((g) => g.groupName === "Popular")

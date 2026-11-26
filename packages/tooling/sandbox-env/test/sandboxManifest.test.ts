@@ -71,6 +71,7 @@ const REQUIRED_ENTRY_FIELDS = [
   "ensDomain",
   "ensNode",
   "resolverGatewayUrl",
+  "resolverOperator",
   "accountServiceUrl",
 ]
 
@@ -115,6 +116,7 @@ const META = {
   ensDomain: "sandbox.oxide",
   ensNode: "",
   resolverGatewayUrl: "http://localhost:5070/{sender}/{data}.json",
+  resolverOperator: L1("a"),
   accountServiceUrl: "http://localhost:5060",
   fpcBeneficiary: L2("d"),
   fpcBeneficiarySalt: L2("e"),

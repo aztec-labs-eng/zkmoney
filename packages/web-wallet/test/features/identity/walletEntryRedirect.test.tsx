@@ -1,10 +1,10 @@
 /** Guards: the wallet entry holds the signed-in page while a sign-out leaves it. */
-import { createRoot } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
+import { pageRoot } from "../../support/page"
 
-vi.mock("../../../src/ui/PxeBoot", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/ui/PxeBoot")>()),
+vi.mock("../../../src/ui/shell/PxeBoot", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/ui/shell/PxeBoot")>()),
   usePxeBoot: () => ({ bootStatus: "booting" }),
 }))
 
@@ -32,7 +32,7 @@ it("holds the signed-in page while a sign-out leaves it", async () => {
   open.leaving.set(true)
   const app = element()
   reactEnv.IS_REACT_ACT_ENVIRONMENT = false
-  const root = createRoot(app)
+  const root = pageRoot(app)
   root.render(
     <MemoryRouter initialEntries={["/"]}>
       <Routes>

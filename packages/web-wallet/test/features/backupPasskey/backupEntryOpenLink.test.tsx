@@ -3,9 +3,9 @@
  * the chain again as Main Account's balance changes.
  */
 import { act } from "react"
-import { testPage, testCore } from "../../support/page"
+import { testPage, testCore, closeTestSession, pageRoot } from "../../support/page"
 import { assignReads } from "../../support/fakeReads"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
 import {
@@ -56,9 +56,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { useBackupEntryFacts } = await import(
   "@obsidion/wallet-features/flows/backupPasskey/useBackupEntryFacts"
 )
-const { activeNamespace, closeSession, switchSession, useSession } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, switchSession, useSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
@@ -153,14 +151,14 @@ beforeEach(async () => {
   facts = undefined
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   await act(async () => root.render(<Probe />))
 })
 
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
-  closeSession()
+  closeTestSession()
   moving = [{ token: "0xmain", cap: 5n * DAI }]
   held = 3n * DAI
   mainBalance.set(MAIN)

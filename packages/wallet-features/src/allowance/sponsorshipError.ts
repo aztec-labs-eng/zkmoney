@@ -5,8 +5,7 @@ import copy from "./sponsorshipError.copy"
  * are reported under. The voucher and registration-broadcast rails refuse with the same
  * "allowance exhausted", but their one-use allowance is not the account's and never renews.
  */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const REGISTERED_RAIL_CONTEXTS = new Set([
+const REGISTERED_RAIL_CONTEXTS: ReadonlySet<string> = new Set([
   "contact:send",
   "paylink:create",
   "withdraw:submit",

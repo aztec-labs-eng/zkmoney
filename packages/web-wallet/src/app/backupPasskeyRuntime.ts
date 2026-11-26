@@ -15,7 +15,7 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import { trackBackupPasskeyAdd } from "../lib/backupPasskeyTelemetry"
-import { linkFragmentOf } from "../ui/screens/activityView"
+import { linkFragmentOf } from "../ui/parts/activityView"
 
 /** Whether the user closed the passkey prompt or let it time out. */
 export function passkeyDeclined(error: unknown): boolean {
@@ -55,6 +55,7 @@ export async function buildBackupAddDeps(input: {
     masterKey: () => new Uint8Array(keys.secretKey.toBuffer()),
     create: (save, signal) =>
       trackBackupPasskeyAdd(
+        input.session.page.analytics,
         async (ceremony, observe) =>
           save(
             await auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {

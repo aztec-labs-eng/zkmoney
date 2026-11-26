@@ -1,0 +1,58 @@
+/* Stands where the sign-up sheet's options were, drawn as their cards are. */
+.panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  padding: var(--space-12) 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+  color: var(--text-primary);
+}
+.title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+/* On white in either theme, so any camera reads the code. */
+.qr {
+  display: block;
+  padding: var(--space-8);
+  border-radius: var(--radius-12);
+  background: #fff;
+}
+.qr svg {
+  display: block;
+}
+.hint {
+  max-width: 100%;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.hint:empty {
+  display: none;
+}
+.url {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-16);
+  background: rgba(var(--ink-rgb), 0.04);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
+}
+.panel :global(.zkm-btn-reset.ww-invite-pill) {
+  min-height: 44px;
+}

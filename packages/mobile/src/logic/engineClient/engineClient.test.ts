@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { createEngineClient, type EngineNative } from "./engineClient.ts"
 
 const LOADING = {
-  protocol: 3,
+  protocol: 4,
   build: "b",
   network: "sandbox",
   wallet: "loading",
@@ -37,8 +37,8 @@ function fakeNative(
     rememberedAccount: () => phone.remembered,
     forgetRememberedAccount: () => void (phone.remembered = null),
     signInWithPasskey: (credentialId) => (calls.push(`ask ${credentialId}`), answer()),
-    addListener(_event, listener) {
-      post = listener
+    addListener(event: string, listener: (event: never) => void) {
+      if (event === "onState") post = listener as typeof post
       return { remove() {} }
     },
   }

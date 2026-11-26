@@ -72,7 +72,7 @@ Shrinks `packages/backend/account-service` to the domain signer + reservation le
 
 ## Track E — UI + campaign (the user-facing surface; needs D2–D3)
 
-The web-wallet already has a full onboarding machine — these PRs repurpose it. Existing files: `features/onboarding/{OnboardingScreen,LandingStep,XCallbackScreen,xAuthRelay,LostRegistrationNoticeCard}.tsx`, `steps/`.
+The web-wallet already has a full onboarding machine — these PRs repurpose it. Existing files: `ui/onboarding/{OnboardingScreen,LandingStep,XCallbackScreen,xAuthRelay,LostRegistrationNoticeCard}.tsx`, `steps/`.
 
 - **E1 · Remove X sign-in UI.** Strip the "Sign in with X" path from `steps/LandingStep.tsx` and `OnboardingScreen.tsx`; delete `XCallbackScreen.tsx` and `xAuthRelay.ts`. Landing becomes "create wallet / enter with passkey" only. This lands the passkey-first funnel (spec Campaign: the passkey ceremony moves to the front).
 - **E2 · Name-pick + deposit screen.** New onboarding step: pick a name (availability via the claim server), show the derived deposit address + minimum + fee. This is the core new screen.

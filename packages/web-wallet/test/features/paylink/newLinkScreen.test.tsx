@@ -1,12 +1,13 @@
 // Guard (privacy): a link leaves off the tag its creator turned off.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Routes, Route } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import { setIdentity } from "../../support/identity"
 import { balancesOf } from "../../support/balances"
 import { asOperation } from "../../support/handOff"
+import { pageRoot } from "../../support/page"
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -16,13 +17,13 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   }),
 }))
 const allowanceGate = vi.hoisted(() => ({ reason: undefined as string | undefined }))
-vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
+vi.mock("../../../src/ui/allowance/SponsoredActionNotice", () => ({
   useSponsoredActionBlock: (enabled: boolean) => (enabled ? allowanceGate.reason : undefined),
   SponsoredActionNotice: ({ reason }: { reason?: string }) =>
     reason ? <p data-testid="sponsored-action-blocked">{reason}</p> : null,
 }))
-vi.mock("../../../src/features/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
-vi.mock("../../../src/ui/PayModalChrome", () => ({
+vi.mock("../../../src/ui/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
+vi.mock("../../../src/ui/parts/PayModalChrome", () => ({
   PayModalChrome: ({ onBack }: { onBack?: () => void }) =>
     onBack ? <button onClick={onBack}>Back</button> : null,
 }))
@@ -30,7 +31,6 @@ const deps = {}
 vi.mock("../../../../wallet-features/src/flows/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => deps,
 }))
-vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 
 type Stage = (s: string) => void
 type Opts = {
@@ -68,7 +68,7 @@ vi.mock("../../../../wallet-features/src/flows/paylink/useGoldenTicketOffer", ()
   useGoldenTicketOffer: () => ({ offer: ticket.offer, failed: false, retry: () => {} }),
 }))
 
-const { NewLinkScreen } = await import("../../../src/features/paylink/NewLinkScreen/NewLinkScreen")
+const { NewLinkScreen } = await import("../../../src/ui/paylink/NewLinkScreen/NewLinkScreen")
 const { openTestSession } = await import("../../support/session")
 
 declare global {
@@ -89,7 +89,7 @@ describe("NewLinkScreen", () => {
     })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
     createSponsoredLink.mockImplementation(
       async (_d: unknown, _a: string, _s: Stage, opts: Opts) => {
         opts.onLink?.(link)
@@ -122,7 +122,7 @@ describe("NewLinkScreen", () => {
   /** The ticket offer is read on mount, so a test that sets one opens the screen afresh. */
   const remount = async () => {
     act(() => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await mount()
   }
   const button = (title: string) =>

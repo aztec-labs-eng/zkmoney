@@ -4,6 +4,7 @@
  * and the send's operation, which takes what its row shows before proving and advances in place.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import { closeTestSession } from "../../support/page"
 import { TxInFlightError } from "@obsidion/core/errors"
 import { operationRows, type Session } from "@obsidion/front-core"
 import type { WalletSendOptions } from "../../support/submitBoundary"
@@ -52,7 +53,6 @@ vi.mock("@obsidion/core/constants", async (original) => ({
 }))
 const contactPay = await import("@obsidion/wallet-features/flows/contacts/contactPay")
 const { setXmtpSender } = await import("../../../src/platform/xmtp/xmtpLifecycle")
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { assignReads } = await import("../../support/fakeReads")
 
@@ -110,7 +110,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks()
   setXmtpSender(null)
-  closeSession()
+  closeTestSession()
 })
 /** The send's operation, its record; `nextOperationId` names every one "op". */
 const sendOp = () => operationRecord("op")

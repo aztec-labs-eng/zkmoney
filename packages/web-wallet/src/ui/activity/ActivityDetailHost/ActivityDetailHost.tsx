@@ -52,55 +52,52 @@ import {
   settlementDecimals,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import type { LinkOrigins } from "@obsidion/front-core"
 import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
-import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
+import { RequestDetailModal } from "../../contacts/RequestDetailModal/RequestDetailModal"
 import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import type { RemindState } from "@obsidion/wallet-features/contacts/remind"
 import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
-import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailModal/BridgeInDetailModal"
-import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { BridgeInDetailModal } from "../../deposit/BridgeInDetailModal/BridgeInDetailModal"
+import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
-import { isDemoMode } from "../../../dev/demoFlag"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
-import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
+import { RegistrationDepositDetailModal } from "../../onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import {
   useRegistrationDepositEntry,
   type RegistrationDepositEntry,
 } from "@obsidion/wallet-features/flows/onboarding/useRegistrationDepositEntry"
-import { LinkRecoverModal } from "../../../features/paylink/LinkRecoverModal"
+import { LinkRecoverModal } from "../../paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
-import { CancelRequestLinkModal } from "../../../features/requests/CancelRequestLinkModal"
-import { IncomingRequestDetailModal } from "../../../features/requests/IncomingRequestDetailModal"
-import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
-import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
+import { CancelRequestLinkModal } from "../../requests/CancelRequestLinkModal"
+import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetailModal"
+import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
+import { SavingsMoveDetailModal } from "../../savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
 import { moveFinalizeDeployment } from "@obsidion/wallet-features/flows/savings/movesSession"
 import { ledgerNote } from "@obsidion/front-core"
 import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
-import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
+import { OldVersionRefundExitModal } from "../../withdraw/OldVersionRefundExitModal"
 import { useHoldingPrices } from "@obsidion/wallet-features/flows/savings/useSavings"
-import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
+import { SwapExitModal } from "../../withdraw/SwapExitModal"
 import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
-import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitModal"
-import { writeClipboard } from "../../hooks"
-import { usdFigure } from "../../format"
-import { PasskeysSheet } from "../../PasskeysSheet/PasskeysSheet"
+import { WithdrawalExitModal } from "../../withdraw/WithdrawalExitModal"
+import { writeClipboard } from "../../parts/hooks"
+import { usdFigure } from "../../parts/format"
+import { PasskeysSheet } from "../../backupPasskey/PasskeysSheet/PasskeysSheet"
 import {
   DepositDetailModal,
   TagPurchaseModal,
-} from "../../screens/DepositDetailModal/DepositDetailModal"
-import { FreshWithdrawalDetailModal } from "../../screens/FreshWithdrawalDetailModal"
-import { TxDetailModal } from "../../screens/TxDetailModal/TxDetailModal"
-import { UpgradeBatchDetailModal } from "../../screens/UpgradeBatchDetailModal"
-import { UpgradeRunDetailModal } from "../../screens/UpgradeRunDetailModal"
-import { WithdrawalDetailModal, withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
+} from "../../parts/DepositDetailModal/DepositDetailModal"
+import { FreshWithdrawalDetailModal } from "../../withdraw/FreshWithdrawalDetailModal"
+import { TxDetailModal } from "../TxDetailModal/TxDetailModal"
+import { UpgradeBatchDetailModal } from "../../migration/UpgradeBatchDetailModal"
+import { UpgradeRunDetailModal } from "../../migration/UpgradeRunDetailModal"
+import { WithdrawalDetailModal, withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
 import {
   linkFragmentOf,
   txNoteFor,
@@ -108,12 +105,11 @@ import {
   type RowItem,
   type ActivityRowView,
   DETECTING_AMOUNT,
-} from "../../screens/activityView"
-import { formatTokenAmount } from "../../../features/deposit/DepositTermsRows/DepositTermsRows"
-import copy from "../ActivityRow.copy"
+} from "../../parts/activityView"
+import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
+import copy from "../../parts/ActivityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
@@ -267,7 +263,7 @@ export function ActivityDetailHost({
 }) {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, isDemoMode())
+  const guard = useActionGuard(session, session.page.demo.active())
   const pauseForMove = useBalanceMovingPause(session)
   const tokenAddress = useStore(session.mainToken)?.address
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
@@ -351,7 +347,11 @@ export function ActivityDetailHost({
     copiedTimer.current = setTimeout(() => setCopiedLinkId(null), 2000)
   }, [])
 
-  const { remind, stateOf } = useRemind(session, tokenAddress, import.meta.env.DEV && isDemoMode())
+  const { remind, stateOf } = useRemind(
+    session,
+    tokenAddress,
+    import.meta.env.DEV && session.page.demo.active(),
+  )
   const requests = feed.csv.requests
   const requestById = (id: string) => requests.find((r) => r.id === id)
   const send = (request: PaymentRequest) =>

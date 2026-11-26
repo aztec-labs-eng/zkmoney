@@ -1,30 +1,34 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { memoryStore } from "@obsidion/front-core"
+import { describe, expect, it, vi } from "vitest"
+import {
+  InactiveTabError,
+  activateTab,
+  isActiveTab,
+  revokeTab,
+  sendOnlyWhileActive,
+  type TabState,
+} from "../../../src/platform/storage/activeTab"
 
-let m: typeof import("../../../src/platform/storage/activeTab")
-
-beforeEach(async () => {
-  vi.resetModules()
-  m = await import("../../../src/platform/storage/activeTab")
-})
+const pendingTab = () => memoryStore<TabState>("pending")
 
 describe("active tab", () => {
   it("is active only between activation and revocation, and never again after", () => {
-    const { activateTab, isActiveTab, revokeTab } = m
-    expect(isActiveTab()).toBe(false)
-    activateTab()
-    expect(isActiveTab()).toBe(true)
-    revokeTab()
-    expect(() => activateTab()).toThrow("activateTab called on a revoked tab")
-    expect(isActiveTab()).toBe(false)
+    const tab = pendingTab()
+    expect(isActiveTab(tab)).toBe(false)
+    activateTab(tab)
+    expect(isActiveTab(tab)).toBe(true)
+    revokeTab(tab)
+    expect(() => activateTab(tab)).toThrow(expect.objectContaining({ code: "invariant" }))
+    expect(isActiveTab(tab)).toBe(false)
   })
 
   it("sends no transaction from a revoked tab, and still reads the node", async () => {
-    const { InactiveTabError, activateTab, revokeTab, sendOnlyWhileActive } = m
-    activateTab()
+    const tab = pendingTab()
+    activateTab(tab)
     const sendTx = vi.fn(async () => {})
-    const node = sendOnlyWhileActive({ sendTx, getBlockNumber: async () => 7 })
+    const node = sendOnlyWhileActive({ sendTx, getBlockNumber: async () => 7 }, tab)
     await node.sendTx()
-    revokeTab()
+    revokeTab(tab)
     await expect(node.sendTx()).rejects.toThrow(InactiveTabError)
     expect(sendTx).toHaveBeenCalledTimes(1)
     expect(await node.getBlockNumber()).toBe(7)

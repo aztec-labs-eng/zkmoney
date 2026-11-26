@@ -18,6 +18,11 @@ export interface WithdrawSent {
   localId?: string
 }
 
+/** A donation link's withdrawal: its title. Its recipient, network and coin are locked. */
+export interface WithdrawDonation {
+  title: string
+}
+
 export interface WithdrawState extends WithdrawQuoteState {
   history: WithdrawStep[]
   /** The fee the review was entered with, and whether it has moved since. */
@@ -32,6 +37,7 @@ export interface WithdrawState extends WithdrawQuoteState {
   /** The user closed the flow. */
   closed: boolean
   failure?: ErrorCode
+  donation?: WithdrawDonation
 }
 
 /**
@@ -107,6 +113,7 @@ export function withdrawTransition(s: WithdrawState, e: WithdrawEvent): Withdraw
       }
     }
     case "choose":
+      if (s.donation) return s
       return {
         ...s,
         chosen: e.chosen,
@@ -117,6 +124,7 @@ export function withdrawTransition(s: WithdrawState, e: WithdrawEvent): Withdraw
     case "max":
       return { ...s, amount: { ...s.amount, side: "from", maxed: true }, solve: undefined }
     case "route":
+      if (s.donation) return s
       // A typed To stays; From solves again on the new route.
       return {
         ...s,
