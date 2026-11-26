@@ -567,6 +567,9 @@ export function OnboardingScreen({
   const refusalKeepsActions = !!refusalRow?.retry && (inAppRefusal || fromPaylink)
   // Elsewhere the card's one way on is the picker again, and nothing starts until a pick.
   const refusalToPicker = step === "create" && !!modalRefusal && !inAppRefusal && !fromPaylink
+  // A payment link's sheet keeps its own picker or button under the card: that is the one way on.
+  const refusalOverSheet =
+    step === "create" && !!modalRefusal && fromPaylink && !inAppRefusal && refusalKeepsActions
   // A phone-only refusal opens the picker on the phone, this computer a pick away.
   const chooseAgain = () =>
     flow.backFromRefusal(modalRefusal && leadsWithPhone(modalRefusal) ? "phone" : undefined)
@@ -621,7 +624,10 @@ export function OnboardingScreen({
           testId="create-refused"
         />
       )}
-      {step === "create" && modalRefusal && !refusalToPicker && (
+      {refusalOverSheet && (
+        <PasskeyRefusal error={modalRefusal} reportContext="onboarding" testId="create-refused" />
+      )}
+      {step === "create" && modalRefusal && !refusalToPicker && !refusalOverSheet && (
         <PasskeyRefusal
           error={modalRefusal}
           // The sheet's own button is the in-app card's retry: it also restarts an interrupted
