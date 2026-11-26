@@ -4,8 +4,8 @@ import {
   type LocalManager,
   type Withdrawn,
   WITHDRAWN,
-} from "../../src/rules/laptopCreation.js"
-import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
+} from "../../../../../src/platform/auth/passkey/rules/laptopCreation.js"
+import { parseUserAgent } from "../../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
 
 /** The Firefox rows of Windows and Linux as they read once nothing is withdrawn from them. */
 export const FIREFOX_ADMITTED: Withdrawn = { ...WITHDRAWN, windowsFirefox: [], linuxFirefox: [] }

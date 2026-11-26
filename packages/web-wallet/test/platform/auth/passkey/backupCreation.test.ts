@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** The backup passkey creation sequence, over the fake ceremony. */
 import {
   APPLE_ICLOUD_AAGUID,
@@ -7,29 +8,32 @@ import {
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { bytesToHex } from "../src/ceremony/bytes.js"
-import type { PasskeyHint } from "../src/ceremony/passkeyCeremony.js"
-import { decodeUserHandleProvenance } from "../src/ceremony/userHandle.js"
-import type { BackupAddChoice } from "../src/options/backupAddOptions.js"
+import { bytesToHex } from "../../../../src/platform/auth/passkey/ceremony/bytes.js"
+import type { PasskeyHint } from "../../../../src/platform/auth/passkey/ceremony/passkeyCeremony.js"
+import { decodeUserHandleProvenance } from "../../../../src/platform/auth/passkey/ceremony/userHandle.js"
+import type { BackupAddChoice } from "../../../../src/platform/auth/passkey/options/backupAddOptions.js"
 import {
   BACKUP_CANDIDATES,
   BACKUP_CREATION_HINTS,
   type BackupCandidates,
-} from "../src/rules/backupAdmission.js"
-import type { DevicePosture } from "../src/browser/devicePosture.js"
+} from "../../../../src/platform/auth/passkey/rules/backupAdmission.js"
+import type { DevicePosture } from "../../../../src/platform/auth/passkey/browser/devicePosture.js"
 import {
   type BackupPasskeyCreationOptions,
   type ObservedCeremony,
   runBackupPasskeyCreation,
-} from "../src/drivers.js"
+} from "../../../../src/platform/auth/passkey/drivers.js"
 import {
   BackupPasskeyRefusedError,
   markPasskeyWritten,
   passkeyWritten,
-} from "../src/refusals/passkeyErrors.js"
-import { LAPTOP_CREATION_HINTS, LAPTOP_LOCAL_HINTS } from "../src/rules/slotRule.js"
-import { providerNameFor } from "../src/rules/passkeyProviders.js"
-import { parseUserAgent } from "../src/browser/userAgentInfo.js"
+} from "../../../../src/platform/auth/passkey/refusals/passkeyErrors.js"
+import {
+  LAPTOP_CREATION_HINTS,
+  LAPTOP_LOCAL_HINTS,
+} from "../../../../src/platform/auth/passkey/rules/slotRule.js"
+import { providerNameFor } from "../../../../src/platform/auth/passkey/rules/passkeyProviders.js"
+import { parseUserAgent } from "../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePasskeyCeremony.js"
 
 const WINDOWS_HELLO = "08987058-cadc-4b81-b6e1-30de50dcbe96"

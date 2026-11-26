@@ -13,7 +13,7 @@ import {
   WalletError,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { isPasskeyCancelled } from "../../../platform/auth/passkey/refusals/passkeyErrors"
 import {
   GradientText,
   Icon,

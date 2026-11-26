@@ -30,22 +30,15 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
 
 const MAC_CHROME_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
-/** What this page reads of the browser: the extension on `create`, the kept wrapper, the device. */
-const page = vi.hoisted(() => ({
-  extension: "none" as string,
-  kept: undefined as unknown,
-  posture: "laptop" as string,
-  userAgent: "",
-}))
-vi.mock("@obsidion/passkey-web", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@obsidion/passkey-web")>()
-  return {
-    ...original,
-    passkeyExtensionFor: () => page.extension,
-    keptPasskeyApiFor: () => page.kept,
-    currentDevicePosture: () => page.posture,
-    currentUserAgentInfoSync: () => original.parseUserAgent({ userAgent: page.userAgent }),
-  }
+/**
+ * What this page reads of the browser: the user agent, and Client Hints' `mobile`, which decides
+ * the device. jsdom has no `navigator.credentials` and no kept wrapper, so no extension.
+ */
+const page = { mobile: undefined as boolean | undefined, userAgent: "" }
+Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => page.userAgent })
+Object.defineProperty(navigator, "userAgentData", {
+  configurable: true,
+  get: () => (page.mobile === undefined ? undefined : { mobile: page.mobile }),
 })
 
 const h = vi.hoisted(() => ({
@@ -300,9 +293,7 @@ beforeEach(async () => {
     backupPasskeyDeps,
   })
   localStorage.clear()
-  page.extension = "none"
-  page.kept = undefined
-  page.posture = "laptop"
+  page.mobile = undefined
   page.userAgent = MAC_CHROME_UA
   h.probePhoneReach.mockReset()
   h.probePhoneReach.mockResolvedValue("ok")
@@ -399,7 +390,7 @@ describe("the Passkeys modal's start screens", () => {
   })
 
   it("starts the add from A2 on a phone, which has no picker", async () => {
-    page.posture = "phone"
+    page.mobile = true
     await mount()
     await walkTo("intro")
     await act(async () => proceed()!.click())

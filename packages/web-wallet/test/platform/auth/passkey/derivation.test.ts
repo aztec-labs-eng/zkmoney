@@ -1,15 +1,19 @@
+// @vitest-environment node
 /** The PRF salts every ceremony sends, against the fixture the sdk's contextualization is pinned to. */
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { bytesToHex } from "../src/ceremony/bytes.js"
-import { contextualize, prfSalts } from "../src/derivation.js"
+import { bytesToHex } from "../../../../src/platform/auth/passkey/ceremony/bytes.js"
+import { contextualize, prfSalts } from "../../../../src/platform/auth/passkey/derivation.js"
 
 const fixture = JSON.parse(
   readFileSync(
-    resolve(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/mskPrfParity.json"),
+    resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      "../../../../../../test/fixtures/mskPrfParity.json",
+    ),
     "utf8",
   ),
 ) as { saltHex: string; contextualizedSaltHex: string }

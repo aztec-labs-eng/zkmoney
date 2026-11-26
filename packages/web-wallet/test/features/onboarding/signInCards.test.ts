@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The sign-in cards a browser earns: a Windows manager's advice, and an app's built-in browser.
 import { afterEach, describe, expect, it } from "vitest"
-import { DeviceBoundPasskeyError, NoPrfError } from "@obsidion/passkey-web"
+import { DeviceBoundPasskeyError, NoPrfError } from "../../../src/platform/auth/passkey/refusals/passkeyErrors"
 import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import {
   classifyEntryFailure,

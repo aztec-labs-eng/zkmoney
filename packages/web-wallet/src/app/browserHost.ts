@@ -4,32 +4,34 @@
  */
 import type { Pace } from "@obsidion/core/cadence"
 import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
+import { currentDevicePosture } from "../platform/auth/passkey/browser/devicePosture"
+import { inAppBrowserRefusal } from "../platform/auth/passkey/browser/inAppBrowser"
 import {
-  AmbiguousPasskeyError,
-  bytesToBase64Url,
-  currentDevicePosture,
-  passkeysSupported,
   currentMacCopyMayBeWrong,
-  currentUserAgentInfoSync,
-  inAppBrowserRefusal,
-  isBlockedPromptError,
-  isPasskeyCancelled,
-  isPasskeyPolicyError,
-  isPhysicalOnly,
-  LaptopPasskeyRefusedError,
   mayStartLaptopCeremony,
-  NoPrfError,
-  NoWalletForPasskeyError,
+} from "../platform/auth/passkey/browser/passkeyCapabilities"
+import { currentUserAgentInfoSync } from "../platform/auth/passkey/browser/userAgentInfo"
+import { bytesToBase64Url, base64UrlToBytes } from "../platform/auth/passkey/ceremony/bytes"
+import {
+  passkeysSupported,
+  isBlockedPromptError,
   isNoCredentialError,
   passkeyExtensionFor,
+} from "../platform/auth/passkey/ceremony/passkeyCeremony"
+import { renamePasskey } from "../platform/auth/passkey/drivers"
+import { routeForChoice } from "../platform/auth/passkey/options/signUpOptions"
+import {
+  AmbiguousPasskeyError,
+  isPasskeyCancelled,
+  isPasskeyPolicyError,
+  LaptopPasskeyRefusedError,
+  NoPrfError,
+  NoWalletForPasskeyError,
   passkeyWritten,
   PhoneUnreachableError,
-  providerNameFor,
-  routeForChoice,
-  signInKeyChoices,
-  base64UrlToBytes,
-  renamePasskey,
-} from "@obsidion/passkey-web"
+} from "../platform/auth/passkey/refusals/passkeyErrors"
+import { providerNameFor } from "../platform/auth/passkey/rules/passkeyProviders"
+import { isPhysicalOnly, signInKeyChoices } from "../platform/auth/passkey/rules/slotRule"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import type { Config } from "wagmi"

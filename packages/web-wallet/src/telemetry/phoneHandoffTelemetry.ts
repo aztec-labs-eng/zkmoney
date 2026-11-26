@@ -3,7 +3,7 @@
  * its QR code shows, and each control tapped. Displays and taps, never people: the events carry no
  * identifier and no link, only the computer's OS and the control.
  */
-import { currentUserAgentInfoSync } from "@obsidion/passkey-web"
+import { currentUserAgentInfoSync } from "../platform/auth/passkey/browser/userAgentInfo"
 import type { Analytics } from "../lib/analytics"
 
 /** Copy link, or Back to the sheet's options. */

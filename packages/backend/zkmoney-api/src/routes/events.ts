@@ -692,7 +692,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   proving_ms: INT,
   // RecoveryReason (DepositExitModal) and SwapExitReason (SwapExitModal), plus the registration
   // self-sweep. `stuck` is shared; the two exits differ on whether the escrow can still fill. A
-  // refused backup_passkey_add carries passkey-web's BACKUP_REFUSAL_KINDS.
+  // refused backup_passkey_add carries the web wallet's BACKUP_REFUSAL_KINDS.
   reason: enumOf(
     "registration",
     "stuck",

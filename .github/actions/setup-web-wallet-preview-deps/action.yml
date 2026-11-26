@@ -16,7 +16,6 @@ runs:
         path: |
           packages/core/dist
           packages/config-client/dist
-          packages/passkey-web/dist
           packages/contracts/dist
           packages/sdk/dist
           packages/front-core/dist
@@ -39,8 +38,7 @@ runs:
           web-wallet-preview-deps-v3-${{ runner.os }}-${{ hashFiles( 'pnpm-lock.yaml',
           'packages/core/src/**', 'packages/core/package.json', 'packages/core/tsconfig.json',
           'packages/config-client/src/**', 'packages/config-client/package.json',
-          'packages/config-client/tsconfig.json', 'packages/config-client/tsconfig.build.json', 'packages/passkey-web/src/**',
-          'packages/passkey-web/package.json', 'packages/passkey-web/tsconfig.json', 'packages/passkey-web/tsconfig.build.json',
+          'packages/config-client/tsconfig.json', 'packages/config-client/tsconfig.build.json',
           'packages/contracts/src/**', 'packages/contracts/pinned/**', 'packages/contracts/package.json',
           'packages/contracts/tsconfig.json',
           'packages/l1-contracts/src/**', 'packages/l1-contracts/scripts/**', 'packages/l1-contracts/solidity/**',

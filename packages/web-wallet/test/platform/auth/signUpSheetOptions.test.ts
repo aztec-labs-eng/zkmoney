@@ -1,6 +1,8 @@
 // @vitest-environment node
 /** The laptop sign-up sheet's options, from the probes and the page's own reads of its browser. */
-import { KEPT_PASSKEY_API_KEY, PHONE_STEPS_COPY, type LaptopCreation } from "@obsidion/passkey-web"
+import { KEPT_PASSKEY_API_KEY } from "../../../src/platform/auth/passkey/ceremony/nativeLock"
+import { PHONE_STEPS_COPY } from "../../../src/platform/auth/passkey/refusals/refusalCopy"
+import { type LaptopCreation } from "../../../src/platform/auth/passkey/rules/laptopCreation"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { LOCAL_REFUSAL_LIMIT } from "../../../src/platform/auth/localRefusals"
 import { signUpSheetOptions } from "../../../src/platform/auth/signUpSheetOptions"

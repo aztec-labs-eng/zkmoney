@@ -1,10 +1,11 @@
+// @vitest-environment node
 import { ZERO_AAGUID } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
 import {
   parseAaguid,
   parseAttestedAaguid,
   parseAuthenticatorDataFlags,
-} from "../../src/ceremony/authenticatorData.js"
+} from "../../../../../src/platform/auth/passkey/ceremony/authenticatorData.js"
 
 function authData(flags: number, length = 37): Uint8Array {
   const buf = new Uint8Array(length)

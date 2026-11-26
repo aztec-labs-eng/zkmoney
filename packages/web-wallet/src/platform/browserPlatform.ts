@@ -13,14 +13,11 @@ import type {
   SourceGenerations,
   WalletPlatform,
 } from "@obsidion/front-core"
-import type {
-  AccountKey,
-  LaptopCreation,
-  PasskeyTelemetry,
-  PhoneReach,
-  SheetReopen,
-  SignUpChoice,
-} from "@obsidion/passkey-web"
+import type { PhoneReach } from "./auth/passkey/browser/passkeyCapabilities"
+import type { SheetReopen, SignUpChoice } from "./auth/passkey/options/signUpOptions"
+import type { LaptopCreation } from "./auth/passkey/rules/laptopCreation"
+import type { AccountKey } from "./auth/passkey/rules/slotRule"
+import type { PasskeyTelemetry } from "./auth/passkey/telemetry/passkeyTelemetryTracker"
 import type { Network } from "@obsidion/sdk"
 import { HintedKeyMismatchError, mismatchVerdictOf, observedOf } from "./auth/WebAlphaAuthService"
 import { SignerKeyMismatchError } from "./auth/webauthnSigning"

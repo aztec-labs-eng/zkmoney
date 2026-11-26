@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { testDemo } from "../support/demo"
 import { FORWARDED_PROPS } from "../../../backend/zkmoney-api/src/routes/events"
 import { PASSKEY_PROVIDERS } from "@obsidion/core/telemetry"
-import type { BackupAddChoice } from "@obsidion/passkey-web"
+import { hexToBytes } from "../../src/platform/auth/passkey/ceremony/bytes"
+import type { BackupAddChoice } from "../../src/platform/auth/passkey/options/backupAddOptions"
 import type { BackupAddContext } from "../../src/lib/backupPasskeyTelemetry"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "../support/fakePasskeyCeremony"
 
@@ -33,8 +34,8 @@ afterEach(() => {
 })
 
 /**
- * Fresh modules and a page load's analytics over them, with the consent answer given; the policy
- * package from the same registry.
+ * Fresh modules and a page load's analytics over them, with the consent answer given; the passkey
+ * modules from the same registry.
  */
 async function load(consent = true) {
   const { createAnalytics } = await import("../../src/lib/analytics")
@@ -44,7 +45,9 @@ async function load(consent = true) {
   return {
     analytics,
     telemetry: await import("../../src/lib/backupPasskeyTelemetry"),
-    policy: await import("@obsidion/passkey-web"),
+    ceremony: await import("../../src/platform/auth/passkey/ceremony/passkeyCeremony"),
+    drivers: await import("../../src/platform/auth/passkey/drivers"),
+    refusals: await import("../../src/platform/auth/passkey/refusals/passkeyErrors"),
     tracker: analytics.passkeys.tracker,
   }
 }
@@ -83,7 +86,7 @@ function add(
   return loaded.telemetry.trackBackupPasskeyAdd(
     loaded.analytics,
     async (_browser, observe) => {
-      const made = await loaded.policy.runBackupPasskeyCreation(ceremony, {
+      const made = await loaded.drivers.runBackupPasskeyCreation(ceremony, {
         posture: "laptop",
         rpId: "localhost",
         rpName: "zk.money",
@@ -129,7 +132,7 @@ describe("trackBackupPasskeyAdd", () => {
   it("reports a refusal with the passkey that was refused and why", async () => {
     const loaded = await load()
     const error = await add(loaded, { route: "local", aaguid: WINDOWS_HELLO }).catch((e) => e)
-    expect(error).toBeInstanceOf(loaded.policy.BackupPasskeyRefusedError)
+    expect(error).toBeInstanceOf(loaded.refusals.BackupPasskeyRefusedError)
     expect(rows("backup_passkey_add")).toEqual([
       {
         outcome: "refused",
@@ -262,12 +265,12 @@ describe("noteBackupSignIn", () => {
 
 describe("backupPasskeyOutcomeFor", () => {
   it("reads a closed prompt as cancelled, a policy refusal as refused, and anything else as failed", async () => {
-    const { telemetry, policy } = await load()
+    const { telemetry, refusals } = await load()
     expect(telemetry.backupPasskeyOutcomeFor(new DOMException("x", "NotAllowedError"))).toBe(
       "cancelled",
     )
     expect(telemetry.backupPasskeyOutcomeFor(new DOMException("x", "AbortError"))).toBe("cancelled")
-    expect(telemetry.backupPasskeyOutcomeFor(new policy.BackupPasskeyRefusedError("no-prf"))).toBe(
+    expect(telemetry.backupPasskeyOutcomeFor(new refusals.BackupPasskeyRefusedError("no-prf"))).toBe(
       "refused",
     )
     expect(telemetry.backupPasskeyOutcomeFor(new Error("x"))).toBe("failed")
@@ -311,10 +314,10 @@ describe("the backup ceremony", () => {
     })
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
 
-    const addOn = (ceremony?: import("@obsidion/passkey-web").PasskeyCeremony) =>
+    const addOn = (ceremony?: import("../../src/platform/auth/passkey/ceremony/passkeyCeremony").PasskeyCeremony) =>
       loaded.tracker.track({ ceremony: "create", flow: "onboarding" }, () =>
         loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, (own, observe) =>
-          loaded.policy.runBackupPasskeyCreation(ceremony ?? own, {
+          loaded.drivers.runBackupPasskeyCreation(ceremony ?? own, {
             posture: "laptop",
             rpId: "localhost",
             rpName: "zk.money",
@@ -336,7 +339,7 @@ describe("the backup ceremony", () => {
 
     // The same add on the wallet's tracked ceremony is heard, on the signup channel.
     fetchSpy.mockClear()
-    const { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } = loaded.policy
+    const { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } = loaded.ceremony
     await addOn(
       loaded.tracker.wrap(
         new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, loaded.tracker.requestHook),
@@ -356,7 +359,7 @@ describe("the backup ceremony", () => {
     // Attested data with the id and no key, under flags that say backed up; the browser says RS256.
     const authData = new Uint8Array(55)
     authData[32] = 0x5d
-    authData.set(loaded.policy.hexToBytes(APPLE_ICLOUD_AAGUID.replaceAll("-", "")), 37)
+    authData.set(hexToBytes(APPLE_ICLOUD_AAGUID.replaceAll("-", "")), 37)
     const create = vi.fn(async () => ({
       ...credential,
       response: {
@@ -374,7 +377,7 @@ describe("the backup ceremony", () => {
 
     await expect(
       loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, (ceremony, observe) =>
-        loaded.policy.runBackupPasskeyCreation(ceremony, {
+        loaded.drivers.runBackupPasskeyCreation(ceremony, {
           posture: "laptop",
           rpId: "localhost",
           rpName: "zk.money",
@@ -420,14 +423,14 @@ describe("values", () => {
   }
 
   it("sends only values the export keeps", async () => {
-    const { telemetry, policy } = await load()
+    const { telemetry, refusals } = await load()
     for (const outcome of telemetry.BACKUP_PASSKEY_OUTCOMES) {
       expect(enumValues("outcome").has(outcome), outcome).toBe(true)
     }
     for (const provider of PASSKEY_PROVIDERS) {
       expect(enumValues("provider").has(provider), provider).toBe(true)
     }
-    for (const reason of policy.BACKUP_REFUSAL_KINDS) {
+    for (const reason of refusals.BACKUP_REFUSAL_KINDS) {
       expect(enumValues("reason").has(reason), reason).toBe(true)
     }
     for (const phase of [...BACKUP_ROTATION_PHASES, "unknown"]) {

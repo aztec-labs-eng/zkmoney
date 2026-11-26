@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest"
 import {
   type Evidence,
@@ -7,8 +8,8 @@ import {
   preferredSlot,
   prfOutputFor,
   prfOutputsOf,
-} from "../../src/rules/evidence.js"
-import { NoPrfError } from "../../src/refusals/passkeyErrors.js"
+} from "../../../../../src/platform/auth/passkey/rules/evidence.js"
+import { NoPrfError } from "../../../../../src/platform/auth/passkey/refusals/passkeyErrors.js"
 
 const bytes = (n: number, fill = 7) => new Uint8Array(n).fill(fill)
 const first = bytes(32, 1)

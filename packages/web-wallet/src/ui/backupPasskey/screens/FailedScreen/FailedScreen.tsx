@@ -6,7 +6,7 @@ import {
   type SheetAction,
   type SheetShellProps,
 } from "@obsidion/web-ds"
-import { BackupPasskeyRefusedError } from "@obsidion/passkey-web"
+import { BackupPasskeyRefusedError } from "../../../../platform/auth/passkey/refusals/passkeyErrors"
 import { useSession } from "../../../../session/session"
 import { useSubmit } from "../../../parts/hooks"
 import { useDomEffect } from "../../../parts/useDomEffect"

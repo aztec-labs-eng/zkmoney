@@ -1,23 +1,29 @@
 import type { BackupSignInRoute, UnreadableRotationRow } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
-  BackupPasskeyRefusedError,
-  type BackupAddChoice,
-  type BackupPasskeyFacts,
+  currentUserAgentInfoSoon,
+  windowsReleaseFromHints,
+} from "../platform/auth/passkey/browser/userAgentInfo"
+import {
   BrowserPasskeyCeremony,
-  type CeremonyObserver,
   DEFAULT_CEREMONY_TIMING,
   type PasskeyAnswerEvidence,
   type PasskeyCeremony,
   type PasskeyRequestHook,
-  backupAnswerFacts,
-  backupCreationFacts,
-  currentUserAgentInfoSoon,
+} from "../platform/auth/passkey/ceremony/passkeyCeremony"
+import type { CeremonyObserver } from "../platform/auth/passkey/drivers"
+import type { BackupAddChoice } from "../platform/auth/passkey/options/backupAddOptions"
+import {
+  BackupPasskeyRefusedError,
   isPasskeyCancelled,
   isPasskeyPolicyError,
-  providerSlugFor,
-  windowsReleaseFromHints,
-} from "@obsidion/passkey-web"
+} from "../platform/auth/passkey/refusals/passkeyErrors"
+import {
+  type BackupPasskeyFacts,
+  backupAnswerFacts,
+  backupCreationFacts,
+} from "../platform/auth/passkey/rules/backupAdmission"
+import { providerSlugFor } from "../platform/auth/passkey/rules/passkeyProviders"
 import type { Analytics } from "./analytics"
 
 /**

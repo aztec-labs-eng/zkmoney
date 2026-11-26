@@ -4,7 +4,7 @@ import {
   recordPasskeyEnvironment,
   type PasskeyEnvironment,
   type PasskeyEnvironmentStore,
-} from "../../src/browser/passkeyEnvironment.js"
+} from "../../../../../src/platform/auth/passkey/browser/passkeyEnvironment.js"
 
 /** A store over one slot, as a consumer keeps the record. */
 function memoryStore(): PasskeyEnvironmentStore & { record: PasskeyEnvironment | null } {

@@ -19,7 +19,7 @@ import {
   type ReadonlyStore,
   type Write,
 } from "@obsidion/front-core"
-import type { PasskeyEnvironment } from "@obsidion/passkey-web"
+import type { PasskeyEnvironment } from "../auth/passkey/browser/passkeyEnvironment"
 import {
   UNRESOLVED_PAYMENTS_KEY,
   type UnresolvedPayments,

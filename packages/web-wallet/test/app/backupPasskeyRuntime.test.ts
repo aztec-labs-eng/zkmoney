@@ -10,7 +10,8 @@ import {
   type Session,
 } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
-import { encodeUserHandle, runBackupPasskeyCreation } from "@obsidion/passkey-web"
+import { encodeUserHandle } from "../../src/platform/auth/passkey/ceremony/userHandle"
+import { runBackupPasskeyCreation } from "../../src/platform/auth/passkey/drivers"
 import { RevertingSweepError } from "@obsidion/sdk"
 import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"
 import { TransactionReceiptNotFoundError } from "viem"

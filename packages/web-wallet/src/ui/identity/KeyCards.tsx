@@ -1,5 +1,5 @@
 import { Icon, IconCircle } from "@obsidion/web-ds"
-import type { SignInKeyChoice } from "@obsidion/passkey-web"
+import type { SignInKeyChoice } from "../../platform/auth/passkey/rules/slotRule"
 
 /** What a card reads aloud: the action, the key, its provider and whether this browser last used it. */
 export const keyCardLabel = (verb: string, choice: SignInKeyChoice): string =>

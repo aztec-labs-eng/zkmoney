@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The page-start lock, driven through the script text the wallet ships. A `node:vm` realm stands
  * in for the page: its `navigator.credentials` prototype carries the realm's real `Object.create`
@@ -17,7 +18,7 @@ import {
   nativeLockFor,
   nativeLockScript,
   printsNative,
-} from "../../src/ceremony/nativeLock.js"
+} from "../../../../../src/platform/auth/passkey/ceremony/nativeLock.js"
 import { PASSKEY_NATIVE_LOCKS } from "@obsidion/core/telemetry"
 import {
   BITWARDEN_CREATE,

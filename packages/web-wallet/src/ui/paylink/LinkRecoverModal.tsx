@@ -15,7 +15,7 @@ import {
   PAYLINK_ALREADY_SPENT_MESSAGE,
   TxInFlightError,
 } from "@obsidion/front-core"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { isPasskeyCancelled } from "../../platform/auth/passkey/refusals/passkeyErrors"
 import {
   ConfirmationSheetDetailRow,
   PrimaryGradientButton,

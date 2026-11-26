@@ -3,7 +3,8 @@
  * each control tapped. Displays and taps, never people: the events carry no identifier, a reload
  * counts again, and leaving through the app's own menu sends nothing.
  */
-import { currentAppDropsOpenLink, currentUserAgentInfoSync } from "@obsidion/passkey-web"
+import { currentAppDropsOpenLink } from "../platform/auth/passkey/browser/inAppBrowser"
+import { currentUserAgentInfoSync } from "../platform/auth/passkey/browser/userAgentInfo"
 import type { Analytics } from "../lib/analytics"
 
 /** The surfaces that count the card; any other report context sends nothing. */

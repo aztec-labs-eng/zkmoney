@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createContext, runInContext } from "node:vm"
-import { KEPT_PASSKEY_API_KEY, NATIVE_LOCK_KEY, nativeLockScript } from "@obsidion/passkey-web"
+import { KEPT_PASSKEY_API_KEY, NATIVE_LOCK_KEY, nativeLockScript } from "../../src/platform/auth/passkey/ceremony/nativeLock"
 import { build, createServer, type Rollup } from "vite"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { nativePasskeyLock } from "../../nativePasskeyLock"

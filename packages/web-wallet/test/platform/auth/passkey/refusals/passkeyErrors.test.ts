@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   BrowserPasskeyCeremony,
   DEFAULT_CEREMONY_TIMING,
-} from "../../src/ceremony/passkeyCeremony.js"
+} from "../../../../../src/platform/auth/passkey/ceremony/passkeyCeremony.js"
 import {
   BackupPasskeyRefusedError,
   DeviceBoundPasskeyError,
@@ -17,14 +17,17 @@ import {
   isExtensionPasskeyError,
   markPasskeyWritten,
   passkeyWritten,
-} from "../../src/refusals/passkeyErrors.js"
-import { bitwardenLineFor } from "../../src/refusals/refusalCopy.js"
+} from "../../../../../src/platform/auth/passkey/refusals/passkeyErrors.js"
+import { bitwardenLineFor } from "../../../../../src/platform/auth/passkey/refusals/refusalCopy.js"
 import {
   PROTON_PASS,
   WINDOWS_HELLO,
   localManagersClause,
-} from "../../src/rules/passkeyProviders.js"
-import { MACOS_APPLE_PRF_FLOOR, parseUserAgent } from "../../src/browser/userAgentInfo.js"
+} from "../../../../../src/platform/auth/passkey/rules/passkeyProviders.js"
+import {
+  MACOS_APPLE_PRF_FLOOR,
+  parseUserAgent,
+} from "../../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
 import { windows } from "../support/laptopRows.js"
 
 const BITWARDEN_FRAME =
@@ -79,7 +82,7 @@ describe("the laptop's own route refusals", () => {
     expect(phoneRoute.message).not.toContain(localManagersClause(managers))
     for (const Refusal of [DeviceBoundPasskeyError, NoPrfError, SingleSaltProviderError]) {
       expect(new Refusal(local).message).toContain(localManagersClause(managers))
-      expect(new Refusal().message).not.toContain("use your phone instead")
+      expect(new Refusal().message).not.toContain(localManagersClause(managers))
     }
     expect(new PhoneRequiredError(local).message).toContain(localManagersClause(managers))
   })

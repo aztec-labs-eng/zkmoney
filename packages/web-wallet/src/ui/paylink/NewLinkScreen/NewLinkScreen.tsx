@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { exceedsBalance, parseEscrowAmount, TxInFlightError } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { isPasskeyCancelled } from "../../../platform/auth/passkey/refusals/passkeyErrors"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,

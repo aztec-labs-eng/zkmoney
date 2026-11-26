@@ -27,7 +27,6 @@ const base = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? remot
 const SCOPE = [
   "packages/web-wallet",
   "packages/front-core",
-  "packages/passkey-web",
   "packages/wallet-features",
 ]
 

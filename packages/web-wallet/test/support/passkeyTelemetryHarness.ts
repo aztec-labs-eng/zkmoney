@@ -3,19 +3,8 @@
  * operations above the ceremony. A mock asks through `request`, so its attempt counts a native
  * request the way the real ceremony would have; without one, a success is not reported at all.
  */
-import type {
-  PasskeyAnswerEvidence,
-  PasskeyAssertRequest,
-  PasskeyAssertResult,
-  PasskeyCeremony,
-  PasskeyCeremonyProps,
-  PasskeyCreateRequest,
-  PasskeyCreateResult,
-  PasskeyRequestHook,
-  PasskeyRequestScope,
-  PasskeyRequestSignal,
-  PasskeyTelemetry,
-} from "@obsidion/passkey-web"
+import type { PasskeyAnswerEvidence, PasskeyAssertRequest, PasskeyAssertResult, PasskeyCeremony, PasskeyCreateRequest, PasskeyCreateResult, PasskeyRequestHook, PasskeyRequestSignal } from "../../src/platform/auth/passkey/ceremony/passkeyCeremony"
+import type { PasskeyCeremonyProps, PasskeyRequestScope, PasskeyTelemetry } from "../../src/platform/auth/passkey/telemetry/passkeyTelemetryTracker"
 import { testAnalytics } from "./analytics"
 
 type Kind = PasskeyRequestSignal["kind"]

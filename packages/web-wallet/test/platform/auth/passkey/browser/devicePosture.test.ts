@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { classifyDevicePosture } from "../../src/browser/devicePosture.js"
+import { classifyDevicePosture } from "../../../../../src/platform/auth/passkey/browser/devicePosture.js"
 
 const UA = {
   iphoneSafari:

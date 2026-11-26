@@ -20,12 +20,9 @@ import {
   type FasterWithdrawal,
   type FasterWithdrawalQuote,
 } from "@obsidion/front-core"
-import {
-  bytesToBase64Url,
-  isPasskeyCancelled,
-  passkeyWritten,
-  providerNameFor,
-} from "@obsidion/passkey-web"
+import { bytesToBase64Url } from "../../src/platform/auth/passkey/ceremony/bytes"
+import { isPasskeyCancelled, passkeyWritten } from "../../src/platform/auth/passkey/refusals/passkeyErrors"
+import { providerNameFor } from "../../src/platform/auth/passkey/rules/passkeyProviders"
 import type { PersistedRotationVerdict, SpendShape } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { vi } from "vitest"

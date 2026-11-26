@@ -1,10 +1,10 @@
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
+import { currentDevicePosture } from "../../platform/auth/passkey/browser/devicePosture"
 import {
-  IOS_FLOOR_COPY,
-  currentDevicePosture,
   iosBelowFloor,
   type UserAgentInfo,
-} from "@obsidion/passkey-web"
+} from "../../platform/auth/passkey/browser/userAgentInfo"
+import { IOS_FLOOR_COPY } from "../../platform/auth/passkey/refusals/refusalCopy"
 import { Icon } from "@obsidion/web-ds"
 import { useSession } from "../../session/session"
 

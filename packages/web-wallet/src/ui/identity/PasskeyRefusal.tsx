@@ -1,12 +1,12 @@
 import type { ReactNode } from "react"
+import type { DevicePosture } from "../../platform/auth/passkey/browser/devicePosture"
+import { isNoCredentialError } from "../../platform/auth/passkey/ceremony/passkeyCeremony"
+import { isPasskeyCancelled } from "../../platform/auth/passkey/refusals/passkeyErrors"
 import {
   APPLE_FLOOR_COPY,
   CHROME_REFUSAL_COPY,
-  type DevicePosture,
   EXTENSION_ADVICE_COPY,
   IN_APP_BROWSER_ROWS,
-  isNoCredentialError,
-  isPasskeyCancelled,
   LEFTOVER_PASSKEY_COPY,
   MAC_UPDATE_COPY,
   MAC_WRONG_KEY_COPY,
@@ -16,7 +16,7 @@ import {
   type RefusalRow,
   type RefusalState,
   refusalFor as sharedRefusalFor,
-} from "@obsidion/passkey-web"
+} from "../../platform/auth/passkey/refusals/refusalCopy"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import {

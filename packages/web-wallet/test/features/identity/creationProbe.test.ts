@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** A creation sheet's own probes, over the real auth service with its laptop read standing in. */
 import { afterEach, describe, expect, it } from "vitest"
-import type { LaptopCreation } from "@obsidion/passkey-web"
+import type { LaptopCreation } from "../../../src/platform/auth/passkey/rules/laptopCreation"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { openCreationProbe, sameList } from "@obsidion/wallet-features/flows/identity/ceremonyGate"

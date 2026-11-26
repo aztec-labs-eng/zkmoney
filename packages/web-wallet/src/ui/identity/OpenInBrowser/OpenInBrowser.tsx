@@ -3,12 +3,14 @@ import { useEffect } from "react"
 import { useLocation } from "react-router-dom"
 import {
   type InAppUpFront,
-  OPEN_IN_BROWSER_COPY as COPY,
   PLAY_STORE_CHROME_URL,
-  UPDATE_CHROME_COPY as UPDATE,
   currentAppDropsOpenLink,
   currentOpenInBrowserHref,
-} from "@obsidion/passkey-web"
+} from "../../../platform/auth/passkey/browser/inAppBrowser"
+import {
+  OPEN_IN_BROWSER_COPY as COPY,
+  UPDATE_CHROME_COPY as UPDATE,
+} from "../../../platform/auth/passkey/refusals/refusalCopy"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useCopy } from "../../parts/hooks"
 import words from "@obsidion/wallet-features/identity/OpenInBrowser/OpenInBrowser.copy"

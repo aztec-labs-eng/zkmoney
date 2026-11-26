@@ -18,7 +18,7 @@ import {
 } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { isPasskeyCancelled } from "../../../platform/auth/passkey/refusals/passkeyErrors"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, lapTimer, useAnalytics } from "../../../lib/analytics"

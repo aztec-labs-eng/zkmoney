@@ -1,12 +1,16 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { type CreationContext, UNKNOWN_PROVENANCE } from "../../src/ceremony/userHandle.js"
+import {
+  type CreationContext,
+  UNKNOWN_PROVENANCE,
+} from "../../../../../src/platform/auth/passkey/ceremony/userHandle.js"
 import {
   type CreationProvenanceInput,
   creationProvenanceFor,
   handleOsVersionFor,
   madeOnFor,
-} from "../../src/rules/provenance.js"
-import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
+} from "../../../../../src/platform/auth/passkey/rules/provenance.js"
+import { parseUserAgent } from "../../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
 
 const CHROME_MAC_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"

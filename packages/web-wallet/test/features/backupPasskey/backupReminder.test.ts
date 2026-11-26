@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** Which one-passkey accounts Home and Settings nudge to add a backup passkey, and with which card. */
 import { GPM_AAGUID } from "@obsidion/core/constants"
-import { PROTON_PASS_AAGUID } from "@obsidion/passkey-web"
+import { PROTON_PASS_AAGUID } from "../../../src/platform/auth/passkey/rules/passkeyProviders"
 import { describe, expect, it } from "vitest"
 import {
   backupNudge,

@@ -5,9 +5,9 @@ import {
   BrowserPasskeyCeremony,
   type CeremonyTiming,
   type PasskeyAnswerEvidence,
-} from "../../src/ceremony/passkeyCeremony.js"
-import type { DevicePosture } from "../../src/browser/devicePosture.js"
-import * as policyErrors from "../../src/refusals/passkeyErrors.js"
+} from "../../../../../src/platform/auth/passkey/ceremony/passkeyCeremony.js"
+import type { DevicePosture } from "../../../../../src/platform/auth/passkey/browser/devicePosture.js"
+import * as policyErrors from "../../../../../src/platform/auth/passkey/refusals/passkeyErrors.js"
 import {
   type PasskeyClassification,
   type PasskeyErrorContext,
@@ -17,7 +17,7 @@ import {
   passkeyErrorNameFor,
   passkeyReportEnvFor,
   passkeyRouteFor,
-} from "../../src/telemetry/passkeyTelemetry.js"
+} from "../../../../../src/platform/auth/passkey/telemetry/passkeyTelemetry.js"
 import {
   PASSKEY_CANCEL_REASONS,
   PASSKEY_CEREMONY_ENUM_PROPS,
@@ -26,7 +26,10 @@ import {
   PASSKEY_MAJOR_MIN,
   PASSKEY_REFUSAL_REASONS,
 } from "@obsidion/core/telemetry"
-import { type UserAgentSnapshot, parseUserAgent } from "../../src/browser/userAgentInfo.js"
+import {
+  type UserAgentSnapshot,
+  parseUserAgent,
+} from "../../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
 
 const UA = {
   chromeMac:

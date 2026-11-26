@@ -3,7 +3,6 @@ packages:
   - packages/service-runtime
   - packages/metrics-policy
   - packages/config-client
-  - packages/passkey-web
   - packages/contracts
   - packages/oxide-build
   - packages/l1-contracts

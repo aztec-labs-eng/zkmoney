@@ -14,7 +14,10 @@ import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModa
 import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { GateStep } from "../../identity/PhoneSteps"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
-import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
+import {
+  isPasskeyCancelled,
+  isPasskeyPolicyError,
+} from "../../../platform/auth/passkey/refusals/passkeyErrors"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"

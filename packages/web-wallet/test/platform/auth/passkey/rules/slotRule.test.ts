@@ -1,7 +1,11 @@
+// @vitest-environment node
 import { APPLE_ICLOUD_AAGUID, YUBIKEY_5_NFC_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
-import { PhoneRequiredError } from "../../src/refusals/passkeyErrors.js"
-import { localManagersClause, providerNameFor } from "../../src/rules/passkeyProviders.js"
+import { PhoneRequiredError } from "../../../../../src/platform/auth/passkey/refusals/passkeyErrors.js"
+import {
+  localManagersClause,
+  providerNameFor,
+} from "../../../../../src/platform/auth/passkey/rules/passkeyProviders.js"
 import {
   EVERY_SIGN_IN_ROUTE,
   checkAssertionRoute,
@@ -18,7 +22,7 @@ import {
   signInHintsFor,
   signInKeyChoices,
   slotForAttachment,
-} from "../../src/rules/slotRule.js"
+} from "../../../../../src/platform/auth/passkey/rules/slotRule.js"
 
 const SIGN_UP = new PhoneRequiredError({ ceremony: "create" }).message
 

@@ -32,7 +32,8 @@ import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/Passk
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
 import { phoneLinkFor } from "../../identity/PhoneLink/phoneLinkFor"
 import { inboundInvite } from "@obsidion/wallet-features/flows/invite/inboundInvite"
-import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passkey-web"
+import { currentDevicePosture } from "../../../platform/auth/passkey/browser/devicePosture"
+import { currentOpenInBrowserHref } from "../../../platform/auth/passkey/browser/inAppBrowser"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
@@ -63,7 +64,8 @@ import {
   onboardingErrors,
   REGISTRATIONS_PAUSED_NOTICE,
 } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
-import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
+import { passkeysSupported } from "../../../platform/auth/passkey/ceremony/passkeyCeremony"
+import { UNSUPPORTED_BROWSER_MESSAGE } from "../../../platform/auth/passkey/refusals/refusalCopy"
 import { formatTokenAmount, swapAssetsLabel } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import {
   formatDepositDue,

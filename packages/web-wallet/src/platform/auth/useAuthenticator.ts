@@ -10,10 +10,10 @@ import {
 import { Network } from "@obsidion/core/constants"
 import {
   BrowserPasskeyCeremony,
-  CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
   DEFAULT_CEREMONY_TIMING,
   type PasskeyCeremony,
-} from "@obsidion/passkey-web"
+} from "./passkey/ceremony/passkeyCeremony"
+import { CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID } from "./passkey/rules/passkeyProviders"
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { writeDeviceKeys } from "../storage/deviceKeys"
 import {

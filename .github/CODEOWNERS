@@ -32,7 +32,6 @@
 /packages/e2e-harness/ @randyquaye
 /packages/front-core/ @porco-rosso-j @Cheetah0x
 /packages/metrics-policy/ @madztheo @randyquaye
-/packages/passkey-web/ @porco-rosso-j @madztheo
 /packages/sdk/ @porco-rosso-j
 /packages/tooling/ @porco-rosso-j
 /packages/tooling/deployctl/ @randyquaye

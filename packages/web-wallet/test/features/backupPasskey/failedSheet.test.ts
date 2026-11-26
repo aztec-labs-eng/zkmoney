@@ -1,6 +1,7 @@
 // @vitest-environment node
 /** Guards: each failed sheet offers a way on that can work, and a way back. */
-import { BackupPasskeyRefusedError, type BackupAddOptions } from "@obsidion/passkey-web"
+import type { BackupAddOptions } from "../../../src/platform/auth/passkey/options/backupAddOptions"
+import { BackupPasskeyRefusedError } from "../../../src/platform/auth/passkey/refusals/passkeyErrors"
 import { BackupCredentialIdLengthError, BackupSetConflictError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import {

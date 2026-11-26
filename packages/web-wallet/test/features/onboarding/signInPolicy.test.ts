@@ -7,7 +7,7 @@ import {
   stashClaimLink,
   StoredAddressMismatchError,
 } from "@obsidion/front-core"
-import { DeviceBoundPasskeyError, PhoneRequiredError } from "@obsidion/passkey-web"
+import { DeviceBoundPasskeyError, PhoneRequiredError } from "../../../src/platform/auth/passkey/refusals/passkeyErrors"
 import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import { missDiagnosisCard } from "@obsidion/wallet-features/flows/onboarding/signInSettle"
 import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"

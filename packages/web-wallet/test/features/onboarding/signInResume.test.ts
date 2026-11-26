@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
 import { PasskeyEnvelopeError } from "@obsidion/front-core"
-import { PhoneRequiredError } from "@obsidion/passkey-web"
+import { PhoneRequiredError } from "../../../src/platform/auth/passkey/refusals/passkeyErrors"
 import { PasskeySetUnreadError } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { savedIdentity } from "../../support/identity"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"

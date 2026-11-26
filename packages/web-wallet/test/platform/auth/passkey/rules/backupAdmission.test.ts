@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {
   APPLE_ICLOUD_AAGUID,
   GPM_AAGUID,
@@ -6,7 +7,7 @@ import {
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
-import type { PasskeyCreateResult } from "../../src/ceremony/passkeyCeremony.js"
+import type { PasskeyCreateResult } from "../../../../../src/platform/auth/passkey/ceremony/passkeyCeremony.js"
 import {
   BACKUP_CANDIDATES,
   BACKUP_CREATION_HINTS,
@@ -19,10 +20,16 @@ import {
   backupSignInFacts,
   sameBackupManager,
   windowsHelloBackupWarning,
-} from "../../src/rules/backupAdmission.js"
-import { BackupPasskeyRefusedError } from "../../src/refusals/passkeyErrors.js"
-import { type OsFamily, parseUserAgent } from "../../src/browser/userAgentInfo.js"
-import { PROTON_PASS as PROTON_PASS_NAME, WINDOWS_HELLO } from "../../src/rules/passkeyProviders.js"
+} from "../../../../../src/platform/auth/passkey/rules/backupAdmission.js"
+import { BackupPasskeyRefusedError } from "../../../../../src/platform/auth/passkey/refusals/passkeyErrors.js"
+import {
+  type OsFamily,
+  parseUserAgent,
+} from "../../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
+import {
+  PROTON_PASS as PROTON_PASS_NAME,
+  WINDOWS_HELLO,
+} from "../../../../../src/platform/auth/passkey/rules/passkeyProviders.js"
 
 const ICLOUD_MANAGED = "dd4ec289-e01d-41c9-bb89-70fa845d4bf2"
 const WINDOWS_HELLO_IDS = [

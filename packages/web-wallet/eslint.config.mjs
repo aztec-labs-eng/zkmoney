@@ -199,5 +199,10 @@ export default migrated({
     "test/ui/screens/settingsLightMode.test.tsx",
     "test/ui/feedbackModals.test.tsx",
     "test/dev/captureSavings.test.ts",
+    "test/platform/auth/passkey/backupCreation.test.ts",
+    "test/platform/auth/passkey/derivation.test.ts",
+    "test/platform/auth/passkey/drivers.test.ts",
+    "test/platform/auth/passkey/samsungPassCreation.test.ts",
+    "test/platform/auth/passkey/{browser,ceremony,options,refusals,rules,support,telemetry}/**/*.ts",
   ],
 })

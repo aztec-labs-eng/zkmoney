@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { bytesToHex, hexToBytes } from "../../src/ceremony/bytes.js"
-import { NATIVE_LOCK_KEY } from "../../src/ceremony/nativeLock.js"
+import { bytesToHex, hexToBytes } from "../../../../../src/platform/auth/passkey/ceremony/bytes.js"
+import { NATIVE_LOCK_KEY } from "../../../../../src/platform/auth/passkey/ceremony/nativeLock.js"
 import { NATIVE_CREATE, NATIVE_GET, installCredentials } from "../support/extensionWrappers.js"
-import { type UserHandleProvenance, encodeUserHandle } from "../../src/ceremony/userHandle.js"
+import {
+  type UserHandleProvenance,
+  encodeUserHandle,
+} from "../../../../../src/platform/auth/passkey/ceremony/userHandle.js"
 import {
   BrowserPasskeyCeremony,
   type CeremonyTiming,
@@ -15,16 +18,19 @@ import {
   type PasskeyCreateRequest,
   type PasskeyRequestHook,
   type PasskeyRequestSignal,
-} from "../../src/ceremony/passkeyCeremony.js"
-import { runPasskeyAssertion, runPasskeyCreation } from "../../src/drivers.js"
-import { UnsupportedProviderError } from "../../src/refusals/passkeyErrors.js"
+} from "../../../../../src/platform/auth/passkey/ceremony/passkeyCeremony.js"
+import {
+  runPasskeyAssertion,
+  runPasskeyCreation,
+} from "../../../../../src/platform/auth/passkey/drivers.js"
+import { UnsupportedProviderError } from "../../../../../src/platform/auth/passkey/refusals/passkeyErrors.js"
 import {
   type PasskeyAttemptContext,
   type PasskeyCeremonyProps,
   type PasskeyTelemetryEnvironment,
   type PasskeyTelemetryOptions,
   createPasskeyTelemetry,
-} from "../../src/telemetry/passkeyTelemetryTracker.js"
+} from "../../../../../src/platform/auth/passkey/telemetry/passkeyTelemetryTracker.js"
 import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_CEREMONY_INTEGER_PROPS,
@@ -32,7 +38,7 @@ import {
   PASSKEY_MAJOR_MIN,
   type PasskeyPlatformAuthenticator,
 } from "@obsidion/core/telemetry"
-import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
+import { parseUserAgent } from "../../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony.js"
 
 const CHROME_MAC =
@@ -992,11 +998,8 @@ describe("end causes", () => {
 })
 
 describe("the browser's error name", () => {
-  const notReadable = () =>
-    new DOMException(
-      "An unknown error occurred while talking to the credential manager.",
-      "NotReadableError",
-    )
+  const MANAGER_MESSAGE = "An unknown error occurred while talking to the credential manager."
+  const notReadable = () => new DOMException(MANAGER_MESSAGE, "NotReadableError")
 
   it("names a failed request's error, listed or other, after an issued or an answered request", async () => {
     const h = harness()
@@ -1017,7 +1020,7 @@ describe("the browser's error name", () => {
       ["failed", "request_failed", "other"],
       ["failed", "request_failed", "TypeError"],
     ])
-    expect(JSON.stringify(h.sent)).not.toContain("credential manager")
+    expect(JSON.stringify(h.sent)).not.toContain(MANAGER_MESSAGE)
     expect(JSON.stringify(h.sent)).not.toContain("0x1234")
   })
 

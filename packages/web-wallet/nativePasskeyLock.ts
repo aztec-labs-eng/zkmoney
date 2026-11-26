@@ -1,4 +1,4 @@
-import { nativeLockScript } from "@obsidion/passkey-web"
+import { nativeLockScript } from "./src/platform/auth/passkey/ceremony/nativeLock"
 import type { Plugin } from "vite"
 
 const HEAD_OPEN = /<head\b[^>]*>/i

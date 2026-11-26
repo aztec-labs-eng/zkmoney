@@ -1,4 +1,4 @@
-import type { PasskeyRequestScope } from "@obsidion/passkey-web"
+import type { PasskeyRequestScope } from "./passkey/telemetry/passkeyTelemetryTracker"
 
 /** A status callback that also says which passkey attempt asked for the account. */
 export type AttemptStatus = ((status: string) => void) & {

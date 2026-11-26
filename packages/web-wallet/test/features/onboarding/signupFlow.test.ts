@@ -11,7 +11,7 @@ import {
   createPasskeyTelemetry,
   type PasskeyCeremonyProps,
   type PasskeyRequestScope,
-} from "@obsidion/passkey-web"
+} from "../../../src/platform/auth/passkey/telemetry/passkeyTelemetryTracker"
 import {
   openSignupFlow,
   type SignupInputs,

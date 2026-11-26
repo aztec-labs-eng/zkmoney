@@ -1,5 +1,5 @@
 /** Guards: only a verified passkey unlock opens the wallet, and a stale one shows nothing. */
-import type { PasskeyRequestScope } from "@obsidion/passkey-web"
+import type { PasskeyRequestScope } from "../../../src/platform/auth/passkey/telemetry/passkeyTelemetryTracker"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -233,7 +233,7 @@ describe("UnlockGate", () => {
     const backupCard = () => card("Unlock with the backup passkey")
 
     it("offers the backup this browser recorded and unlocks with that key alone; its refusal offers the other key", async () => {
-      const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+      const { PhoneRequiredError } = await import("../../../src/platform/auth/passkey/refusals/passkeyErrors")
       await seedWallet(true)
       h.wallet = new FakeWallet()
       h.unlock
@@ -399,7 +399,7 @@ describe("UnlockGate", () => {
   })
 
   it("a policy refusal renders in place with a retry and the chooser exit", async () => {
-    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+    const { PhoneRequiredError } = await import("../../../src/platform/auth/passkey/refusals/passkeyErrors")
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
     await render()

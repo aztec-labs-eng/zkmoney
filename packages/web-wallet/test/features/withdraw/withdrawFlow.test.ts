@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { isPasskeyCancelled } from "../../../src/platform/auth/passkey/refusals/passkeyErrors"
 import {
   passThroughScreener,
   type BalanceView,

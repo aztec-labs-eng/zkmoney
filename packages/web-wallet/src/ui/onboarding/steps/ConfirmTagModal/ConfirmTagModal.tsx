@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
-import type { SignInKeyChoice } from "@obsidion/passkey-web"
+import type { SignInKeyChoice } from "../../../../platform/auth/passkey/rules/slotRule"
 import type { RememberedAccount } from "../../../../platform/auth/WebPasskeyIdentityMap"
 import { KeyCards } from "../../../identity/KeyCards"
 import { OnboardingCard } from "../../OnboardingCard"

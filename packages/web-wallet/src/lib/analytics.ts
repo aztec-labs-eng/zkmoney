@@ -95,7 +95,7 @@ export type AnalyticsEvent =
   // holds more than the one pinned). Every other by-tag outcome is an action_failed with its own
   // code under action `enter:by-tag`.
   | "passkey_by_tag_lookup_resolved"
-  // ── Passkeys ── One per passkey attempt, in the closed vocabulary `@obsidion/passkey-web` owns.
+  // ── Passkeys ── One per passkey attempt, in the closed vocabulary `@obsidion/core/telemetry` owns.
   | "passkey_ceremony"
   // One per backup passkey add attempt and per backup passkey sign-in (lib/backupPasskeyTelemetry.ts).
   | "backup_passkey_add"

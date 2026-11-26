@@ -1,4 +1,4 @@
-import { backupSignInFacts } from "@obsidion/passkey-web"
+import { backupSignInFacts } from "../platform/auth/passkey/rules/backupAdmission"
 import type { BackupSignInFacts, BackupSignInRoute } from "@obsidion/front-core"
 import type { Analytics } from "../lib/analytics"
 import { reportBackupPasskeySignIn } from "../lib/backupPasskeyTelemetry"

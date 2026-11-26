@@ -174,7 +174,7 @@ function deps {
   fi
   # Vitest's shared module cache clears itself when the lockfile changes, in whichever process sees the change first:
   # every test process at once would delete it under the others. One process checks it first.
-  (cd packages/passkey-web && node_modules/.bin/vitest list --filesOnly --experimental.fsModuleCache > /dev/null)
+  (cd packages/config-client && node_modules/.bin/vitest list --filesOnly --experimental.fsModuleCache > /dev/null)
 }
 
 # The desktop app's own npm install (not a workspace member), which its check and tests run against.

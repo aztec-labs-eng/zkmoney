@@ -6,12 +6,12 @@ import {
   type BackupAddOptions,
   type BackupAddOptionsInput,
   backupAddOptionsFor,
-} from "../../src/options/backupAddOptions.js"
+} from "../../../../../src/platform/auth/passkey/options/backupAddOptions.js"
 import {
   BACKUP_ADD_SHEET_COPY,
   PHONE_STEPS_COPY,
   SIGN_UP_SHEET_COPY,
-} from "../../src/refusals/refusalCopy.js"
+} from "../../../../../src/platform/auth/passkey/refusals/refusalCopy.js"
 
 /** A Mac Chrome with nothing detected and a phone in reach, unless told otherwise. */
 const sheet = (input: Partial<BackupAddOptionsInput> = {}): BackupAddOptions =>

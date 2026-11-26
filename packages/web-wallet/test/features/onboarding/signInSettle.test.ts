@@ -6,7 +6,7 @@ import {
   PasskeyEnvelopeError,
   StoredAddressMismatchError,
 } from "@obsidion/front-core"
-import { PhoneRequiredError } from "@obsidion/passkey-web"
+import { PhoneRequiredError } from "../../../src/platform/auth/passkey/refusals/passkeyErrors"
 import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { PasskeyMismatchError } from "../../../src/platform/auth/passkeyMismatch"
 import { PasskeySetUnreadError } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"

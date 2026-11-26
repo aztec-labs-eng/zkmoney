@@ -1,6 +1,6 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
 
-// The one fake authenticator both web fronts' suites drive lives with the package it fakes.
+// The one fake authenticator lives beside the passkey tests, with the ceremony it fakes.
 export {
   FakePasskeyCeremony,
   type FakeCeremonyOptions,
@@ -9,7 +9,7 @@ export {
   contextualiseLocal,
   fakePrf,
   sha256,
-} from "../../../passkey-web/test/support/fakePasskeyCeremony"
+} from "../platform/auth/passkey/support/fakePasskeyCeremony"
 
 export class MemoryStorage implements IStorageAdapter {
   private map = new Map<string, string>()

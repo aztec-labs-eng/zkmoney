@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type Chip,
@@ -7,7 +8,7 @@ import {
   decodeUserHandle,
   decodeUserHandleProvenance,
   encodeUserHandle,
-} from "../../src/ceremony/userHandle.js"
+} from "../../../../../src/platform/auth/passkey/ceremony/userHandle.js"
 
 /** The context byte each name writes, as the layout fixes it. */
 const CONTEXT_BYTES: Record<CreationContext, number> = {

@@ -1,6 +1,7 @@
+// @vitest-environment node
 /** Refusal rows per policy error, and the functions that pick copy for a device. */
 import { describe, expect, it } from "vitest"
-import * as errors from "../../src/refusals/passkeyErrors.js"
+import * as errors from "../../../../../src/platform/auth/passkey/refusals/passkeyErrors.js"
 import {
   PHONE_STEPS_COPY,
   REFUSAL_FALLBACK,
@@ -8,8 +9,8 @@ import {
   macUpdateAdviceFor,
   refusalFor,
   stepsCopyFor,
-} from "../../src/refusals/refusalCopy.js"
-import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
+} from "../../../../../src/platform/auth/passkey/refusals/refusalCopy.js"
+import { parseUserAgent } from "../../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
 
 describe("refusalFor", () => {
   it("has a row for every policy error name and nothing else", () => {

@@ -1,4 +1,4 @@
-import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
+import { selectWebPasskeyRpId } from "../platform/auth/passkey/rules/relyingParty"
 import { Network, createClassArtifactResolver } from "@obsidion/sdk"
 import {
   createArtifactCatalog,

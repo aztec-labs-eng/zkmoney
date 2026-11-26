@@ -1,12 +1,19 @@
+// @vitest-environment node
 /** Samsung Pass at sign-up, over the fake ceremony: admitted only on its own Android phone. */
 import { describe, expect, it } from "vitest"
-import { bytesToHex } from "../src/ceremony/bytes.js"
-import type { DevicePosture } from "../src/browser/devicePosture.js"
-import { type PasskeyCreationOptions, runPasskeyCreation } from "../src/drivers.js"
-import { parseUserAgent } from "../src/browser/userAgentInfo.js"
-import { UnsupportedProviderError } from "../src/refusals/passkeyErrors.js"
-import { SAMSUNG_PASS_PHONE_COPY } from "../src/refusals/refusalCopy.js"
-import { SAMSUNG_PASS_AAGUID, providerNameFor } from "../src/rules/passkeyProviders.js"
+import { bytesToHex } from "../../../../src/platform/auth/passkey/ceremony/bytes.js"
+import type { DevicePosture } from "../../../../src/platform/auth/passkey/browser/devicePosture.js"
+import {
+  type PasskeyCreationOptions,
+  runPasskeyCreation,
+} from "../../../../src/platform/auth/passkey/drivers.js"
+import { parseUserAgent } from "../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
+import { UnsupportedProviderError } from "../../../../src/platform/auth/passkey/refusals/passkeyErrors.js"
+import { SAMSUNG_PASS_PHONE_COPY } from "../../../../src/platform/auth/passkey/refusals/refusalCopy.js"
+import {
+  SAMSUNG_PASS_AAGUID,
+  providerNameFor,
+} from "../../../../src/platform/auth/passkey/rules/passkeyProviders.js"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePasskeyCeremony.js"
 
 const ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko)"

@@ -1,4 +1,8 @@
-import type { BackupAddChoice, BackupAddOptions, UserAgentInfo } from "@obsidion/passkey-web"
+import type { UserAgentInfo } from "../platform/auth/passkey/browser/userAgentInfo"
+import type {
+  BackupAddChoice,
+  BackupAddOptions,
+} from "../platform/auth/passkey/options/backupAddOptions"
 
 type PasskeyAddChoice = BackupAddChoice
 type PasskeyAddOptions = BackupAddOptions

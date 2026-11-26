@@ -45,7 +45,7 @@ import { useWalletPrompt, useWalletPromptStall } from "../../../session/walletPr
 import { WalletPromptNote } from "../../deposit/WalletPromptNote/WalletPromptNote"
 import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
-import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { isPasskeyPolicyError } from "../../../platform/auth/passkey/refusals/passkeyErrors"
 import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { GateStep } from "../../identity/PhoneSteps"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"

@@ -11,7 +11,9 @@ import {
   type ResumeAnswer,
   type FasterWithdrawal,
 } from "@obsidion/front-core"
-import { providerNameFor, type BackupAddOptions, type UserAgentInfo } from "@obsidion/passkey-web"
+import type { UserAgentInfo } from "../../../src/platform/auth/passkey/browser/userAgentInfo"
+import type { BackupAddOptions } from "../../../src/platform/auth/passkey/options/backupAddOptions"
+import { providerNameFor } from "../../../src/platform/auth/passkey/rules/passkeyProviders"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import type { BackupStep } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"

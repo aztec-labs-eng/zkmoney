@@ -1,11 +1,11 @@
 import { bestEffort } from "@obsidion/core/errors"
 import { derived, type QueryFactory, type ReadonlyStore } from "@obsidion/front-core"
+import type { PhoneReach } from "./auth/passkey/browser/passkeyCapabilities"
 import {
   currentUserAgentInfo,
   currentUserAgentInfoSoon,
-  type PhoneReach,
   type UserAgentInfo,
-} from "@obsidion/passkey-web"
+} from "./auth/passkey/browser/userAgentInfo"
 import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
 
 /**

@@ -1,9 +1,9 @@
+import { isWedgedTabError } from "../platform/auth/passkey/ceremony/passkeyCeremony"
 import {
   type PasskeyReportEnv,
-  type PasskeyTelemetry,
-  isWedgedTabError,
   passkeyReportEnvFor,
-} from "@obsidion/passkey-web"
+} from "../platform/auth/passkey/telemetry/passkeyTelemetry"
+import type { PasskeyTelemetry } from "../platform/auth/passkey/telemetry/passkeyTelemetryTracker"
 import { LIMITS_DOCS_URL } from "../lib/links"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import { reloadPage } from "../platform/storage/walletStorage"

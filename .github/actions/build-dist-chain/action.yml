@@ -2,12 +2,12 @@ name: Build the @obsidion package graph
 description: >-
   The SDK dependency closure (the vendored @oxide adapter and the e2e harness the sdk's sandbox
   tests import included), restored from cache or built on a miss. `scope: web` widens it to
-  config-client, passkey-web, front-core and wallet-features.
+  config-client, front-core and wallet-features.
 
 # One action for every job that needs this graph, so the path list and the key live in one place.
 # Two scopes because the sets genuinely differ: widening the sdk scope to the web superset would
 # make sdk-tests, fpc-helpers, front-core and profile-consumers miss on every front-core edit and
-# build more than they need. `web` adds five paths (blank lines in a cache `path` are ignored) and
+# build more than they need. `web` adds four paths (blank lines in a cache `path` are ignored) and
 # selects its own key shape.
 #
 # Deliberately a cache rather than a producer job the consumers depend on: consumers already run
@@ -28,7 +28,7 @@ description: >-
 inputs:
   scope:
     description:
-      "`sdk` for the SDK closure; `web` to also cache config-client, passkey-web, front-core and wallet-features."
+      "`sdk` for the SDK closure; `web` to also cache config-client, front-core and wallet-features."
     default: sdk
   oxide-sha:
     description: Vendored oxide commit, from init-oxide-submodule.sh.
@@ -72,7 +72,6 @@ runs:
           vendor/oxide/noir-projects/frozen_deposits_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           ${{ inputs.scope == 'web' && 'packages/config-client/dist' || '' }}
-          ${{ inputs.scope == 'web' && 'packages/passkey-web/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/front-core/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/wallet-features/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/migration-lib/dist' || '' }}
@@ -84,8 +83,6 @@ runs:
           'packages/core/tsconfig.json',
           'packages/config-client/src/**', 'packages/config-client/package.json',
           'packages/config-client/tsconfig.json', 'packages/config-client/tsconfig.build.json',
-          'packages/passkey-web/src/**', 'packages/passkey-web/package.json',
-          'packages/passkey-web/tsconfig.json', 'packages/passkey-web/tsconfig.build.json',
           'packages/contracts/src/**/*.ts', 'packages/contracts/contracts/**/src/**/*.nr',
           'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',

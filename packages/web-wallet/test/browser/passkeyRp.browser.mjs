@@ -35,15 +35,15 @@ const spki = createHash("sha256")
   .update(new X509Certificate(cert).publicKey.export({ type: "spki", format: "der" }))
   .digest("base64")
 const root = new URL("../../../", import.meta.url)
-// The page's two passkey-web modules, bundled as the wallet bundles them, imports and all.
+// The page's two passkey modules, bundled as the wallet bundles them, imports and all.
 const entry = join(temp, "page.js")
 writeFileSync(
   entry,
   `export { BrowserPasskeyCeremony } from ${JSON.stringify(
-    new URL("passkey-web/dist/ceremony/passkeyCeremony.js", root).pathname,
+    new URL("web-wallet/src/platform/auth/passkey/ceremony/passkeyCeremony.ts", root).pathname,
   )}
 export { selectWebPasskeyRpId } from ${JSON.stringify(
-    new URL("passkey-web/dist/rules/relyingParty.js", root).pathname,
+    new URL("web-wallet/src/platform/auth/passkey/rules/relyingParty.ts", root).pathname,
   )}`,
 )
 const [bundle] = await build({

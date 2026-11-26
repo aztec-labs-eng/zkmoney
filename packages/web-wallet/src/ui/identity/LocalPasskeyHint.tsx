@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react"
 import {
   type DevicePosture,
-  type OsFamily,
   currentDevicePosture,
+} from "../../platform/auth/passkey/browser/devicePosture"
+import {
+  type OsFamily,
   currentUserAgentInfoSync,
-  isPhysicalOnly,
-  providerSlugFor,
-} from "@obsidion/passkey-web"
+} from "../../platform/auth/passkey/browser/userAgentInfo"
+import { providerSlugFor } from "../../platform/auth/passkey/rules/passkeyProviders"
+import { isPhysicalOnly } from "../../platform/auth/passkey/rules/slotRule"
 import { type AnswerRecord, answerRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { bestEffort } from "@obsidion/core/errors"
 import { countHintShowing, savePrefs, type DeviceState } from "../../platform/storage/deviceKeys"

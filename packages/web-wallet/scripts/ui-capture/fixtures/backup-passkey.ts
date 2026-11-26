@@ -8,12 +8,9 @@ import {
   type BackupRotationStored,
   type ResumeAnswer,
 } from "@obsidion/front-core"
-import {
-  backupAddOptionsFor,
-  BackupPasskeyRefusedError,
-  type BackupAddOptions,
-  type UserAgentInfo,
-} from "@obsidion/passkey-web"
+import { type UserAgentInfo } from "../../../src/platform/auth/passkey/browser/userAgentInfo"
+import { backupAddOptionsFor, type BackupAddOptions } from "../../../src/platform/auth/passkey/options/backupAddOptions"
+import { BackupPasskeyRefusedError } from "../../../src/platform/auth/passkey/refusals/passkeyErrors"
 import { GPM_AAGUID } from "@obsidion/core/constants"
 import { EcdsaK256AlphaAuthProvider, pubkeyHexOf, RotationRouteNotLiveError } from "@obsidion/sdk"
 import type { EntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"

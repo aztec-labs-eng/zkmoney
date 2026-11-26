@@ -1,13 +1,7 @@
 // @vitest-environment node
 import { memoryBackend, openDatabase } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  DeviceBoundPasskeyError,
-  LaptopPasskeyRefusedError,
-  NoPrfError,
-  PhoneRequiredError,
-  UnsupportedProviderError,
-} from "@obsidion/passkey-web"
+import { DeviceBoundPasskeyError, LaptopPasskeyRefusedError, NoPrfError, PhoneRequiredError, UnsupportedProviderError } from "../../../src/platform/auth/passkey/refusals/passkeyErrors"
 import {
   LOCAL_REFUSAL_LIMIT,
   countingLocalRefusals,

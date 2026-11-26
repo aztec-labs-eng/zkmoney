@@ -1,16 +1,18 @@
+import type { PhoneReach } from "../../platform/auth/passkey/browser/passkeyCapabilities"
+import type {
+  SheetReopen,
+  SignUpChoice,
+  SignUpOptions,
+  SignUpSheetLine,
+} from "../../platform/auth/passkey/options/signUpOptions"
 import {
   APPROVE_AGAIN_COPY,
-  type LaptopCreation,
   PHONE_STEPS_COPY,
   SIGN_IN_SHEET_COPY,
   SIGN_UP_SHEET_COPY,
-  type PhoneReach,
-  type SheetReopen,
-  type SignUpChoice,
-  type SignUpOptions,
-  type SignUpSheetLine,
   type StepsHero,
-} from "@obsidion/passkey-web"
+} from "../../platform/auth/passkey/refusals/refusalCopy"
+import type { LaptopCreation } from "../../platform/auth/passkey/rules/laptopCreation"
 import { useId, useRef, useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton, type IconName } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"

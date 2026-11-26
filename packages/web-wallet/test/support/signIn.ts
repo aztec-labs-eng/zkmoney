@@ -1,6 +1,6 @@
 // The sign-in flow over a real session, every outside call a spy the test answers.
 import { vi } from "vitest"
-import { createPasskeyTelemetry } from "@obsidion/passkey-web"
+import { createPasskeyTelemetry } from "../../src/platform/auth/passkey/telemetry/passkeyTelemetryTracker"
 import {
   openSignInFlow,
   type SignInInputs,

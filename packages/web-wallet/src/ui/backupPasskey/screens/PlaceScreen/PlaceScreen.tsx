@@ -1,9 +1,7 @@
 import { useId } from "react"
-import {
-  BACKUP_ADD_SHEET_COPY,
-  windowsHelloBackupWarning,
-  type BackupAddOption,
-} from "@obsidion/passkey-web"
+import type { BackupAddOption } from "../../../../platform/auth/passkey/options/backupAddOptions"
+import { BACKUP_ADD_SHEET_COPY } from "../../../../platform/auth/passkey/refusals/refusalCopy"
+import { windowsHelloBackupWarning } from "../../../../platform/auth/passkey/rules/backupAdmission"
 import { ChoiceCard, SheetLink, SheetShell } from "@obsidion/web-ds"
 import { PASSKEYS_DOCS_URL } from "../../../../lib/links"
 import { useSession } from "../../../../session/session"

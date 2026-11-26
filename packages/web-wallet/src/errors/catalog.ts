@@ -1,5 +1,5 @@
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
-import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { isPasskeyPolicyError } from "../platform/auth/passkey/refusals/passkeyErrors"
 import copy from "./catalog.copy"
 
 const words: Partial<Record<ErrorCode, string>> = copy

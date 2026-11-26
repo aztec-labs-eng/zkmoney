@@ -12,7 +12,7 @@ import {
   parseUserAgent,
   versionBelow,
   windowsReleaseFromHints,
-} from "../../src/browser/userAgentInfo.js"
+} from "../../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
 
 const cases: [string, string, ReturnType<typeof parseUserAgent>][] = [
   [

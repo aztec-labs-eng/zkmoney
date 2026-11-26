@@ -10,7 +10,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
 import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
-import { PhoneUnreachableError } from "@obsidion/passkey-web"
+import { PhoneUnreachableError } from "../../../src/platform/auth/passkey/refusals/passkeyErrors"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { BaseError, RpcRequestError, getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

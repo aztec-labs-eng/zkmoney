@@ -17,7 +17,8 @@ import {
   type BackupRotationState,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
+import { currentDevicePosture } from "../../../platform/auth/passkey/browser/devicePosture"
+import type { BackupAddChoice } from "../../../platform/auth/passkey/options/backupAddOptions"
 import type { Address } from "viem"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { reloadPage } from "../../../platform/storage/walletStorage"

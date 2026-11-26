@@ -8,14 +8,14 @@ import {
   WITHDRAWN,
   laptopCreationFor,
   withoutManager,
-} from "../../src/rules/laptopCreation.js"
-import type { PhoneReach } from "../../src/browser/passkeyCapabilities.js"
+} from "../../../../../src/platform/auth/passkey/rules/laptopCreation.js"
+import type { PhoneReach } from "../../../../../src/platform/auth/passkey/browser/passkeyCapabilities.js"
 import type { PasskeyExtension } from "@obsidion/core/telemetry"
 import {
   PHONE_STEPS_COPY,
   SIGN_UP_SHEET_COPY,
   SUPPORTED_NAMES,
-} from "../../src/refusals/refusalCopy.js"
+} from "../../../../../src/platform/auth/passkey/refusals/refusalCopy.js"
 import {
   type SignUpChoice,
   type SignUpOptions,
@@ -23,8 +23,11 @@ import {
   ignoresHintsFor,
   routeForChoice,
   signUpOptionsFor,
-} from "../../src/options/signUpOptions.js"
-import { type UserAgentInfo, parseUserAgent } from "../../src/browser/userAgentInfo.js"
+} from "../../../../../src/platform/auth/passkey/options/signUpOptions.js"
+import {
+  type UserAgentInfo,
+  parseUserAgent,
+} from "../../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
 
 const MAC_CHROME_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"

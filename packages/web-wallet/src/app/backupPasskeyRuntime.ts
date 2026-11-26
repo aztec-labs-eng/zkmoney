@@ -1,10 +1,8 @@
 import { accountRotations, type Session } from "@obsidion/front-core"
-import {
-  base64UrlToBytes,
-  isPasskeyCancelled,
-  runBackupPasskeyCreation,
-  type BackupAddChoice,
-} from "@obsidion/passkey-web"
+import { base64UrlToBytes } from "../platform/auth/passkey/ceremony/bytes"
+import { runBackupPasskeyCreation } from "../platform/auth/passkey/drivers"
+import type { BackupAddChoice } from "../platform/auth/passkey/options/backupAddOptions"
+import { isPasskeyCancelled } from "../platform/auth/passkey/refusals/passkeyErrors"
 import type { Address } from "viem"
 import {
   backupFlowDeps,

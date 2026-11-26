@@ -15,7 +15,7 @@ import {
   type SipaProcessingState,
   SweepRefusedError,
 } from "@obsidion/front-core"
-import { PhoneRequiredError } from "@obsidion/passkey-web"
+import { PhoneRequiredError } from "../../../src/platform/auth/passkey/refusals/passkeyErrors"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
 import { errorMessage } from "../../../src/errors/catalog"
 import {

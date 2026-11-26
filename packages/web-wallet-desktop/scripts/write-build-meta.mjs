@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs"
-import { assertWebPasskeyBuild } from "../../passkey-web/dist/index.js"
+import { assertWebPasskeyBuild } from "../../web-wallet/src/platform/auth/passkey/rules/relyingParty.ts"
 
 const pageHostname = process.env.DESKTOP_PAGE_HOSTNAME
 if (!pageHostname) throw new Error("DESKTOP_PAGE_HOSTNAME is required")

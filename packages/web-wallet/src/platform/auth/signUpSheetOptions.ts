@@ -1,15 +1,15 @@
+import type { PhoneReach } from "./passkey/browser/passkeyCapabilities"
+import { currentUserAgentInfoSync } from "./passkey/browser/userAgentInfo"
+import { keptPasskeyApiFor } from "./passkey/ceremony/nativeLock"
+import { passkeyExtensionFor } from "./passkey/ceremony/passkeyCeremony"
 import {
-  type LaptopCreation,
-  type PhoneReach,
   type SheetReopen,
   type SignUpChoice,
   type SignUpOptions,
-  currentUserAgentInfoSync,
   ignoresHintsFor,
-  keptPasskeyApiFor,
-  passkeyExtensionFor,
   signUpOptionsFor,
-} from "@obsidion/passkey-web"
+} from "./passkey/options/signUpOptions"
+import type { LaptopCreation } from "./passkey/rules/laptopCreation"
 import { localRefusalsOverLimit } from "./localRefusals"
 
 /**

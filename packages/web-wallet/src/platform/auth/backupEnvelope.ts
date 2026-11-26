@@ -6,12 +6,9 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { PasskeyEnvelopeError, openMasterKey } from "@obsidion/front-core"
-import {
-  type PasskeyAssertResult,
-  evidenceOf,
-  parseAuthenticatorDataFlags,
-  prfOutputsOf,
-} from "@obsidion/passkey-web"
+import { parseAuthenticatorDataFlags } from "./passkey/ceremony/authenticatorData"
+import type { PasskeyAssertResult } from "./passkey/ceremony/passkeyCeremony"
+import { evidenceOf, prfOutputsOf } from "./passkey/rules/evidence"
 import type { Address } from "viem"
 
 export interface BackupEnvelope {

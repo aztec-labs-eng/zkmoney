@@ -1,5 +1,8 @@
 import { bestEffortSync } from "@obsidion/core/errors"
-import { currentIsInAppBrowser, currentIsXInAppBrowser } from "@obsidion/passkey-web"
+import {
+  currentIsInAppBrowser,
+  currentIsXInAppBrowser,
+} from "../platform/auth/passkey/browser/inAppBrowser"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 
 /**

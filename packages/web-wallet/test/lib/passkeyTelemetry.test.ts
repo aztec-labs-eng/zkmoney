@@ -2,7 +2,8 @@
  * The wallet's passkey tracker: what it sends through the consent-gated events path, and how it
  * reads the wallet's own errors.
  */
-import { type PasskeyRequestHook, parseUserAgent } from "@obsidion/passkey-web"
+import { parseUserAgent } from "../../src/platform/auth/passkey/browser/userAgentInfo"
+import { type PasskeyRequestHook } from "../../src/platform/auth/passkey/ceremony/passkeyCeremony"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { testDemo } from "../support/demo"
 import { testPage, pageOver } from "../support/page"

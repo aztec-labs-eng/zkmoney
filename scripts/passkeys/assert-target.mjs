@@ -1,6 +1,6 @@
 import { WEB_PASSKEY_PRODUCTION_ORIGINS } from "../../packages/core/dist/constants/index.js"
 import { readFileSync } from "node:fs"
-import { selectWebPasskeyRpId } from "../../packages/passkey-web/dist/index.js"
+import { selectWebPasskeyRpId } from "../../packages/web-wallet/src/platform/auth/passkey/rules/relyingParty.ts"
 
 const [directory, environment] = process.argv.slice(2)
 if (!directory || !environment) throw new Error("Usage: assert-target.mjs <dist> <environment>")

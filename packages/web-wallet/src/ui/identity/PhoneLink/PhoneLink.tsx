@@ -1,5 +1,8 @@
 import { useId, useRef } from "react"
-import { OPEN_IN_BROWSER_COPY as COPY, PHONE_HELP_COPY } from "@obsidion/passkey-web"
+import {
+  OPEN_IN_BROWSER_COPY as COPY,
+  PHONE_HELP_COPY,
+} from "../../../platform/auth/passkey/refusals/refusalCopy"
 import words from "@obsidion/wallet-features/identity/PhoneLink/PhoneLink.copy"
 import { useAnalytics } from "../../../lib/analytics"
 import { phoneHandoffTapped } from "../../../telemetry/phoneHandoffTelemetry"

@@ -18,22 +18,15 @@ import {
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
-import {
-  bytesToBase64Url,
-  type DevicePosture,
-  type LaptopCreation,
-  type LocalManager,
-  NoPrfError,
-  PhoneRequiredError,
-  type PasskeyAssertRequest,
-  type PasskeyCeremony,
-  type PasskeyRequestScope,
-  PROTON_PASS,
-  PROTON_PASS_AAGUID,
-  type SignUpChoice,
-  type UserAgentInfo,
-  parseUserAgent,
-} from "@obsidion/passkey-web"
+import { type DevicePosture } from "../../../src/platform/auth/passkey/browser/devicePosture"
+import { type UserAgentInfo, parseUserAgent } from "../../../src/platform/auth/passkey/browser/userAgentInfo"
+import { bytesToBase64Url } from "../../../src/platform/auth/passkey/ceremony/bytes"
+import { type PasskeyAssertRequest, type PasskeyCeremony } from "../../../src/platform/auth/passkey/ceremony/passkeyCeremony"
+import { type SignUpChoice } from "../../../src/platform/auth/passkey/options/signUpOptions"
+import { NoPrfError, PhoneRequiredError } from "../../../src/platform/auth/passkey/refusals/passkeyErrors"
+import { type LaptopCreation, type LocalManager } from "../../../src/platform/auth/passkey/rules/laptopCreation"
+import { PROTON_PASS, PROTON_PASS_AAGUID } from "../../../src/platform/auth/passkey/rules/passkeyProviders"
+import { type PasskeyRequestScope } from "../../../src/platform/auth/passkey/telemetry/passkeyTelemetryTracker"
 import { backupNudge } from "@obsidion/wallet-features/backupPasskey/backupReminder"
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"

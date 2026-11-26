@@ -1,7 +1,11 @@
+// @vitest-environment node
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { WEB_PASSKEY_PRODUCTION_ORIGINS } from "@obsidion/core/constants"
-import { assertWebPasskeyBuild, selectWebPasskeyRpId } from "../../src/rules/relyingParty.js"
+import {
+  assertWebPasskeyBuild,
+  selectWebPasskeyRpId,
+} from "../../../../../src/platform/auth/passkey/rules/relyingParty.js"
 
 describe("deployment RP selection", () => {
   it.each([
@@ -137,7 +141,7 @@ describe("deployment RP selection", () => {
   it("publishes exactly the approved production related origins", () => {
     const document = JSON.parse(
       readFileSync(
-        new URL("../../../auth-web/public/.well-known/webauthn", import.meta.url),
+        new URL("../../../../../../auth-web/public/.well-known/webauthn", import.meta.url),
         "utf8",
       ),
     )

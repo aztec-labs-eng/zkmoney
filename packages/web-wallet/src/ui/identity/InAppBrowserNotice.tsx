@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
-import { IN_APP_UP_FRONT_COPY as COPY, type InAppUpFront } from "@obsidion/passkey-web"
+import type { InAppUpFront } from "../../platform/auth/passkey/browser/inAppBrowser"
+import { IN_APP_UP_FRONT_COPY as COPY } from "../../platform/auth/passkey/refusals/refusalCopy"
 import { showReportableError } from "../../errors/errorModal"
 import type { InAppCardScreen } from "../../telemetry/inAppCardTelemetry"
 import { OpenInBrowser } from "./OpenInBrowser/OpenInBrowser"

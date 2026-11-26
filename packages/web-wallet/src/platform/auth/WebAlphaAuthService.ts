@@ -26,48 +26,47 @@ import {
   type SigningReport,
   type StoredRecoveryMetadata,
 } from "@obsidion/front-core"
+import { type DevicePosture, currentDevicePosture } from "./passkey/browser/devicePosture"
 import {
-  type BackupAddChoice,
+  type PhoneReach,
+  currentMisreportsCrossDevice,
+  currentTrustsAttachmentLabel,
+  currentPhoneReach,
+} from "./passkey/browser/passkeyCapabilities"
+import {
+  recordPasskeyEnvironment,
+  type PasskeyEnvironmentStore,
+} from "./passkey/browser/passkeyEnvironment"
+import { type UserAgentInfo, currentUserAgentInfoSoon } from "./passkey/browser/userAgentInfo"
+import { bytesToBase64Url } from "./passkey/ceremony/bytes"
+import {
   BrowserPasskeyCeremony,
-  type CeremonyObserver,
-  type DevicePosture,
-  LAPTOP_LOCAL_HINTS,
-  type LaptopCreation,
-  type LocalManager,
-  LaptopPasskeyRefusedError,
   type PasskeyAssertResult,
   type PasskeyAttachment,
   type PasskeyCeremony,
   type PasskeyHint,
-  type PasskeyRequestScope,
-  type PhoneReach,
-  type PrfCandidates,
+} from "./passkey/ceremony/passkeyCeremony"
+import { candidatePubkeys, recoverPubkeyFromAssertions } from "./passkey/ceremony/pubkeyRecovery"
+import { decodeUserHandle } from "./passkey/ceremony/userHandle"
+import { type CeremonyObserver, runPasskeyAssertion, runPasskeyCreation } from "./passkey/drivers"
+import type { BackupAddChoice } from "./passkey/options/backupAddOptions"
+import type { SignUpChoice } from "./passkey/options/signUpOptions"
+import {
+  LaptopPasskeyRefusedError,
   RotatedCredentialError,
-  type SignUpChoice,
-  type UserAgentInfo,
-  appleKeyAtCreation,
-  bytesToBase64Url,
-  candidatePubkeys,
-  candidatesFrom,
-  currentDevicePosture,
-  currentLaptopCreation,
-  currentMisreportsCrossDevice,
-  currentTrustsAttachmentLabel,
-  currentPhoneReach,
-  currentUserAgentInfoSoon,
-  impliedKeyTransports,
   isPasskeyCancelled,
   isPasskeyPolicyError,
-  isPhysicalOnly,
-  preferredSlot,
-  recordPasskeyEnvironment,
-  type PasskeyEnvironmentStore,
-  recoverPubkeyFromAssertions,
-  runPasskeyAssertion,
-  runPasskeyCreation,
-  decodeUserHandle,
+} from "./passkey/refusals/passkeyErrors"
+import { type PrfCandidates, candidatesFrom, preferredSlot } from "./passkey/rules/evidence"
+import {
+  type LaptopCreation,
+  type LocalManager,
+  appleKeyAtCreation,
+  currentLaptopCreation,
   withoutManager,
-} from "@obsidion/passkey-web"
+} from "./passkey/rules/laptopCreation"
+import { LAPTOP_LOCAL_HINTS, impliedKeyTransports, isPhysicalOnly } from "./passkey/rules/slotRule"
+import type { PasskeyRequestScope } from "./passkey/telemetry/passkeyTelemetryTracker"
 import type { Address } from "viem"
 import {
   type BackupSignInAnalytics,
@@ -275,7 +274,7 @@ export type WebAlphaAuthServiceOptions = {
  * Browser `AlphaAuthService`: passkey signing + PRF-derived MSK.
  *
  * The ceremony sequence and every rule in it (which device may answer, which slot binds, the
- * backup, PRF and provider gates) come from `@obsidion/passkey-web`; this service adds what only
+ * backup, PRF and provider gates) come from `platform/auth/passkey/`; this service adds what only
  * the wallet knows: its record of the credential, the anchors and the cache.
  *
  * The MSK is held in memory and, once committed with its passkey, cached in the clear in this

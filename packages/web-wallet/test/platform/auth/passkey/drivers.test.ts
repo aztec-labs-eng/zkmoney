@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** The creation and assertion sequences at the driver level, over the fake ceremony. */
 import {
   APPLE_ICLOUD_AAGUID,
@@ -10,35 +11,45 @@ import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { bytesToBase64Url, bytesToHex } from "../src/ceremony/bytes.js"
+import {
+  bytesToBase64Url,
+  bytesToHex,
+} from "../../../../src/platform/auth/passkey/ceremony/bytes.js"
 import {
   type PasskeyCreateRequest,
   type PasskeyHint,
   isBlockedPromptError,
   recordRequestHeld,
-} from "../src/ceremony/passkeyCeremony.js"
-import { UNKNOWN_PROVENANCE } from "../src/ceremony/userHandle.js"
-import type { DevicePosture } from "../src/browser/devicePosture.js"
-import { type LocalManager, WITHDRAWN, laptopCreationFor } from "../src/rules/laptopCreation.js"
+} from "../../../../src/platform/auth/passkey/ceremony/passkeyCeremony.js"
+import { UNKNOWN_PROVENANCE } from "../../../../src/platform/auth/passkey/ceremony/userHandle.js"
+import type { DevicePosture } from "../../../../src/platform/auth/passkey/browser/devicePosture.js"
+import {
+  type LocalManager,
+  WITHDRAWN,
+  laptopCreationFor,
+} from "../../../../src/platform/auth/passkey/rules/laptopCreation.js"
 import {
   type ObservedCeremony,
   type PasskeyCreationOptions,
   runPasskeyAssertion,
   renamePasskey,
   runPasskeyCreation,
-} from "../src/drivers.js"
-import { prfSalts } from "../src/derivation.js"
-import { candidatesFrom } from "../src/rules/evidence.js"
-import { type UserAgentInfo, parseUserAgent } from "../src/browser/userAgentInfo.js"
+} from "../../../../src/platform/auth/passkey/drivers.js"
+import { prfSalts } from "../../../../src/platform/auth/passkey/derivation.js"
+import { candidatesFrom } from "../../../../src/platform/auth/passkey/rules/evidence.js"
+import {
+  type UserAgentInfo,
+  parseUserAgent,
+} from "../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
 import {
   NoPrfError,
   PhoneRequiredError,
   RelatedOriginPasskeyError,
   UnsupportedProviderError,
   passkeyWritten,
-} from "../src/refusals/passkeyErrors.js"
-import { bitwardenLineFor } from "../src/refusals/refusalCopy.js"
-import { trustsAttachmentLabel } from "../src/browser/passkeyCapabilities.js"
+} from "../../../../src/platform/auth/passkey/refusals/passkeyErrors.js"
+import { bitwardenLineFor } from "../../../../src/platform/auth/passkey/refusals/refusalCopy.js"
+import { trustsAttachmentLabel } from "../../../../src/platform/auth/passkey/browser/passkeyCapabilities.js"
 import {
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
   LOCAL_MANAGER_NAMES,
@@ -47,8 +58,8 @@ import {
   WINDOWS_HELLO,
   localManagersClause,
   providerNameFor,
-} from "../src/rules/passkeyProviders.js"
-import { passkeyRouteFor } from "../src/telemetry/passkeyTelemetry.js"
+} from "../../../../src/platform/auth/passkey/rules/passkeyProviders.js"
+import { passkeyRouteFor } from "../../../../src/platform/auth/passkey/telemetry/passkeyTelemetry.js"
 import { hmac } from "@noble/hashes/hmac"
 import { sha256 as nobleSha256 } from "@noble/hashes/sha256"
 import {
@@ -2035,7 +2046,10 @@ describe("security keys at creation", () => {
     })
 
     it("is made from one place in the package, called only by the creation drivers", () => {
-      const src = join(dirname(fileURLToPath(import.meta.url)), "../src")
+      const src = join(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../../../src/platform/auth/passkey",
+      )
       const read = (file: string) => readFileSync(join(src, file), "utf8")
       const files = (readdirSync(src, { recursive: true }) as string[]).filter((file) =>
         file.endsWith(".ts"),

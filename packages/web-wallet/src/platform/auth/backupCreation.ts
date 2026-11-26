@@ -1,11 +1,11 @@
 import type { BackupPasskeyRefusal } from "@obsidion/front-core"
-import {
-  BackupPasskeyRefusedError,
-  type BackupPasskeyCreation,
-  type CeremonyObserver,
-  type PasskeyCeremony,
-  type runBackupPasskeyCreation,
-} from "@obsidion/passkey-web"
+import type { PasskeyCeremony } from "./passkey/ceremony/passkeyCeremony"
+import type {
+  BackupPasskeyCreation,
+  CeremonyObserver,
+  runBackupPasskeyCreation,
+} from "./passkey/drivers"
+import { BackupPasskeyRefusedError } from "./passkey/refusals/passkeyErrors"
 
 /** A created backup passkey with the PRF output the master key is sealed under. */
 export type BackupCreation = BackupPasskeyCreation

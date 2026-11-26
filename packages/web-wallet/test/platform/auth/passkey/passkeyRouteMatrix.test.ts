@@ -10,7 +10,7 @@ import { selectRecoveredMsk } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
 import { testPage, pageOver } from "../../../support/page"
 import { WebAlphaAuthService } from "../../../../src/platform/auth/WebAlphaAuthService"
-import type { DevicePosture } from "@obsidion/passkey-web"
+import type { DevicePosture } from "../../../../src/platform/auth/passkey/browser/devicePosture"
 import {
   FakePasskeyCeremony,
   type FakeManager,

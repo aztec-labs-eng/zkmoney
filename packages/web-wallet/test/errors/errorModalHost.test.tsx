@@ -1,6 +1,6 @@
 /** A queued error report keeps the passkey provider from when it was raised (privacy). */
 import { APPLE_ICLOUD_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
-import type { PasskeyEnvironment } from "@obsidion/passkey-web"
+import type { PasskeyEnvironment } from "../../src/platform/auth/passkey/browser/passkeyEnvironment"
 import { Network } from "@obsidion/core/constants"
 import { act } from "react"
 import type { Root } from "react-dom/client"

@@ -1,4 +1,4 @@
-import { PasskeyPolicyError } from "@obsidion/passkey-web"
+import { PasskeyPolicyError } from "./passkey/refusals/passkeyErrors"
 
 /** The asserted passkey derives a different account than the one the claim was started with. */
 export class PasskeyMismatchError extends PasskeyPolicyError {

@@ -1,12 +1,12 @@
 import type { PasskeyFlow } from "@obsidion/core/telemetry"
+import type { PasskeyEnvironment } from "../platform/auth/passkey/browser/passkeyEnvironment"
+import { providerSlugFor } from "../platform/auth/passkey/rules/passkeyProviders"
+import type { PasskeyClassification } from "../platform/auth/passkey/telemetry/passkeyTelemetry"
 import {
-  type PasskeyClassification,
-  type PasskeyEnvironment,
   type PasskeyTelemetry,
   type PasskeyTelemetryOptions,
   createPasskeyTelemetry,
-  providerSlugFor,
-} from "@obsidion/passkey-web"
+} from "../platform/auth/passkey/telemetry/passkeyTelemetryTracker"
 import { WalletError } from "@obsidion/core/errors"
 
 const PASSKEY_MISMATCH: PasskeyClassification = { outcome: "refused", reason: "passkey_mismatch" }

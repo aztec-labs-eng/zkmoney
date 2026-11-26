@@ -7,8 +7,11 @@ import {
   currentLaptopCreation,
   laptopCreationFor,
   withoutManager,
-} from "../../src/rules/laptopCreation.js"
-import { MACOS_APPLE_PRF_FLOOR, parseUserAgent } from "../../src/browser/userAgentInfo.js"
+} from "../../../../../src/platform/auth/passkey/rules/laptopCreation.js"
+import {
+  MACOS_APPLE_PRF_FLOOR,
+  parseUserAgent,
+} from "../../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
 import {
   ANDROID_FIREFOX_UA,
   FIREFOX_ADMITTED,

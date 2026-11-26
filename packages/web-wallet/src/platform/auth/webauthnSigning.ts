@@ -1,7 +1,8 @@
 import { p256 } from "@noble/curves/p256"
 import type { SigningReport } from "@obsidion/front-core"
 import type { SignChallengeOptions, WebAuthnSignResult } from "@obsidion/sdk"
-import { signedDigest, type PasskeyAssertResult, type PasskeyCeremony } from "@obsidion/passkey-web"
+import type { PasskeyAssertResult, PasskeyCeremony } from "./passkey/ceremony/passkeyCeremony"
+import { signedDigest } from "./passkey/ceremony/pubkeyRecovery"
 import type { WalletPasskeys } from "../../lib/passkeyTelemetry"
 
 /**

@@ -6,7 +6,10 @@
  * non-modal so the prompt mounts on the body. The wallet's entry builds one per page.
  */
 import { WalletError } from "@obsidion/core/errors"
-import { extensionAnswersPasskeys, onPasskeyRequest } from "@obsidion/passkey-web"
+import {
+  extensionAnswersPasskeys,
+  onPasskeyRequest,
+} from "../../platform/auth/passkey/ceremony/passkeyCeremony"
 import { createContext, useContext } from "react"
 
 export interface DialogLayers {

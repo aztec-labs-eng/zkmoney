@@ -1,6 +1,7 @@
 // @vitest-environment node
 /** The Passkeys sheet's backup options, from the page's own reads of its browser. */
-import { KEPT_PASSKEY_API_KEY, SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
+import { KEPT_PASSKEY_API_KEY } from "../../../src/platform/auth/passkey/ceremony/nativeLock"
+import { SIGN_UP_SHEET_COPY } from "../../../src/platform/auth/passkey/refusals/refusalCopy"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { backupAddSheetOptions } from "../../../src/platform/auth/backupAddOptions"
 import { nativeCreate, onePasswordCreate } from "../../support/passkeyExtensionStubs"

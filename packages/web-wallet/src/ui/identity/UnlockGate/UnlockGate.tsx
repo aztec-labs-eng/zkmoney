@@ -12,15 +12,15 @@ import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { failureCode, useAnalytics } from "../../../lib/analytics"
+import { inAppBrowserRefusal } from "../../../platform/auth/passkey/browser/inAppBrowser"
+import { currentMacCopyMayBeWrong } from "../../../platform/auth/passkey/browser/passkeyCapabilities"
+import { isPasskeyPolicyError } from "../../../platform/auth/passkey/refusals/passkeyErrors"
+import { PHONE_STEPS_COPY } from "../../../platform/auth/passkey/refusals/refusalCopy"
 import {
-  PHONE_STEPS_COPY,
-  currentMacCopyMayBeWrong,
-  inAppBrowserRefusal,
-  isPasskeyPolicyError,
-  type PasskeyAttemptHandle,
   type SignInKeyChoice,
   signInKeyChoices,
-} from "@obsidion/passkey-web"
+} from "../../../platform/auth/passkey/rules/slotRule"
+import type { PasskeyAttemptHandle } from "../../../platform/auth/passkey/telemetry/passkeyTelemetryTracker"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { mismatchVerdictOf, observedOf } from "../../../platform/auth/WebAlphaAuthService"
 import { hasRecordFor, walletKeysFor } from "../../../platform/auth/WebPasskeyIdentityMap"

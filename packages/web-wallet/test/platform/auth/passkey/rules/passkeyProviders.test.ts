@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {
   APPLE_ICLOUD_AAGUID,
   GPM_AAGUID,
@@ -6,7 +7,7 @@ import {
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
-import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
+import { parseUserAgent } from "../../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
 import {
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
   type CreationRoute,
@@ -24,8 +25,8 @@ import {
   providerNameFor,
   providerSlugFor,
   refusalKindFor,
-} from "../../src/rules/passkeyProviders.js"
-import type { OsFamily } from "../../src/browser/userAgentInfo.js"
+} from "../../../../../src/platform/auth/passkey/rules/passkeyProviders.js"
+import type { OsFamily } from "../../../../../src/platform/auth/passkey/browser/userAgentInfo.js"
 
 const BRAVE = "b5397666-4885-aa6b-cebf-e52262a439a2"
 const WINDOWS_HELLO = "08987058-cadc-4b81-b6e1-30de50dcbe96"

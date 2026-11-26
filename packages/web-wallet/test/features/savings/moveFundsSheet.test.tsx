@@ -37,10 +37,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   isDecimalAmount: (v: string) => /^\d+(\.\d+)?$/.test(v),
   isSafeAmountNumber: () => true,
 }))
-vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/passkey-web")>()),
-  isPasskeyCancelled: () => false,
-}))
 // A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
 const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
 vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({

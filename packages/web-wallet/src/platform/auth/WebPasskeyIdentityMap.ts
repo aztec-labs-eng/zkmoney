@@ -7,7 +7,7 @@ import {
   type Write,
   type StoredRecoveryMetadata,
 } from "@obsidion/front-core"
-import type { AccountKey } from "@obsidion/passkey-web"
+import type { AccountKey } from "./passkey/rules/slotRule"
 import type { FeePayerEntry, RecoveryMetadata } from "@obsidion/sdk"
 import { DEVICE_KEYS } from "../storage/deviceKeys"
 import { readFromOtherDatabases } from "../storage/walletStorage"

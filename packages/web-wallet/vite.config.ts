@@ -1,4 +1,4 @@
-import { webPasskeyBuildPlugin } from "@obsidion/passkey-web"
+import { webPasskeyBuildPlugin } from "./src/platform/auth/passkey/rules/relyingParty"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "path"

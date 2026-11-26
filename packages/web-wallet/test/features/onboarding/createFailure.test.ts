@@ -1,14 +1,14 @@
 // @vitest-environment node
 // How a failed passkey step of the signup ends: its card, the sheet again, an error, or nothing.
 import { afterEach, describe, expect, it } from "vitest"
+import { recordRequestHeld } from "../../../src/platform/auth/passkey/ceremony/passkeyCeremony"
 import {
   LaptopPasskeyRefusedError,
   NoPrfError,
   PhoneRequiredError,
   markPasskeyWritten,
-  recordRequestHeld,
-  type LaptopCreation,
-} from "@obsidion/passkey-web"
+} from "../../../src/platform/auth/passkey/refusals/passkeyErrors"
+import type { LaptopCreation } from "../../../src/platform/auth/passkey/rules/laptopCreation"
 import {
   classifyCreateFailure,
   retryChoiceFor,

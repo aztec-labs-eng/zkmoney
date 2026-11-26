@@ -1,10 +1,10 @@
 import { p256 } from "@noble/curves/p256"
 import { hmac } from "@noble/hashes/hmac"
-import { encodeUserHandle } from "../../src/ceremony/userHandle.js"
+import { encodeUserHandle } from "../../../../../src/platform/auth/passkey/ceremony/userHandle.js"
 import { sha256 as nobleSha256 } from "@noble/hashes/sha256"
 import { MSK_PRF_SALT, ZERO_AAGUID } from "@obsidion/core/constants"
 import { bestEffortSync } from "@obsidion/core/errors"
-import { bytesToBase64Url } from "../../src/ceremony/bytes.js"
+import { bytesToBase64Url } from "../../../../../src/platform/auth/passkey/ceremony/bytes.js"
 import type {
   PasskeyAssertRequest,
   PasskeyAssertResult,
@@ -14,7 +14,7 @@ import type {
   PasskeyCreateResult,
   PasskeyRequestHook,
   PasskeyRequestSignal,
-} from "../../src/ceremony/passkeyCeremony.js"
+} from "../../../../../src/platform/auth/passkey/ceremony/passkeyCeremony.js"
 
 export async function sha256(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", data as BufferSource))

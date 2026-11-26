@@ -16,11 +16,9 @@ import type {
   UnheldPick,
 } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../../src/platform/browserPlatform"
-import {
-  type DevicePosture,
-  KEPT_PASSKEY_API_KEY,
-  type LaptopCreation,
-} from "@obsidion/passkey-web"
+import { type DevicePosture } from "../../../src/platform/auth/passkey/browser/devicePosture"
+import { KEPT_PASSKEY_API_KEY } from "../../../src/platform/auth/passkey/ceremony/nativeLock"
+import { type LaptopCreation } from "../../../src/platform/auth/passkey/rules/laptopCreation"
 import { pageRoot } from "../../support/page"
 
 declare global {

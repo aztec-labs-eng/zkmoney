@@ -5,14 +5,16 @@ import {
   RotationFlowError,
   type BackupFundingOutcome,
 } from "@obsidion/front-core"
+import { parseUserAgent } from "../../../src/platform/auth/passkey/browser/userAgentInfo"
 import {
   BACKUP_REFUSAL_KINDS,
   BackupPasskeyRefusedError,
   markPasskeyWritten,
-  parseUserAgent,
+} from "../../../src/platform/auth/passkey/refusals/passkeyErrors"
+import {
   PROTON_PASS,
   WINDOWS_HELLO,
-} from "@obsidion/passkey-web"
+} from "../../../src/platform/auth/passkey/rules/passkeyProviders"
 import {
   AccountRecordMismatchError,
   BackupCredentialIdLengthError,

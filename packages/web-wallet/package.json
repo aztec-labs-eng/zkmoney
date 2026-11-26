@@ -52,7 +52,6 @@
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
     "@obsidion/generation-v5": "workspace:*",
-    "@obsidion/passkey-web": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@obsidion/wallet-features": "workspace:*",
     "@obsidion/web-ds": "workspace:*",

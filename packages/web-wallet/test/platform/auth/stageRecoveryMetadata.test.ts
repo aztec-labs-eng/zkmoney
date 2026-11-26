@@ -1,5 +1,5 @@
 /** Several records staged in one write keep what this page's creation of each passkey knew. */
-import { bytesToBase64Url } from "@obsidion/passkey-web"
+import { bytesToBase64Url } from "../../../src/platform/auth/passkey/ceremony/bytes"
 import { describe, expect, it } from "vitest"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"

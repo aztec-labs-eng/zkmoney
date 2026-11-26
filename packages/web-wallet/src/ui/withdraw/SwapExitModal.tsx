@@ -25,7 +25,7 @@ import {
   withdrawKind,
 } from "@obsidion/front-core"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { isPasskeyCancelled } from "../../platform/auth/passkey/refusals/passkeyErrors"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,

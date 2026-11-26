@@ -152,7 +152,7 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
         subscribe: () => () => {},
       },
       platform: {
-        passkey: { isCancelled: (await import("@obsidion/passkey-web")).isPasskeyCancelled },
+        passkey: { isCancelled: (await import("../../../src/platform/auth/passkey/refusals/passkeyErrors")).isPasskeyCancelled },
         storage: (await import("../../../src/platform/storage/platformStorage")).platformStorage,
         telemetry: {
           event: h.event,

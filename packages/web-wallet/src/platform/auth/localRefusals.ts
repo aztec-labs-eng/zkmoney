@@ -1,9 +1,9 @@
 import type { Database } from "@obsidion/front-core"
+import { extensionAnswersPasskeys } from "./passkey/ceremony/passkeyCeremony"
 import {
   LaptopPasskeyRefusedError,
   UnsupportedProviderError,
-  extensionAnswersPasskeys,
-} from "@obsidion/passkey-web"
+} from "./passkey/refusals/passkeyErrors"
 import { updateLocalRefusals } from "../storage/deviceKeys"
 
 /**
