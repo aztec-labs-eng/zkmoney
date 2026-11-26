@@ -28,13 +28,16 @@ export type ChatRole =
   | "request-paid"
   | "request-declined"
 
-export interface ChatContact {
-  tag: string
+interface ChatContactFields {
   address?: string
   /** See `Contact.retiredAddresses`. */
   retiredAddresses?: readonly string[]
-  addressKind: "aztec-l2" | "ethereum-l1"
 }
+
+/** Who a chat is with: a zk.money contact by its tag, or an L1 wallet by its address. */
+export type ChatContact =
+  | (ChatContactFields & { addressKind: "aztec-l2"; tag: string })
+  | (ChatContactFields & { addressKind: "ethereum-l1" })
 
 export interface ChatItem {
   id: string

@@ -20,10 +20,11 @@ import {
   bestEffort,
   operationIndex,
   paylinkRowView,
-  type PaylinkRowStatusLabel,
+  type PaylinkRowState,
   withOperation,
 } from "@obsidion/front-core"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
+import { PAYLINK_ROW_STATUS } from "@obsidion/wallet-features/paylink/paylinkRow"
 import { useStore } from "@obsidion/front-core/react"
 import {
   ConfirmationSheetDetailRow,
@@ -55,18 +56,18 @@ import { fmt } from "../../../lib/fmt"
 import copy from "./TxDetailModal.copy"
 
 // Styles match the feed row's STATUS_STYLE for the same labels, so one state never wears two colors.
-const PAYLINK_BADGE_STYLE: Record<PaylinkRowStatusLabel, StatusBadgeStyle> = {
-  Pending: "pending",
-  Failed: "failed",
-  Cancelling: "pending",
-  Reclaiming: "pending",
-  Cancelled: "cancelled",
-  Reclaimed: "cancelled",
-  Unclaimed: "awaitingClaim",
-  Claimed: "paid",
-  Refunded: "cancelled",
-  Migrated: "pending",
-  Expired: "failed",
+const PAYLINK_BADGE_STYLE: Record<PaylinkRowState, StatusBadgeStyle> = {
+  pending: "pending",
+  failed: "failed",
+  cancelling: "pending",
+  reclaiming: "pending",
+  cancelled: "cancelled",
+  reclaimed: "cancelled",
+  awaitingClaim: "awaitingClaim",
+  claimed: "paid",
+  refunded: "cancelled",
+  migrated: "pending",
+  expired: "failed",
 }
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function"
@@ -145,10 +146,9 @@ export function TxDetailModal({
         nowSec: chainNow ?? Math.floor(Date.now() / 1000),
       })
     : undefined
-  const statusLabel = linkView?.statusLabel ?? copy.badge.completed
-  const paylinkBadgeStyle: StatusBadgeStyle = linkView?.statusLabel
-    ? PAYLINK_BADGE_STYLE[linkView.statusLabel]
-    : "awaitingClaim"
+  const state = linkView?.state
+  const statusLabel = state ? PAYLINK_ROW_STATUS[state] : copy.badge.completed
+  const paylinkBadgeStyle: StatusBadgeStyle = state ? PAYLINK_BADGE_STYLE[state] : "awaitingClaim"
   const recovery = linkView?.recovery ?? null
 
   if (recovering) {

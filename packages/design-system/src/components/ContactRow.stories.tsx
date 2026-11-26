@@ -22,5 +22,5 @@ export const L1LabeledWallet: Story = {
 }
 
 export const L1UnlabeledAddress: Story = {
-  args: { tag: "0x1a2…9fe3", name: "External Wallet", isL1: true, onClick: () => {} },
+  args: { tag: "0x1a2…9fe3", isL1: true, onClick: () => {} },
 }
