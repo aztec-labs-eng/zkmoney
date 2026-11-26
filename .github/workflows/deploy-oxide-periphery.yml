@@ -372,7 +372,7 @@ jobs:
   operator:
     name: Deploy the resolver operator
     needs: [preflight, root, resolver_foundation]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder-6.0.0]
     environment: oxide-periphery-${{ inputs.target }}
     timeout-minutes: 120
     outputs:
