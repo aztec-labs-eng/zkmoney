@@ -11,6 +11,7 @@ import {
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
+import type { PastUserVerified } from "../features/registration/pastUser"
 
 /**
  * Dev-only `?mock=<state>&handle=<tag>` on /claim: opens a signup step directly (the -ing forms hold
@@ -28,7 +29,8 @@ import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/sig
  *   picker; `backup-adding` while the backup is made; `backup-refused`: a backup in the sign-up
  *   passkey's own manager. `account-ready`: both passkeys. `draft` (on `/`, not /claim): Home's
  *   drawn tag with the passkey made and no backup yet; its "Add backup" needs
- *   `VITE_BACKUP_PASSKEY_SIGNUP=true`, which the UI capture server sets itself.
+ *   `VITE_BACKUP_PASSKEY_SIGNUP=true`, which the UI capture server sets itself. `draft-verified`:
+ *   the same Home after a past user's old wallet checked out, with the welcome-back banner.
  * - `claim`, `claiming`: the claim. `deposit`/`deposit-free`/`funded` render the campaign deposit
  *   panel (registration-fee.md Campaign) over a synthetic record and claim, never the real store;
  *   `deposit-expired` is that record past its reservation deadline with no deposit — see
@@ -102,6 +104,7 @@ const MOCKS = {
     state: { rootPasskey: SYNCED },
   },
   "draft": { step: "invite", busy: false, state: { rootPasskey: ON_KEY } },
+  "draft-verified": { step: "invite", busy: false, state: { rootPasskey: ON_KEY } },
   "account-ready": {
     step: "accountReady",
     busy: false,
@@ -166,6 +169,13 @@ function mockSheet(q: URLSearchParams): NonNullable<OnboardingMock["sheet"]> {
 
 const TOKENS = ["DAI", "USDC", "USDT"] as const
 
+/** The old wallet `draft-verified` seeds as checked out; its proof is never sent. */
+export const DEMO_PAST_USER: PastUserVerified = {
+  account: "0x1111111111111111111111111111111111111111",
+  proof: "0x",
+  publicInputs: ["0x", "0x", "0x", "0x"],
+}
+
 export type OnboardingMockName = keyof typeof MOCKS
 export interface OnboardingMockLink {
   label: string
@@ -175,7 +185,7 @@ export interface OnboardingMockLink {
 /** Each mock's URLs: its own, and for `passkey` one per value of the queries it reads. */
 export function onboardingMockLinks(): Record<OnboardingMockName, OnboardingMockLink[]> {
   const href = (mock: string, extra = "") =>
-    `${mock === "draft" ? "/" : "/claim"}?demo=onboarding&handle=demo&mock=${mock}${extra}`
+    `${mock.startsWith("draft") ? "/" : "/claim"}?demo=onboarding&handle=demo&mock=${mock}${extra}`
   const sheet = [
     ...[...Object.keys(BROWSERS), "phone"].map((browser) => ({
       label: browser,

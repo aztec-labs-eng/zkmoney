@@ -74,7 +74,7 @@ import { longDemoContacts } from "./contactDemo"
 import { installFakeEthereum } from "./fakeEthereum"
 import { fakeL1Wallet } from "./fakeL1Wallet"
 import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
-import { mockOnboarding as onboardingMock } from "./mockOnboarding"
+import { DEMO_PAST_USER, mockOnboarding as onboardingMock } from "./mockOnboarding"
 import { demoDepositAddress } from "./demoDeposit"
 import { demoBridgeIn } from "./fakeBridgeIn"
 import { mockQuoteBridgeOut, withdrawMock } from "./mockWithdraw/mockWithdraw"
@@ -308,8 +308,12 @@ export async function seedDemo(
   if (scenario === "onboarding") {
     installL1RpcStub(config.l1RpcUrl, createL1RpcHandler(config.l1ChainId))
     // `?mock=draft`: Home holds a drawn tag, as after the landing's draw.
+    // `draft-verified` also holds a past user's checked-out wallet; every other mock clears one a
+    // previous seed left.
     const query = new URLSearchParams(location.search)
-    if (query.get("mock") === "draft") opened.signup.setDrawnOffer(query.get("handle") ?? "demo")
+    const name = query.get("mock")
+    if (name?.startsWith("draft")) opened.signup.setDrawnOffer(query.get("handle") ?? "demo")
+    page.pastUser.setVerified(name === "draft-verified" ? DEMO_PAST_USER : undefined)
     return page
   }
   installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))

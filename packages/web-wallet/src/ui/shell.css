@@ -904,9 +904,11 @@
   object-position: right bottom;
   pointer-events: none;
 }
-/* The verified banner has no button, so a larger coin would rise past its top. */
+/* The verified banner has no button, so a larger coin would rise past its top. Its art is opaque,
+   so its left edge fades into the banner. */
 .ww-past-user[data-verified] .ww-past-user__art {
   height: 184px;
+  mask-image: linear-gradient(to right, transparent, #000 50%);
 }
 /* On a phone a larger coin would run under the text. */
 @media (max-width: 640px) {

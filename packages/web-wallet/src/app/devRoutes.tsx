@@ -235,6 +235,7 @@ const ONBOARDING_MOCKS = {
   "backup-provider": { group: BACKUP, about: "A backup in a manager zk.money doesn't admit" },
   "account-ready": { group: BACKUP, about: "Your account is ready, with both passkeys" },
   "draft": { group: BACKUP, about: "Home's drawn tag with the passkey made and Add backup" },
+  "draft-verified": { group: BACKUP, about: "The same Home after a past user's wallet checked out" },
   "claim": { group: CLAIM, about: "The claim" },
   "claiming": { group: CLAIM, about: "The claim running" },
   "deposit": { group: CLAIM, about: "Campaign deposit panel, awaiting the deposit" },
@@ -303,7 +304,7 @@ function MockList({ area }: { area: MockArea }) {
 
 /**
  * `/dev/mock/onboarding`: a link to every sign-up mock. In the onboarding demo a link moves in-app
- * and the sign-up screen mounts on the mock its URL names. `draft` is seeded at boot, and a page
+ * and the sign-up screen mounts on the mock its URL names. `draft` and `draft-verified` are seeded at boot, and a page
  * outside that demo has no seed, so those load afresh.
  */
 export function OnboardingMockList() {
@@ -318,7 +319,7 @@ export function OnboardingMockList() {
         list={ONBOARDING_MOCKS}
         links={(name) =>
           links[name as OnboardingMockName].map(({ label, href }) =>
-            seeded && name !== "draft" ? (
+            seeded && !name.startsWith("draft") ? (
               <Link key={href} to={href} style={style}>
                 {label}
               </Link>
