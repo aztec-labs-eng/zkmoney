@@ -87,6 +87,11 @@ concurrency:
 env:
   AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
   AWS_REGION: eu-west-2
+  BOOTSTRAP_INSTALL_FILTERS: >-
+    @obsidion/l1-deployer...
+    @oxide/oxide-client...
+    @oxide/tee-enclave...
+    @oxide/telemetry...
   DEPLOY_TARGET: ${{ inputs.target }}
   DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
   DEPLOYER: packages/tooling/l1-deployer
@@ -316,7 +321,7 @@ jobs:
         run: .github/scripts/init-oxide-submodule.sh
       - uses: ./.github/actions/setup-pnpm
         with:
-          install: "false"
+          install-args: --filter '@obsidion/l1-deployer...'
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
@@ -325,8 +330,8 @@ jobs:
         with:
           terraform_version: "1.10.5"
           terraform_wrapper: false
-      - name: Build the deployer and the contracts it reads
-        run: pnpm bootstrap build:l1-deployer
+      - name: Build the deployer CLI
+        run: pnpm --filter @obsidion/l1-deployer build
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail
@@ -372,7 +377,7 @@ jobs:
   operator:
     name: Deploy the resolver operator
     needs: [preflight, root, resolver_foundation]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder-6.0.0]
     environment: oxide-periphery-${{ inputs.target }}
     timeout-minutes: 120
     outputs:

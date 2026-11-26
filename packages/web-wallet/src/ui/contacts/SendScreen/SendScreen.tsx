@@ -9,6 +9,7 @@ import { voucherAvailable } from "@obsidion/wallet-features/flows/paylink/sponso
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { StableCopy } from "../../parts/StableCopy"
 import { holdOrder, recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
+import { shownContactName, shownContactTag } from "@obsidion/wallet-features/contacts/contactsView"
 import { useSession } from "../../../session/session"
 import styles from "./SendScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/SendScreen/SendScreen.copy"
@@ -104,10 +105,10 @@ export function SendScreen() {
                 return (
                   <ContactRow
                     key={c.id}
-                    tag={c.tag}
-                    name={c.name}
+                    tag={shownContactTag(c)}
+                    name={shownContactName(c)}
                     isL1={l1}
-                    colors={avatarColors(c.tag)}
+                    colors={avatarColors(shownContactTag(c))}
                     onClick={() => navigate(l1 ? base : `${base}/send`)}
                   />
                 )
