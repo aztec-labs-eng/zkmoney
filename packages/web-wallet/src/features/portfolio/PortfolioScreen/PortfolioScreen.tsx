@@ -33,7 +33,7 @@ import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdr
 import { useWithdrawChains } from "../../withdraw/useWithdrawChains"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
-import { isDemoMode } from "../../../dev/demoFlag"
+import { useDemoMode } from "../../../dev/demoFlag"
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import {
   ActivityDetailHost,
@@ -67,7 +67,7 @@ export function PortfolioScreen() {
 function Portfolio() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, isDemoMode())
+  const guard = useActionGuard(session, useDemoMode().active())
   const { database, device } = session
   const hidden = useStore(device, (s) => s.hideBalances)
   const { feed } = useActivityHost()

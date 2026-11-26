@@ -5,7 +5,7 @@ import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/br
 import { UNREAD } from "@obsidion/front-core"
 import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
 
-const NO_ROUTES: BridgeOutChain[] = []
+const NO_ROUTES: readonly BridgeOutChain[] = []
 
 /** The chains a withdrawal reaches: Ethereum, then each bridge-out route's chain. */
 export function useWithdrawChains() {

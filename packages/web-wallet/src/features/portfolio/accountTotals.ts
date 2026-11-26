@@ -2,7 +2,7 @@ import { selectHomeMain, type BalanceView, type Feed } from "@obsidion/front-cor
 import { useStore } from "@obsidion/front-core/react"
 import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
 import { useSession } from "../../session/session"
-import { isDemoMode } from "../../dev/demoFlag"
+import { useDemoMode } from "../../dev/demoFlag"
 import { useSavingsEstimate } from "@obsidion/wallet-features/flows/savings/useSavingsEstimate"
 import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
 
@@ -78,7 +78,7 @@ export function useAccountTotals(feed: Pick<Feed, "arriving" | "upgradesLoaded">
   const lock = useUpgradeLock(
     session,
     useStore(session.identity, (s) => s.value?.address),
-    isDemoMode(),
+    useDemoMode().active(),
   )
   const savings = useSavings(session)
   const estimate = useSavingsEstimate(session, savings, false)
