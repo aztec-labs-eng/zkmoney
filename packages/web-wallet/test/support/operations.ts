@@ -1,7 +1,7 @@
 import { selectNotifications, type OperationRecord } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
-import { activeNamespace, openedSession, switchSession } from "../../src/session/session"
-import { testCore, testPage } from "./page"
+import { activeNamespace, switchSession } from "../../src/session/session"
+import { testCore, testPage, openedTestSession } from "./page"
 import { listsEnding } from "@obsidion/wallet-features/operations/operationEntries"
 import { notificationText } from "../../src/ui/notificationText"
 
@@ -50,7 +50,7 @@ export function operationEntry(record: OperationRecord) {
 
 /** The open session, opening the page's session if none is. */
 export const testSession = () =>
-  openedSession.get() ??
+  openedTestSession() ??
   switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
 
 /** The open session's operations store. */

@@ -5,30 +5,31 @@
  * asks before it stops anything, and the browser's own prompt then stays quiet.
  */
 import { useEffect } from "react"
-import { fireEvent } from "../../lib/analytics"
-import { isActiveTab } from "../../platform/storage/activeTab"
+import type { ReadonlyStore } from "@obsidion/front-core"
+import { useAnalytics } from "../../lib/analytics"
+import { isActiveTab, type TabState } from "../../platform/storage/activeTab"
 import { confirmPageExit } from "../../platform/storage/walletStorage"
 import { leaveGuardCopy } from "./LeaveGuardMount.copy"
 import { useTabBoundOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
-import { useStore } from "@obsidion/front-core/react"
-import { openedSession } from "../../session/session"
+import { useOpenSession } from "../../session/session"
 
-export function LeaveGuardMount(): null {
-  const flow = useTabBoundOperation(useStore(openedSession))?.flow
+export function LeaveGuardMount({ tab }: { tab: ReadonlyStore<TabState> }): null {
+  const analytics = useAnalytics()
+  const flow = useTabBoundOperation(useOpenSession())?.flow
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!flow) return
     let confirmed = false
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (confirmed || !isActiveTab()) return
+      if (confirmed || !isActiveTab(tab)) return
       event.preventDefault()
       // Browsers that predate `preventDefault` here prompt only on a non-empty returnValue.
       event.returnValue = ""
-      fireEvent("proving_leave_prompted", { flow })
+      analytics.fireEvent("proving_leave_prompted", { flow })
     }
     const offExit = confirmPageExit(() => {
-      if (!isActiveTab()) return true
-      fireEvent("proving_leave_prompted", { flow })
+      if (!isActiveTab(tab)) return true
+      analytics.fireEvent("proving_leave_prompted", { flow })
       confirmed = window.confirm(leaveGuardCopy.confirm)
       return confirmed
     })
@@ -37,6 +38,6 @@ export function LeaveGuardMount(): null {
       offExit()
       window.removeEventListener("beforeunload", onBeforeUnload)
     }
-  }, [flow])
+  }, [flow, tab, analytics])
   return null
 }

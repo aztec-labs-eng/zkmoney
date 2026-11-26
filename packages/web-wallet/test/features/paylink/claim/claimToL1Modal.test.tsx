@@ -1,13 +1,12 @@
 // Guards: one proof and submit; no claim before the amount, fee or limit allow it.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import { openTestSession } from "../../../support/session"
-
-vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
+import { pageRoot } from "../../../support/page"
 
 const m = vi.hoisted(() => ({
   verify: vi.fn(),
@@ -130,7 +129,7 @@ beforeEach(() => {
   }
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 afterEach(() => {
   act(() => root.unmount())

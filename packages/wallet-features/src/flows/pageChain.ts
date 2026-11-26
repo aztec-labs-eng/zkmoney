@@ -18,6 +18,10 @@ import {
   type SwapOnWithdrawSimulator,
   type WithdrawalExecutor,
   type WithdrawalExecutorKind,
+  donationSource,
+  donationTally,
+  type DonationTally,
+  type DonationTotal,
   readEthUsd,
 } from "@obsidion/sdk"
 import {
@@ -378,9 +382,14 @@ export interface PageLoaders {
   ethUsd: () => Promise<bigint>
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
+  /** What a donation link's recipient has received through the zk.money portal. */
+  donationTotal: (recipient: Address) => Promise<DonationTotal>
   /** A tag's Registry resolution. */
   resolveTag: TagResolver
 }
+
+/** How often a shown donation total is read again. */
+const DONATION_TOTAL_REFRESH_MS = 30_000
 
 /** The page's bridge and L1-address Services and Queries, each built once. */
 export type PageReads = ReturnType<typeof createPageReads>
@@ -404,6 +413,7 @@ export function createPageReads(
 ) {
   const { config, chain } = facts
   const loaders = dev.loaders ?? {}
+  const donationTallies = new Map<Address, DonationTally>()
   // A token's decimals never change: each is read once per page.
   const tokenDecimals = query<[number, Address], number>("bridgeTokenDecimals", {
     load: (chainId, token) =>
@@ -476,6 +486,26 @@ export function createPageReads(
           })),
       poll: ETH_USD_REFRESH_MS,
     })(),
+    /**
+     * What `recipient` has received through the active deployment's portal since the deployment:
+     * every zk.money withdrawal to it, with no sender. Each recipient's tally lives as long as the
+     * page, so a poll reads only the blocks settled since the last.
+     */
+    donationTotal: query<[Address], DonationTotal>("donationTotal", {
+      load:
+        loaders.donationTotal ??
+        (async (recipient, signal) => {
+          const source = donationSource(await chain.oxideTuple.read(signal))
+          let tally = donationTallies.get(recipient)
+          if (!tally)
+            donationTallies.set(
+              recipient,
+              (tally = donationTally(l1PublicClient(config), source, recipient)),
+            )
+          return tally.read()
+        }),
+      poll: DONATION_TOTAL_REFRESH_MS,
+    }),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,
   }

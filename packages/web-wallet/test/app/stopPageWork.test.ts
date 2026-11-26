@@ -1,13 +1,13 @@
 import { createPageWallet } from "@obsidion/front-core"
-import { describe, expect, it, vi } from "vitest"
-import { resetModulesAsActiveTab } from "../support/activeTab"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { leaveTestPage, testCore } from "../support/page"
 
 // The first test loads the whole session module graph.
 vi.setConfig({ testTimeout: 30_000 })
 
 /** A fresh page with its session open; `order` records each stop as it happens. */
 async function openPage() {
-  await resetModulesAsActiveTab()
+  vi.resetModules()
   const { openTestSession } = await import("../support/session")
   const { stopPageWork } = await import("../../src/app/sessionDeps")
   const order: string[] = []
@@ -30,8 +30,15 @@ async function openPage() {
     await vi.waitFor(() => expect(open).toHaveBeenCalled())
     return pageWallet.wallet
   }
-  return { order, boot, stopPageWork: () => stopPageWork(pageWallet) }
+  return {
+    order,
+    boot,
+    stopPageWork: () =>
+      stopPageWork({ current: testCore().current, stopWallet: pageWallet.stopWallet }),
+  }
 }
+
+afterEach(leaveTestPage)
 
 describe("stopPageWork", () => {
   it("stops the session's tasks before the PXE they call", async () => {

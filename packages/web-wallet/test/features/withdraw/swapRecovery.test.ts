@@ -6,7 +6,7 @@
  * where the wiring must open a real commitment.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage, testCore } from "../../support/page"
+import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { pad, toHex, type Address, type Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
@@ -82,12 +82,10 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/withdrawGateway", () => 
 }))
 
 const { swapExitReasonFor } = await import("@obsidion/front-core")
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 type Session = import("@obsidion/front-core").Session
-afterEach(closeSession)
+afterEach(closeTestSession)
 const { executeSwapWithdrawal, recoverStablecoinPayout, recoverSwapWithdrawal, SWAP_EXIT_RAILS } =
   await import("@obsidion/wallet-features/flows/withdraw/swapRecovery")
 const {

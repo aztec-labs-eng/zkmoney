@@ -11,6 +11,8 @@ import {
 } from "@obsidion/web-ds"
 
 import { sendFeedback } from "../lib/feedback"
+import { useDemoMode } from "../dev/demoFlag"
+import { useAnalytics } from "../lib/analytics"
 import { useSubmit } from "./hooks"
 import copy from "./FeedbackModals.copy"
 import usageDataCopy from "./usageData.copy"
@@ -106,7 +108,11 @@ function Field({
 export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void } & UsageData) {
   const [rating, setRating] = useState<"good" | "bad">()
   const [text, setText] = useState("")
-  const { status, submit } = useSubmit(() => sendFeedback({ kind: "feedback", rating, text }))
+  const analytics = useAnalytics()
+  const demo = useDemoMode()
+  const { status, submit } = useSubmit(() =>
+    sendFeedback({ kind: "feedback", rating, text }, analytics, demo),
+  )
 
   return (
     <Sheet title="Help us improve zk.money" onClose={onClose}>
@@ -157,7 +163,9 @@ export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void }
 
 export function BugReportModal({ onClose, ...usageData }: { onClose: () => void } & UsageData) {
   const [text, setText] = useState("")
-  const { status, submit } = useSubmit(() => sendFeedback({ kind: "bug", text }))
+  const analytics = useAnalytics()
+  const demo = useDemoMode()
+  const { status, submit } = useSubmit(() => sendFeedback({ kind: "bug", text }, analytics, demo))
 
   return (
     <Sheet title="Report a bug" onClose={onClose}>

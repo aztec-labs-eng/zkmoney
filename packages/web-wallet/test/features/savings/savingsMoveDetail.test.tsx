@@ -1,6 +1,6 @@
 /** A stranded or unreleased Savings move offers its way out; the detail view decides it. */
 import { act, type ReactNode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   selectMoveState,
@@ -46,9 +46,9 @@ vi.mock("../../../../wallet-features/src/flows/migration/oldVersionWithdraw", ()
   withdrawableSources: { subscribe: () => () => {}, get: () => sources.list },
 }))
 import { SavingsMoveDetailModal } from "../../../src/features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
-import { closeSession } from "../../../src/session/session"
 import { moveRecord } from "../../support/moves"
 import { openTestSession } from "../../support/session"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const ONE = 10n ** 18n
 const T0 = 1_700_000_000_000
@@ -75,11 +75,11 @@ beforeEach(() => {
   openTestSession()
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = pageRoot(host)
 })
 afterEach(() => {
   act(() => root.unmount())
-  closeSession()
+  closeTestSession()
   host.remove()
   sources.list = []
 })

@@ -10,7 +10,6 @@ import {
   openTagPickFlow,
   type TagPickDeps,
 } from "@obsidion/wallet-features/flows/registration/tagPickFlow"
-import { fireOnboardingEvent } from "../../../lib/analytics"
 import copy from "@obsidion/wallet-features/registration/TagPickSheet/TagPickSheet.copy"
 import styles from "./TagPickSheet.module.css"
 
@@ -38,7 +37,7 @@ export function TagPickSheet(props: {
 }) {
   const { page } = useSession()
   const flow = useScreenFlow(undefined, () =>
-    openTagPickFlow({ ...props.flow, page, fire: fireOnboardingEvent }),
+    openTagPickFlow({ ...props.flow, page, fire: page.analytics.fireOnboardingEvent }),
   )
   const state = useStore(flow.view)
   const { typed, name, status, checking, available, busy, error } = state

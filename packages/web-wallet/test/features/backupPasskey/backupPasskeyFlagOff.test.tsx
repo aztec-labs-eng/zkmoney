@@ -1,7 +1,7 @@
 /** Guards: with the flag off, no add shows, a funded rotation drives on, a bad record reloads. */
 import { createPace } from "@obsidion/core/cadence"
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
@@ -85,13 +85,13 @@ import {
   word,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
-import { openedSession } from "../../../src/session/session"
+import { openedTestSession, pageRoot } from "../../support/page"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 
 const ROOT_KEY = { qx: `0x${"10".repeat(32)}`, qy: `0x${"11".repeat(32)}` }
 const FUNDED = () => signedRecord({ phase: "funded", ...sent(1) })
 /** The open session's rotation driver, which the wallet's mount starts. */
-const sessionDriver = () => openedSession.get()!.rotationDriver
+const sessionDriver = () => openedTestSession()!.rotationDriver
 
 let root: Root
 let container: HTMLDivElement
@@ -114,7 +114,7 @@ const flush = async (rounds = 1) => {
 async function render(node: React.ReactNode) {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   await act(async () => root.render(node))
   await flush(3)
 }
@@ -156,7 +156,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
-  openedSession.get()?.rotationDriver.stop()
+  openedTestSession()?.rotationDriver.stop()
   await act(async () => root.unmount())
   container.remove()
   vi.clearAllMocks()

@@ -3,7 +3,7 @@ import { formatDateLabel, formatTimeLabel, truncateMiddle } from "@obsidion/fron
 import { ConfirmationSheetDetailRow, Icon } from "@obsidion/web-ds"
 import { sepolia } from "viem/chains"
 import type { WebWalletConfig } from "../config/env"
-import { isDemoMode } from "../dev/demoFlag"
+import type { DemoMode } from "../dev/demoFlag"
 import { l1AddressUrl as etherscanAddress, l1TxUrl as etherscanTx } from "../lib/explorer"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../session/session"
@@ -16,8 +16,14 @@ export const whenLabel = (ms: number) => `${formatDateLabel(ms)}, ${formatTimeLa
  * hash or address. Demo mode runs on the local chain, which has no explorer, so it borrows one: the
  * links are there to show the UI, not to resolve.
  */
-export function l1Links({ l1ChainId }: Pick<WebWalletConfig, "l1ChainId">) {
-  const chainId = etherscanTx(l1ChainId, "0x") === null && isDemoMode() ? sepolia.id : l1ChainId
+export function l1Links({
+  config: { l1ChainId },
+  demo,
+}: {
+  config: Pick<WebWalletConfig, "l1ChainId">
+  demo: Pick<DemoMode, "active">
+}) {
+  const chainId = etherscanTx(l1ChainId, "0x") === null && demo.active() ? sepolia.id : l1ChainId
   return {
     l1TxUrl: (hash: string) => etherscanTx(chainId, hash) ?? undefined,
     l1AddressUrl: (address: string) => etherscanAddress(chainId, address) ?? undefined,
@@ -25,7 +31,7 @@ export function l1Links({ l1ChainId }: Pick<WebWalletConfig, "l1ChainId">) {
 }
 
 /** The session L1's {@link l1Links}. */
-export const useL1Links = () => l1Links(useSession().page.config)
+export const useL1Links = () => l1Links(useSession().page)
 
 /**
  * A row for a fact the record is expected to carry but has not read yet. It holds its place so the
