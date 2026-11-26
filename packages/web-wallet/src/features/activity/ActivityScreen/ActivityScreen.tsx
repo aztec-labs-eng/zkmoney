@@ -121,7 +121,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const page = useStore(pages.rows)
   const walletToken =
     useWalletToken() ??
-    (import.meta.env.DEV && session.page.demo.active() ? DEMO_WALLET_TOKEN : undefined)
+    (import.meta.env.DEV && session.demo.active() ? DEMO_WALLET_TOKEN : undefined)
   const navigate = useNavigate()
   const phone = usePhoneLayout()
   const [params, setParams] = useSearchParams()
