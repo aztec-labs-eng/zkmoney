@@ -98,6 +98,25 @@ test("a top-level class instance or static instance is module state", async () =
     assert.equal(await moduleState(code), 1, code)
 })
 
+test("a top-level const that starts empty is module state", async () => {
+  for (const code of [
+    "export const seen: string[] = []\n",
+    "export const memo: { id?: string } = {}\n",
+    "export const flows = [] as string[]\n",
+  ])
+    assert.equal(await moduleState(code), 1, code)
+})
+
+test("a read-only empty const, a filled table or an empty value made per call is not module state", async () => {
+  for (const code of [
+    "export const NONE: readonly string[] = []\n",
+    "export const NO_SOURCES: Readonly<{ a?: number }> = {}\n",
+    "export const TABLE = [1, 2]\n",
+    "export const make = () => { const rows: number[] = []; return rows }\n",
+  ])
+    assert.equal(await moduleState(code), 0, code)
+})
+
 test("a value builtin or an instance made per call is not module state", async () => {
   for (const code of [
     "export const encoder = new TextEncoder()\n",
@@ -106,6 +125,56 @@ test("a value builtin or an instance made per call is not module state", async (
     "export const make = () => new Driver()\n",
   ])
     assert.equal(await moduleState(code), 0, code)
+})
+
+test("an engine file the config lets keep module state still follows the engine's other rules", async () => {
+  const engine = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: [
+      ...migrated({
+        tsconfigRootDir: import.meta.dirname,
+        debt: true,
+        engine: ["src/engine/**"],
+        moduleStateIgnores: ["src/engine/store.ts"],
+      }),
+      // The probe files sit in no tsconfig, so the type-aware rule is off.
+      {
+        files: ["src/engine/**"],
+        languageOptions: { parserOptions: { projectService: false } },
+        rules: { "@typescript-eslint/no-floating-promises": "off" },
+      },
+    ],
+  })
+  const code = 'export let depth = 0\nexport const f = () => {\n  throw new Error("x")\n}\n'
+  const reports = async (file) => {
+    const [result] = await engine.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+    return by(result.messages, "no-restricted-syntax").map((m) => m.message)
+  }
+  const [kept, thrown] = await reports("src/engine/other.ts")
+  assert.match(kept, /module level/)
+  assert.deepEqual(await reports("src/engine/store.ts"), [thrown])
+})
+
+test("a React file the config lets keep module state still follows the React files' other rules", async () => {
+  const react = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: migrated({
+      tsconfigRootDir: import.meta.dirname,
+      debt: true,
+      react: ["src/dev/**"],
+      moduleStateIgnores: ["src/dev/fake.ts"],
+    }),
+  })
+  const code = 'export let depth = 0\nexport const f = () => {\n  throw new Error("x")\n}\n'
+  const reports = async (file) => {
+    const [result] = await react.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+    return by(result.messages, "no-restricted-syntax").map((m) => m.message)
+  }
+  const [kept, thrown] = await reports("src/dev/other.ts")
+  assert.match(kept, /module level/)
+  assert.deepEqual(await reports("src/dev/fake.ts"), [thrown])
 })
 
 test("the contract service's static instance is a page singleton through any import", async () => {
@@ -170,31 +239,32 @@ const lintAt = async (file, code) => {
 }
 
 const CURRENT = "local/session-accessor"
-test("code outside React reads no current session, through any import", async () => {
+test("code outside the session modules reaches for no current session", async () => {
   for (const [code, reads] of [
-    ['import { openedSession } from "../session/session"\nexport const a = () => openedSession.get()\n', 1],
-    ['import { openedSession as o } from "./session"\nexport const a = () => o.get()\n', 1],
-    ['import { session } from "../../session/session"\nexport const a = () => [session(), session()]\n', 2],
-    ['import * as s from "../session/session"\nexport const a = () => [s.session(), s.openedSession.get()]\n', 2],
-    ['export const a = async () => {\n  const { session: o } = await import("../session/session")\n  return o()\n}\n', 1],
-    ['export const a = async () => {\n  const m = await import("../session/session")\n  return m.openedSession.get()\n}\n', 1],
-    ['export const a = async () => (await import("../session/session")).session()\n', 1],
-    ['export const a = async () => {\n  let m: any\n  m = await import("../session/session")\n  return m.session()\n}\n', 1],
-    ['export const a = async () => {\n  let o: any\n  ;({ openedSession: o } = await import("../session/session"))\n  return o.get()\n}\n', 1],
+    ['export const a = (page: any) => page.current.open.get()\n', 1],
+    ['export const a = (session: any) => session.page.current?.open.subscribe(() => {})\n', 1],
+    ['export const a = (page: any) => {\n  const { open } = page.current\n  return open\n}\n', 1],
+    ['export const a = (current: any) => current.open.get()\n', 1],
+    ['export const a = (page: any) => {\n  const held = page.current\n  return held.open.get()\n}\n', 1],
+    ['export const a = (page: any) => {\n  const { current: c } = page\n  return c.open.get()\n}\n', 1],
+    ['export const a = (page: any) => {\n  const held = page.current\n  const again = held\n  return again.open.get()\n}\n', 1],
+    ['export const a = (page: any) => {\n  const held = page.current\n  const { open } = held\n  return open\n}\n', 1],
   ])
     assert.equal(count(await lintAt("src/flow.ts", code), CURRENT), reads, code)
-  const script = 'import { openedSession } from "../src/session/session"\nexport const a = () => openedSession.get()\n'
+  const script = 'export const a = (page: any) => page.current.open.get()\n'
   assert.equal(count(await lintAt("scripts/fixture.ts", script), CURRENT), 1)
   assert.equal(count(await lintAt("src/flow.test.ts", script), CURRENT), 1)
 })
 
-test("a subscription, a type, another module, the defining module and a test read no current session", async () => {
+test("a holder passed on, a ref's open call, the session modules and a test reach for no current session", async () => {
   for (const [file, code] of [
-    ["src/View.tsx", 'import { openedSession } from "../session/session"\nexport const a = (u: any) => u(openedSession)\n'],
-    ["src/flow.ts", 'import type { Session } from "../session/session"\nexport const a = (s: Session) => s\n'],
-    ["src/flow.ts", 'import { session } from "../dev/demoFlag"\nexport const a = () => session()\n'],
-    ["src/session/session.ts", "const c: any = 0\nexport const openedSession = c\nexport const a = () => openedSession.get()\n"],
-    ["test/flow.test.ts", 'import { openedSession } from "../src/session/session"\nopenedSession.get()\n'],
+    ["src/flow.ts", 'import { stopSession } from "../session/currentSession"\nexport const a = (page: any) => stopSession(page.current)\n'],
+    ["src/flow.ts", 'export const a = (latest: any, link: string) => latest.current.open(link)\n'],
+    ["src/flow.ts", 'import { useRef } from "react"\nexport const useA = () => {\n  const overlay = useRef<HTMLDialogElement>(null)\n  const dialog = overlay.current\n  return dialog?.open\n}\n'],
+    ["src/flow.ts", 'import type { RefObject } from "react"\nexport const a = (overlay: RefObject<HTMLDialogElement>) => {\n  const { current: dialog } = overlay\n  return dialog?.open\n}\n'],
+    ["src/session/currentSession.ts", 'export const a = (current: any) => current.open.get()\n'],
+    ["src/session/session.ts", 'export const a = (sessions: any) => sessions.current.open.get()\n'],
+    ["test/flow.test.ts", 'export const a = (page: any) => page.current.open.get()\n'],
   ])
     assert.equal(count(await lintAt(file, code), CURRENT), 0, `${file}: ${code}`)
 })

@@ -56,7 +56,7 @@ import type { FundFit } from "./fundFitFlow"
 
 /**
  * What the front's backup picker names, by declaration merging: its places, its options and its read
- * of the device. The web declares them from its passkey policy, so the engine names no browser.
+ * of the device. The web declares them from its passkey policy, so the features name no browser.
  */
 export interface BackupPasskeyTerms {}
 type PickerOptions = { options: readonly { id: BackupAddChoice }[]; selected: BackupAddChoice }

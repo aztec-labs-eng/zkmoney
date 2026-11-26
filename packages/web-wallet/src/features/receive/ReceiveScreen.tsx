@@ -11,7 +11,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
-import { fireEvent } from "../../lib/analytics"
+import { useAnalytics } from "../../lib/analytics"
 import { amountError } from "../../ui/format"
 import { BrandLockup } from "../../ui/BrandLockup"
 import { StyledQr } from "../../ui/StyledQr"
@@ -35,7 +35,6 @@ import { useReceiveCode } from "@obsidion/wallet-features/flows/receive/useRecei
 import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
 import { useSession } from "../../session/session"
 import { useContactDirectory } from "../../session/contacts"
-import { isDemoMode } from "../../dev/demoFlag"
 import { useDomEffect } from "../../ui/useDomEffect"
 
 /** Dev demo: Receive's code with no wallet. A production build drops it and its import. */
@@ -51,6 +50,7 @@ const demoCode = (tag: string, codes: ReceiveCodes) =>
  * saves or prints the permanent one.
  */
 export function ReceiveScreen() {
+  const analytics = useAnalytics()
   const navigate = useNavigate()
   const back = useBack(REQUESTS_PATH)
   const session = useSession()
@@ -60,7 +60,7 @@ export function ReceiveScreen() {
   const { tag, code, payment, setAmount, clearAmount, showCode } = useReceiveCode(
     session,
     !awaitingActivation,
-    { contacts, demo: import.meta.env.DEV && isDemoMode() ? demoCode : undefined },
+    { contacts, demo: import.meta.env.DEV && session.page.demo.active() ? demoCode : undefined },
   )
   const shortLink = useShortRequestLink(session, code)
   const publishing = shortLink.status === "publishing"
@@ -78,7 +78,7 @@ export function ReceiveScreen() {
   const handOut = () => {
     if (!code || counted.current === code.requestId) return
     counted.current = code.requestId
-    fireEvent("request_created", {
+    analytics.fireEvent("request_created", {
       source: "link",
       amount_bucket: requestAmountBucket(code.amount),
     })
@@ -147,7 +147,7 @@ export function ReceiveScreen() {
         amountDisplay: String(amount),
         note: form.note.trim() || undefined,
       })
-      fireEvent("request_created", {
+      analytics.fireEvent("request_created", {
         source: "contact",
         amount_bucket: requestAmountBucket(amount),
       })

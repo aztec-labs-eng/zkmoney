@@ -546,21 +546,22 @@ export function isPasskeyCancelled(err: unknown): boolean {
 }
 
 /**
- * Errors thrown after the browser returned a credential: whatever the prompt saved is still there.
- * A side table rather than a property, since the browser's and an extension's errors are not ours.
+ * Marks an error thrown after the browser returned a credential: whatever the prompt saved is still
+ * there. A non-enumerable symbol property, since the browser's and an extension's errors are not
+ * ours.
  */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const written = new WeakSet<object>()
+const WRITTEN = Symbol("passkeyWritten")
 
 export function markPasskeyWritten<T>(err: T): T {
-  if (typeof err === "object" && err !== null) written.add(err)
+  if (typeof err === "object" && err !== null)
+    Reflect.defineProperty(err, WRITTEN, { value: true, configurable: true })
   return err
 }
 
 /** Whether a passkey was written before this error, or before the error it carries as `cause`. */
 export function passkeyWritten(err: unknown): boolean {
   if (typeof err !== "object" || err === null) return false
-  if (written.has(err)) return true
+  if (Object.hasOwn(err, WRITTEN)) return true
   const cause = (err as { cause?: unknown }).cause
-  return typeof cause === "object" && cause !== null && written.has(cause)
+  return typeof cause === "object" && cause !== null && Object.hasOwn(cause, WRITTEN)
 }

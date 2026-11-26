@@ -23,7 +23,6 @@ import {
   requestersSummary,
 } from "@obsidion/wallet-features/requests/nonContactView"
 import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
-import { isDemoMode } from "../../dev/demoFlag"
 
 /** The non-contact inbox over the account's contact book. */
 export function useNonContactInbox() {
@@ -120,7 +119,7 @@ function RequestRow({
 export function NonContactRequestsScreen() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, isDemoMode())
+  const guard = useActionGuard(session, session.page.demo.active())
   const back = useBack("/contacts")
   const { requests, allowed, unavailable } = useNonContactInbox()
   const [detailId, setDetailId] = useState<string | null>(null)

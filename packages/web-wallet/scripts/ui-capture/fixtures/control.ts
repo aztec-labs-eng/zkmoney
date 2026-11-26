@@ -1,4 +1,4 @@
-import { isDemoMode } from "../../../src/dev/demoFlag"
+import { createDemoMode } from "../../../src/dev/demoFlag"
 import { ProvingStage } from "@obsidion/core/types"
 import type { Prover, Session } from "@obsidion/front-core"
 import {
@@ -30,9 +30,15 @@ const STATES = [
 type FixtureState = (typeof STATES)[number]
 const KEY = "ui-capture.flow-state"
 
+/**
+ * The capture fixtures' view of the demo switch, over the URL and tab stash the entry's own reads.
+ * The fixtures replace modules that take no page, so they cannot be handed the entry's.
+ */
+export const captureDemo = createDemoMode()
+
 /** Explicit capture-only control; a normal demo keeps its existing service behavior. */
 export function fixtureState(): FixtureState | null {
-  if (!isDemoMode()) return null
+  if (!captureDemo.active()) return null
   const requested = new URLSearchParams(location.search).get("flowFixture")
   if (requested === "off") {
     sessionStorage.removeItem(KEY)

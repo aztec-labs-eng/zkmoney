@@ -30,6 +30,11 @@ export function usdAtomicFloor(atomic: bigint, decimals: number = DEFAULT_DECIMA
   return usdFromCents(toCents(atomic, decimals, false))
 }
 
+/** `$12,480`: whole dollars from base units, the cents dropped. */
+export function usdWhole(atomic: bigint, decimals: number): string {
+  return `$${(atomic / 10n ** BigInt(decimals)).toLocaleString("en-US")}`
+}
+
 /** `$1,234.56` — a balance string with thousands separators. */
 export function usdBalance(balance: string): string {
   const n = Number(balance)

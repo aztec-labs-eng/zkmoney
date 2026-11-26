@@ -110,8 +110,8 @@ export function DepositExitModal({
   onClose: () => void
 }) {
   const session = useSession()
-  const { config } = session.page
-  const { l1TxUrl } = l1Links(config)
+  const { config, demo } = session.page
+  const { l1TxUrl } = l1Links({ config, demo })
   const depositTokens = useDepositTokens(session)
   const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const txAmountCap = useRowTxAmountCap(

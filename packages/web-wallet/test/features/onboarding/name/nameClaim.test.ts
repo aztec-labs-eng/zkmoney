@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { AccountServiceError, type NameClaimRecord } from "@obsidion/front-core"
-import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import { requireNameClaim } from "@obsidion/wallet-features/flows/registration/nameClaim"
 import copy from "@obsidion/wallet-features/registration/registrationSweep.copy"
@@ -13,7 +12,7 @@ import {
   seedRegistration,
   storedRegistration,
 } from "../../../support/registrationFixtures"
-import { seedDeviceKeys } from "../../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../../support/page"
 
 const mocks = { signDomain: vi.fn() }
 
@@ -58,7 +57,7 @@ beforeEach(async () => {
   openTestSession()
   mocks.signDomain.mockReset()
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("requireNameClaim", () => {
   it("keeps the reservation the screen shows in step with a re-issued claim", async () => {

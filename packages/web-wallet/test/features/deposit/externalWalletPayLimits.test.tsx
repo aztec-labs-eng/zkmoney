@@ -1,6 +1,6 @@
 /** Guards: no copy, scan or send past limit or capacity; no second payment; the right bucket. */
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits } from "viem"
 import type { RequestInlinePacket } from "@obsidion/front-core"
@@ -9,6 +9,7 @@ import type { LinkDeployment } from "@obsidion/wallet-features/flows/requests/ac
 import { MAINNET_DAI, MAINNET_USDC } from "../../support/depositTokens"
 import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
+import { closeTestSession, pageRoot, openedTestSession } from "../../support/page"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}` as const
@@ -80,7 +81,6 @@ const { ExternalWalletPayModal } = await import(
   "../../../src/features/requests/ExternalWalletPayModal"
 )
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
-const { closeSession, openedSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
@@ -89,7 +89,7 @@ beforeEach(
       primed: { tuple: { token: L1_TOKEN } as never },
     }),
 )
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 /** A new read of the active bucket, as the store's poll or Check again would make. */
 const reread = async () => {
@@ -142,7 +142,7 @@ beforeEach(() => {
   Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(() => {
@@ -200,7 +200,7 @@ describe("ExternalWalletPayModal for a swapped token", () => {
   it("reads the bucket of the row the request's token swaps into", async () => {
     capacity.mainnet = true
     // The page has read the accepted tokens before the request opens.
-    await openedSession.get()!.page.depositTokens("deposit").read()
+    await openedTestSession()!.page.depositTokens("deposit").read()
     const p = {
       ...packet("0", false),
       tokenSymbol: "USDC",

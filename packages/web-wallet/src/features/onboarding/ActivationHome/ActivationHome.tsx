@@ -6,7 +6,7 @@ import { depositOwed, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { fireOnboardingEvent } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
 import pastUserArt from "../../../assets/onboarding/past-user-banner.webp"
 import pastUserVerifiedArt from "../../../assets/onboarding/past-user-banner-verified.webp"
 import { usdFigure, shortL1Addr } from "../../../ui/format"
@@ -328,6 +328,7 @@ export function ActivationDraft(props: {
 
 /** Home's lead while the account is unfunded: the passkey done and the deposit at hand. */
 export function ActivationHome() {
+  const analytics = useAnalytics()
   const session = useSession()
   const open = useOpenRegistration(session)
   const confirmed = useRegistrationTagConfirmed(session, open?.record ?? null)
@@ -452,7 +453,9 @@ export function ActivationHome() {
             const route = free ? "past_user" : "paid"
             const over = claimName(session, obsidionWallet, free, route)
             await chooseOwnName(session, name, obsidionAccount, over)
-            fireOnboardingEvent("name_route_chosen", { route: free ? "past_user" : "pay" })
+            analytics.fireOnboardingEvent("name_route_chosen", {
+              route: free ? "past_user" : "pay",
+            })
             session.signup.setTagDraft("")
             setOwn(false)
           }}

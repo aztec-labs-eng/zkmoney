@@ -3,7 +3,7 @@ import { formatUnits, isAddress, type Address } from "viem"
 import { ConfirmationSheetDetailRow, TextField } from "@obsidion/web-ds"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, fireEvent } from "../../../lib/analytics"
+import { failureCode, useAnalytics } from "../../../lib/analytics"
 import { fmt } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { shortL1Addr, tokenFigure } from "../../../ui/format"
@@ -29,6 +29,7 @@ export function FrozenDepositRefundModal({
   found: StrandedFrozenDeposit
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const session = useSession()
   const { config, pace } = session.page
   const bridgeMode = isDesktopL1SubmitActive()
@@ -130,7 +131,7 @@ export function FrozenDepositRefundModal({
       refusal={(e) => (e instanceof SourceBusyError ? copy.upgradeBusy : undefined)}
       onError={(e) => {
         if (flowCancelled(session.page.platform)(e)) return
-        fireEvent("action_failed", { action: "deposit:recover", code: failureCode(e) })
+        analytics.fireEvent("action_failed", { action: "deposit:recover", code: failureCode(e) })
         showReportableError(e, "deposit:frozen-refund", { title: copy.stopped })
       }}
       done={paid && fmt(copy.done, { amount: units(paid.amount), to: shortL1Addr(paid.to) })}

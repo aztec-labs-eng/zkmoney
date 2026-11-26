@@ -4,7 +4,7 @@
  * keeps an inbound name grant, and old wallet keys stay until this tab holds the wallet.
  */
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PageBoot } from "../../src/app/sessionDeps"
 import type { WebBootConfig } from "../../src/config/env"
@@ -68,7 +68,7 @@ beforeAll(async () => {
   await import("../../src/BootGate")
 }, 60_000)
 
-beforeEach(() => {
+beforeEach(async () => {
   // The gate keeps one lifecycle per page; each test is a new page.
   vi.resetModules()
   localStorage.clear()
@@ -95,7 +95,7 @@ beforeEach(() => {
   )
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = (await import("../support/page")).pageRoot(container)
 })
 afterEach(() => {
   vi.useRealTimers()

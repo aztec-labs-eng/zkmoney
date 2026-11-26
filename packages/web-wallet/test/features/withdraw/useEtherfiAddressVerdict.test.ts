@@ -3,10 +3,11 @@
  * a public mainnet RPC elsewhere, and Optimism's, pinned to the address still in the field.
  */
 import { act, createElement } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress } from "viem"
 import { Network } from "@obsidion/core/constants"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const h = vi.hoisted(() => ({
   readContract: vi.fn(),
@@ -30,7 +31,6 @@ const { useEtherfiAddressVerdict } = await import(
   "@obsidion/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
 )
 const { openTestSession } = await import("../../support/session")
-const { closeSession } = await import("../../../src/session/session")
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
 
@@ -59,14 +59,14 @@ describe("useEtherfiAddressVerdict", () => {
     renders = []
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
     vi.useRealTimers()
-    closeSession()
+    closeTestSession()
   })
 
   it("is idle with no address, checks through the debounce, then lands the read", async () => {

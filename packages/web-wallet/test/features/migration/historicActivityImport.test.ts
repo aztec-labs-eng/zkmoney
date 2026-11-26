@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { seedDeviceKeys, testCore, testPage } from "../../support/page"
+import { seedDeviceKeys, testCore, testPage, closeTestSession } from "../../support/page"
 import {
   createContacts,
   fixed,
@@ -15,7 +15,7 @@ import {
   historicImports,
   importHistoricActivityOnce,
 } from "@obsidion/wallet-features/flows/migration/historicActivityImport"
-import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { activeNamespace, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
 import { WEB_STORAGE_PREFIX, webStorage } from "../../../src/platform/storage/WebStorageAdapter"
@@ -96,7 +96,7 @@ describe("WebStorageAdapter.readOtherDatabases", () => {
 })
 
 describe("importHistoricActivityOnce", () => {
-  afterEach(() => closeSession())
+  afterEach(closeTestSession)
 
   it("carries the account's rows from the retired rollup's database into this one, once", async () => {
     await activate("acct1")
@@ -120,7 +120,7 @@ describe("importHistoricActivityOnce", () => {
 })
 
 describe("historicImports", () => {
-  afterEach(() => closeSession())
+  afterEach(closeTestSession)
 
   it("carries the account's contacts from the retired rollup's book by default", async () => {
     await activate("acct1")

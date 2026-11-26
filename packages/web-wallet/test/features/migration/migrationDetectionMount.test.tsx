@@ -1,14 +1,17 @@
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
 import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { fmt } from "../../../src/lib/fmt"
+import { testAnalytics } from "../../support/analytics"
+import { testDemo } from "../../support/demo"
+import { pageRoot, testCore } from "../../support/page"
 
 const BOOTED_PORTAL = "0x" + "AA".repeat(20)
 const ACCOUNT = { getAddress: () => ({ toString: () => "0xabc" }) }
@@ -59,7 +62,8 @@ const notes = vi.hoisted(() => ({
   },
   bell: undefined as unknown as import("@obsidion/front-core").Notifications,
 }))
-vi.mock("../../../src/session/session", async () => {
+vi.mock("../../../src/session/session", async (importOriginal) => {
+  const { useOpenSession } = await importOriginal<typeof import("../../../src/session/session")>()
   const core = await import("@obsidion/front-core")
   const { notificationText } = await import("../../../src/ui/notificationText")
   const bell = core.createNotifications({
@@ -141,6 +145,7 @@ vi.mock("../../../src/session/session", async () => {
       prover: core.createProver({ now: () => Date.now() }),
       now: () => Date.now(),
       config: h.config,
+      demo: (await import("../../support/demo")).testDemo(),
       liveProfilePortal: h.live,
       // Read at each render, so a test sets whether the network has proven a checkpoint.
       networkReady: {
@@ -152,7 +157,7 @@ vi.mock("../../../src/session/session", async () => {
         storage: (await import("../../../src/platform/storage/platformStorage")).platformStorage,
         telemetry: {
           event: h.event,
-          firstInTab: (await import("../../../src/lib/trafficSource")).firstInTab,
+          firstInTab: (await import("../../support/analytics")).testAnalytics().firstInTab,
         },
         now: () => Date.now(),
       },
@@ -195,20 +200,15 @@ vi.mock("../../../src/session/session", async () => {
       subscribe: (listener: () => void) => core.UNREAD.subscribe(listener),
       read: () => h.recordState(),
     }),
+    // A transfer refresh the mount asks for lands in the test's `loadAssets`.
+    refreshTransfers: () => h.asset.current.loadAssets(),
   }
-  return {
-    openedSession: core.memoryStore({ operations }).readonly,
-    useSession: () => session,
-  }
+  return { useOpenSession, useSession: () => session }
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@obsidion/front-core")>()
   return {
     ...real,
-    // A sync the mount asks for lands in the test's `loadAssets`.
-    WalletSyncCoordinator: Object.assign(Object.create(real.WalletSyncCoordinator), {
-      refresh: () => h.asset.current.loadAssets(),
-    }),
     checkSpentViaPaylinkService: () => async () => new Map(),
     runMetadataMigration: h.runMetadata,
   }
@@ -299,10 +299,6 @@ vi.mock("../../../../wallet-features/src/flows/registration/useSponsoredRailPend
   useSponsoredRailPending: () => h.railPending,
   useSponsoredRailReadFailed: () => h.railReadFailed,
 }))
-vi.mock("../../../src/dev/demoFlag", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/dev/demoFlag")>()),
-  isDemoMode: () => h.demo,
-}))
 const freeze = vi.hoisted(() => ({ onFrozen: () => {} }))
 vi.mock("../../../../wallet-features/src/flows/migration/freezeWatch", async (importOriginal) => ({
   ...(await importOriginal<
@@ -313,15 +309,17 @@ vi.mock("../../../../wallet-features/src/flows/migration/freezeWatch", async (im
     return () => {}
   },
 }))
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  fireEvent: h.event,
-}))
 
 const { showReportableError } = await import("../../../src/errors/errorModal")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
-const { useSession } = await import("../../../src/session/session")
+const { useSession: mockedSession } = await import("../../../src/session/session")
+// The page's current session is the mocked one, as its views and the operations support read it.
+testCore().current.open.set(mockedSession())
+const fireEvent = vi.spyOn(testAnalytics(), "fireEvent").mockImplementation(h.event)
+afterAll(() => fireEvent.mockRestore())
+const demoActive = vi.spyOn(testDemo(), "active").mockImplementation(() => h.demo)
+afterAll(() => demoActive.mockRestore())
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
 const remove = vi.spyOn(notes.store, "remove")
@@ -406,7 +404,7 @@ beforeEach(() => {
   client = new QueryClient()
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(() => {
@@ -1527,7 +1525,7 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
     })
   const remount = async () => {
     act(() => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await render()
   }
   const listModal = () => document.querySelector('[data-testid="migration-residuals-modal"]')
@@ -1985,7 +1983,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(operation()?.state).toBe("local")
     expect(detectedModal()?.textContent).toContain("Keep zk.money open")
     const shell = document.createElement("div")
-    const shellRoot = createRoot(shell)
+    const shellRoot = pageRoot(shell)
     await act(async () => shellRoot.render(<KeepOpenNotice />))
     const line = () =>
       shell.querySelector("[data-testid=keep-open-notice]")?.getAttribute("data-line")
@@ -2300,7 +2298,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(detectedModal()).toBeNull()
     prompted("withdraw")
     act(() => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await render({ request: false })
     expect(detectedModal()?.textContent).toContain("Upgrade to keep using zk.money")
   })
@@ -2603,7 +2601,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     )
   let pending = () => false
   function Waiting() {
-    const { pending: now } = useOldVersionHoldings(useSession(), h.demo)
+    const { pending: now } = useOldVersionHoldings(mockedSession(), h.demo)
     pending = () => now
     return null
   }
@@ -2679,7 +2677,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     expect(h.oldVersionsRead).not.toHaveBeenCalled()
 
     act(() => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await renderWithHome()
     expect(pending()).toBe(false)
     expect(h.oldVersionsRead).toHaveBeenCalled()
@@ -2773,7 +2771,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     /** Boots again with the probe still running. */
     async function reboot() {
       act(() => root.unmount())
-      root = createRoot(container)
+      root = pageRoot(container)
       let answer = (_: unknown) => {}
       h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
       await render({ request: false })
@@ -2833,7 +2831,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       let stale = (_: string) => {}
       h.recordState.mockReturnValue(new Promise((resolve) => (stale = resolve)))
       act(() => root.unmount())
-      root = createRoot(container)
+      root = pageRoot(container)
       h.probe.mockRejectedValue(new Error("node unreachable"))
 
       await render({ request: false })
@@ -3034,7 +3032,7 @@ describe("MigrationDetectionMount — residuals without the metadata flow", () =
     const remount = async () => {
       vi.setSystemTime(Date.now() + 60_000)
       act(() => root.unmount())
-      root = createRoot(container)
+      root = pageRoot(container)
       await render()
     }
     h.probe.mockResolvedValue(inTransit(2))

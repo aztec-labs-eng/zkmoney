@@ -48,9 +48,8 @@ import {
 } from "@obsidion/front-core"
 import { railByName } from "@obsidion/sdk"
 import { errorMessage } from "../../../src/errors/catalog"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { selfPayingSession } from "../../support/sponsors"
 import { answered } from "../../support/query"
 
@@ -175,7 +174,7 @@ const signer = (at: string) => ({
   getAuthProvider: () => authProvider,
 })
 
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 async function manifestDeps(fpc: string, account: string) {
   vi.clearAllMocks()

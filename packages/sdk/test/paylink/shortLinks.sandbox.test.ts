@@ -61,6 +61,7 @@ import {
 } from "../utils/claimFpc/claimFpcFixture.js"
 import { withClaimFpcGasRecord, withRecordedSends } from "../utils/claimFpc/claimFpcGasRecorder.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import { sandboxTokenImmutables } from "../utils/oxide/sandboxTokenImmutables.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x3333333333333333333333333333333333333333")
 const PAYLINK_AMOUNT = 10n ** 18n
@@ -213,7 +214,7 @@ describe("short links (e2e)", () => {
         sandbox.node,
         { dataDirectory: `pxe-short-${Date.now()}` },
         undefined,
-        { contractService: () => sandbox.contractService },
+        { contractService: () => sandbox.contractService, tokenImmutables: sandboxTokenImmutables },
       )
       const deps = {
         wallet: holder,

@@ -1,4 +1,4 @@
-/** Why something failed, as data. Copy for each code lives with the views. */
+/** Why something failed, as data. The words for each code live in wallet-features. */
 export type ErrorCode =
   | "tx.interrupted"
   | "tx.failed"

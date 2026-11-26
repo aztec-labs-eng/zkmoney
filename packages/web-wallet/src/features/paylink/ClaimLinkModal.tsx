@@ -6,7 +6,7 @@ import {
   StatusBadge,
 } from "@obsidion/web-ds"
 import googleLogo from "../../assets/paylink/google-logo.png"
-import { useSession, openedSession } from "../../session/session"
+import { useSession, useOpenSession } from "../../session/session"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
@@ -18,7 +18,6 @@ import {
   useCurrentOperation,
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
-import { useStore } from "@obsidion/front-core/react"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { WORKING_WARNING } from "../contacts/PayWorking"
@@ -82,7 +81,7 @@ export function ClaimLinkModal({
   const { config } = useSession().page
   const closed = closedLinkMessage(link.status)
   const busy = useUserFlowActive(useSession())
-  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const timingPending = claimWait === undefined
   return (
     <Modal variant="create" label={copy.title} onClose={onClose}>

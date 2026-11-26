@@ -68,8 +68,7 @@ export type PaylinkEvent =
   /** An upgrade returned the escrow on L1, which leaves its L2 note unspent. */
   | { type: "migrated" }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const FENCED = new Set<PaylinkEvent["type"]>(["claimed", "unclaimed"])
+const FENCED: ReadonlySet<PaylinkEvent["type"]> = new Set(["claimed", "unclaimed"])
 
 /**
  * The one place a link changes; `undefined` leaves it as it is.

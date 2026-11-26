@@ -9,13 +9,13 @@ import {
   type SipaDeposit,
   type SipaProcessingObserver,
 } from "@obsidion/front-core"
-import { isDemoMode } from "../dev/demoFlag"
+import type { DemoMode } from "../dev/demoFlag"
 
 /** Undefined in demo mode, which has no L1 chain to read. */
 export function depositProcessing(
-  page: Parameters<typeof depositProcessingObserver>[0],
+  page: Parameters<typeof depositProcessingObserver>[0] & { demo: Pick<DemoMode, "active"> },
   deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
 ): SipaProcessingObserver | undefined {
-  if (import.meta.env.DEV && isDemoMode()) return undefined
+  if (import.meta.env.DEV && page.demo.active()) return undefined
   return depositProcessingObserver(page, deposits)
 }
