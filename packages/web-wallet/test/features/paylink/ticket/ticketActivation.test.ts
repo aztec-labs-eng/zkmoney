@@ -16,11 +16,10 @@ import {
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
-import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import { SIPA, pendingRecord } from "../../../support/registrationFixtures"
 import { PAYLINK_FRAGMENT } from "../../../../../wallet-features/test/fixtures/scanPayloads"
-import { defaultConfig } from "../../../support/page"
+import { defaultConfig, closeTestSession } from "../../../support/page"
 
 const NOW = 1_700_000_000_000
 const ticket = (over: Partial<RegistrationTerms> = {}): RegistrationTerms => ({
@@ -48,7 +47,7 @@ beforeEach(() => {
   tab.clear()
   openTestSession()
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("a ticket-funded registration's activation", () => {
   it("is none for terms no link funds", () => {

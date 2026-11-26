@@ -3,7 +3,7 @@
  * Settings' card and badge show for a one-device passkey only.
  */
 import { act, type ReactNode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // Before any import evaluates the feature flags.
@@ -18,7 +18,7 @@ import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIden
 import { createBackupNudges, memoryBackend, openDatabase } from "@obsidion/front-core"
 import { balancesOf } from "../../support/balances"
 import { OWNER, sent, signedRecord, testRotations } from "../../support/backupAdd"
-import { seedDeviceKeys, testCore } from "../../support/page"
+import { seedDeviceKeys, testCore, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const KEY = "ab".repeat(64)
@@ -54,7 +54,7 @@ describe("BackupNudge", () => {
     container?.remove()
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => root!.render(node))
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
   }

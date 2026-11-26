@@ -6,14 +6,13 @@
  */
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import type { Hex } from "viem"
 import { sepolia } from "viem/chains"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { defaultConfig } from "../../support/page"
+import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
@@ -32,8 +31,8 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/selfFinalize", async (im
   >()),
   selfFinalize: h.selfFinalize,
 }))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
+vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
   failureCode: () => "x",
   lapTimer: () => () => 0,
 }))
@@ -106,7 +105,7 @@ beforeEach(() => {
     teeSigner: {},
   })
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("ManualExitSheet", () => {
   type Run = React.ComponentProps<typeof ManualExitSheet>["run"]
@@ -151,7 +150,7 @@ describe("ManualExitSheet", () => {
     l1.wrongChain = false
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {
@@ -223,7 +222,7 @@ describe("WithdrawalExitModal", () => {
     l1.wrongChain = false
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => {
       root.render(
         <>
@@ -355,7 +354,7 @@ describe("WithdrawalExitModal", () => {
     const tuple = { portal: `0x${"71".repeat(20)}` }
     const signer = { id: "sky" }
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => {
       root.render(
         <WithdrawalExitModal
@@ -374,7 +373,7 @@ describe("WithdrawalExitModal", () => {
   })
 
   it("finalizes a link's burn from the request its record kept, with no account, as a visitor does", async () => {
-    closeSession()
+    closeTestSession()
     openTestSession({
       config: { ...defaultConfig, l1ChainId: sepolia.id, l1Chain: sepolia },
       wallet: { node: {} },
@@ -386,7 +385,7 @@ describe("WithdrawalExitModal", () => {
       finalizationRequest: `0x${"ab".repeat(80)}`,
     } as WithdrawalRecord
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => {
       root.render(<WithdrawalExitModal record={link} onClose={vi.fn()} />)
     })

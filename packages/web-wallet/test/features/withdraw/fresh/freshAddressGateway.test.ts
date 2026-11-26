@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
-import { testPage, testCore } from "../../../support/page"
+import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
 import type { AccountKit } from "@obsidion/front-core"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
@@ -65,9 +65,7 @@ const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 const { submitFreshAddressWithdrawal } = await import(
   "@obsidion/wallet-features/flows/withdraw/freshAddressGateway"
 )
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../../src/session/session"
-)
+const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(() => {
   const page = testPage(fakeAuth())
@@ -78,7 +76,7 @@ beforeEach(() => {
   })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 const withdrawals = () => openTestSession().withdrawals
 
 type ExitOpts = {

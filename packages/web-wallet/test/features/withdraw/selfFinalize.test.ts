@@ -7,7 +7,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
-import { testPage, testCore } from "../../support/page"
+import { testPage, testCore, closeTestSession } from "../../support/page"
 import { browserL1Exits } from "../../../src/app/browserHost"
 import type { Address, Hex } from "viem"
 import {
@@ -67,15 +67,13 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   ...patch,
 })
 
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, switchSession } = await import("../../../src/session/session")
 
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 beforeEach(
   () => void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())),
 )
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("selfFinalizeWithdrawal", () => {
   const channel = {

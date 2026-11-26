@@ -19,9 +19,13 @@ describe("a boot failure after the wallet database closes", () => {
     [false, []],
   ])("reports under the consent saved at boot: %s", async (granted, events) => {
     await saveSetting(deviceDb, "analyticsConsent", granted)
-    bindSavedConsent(testCore().device)
+    const { analytics, device } = testCore()
+    bindSavedConsent(analytics, device)
     await closeWalletStore()
-    reportBootFailure(new Error("boom"), {} as never, { bootStartedAt: undefined, attempts: 0 })
+    reportBootFailure(analytics, new Error("boom"), {} as never, {
+      bootStartedAt: undefined,
+      attempts: 0,
+    })
     expect(sent()).toEqual(events)
   })
 })

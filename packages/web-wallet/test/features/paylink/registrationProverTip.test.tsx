@@ -1,6 +1,6 @@
 // Guards: Standard when the note cannot cover the tip; no decision on an unread schedule.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   type WithdrawalSpeedupEstimate,
@@ -13,9 +13,10 @@ import {
   type RegistrationSpeed,
 } from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
 import copy from "@obsidion/wallet-features/paylink/registrationSpeed.copy"
-import { closeSession, useSession } from "../../../src/session/session"
+import { useSession } from "../../../src/session/session"
 import { testQuery } from "../../support/query"
 import { openTestSession } from "../../support/session"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -73,13 +74,13 @@ describe("useRegistrationSpeed", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
-    closeSession()
+    closeTestSession()
   })
 
   it("falls back to Standard when the note cannot cover the tip", async () => {

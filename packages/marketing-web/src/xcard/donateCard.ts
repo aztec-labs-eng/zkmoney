@@ -1,7 +1,10 @@
 /**
- * The donation card X shows as a Player Card: the total a link has raised, read again every 10 s
+ * The donation card X shows as a Player Card: the total a link has raised, read again every minute
  * while the page is visible, and a Donate button that opens zk.money in a new tab, where the donor's
- * passkey confirms it. The total counts up as it lands, and each new donation pulses it.
+ * passkey confirms it. The total counts up as it lands, and each new donation pulses it. Framed by
+ * another site, such as X, a new tab keeps that site's sandbox, which the wallet refuses to load in,
+ * so there the card points to the post's link, and an amount copies its wallet link to paste
+ * into a browser.
  */
 import type { DonationLink } from "@obsidion/sdk/donation"
 import copy from "./donateCard.copy"
@@ -16,7 +19,7 @@ import {
 } from "./donateAmount"
 import type { CardSource } from "./cardSource"
 
-export const REFRESH_MS = 10_000
+export const REFRESH_MS = 60_000
 const COUNT_MS = 1_200
 /** How long a new donation's chip stays. */
 const CHIP_MS = 1_800
@@ -36,6 +39,8 @@ export interface DonateCardOptions {
   source: (link: DonationLink) => Promise<CardSource>
   /** Opens a URL in a new tab; false when the browser refused, so the link's own target opens it. */
   openTab: (url: string) => boolean
+  /** Copies text to the clipboard; set only where the card can't open the wallet. */
+  copyText?: (text: string) => Promise<boolean>
   every: (ms: number, run: () => void) => void
   reducedMotion: () => boolean
   frame: (step: (now: number) => void) => void
@@ -58,6 +63,7 @@ const svg = (markup: string) => el("template", { innerHTML: markup }).content.fi
 
 const SHIELD = `<svg class="badge" width="44" height="44" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#0F3D91"/><path d="M20 8l10 4v7c0 6.5-4.3 11.2-10 13-5.7-1.8-10-6.5-10-13v-7l10-4Z" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/><path d="M15.5 20l3 3 6-6" fill="none" stroke="#7FD4FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 const LOCK = `<svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3" fill="none" stroke="#8B8FA8" stroke-width="2"/><rect x="5" y="11" width="14" height="10" rx="2" fill="#8B8FA8"/></svg>`
+const COPY = `<svg class="copy-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`
 const CLOSE = `<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="#BFC2D7" stroke-width="2.4" stroke-linecap="round"/></svg>`
 
 const tabLink = (className: string, label: string, href: string) =>
@@ -74,6 +80,8 @@ export function mountDonateCard(options: DonateCardOptions): void {
       : String(options.amount)
   /** The amount sent to zk.money, once Donate opened it. */
   let opened: number | undefined
+  /** The wallet link last copied, or the one the clipboard refused, which is then shown to copy by hand. */
+  let copied: { url: string; ok: boolean } | undefined
   let source: CardSource | undefined
   let reading = false
   /** The total on screen, which only ever goes up. */
@@ -176,6 +184,32 @@ export function mountDonateCard(options: DonateCardOptions): void {
     return openLink("donate", copy.donate(formatDollars(dollars)), dollars)
   }
 
+  const copyLink = async (dollars: number) => {
+    const url = donateUrl(walletOrigin, link, dollars)
+    copied = { url, ok: await options.copyText!(url) }
+    showActions()
+  }
+
+  const copyAmounts = () => {
+    const pills = PRESETS.map((dollars) => {
+      const selected = copied?.url === donateUrl(walletOrigin, link, dollars)
+      const className = selected ? "pill copy-pill selected" : "pill copy-pill"
+      const props = { className, type: "button" as const, ariaPressed: String(selected) }
+      const button = el("button", props, formatDollars(dollars), svg(COPY))
+      button.addEventListener("click", () => void copyLink(dollars))
+      return button
+    })
+    return el("div", "amounts", ...pills)
+  }
+
+  const copyStatus = () => {
+    if (!copied) return el("div", "hint")
+    if (copied.ok) return el("div", "hint", copy.pasteToDonate)
+    const field = el("input", { className: "copy-field", readOnly: true, value: copied.url })
+    field.addEventListener("focus", () => field.select())
+    return el("div", "hint", copy.copyByHand, field)
+  }
+
   const amountChoice = () => {
     if (typeof choice === "string") {
       const input = el("input", {
@@ -223,6 +257,11 @@ export function mountDonateCard(options: DonateCardOptions): void {
     )
 
   const showActions = () => {
+    if (options.copyText) {
+      const postLink = el("div", "post-link", copy.tapPostLink)
+      actions.replaceChildren(postLink, copyAmounts(), copyStatus(), footer())
+      return
+    }
     if (opened === undefined) {
       actions.replaceChildren(amountChoice(), donateButton(), footer())
       return

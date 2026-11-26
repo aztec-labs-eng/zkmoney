@@ -35,8 +35,7 @@ const SIDE = {
 const termsKey = (account: string, tag: string) =>
   `webwallet.registration.terms:${account.toLowerCase()}:${tag.toLowerCase()}`
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const PHASES = new Set<PendingRegistrationPhase>([
+const PHASES: ReadonlySet<PendingRegistrationPhase> = new Set([
   "awaiting_deposit",
   "funded",
   "confirmed",

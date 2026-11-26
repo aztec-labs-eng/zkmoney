@@ -31,7 +31,7 @@ import copy from "./DonateScreen.copy"
 import styles from "./DonateScreen.module.css"
 
 /** A donation lands on Ethereum: the Withdraw flow offers no bridge. */
-const NO_ROUTES: BridgeOutChain[] = []
+const NO_ROUTES: readonly BridgeOutChain[] = []
 
 const chip = (selected: boolean) =>
   `zkm-btn-reset zkm-amount-chip zkm-pressable zkm-amount-chip--flat ${

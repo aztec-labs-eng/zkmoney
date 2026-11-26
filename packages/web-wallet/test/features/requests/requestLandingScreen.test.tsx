@@ -1,6 +1,6 @@
 // Guards: no pay on a wrong rollup, node, payee or expired packet; a stale resolve never wins.
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import {
   MemoryRouter,
   Route,
@@ -10,6 +10,7 @@ import {
   type NavigateFunction,
 } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { pageRoot } from "../../support/page"
 import { setIdentity, seedOnboarded } from "../../support/identity"
 import type { Address } from "viem"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -41,17 +42,12 @@ function fragmentFor(over: Partial<RequestInlinePacket> = {}): string {
   })
 }
 
-const { resolve, tagLookup, portal, fireEvent } = vi.hoisted(() => ({
-  fireEvent: vi.fn(),
+const { resolve, tagLookup, portal } = vi.hoisted(() => ({
   resolve: vi.fn(),
   tagLookup: vi.fn(),
   portal: vi.fn(),
 }))
 
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  fireEvent,
-}))
 vi.mock("../../../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, unknown>, key: string) => tuple[key],
   l1PublicClient: () => "l1-client",
@@ -148,7 +144,6 @@ describe("RequestLandingScreen accountless landing", () => {
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     resolve.mockReset()
-    fireEvent.mockReset()
     tagLookup.mockReset()
     tagLookup.mockImplementation(async (tag: string) => ({
       status: tag === "nobody" ? "notFound" : "resolved",
@@ -171,7 +166,7 @@ describe("RequestLandingScreen accountless landing", () => {
     getNodeInfo.mockClear()
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(() => {

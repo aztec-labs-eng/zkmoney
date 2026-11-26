@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage, testCore } from "../../support/page"
+import { testPage, testCore, closeTestSession } from "../../support/page"
 import { assignReads } from "../../support/fakeReads"
 import type { OnNetwork, Transaction, Session } from "@obsidion/front-core"
 
@@ -11,9 +11,7 @@ const m = vi.hoisted(() => ({
 const { TagValidationError, createContacts, memoryBackend, openDatabase } = await import(
   "@obsidion/front-core"
 )
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 const { lookUpUnsavedContact, pastAddressOf, saveUnsavedContact, unsavedContact } = await import(
   "@obsidion/wallet-features/flows/contacts/unsavedContact"
@@ -33,7 +31,7 @@ beforeEach(() => {
   })
   session = switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("lookUpUnsavedContact", () => {
   it("opens a registered tag as an unsaved L2 contact", async () => {

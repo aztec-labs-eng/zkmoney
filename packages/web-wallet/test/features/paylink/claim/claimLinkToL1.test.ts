@@ -6,7 +6,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
-import { testPage, testCore } from "../../../support/page"
+import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -81,11 +81,6 @@ vi.mock("../../../../../wallet-features/src/flows/migration/historicTokenContext
 const fakeAuth = () => ({
   getSecretKey: async () => ({ toString: () => `0x${"07".repeat(32)}` }),
 })
-const firePaylinkEvent = vi.hoisted(() => vi.fn())
-vi.mock("../../../../src/lib/analytics", () => ({
-  analyticsEnabled: () => true,
-  firePaylinkEvent,
-}))
 
 // The burn is the sdk's; here it only reports a mined tx. planSwapOnWithdraw stays real.
 const claimToL1 = vi.fn(async () => ({ txHash: L2_TX, blockNumber: 42 }))
@@ -113,12 +108,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
   await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
 const { TxInFlightError, fixed } = await import("@obsidion/front-core")
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../../src/session/session"
-)
+const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
+const { testAnalytics } = await import("../../../support/analytics")
 beforeEach(() => {
+  vi.spyOn(testAnalytics(), "enabled").mockReturnValue(true)
+  vi.spyOn(testAnalytics(), "firePaylinkEvent").mockImplementation(() => {})
   const page = testPage(fakeAuth())
   assignReads(page.chain, {
     oxideTuple: async () => mockTuple(),
@@ -128,7 +124,11 @@ beforeEach(() => {
   Object.assign(page.sponsors, { context: async () => ({ fpcAddress: {}, policy: {} }) })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
-afterEach(closeSession)
+afterEach(async () => {
+  vi.mocked(testAnalytics().enabled).mockRestore()
+  vi.mocked(testAnalytics().firePaylinkEvent).mockRestore()
+  await closeTestSession()
+})
 const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
   Promise.all(
@@ -195,7 +195,6 @@ describe("claimLinkToL1", () => {
     escrowAmount = parseUnits("120", 18)
     claimToL1.mockClear()
     BURNS.add.mockClear()
-    firePaylinkEvent.mockClear()
   })
 
   it("burns straight to the recipient with no swap fields on the direct route", async () => {
