@@ -469,6 +469,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                       <Route path="pots" element={<PotsScreen />} />
                                       <Route path="settings" element={<SettingsScreen />} />
                                       <Route path="activity" element={<ActivityScreen />} />
+                                      <Route path="paylinks" element={<PaylinksScreen />} />
                                       <Route element={<ActionGate action="receive" />}>
                                         <Route path="receive" element={<ReceiveScreen />} />
                                       </Route>
@@ -514,7 +515,6 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                       </Route>
                                       <Route element={<ActionGate action="link" />}>
                                         <Route path="links/new" element={<NewLinkScreen />} />
-                                        <Route path="paylinks" element={<PaylinksScreen />} />
                                       </Route>
                                       <Route element={<ActionGate action="withdraw" />}>
                                         <Route path="withdraw" element={<WithdrawMethodScreen />}>

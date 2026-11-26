@@ -17,14 +17,14 @@ import entryCopy from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry.
 import { rowTimestamp } from "../../../ui/format"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { rowView, type RowItem } from "../../../ui/screens/activityView"
-import { isUnclaimedLink } from "../unclaimedLink"
+import { isOutstandingLink } from "../unclaimedLink"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import copy from "./PaylinksScreen.copy"
 import styles from "./PaylinksScreen.module.css"
 
 export const PAYLINKS_PATH = "/paylinks"
 
-/** The links the user sent that nobody has claimed yet, each with its cancel and its link. */
+/** The links the user sent that still hold their funds, each with its cancel or reclaim and its link. */
 export function PaylinksScreen() {
   return (
     <ActivityDetailHost>
@@ -38,7 +38,7 @@ function Paylinks() {
   const host = useActivityHost()
   const phone = usePhoneLayout()
   const { feed } = host
-  const links = feed.items.filter(isUnclaimedLink) as RowItem[]
+  const links = feed.items.filter(isOutstandingLink) as RowItem[]
 
   return (
     <div className={styles.page} data-testid="paylinks">

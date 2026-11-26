@@ -43,7 +43,7 @@ import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
 import { ACTIVITY_PATH } from "../../../ui/navPaths"
 import { ActivityFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { useVaultFaces } from "../../savings/vaultFaces"
-import { isUnclaimedLink } from "../../paylink/unclaimedLink"
+import { isOutstandingLink } from "../../paylink/unclaimedLink"
 import { PAYLINKS_PATH } from "../../paylink/PaylinksScreen/PaylinksScreen"
 import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../../portfolio/BalanceHero/BalanceHero"
@@ -82,7 +82,7 @@ function Wallet() {
   const totals = useAccountTotals(feed)
   const others = useNonContactInbox().requests.length
   const { receivedCount } = selectRequests(feed, others)
-  const unclaimedLinks = feed.items.filter(isUnclaimedLink).length
+  const unclaimedLinks = feed.items.filter(isOutstandingLink).length
   const transactions = selectHome(feed).feed
   const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({

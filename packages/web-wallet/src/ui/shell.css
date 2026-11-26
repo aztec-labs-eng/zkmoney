@@ -7529,6 +7529,12 @@ details[open] .ww-withdraw__warning-chevron {
   width: 100%;
   height: 100%;
 }
+.ww-qr-mark > svg,
+.ww-qr-busy > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .ww-qr-mark__center {
   position: absolute;
   inset: 0;
