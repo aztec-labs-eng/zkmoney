@@ -336,23 +336,29 @@ jobs:
           fi
 
       # EAS makes up a keystore for an app it holds none for when it builds without a person, and
-      # Play refuses a bundle that key signs. So the Android build waits until the upload key is
-      # on EAS (packages/mobile/README.md#set-up-eas-once).
+      # Play refuses a bundle that key signs, as it refuses one any other wrong key signs. So the
+      # Android build waits until EAS holds the variant's upload key, the one whose SHA-256 is its
+      # uploadCertificate in app.config.ts (packages/mobile/README.md#set-up-eas-once).
       - name: Check that EAS holds the upload key
         if: needs.plan.outputs.platform != 'ios'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
-          read -r project id < <(node --no-warnings --input-type=module -e 'const c = (await import("./app.config.ts")).default; console.log("@" + c.owner + "/" + c.slug, c.android.package)')
-          query='query($project: String!, $id: String) { app { byFullName(fullName: $project) { androidAppCredentials(filter: { applicationIdentifier: $id }) { androidAppBuildCredentialsList { isDefault androidKeystore { id } } } } } }'
+          read -r project id certificate < <(node --no-warnings --input-type=module -e 'const { default: c, VARIANTS } = await import("./app.config.ts"); console.log("@" + c.owner + "/" + c.slug, c.android.package, VARIANTS[process.env.APP_VARIANT].uploadCertificate)')
+          query='query($project: String!, $id: String) { app { byFullName(fullName: $project) { androidAppCredentials(filter: { applicationIdentifier: $id }) { androidAppBuildCredentialsList { isDefault androidKeystore { sha256CertificateFingerprint } } } } } }'
           response=$(curl -fsS https://api.expo.dev/graphql -H "authorization: Bearer $EXPO_TOKEN" -H "content-type: application/json" \
             -d "$(jq -n --arg q "$query" --arg p "$project" --arg id "$id" '{query: $q, variables: {project: $p, id: $id}}')")
           if jq -e .errors <<< "$response" > /dev/null; then
             echo "::error::EAS did not say which keys it holds for $id: $(jq -c '[.errors[].message]' <<< "$response")"
             exit 1
           fi
-          if ! jq -e '[.data.app.byFullName.androidAppCredentials[].androidAppBuildCredentialsList[] | select(.isDefault and .androidKeystore != null)] | length == 1' <<< "$response" > /dev/null; then
+          held=$(jq -r '[.data.app.byFullName.androidAppCredentials[].androidAppBuildCredentialsList[] | select(.isDefault and .androidKeystore != null)] | if length == 1 then .[0].androidKeystore.sha256CertificateFingerprint // "" else "" end' <<< "$response")
+          if [ -z "$held" ]; then
             echo "::error::EAS holds no upload key for $id, so it would sign the build with a key it makes up. Upload the key first (packages/mobile/README.md#set-up-eas-once)."
+            exit 1
+          fi
+          if [ "$(tr -d : <<< "$held" | tr A-F a-f)" != "$(tr -d : <<< "$certificate" | tr A-F a-f)" ]; then
+            echo "::error::EAS would sign $id with the key whose SHA-256 is $held, and Play takes only the upload key, $certificate (uploadCertificate in packages/mobile/app.config.ts). Replace the keystore on EAS (packages/mobile/README.md#set-up-eas-once)."
             exit 1
           fi
 

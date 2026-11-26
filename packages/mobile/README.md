@@ -192,7 +192,7 @@ These steps hold secrets, so the person who holds the team's Apple and Google ac
    - **`staging`:** `~/zkmoney-keys/zkmoney-staging.jks`, alias `staging`, whose certificate's SHA-256 is `FA:AA:FD:87:…:CA:D6`.
    - **`production`:** `~/zkmoney-keys/zkmoney-store-upload.jks`, whose certificate's SHA-256 is `85:22:D2:81:…:23:ED:43`.
 
-   Do this before the first Android build. EAS makes up a keystore for an app that has none when it builds without a person, and Play refuses a bundle that key signs, so the workflow stops while EAS holds no upload key for the app.
+   Do this before the first Android build. EAS makes up a keystore for an app that has none when it builds without a person, and Play refuses a bundle that key or any other wrong key signs, so the workflow stops while the key EAS holds for the app is not the one whose SHA-256 is the variant's `uploadCertificate` in `app.config.ts`.
 
    Then, under "Google Service Account", upload the Google service account key for Play Store submissions. The account needs the Release manager permission on both apps in Play Console.
 4. **Google Play.** Google's API cannot make an app's first upload, so each Play app takes its first build by hand ([Release it on Google Play](#release-it-on-google-play)).
