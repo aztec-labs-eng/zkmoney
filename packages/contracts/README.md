@@ -25,10 +25,10 @@ What does NOT belong here:
   `TokenService`, `OidcKeyRegistryService` extend
   `ServiceContractBase` (defined here) but live in sdk because they
   drive contract methods, not artifact loading.
-- Storage classes, HTTP services, or business logic that doesn't load
-  artifacts → `@obsidion/front-core` when the engine or more than one
-  feature relies on it, and `@obsidion/wallet-features` when only one
-  feature does.
+- Storage classes and HTTP services → `@obsidion/front-core`.
+- Business logic that doesn't load artifacts → `@obsidion/front-core`
+  when the engine or more than one feature relies on it, and
+  `@obsidion/wallet-features` when only one feature does.
 - Browser-only runtime adapters → `web-wallet/src/`.
 - Pure type aliases or runtime-free constants used by 2+ packages →
   `@obsidion/core` (the leaf).

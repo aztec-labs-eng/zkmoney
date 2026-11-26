@@ -16,9 +16,10 @@ therefore `@obsidion/core`) for backward compatibility.
 
 What does NOT belong here:
 
-- Storage classes, HTTP services, in-memory aggregators, persistence-layer code, the **Runtime**,
-  and the **Tasks** the engine or more than one feature relies on → `@obsidion/front-core`. All
-  current storage classes live in front-core; this package no longer hosts persistence.
+- Storage classes, HTTP services, in-memory aggregators, persistence-layer code and the **Runtime**
+  → `@obsidion/front-core`. All current storage classes live in front-core; this package no longer
+  hosts persistence.
+- A **Task** the engine or more than one feature relies on → `@obsidion/front-core`.
 - A screen flow, and a **Task** only one feature relies on → `@obsidion/wallet-features`.
 - Browser-only runtime adapters → `web-wallet/src/`.
 - Noir source or codegen pipeline → `@obsidion/contracts`.
