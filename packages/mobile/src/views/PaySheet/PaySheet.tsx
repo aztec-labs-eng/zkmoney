@@ -130,11 +130,6 @@ export function PaySheet({
     return () => listener.remove()
   }, [])
 
-  // A form has nothing to send from. An outcome stays: its link exists nowhere else.
-  useEffect(() => {
-    if (signedOut && !outcome && !working) onClose()
-  }, [signedOut, outcome, working, onClose])
-
   // A payment confirmed now goes after the last one, out of what that one leaves.
   const balance = spendable(account.balance, account.payment)
   const toTag = to.kind === "tag"
@@ -150,6 +145,10 @@ export function PaySheet({
   const carried = toTag && !!ours && onWallet(ours)
   // The page names a paylink's link before the passkey asks, and its reply comes once the node has it.
   const link = outcome?.kind === "link" ? outcome.url : shownLink(ours)
+  // A form has nothing to send from. A link stays, since the person may have shared it already.
+  useEffect(() => {
+    if (signedOut && !outcome && !working && !link) onClose()
+  }, [signedOut, outcome, working, link, onClose])
   useEffect(() => {
     if (carried) toWallet()
   }, [carried, toWallet])
@@ -205,7 +204,8 @@ export function PaySheet({
 
   if (link) {
     const confirmation = linkConfirmation(ours)
-    if (confirmation === "failed") {
+    // A failed reply after the link showed: the page failed it, or iOS ended the page.
+    if (confirmation === "failed" || failure) {
       return (
         <Sheet onClose={onClose}>
           <Unsent onRetry={retry} onClose={onClose} />
