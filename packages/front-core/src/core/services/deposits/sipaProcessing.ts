@@ -48,17 +48,6 @@ export type SipaProcessingReason =
 
 export type SipaProcessingKind = SipaProcessingReason["kind"]
 
-/** One wording per reason, so the activity row, the detail sheet and the notification agree. */
-export const SIPA_PROCESSING_COPY: Record<SipaProcessingKind, { headline: string; short: string }> =
-  {
-    "capacity": { headline: "Waiting for network capacity", short: "Waiting for capacity" },
-    "ceiling": { headline: "Too large for network capacity", short: "Too large to process" },
-    "operation-cap": { headline: "Too large for one deposit", short: "Too large to process" },
-    "processing": { headline: "Waiting for processing", short: "Waiting for processing" },
-    "checking": { headline: "Checking deposit status", short: "Checking status" },
-    "unavailable": { headline: "Reason unavailable", short: "Reason unavailable" },
-  }
-
 /** A confirmed reason the manual sweep cannot land now. */
 export interface SipaSweepBlocker {
   kind: "capacity" | "ceiling" | "operation-cap"

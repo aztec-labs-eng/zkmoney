@@ -23,7 +23,7 @@ import { Modal } from "../../../ui/Modal"
  * A failed check never breaks the wallet's boot: the state reads `failed`, and trying again checks
  * once more. Residuals with nothing to do right now become a notification.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
@@ -232,7 +232,11 @@ function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean 
   return eligible || reason === "within-window"
 }
 
-export function MigrationDetectionMount() {
+export function MigrationDetectionMount({
+  transactions,
+}: {
+  transactions: (onClose: () => void) => ReactNode
+}) {
   const analytics = useAnalytics()
   const session = useSession()
   // eslint-disable-next-line local/held-service -- ZKM-1625
@@ -2099,6 +2103,7 @@ export function MigrationDetectionMount() {
     // S3 is a sheet over 1 Choose, without its withdrawal: the stopped run holds the funds.
     return (
       <UpgradeChoose
+        transactions={transactions}
         balance={balance}
         paylinks={paylinks}
         waiting={networkWait}
@@ -2141,6 +2146,7 @@ export function MigrationDetectionMount() {
   if ((choose || expected) && !withdrawing && !actionAsked) {
     return (
       <UpgradeChoose
+        transactions={transactions}
         balance={expected ? (quoted ? balance : probeBalance) : balance}
         paylinks={paylinks}
         waiting={networkWait}

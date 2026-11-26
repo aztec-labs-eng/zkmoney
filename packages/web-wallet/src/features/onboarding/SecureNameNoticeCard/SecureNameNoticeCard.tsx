@@ -5,8 +5,6 @@ import {
   depositDetailOffer,
   depositOwed,
   depositPhaseCopy,
-  formatDateLabel,
-  formatTimeLabel,
   fundsIn,
   loadedRegistrations,
   memoryStore,
@@ -16,9 +14,10 @@ import {
   registrationRecoveryNeeded,
   reservedUntil,
   selectSipaDeposit,
-  SIPA_PROCESSING_COPY,
   type SipaProcessingState,
 } from "@obsidion/front-core"
+import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
+import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
 import { useStore } from "@obsidion/front-core/react"
 import {
   railStage,
@@ -85,7 +84,7 @@ function holdBody(countdown: string | undefined): string {
 function railLabel({ deposit, shown }: RailStage): string | null {
   if (!deposit) return null
   return shown
-    ? SIPA_PROCESSING_COPY[shown.reason.kind].short
+    ? processingReasonCopy[shown.reason.kind].short
     : depositPhaseCopy(deposit).live ?? null
 }
 

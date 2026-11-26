@@ -131,6 +131,36 @@ test("text a component writes into its JSX is reported: a child, a copy attribut
     assert.equal(await count(code), 0, code)
 })
 
+test("a test that asserts copy through a pattern is reported: a space, or a word matched in any case, under not too", async () => {
+  const eslint = linter(import.meta.dirname, { tests: ["test/**/*.ts"], copyFreeTests: true })
+  const count = async (code) => {
+    const [result] = await eslint.lintText(code, {
+      filePath: path.join(import.meta.dirname, "test/probe.test.ts"),
+    })
+    return result.messages.filter((m) => m.message.startsWith("Assert through the constant")).length
+  }
+  for (const code of [
+    "expect(text).toMatch(/Send funds/)\n",
+    "expect(word).not.toMatch(/prov|finali/i)\n",
+    "expect(text).toMatch(/^proving/i)\n",
+    "expect(text).not.toMatch(/\\b(minute|hour)\\b/i)\n",
+    "expect(row).toHaveTextContent(/sent/i)\n",
+    "expect(row).toEqual({ line: expect.stringMatching(/\\bfee\\b/i) })\n",
+    "expect(row).toEqual(expect.not.stringMatching(/try again/i))\n",
+  ])
+    assert.equal(await count(code), 1, code)
+  for (const code of [
+    "expect(report).not.toMatch(/0xsecret|abab/)\n",
+    "expect(report).not.toMatch(/rpc down|unknown provider/)\n",
+    "expect(hash).toMatch(/^0x[0-9a-f]{64}$/i)\n",
+    "expect(script).not.toMatch(/<\\/script|<!--/i)\n",
+    "expect(link).toMatch(/\\/pay\\/current#/i)\n",
+    "expect(kind).toEqual(expect.stringMatching(/^own(Code|Tag)$/))\n",
+    "await expect(run).rejects.toThrow(/abort/i)\n",
+  ])
+    assert.equal(await count(code), 0, code)
+})
+
 test("a component that copyBaseline lists keeps its text, and no other rule reports the text", async () => {
   const eslint = linter(import.meta.dirname, {
     views: ["src/**/*.tsx"],

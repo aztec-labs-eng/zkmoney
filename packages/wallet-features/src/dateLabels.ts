@@ -1,3 +1,5 @@
+import copy from "./dateLabels.copy"
+
 /** Day and time labels for activity rows and chat separators, in the device's time zone. */
 export function formatDateLabel(timestamp: number): string {
   const date = new Date(timestamp)
@@ -7,7 +9,7 @@ export function formatDateLabel(timestamp: number): string {
     date.getMonth() === today.getMonth() &&
     date.getDate() === today.getDate()
   ) {
-    return "Today"
+    return copy.today
   }
   const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000)
   if (
@@ -15,7 +17,7 @@ export function formatDateLabel(timestamp: number): string {
     date.getMonth() === yesterday.getMonth() &&
     date.getDate() === yesterday.getDate()
   ) {
-    return "Yesterday"
+    return copy.yesterday
   }
   const day = date.getDate().toString().padStart(2, "0")
   const month = date.toLocaleString("en-US", { month: "long" })

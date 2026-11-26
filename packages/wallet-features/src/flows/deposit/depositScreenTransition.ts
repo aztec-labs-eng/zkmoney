@@ -2,6 +2,7 @@
 import type { Hex } from "viem"
 import {
   permittedAccount,
+  type DepositTokenOption,
   type SavedL1Wallet,
   type UnresolvedSend,
 } from "@obsidion/front-core/headless"
@@ -54,6 +55,8 @@ export interface DepositScreenState {
   startHandled?: string
   /** Over Home, the steps before the address sheet. */
   picking: "closed" | "privacy" | "coin"
+  /** The coin picked to deposit: its row's quote shows, and the sheet sends it. */
+  token: DepositTokenOption
   sheet?: DepositSheet
   /** The address sheet says the address was copied, until it waits for the funds. */
   copied: boolean
@@ -84,6 +87,7 @@ export type DepositScreenEvent =
   /** The open modal now sends from `saved`, or from an account no saved wallet names. */
   | { type: "sender"; saved?: SavedL1Wallet }
   | { type: "picking"; step: DepositScreenState["picking"] }
+  | { type: "token"; token: DepositTokenOption }
   | { type: "open"; sheet: DepositSheet }
   /** Closes `kind` when it is the sheet showing. */
   | { type: "shut"; kind: DepositSheet["kind"] }
@@ -112,7 +116,11 @@ export type DepositScreenEvent =
 /** The screen's state on its first showing. */
 export function depositScreenStart(
   start: DepositStart | undefined,
-  { picking, symbol, now }: { picking: DepositScreenState["picking"]; symbol: string; now: number },
+  {
+    picking,
+    token,
+    now,
+  }: { picking: DepositScreenState["picking"]; token: DepositTokenOption; now: number },
 ): DepositScreenState {
   const sheet: DepositSheet | undefined = start?.sent
     ? { kind: "sent", deposit: start.sent }
@@ -128,10 +136,11 @@ export function depositScreenStart(
     start,
     entry: start?.entry,
     picking,
+    token,
     sheet,
     copied: false,
     awaiting: start?.address === "waiting" || start?.address === "read-error",
-    sheetCoin: start?.address ? symbol : undefined,
+    sheetCoin: start?.address ? token.symbol : undefined,
     waits: { account: saved && { kind: "bridge", saved } },
     carried: start?.amount,
     funded: start?.funded,
@@ -154,6 +163,8 @@ export function depositScreenTransition(
       return s.entry ? { ...s, entry: { ...s.entry, saved: e.saved } } : s
     case "picking":
       return { ...s, picking: e.step }
+    case "token":
+      return { ...s, token: e.token }
     case "open":
       return { ...s, sheet: e.sheet }
     case "shut":
