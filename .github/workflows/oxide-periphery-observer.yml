@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Deploy target (iac/oxide-periphery/targets.json)
+        description: Deploy target (targets/<target>.json)
         required: true
         type: choice
         options: [dev, devnext, staging, prod]
@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           source "$DEPLOYER/bash/lib/targets.sh"
-          oxide=$(jq -er --arg target "$DEPLOY_TARGET" '.targets[$target].oxideEnvironment' "$targets_file")
+          oxide=$(oxide_environment "$DEPLOY_TARGET")
           echo "oxide_environment=$oxide" >> "$GITHUB_OUTPUT"
 
   release:

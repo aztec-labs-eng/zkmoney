@@ -18,7 +18,7 @@ The code is Oxide's deployer at c6806ecc: the app half that oxide#1678 deletes, 
 
 ## Deploy targets
 
-The deployer works in Oxide environments: profiles, seeds, Etherplan workspaces, mixers, salts, catalog and record prefixes, the app manifest's URL and the observer's `deployment.environment.name` keep the Oxide ID. Every AWS and GitHub resource is named after the wallet target that deploys the environment, which `iac/oxide-periphery/targets.json` maps to its Oxide environment and tier (`src/lib/targets.ts`, `bash/lib/targets.sh`). The workflows take the target and resolve the Oxide environment once, into `TARGET_ENVIRONMENT`:
+The deployer works in Oxide environments: profiles, seeds, Etherplan workspaces, mixers, salts, catalog and record prefixes, the app manifest's URL and the observer's `deployment.environment.name` keep the Oxide ID. Every AWS and GitHub resource is named after the wallet target that deploys the environment, whose `targets/<target>.json` names its Oxide environment and tier (`src/lib/targets.ts`, `bash/lib/targets.sh`). The workflows take the target and resolve the Oxide environment once, into `TARGET_ENVIRONMENT`:
 
 | Target | Oxide environment | Tier |
 | --- | --- | --- |

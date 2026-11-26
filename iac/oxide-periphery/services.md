@@ -2,7 +2,7 @@
 
 The [`oxide-periphery`](README.md) root also holds the target's resolver gateway, relayers, L1 observer and OTel collector, in the same state. [`services.tf`](services.tf) calls [`modules/oxide-periphery`](../modules/oxide-periphery/README.md) once, and [`releases.tf`](releases.tf) holds each service's release.
 
-[`targets.json`](targets.json) maps each wallet target to its Oxide environment and tier, and holds the facts and SSM path patterns the services use. The deployer and the workflows derive the same names from it. Every AWS name follows the target, so `dev` and `devnext` stay apart in one account. The Oxide environment stays on the metrics: every service sends it as `deployment.environment.name`, so oxide's alarm and dashboard queries keep working.
+Each target's [`targets/<target>.json`](../../targets/README.md) names its tier, its Oxide environment and the facts and SSM paths the services use. The deployer and the workflows read the same file. Every AWS name follows the target, so `dev` and `devnext` stay apart in one account. The Oxide environment stays on the metrics: every service sends it as `deployment.environment.name`, so oxide's alarm and dashboard queries keep working.
 
 ## What the services create
 
@@ -92,7 +92,7 @@ The observer's schedule is off for every target. At a target's switch-over, stop
 
 ## Check the root offline
 
-`tests/` plans the root against mocked providers with `terraform test`: the release records, and that the names the services derive from `targets.json` match the backend's own names in [`environment.tf`](environment.tf) and [`ssm-facts.tf`](ssm-facts.tf). `.github/scripts/tf-check.sh` runs it.
+`tests/` plans the root against mocked providers with `terraform test`: the release records, and that the names the services read from `targets/<target>.json` match the backend's own names in [`environment.tf`](environment.tf) and [`ssm-facts.tf`](ssm-facts.tf). `.github/scripts/tf-check.sh` runs it.
 
 ## Rehearse in dev
 

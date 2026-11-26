@@ -112,7 +112,7 @@ export function environmentFacts(environment: string | undefined): Profile {
   }
 }
 
-// The SSM root of the environment's target (iac/oxide-periphery/targets.json).
+// The SSM root of the environment's target (targets/<target>.json).
 export function environmentSsmRoot(environment: string): string {
   environmentFacts(environment);
   const root = targetPath(environment, 'ssmPath');

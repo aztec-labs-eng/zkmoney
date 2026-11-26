@@ -1,0 +1,16 @@
+{
+  "target": "devnext",
+  "tier": "dev",
+  "awsAccountId": "537528034684",
+  "awsRegion": "eu-west-2",
+  "network": "testnet",
+  "ssmPrefix": "/obsidion/dev",
+  "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
+  "domain": "devnext.dev.zk.money",
+  "zkmoneyApi": false,
+  "oxidePeriphery": {
+    "oxideEnvironment": "devnext",
+    "factsPath": "/obsidion/dev/facts/oxide-periphery/devnext",
+    "ssmPath": "/obsidion/dev/oxide-periphery/devnext"
+  }
+}

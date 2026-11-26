@@ -1,5 +1,6 @@
 {
   "target": "dev",
+  "tier": "dev",
   "awsAccountId": "537528034684",
   "awsRegion": "eu-west-2",
   "network": "testnet",
@@ -30,5 +31,10 @@
         }
       ]
     }
+  },
+  "oxidePeriphery": {
+    "oxideEnvironment": "v6-dev",
+    "factsPath": "/obsidion/dev/facts/oxide-periphery/dev",
+    "ssmPath": "/obsidion/dev/oxide-periphery/dev"
   }
 }

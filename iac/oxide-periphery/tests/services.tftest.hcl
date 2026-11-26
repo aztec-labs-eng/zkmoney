@@ -136,8 +136,8 @@ run "dev_names_match_the_backend" {
     values = { names = [], values = [] }
   }
   assert {
-    condition     = local.periphery.targets[var.environment].tier == local.tier && local.oxide_environment == "v6-dev"
-    error_message = "targets.json and environment.tf disagree on the tier, or the Oxide environment moved."
+    condition     = local.tier == "dev" && local.oxide_environment == "v6-dev"
+    error_message = "targets/<target>.json gives the target another tier or Oxide environment."
   }
   assert {
     condition     = alltrue([for fact in concat(values(aws_ssm_parameter.fact), values(aws_ssm_parameter.image_fact)) : startswith(fact.name, "${local.periphery_names.factsPath}/")])
@@ -171,8 +171,8 @@ run "devnext_names_match_the_backend" {
     values = { names = [], values = [] }
   }
   assert {
-    condition     = local.periphery.targets[var.environment].tier == local.tier && local.oxide_environment == "devnext"
-    error_message = "targets.json and environment.tf disagree on the tier, or the Oxide environment moved."
+    condition     = local.tier == "dev" && local.oxide_environment == "devnext"
+    error_message = "targets/<target>.json gives the target another tier or Oxide environment."
   }
   assert {
     condition     = alltrue([for fact in concat(values(aws_ssm_parameter.fact), values(aws_ssm_parameter.image_fact)) : startswith(fact.name, "${local.periphery_names.factsPath}/")])
@@ -206,8 +206,8 @@ run "staging_names_match_the_backend" {
     values = { names = [], values = [] }
   }
   assert {
-    condition     = local.periphery.targets[var.environment].tier == local.tier && local.oxide_environment == "v6-staging"
-    error_message = "targets.json and environment.tf disagree on the tier, or the Oxide environment moved."
+    condition     = local.tier == "staging" && local.oxide_environment == "v6-staging"
+    error_message = "targets/<target>.json gives the target another tier or Oxide environment."
   }
   assert {
     condition     = alltrue([for fact in concat(values(aws_ssm_parameter.fact), values(aws_ssm_parameter.image_fact)) : startswith(fact.name, "${local.periphery_names.factsPath}/")])
@@ -241,8 +241,8 @@ run "prod_names_match_the_backend" {
     values = { names = [], values = [] }
   }
   assert {
-    condition     = local.periphery.targets[var.environment].tier == local.tier && local.oxide_environment == "v6-prod"
-    error_message = "targets.json and environment.tf disagree on the tier, or the Oxide environment moved."
+    condition     = local.tier == "prod" && local.oxide_environment == "v6-prod"
+    error_message = "targets/<target>.json gives the target another tier or Oxide environment."
   }
   assert {
     condition     = alltrue([for fact in concat(values(aws_ssm_parameter.fact), values(aws_ssm_parameter.image_fact)) : startswith(fact.name, "${local.periphery_names.factsPath}/")])

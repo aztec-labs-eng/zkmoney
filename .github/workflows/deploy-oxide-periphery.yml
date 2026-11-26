@@ -1,6 +1,6 @@
 # Deploys zk.money's Oxide periphery for one deploy target (packages/tooling/l1-deployer/README.md): the Etherplan root,
 # its records, the resolver's bring-up and operator, and the app deployment and its manifest. The preflight resolves
-# the target's Oxide environment (iac/oxide-periphery/targets.json). Every job runs in the target's GitHub environment
+# the target's Oxide environment (targets/<target>.json). Every job runs in the target's GitHub environment
 # oxide-periphery-<target>, whose required reviewers hold each run until that target's switch-over
 # (iac/oxide-periphery/README.md). One concurrency group per target, so no two runs that apply iac/oxide-periphery or
 # the Etherplan root of a target overlap.
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Deploy target (iac/oxide-periphery/targets.json)
+        description: Deploy target (targets/<target>.json)
         required: true
         type: choice
         options: [dev, devnext, staging, prod]
@@ -110,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           source "$DEPLOYER/bash/lib/targets.sh"
-          oxide=$(jq -er --arg target "$DEPLOY_TARGET" '.targets[$target].oxideEnvironment' "$targets_file")
+          oxide=$(oxide_environment "$DEPLOY_TARGET")
           echo "oxide_environment=$oxide" >> "$GITHUB_OUTPUT"
           echo "TARGET_ENVIRONMENT=$oxide" >> "$GITHUB_ENV"
       - name: Init oxide submodule

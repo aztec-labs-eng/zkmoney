@@ -14,7 +14,7 @@ variable "tier" {
 }
 
 variable "ssm_prefix" {
-  description = "The target's SSM path, /obsidion/<tier>/oxide-periphery/<target> (targets.json ssmPath)."
+  description = "The target's SSM path, /obsidion/<tier>/oxide-periphery/<target> (targets/<target>.json oxidePeriphery.ssmPath)."
   type        = string
 }
 

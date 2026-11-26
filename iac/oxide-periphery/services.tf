@@ -1,13 +1,12 @@
-# The resolver gateway, relayers, L1 observer and OTel collector of this target (services.md). targets.json maps
-# the target to its Oxide environment and holds the path patterns the deployer and the workflows also derive from.
+# The resolver gateway, relayers, L1 observer and OTel collector of this target (services.md). targets/<target>.json
+# names the target's Oxide environment and SSM paths, which the deployer and the workflows also read.
 # Every AWS name follows the target; metrics keep the Oxide environment.
 
 locals {
-  periphery         = jsondecode(file("${path.module}/targets.json"))
-  oxide_environment = local.periphery.targets[var.environment].oxideEnvironment
+  oxide_environment = local.target.oxidePeriphery.oxideEnvironment
   periphery_names = {
-    for key, pattern in local.periphery.names :
-    key => replace(replace(pattern, "<target>", var.environment), "<tier>", local.periphery.targets[var.environment].tier)
+    factsPath = local.target.oxidePeriphery.factsPath
+    ssmPath   = local.target.oxidePeriphery.ssmPath
   }
 
   zone_name = {

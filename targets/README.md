@@ -1,10 +1,12 @@
 # targets/ — non-secret deployment-target metadata
 
-One JSON file per legacy deploy target, read by `@obsidion/deployctl`. Playground deployments derive their identity from the deployment name; see the [runbook](../docs/named-deployments.md). Everything here is public-by-nature identity metadata — account IDs, region, chain, and SSM prefixes. Secrets never live here; they stay in SSM/Secrets Manager and are resolved at the consumption point.
+One JSON file per deploy target. `@obsidion/deployctl` reads `dev`, `staging` and `prod`. The Oxide periphery's Terraform root, its deployer and its workflows read every target with an `oxidePeriphery` entry, `devnext` included. Playground deployments derive their identity from the deployment name; see the [runbook](../docs/named-deployments.md). Everything here is public-by-nature identity metadata — account IDs, region, chain, and SSM prefixes. Secrets never live here; they stay in SSM/Secrets Manager and are resolved at the consumption point.
 
 | Field          | Meaning                                                                 |
 | -------------- | ----------------------------------------------------------------------- |
 | `target`       | Target name; must match the filename.                                   |
+| `tier`         | The tier the target lives in: its AWS account, SSM root and DNS zone. Each tier's own target has the tier's name; `devnext` lives in `dev`. |
+| `oxidePeriphery` | Optional. The target's Oxide periphery: `oxideEnvironment`, the Oxide deployment ID it deploys, which the deployer's profiles, seeds, Etherplan scopes, mixers and salts keep; and its SSM `factsPath` and `ssmPath`. `iac/oxide-periphery`, `packages/tooling/l1-deployer` and the periphery workflows read it. |
 | `awsAccountId` | The AWS account this target deploys into. `deployctl` refuses to dispatch when the ambient credentials belong to any other account. |
 | `awsRegion`    | Primary region (both targets are locked to eu-west-2).                  |
 | `network`      | Chain the target deploys contracts against: `testnet` or `mainnet`.     |
