@@ -16,6 +16,7 @@ names:
   - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
   - joe: &joe "U99474U9L"
   - sirasistant: &sirasistant "U04HT16PGP4"
+  - harryaztec: &harryaztec "U08TUE9K2N8"
 
 tests:
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
@@ -88,3 +89,10 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*joe]
+  # ZKM-2229: sipaClaim fails 3 times while PXE syncs, leaving the Crediting badge stuck for 300 s with no further L2
+  # blocks mined. Remove this entry once the spec passes 20 runs in a row on main with no flake post.
+  - regex: 'scripts/run_test\.sh packages/web-wallet e2e/bridge/(deposit|withdraw)\.spec\.ts'
+    error_regex: "getByText\\('Crediting', \\{ exact: true \\}\\)\\.visible\\(\\)"
+    retry: true
+    channel: *ci_channel
+    owners: [*harryaztec]
