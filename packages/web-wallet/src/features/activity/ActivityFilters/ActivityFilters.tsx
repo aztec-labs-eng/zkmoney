@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom"
 import {
   DateRangeFields,
   FilterChips,
@@ -79,9 +80,17 @@ export function ActivityFilters({
 }: ActivityFiltersProps) {
   const { filters, range } = draft
   const set = (next: Partial<Filters>) => onChange({ filters: { ...filters, ...next } })
+  const step = (next: FilterDraft) => {
+    flushSync(() => onChange(next))
+    const panel = document.getElementById(titleId)?.closest(".zkm-filter-panel")
+    const target = next.range
+      ? panel?.querySelector<HTMLElement>(".zkm-filter-panel__back")
+      : [...(panel?.querySelectorAll<HTMLElement>(".zkm-filter-chip") ?? [])].at(-1)
+    target?.focus()
+  }
   const openRange = () => {
     const picked: DateRange = filters.date && "from" in filters.date ? filters.date : {}
-    onChange({ filters, range: { picked, month: monthOfDay(picked.to ?? today) } })
+    step({ filters, range: { picked, month: monthOfDay(picked.to ?? today) } })
   }
 
   if (range) {
@@ -90,14 +99,14 @@ export function ActivityFilters({
       <FilterPanel
         title={copy.range.title}
         titleId={titleId}
-        onBack={() => onChange({ filters })}
+        onBack={() => step({ filters })}
         backLabel={copy.range.back}
         footer={
           <PrimaryGradientButton
             title={copy.range.apply}
             isDisabled={!from}
             onClick={() =>
-              from && onChange({ filters: { ...filters, date: { from, to: to ?? from } } })
+              from && step({ filters: { ...filters, date: { from, to: to ?? from } } })
             }
           />
         }
