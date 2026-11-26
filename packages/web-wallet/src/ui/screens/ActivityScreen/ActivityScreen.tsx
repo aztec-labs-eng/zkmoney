@@ -6,7 +6,6 @@ import {
   activityCsvFileName,
   transferPages,
   bestEffort,
-  formatDateLabel,
   mergedRows,
   savingsCsv,
   selectActivity,
@@ -14,6 +13,7 @@ import {
   type ActivityFilter,
   type TransferPages,
 } from "@obsidion/front-core"
+import { formatDateLabel } from "@obsidion/wallet-features/dateLabels"
 import { useStore } from "@obsidion/front-core/react"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"

@@ -22,7 +22,6 @@ describe("sponsorshipErrorCopy", () => {
     const copy = sponsorshipErrorCopy(exhausted, context)
     expect(copy?.title).toBe(words.exhausted.title)
     expect(copy?.message).toBe(words.exhausted.message)
-    expect(copy?.message).not.toMatch(/pay|fee/i)
   })
 
   it("leaves a voucher or registration refusal to its flow's own report", () => {

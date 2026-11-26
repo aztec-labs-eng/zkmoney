@@ -1,5 +1,6 @@
 /** The pieces every activity detail modal repeats: a timestamp label and a hash linked to its explorer. */
-import { formatDateLabel, formatTimeLabel, truncateMiddle } from "@obsidion/front-core"
+import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { ConfirmationSheetDetailRow, Icon } from "@obsidion/web-ds"
 import { sepolia } from "viem/chains"
 import type { WebWalletConfig } from "../config/env"

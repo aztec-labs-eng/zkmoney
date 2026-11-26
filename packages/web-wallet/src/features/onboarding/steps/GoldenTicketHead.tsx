@@ -86,7 +86,7 @@ type TicketProps = ComponentProps<typeof GoldenTicketHead> & { tag: string }
 /** The ticket itself, beside the form on a wide screen: what the link pays and the tag it names. */
 export function GoldenTicketArt(props: TicketProps) {
   return (
-    <div className="ww-ticket-step__art" data-testid="ticket-art" aria-hidden>
+    <div className="ww-ticket-step__art" aria-hidden>
       <GoldenTicket {...props} />
     </div>
   )

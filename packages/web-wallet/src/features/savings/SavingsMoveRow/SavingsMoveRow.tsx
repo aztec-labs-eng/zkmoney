@@ -1,12 +1,12 @@
 import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
-import {
-  savingsMoveLabel,
-  type HoldingPrice,
-  type MoveDirection,
-  type MoveRecord,
-  type MoveState,
-  type SavingsMoveEta,
+import type {
+  HoldingPrice,
+  MoveDirection,
+  MoveRecord,
+  MoveState,
+  SavingsMoveEta,
 } from "@obsidion/front-core"
+import { savingsMoveLabel } from "@obsidion/wallet-features/savings/savingsMoveLabel"
 import { fmt } from "../../../lib/fmt"
 import { rowTimestamp, shortL1Addr, usdAtomicFloor } from "../../../ui/format"
 import shared from "@obsidion/wallet-features/savings/savingsMove.copy"

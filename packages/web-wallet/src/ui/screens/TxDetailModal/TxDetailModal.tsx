@@ -20,10 +20,10 @@ import {
   bestEffort,
   operationIndex,
   paylinkRowView,
-  truncateMiddle,
   type PaylinkRowStatusLabel,
   withOperation,
 } from "@obsidion/front-core"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { useStore } from "@obsidion/front-core/react"
 import {
   ConfirmationSheetDetailRow,

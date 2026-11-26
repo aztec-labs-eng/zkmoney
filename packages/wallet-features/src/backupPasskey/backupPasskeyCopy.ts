@@ -134,8 +134,6 @@ export const costCopy = {
   withdrawalFee: "Withdrawal fee",
   // Proposed.
   accountChangeFee: "Account change fee",
-  // Proposed: the sheet's, once the leftover is back.
-  returned: "Returned to your balance",
 }
 
 // Proposed: the part of the funding that comes back, on the intro and the pay step.
@@ -225,23 +223,6 @@ export const recoveryCopy = {
   nothingNew: "Nothing new at the deposit address.",
   nothingYet: "Nothing at the deposit address right now. This updates shortly.",
   done: "Done",
-  /** The funding's Activity sheet, which sends the user to the card. */
-  activity: {
-    // Proposed: the sheet's lines for each state.
-    line: {
-      held: "This backup was not added. Its funding is safe at the deposit address until you recover it.",
-      sent: "Recovery sent. It lands in a few minutes.",
-      recovered: "This backup was not added. Your funds were sent back to Ethereum.",
-      unread: "Whether this backup was added is not known yet. Passkeys shows where it stands.",
-    },
-    // Proposed: titles a stopped add's row and sheet.
-    notAdded: "Backup passkey not added",
-    // Proposed.
-    sentBack: "Sent back",
-    recoveryTx: "Recovery tx",
-    // Proposed.
-    openPasskeys: "Open Passkeys",
-  },
 }
 
 /** What each parked state says. Funding held at the deposit address shows on the recovery card. */

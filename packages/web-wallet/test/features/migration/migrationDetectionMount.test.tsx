@@ -434,7 +434,7 @@ async function render({ request = true } = {}) {
     root.render(
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <MigrationDetectionMount />
+          <MigrationDetectionMount transactions={() => null} />
         </MemoryRouter>
         <Status />
       </QueryClientProvider>,
@@ -2407,7 +2407,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
       root.render(
         <QueryClientProvider client={client}>
           <MemoryRouter>
-            <MigrationDetectionMount />
+            <MigrationDetectionMount transactions={() => null} />
           </MemoryRouter>
           <History />
         </QueryClientProvider>,
@@ -2616,7 +2616,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       root.render(
         <QueryClientProvider client={client}>
           <MemoryRouter>
-            <MigrationDetectionMount />
+            <MigrationDetectionMount transactions={() => null} />
           </MemoryRouter>
           <Status />
           <Waiting />
