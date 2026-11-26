@@ -5,7 +5,11 @@ import type { Address } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type SipaDeposit } from "@obsidion/front-core/headless"
 import { openStrandedRecoveryFlow } from "../../../src/flows/deposit/strandedRecoveryFlow"
-import type { StrandedSession, StrandedToken } from "../../../src/flows/deposit/strandedToken"
+import type {
+  OpenSourceChain,
+  StrandedSession,
+  StrandedToken,
+} from "../../../src/flows/deposit/strandedToken"
 
 const SIPA = `0x${"5a".repeat(20)}` as Address
 const TOKEN = `0x${"7c".repeat(20)}` as Address
@@ -16,15 +20,18 @@ const FOUND: StrandedToken = {
 }
 const ASKED = { sipa: SIPA, token: TOKEN, previousVersion: false }
 
+const OPENER: OpenSourceChain = async () => undefined as never
+
 function world(networkKnown = true) {
   const reads: { resolve(found: StrandedToken): void; reject(e: unknown): void }[] = []
   const read = vi.fn(
-    () => new Promise<StrandedToken>((resolve, reject) => reads.push({ resolve, reject })),
+    (..._args: unknown[]) =>
+      new Promise<StrandedToken>((resolve, reject) => reads.push({ resolve, reject })),
   )
   const flow = openStrandedRecoveryFlow({
     session: {} as StrandedSession,
     networkId: memoryStore<string | undefined>(networkKnown ? "sepolia" : undefined).readonly,
-    previousVersion: () => async () => undefined as never,
+    previousVersion: () => OPENER,
     read,
   })
   const modal = new AbortController()
@@ -54,6 +61,15 @@ describe("the stranded token check", () => {
     void flow.check(ASKED)
     expect(flow.state.get()).toEqual({ checking: true })
     expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it("looks on the previous version only when asked", () => {
+    const current = world()
+    void current.flow.check(ASKED)
+    const previous = world()
+    void previous.flow.check({ ...ASKED, previousVersion: true })
+    expect(current.read.mock.calls[0]![4]).toBeUndefined()
+    expect(previous.read.mock.calls[0]![4]).toBe(OPENER)
   })
 
   it("checks nothing before the network is known", async () => {
