@@ -26,7 +26,7 @@ import {
 } from "@obsidion/front-core"
 import { useTagPresentationPending } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { openedSession, useSession } from "../../session/session"
+import { useOpenSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { nextTheme, type Theme } from "../../platform/storage/theme"
 import { ScannerModal } from "../../features/scan/ScannerModal"
@@ -41,7 +41,7 @@ import { usePhoneLayout } from "../usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
-import { isDemoMode } from "../../dev/demoFlag"
+import { useDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
@@ -60,7 +60,7 @@ import { activePath } from "./activePath"
  */
 export function AppShell({ notice }: { notice?: ReactNode }) {
   // Every route reads the session, which boot opens before the first render.
-  const open = useStore(openedSession) !== null
+  const open = useOpenSession() !== null
   return (
     <ShellRoot>
       {notice}
@@ -114,8 +114,13 @@ const navItems = (items: NavItem[], savings: boolean) =>
 /** How far the page slides under the phone header before its glass is whole. */
 const GLASS_RAMP = 24
 /** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw", "/games"])
+const ACTIVATION_GATED: ReadonlySet<string> = new Set([
+  "/deposit",
+  "/send",
+  REQUESTS_PATH,
+  "/withdraw",
+  "/games",
+])
 /**
  * Nav items that start an action. A press on one never waits in the upgrade sheet: its route, or each
  * way out of the Send picker, waits for the check.
@@ -152,6 +157,7 @@ export function SidebarLayout({
   mobilePageHeaderPaths?: readonly string[]
   enablePhoneScan?: boolean
 }) {
+  const demoMode = useDemoMode()
   const navigate = useNavigate()
   const location = useLocation()
   const session = useSession()
@@ -161,7 +167,7 @@ export function SidebarLayout({
   const { passkeyMap } = useStore(session.device)
   const tagPending = useTagPresentationPending(session)
   const awaitingActivation = useRegistrationDepositOwed(session)
-  const guard = useActionGuard(session, isDemoMode())
+  const guard = useActionGuard(session, session.page.demo.active())
   // An unpicked drawn tag is never shown: no account button and no share.
   const unpicked = useTagUnpicked(session)
   const active = activePath(location.pathname)
@@ -176,7 +182,7 @@ export function SidebarLayout({
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked =
-    useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || isDemoMode()
+    useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || demoMode.active()
   const savings = useSavingsAvailable(session)
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =

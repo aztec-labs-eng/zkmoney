@@ -69,10 +69,12 @@ const OXIDE_MANIFEST = {
   ],
 }
 
-/** The production profile and its manifest. */
+const PROFILE_URL = "https://cdn.example/profiles/v6/current.json"
+
+/** The profile and its manifest. */
 const fakeFetch = (async (input: string | URL) => {
   const url = String(input)
-  if (url.endsWith("/profiles/v6/current.json")) return Response.json(PROFILE)
+  if (url === PROFILE_URL) return Response.json(PROFILE)
   if (url === MANIFEST) return Response.json(OXIDE_MANIFEST)
   return new Response("", { status: 404 })
 }) as typeof globalThis.fetch
@@ -106,11 +108,21 @@ function fakeL1(state: { head: bigint; donations: bigint[] }) {
 }
 
 describe("the card's source", () => {
-  it("reads the token's decimals, and spans a million blocks per read on its gateway", async () => {
-    const gateway = fakeL1({ head: DEPLOYED + 2_500_000n + SETTLED_BLOCKS, donations: [] })
-    const source = await cardSource(LINK, { fetch: fakeFetch, l1: gateway.l1 })
+  it("reads in 10,000-block spans through the build's RPC, else the profile's", async () => {
+    const gateway = fakeL1({ head: DEPLOYED + 25_000n + SETTLED_BLOCKS, donations: [] })
+    const rpcs: string[] = []
+    const source = await cardSource(LINK, PROFILE_URL, {
+      fetch: fakeFetch,
+      l1: (url) => (rpcs.push(url), gateway.l1),
+    })
     expect(source.decimals).toBe(6)
     await source.total()
     expect(gateway.ranges).toHaveLength(3)
+    await cardSource(LINK, PROFILE_URL, {
+      l1RpcUrl: "https://keyed.example",
+      fetch: fakeFetch,
+      l1: (url) => (rpcs.push(url), gateway.l1),
+    })
+    expect(rpcs).toEqual([PROFILE.versions["0.0.1"].l1RpcUrl, "https://keyed.example"])
   })
 })

@@ -443,8 +443,7 @@ const isPaidLink = (r: PaymentRequest) =>
   r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled"
 
 // A refund is not a movement of its own: the creator's PAY row carries the round trip.
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const VISIBLE_ACTIONS = new Set<string>([
+const VISIBLE_ACTIONS: ReadonlySet<string> = new Set([
   "send",
   "receive",
   "faucet",

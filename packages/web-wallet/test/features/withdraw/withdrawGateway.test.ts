@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeExecutors, fakeReads } from "../../support/fakeReads"
-import { testPage, testCore } from "../../support/page"
+import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -110,16 +110,14 @@ const D120 = parseUnits("120", 18)
 const { burnContext, planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 )
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 beforeEach(() => {
   const page = testPage(fakeAuth())
   Object.assign(page.chain, reads)
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
   Promise.all(

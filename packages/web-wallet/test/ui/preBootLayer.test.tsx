@@ -5,13 +5,12 @@
  */
 import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import { act, StrictMode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it } from "vitest"
 import { peekClaimStash } from "@obsidion/front-core"
-import { originWasFresh } from "../../src/platform/storage/freshOrigin"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { PreBootLayer } from "../../src/ui/PreBootLayer"
-import { testPage } from "../support/page"
+import { pageRoot, testPage } from "../support/page"
 
 /**
  * A link made before short links, the whole link in its fragment: `encodePaylinkInline` of secret 7,
@@ -27,13 +26,11 @@ const SHORT = encodeLinkFragment(
 
 let root: Root
 
-beforeEach(async () => {
-  // jsdom has no OPFS, so the origin holds no wallet database.
-  expect(await originWasFresh()).toBe(true)
+beforeEach(() => {
   const host = document.createElement("div")
   host.id = "pre-boot"
   document.body.append(host)
-  root = createRoot(document.body.appendChild(document.createElement("div")))
+  root = pageRoot(document.body.appendChild(document.createElement("div")))
 })
 
 afterEach(async () => {
@@ -49,6 +46,8 @@ it.each([
 ])("$link opens the wallet on $opens", async ({ fragment, opens, stashed }) => {
   history.replaceState(null, "", `/link#${fragment}`)
   const page = testPage()
+  // jsdom has no OPFS, so the origin holds no wallet database.
+  expect(await page.freshOrigin.check()).toBe(true)
   await act(async () => {
     root.render(
       <StrictMode>

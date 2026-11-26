@@ -65,7 +65,6 @@ import {
   type SponsoredTeeOperationArgs,
 } from "../tee/sponsoredTeeOperation.js"
 import { buildTokenOperationCall } from "../tee/tokenOperationCall.js"
-import { TokenService } from "../token/TokenService.js"
 import { buildTransferMetaForSend } from "../token/transferMeta.js"
 import {
   BET_PLAY,
@@ -210,7 +209,7 @@ async function tokenAt(deps: DoublerReadDeps, address: AztecAddress): Promise<Co
   await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, () =>
     Promise.resolve(artifact),
   )
-  await TokenService.ensureImmutablesStored(wallet, contractService, address)
+  await wallet.ensureTokenImmutablesStored(contractService, address)
   return Contract.at(address, artifact, wallet)
 }
 
@@ -447,7 +446,10 @@ export async function createDoublerClient(
     return configRead
   }
 
-  const maxTransfer = once(async () => TokenService.maxNoteAmountOf((await readConfig()).token))
+  const maxTransfer = once(async () => {
+    const source = wallet.tokenImmutables
+    return source ? BigInt((await source((await readConfig()).token)).maxNoteAmount) : undefined
+  })
 
   const tokenContract = (): Promise<Contract> => {
     tokenRead ??= readConfig().then(({ token }) => tokenAt(deps, token))

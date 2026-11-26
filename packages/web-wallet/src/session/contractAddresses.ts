@@ -51,6 +51,7 @@ const OXIDE_CHAIN = {
   sipaFactory: "L1",
   sipaResolver: "L1",
   resolverProofVerifier: "L1",
+  resolverOperator: "L1",
   depositSIPAImplementation: "L1",
   registrationSIPAImplementation: "L1",
   forwardingTable: "L1",

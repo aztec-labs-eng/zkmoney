@@ -72,7 +72,7 @@ import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
 import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
 import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
-import { isDemoMode } from "../../../dev/demoFlag"
+import { useDemoMode } from "../../../dev/demoFlag"
 import iosApp from "../../../assets/home/ios-app.webp"
 import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
@@ -119,7 +119,7 @@ const QUICK_SLIDES = [
 function QuickActions() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, isDemoMode())
+  const guard = useActionGuard(session, session.page.demo.active())
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable(session) === true
   const savings = useSavings(session)
@@ -283,9 +283,9 @@ function Home() {
 
   const balance = useStore(useSession().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
-  const oldHoldings = useOldVersionHoldings(useSession(), isDemoMode())
+  const oldHoldings = useOldVersionHoldings(useSession(), useDemoMode().active())
   const address = useStore(identity, (s) => s.value?.address)
-  const lock = useUpgradeLock(useSession(), address, isDemoMode())
+  const lock = useUpgradeLock(useSession(), address, useDemoMode().active())
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
   const savingsFrozen = frozen && lock.savings !== undefined
@@ -308,7 +308,7 @@ function Home() {
     | "calculator"
     | null
   >(null)
-  const guard = useActionGuard(session, isDemoMode())
+  const guard = useActionGuard(session, session.page.demo.active())
   const openMove = (direction: SavingsDirection, amount?: string) =>
     guard("savings", () =>
       setSheet(direction === "in" && amount !== undefined ? { amount } : direction),

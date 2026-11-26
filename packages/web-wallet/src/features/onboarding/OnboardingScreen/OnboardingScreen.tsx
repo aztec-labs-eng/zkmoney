@@ -260,7 +260,7 @@ export function OnboardingScreen({
   const pastUserVerified = useStore(pastUser.state, (p) => p.verified)
   const verifying = useStore(pastUser.state, (p) => p.open)
   // Embedded, the pill is in the host page's frame, out of reach of a prop.
-  useHoldEndpoints(s.inviteBusy)
+  useHoldEndpoints(rendered.page.endpointHolds, s.inviteBusy)
   useStore(rendered.registrations.view)
   const identityView = useStore(rendered.identity)
   const { passkeyMap } = useStore(device)

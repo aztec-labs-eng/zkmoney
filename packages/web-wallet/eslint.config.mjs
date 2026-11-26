@@ -10,6 +10,8 @@ export default migrated({
   // Direct storage access the slices have not removed yet: seedDemo.ts goes with ZKM-1625.
   storageBaseline: ["src/dev/seedDemo.ts"],
   browserStorage: ["src/dev/**/*.ts"],
+  // fakeL1Rpc.ts says beside its `globalThis.fetch` assignment why the demo patches the page's fetch.
+  moduleStateIgnores: ["src/dev/fakeL1Rpc.ts"],
   react: ["src/**/*.ts", "src/**/*.tsx"],
   views: ["src/**/*.tsx"],
   // Components that still hold text of their own, by the issue whose slice moves it into a copy file.

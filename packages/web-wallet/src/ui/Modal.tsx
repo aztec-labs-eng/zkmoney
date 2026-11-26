@@ -13,10 +13,10 @@ import {
   type SyntheticEvent,
 } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
-import { extensionAnswersPasskeys, onPasskeyRequest } from "@obsidion/passkey-web"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
+import { useDialogLayers, type DialogLayer, type DialogLayers } from "./dialogLayers"
 
 type ModalLifecycle = { suspend: () => void; resume: () => void }
 const SuspensionContext = createContext<{
@@ -53,31 +53,9 @@ export function ModalSuspension({
   return <SuspensionContext.Provider value={value}>{children}</SuspensionContext.Provider>
 }
 
-/**
- * An extension that answers WebAuthn inside the page (1Password, or Proton Pass through the wrapper
- * the page's lock kept aside) mounts its prompt in the topmost modal dialog. When that sheet
- * unmounts at hand-off the prompt goes with it before it can report closing, and the extension never
- * draws another: every later request hangs. While such a request is out, open sheets drop to
- * non-modal so the prompt mounts on the body.
- */
-type DialogLayer = { reopen: () => void }
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const layers = new Set<DialogLayer>()
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let nonModal = false
-
-if (typeof window !== "undefined") {
-  onPasskeyRequest((active, kept) => {
-    const next = active && (kept || extensionAnswersPasskeys())
-    if (next === nonModal) return
-    nonModal = next
-    // In show order, so reopened modals stack as they did.
-    for (const layer of [...layers]) layer.reopen()
-  })
-}
-
 /** Opens a sheet in the current mode; `aria-modal` follows, since a non-modal sheet leaves the page reachable. */
-function present(dialog: HTMLDialogElement) {
+function present(dialog: HTMLDialogElement, layers: DialogLayers) {
+  const nonModal = layers.nonModal()
   dialog.setAttribute("aria-modal", String(!nonModal))
   if (nonModal) dialog.show()
   else dialog.showModal()
@@ -201,6 +179,7 @@ function playClosing(dialog: HTMLDialogElement) {
 
 /** Native modal dialogs make the background inert and keep nested sheets in focus order. */
 function useDialogFocus() {
+  const layers = useDialogLayers()
   const suspension = useContext(SuspensionContext)
   const register = suspension?.register
   const overlay = useRef<HTMLDialogElement>(null)
@@ -269,8 +248,8 @@ function useDialogFocus() {
           cleanupCloseEvents.current += 1
           dialog.close()
         }
-        if (wasLowered) inPlace(dialog, () => present(dialog))
-        else present(dialog)
+        if (wasLowered) inPlace(dialog, () => present(dialog, layers))
+        else present(dialog, layers)
         if (returnFocus?.isConnected && dialog.contains(returnFocus))
           returnFocus.focus({ preventScroll: true })
         if (!returnFocus || !dialog.contains(document.activeElement)) focusDialogAfterOpen(dialog)
@@ -284,19 +263,19 @@ function useDialogFocus() {
         const focused = document.activeElement
         cleanupCloseEvents.current += 1
         dialog.close()
-        inPlace(dialog, () => present(dialog))
+        inPlace(dialog, () => present(dialog, layers))
         if (focused instanceof HTMLElement && dialog.contains(focused))
           focused.focus({ preventScroll: true })
       },
     }
-    layers.add(layer)
+    const remove = layers.add(layer)
     const unregister = register?.(lifecycle)
     if (!register) lifecycle.resume()
     return () => {
-      layers.delete(layer)
+      remove()
       unregister?.()
     }
-  }, [register])
+  }, [register, layers])
   return {
     overlay,
     closing,
@@ -304,6 +283,7 @@ function useDialogFocus() {
     paused,
     cleanupCloseEvents,
     suspended: suspension?.suspended ?? false,
+    layers,
   }
 }
 
@@ -332,7 +312,8 @@ export function ModalFrame({
   onAnimationEnd?: AnimationEventHandler<HTMLElement>
   children: ReactNode
 }) {
-  const { overlay, closing, opened, paused, cleanupCloseEvents, suspended } = useDialogFocus()
+  const { overlay, closing, opened, paused, cleanupCloseEvents, suspended, layers } =
+    useDialogFocus()
   const setOverlay = useCallback(
     (node: HTMLDialogElement | null) => {
       overlay.current = node
@@ -352,7 +333,7 @@ export function ModalFrame({
       !dialog.open &&
       !closing.current
     ) {
-      present(dialog)
+      present(dialog, layers)
       focusDialog(dialog)
     }
     // A replaced sequence card can remove the focused control without replacing the dialog.
@@ -418,7 +399,7 @@ export function ModalFrame({
           if (suspended || closing.current || !dialog.isConnected || dialog.open) return
           if (onClose) onClose()
           else {
-            present(dialog)
+            present(dialog, layers)
             focusDialog(dialog)
           }
         }}

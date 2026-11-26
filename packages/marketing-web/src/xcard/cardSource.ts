@@ -1,9 +1,9 @@
 /**
- * Where the card reads a donation link's total: the production config profile names the pinned
- * oxide deployment, whose withdrawal executors pay every donation out on Ethereum.
+ * Where the card reads a donation link's total: the tier's config profile names the pinned oxide
+ * deployment, whose withdrawal executors pay every donation out on Ethereum.
  */
 import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
-import { Network } from "@obsidion/core/constants"
+import type { Network } from "@obsidion/core/constants"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 import {
   donationSource,
@@ -13,10 +13,8 @@ import {
 } from "@obsidion/sdk/donation"
 import { createPublicClient, erc20Abi, http, type PublicClient } from "viem"
 
-const PROFILE_URL = "https://cdn.zk.money/profiles/v6/current.json"
-/** The profile's own L1 RPC refuses log reads this far back; this gateway serves any origin and a million blocks per read. */
-const L1_RPC_URL = "https://mainnet.gateway.tenderly.co"
-const L1_LOG_WINDOW = 1_000_000n
+/** The span most public RPCs allow one log read. */
+const LOG_WINDOW_BLOCKS = 10_000n
 
 export interface CardSource {
   /** The withdrawal token's decimals. */
@@ -29,18 +27,26 @@ export type CardL1 = Pick<PublicClient, "getBlockNumber" | "getLogs" | "readCont
 
 export async function cardSource(
   link: DonationLink,
-  deps: { fetch?: typeof fetch; l1?: CardL1 } = {},
+  profileUrl: string,
+  deps: {
+    /** The build's keyed L1 RPC, which serves logs back to the deployment; else the profile's. */
+    l1RpcUrl?: string
+    fetch?: typeof fetch
+    l1?: (url: string) => CardL1
+  } = {},
 ): Promise<CardSource> {
   const fetchImpl = deps.fetch ?? fetch
-  const { version } = resolveVersion(await fetchConfigProfile(PROFILE_URL, { fetchImpl }))
+  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
+  const { version } = resolveVersion(profile)
   const tuple = await loadOxideManifestTuple({
     manifestUrl: version.oxide.manifestUrl,
     portal: version.oxide.portal,
-    network: Network.MAINNET,
+    network: profile.network as Network,
     expectedGitSha: version.oxide.expectedGitSha,
     fetchImpl,
   })
-  const l1 = deps.l1 ?? createPublicClient({ transport: http(L1_RPC_URL) })
+  const rpcUrl = deps.l1RpcUrl || version.l1RpcUrl
+  const l1 = deps.l1?.(rpcUrl) ?? createPublicClient({ transport: http(rpcUrl) })
   const source = donationSource(tuple)
   const decimals =
     tuple.l2TokenImmutables?.decimals ??
@@ -49,6 +55,6 @@ export async function cardSource(
   return {
     decimals,
     total: () =>
-      (tally ??= donationTally(l1, source, link.recipient, { window: L1_LOG_WINDOW })).read(),
+      (tally ??= donationTally(l1, source, link.recipient, { window: LOG_WINDOW_BLOCKS })).read(),
   }
 }

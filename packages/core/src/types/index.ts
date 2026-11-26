@@ -241,6 +241,11 @@ export interface OxideEnvTuple {
   resolverProofVerifier?: string
   resolverGatewayUrl?: string
   /**
+   * The resolver operator's L1 record owner: the address that called `setResolverOperator`. Absent
+   * on manifests that predate it.
+   */
+  resolverOperator?: string
+  /**
    * The factory's SIPA implementation for each intent family. Every SIPA address commits to one, and the owner can
    * point an intent at a new one, so a SIPA records the implementation it was derived against.
    */
