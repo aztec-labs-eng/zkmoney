@@ -141,7 +141,7 @@ export function runServiceLoops(): void {
     loop.trigger().catch((err: unknown) => console.warn("[e2e-world] a service loop failed:", err))
 }
 
-/** The resolver (watcher, CCIP gateway and sweeps), its gateway at the resolver placeholder, its store in `dataDir`. */
+/** The resolver's CCIP gateway at the resolver placeholder, its nonce store in `dataDir`. */
 export async function startResolver(opts: { envFile: string; dataDir: string }): Promise<Service> {
   mkdirSync(opts.dataDir, { recursive: true })
   await trackLoops("resolver-service")
@@ -161,9 +161,8 @@ export async function startResolver(opts: { envFile: string; dataDir: string }):
     },
     async () => loadConfig(),
   )
-  const { ResolverService } = await import(join(dest, "resolver_service.js"))
-  const service = await ResolverService.create(config)
-  await service.start()
+  const { runGateway } = await import(join(dest, "gateway_runner.js"))
+  const service = await runGateway(config)
   return { name: "resolver", stop: () => service.stop() }
 }
 
