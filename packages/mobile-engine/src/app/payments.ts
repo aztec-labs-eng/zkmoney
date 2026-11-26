@@ -7,6 +7,8 @@ import {
   randomCodeRequestId,
   RequestLinkMintError,
   type OperationRecord,
+  type QueryEntry,
+  type QueryState,
   type ReadonlyStore,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
@@ -45,6 +47,11 @@ export interface PaymentsDeps {
   session: SendSession & CreateLinkSession
   /** Gives the Session's token what a payment needs and a balance read does not: its TEE signer. */
   prepare(): Promise<unknown>
+  /**
+   * Whether network fees are above what the ClaimFPC pays, from front-core's `highFees`. While they
+   * are, the node refuses every payment the ClaimFPC pays.
+   */
+  feesTooHigh: QueryEntry<boolean>
   /** Reads the account a name in its registered form is registered to. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** The account's name, which a payment carries and a request link asks for. */
@@ -71,6 +78,8 @@ export interface Payments {
   watch(txHash: string): Promise<Ending>
   /** The account's Operations still running, this page's or an earlier page's. */
   running: ReadonlyStore<readonly OperationRecord[]>
+  /** Whether network fees are above what the ClaimFPC pays, read every minute while subscribed. */
+  feesTooHigh: ReadonlyStore<QueryState<boolean>>
 }
 
 // ponytail: the app draws no token logo; the wallet token is a dollar.
@@ -107,6 +116,10 @@ export function openPayments(deps: PaymentsDeps): Payments {
    * reports.
    */
   const pay = async (flow: () => Promise<{ txHash: string }>): Promise<Paid<Sent>> => {
+    // The node would refuse it after the passkey and the proof. A failed read lets the node decide.
+    deps.feesTooHigh.refresh()
+    if (await bestEffort("unknown", deps.feesTooHigh.read()))
+      throw new WalletError("sponsorship.feesTooHigh", "network fees are above the ClaimFPC's cap")
     await deps.prepare()
     const before = operations.live.get()
     const flowEnded = new AbortController()
@@ -211,5 +224,6 @@ export function openPayments(deps: PaymentsDeps): Payments {
 
     watch: (txHash) => ended(txHash),
     running: operations.running,
+    feesTooHigh: deps.feesTooHigh,
   }
 }

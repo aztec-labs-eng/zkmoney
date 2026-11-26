@@ -60,6 +60,11 @@ export interface EngineAccount extends SignedInAccount {
   contacts?: EngineContacts
   /** Absent until the account's first payment. */
   payment?: EnginePayment
+  /**
+   * Network fees are above what the ClaimFPC pays, so the node would refuse a payment, and the page
+   * refuses one before its passkey. Absent while they are not, and until the page has read them.
+   */
+  feesTooHigh?: true
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */

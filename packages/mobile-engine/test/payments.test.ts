@@ -11,6 +11,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { describe, expect, it, vi } from "vitest"
 import { openPayments, type PaymentsDeps } from "../src/app/payments"
+import { feeCap } from "./support/feeCap"
 
 const SENDER = AztecAddress.fromStringUnsafe(`0x${"1a".repeat(32)}`)
 const BOB = `0x${"2b".repeat(32)}`
@@ -41,6 +42,7 @@ function payments(over: Partial<PaymentsDeps> = {}) {
     // These cases run no flow, so the Session holds only its operations.
     session: { operations } as unknown as PaymentsDeps["session"],
     prepare: () => Promise.resolve(),
+    feesTooHigh: feeCap(false),
     resolveTag: (tag) =>
       Promise.resolve(tag === "bob" ? resolved(BOB) : ({ status: "notFound" } as const)),
     tag: "ada",
@@ -117,6 +119,31 @@ describe("a payment's reply", () => {
     expect(await Promise.race([included, Promise.resolve("waiting")])).toBe("waiting")
     wallClock.set(NOW + 5 * 60_000)
     expect(await included).toBe("unknown")
+  })
+})
+
+describe("a payment while network fees are high", () => {
+  it.each(["send", "createPaylink"] as const)(
+    "refuses a %s before its passkey while fees are above the ClaimFPC's cap",
+    async (kind) => {
+      const prepare = vi.fn(() => Promise.resolve())
+      const { made, operations } = payments({ feesTooHigh: feeCap(true), prepare })
+      const paid =
+        kind === "send"
+          ? made.send({ amount: "1", tag: "bob" })
+          : made.createPaylink({ amount: "1" })
+      await expect(paid).rejects.toMatchObject({ code: "sponsorship.feesTooHigh" })
+      expect(prepare).not.toHaveBeenCalled()
+      expect(operations.live.get().size).toBe(0)
+    },
+  )
+
+  it("leaves a payment to the node when the fee read fails", async () => {
+    const { made } = payments({
+      feesTooHigh: feeCap(new Error("node unreachable")),
+      prepare: () => Promise.reject(new Error("prepared")),
+    })
+    await expect(made.send({ amount: "1", tag: "bob" })).rejects.toThrow("prepared")
   })
 })
 

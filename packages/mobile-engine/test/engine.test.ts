@@ -8,6 +8,7 @@ import {
   openDatabase,
   queries,
   type OperationRecord,
+  type QueryState,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
@@ -37,6 +38,7 @@ import type {
   EngineState,
   PasskeyAssertion,
 } from "../src/protocol"
+import { feeCap } from "./support/feeCap"
 import { read, registration } from "./support/passkeyAnswers"
 
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
@@ -85,6 +87,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
   watch: () => new Promise(() => {}),
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
+  feesTooHigh: memoryStore<QueryState<boolean>>({ status: "pending", refreshing: false }).readonly,
   close: () => {},
   ...over,
 })
@@ -361,6 +364,20 @@ describe("engine account", () => {
       .flatMap((state) => (state.signIn ? [state.signIn.step] : []))
       .filter((step, i, steps) => step !== steps[i - 1])
 
+  it("says while network fees are above what the ClaimFPC pays", async () => {
+    const fees = memoryStore<QueryState<boolean>>({ status: "pending", refreshing: true })
+    const page = (open = running(holding(account({ feesTooHigh: fees.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const said = () => page.states.at(-1)?.account?.feesTooHigh
+    await vi.waitFor(() => expect(page.states.at(-1)?.account?.address).toBe(ADDRESS))
+    expect(said()).toBeUndefined()
+    fees.set({ status: "ready", value: true, refreshing: false })
+    await vi.waitFor(() => expect(said()).toBe(true))
+    fees.set({ status: "ready", value: false, refreshing: false })
+    await vi.waitFor(() => expect(said()).toBeUndefined())
+  })
+
   it("posts where a sign-in asked during the boot stands, until its account opens", async () => {
     vi.useFakeTimers()
     let boot!: (wallet: BootedWallet) => void
@@ -517,6 +534,7 @@ describe("engine sign-in with a passkey that carries no tag", () => {
       // A request link runs no flow.
       session: { operations: {} } as PaymentsDeps["session"],
       prepare: () => Promise.resolve(),
+      feesTooHigh: feeCap(false),
       resolveTag: () => Promise.resolve({ status: "notFound" }),
       tag,
       networkId: ROLLUP,

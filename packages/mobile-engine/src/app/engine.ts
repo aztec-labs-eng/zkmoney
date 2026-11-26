@@ -261,6 +261,7 @@ export function createEngine(deps: EngineDeps): Engine {
     })
   const activity = listOf((held) => held.activity.list)
   const contacts = listOf((held) => held.contacts.list)
+  const fees = listOf((held) => held.feesTooHigh)
 
   const state = derived(
     [
@@ -275,8 +276,22 @@ export function createEngine(deps: EngineDeps): Engine {
       deps.lifecycle.busy,
       prefs,
       deps.payment.payment,
+      fees,
     ],
-    (booted, held, at, entering, read, complete, list, people, busy, set, paid): EngineState => ({
+    (
+      booted,
+      held,
+      at,
+      entering,
+      read,
+      complete,
+      list,
+      people,
+      busy,
+      set,
+      paid,
+      fee,
+    ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -307,6 +322,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
           ...(paid && { payment: paid }),
+          ...(fee?.status === "ready" && fee.value && { feesTooHigh: true as const }),
         },
       }),
       ...(busy && { busy }),

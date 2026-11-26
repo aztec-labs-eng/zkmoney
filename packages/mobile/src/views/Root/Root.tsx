@@ -29,6 +29,7 @@ import { BootScreen } from "../BootScreen/BootScreen"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
+import { FeesNotice } from "../FeesNotice/FeesNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
@@ -333,6 +334,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                     ) : (
                       <>
                         {engine.demo && <DemoNotice />}
+                        {account?.feesTooHigh && <FeesNotice />}
                         <PaymentNotice
                           payment={account?.payment}
                           activity={account?.activity}

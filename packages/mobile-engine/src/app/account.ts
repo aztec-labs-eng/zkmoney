@@ -256,6 +256,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       token: main,
       session,
       prepare: connected,
+      feesTooHigh: ctx.page.highFees.aboveCap,
       resolveTag,
       tag,
       networkId: wallet.networkId,
