@@ -353,7 +353,7 @@ const { platformStorage } = await import("../../../src/platform/storage/platform
 const lockPage = () => ({ config: h.config, platform: { storage: platformStorage } })
 const { loadRecords, selectEntry } = await import("@obsidion/front-core")
 /** The lock's reads, over the session's rotation marks. */
-const lockSession = () => ({ page: lockPage(), rotationMarks: useSession().rotationMarks })
+const lockSession = () => ({ page: lockPage(), rotationMarks: mockedSession().rotationMarks })
 const { ManifestUnavailableError } = await import(
   "@obsidion/wallet-features/flows/migration/freezeWatch"
 )
