@@ -1,5 +1,5 @@
 import type { NameClaimResponse } from "@obsidion/core/types"
-import type { RefusalState } from "../../identity/PasskeyRefusal"
+import type { RefusalState, RouteRefusal } from "../../identity/PasskeyRefusal"
 import type { TicketSignupAttempt } from "../../paylink/ticketSignupAccount"
 import type { ChosenTag } from "../../registration/signupStash"
 import type { OnboardingKeys } from "../../../session/account"
@@ -87,6 +87,8 @@ export interface SignupState {
   backupBusy?: boolean
   /** The backup the user just made was refused: it is in the sign-up passkey's own manager. */
   backupRefused?: boolean
+  /** The backup the user just made was refused for anything else: the refusal card shows. */
+  backupRefusal?: RouteRefusal
 }
 
 export type SignupEvent =
@@ -126,6 +128,7 @@ export type SignupEvent =
   | { type: "backupRefused" }
   | { type: "backupAdded"; passkey: SignupPasskey }
   | { type: "backupFailed"; error: unknown }
+  | { type: "backupRefusal"; refusal: RouteRefusal }
   /** `step` is where the screen goes next, so a sheet that stays up never closes between. */
   | { type: "accountDropped"; step?: Step }
 
@@ -242,15 +245,23 @@ export function signupTransition(s: SignupState, e: SignupEvent): SignupState {
     case "passkeyReady":
       return { ...s, ...OP_ENDED, step: "ready", rootPasskey: e.passkey, backupOffered: e.offered }
     case "backupPick":
-      return { ...s, step: "backup", backupRefused: false, modalError: undefined }
+      return {
+        ...s,
+        step: "backup",
+        backupRefused: false,
+        backupRefusal: undefined,
+        modalError: undefined,
+      }
     case "backupBusy":
       return {
         ...s,
         backupBusy: e.on,
-        ...(e.on ? { backupRefused: false, modalError: undefined } : {}),
+        ...(e.on ? { backupRefused: false, backupRefusal: undefined, modalError: undefined } : {}),
       }
     case "backupRefused":
       return { ...s, step: "backup", backupRefused: true }
+    case "backupRefusal":
+      return { ...s, step: "backup", backupRefusal: e.refusal }
     case "backupAdded":
       return { ...s, step: "accountReady", backupPasskey: e.passkey }
     case "backupFailed":
@@ -268,6 +279,7 @@ export function signupTransition(s: SignupState, e: SignupEvent): SignupState {
         backupOffered: undefined,
         backupPasskey: undefined,
         backupRefused: undefined,
+        backupRefusal: undefined,
         modalError: undefined,
         modalRefusal: undefined,
       }

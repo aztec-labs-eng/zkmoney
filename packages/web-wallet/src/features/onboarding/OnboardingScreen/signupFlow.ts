@@ -199,6 +199,7 @@ export interface OnboardingMock {
     | "backupPasskey"
     | "backupOffered"
     | "backupRefused"
+    | "backupRefusal"
     | "backupBusy"
     | "modalRefusal"
   >
@@ -974,6 +975,19 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       if (ran !== op || isPasskeyCancelled(err)) return
       if (err instanceof BackupPasskeyRefusedError && err.kind === "same-manager")
         return dispatch({ type: "backupRefused" })
+      // Any other refused backup shows the card a refused sign-up passkey shows.
+      if (err instanceof BackupPasskeyRefusedError) {
+        const provider = err.kind === "provider"
+        return dispatch({
+          type: "backupRefusal",
+          refusal: {
+            name: provider ? "UnsupportedProviderError" : err.name,
+            message: provider
+              ? [err.copy.fix, err.copy.cleanup].filter(Boolean).join(" ")
+              : err.message,
+          },
+        })
+      }
       io.fire("action_failed", { action: "add_backup_passkey", code: failureCode(err) })
       dispatch({ type: "backupFailed", error: err })
     } finally {

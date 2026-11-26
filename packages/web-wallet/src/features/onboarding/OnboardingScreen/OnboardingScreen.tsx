@@ -565,6 +565,11 @@ export function OnboardingScreen({
   // The sheet's button stays beside a refusal card only where it is not a second retry: the in-app
   // card borrows it as its retry, and a payment-link signup starts another passkey with it.
   const refusalKeepsActions = !!refusalRow?.retry && (inAppRefusal || fromPaylink)
+  // Elsewhere the card's one way on is the picker again, and nothing starts until a pick.
+  const refusalToPicker = step === "create" && !!modalRefusal && !inAppRefusal && !fromPaylink
+  // A phone-only refusal opens the picker on the phone, this computer a pick away.
+  const chooseAgain = () =>
+    flow.backToSheet(modalRefusal && leadsWithPhone(modalRefusal) ? "phone" : undefined)
 
   // The ceremony's own surface, shared by the terms sheet and the ticket signup's welcome step:
   // refusals and errors above, then the CTA or whatever the ceremony shows in its place.
@@ -604,7 +609,19 @@ export function OnboardingScreen({
           </p>
         )}
       {step === "create" && <IosFloorNotice />}
-      {step === "create" && modalRefusal && (
+      {refusalToPicker && (
+        <PasskeyRefusal
+          error={modalRefusal}
+          primary={{
+            title: copy.chooseAnother,
+            onClick: chooseAgain,
+            testId: "create-choose-again",
+          }}
+          reportContext="onboarding"
+          testId="create-refused"
+        />
+      )}
+      {step === "create" && modalRefusal && !refusalToPicker && (
         <PasskeyRefusal
           error={modalRefusal}
           // The sheet's own button is the in-app card's retry: it also restarts an interrupted
@@ -884,7 +901,13 @@ export function OnboardingScreen({
                 : copy.instantAccess
             }
             onClose={termsDismissible ? flow.closeToInvite : termsBusy ? closeBusySheet : undefined}
-            onBack={draftTag && termsDismissible ? flow.backFromTerms : undefined}
+            onBack={
+              refusalToPicker
+                ? chooseAgain
+                : draftTag && termsDismissible
+                ? flow.backFromTerms
+                : undefined
+            }
             // One thing at a time, as on the pending step: the terms stand aside while the passkey
             // runs, and come back under the deposit address the claim returns.
             payment={
@@ -948,9 +971,11 @@ export function OnboardingScreen({
         <BackupPickStep
           root={s.rootPasskey}
           refused={s.backupRefused === true}
+          refusal={s.backupRefusal}
           busy={s.backupBusy === true}
           onAdd={flow.addBackup}
           onBack={flow.backFromBackup}
+          onChooseAgain={flow.pickBackup}
           onClose={backupClose}
         />
       )}

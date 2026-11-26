@@ -1,6 +1,7 @@
 import { parseUnits } from "viem"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import {
+  BackupPasskeyRefusedError,
   currentUserAgentInfoSync,
   laptopCreationFor,
   NoPrfError,
@@ -54,6 +55,12 @@ const refused = () =>
     choice: "computer",
   } as const)
 
+/** A backup in a manager zk.money doesn't admit, as a Chrome profile's. */
+const providerRefused = () => ({
+  name: "UnsupportedProviderError",
+  message: new BackupPasskeyRefusedError("provider", { providerName: "Chrome" }).copy.fix,
+})
+
 const MOCKS = {
   "terms": { step: "terms", busy: false },
   "create": { step: "create", busy: false },
@@ -88,6 +95,11 @@ const MOCKS = {
     step: "backup",
     busy: false,
     state: { rootPasskey: SYNCED, backupOffered: true, backupRefused: true },
+  },
+  "backup-provider": {
+    step: "backup",
+    busy: false,
+    state: { rootPasskey: SYNCED, backupOffered: true },
   },
   "draft": { step: "invite", busy: false, state: { rootPasskey: ON_KEY, backupOffered: true } },
   "account-ready": {
@@ -202,6 +214,9 @@ export function mockOnboarding(): OnboardingMock | null {
     ...mock,
     ...(name === "passkey" && { sheet: mockSheet(q) }),
     ...(name === "refused" && { state: { modalRefusal: refused() } }),
+    ...(name === "backup-provider" && {
+      state: { rootPasskey: SYNCED, backupOffered: true, backupRefusal: providerRefused() },
+    }),
     handle: q.get("handle") ?? "honktheg00se",
     min: q.get("min") ? parseUnits(q.get("min")!, 18) : schedule.min,
     fee: q.get("fee") ? parseUnits(q.get("fee")!, 18) : schedule.fee,

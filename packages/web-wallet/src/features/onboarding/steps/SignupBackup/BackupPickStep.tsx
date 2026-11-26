@@ -9,6 +9,7 @@ import { InfoBox, SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { backupAddSheetOptions } from "../../../identity/backupAddOptions"
+import { PasskeyRefusal, type RouteRefusal } from "../../../identity/PasskeyRefusal"
 import { BackupPlaceChoices } from "../../../identity/BackupPlaceChoices"
 import { OnboardingCard } from "../../OnboardingCard"
 import type { SignupPasskey } from "../../OnboardingScreen/signupTransition"
@@ -24,21 +25,25 @@ function lead(root: SignupPasskey, manager: string | undefined): string {
 /**
  * A3: where the backup lives, before the account derives. A laptop picks another device; a phone
  * goes straight to its own prompt. A backup in the sign-up passkey's own manager comes back here,
- * refused.
+ * refused; any other refused backup shows the refusal card, whose one way on is the picker again.
  */
 export function BackupPickStep({
   root,
   refused,
+  refusal,
   busy,
   onAdd,
   onBack,
+  onChooseAgain,
   onClose,
 }: {
   root: SignupPasskey
   refused: boolean
+  refusal?: RouteRefusal
   busy: boolean
   onAdd: (choice?: BackupAddChoice) => void
   onBack: () => void
+  onChooseAgain: () => void
   onClose?: () => void
 }) {
   const { page } = useSession()
@@ -55,6 +60,21 @@ export function BackupPickStep({
   )
   const [picked, setPicked] = useState<BackupAddChoice>()
   const selected = picked ?? place?.selected
+  if (refusal)
+    return (
+      <OnboardingCard className="ww-modal--create" onBack={onChooseAgain} onClose={onClose}>
+        <PasskeyRefusal
+          error={refusal}
+          primary={{
+            title: copy.backup.chooseAnother,
+            onClick: onChooseAgain,
+            testId: "signup-backup-choose-again",
+          }}
+          reportContext="onboarding"
+          testId="signup-backup-refusal"
+        />
+      </OnboardingCard>
+    )
   return (
     <OnboardingCard
       className="ww-modal--create"

@@ -34,6 +34,8 @@ export default {
     refusedBody: "That's where your sign-up passkey already is. Pick somewhere else.",
     anotherKey: "Another security key",
     add: "Add backup passkey",
+    // Proposed copy, pending review: the refusal card's way back to the picker.
+    chooseAnother: "Choose another place",
   },
   accountReady: {
     title: "Your account is ready",
