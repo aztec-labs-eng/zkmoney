@@ -68,7 +68,7 @@ const gadgetFields = [
   'depositSubsidy',
 ] as const;
 
-// The URL of an environment's bridges file, under the public site that its profile names.
+// The URL of an environment's bridges file, under its target's oxidePeriphery.bridgeSite.
 export function bridgesFileUrl(site: string): string {
   return new URL('bridges/releases.json', stringField(site, 'Oxide site', /^https:\/\/[^@]+\/$/)).href;
 }

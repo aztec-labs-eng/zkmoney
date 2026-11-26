@@ -453,7 +453,7 @@ export function convertRecords(
 }
 
 // convert_oxide_records EXPORT_FILE OUTPUT_FILE. Offline but for read-only chain calls (ETH_RPC_URL) and the bridges
-// file that the environment's profile names (or OXIDE_BRIDGES_FILE, a saved copy of it).
+// file under the target's oxidePeriphery.bridgeSite (or OXIDE_BRIDGES_FILE, a saved copy of it).
 export function convertOxideRecords(args: string[]): void {
   const [input, output, ...extra] = args;
   requireValue(input && output && extra.length === 0, 'usage: convert_oxide_records EXPORT_FILE OUTPUT_FILE');
