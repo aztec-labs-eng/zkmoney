@@ -1,8 +1,8 @@
 import { memoryStore, type QueryState, type ExecutorTerms } from "@obsidion/front-core"
 import { DEMO_WITHDRAWAL_FEE, DEMO_WITHDRAWAL_FEE_BENEFICIARY } from "../../../src/dev/fakeL1Rpc"
-import * as actual from "../../../src/features/withdraw/withdrawQuote"
+import * as actual from "../../../src/ui/withdraw/withdrawQuote"
 import { fixtureState } from "./control"
-export * from "../../../src/features/withdraw/withdrawQuote"
+export * from "../../../src/ui/withdraw/withdrawQuote"
 const executor = memoryStore<QueryState<ExecutorTerms>>({
   status: "ready",
   value: { fee: DEMO_WITHDRAWAL_FEE, beneficiary: DEMO_WITHDRAWAL_FEE_BENEFICIARY },

@@ -3,10 +3,11 @@
  * the guard is pinned here.
  */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { startTabBoundOperation, testSession } from "../support/operations"
-import { BakedProfileNotice } from "../../src/ui/ConfigNotice"
+import { pageRoot } from "../support/page"
+import { BakedProfileNotice } from "../../src/ui/shell/ConfigNotice"
 
 let container: HTMLDivElement
 let root: Root
@@ -14,7 +15,7 @@ let root: Root
 beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(async () => {

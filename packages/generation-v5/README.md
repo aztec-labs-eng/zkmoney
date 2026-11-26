@@ -32,6 +32,6 @@ A push to `main` or `v6` that changes the bundle publishes it to the `source-gen
 
 ## Discover retired resolver senders
 
-The host reads complete `ResolverOperatorUpdated` entries from the source metadata registry. It selects the source forwarding table and gateway, then applies the operator trust policy. It passes every distinct historical sender from that operator to the v5 bundle. The bundle registers those senders before it reads SIPA notifications. It does not read current operator storage or substitute the destination sender.
+The host reads complete `ResolverOperatorUpdated` entries from the source metadata registry. A v5 manifest names no `resolverOperator`, so the host takes the one operator whose record matches the source's forwarding table and gateway URL, and fails when more than one does. It passes every distinct sender that operator published for the table, under any gateway URL, to the v5 bundle. The bundle registers those senders before it reads SIPA notifications. It does not read current operator storage or substitute the destination sender.
 
 Recovery requires RPC access to the complete source deployment window.

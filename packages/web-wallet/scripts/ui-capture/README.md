@@ -85,7 +85,7 @@ Set `camera: { "state": "live", "torch": true }` for a controlled torch-capable 
 
 ## Phone CSS conventions
 
-Phone means viewport width **≤640px**, expressed with ordinary `@media (max-width: 640px)` rules in `src/ui/shell.css`. The 960px onboarding and 1180px wider-layout cutovers retain their existing behavior. CSS custom properties are not used in media-query conditions.
+Phone means viewport width **≤640px**, expressed with ordinary `@media (max-width: 640px)` rules in `src/ui/shell/shell.css`. The 960px onboarding and 1180px wider-layout cutovers retain their existing behavior. CSS custom properties are not used in media-query conditions.
 
 Shared `--ww-safe-area-top`, `--ww-safe-area-right`, `--ww-safe-area-bottom`, and `--ww-safe-area-left` tokens read the browser's `env(safe-area-inset-*, 0px)` values. Each surface owns its own inset; do not add a body-level inset and then add it again to a fixed overlay. `viewport-fit=cover` is already declared in `index.html`.
 

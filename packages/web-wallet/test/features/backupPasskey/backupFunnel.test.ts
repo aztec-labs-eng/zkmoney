@@ -1,5 +1,6 @@
 /** The backup passkey funnel: each step an attempt reaches is reported once, from its saved record. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { testDemo } from "../../support/demo"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   createBackupFunnel,
@@ -12,11 +13,18 @@ import type { OpenEntryBlock } from "@obsidion/wallet-features/backupPasskey/bac
 import type { BackupAddState } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import type { PreviousMoveOutcome } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 import { createdRecord, sent as funding } from "../../support/backupAdd"
+import { currentSession } from "../../../src/session/currentSession"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-const { bindAnalyticsConsent } = await import("../../../src/lib/analytics")
-const { telemetry } = (await import("../../../src/app/browserHost")).browserHost()
+const { createAnalytics } = await import("../../../src/lib/analytics")
+const { captureLanding } = await import("../../../src/lib/trafficSource")
+const analytics = createAnalytics(captureLanding(), testDemo())
+const { telemetry } = (await import("../../../src/app/browserHost")).browserHost(
+  currentSession(),
+  analytics,
+  testDemo(),
+)
 const { backupTransitions, reportAddTapped, reportDelayed, reportMoveEnded, reportNudgeShown } =
   await import("@obsidion/wallet-features/flows/backupPasskey/backupFunnel")
 
@@ -29,7 +37,7 @@ const sent = () =>
   })
 
 beforeEach(() => {
-  bindAnalyticsConsent(() => true)
+  analytics.bindConsent(() => true)
   fetchSpy.mockClear()
 })
 

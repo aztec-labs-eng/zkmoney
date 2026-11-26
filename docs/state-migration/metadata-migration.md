@@ -6,7 +6,7 @@ title: Metadata Migration
 
 A metadata migration moves a registered account onto a new Oxide deployment: it writes the account's record to the destination's metadata registry and moves the account's funds off the retired source portal. The wallet runs it when the destination publishes `accountMetadataRegistry`, the registry the record update writes.
 
-sdk owns contract interaction, front-core owns the durable flow and its persistence, and web-wallet supplies browser signing, storage, locking and the migration dialog.
+sdk owns contract interaction, front-core owns the durable flow and its persistence, wallet-features owns the migration dialog's flow and its words, and web-wallet supplies browser signing, storage and locking and draws the dialog.
 
 ## Metadata update
 

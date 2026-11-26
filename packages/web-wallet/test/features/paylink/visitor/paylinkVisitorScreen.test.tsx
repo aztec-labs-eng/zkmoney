@@ -1,8 +1,18 @@
 // Guards: no signup or claim on an unread, failed or spent check or below the threshold; privacy.
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Root } from "react-dom/client"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest"
 import { peekTicketSignup, stashTicketSignup, TICKET_STASH_KEY } from "@obsidion/front-core"
+import type { Analytics } from "../../../../src/lib/analytics"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 
 /** Per-test voucher answer: undefined = the chain read is still in flight. */
@@ -18,9 +28,6 @@ const bell: {
   openEntry?: (entry: unknown) => (() => void) | null
   scope?: { entry: (entry: unknown) => boolean; operation: (id: string) => boolean }
 } = {}
-const fireEvent = vi.fn()
-const fireOnboardingEvent = vi.fn()
-const reportLanding = vi.fn()
 
 vi.mock("../../../../../wallet-features/src/flows/paylink/usePaylinkDeps", () => ({
   useLinkVoucher: () => voucher,
@@ -64,26 +71,25 @@ vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
   useLocation: () => ({ state: route.state }),
 }))
-vi.mock("../../../../src/features/paylink/ClaimProgressModal", () => ({
+vi.mock("../../../../src/ui/paylink/ClaimProgressModal", () => ({
   ClaimProgressModal: ({ record }: { record: { localId: string } }) => (
     <div data-testid="receipt">{record.localId}</div>
   ),
   hasClaimReceipt: (record: { phase: string }) => record.phase === "done",
 }))
-vi.mock("../../../../src/ui/NotificationsBell/NotificationsBell", () => ({
+vi.mock("../../../../src/ui/shell/NotificationsBell/NotificationsBell", () => ({
   NotificationsBell: (props: typeof bell) => {
     Object.assign(bell, props)
     return <div data-testid="bell" />
   },
 }))
-vi.mock("../../../../src/lib/analytics", () => ({ fireEvent, fireOnboardingEvent, reportLanding }))
 vi.mock("../../../../../wallet-features/src/flows/paylink/paylinkExit", () => ({
   cashOutLink: vi.fn(),
 }))
-vi.mock("../../../../src/ui/screens/WithdrawalDetailModal", () => ({
+vi.mock("../../../../src/ui/withdraw/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum", badge: "pending" }),
 }))
-vi.mock("../../../../src/features/onboarding/InvitationChrome", () => ({
+vi.mock("../../../../src/ui/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({
     actions,
     children,
@@ -97,7 +103,7 @@ vi.mock("../../../../src/features/onboarding/InvitationChrome", () => ({
     </div>
   ),
 }))
-vi.mock("../../../../src/features/onboarding/OnboardingScreen/OnboardingScreen", () => ({
+vi.mock("../../../../src/ui/onboarding/OnboardingScreen/OnboardingScreen", () => ({
   OnboardingScreen: ({
     inviteHeader,
     onExit,
@@ -113,7 +119,7 @@ vi.mock("../../../../src/features/onboarding/OnboardingScreen/OnboardingScreen",
     </div>
   ),
 }))
-vi.mock("../../../../src/features/paylink/ClaimToL1Modal", () => ({
+vi.mock("../../../../src/ui/paylink/ClaimToL1Modal", () => ({
   ClaimToL1Modal: ({
     onClose,
     onClaimInstead,
@@ -148,10 +154,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { PaylinkVisitorScreen } = await import(
-  "../../../../src/features/paylink/PaylinkVisitorScreen"
-)
-const { closeSession } = await import("../../../../src/session/session")
+const { PaylinkVisitorScreen } = await import("../../../../src/ui/paylink/PaylinkVisitorScreen")
+const { closeTestSession, pageRoot } = await import("../../../support/page")
+const { testAnalytics } = await import("../../../support/analytics")
 const { openTestSession } = await import("../../../support/session")
 
 /** Another link's ticket marker this tab still holds: only a clear drops it, only a stash replaces it. */
@@ -174,6 +179,8 @@ const link = (over: Record<string, unknown> = {}) =>
 
 let container: HTMLDivElement
 let root: Root
+let fireEvent: MockInstance<Analytics["fireEvent"]>
+const analyticsSpies: MockInstance[] = []
 
 beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -181,6 +188,13 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  const analytics = testAnalytics()
+  fireEvent = vi.spyOn(analytics, "fireEvent").mockImplementation(() => {})
+  analyticsSpies.push(
+    fireEvent,
+    vi.spyOn(analytics, "fireOnboardingEvent").mockImplementation(() => {}),
+    vi.spyOn(analytics, "reportLanding").mockImplementation(() => {}),
+  )
   sessionStorage.clear()
   tabStash.set(TICKET_STASH_KEY, STALE)
   spent.value = false
@@ -197,16 +211,17 @@ beforeEach(() => {
   bell.scope = undefined
   chain.now = 1_000
   // A visitor's session; the wallet is not up unless a test says so.
-  closeSession()
+  closeTestSession()
   openTestSession()
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  for (const spy of analyticsSpies.splice(0)) spy.mockRestore()
 })
 
 type Props = Parameters<typeof PaylinkVisitorScreen>[0]

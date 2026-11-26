@@ -9,6 +9,8 @@ import {
   type createSubscriptionChecks,
   type RailQuery,
   type RegistrationRecovery,
+  type ReadonlyStore,
+  type RegistrationAskFacts,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import { useState } from "react"
@@ -49,5 +51,7 @@ declare module "@obsidion/front-core/headless" {
     fundingTransfers: ReturnType<typeof fundingTransfers>
     railPending: RailQuery
     subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
+    /** What the open registration's ask is priced from; `selectRegistrationAsk` prices it. */
+    registrationAsk: ReadonlyStore<RegistrationAskFacts | null>
   }
 }

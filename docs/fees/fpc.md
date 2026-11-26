@@ -23,7 +23,7 @@ the scope of this document. See the
 [PasswordFPC contract](../../packages/contracts/contracts/fee_paying/password_fpc/src/main.nr).
 
 These files show how each mechanism is used:
-[web ClaimFPC onboarding](../../packages/web-wallet/src/features/registration/claimSponsorship.ts), the
+[web ClaimFPC onboarding](../../packages/front-core/src/engine/sponsorship/claimSponsorship.ts), the
 [account-service paymaster](../../packages/backend/account-service/src/services/paymaster/paymaster_service.ts),
 and the
 [SponsorFPC contract](../../packages/contracts/contracts/fee_paying/sponsor_fpc/src/main.nr).
@@ -76,7 +76,7 @@ and `railByName` resolves the name to the `rail_id` the entrypoints take. A name
 not offer fails loudly instead of producing a batch the FPC refuses. See
 [`railByName`](../../packages/sdk/src/feePaymentMethod/claimFpc/claimSponsoredCall.ts#L418),
 [the manifest shape](../../packages/sdk/src/feePaymentMethod/claimFpc/claimSponsoredCall.ts#L89), and
-[the wallet's declared names](../../packages/web-wallet/src/features/registration/rails.ts).
+[the wallet's declared names](../../packages/front-core/src/engine/sponsorship/rails.ts).
 
 ### 1.2 Entrypoints and gate dispatch
 
@@ -140,7 +140,7 @@ The sdk's sandbox suite covers the gate without a deployed portal: it sends the 
 an anvil EOA pinned as `name_portal_address`, and since the gate checks only the sender, an EOA is a
 faithful portal for it. See
 [`sendRegistrationMessage`](../../packages/sdk/test/utils/claimFpc/claimFpcFixture.ts#L132) and
-[`registrationRail.ts`](../../packages/web-wallet/src/features/registration/registrationRail.ts).
+[`registrationRail.ts`](../../packages/front-core/src/engine/sponsorship/registrationRail.ts).
 
 ### 1.5 General `sponsor` batches
 
@@ -298,7 +298,7 @@ The web wallet shows the registered-rail allowance under Settings > Sponsored tr
 - "Renewal status unknown" for a stored zero on a rail that refills;
 - "No sponsored transactions left" only for a stored zero on a rail that never refills.
 
-It states the configured allowance and refill period, but never a renewal date or countdown ([`sponsorship`](../../packages/front-core/src/core/sponsorship), [`features/allowance`](../../packages/web-wallet/src/features/allowance)).
+It states the configured allowance and refill period, but never a renewal date or countdown ([`sponsorship`](../../packages/front-core/src/core/sponsorship), [`ui/allowance`](../../packages/web-wallet/src/ui/allowance)).
 
 The sheet also splits the uses the current allowance has spent between the user's own batches and deposit-address broadcasts, most of which the SIPA pool sends in the background. Every sponsored batch replaces the user's SubscriptionNote, and the PXE keeps spent notes with the tx that wrote them, so the notes sharing the newest `refilled_at` are the current allowance's spends ([`readClaimFpcSubscriptionNotes`](../../packages/sdk/src/services/claimFpc/claimFpcSpends.ts)). A tx that also sent the user a `SIPA` event was a broadcast. Each note's drop in `uses` from the one before it is what that tx spent, because a batch that gifts a voucher spends two uses but leaves one note ([`allowanceUsage`](../../packages/front-core/src/core/sponsorship/allowanceUsage.ts)). A failed read hides the split and keeps the count. `refuel` spends no allowance.
 

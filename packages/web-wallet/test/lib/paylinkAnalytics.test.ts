@@ -3,6 +3,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { testDemo } from "../support/demo"
 import { Buffer } from "buffer"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { paylinkPh } from "@obsidion/front-core"
@@ -23,6 +24,13 @@ const PAYLOAD = {
   paylink_ph: "ab".repeat(32),
 } as const
 
+/** A page load's analytics over modules imported now, which read the API URL afresh. */
+async function pageAnalytics() {
+  const { createAnalytics } = await import("../../src/lib/analytics")
+  const { captureLanding } = await import("../../src/lib/trafficSource")
+  return createAnalytics(captureLanding(), testDemo())
+}
+
 describe("firePaylinkEvent", () => {
   it("does not fetch without consent, or without a URL", async () => {
     const fetchSpy = vi.fn()
@@ -31,8 +39,8 @@ describe("firePaylinkEvent", () => {
     // URL set, consent denied.
     vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
     vi.resetModules()
-    let a = await import("../../src/lib/analytics")
-    a.bindAnalyticsConsent(() => false)
+    let a = await pageAnalytics()
+    a.bindConsent(() => false)
     a.firePaylinkEvent(PAYLOAD)
     expect(fetchSpy).not.toHaveBeenCalled()
 
@@ -40,8 +48,8 @@ describe("firePaylinkEvent", () => {
     // may supply the URL, which would make this pass locally for the wrong reason.
     vi.stubEnv("VITE_ZKMONEY_API_URL", "")
     vi.resetModules()
-    a = await import("../../src/lib/analytics")
-    a.bindAnalyticsConsent(() => true)
+    a = await pageAnalytics()
+    a.bindConsent(() => true)
     a.firePaylinkEvent(PAYLOAD)
     expect(fetchSpy).not.toHaveBeenCalled()
   })
@@ -51,8 +59,8 @@ describe("firePaylinkEvent", () => {
     vi.stubGlobal("fetch", fetchSpy)
     vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
     vi.resetModules()
-    const a = await import("../../src/lib/analytics")
-    a.bindAnalyticsConsent(() => true)
+    const a = await pageAnalytics()
+    a.bindConsent(() => true)
 
     a.firePaylinkEvent(PAYLOAD)
 
@@ -79,8 +87,8 @@ describe("firePaylinkEvent", () => {
     vi.stubGlobal("fetch", fetchSpy)
     vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
     vi.resetModules()
-    const a = await import("../../src/lib/analytics")
-    a.bindAnalyticsConsent(() => true)
+    const a = await pageAnalytics()
+    a.bindConsent(() => true)
 
     const ph = await paylinkPh({ rollupAddress: ROLLUP, secret: KEY })
     a.firePaylinkEvent({ stage: "created", flavor: "direct", amount_bucket: "<10", paylink_ph: ph })
@@ -95,8 +103,8 @@ describe("firePaylinkEvent", () => {
   it("never throws or leaves an unhandled rejection", async () => {
     vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
     vi.resetModules()
-    const a = await import("../../src/lib/analytics")
-    a.bindAnalyticsConsent(() => true)
+    const a = await pageAnalytics()
+    a.bindConsent(() => true)
 
     vi.stubGlobal(
       "fetch",

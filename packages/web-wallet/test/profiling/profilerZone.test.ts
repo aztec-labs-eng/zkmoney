@@ -5,8 +5,11 @@
 // (vite.config.ts), and which no test can undo from the inside.
 import "zone.js"
 import { describe, expect, it } from "vitest"
-import { profiler } from "../../src/profiling"
+import { Profiler } from "../../src/profiling"
 import { zoneAvailable } from "../../src/profiling/context"
+
+/** The suite's profiler, as the panel builds one for its page. */
+const profiler = new Profiler()
 
 const later = <T>(value: T, ms = 5) => new Promise<T>((r) => setTimeout(() => r(value), ms))
 

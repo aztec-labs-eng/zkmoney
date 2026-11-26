@@ -6,11 +6,9 @@ import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import type { Address, PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  type Network,
   ensureContractRegisteredInPXE,
   fetchHistoricalSipaResolverOperators,
   getBroadcasterArtifact,
-  resolverSelectionPolicy,
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
@@ -52,7 +50,6 @@ export async function setupSipaDiscovery(deps: {
   scans: DeploymentScans
   publicClient: PublicClient
   tuple: OxideEnvTuple
-  network: Network
   /** Recovers all historical senders for the tuple's deployment. */
   historical?: boolean
   /**
@@ -69,7 +66,7 @@ export async function setupSipaDiscovery(deps: {
    */
   scanHead?: bigint
 }): Promise<SipaDiscoverySetup> {
-  const { pxe, node, publicClient, tuple, network } = deps
+  const { pxe, node, publicClient, tuple } = deps
   const { accountMetadataRegistry, portal, l2Broadcaster } = tuple
   if (!accountMetadataRegistry || !portal || !l2Broadcaster) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
@@ -85,8 +82,8 @@ export async function setupSipaDiscovery(deps: {
     throw new Error(`oxide manifest entry ${tuple.version} lacks forwardingTable`)
   const manifest = {
     forwardingTable: tuple.forwardingTable,
+    resolverOperator: tuple.resolverOperator,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
-    ...resolverSelectionPolicy(network),
   }
   const records = deps.historical
     ? await fetchHistoricalSipaResolverOperators(

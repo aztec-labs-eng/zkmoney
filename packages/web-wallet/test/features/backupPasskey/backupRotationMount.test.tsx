@@ -1,10 +1,10 @@
 /** Guards: the mount waits for the PXE, drives the account's rotation once, and no other's. */
 import { StrictMode, act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
-import { testPage } from "../../support/page"
+import { testPage, closeTestSession, openedTestSession, pageRoot } from "../../support/page"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 
 const boot = vi.hoisted(() => ({
@@ -13,10 +13,12 @@ const boot = vi.hoisted(() => ({
   made: undefined as unknown as ReturnType<typeof import("../../support/backupAdd").makeFlowDeps>,
 }))
 
-vi.mock("../../../src/ui/PxeBoot", () => ({ usePxeBoot: () => ({ bootStatus: boot.status }) }))
+vi.mock("../../../src/ui/shell/PxeBoot", () => ({
+  usePxeBoot: () => ({ bootStatus: boot.status }),
+}))
 
 import type { BackupFlowInput } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
-import { BackupRotationMount } from "../../../src/features/backupPasskey/BackupRotationMount"
+import { BackupRotationMount } from "../../../src/ui/backupPasskey/BackupRotationMount"
 import {
   OWNER,
   SIPA,
@@ -32,12 +34,11 @@ const flowDeps = vi.fn(async (_input: Omit<BackupFlowInput, "front">) => boot.ma
 
 /** The one-key account the test records' change was built over. */
 const ONE_KEY = word(10)
-const { closeSession, openedSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(() => openTestSession({ wallet: { tag: "wallet" } }).milestones.mark("firstBalance"))
-afterEach(closeSession)
+afterEach(closeTestSession)
 /** The open session's rotation driver, which the wallet's mount starts. */
-const sessionDriver = () => openedSession.get()!.rotationDriver
+const sessionDriver = () => openedTestSession()!.rotationDriver
 
 let root: Root
 let container: HTMLDivElement
@@ -69,13 +70,13 @@ beforeEach(async () => {
   })
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
-  openedSession.get()?.rotationDriver.stop()
+  openedTestSession()?.rotationDriver.stop()
   vi.clearAllMocks()
 })
 

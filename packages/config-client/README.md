@@ -6,7 +6,7 @@ The documents themselves, the dev server, and the publish tooling live in `packa
 
 ## Why it sits beside the layering chain, not in it
 
-The monorepo's chain is `core → contracts → sdk → front-core → web-wallet`, each layer free to import the ones below it. This package is **beside** that chain: it sits directly on `core` (plus zod), and nothing in the chain imports it.
+The monorepo's chain is `core → contracts → sdk → front-core → wallet-features → web-wallet`, each layer free to import the ones below it. This package is **beside** that chain: it sits directly on `core` (plus zod), and nothing in the chain imports it.
 
 That placement is load-bearing. `contracts` must stay ignorant of the profile vocabulary — `ContractService` takes a plain `ContractServiceConfig` snapshot that `@obsidion/core/types` declares, and `toContractServiceConfig` is the single place profile keys become that snapshot. The obvious home for a fetch client would be `front-core`, where every other HTTP client belongs, but `front-core` sits *above* `contracts`, so the contracts layer's own composition root could never reach it.
 
