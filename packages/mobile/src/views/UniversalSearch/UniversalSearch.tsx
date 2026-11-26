@@ -1,12 +1,16 @@
 import type { ActivityItem, EngineContact, EngineReply } from "@obsidion/mobile-engine/protocol"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import copy from "@obsidion/wallet-features/search/search.copy"
+import { linkLike, searchResults, type SearchAction } from "@obsidion/wallet-features/search/search"
 import {
-  type Intent,
-  linkLike,
-  searchResults,
-  type SearchAction,
-} from "@obsidion/wallet-features/search/search"
+  enterTarget,
+  type Offer,
+  offersOf,
+  payeesOf,
+  recentFirst,
+  registryQuery,
+  registryRow,
+} from "@obsidion/wallet-features/search/searchView"
 import { useEffect, useState } from "react"
 import { Keyboard, ScrollView, StyleSheet } from "react-native"
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
@@ -38,6 +42,7 @@ const ICONS: Record<SearchAction, IconName> = {
   activity: "history-clock",
   settings: "settings",
 }
+const OFFER_ICONS: Record<Offer["kind"], IconName> = { send: ICONS.send, request: ICONS.receive }
 
 interface Props {
   engine: EngineClient
@@ -81,85 +86,58 @@ export function UniversalSearch({
 }: Props) {
   const [query, setQuery] = useState("")
   const [focused, setFocused] = useState(false)
-  const [reading, setReading] = useState<{ text: string; reply: EngineReply<"readScan"> }>()
+  const typed = query.trim() !== ""
   const now = Date.now()
-  const shown = query.trim()
+  const shown = typed
     ? activity.map((item) => ({ ...item, status: rowView(item).status?.label }))
     : []
-  const people = recent
-    ? [
-        ...recent.flatMap((tag) => contacts.filter((c) => c.tag === tag)),
-        ...contacts.filter((c) => !recent.includes(c.tag)),
-      ]
-    : contacts
-  const found = searchResults(query, { people, activity: shown }, now)
+  const found = searchResults(
+    query,
+    { people: recentFirst(contacts, recent), activity: shown },
+    now,
+  )
   const { intent } = found
-  const link = linkLike(query) ? query.trim() : undefined
-  const tagLike = intent?.tag !== undefined || query.trim().startsWith("@")
-  const matched = found.people.length + found.activity.length + found.actions.length > 0
-  // The registry is asked for a typed send's tag or one word, with or without its @.
-  const oneWord = !link && !/\s/.test(query.trim())
-  const lookupQuery = intent?.tag ?? (oneWord ? query : "")
-  const lookup = useTagLookup(engine, contacts, lookupQuery, ownTag)
+  const lookup = useTagLookup(engine, contacts, registryQuery(query, intent), ownTag)
+  const scanned = useScanned(engine, linkLike(query) ? query.trim() : undefined, contacts)
   const open = focused || query !== ""
   const frame = useSafeAreaFrame()
   const insets = useSafeAreaInsets()
 
   useEffect(() => onOpenChange(open), [open, onOpenChange])
 
-  useEffect(() => {
-    if (!link) return
-    let current = true
-    void engine.request("readScan", { text: link }).then((reply) => {
-      if (current) setReading({ text: link, reply })
-    })
-    return () => {
-      current = false
-    }
-  }, [engine, link])
-  const next = reading && reading.text === link ? afterScan(reading.reply, contacts) : undefined
+  const registered = lookup.kind === "add-offer" ? lookup.tag : undefined
+  const payees = intent
+    ? payeesOf(intent, { people: contacts, matches: found.people, recent, registered })
+    : []
+  const offers = intent ? offersOf(intent, payees, shownAmount(intent.amount)) : []
+  const matched = found.people.length + found.activity.length + found.actions.length > 0
+  const registry = registryRow({ query, intent, offered: offers.length > 0, matched, lookup })
 
   const leave = () => {
     setQuery("")
     setFocused(false)
     Keyboard.dismiss()
   }
-  // A typed tag names the contact it equals, else the registry's tag and the contacts it matches.
-  // A tag typed with its @ is exact, so the registry's tag comes first.
-  const exact = contacts.find((c) => c.tag === intent?.tag)
-  const registered = lookup.kind === "add-offer" ? [{ tag: lookup.tag }] : []
-  const named: Payee[] =
-    intent?.tag === undefined
-      ? recent
-        ? found.people
-        : []
-      : exact
-      ? [exact]
-      : query.includes(`@${intent.tag}`)
-      ? [...registered, ...found.people]
-      : [...found.people, ...registered]
-  const offers = intent ? offersOf(intent, named) : []
+  const leaveTo = (next: () => void) => {
+    leave()
+    next()
+  }
   const take = (offer: Offer) => {
     if (!intent) return
     leave()
     if (intent.kind === "send") onPay(offer.tag, intent.amount)
     else onRequest(intent.amount)
   }
-  const go = (scanned: ScanNext) => {
+  const go = (next: ScanNext) => {
     leave()
-    if (scanned.kind === "send") onSend(scanned.tag)
-    else if (scanned.kind === "contact") onOpen(scanned.contact)
+    if (next.kind === "send") onSend(next.tag)
+    else if (next.kind === "contact") onOpen(next.contact)
   }
-  // Enter pays only the tag typed, never a suggestion or a look-alike; every request row is alike.
-  const target = intent?.kind === "send" ? offers.find((o) => o.tag === intent.tag) : offers[0]
   const submit = () => {
+    const target = enterTarget(intent, offers)
     if (target) take(target)
-    else if (next?.kind === "send" || next?.kind === "contact") go(next)
+    else if (scanned?.kind === "send" || scanned?.kind === "contact") go(scanned)
   }
-  // The registry's row shows for a tag it found, a typed tag, or when nothing here matched; a word
-  // it lacks is no result.
-  const lookupShown = offers.length === 0 && (tagLike || !matched || lookup.kind === "add-offer")
-  const missing = lookup.kind === "none" || (lookup.kind === "not-found" && !tagLike)
 
   const results = open && (
     <ScrollView
@@ -172,64 +150,33 @@ export function UniversalSearch({
         <IntentRow
           key={offer.tag}
           announce={index === 0}
-          icon={offer.icon}
+          icon={OFFER_ICONS[offer.kind]}
           title={offer.title}
           subtitle={givenName({ tag: offer.tag, name: offer.name ?? "" })}
           onPress={() => take(offer)}
         />
       ))}
-      {next && <LinkRow next={next} onGo={go} />}
-      {!intent && found.people.length > 0 && <GroupLabel>{copy.sections.people}</GroupLabel>}
-      {!intent &&
-        found.people.map((contact) => (
-          <ContactItem
-            key={contact.tag}
-            contact={contact}
-            onPress={() => {
-              leave()
-              onOpen({ tag: contact.tag })
-            }}
-          />
-        ))}
-      {lookupShown && !link && !missing && (
-        <LookupRow
-          lookup={lookup}
-          onOpen={(person) => {
-            leave()
-            onOpen(person)
-          }}
+      {scanned && <LinkRow next={scanned} onGo={go} />}
+      {!intent && (
+        <PeopleSection
+          people={found.people}
+          onOpen={(contact) => leaveTo(() => onOpen({ tag: contact.tag }))}
         />
       )}
-      {lookupShown && !link && missing && !matched && (
-        <ListRow size="large" title={copy.noResults} announce />
+      {registry === "lookup" && (
+        <LookupRow lookup={lookup} onOpen={(person) => leaveTo(() => onOpen(person))} />
       )}
-      {found.activity.length > 0 && <GroupLabel>{copy.sections.activity}</GroupLabel>}
-      {found.activity.map((item) => (
-        <ActivityItemRow
-          key={item.id}
-          item={item}
-          now={now}
-          onOpen={(opened) => {
-            leave()
-            onDetail(opened)
-          }}
-        />
-      ))}
-      {found.actions.length > 0 && query.trim() !== "" && (
-        <GroupLabel>{copy.sections.actions}</GroupLabel>
-      )}
-      {found.actions.map((action) => (
-        <ListRow
-          key={action}
-          size="large"
-          leading={<Disc icon={ICONS[action]} tone="control" size={size.avatar} />}
-          title={copy.actions[action].title}
-          onPress={() => {
-            leave()
-            onAction(action)
-          }}
-        />
-      ))}
+      {registry === "noResults" && <ListRow size="large" title={copy.noResults} announce />}
+      <ActivitySection
+        items={found.activity}
+        now={now}
+        onOpen={(item) => leaveTo(() => onDetail(item))}
+      />
+      <PagesSection
+        actions={found.actions}
+        labelled={typed}
+        onOpen={(action) => leaveTo(() => onAction(action))}
+      />
     </ScrollView>
   )
 
@@ -249,6 +196,94 @@ export function UniversalSearch({
       disabled={disabled}
       results={results}
     />
+  )
+}
+
+/** What a pasted link or code opens, once the scanner's reader has read it. */
+function useScanned(
+  engine: EngineClient,
+  link: string | undefined,
+  contacts: readonly EngineContact[],
+): ScanNext | undefined {
+  const [reading, setReading] = useState<{ text: string; reply: EngineReply<"readScan"> }>()
+
+  useEffect(() => {
+    if (!link) return
+    let current = true
+    void engine.request("readScan", { text: link }).then((reply) => {
+      if (current) setReading({ text: link, reply })
+    })
+    return () => {
+      current = false
+    }
+  }, [engine, link])
+
+  if (!reading || reading.text !== link) return undefined
+  return afterScan(reading.reply, contacts)
+}
+
+function PeopleSection({
+  people,
+  onOpen,
+}: {
+  people: readonly EngineContact[]
+  onOpen(contact: EngineContact): void
+}) {
+  if (people.length === 0) return null
+  return (
+    <>
+      <GroupLabel>{copy.sections.people}</GroupLabel>
+      {people.map((contact) => (
+        <ContactItem key={contact.tag} contact={contact} onPress={() => onOpen(contact)} />
+      ))}
+    </>
+  )
+}
+
+function ActivitySection({
+  items,
+  now,
+  onOpen,
+}: {
+  items: readonly ActivityItem[]
+  now: number
+  onOpen(item: ActivityItem): void
+}) {
+  if (items.length === 0) return null
+  return (
+    <>
+      <GroupLabel>{copy.sections.activity}</GroupLabel>
+      {items.map((item) => (
+        <ActivityItemRow key={item.id} item={item} now={now} onOpen={onOpen} />
+      ))}
+    </>
+  )
+}
+
+/** The pages a query names. With no query, every page, under no heading. */
+function PagesSection({
+  actions,
+  labelled,
+  onOpen,
+}: {
+  actions: readonly SearchAction[]
+  labelled: boolean
+  onOpen(action: SearchAction): void
+}) {
+  if (actions.length === 0) return null
+  return (
+    <>
+      {labelled && <GroupLabel>{copy.sections.actions}</GroupLabel>}
+      {actions.map((action) => (
+        <ListRow
+          key={action}
+          size="large"
+          leading={<Disc icon={ICONS[action]} tone="control" size={size.avatar} />}
+          title={copy.actions[action].title}
+          onPress={() => onOpen(action)}
+        />
+      ))}
+    </>
   )
 }
 
@@ -277,24 +312,6 @@ function LinkRow({ next, onGo }: { next: ScanNext; onGo(next: ScanNext): void })
     case "problem":
       return <ListRow size="large" title={scanCopy.problem[next.problem]} announce />
   }
-}
-
-/** Whom a typed tag names: a contact, or a tag the registry found. */
-type Payee = { tag: string; name?: string }
-
-/** A row a typed send or request offers. A request makes a link anyone can pay, whoever it names. */
-type Offer = Payee & { icon: IconName; title: string }
-
-function offersOf({ kind, amount }: Intent, named: readonly Payee[]): Offer[] {
-  const shown = shownAmount(amount)
-  if (kind === "send") {
-    const title = (tag: string) => fmt(copy.send, { amount: shown, tag })
-    return named.map((to) => ({ ...to, icon: ICONS.send, title: title(to.tag) }))
-  }
-  if (named.length === 0)
-    return [{ tag: "", icon: ICONS.receive, title: fmt(copy.request, { amount: shown }) }]
-  const title = (tag: string) => fmt(copy.requestFrom, { amount: shown, tag })
-  return named.map((from) => ({ ...from, icon: ICONS.receive, title: title(from.tag) }))
 }
 
 function IntentRow({

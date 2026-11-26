@@ -37,12 +37,12 @@ export interface SearchResults<P, A> {
 }
 
 const PEOPLE_SHOWN = 5
-const PEOPLE_SUGGESTED = 3
+const PEOPLE_SUGGESTED = 5
 const ACTIVITY_SHOWN = 20
-const DAY_MS = 24 * 60 * 60 * 1000
-const AMOUNT = /^\$?(\d[\d,]*(?:\.\d+)?)$/
+/** A figure, or one still being typed, as "10.". */
+const AMOUNT = /^\$?(\d[\d,]*(?:\.\d*)?)$/
 /** What a typed send or request takes: whole or grouped dollars with at most 2 places. */
-const SEND_AMOUNT = /^\$?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?$/
+const SEND_AMOUNT = /^\$?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2}|\.)?$/
 
 /** Text the scan reader takes rather than the search: a link or an address. */
 export const linkLike = (text: string) =>
@@ -57,20 +57,12 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
   { people, activity }: { people: readonly P[]; activity: readonly A[] },
   now: number,
 ): SearchResults<P, A> {
-  const q = query.trim().toLowerCase().replace(/\s+/g, " ")
+  const q = fold(query).trim().replace(/\s+/g, " ")
   const actions = Object.keys(copy.actions) as SearchAction[]
   if (!q) return { people: [], activity: [], actions }
   if (linkLike(q)) return { people: [], activity: [], actions: [] }
   const intent = intentOf(q)
-  if (intent) {
-    const named =
-      intent.tag !== undefined
-        ? matchPeople(people, intent.tag)
-        : intent.kind === "send"
-        ? people.slice(0, PEOPLE_SUGGESTED)
-        : []
-    return { intent, people: named, activity: [], actions: [] }
-  }
+  if (intent) return { intent, people: peopleNamed(intent, people), activity: [], actions: [] }
   return {
     people: matchPeople(people, q),
     activity: matchActivity(activity, q, now),
@@ -78,26 +70,52 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
   }
 }
 
+/** The people a typed tag matches, or the first people given for a send that names nobody yet. */
+function peopleNamed<P extends SearchPerson>(intent: Intent, people: readonly P[]): P[] {
+  if (intent.tag !== undefined) return matchPeople(people, intent.tag)
+  if (intent.kind === "send") return people.slice(0, PEOPLE_SUGGESTED)
+  return []
+}
+
+type Slot = "amount" | "tag"
+
 function intentOf(q: string): Intent | undefined {
   const [verb = "", ...rest] = q.split(" ")
   const kinds = Object.keys(copy.intents) as Intent["kind"][]
   const kind = kinds.find((k) => (copy.intents[k].verbs as readonly string[]).includes(verb))
   if (!kind) return undefined
-  const joins: readonly string[] = copy.intents[kind].joins
-  // A lone @ is a tag still being typed.
-  const words = rest.filter((word) => word !== "@" && !joins.includes(word))
-  const typed = SEND_AMOUNT.exec(words.find((word) => AMOUNT.test(word)) ?? "")
-  const tag = words.find((word) => !AMOUNT.test(word))?.replace(/^@/, "")
-  if (!typed || words.length !== (tag ? 2 : 1)) return undefined
-  const amount = typed[1]!.replace(/,/g, "") + (typed[2] ?? "")
+  const joins: Readonly<Record<string, Slot>> = copy.intents[kind].joins
+  const slots: Partial<Record<Slot, string>> = {}
+  // A join names the next word's slot, so "to 123" is a tag and "to to" names @to. A join whose
+  // slot is filled names nothing, as "for" in "request 10 for ada".
+  let next: Slot | undefined
+  for (const word of rest) {
+    if (next === undefined && Object.hasOwn(joins, word)) {
+      const slot = joins[word]!
+      if (slots[slot] === undefined) next = slot
+      continue
+    }
+    // A lone @ is a tag still being typed.
+    if (word === "@") continue
+    const slot = next ?? (AMOUNT.test(word) ? "amount" : "tag")
+    if (slots[slot] !== undefined) return undefined
+    slots[slot] = word
+    next = undefined
+  }
+  const typed = SEND_AMOUNT.exec(slots.amount ?? "")
+  if (!typed) return undefined
+  // A trailing point is cents still being typed.
+  const cents = typed[2] === "." ? "" : typed[2] ?? ""
+  const amount = typed[1]!.replace(/,/g, "") + cents
   if (!/[1-9]/.test(amount)) return undefined
+  const tag = slots.tag?.replace(/^@/, "").replace(/\.zk\.money$/, "")
   return tag ? { kind, amount, tag } : { kind, amount }
 }
 
 function matchPeople<P extends SearchPerson>(people: readonly P[], q: string): P[] {
   const typed = q.replace(/^@/, "")
   return people
-    .filter((p) => p.name.toLowerCase().includes(typed) || p.tag.includes(typed))
+    .filter((p) => fold(p.name).includes(typed) || p.tag.includes(typed))
     .slice(0, PEOPLE_SHOWN)
 }
 
@@ -111,11 +129,13 @@ function answers(action: SearchAction, q: string): boolean {
 /** Each word must match the row's words, its figure or its date; a week phrase bounds the date. */
 function matchActivity<A extends SearchActivity>(activity: readonly A[], q: string, now: number) {
   const weekStart = startOfWeek(now)
+  const lastWeekStart = new Date(weekStart)
+  lastWeekStart.setDate(lastWeekStart.getDate() - 7)
   const ranges: [number, number][] = []
   let rest = q
   for (const [phrase, from, to] of [
     [copy.thisWeek, weekStart, Infinity],
-    [copy.lastWeek, weekStart - 7 * DAY_MS, weekStart],
+    [copy.lastWeek, lastWeekStart.getTime(), weekStart],
   ] as const) {
     if (!rest.includes(phrase)) continue
     ranges.push([from, to])
@@ -129,10 +149,7 @@ function matchActivity<A extends SearchActivity>(activity: readonly A[], q: stri
   return activity
     .filter((row) => {
       if (!ranges.every(([from, to]) => row.ts >= from && row.ts < to)) return false
-      const text = [row.title, row.note, row.label, row.status]
-        .join(" ")
-        .toLowerCase()
-        .replace(/@/g, "")
+      const text = fold([row.title, row.note, row.label, row.status].join(" ")).replace(/@/g, "")
       return words.every(
         (word) =>
           text.includes(word) ||
@@ -145,7 +162,7 @@ function matchActivity<A extends SearchActivity>(activity: readonly A[], q: stri
 
 /** "20" finds a row showing $20 or $20.xx; "20.5" finds $20.50. Compared as text, never as a float. */
 function figureMatches(word: string, shown: string): boolean {
-  const typed = AMOUNT.exec(word)?.[1]?.replace(/,/g, "")
+  const typed = AMOUNT.exec(word)?.[1]?.replace(/,/g, "").replace(/\.$/, "")
   if (!typed) return false
   const figure = shown.replace(/[^\d.]/g, "")
   const [whole, cents = ""] = figure.split(".")
@@ -158,7 +175,11 @@ function figureMatches(word: string, shown: string): boolean {
 function dateMatches(word: string, ts: number, now: number, month: boolean): boolean {
   const day = new Date(ts)
   if (word === copy.today) return sameDay(day, new Date(now))
-  if (word === copy.yesterday) return sameDay(day, new Date(now - DAY_MS))
+  if (word === copy.yesterday) {
+    const yesterday = new Date(now)
+    yesterday.setDate(yesterday.getDate() - 1)
+    return sameDay(day, yesterday)
+  }
   const named = monthOf(word)
   if (named !== undefined) return day.getMonth() === named
   return month && /^\d{1,2}$/.test(word) && Number(word) === day.getDate()
@@ -169,6 +190,9 @@ function monthOf(word: string): number | undefined {
   const index = copy.months.findIndex((name) => name.startsWith(word))
   return index === -1 ? undefined : index
 }
+
+/** Lowercase, with the curly quotes an iOS keyboard types made straight. */
+const fold = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
 
 const sameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() &&

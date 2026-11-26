@@ -22,10 +22,10 @@ export default {
     activity: { title: "Activity", keywords: ["history", "transactions", "payments"] },
     settings: { title: "Settings", keywords: ["theme", "dark mode", "appearance", "hide balance"] },
   },
-  /** The verbs that start a typed send or request, and the words around its tag. */
+  /** The verbs that start a typed send or request, and the words before its tag or amount. */
   intents: {
-    send: { verbs: ["send", "pay"], joins: ["to"] },
-    request: { verbs: ["request", "ask"], joins: ["from", "for"] },
+    send: { verbs: ["send", "pay"], joins: { to: "tag" } },
+    request: { verbs: ["request", "ask"], joins: { from: "tag", for: "amount" } },
   },
   today: "today",
   yesterday: "yesterday",

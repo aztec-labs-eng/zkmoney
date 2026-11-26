@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { linkLike, searchResults } from "../../src/search/search"
 
 // Thursday 26 November 2026, noon, in the device's time zone. The week starts on Monday the 23rd.
@@ -103,12 +103,66 @@ describe("searchResults", () => {
   })
 
   it("suggests the first people given for a send that names nobody yet", () => {
-    const many = ["ada", "bob", "cleo", "dan"].map((tag) => ({ tag, name: tag }))
+    const many = ["ada", "bob", "cleo", "dan", "eve", "fay"].map((tag) => ({ tag, name: tag }))
     for (const query of ["send 10", "send 10 to", "send 10 to @"]) {
       const found = searchResults(query, { people: many, activity }, NOW)
       expect(found.intent).toEqual({ kind: "send", amount: "10" })
-      expect(found.people.map(({ tag }) => tag)).toEqual(["ada", "bob", "cleo"])
+      expect(found.people.map(({ tag }) => tag)).toEqual(["ada", "bob", "cleo", "dan", "eve"])
     }
+  })
+
+  it("reads the word after a join as its slot, and a tag by its full name", () => {
+    expect(find("send 10 to 123").intent).toEqual({ kind: "send", tag: "123", amount: "10" })
+    expect(find("send 10 to to").intent).toEqual({ kind: "send", tag: "to", amount: "10" })
+    expect(find("request 10 from for").intent).toEqual({
+      kind: "request",
+      tag: "for",
+      amount: "10",
+    })
+    expect(find("send 10 to @Ada.zk.money").intent).toEqual({
+      kind: "send",
+      tag: "ada",
+      amount: "10",
+    })
+    expect(find("send 10 20").intent).toBeUndefined()
+  })
+
+  it("keeps a send while its amount is still being typed", () => {
+    expect(find("send 10. to ada").intent).toEqual({ kind: "send", tag: "ada", amount: "10" })
+    expect(rows("20.")).toEqual(["a", "d"])
+  })
+
+  it("matches the curly quotes an iOS keyboard types", () => {
+    const notes = [{ id: "q", ts: NOW, title: "@ada", amount: "$1", note: "Coffee's on me" }]
+    const found = searchResults("coffee’s", { people, activity: notes }, NOW)
+    expect(found.activity.map(({ id }) => id)).toEqual(["q"])
+  })
+
+  describe("across a clock change", () => {
+    afterEach(() => vi.unstubAllEnvs())
+    const row = (id: string, ts: Date) => ({ id, ts: ts.getTime(), title: "x", amount: "$1" })
+    const ids = (query: string, now: Date, rows: ReturnType<typeof row>[]) =>
+      searchResults(query, { people, activity: rows }, now.getTime()).activity.map(({ id }) => id)
+
+    it("reads yesterday by the calendar", () => {
+      vi.stubEnv("TZ", "America/New_York")
+      // Clocks went forward at 2:00 on Sunday 8 March 2026.
+      const rows = [
+        row("sunday", new Date(2026, 2, 8, 12)),
+        row("saturday", new Date(2026, 2, 7, 12)),
+      ]
+      expect(ids("yesterday", new Date(2026, 2, 9, 0, 30), rows)).toEqual(["sunday"])
+    })
+
+    it("starts last week on its Monday", () => {
+      vi.stubEnv("TZ", "America/New_York")
+      // Clocks went back at 2:00 on Sunday 1 November 2026.
+      const rows = [
+        row("monday", new Date(2026, 9, 26, 0, 30)),
+        row("sunday before", new Date(2026, 9, 25, 23, 30)),
+      ]
+      expect(ids("last week", new Date(2026, 10, 4, 12), rows)).toEqual(["monday"])
+    })
   })
 
   it("reads a typed request, with or without a tag", () => {
@@ -124,6 +178,7 @@ describe("searchResults", () => {
       amount: "10",
     })
     expect(find("ask @bob for $5").intent).toEqual({ kind: "request", tag: "bob", amount: "5" })
+    expect(find("request 10 for ada").intent).toEqual({ kind: "request", tag: "ada", amount: "10" })
     expect(find("request 10 20").intent).toBeUndefined()
   })
 })
