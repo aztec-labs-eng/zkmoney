@@ -118,7 +118,9 @@ export function PaySheet({
   /** The sheet's latest ask, so a reply to an earlier one changes nothing. */
   const attempt = useRef(0)
   const asked = to.kind === "tag" ? to.request : undefined
-  const [amount, setAmount] = useState(asked?.amount ?? "")
+  // A request's amount is what paying it sends, as on the web; one that names none is typed.
+  const fixed = asked && Number(asked.amount) > 0 ? asked.amount : undefined
+  const [amount, setAmount] = useState(fixed ?? "")
   const [note, setNote] = useState(asked?.note ?? "")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
@@ -303,14 +305,14 @@ export function PaySheet({
         label={copy.amount}
         value={amount}
         onChangeText={(text) => setAmount(amountText(text))}
-        autoFocus={!asked}
-        editable={!asked}
+        autoFocus={fixed === undefined}
+        editable={fixed === undefined}
         note={fill(copy.available, {
           amount: hidden ? copy.hidden : balance ? dollars(balance.atomic, balance.decimals) : "…",
         })}
         noteLabel={hidden ? fill(copy.available, { amount: copy.hiddenSpoken }) : undefined}
         action={
-          asked || !balance
+          fixed !== undefined || !balance
             ? undefined
             : {
                 label: copy.max,
