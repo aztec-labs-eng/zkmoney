@@ -11,11 +11,13 @@ export interface SheetAction {
   testId?: string
 }
 
-/** key = a step of a flow; warning = a wait or a fix; error = a failure; success = done. */
-export type SheetHero = "key" | "warning" | "error" | "success"
+/** key = a step of a flow; warning = a wait or a fix; error = a failure; success = done;
+ *  added = something saved, as a new contact. */
+export type SheetHero = "key" | "warning" | "error" | "success" | "added"
 
 export interface SheetShellProps {
-  hero: SheetHero
+  /** Omit for a step that opens on its title alone. */
+  hero?: SheetHero
   title: string
   lead?: ReactNode
   /** Boxes under the lead, stacked 12px apart. */
@@ -26,6 +28,8 @@ export interface SheetShellProps {
   secondary?: SheetAction
   /** A line above the primary that stays in view with it, e.g. which passkey to pick. */
   note?: string
+  /** Keeps the title clear of the host's back and close buttons on its row. */
+  titleInset?: boolean
   ref?: Ref<HTMLDivElement>
 }
 
@@ -43,6 +47,12 @@ function SheetHeroMark({ hero }: { hero: SheetHero }) {
       return <Icon name="x-mark" size={48} color="var(--accent-pink)" />
     case "success":
       return <Icon name="check-micro" size={48} color="var(--accent-green)" />
+    case "added":
+      return (
+        <span className="zkm-sheet-shell__key" aria-hidden>
+          <Icon name="check" size={28} color="#fff" />
+        </span>
+      )
   }
 }
 
@@ -58,12 +68,16 @@ export function SheetShell({
   primary,
   secondary,
   note,
+  titleInset = false,
   ref,
 }: SheetShellProps) {
   return (
-    <div className="zkm-sheet-shell" ref={ref}>
+    <div
+      className={titleInset ? "zkm-sheet-shell zkm-sheet-shell--title-inset" : "zkm-sheet-shell"}
+      ref={ref}
+    >
       <div className="zkm-sheet-shell__head">
-        <SheetHeroMark hero={hero} />
+        {hero && <SheetHeroMark hero={hero} />}
         <div className="zkm-sheet-shell__titles">
           <h2 className="zkm-gradient-text zkm-gradient-text--title zkm-sheet-shell__title">
             {title}
@@ -73,7 +87,7 @@ export function SheetShell({
       </div>
       {children && <div className="zkm-sheet-shell__body">{children}</div>}
       {(primary || secondary) && (
-        <div className="zkm-sheet-shell__actions">
+        <SheetActions>
           {note && <p className="zkm-sheet-shell__note">{note}</p>}
           {primary && (
             <PrimaryGradientButton
@@ -96,8 +110,27 @@ export function SheetShell({
               {secondary.label}
             </button>
           )}
-        </div>
+        </SheetActions>
       )}
+    </div>
+  )
+}
+
+export interface SheetActionsProps {
+  children: ReactNode
+  className?: string
+}
+
+/**
+ * A sheet's actions, pinned to the bottom of its scrolling card while the content scrolls under
+ * them. The host sets `--sheet-actions-inset` to its bottom padding.
+ */
+export function SheetActions({ children, className }: SheetActionsProps) {
+  return (
+    <div
+      className={className ? `zkm-sheet-shell__actions ${className}` : "zkm-sheet-shell__actions"}
+    >
+      {children}
     </div>
   )
 }

@@ -10,8 +10,8 @@ import {
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import { useDepositFunders, type AddressReadsPage } from "./useAddressFacts"
-import { useWithdrawals } from "./useWithdrawals"
-import { rateWallets, type WalletPrivacy, type WalletReads } from "../../withdraw/walletPrivacy"
+import { useWithdrawals } from "./withdraw/useWithdrawals"
+import { rateWallets, type WalletPrivacy, type WalletReads } from "../walletPrivacy"
 
 /**
  * Rates each saved wallet from its L1 activity and, but for an ether.fi address, its ENS name. Each

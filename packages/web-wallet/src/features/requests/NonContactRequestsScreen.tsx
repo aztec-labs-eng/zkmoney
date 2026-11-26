@@ -5,12 +5,13 @@ import type { PaymentRequest } from "@obsidion/front-core"
 import {
   AvatarStack,
   CountBadge,
-  GlassCircleButton,
   GradientInitialAvatar,
-  GradientText,
   Icon,
+  InfoBox,
   MenuList,
   MenuListRow,
+  PillButton,
+  TopNavIconButton,
   avatarColors,
 } from "@obsidion/web-ds"
 import { fmt } from "../../lib/fmt"
@@ -29,6 +30,7 @@ import {
   requestersSummary,
 } from "@obsidion/wallet-features/requests/nonContactView"
 import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
+import styles from "./NonContactRequestsScreen.module.css"
 
 /** The non-contact inbox over the account's contact book. */
 export function useNonContactInbox() {
@@ -94,51 +96,15 @@ export function NonContactRequestsCard() {
   )
 }
 
-function RequestRow({
-  request,
-  now,
-  onDecline,
-  onView,
-}: {
-  request: PaymentRequest
-  now: number
-  onDecline: () => void
-  onView: () => void
-}) {
+/** The count of requests from people not in the contacts, for the Contacts item in the side rail. */
+export function NonContactRequestsBadge() {
+  const { requests } = useNonContactInbox()
+  if (requests.length === 0) return null
   return (
-    <div className="ww-noncontacts__row">
-      <GradientInitialAvatar
-        name={request.contactTag}
-        colors={avatarColors(request.contactTag)}
-        size={40}
-      />
-      <span className="ww-noncontacts__who">
-        <span className="ww-noncontacts__name">
-          <span className="ww-noncontacts__tag">{requesterHandle(request.contactTag)}</span>
-          <span className="ww-noncontacts__pill">Not in your contacts</span>
-        </span>
-        <span className="ww-noncontacts__meta">
-          {requestMeta(request, relativeTimeLabel(request.createdAt, now))}
-        </span>
-      </span>
-      <span className="ww-noncontacts__amount">{requestAmountLabel(request.amount)}</span>
-      <span className="ww-noncontacts__actions">
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-noncontacts__action"
-          onClick={onDecline}
-        >
-          Decline
-        </button>
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-noncontacts__action ww-noncontacts__action--primary"
-          onClick={onView}
-        >
-          View
-        </button>
-      </span>
-    </div>
+    <CountBadge
+      count={requests.length}
+      label={fmt(copy.requestCount, { count: requests.length })}
+    />
   )
 }
 
@@ -184,67 +150,63 @@ export function NonContactRequestsScreen() {
     )
 
   return (
-    <div className="ww-panel ww-noncontacts">
-      <div className="ww-noncontacts__head">
-        <GlassCircleButton ariaLabel="Back" onClick={back}>
-          <Icon
-            name="chevron-right"
-            size={16}
-            color="var(--text-secondary)"
-            style={{ transform: "rotate(180deg)" }}
-          />
-        </GlassCircleButton>
-        <GradientText size={18} weight={600} className="ww-noncontacts__title">
-          Requests
-        </GradientText>
+    <div className={styles.page} data-testid="non-contact-requests">
+      <div className={styles.head}>
+        <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={back} />
+        <h1 className={styles.title}>{copy.title}</h1>
         {requests.length > 0 && (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-noncontacts__decline-all"
+          <PillButton
+            label={copy.declineAll}
+            size="md"
             disabled={decliningAll}
             onClick={() => void declineAll()}
-          >
-            Decline all
-          </button>
+          />
         )}
       </div>
-      <div className="ww-panel__scroll">
-        <p className="ww-noncontacts__explainer">
-          <Icon name="information-line" size={16} />
-          These people are not in your contacts.
-        </p>
-        {unavailable ? (
-          <RequestsUnavailableNotice />
-        ) : requests.length > 0 ? (
-          <div className="ww-contacts__group">
-            {requests.map((request) => (
-              <RequestRow
-                key={request.id}
-                request={request}
-                now={now}
-                onDecline={() => decline(request.id)}
-                onView={() => setDetailId(request.id)}
-              />
-            ))}
-          </div>
-        ) : (
-          <p className="ww-noncontacts__empty">
-            {allowed
-              ? "No requests from people outside your contacts."
-              : "Requests from people outside your contacts are turned off."}
-          </p>
-        )}
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-noncontacts__settings"
+      <InfoBox>{copy.explainer}</InfoBox>
+      {unavailable ? (
+        <RequestsUnavailableNotice />
+      ) : requests.length > 0 ? (
+        <MenuList ariaLabel={copy.title}>
+          {requests.map((request) => (
+            <MenuListRow
+              key={request.id}
+              leading={
+                <GradientInitialAvatar
+                  name={request.contactTag}
+                  colors={avatarColors(request.contactTag)}
+                  size={40}
+                />
+              }
+              title={requesterHandle(request.contactTag)}
+              titleBadge={copy.notContact}
+              subtitle={requestMeta(request, relativeTimeLabel(request.createdAt, now))}
+              value={requestAmountLabel(request.amount)}
+              stack
+              control={
+                <>
+                  <PillButton label={copy.decline} size="md" onClick={() => decline(request.id)} />
+                  <PillButton
+                    label={copy.view}
+                    size="md"
+                    tone="brand"
+                    onClick={() => setDetailId(request.id)}
+                  />
+                </>
+              }
+            />
+          ))}
+        </MenuList>
+      ) : (
+        <p className={styles.empty}>{allowed ? copy.empty.allowed : copy.empty.off}</p>
+      )}
+      <MenuList ariaLabel={copy.settingsLabel}>
+        <MenuListRow
+          title={allowed ? copy.settings.off : copy.settings.on}
+          wrap
           onClick={() => navigate("/settings")}
-        >
-          {allowed
-            ? "Don't want these? Turn off requests from non-contacts in Settings"
-            : "Turn on requests from non-contacts in Settings"}
-          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-        </button>
-      </div>
+        />
+      </MenuList>
       {detail && (
         <IncomingRequestDetailModal
           request={detail}

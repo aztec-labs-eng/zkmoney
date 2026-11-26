@@ -32,3 +32,11 @@ export const QuickCleanup: Story = {
       "There's now a passkey on your security key that isn't linked to this account. You can delete it in the key's settings.",
   },
 }
+
+export const ValidAddress: Story = {
+  args: {
+    tone: "success",
+    title: "Valid address",
+    children: "This is a valid Ethereum address. Give it a name to save it.",
+  },
+}

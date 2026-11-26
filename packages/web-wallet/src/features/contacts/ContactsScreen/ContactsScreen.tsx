@@ -1,49 +1,51 @@
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import {
-  recentContacts,
-  type ContactActivitySources,
-  type ContactRow as DirectoryRow,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import type { ContactRow as DirectoryRow } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
 import {
-  GradientInitialAvatar,
+  FilterChips,
   GradientText,
   MenuList,
   MenuListRow,
   PageHeader,
   PillButton,
+  PrivacyRating,
   SectionHeader,
   StatusBadge,
-  avatarColors,
+  TopNavIconButton,
   contactRowLabels,
 } from "@obsidion/web-ds"
-import { PhoneIcon } from "../../../ui/PhoneIcon"
 import { useShellActions } from "../../../ui/AppShell/AppShell"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { useBack } from "../../../ui/hooks"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { TagSearchBar } from "../TagSearchBar"
+import badgeCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
+import { useWalletPrivacy } from "@obsidion/wallet-features/flows/useWalletPrivacy"
+import type { WalletPrivacy } from "@obsidion/wallet-features/walletPrivacy"
+import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import { useNotUpgradedTags } from "@obsidion/wallet-features/flows/contacts/useNotUpgradedTags"
 import { useSession } from "../../../session/session"
 import emptyArt from "../../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import { NonContactRequestsCard } from "../../requests/NonContactRequestsScreen"
+import { contactRating, filterByKind, type ContactFilter } from "../contactKinds"
+import { ContactKindAvatar } from "../ContactKindAvatar/ContactKindAvatar"
+import { AddContactSheet } from "../AddContactSheet/AddContactSheet"
 import styles from "./ContactsScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactsScreen/ContactsScreen.copy"
 
-const NO_SOURCES: Readonly<ContactActivitySources> = {}
+/** Every saved Ethereum address, so each row can be rated. */
+const ALL_WALLETS = Number.POSITIVE_INFINITY
 
 function ContactList({
   label,
   contacts,
   notUpgraded,
+  rated,
 }: {
   label: string
   contacts: DirectoryRow[]
   notUpgraded: ReadonlySet<string>
+  rated: ReadonlyMap<string, WalletPrivacy>
 }) {
   const navigate = useNavigate()
   return (
@@ -54,18 +56,25 @@ function ContactList({
           name: c.name,
           isL1: c.addressKind === "ethereum-l1",
         })
+        const rating = contactRating(c, rated)
+        const stale = c.addressKind === "aztec-l2" && notUpgraded.has(c.tag.toLowerCase())
         return (
           <MenuListRow
             key={c.id}
-            leading={
-              <GradientInitialAvatar name={initialSource} colors={avatarColors(c.tag)} size={40} />
-            }
+            leading={<ContactKindAvatar contact={c} name={initialSource} />}
             title={title}
             subtitle={subtitle}
             value={
-              notUpgraded.has(c.tag.toLowerCase()) ? (
+              stale ? (
                 <StatusBadge label={recipientNotUpgradedCopy.badge} badgeStyle="pending" />
-              ) : undefined
+              ) : (
+                rating && (
+                  <PrivacyRating
+                    tones={[rating.ring.linked, rating.ring.activity, rating.ring.identity]}
+                    label={badgeCopy.level[rating.level]}
+                  />
+                )
+              )
             }
             onClick={() => navigate(`/contacts/${encodeURIComponent(c.id)}`)}
           />
@@ -75,19 +84,16 @@ function ContactList({
   )
 }
 
-/** Every contact in one list. The phone owns its header and shared search; desktop keeps the
- *  shell search, and Add contact sends the cursor there. */
+/** Every contact, filtered by kind, each with its privacy rating where every answer is known. Add
+ *  contact opens the add-contact sheet. */
 export function ContactsScreen() {
-  const navigate = useNavigate()
+  const [adding, setAdding] = useState(false)
   const { contacts } = useContactDirectory()
   const phone = usePhoneLayout()
   const { openScanner, scannerAvailable } = useShellActions()
-  const back = useBack(REQUESTS_PATH)
   const session = useSession()
-  const all = useStore(session.contactActivity)
-  // Only the phone layout lists recent contacts.
-  const sources = phone ? all : NO_SOURCES
-  const recent = useMemo(() => recentContacts(contacts, sources), [contacts, sources])
+  const [filter, setFilter] = useState<ContactFilter>("all")
+  const rated = useWalletPrivacy(session, useSavedL1Wallets(ALL_WALLETS))
   const notUpgraded = useNotUpgradedTags(
     session,
     useMemo(
@@ -95,73 +101,61 @@ export function ContactsScreen() {
       [contacts],
     ),
   )
-  const addContact = () => navigate("/contacts", { replace: true, state: { searchFocus: true } })
+  const shown = useMemo(() => filterByKind(contacts, filter), [contacts, filter])
 
   return (
-    <div
-      className={phone ? "ww-panel ww-contacts" : `ww-contacts ${styles.page}`}
-      data-testid="contacts"
-    >
-      {phone ? (
-        <>
-          <div className="ww-panel__head ww-contacts__head">
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-contacts__back"
-              aria-label={copy.back}
-              onClick={back}
-            >
-              <span className="zkm-glass-circle zkm-glass-circle--faint ww-contacts__back-disc">
-                <PhoneIcon name="arrow-left" size={24} color="var(--ink)" />
-              </span>
-            </button>
-            <GradientText size={24} weight={700}>
-              {copy.title}
-            </GradientText>
-          </div>
-          <div className="ww-contacts__search">
-            <TagSearchBar />
-            {scannerAvailable && (
-              <button
-                type="button"
-                className="zkm-btn-reset zkm-pressable ww-contacts__search-action"
-                aria-label={copy.scan}
-                onClick={openScanner}
-              >
-                <PhoneIcon name="scan" size={20.16} color="var(--ink)" />
-              </button>
+    <div className={`ww-contacts ${styles.page}`} data-testid="contacts">
+      <PageHeader
+        title={copy.title}
+        trailing={
+          <span className={styles.actions}>
+            {phone && scannerAvailable && (
+              <TopNavIconButton
+                variant="outline"
+                icon="qr-code-line"
+                ariaLabel={copy.scan}
+                onClick={() => openScanner()}
+              />
             )}
-          </div>
-        </>
-      ) : (
-        <PageHeader
-          title={copy.title}
-          trailing={
             <PillButton
               label={copy.add}
               trailingIcon="add-large-line"
               size="md"
-              onClick={addContact}
+              onClick={() => setAdding(true)}
             />
-          }
-        />
-      )}
+          </span>
+        }
+      />
       <MessagingBanner />
       <div className={styles.body}>
         <NonContactRequestsCard />
-        {phone && recent.length > 0 && (
-          <section className={styles.section}>
-            <SectionHeader title={copy.recent} tone="muted" />
-            <ContactList label={copy.recent} contacts={recent} notUpgraded={notUpgraded} />
-          </section>
-        )}
-        {contacts.length > 0 && (
-          <section className={styles.section}>
-            <SectionHeader title={copy.all} tone="muted" />
-            <ContactList label={copy.all} contacts={contacts} notUpgraded={notUpgraded} />
-          </section>
-        )}
-        {contacts.length === 0 && (
+        {contacts.length > 0 ? (
+          <>
+            <FilterChips
+              ariaLabel={copy.filterLabel}
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: "all", label: copy.filters.all },
+                { value: "friends", label: copy.filters.friends },
+                { value: "wallets", label: copy.filters.wallets },
+              ]}
+            />
+            <section className={styles.section}>
+              <SectionHeader title={copy.sections[filter]} tone="muted" />
+              {shown.length > 0 ? (
+                <ContactList
+                  label={copy.sections[filter]}
+                  contacts={shown}
+                  notUpgraded={notUpgraded}
+                  rated={rated}
+                />
+              ) : (
+                <p className={styles.none}>{copy.none[filter]}</p>
+              )}
+            </section>
+          </>
+        ) : (
           <div className="ww-empty">
             <img src={emptyArt} alt="" width={88} height={86} />
             <GradientText size={18} weight={700}>
@@ -171,6 +165,7 @@ export function ContactsScreen() {
           </div>
         )}
       </div>
+      {adding && <AddContactSheet onClose={() => setAdding(false)} />}
     </div>
   )
 }

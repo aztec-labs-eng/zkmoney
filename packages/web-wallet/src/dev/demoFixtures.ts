@@ -292,6 +292,13 @@ export function demoContacts(): Contact[] {
       addressKind: "ethereum-l1",
       l1Wallet: { provider: "metamask", provenance: "saved-recipient" },
     },
+    // The ether.fi Cash address withdrawals went to: an app contact with its logo.
+    {
+      name: "ether.fi Cash",
+      address: l1Recipient("bb"),
+      addressKind: "ethereum-l1",
+      l1Wallet: { provider: "etherfi", provenance: "saved-recipient" },
+    },
   ]
 }
 

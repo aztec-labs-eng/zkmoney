@@ -1,14 +1,13 @@
-/** The saved ether.fi Cash contact: its name, and the save that keeps its address. */
+/** The save that keeps the ether.fi Cash contact's address. */
 import { bestEffort } from "@obsidion/core/errors"
 import {
+  ETHERFI_CONTACT_NAME,
   ETHERFI_PROVIDER,
   updateSavedL1WalletContact,
   upsertSavedL1WalletContact,
   type Contacts,
 } from "@obsidion/front-core/headless"
 import type { Address } from "viem"
-
-export const ETHERFI_CONTACT_NAME = "ether.fi Cash"
 
 /**
  * Keeps the address as the ether.fi Cash contact, so the next withdrawal starts from it. One

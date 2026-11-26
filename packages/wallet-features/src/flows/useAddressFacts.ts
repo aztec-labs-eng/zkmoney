@@ -19,7 +19,7 @@ import {
   selectDepositFunders,
   type AddressFactsRead,
   type DepositFunders,
-} from "../../withdraw/addressFacts"
+} from "../addressFacts"
 
 const DEBOUNCE_MS = 300
 

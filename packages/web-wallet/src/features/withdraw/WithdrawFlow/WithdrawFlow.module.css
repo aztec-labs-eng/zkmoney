@@ -32,14 +32,14 @@
   --level: var(--accent-green-rgb);
 }
 .privacy[data-level="Medium"] {
-  --level: var(--ww-privacy-weak-rgb);
+  --level: var(--privacy-weak-rgb);
 }
 .privacy[data-level="Low"],
 .privacy[data-level="blocked"] {
   --level: var(--accent-pink-rgb);
 }
 .privacy[data-level="error"] {
-  --level: var(--ww-privacy-weak-rgb);
+  --level: var(--privacy-weak-rgb);
 }
 .privacyHead {
   display: flex;

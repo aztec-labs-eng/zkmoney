@@ -538,6 +538,11 @@
   background: var(--gradient-brand);
   box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
 }
+.zkm-sheet-shell--title-inset .zkm-sheet-shell__title {
+  padding-inline: 32px;
+  font-size: 24px;
+  text-wrap: pretty;
+}
 .zkm-sheet-shell__titles {
   display: flex;
   flex-direction: column;
@@ -959,6 +964,14 @@
   font-size: 13px;
   line-height: 1.4;
   color: rgba(var(--ink-rgb), 0.85);
+}
+.zkm-info-box--success {
+  border-color: var(--accent-green);
+  background: color-mix(in srgb, var(--accent-green) 6%, transparent);
+}
+.zkm-info-box--success .zkm-info-box__icon,
+.zkm-info-box--success .zkm-info-box__title {
+  color: var(--accent-green);
 }
 
 /* Choice card */

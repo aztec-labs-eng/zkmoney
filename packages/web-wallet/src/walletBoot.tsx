@@ -23,6 +23,7 @@ import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./ui
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.
 import "../../design-system/src/styles/styles.css"
 import "../../design-system/src/styles/cards-modals.css"
+import "../../design-system/src/styles/contacts.css"
 
 /** The config editor's draft over `input`, where it is on. */
 async function previewInput(input: ResolveBootConfigInput): Promise<ResolveBootConfigInput> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { privacyLevel, privacyRing } from "../../src/withdraw/privacyRing"
+import { privacyLevel, privacyRing } from "../src/privacyRing"
 
 const withdrew = { kind: "withdrew-before" as const }
 const deposited = { kind: "linked-deposit" as const }

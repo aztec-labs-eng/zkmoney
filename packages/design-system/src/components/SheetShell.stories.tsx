@@ -259,6 +259,23 @@ export const Done: Story = {
   },
 }
 
+/** Contacts › 5 · Add contact › 3 Contact added */
+export const ContactAdded: Story = {
+  args: {
+    hero: "added",
+    title: "Contact added",
+    lead: "@theo is now in your contacts.",
+  },
+}
+
+/** Contacts › 5 · Add contact › 1 Choose type: a step with no hero mark. */
+export const NoHero: Story = {
+  args: {
+    title: "Add contact",
+    lead: "Who do you want to add?",
+  },
+}
+
 /** B1 */
 export const Blocked: Story = {
   args: {

@@ -269,3 +269,32 @@ export const Settings: Story = {
     </MenuList>
   ),
 }
+
+/** A request from someone not in the contacts: a chip beside the tag, the amount and two pills. */
+export const RequestRows: Story = {
+  args: { ariaLabel: "Requests", children: null },
+  render: (args) => (
+    <MenuList {...args}>
+      {[
+        ["mina", "$42.00", "Dinner split · 2h ago"],
+        ["paul_c", "$1,250.00", "Invoice #204 · Yesterday"],
+      ].map(([tag, amount, meta]) => (
+        <MenuListRow
+          key={tag}
+          leading={<GradientInitialAvatar name={tag!} size={40} />}
+          title={`@${tag}.zk.money`}
+          titleBadge="Not in your contacts"
+          subtitle={meta}
+          value={amount}
+          stack
+          control={
+            <>
+              <PillButton label="Decline" size="md" onClick={() => {}} />
+              <PillButton label="View" size="md" tone="brand" onClick={() => {}} />
+            </>
+          }
+        />
+      ))}
+    </MenuList>
+  ),
+}
