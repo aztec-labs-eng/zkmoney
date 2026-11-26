@@ -24,12 +24,10 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
+import { DOM_SEP__STEALTH_K, MAX_NONCE } from "@obsidion/core/constants"
 
-// Constants copied from oxide's generated source
-// (`oxide-lib/src/oxide_constants.gen.ts`), refreshed per vendor re-pin and
-// pinned by the circuit-fixture tests.
-export const MAX_NONCE = 1_000_000
-const DOM_SEP__STEALTH_K = 0x8b6a41145c2309231109ae29649177a76f92d7df34703281d44018b565e9f3n
+// The circuit-fixture tests pin these against the resolver circuit.
+export { MAX_NONCE }
 
 /** Wallet-owned separator for self-derived salts; oxide has no counterpart, by design. */
 const DOM_SEP__SELF_SIPA_SALT = Buffer.from("obsidion:self-sipa-salt")

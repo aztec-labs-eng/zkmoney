@@ -5,6 +5,7 @@
  * recovery sheet offers once a read clears it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { closeTestSession } from "../../support/page"
 import type { Address, Hex } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -24,10 +25,9 @@ import {
   type DepositExitInputs,
   type ExitAction,
 } from "@obsidion/wallet-features/flows/deposit/depositExitFlow"
-import { signInDeps } from "../../../src/features/identity/signInDeps"
-import { askRules } from "../../../src/features/registration/askRules"
+import { signInDeps } from "../../../src/app/signInDeps"
+import { askRules } from "../../../src/app/askRules"
 import { GateCancelledError } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
-import { closeSession } from "../../../src/session/session"
 import { seedRegistration } from "../../support/registrationFixtures"
 import { openTestSession } from "../../support/session"
 import { WalletPromptOpenError } from "@obsidion/front-core"
@@ -72,7 +72,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   unsubscribe()
-  return closeSession()
+  closeTestSession()
 })
 
 function world({

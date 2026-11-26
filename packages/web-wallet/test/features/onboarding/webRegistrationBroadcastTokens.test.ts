@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
 import type { Address } from "viem"
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { Network } from "@obsidion/core/constants"
 import { deploymentOfTuples, type OxideDeploymentTable } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -93,9 +93,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 import { OxideSipaIntent } from "@obsidion/sdk"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { createRegistrationBroadcaster } from "@obsidion/front-core"
 
 const PAYLOAD = {
@@ -170,7 +169,7 @@ async function broadcastTokens(network: Network): Promise<string[]> {
 }
 
 describe("createRegistrationBroadcaster funding tokens", () => {
-  afterEach(closeSession)
+  afterEach(closeTestSession)
   beforeEach(async () => {
     // The broadcast caches its fresh claim in the account's session.
     await seedDeviceKeys({ storageId: "a1" })

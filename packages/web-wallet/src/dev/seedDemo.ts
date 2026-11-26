@@ -34,20 +34,9 @@ import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, type Page, type PageScreens } from "../app/sessionDeps"
 import { devMockRoute } from "../app/devRoutes"
 import type { PrimedReads } from "@obsidion/front-core"
-import {
-  activeNamespace,
-  closeSession,
-  commitSecret,
-  sessionLoaded,
-  signedInAccount,
-} from "../session/session"
-import {
-  disableDemoMode,
-  DEMO_DEFAULT_SCENARIO,
-  DEMO_SCENARIOS,
-  type DemoScenario,
-} from "./demoFlag"
-import { acrossBridge } from "../session/walletChains"
+import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
+import { DEMO_DEFAULT_SCENARIO, DEMO_SCENARIOS, type DemoMode, type DemoScenario } from "./demoFlag"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import {
   activityDeposits,
   demoBridgeIns,
@@ -73,7 +62,12 @@ import {
 import { demoContactResolution, longDemoContacts } from "./contactDemo"
 import { installFakeEthereum } from "./fakeEthereum"
 import { fakeL1Wallet } from "./fakeL1Wallet"
-import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
+import {
+  createL1RpcHandler,
+  installL1RpcStub,
+  registerDemoSipaPrediction,
+  type SipaPredictions,
+} from "./fakeL1Rpc"
 import { mockOnboarding as onboardingMock } from "./mockOnboarding"
 import { demoDepositAddress } from "./demoDeposit"
 import { demoBridgeIn } from "./fakeBridgeIn"
@@ -82,6 +76,7 @@ import { depositMock } from "./mockDeposit"
 import { payMock } from "./mockPay"
 import type { DemoMock } from "./demoMock"
 import type { WebWalletConfig } from "../config/env"
+import type { Analytics } from "../lib/analytics"
 
 /**
  * Demo mode owns this origin's wallet state — seeding on top of whatever is there would duplicate
@@ -134,13 +129,17 @@ async function seedBalance(session: Session, networkType: string, balance: bigin
   await balanceStore.write(scope, DEMO_L2_TOKEN, balance, undefined, undefined, WALLET_TOKEN_SYMBOL)
 }
 
-async function seedDeposits(session: Session, records: SipaDeposit[]): Promise<void> {
+async function seedDeposits(
+  session: Session,
+  records: SipaDeposit[],
+  predictions: SipaPredictions,
+): Promise<void> {
   const store = session.sipaDeposits
   for (const record of records) {
     await store.adopt({ ...record, networkId: DEMO_NETWORK_ID })
     // Teach the fake Registry this fixture's CREATE2 answer — the self-sweep refuses to deploy
     // unless `predictSIPA` reproduces the record's own address.
-    registerDemoSipaPrediction(record.recipientHash, record.sipaAddress)
+    registerDemoSipaPrediction(predictions, record.recipientHash, record.sipaAddress)
   }
 }
 
@@ -243,14 +242,17 @@ function urlMock(config: WebWalletConfig): DemoMock | undefined {
 }
 
 /**
- * Seeds the scenario on a page it builds over the boot's `pace`, its reads `primed`, and a
- * `/dev/mock/` URL's mock over it; null when this origin holds a real wallet and was left untouched.
+ * Seeds the scenario on a page it builds over the boot's `pace`, its reads `primed`, the entry's
+ * `analytics`, and a `/dev/mock/` URL's mock over it; null when this origin holds a real wallet
+ * and was left untouched.
  */
 export async function seedDemo(
   scenario: DemoScenario,
   boot: WebBootConfig,
+  demo: DemoMode,
   primed: PrimedReads = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT },
   pace?: Pace,
+  analytics?: Analytics,
 ): Promise<Page | null> {
   const { config } = boot
   const mock = urlMock(config)
@@ -261,11 +263,13 @@ export async function seedDemo(
     demoDepositAddress,
     primed,
     pace,
+    demo,
+    analytics,
     ...(mock && { screens }),
     bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(Date.now),
     loaders: {
       bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask),
-      resolveTag: (tag, { fresh }) => demoContactResolution(tag, fresh),
+      resolveTag: (tag, { fresh }) => demoContactResolution(demo, tag, fresh),
       ...mock?.loaders,
     },
     l1Wallet: (deps) =>
@@ -284,19 +288,16 @@ export async function seedDemo(
         "Demo mode replaces the origin's wallet state — use a browser profile without a wallet. " +
         "Booting the real app.",
     )
-    disableDemoMode()
+    demo.disable()
     return null
   }
 
   // Demo mode runs no active-tab lifecycle, so the seed marks this page as the active tab.
-  activateTab()
+  activateTab(page.tabState)
   const now = Date.now()
   console.info(`[demo] seeding scenario "${scenario}" — this origin's wallet state is replaced`)
   console.info(demoHelp())
 
-  // A mock switch seeds a new page in this document: the last page's session stops before its
-  // storage goes.
-  closeSession()
   await resetWalletStorage()
   await page.device.load()
   // A hidden-balance pref the load carried in would blank the seeded figure.
@@ -308,13 +309,14 @@ export async function seedDemo(
     installL1RpcStub(config.l1RpcUrl, createL1RpcHandler(config.l1ChainId))
     return page
   }
-  installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
+  const predictions: SipaPredictions = new Map()
+  installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId, predictions))
 
   const session = await seedIdentity(page, config.rpId)
   await seedBalance(session, config.network, scenario === "empty" ? 0n : DEMO_BALANCE_RAW)
 
   if (scenario === "recovery") {
-    await seedDeposits(session, recoveryDeposits(now))
+    await seedDeposits(session, recoveryDeposits(now), predictions)
     await seedTransactions(session, demoTransactions(now).slice(0, 2))
   }
   if (["activity", "contacts", "contact-search", "share-retry", "share-long"].includes(scenario)) {
@@ -326,7 +328,7 @@ export async function seedDemo(
     )
     await seedTransactions(session, demoTransactions(now))
     await seedWithdrawals(session, demoWithdrawals(now))
-    await seedDeposits(session, activityDeposits(now))
+    await seedDeposits(session, activityDeposits(now), predictions)
     await seedBridgeIns(session, now)
     const claims = demoClaimFragments()
     console.info(

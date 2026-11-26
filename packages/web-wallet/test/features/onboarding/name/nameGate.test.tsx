@@ -1,31 +1,30 @@
 /** Guards: no action starts while the upgrade runs or is not known, then it opens. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../../support/identity"
-import { resetDemoFlagForTests } from "../../../../src/dev/demoFlag"
+import { closeTestSession, pageRoot } from "../../../support/page"
 
 const useSponsoredRailPending = vi.fn()
-vi.mock("../../../../src/features/registration/sponsoredRailReadiness", () => ({
+vi.mock("../../../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending,
 }))
-vi.mock("../../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
+vi.mock("../../../../src/ui/activity/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
 }))
-vi.mock("../../../../src/features/contacts/SendScreen/SendScreen", () => ({
+vi.mock("../../../../src/ui/contacts/SendScreen/SendScreen", () => ({
   SendScreen: () => <div>send list</div>,
 }))
 const { ActionGate, ContactRoute } = await import("../../../../src/App")
-const { migrationDialogReason, setUpgradeStatus, useMigrationDialogRequest } = await import(
-  "../../../../src/features/migration/migrationDialog"
+const { setUpgradeStatus } = await import("@obsidion/wallet-features/flows/migration/upgradeStatus")
+const { migrationDialogReason, useMigrationDialogRequest } = await import(
+  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 )
 const { checkUpgradeLock, markCreatedHere } = await import(
   "@obsidion/wallet-features/flows/migration/upgradeLock"
 )
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../../src/session/session"
-)
+const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { openTestSession } = await import("../../../support/session")
 const { testPage, testCore, defaultConfig } = await import("../../../support/page")
@@ -36,7 +35,7 @@ beforeEach(
     switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).registrations
       .ready,
 )
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("gates on the wallet's flows", () => {
   let host: HTMLDivElement
@@ -48,22 +47,18 @@ describe("gates on the wallet's flows", () => {
     await checkUpgradeLock(lockPage, "0xdef")
     await openTestSession().registrations.ready
     window.history.replaceState({}, "", "/")
-    sessionStorage.removeItem("webwallet.demo")
-    resetDemoFlagForTests()
     await setIdentity(null)
     useSponsoredRailPending.mockReset()
     useSponsoredRailPending.mockReturnValue(false)
     setUpgradeStatus({ state: "none", registration: false })
     host = document.createElement("div")
     document.body.appendChild(host)
-    root = createRoot(host)
+    root = pageRoot(host)
   })
   afterEach(() => {
     act(() => root.unmount())
     host.remove()
     window.history.replaceState({}, "", "/")
-    sessionStorage.removeItem("webwallet.demo")
-    resetDemoFlagForTests()
   })
 
   describe("the upgrade", () => {

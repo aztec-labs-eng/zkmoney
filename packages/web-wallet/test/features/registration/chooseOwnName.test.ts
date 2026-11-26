@@ -2,12 +2,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PendingRegistrationRecord, Session } from "@obsidion/front-core"
 import { claimWith } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
-import { chooseOwnName, type ClaimOver } from "../../../src/features/registration/chooseOwnName"
+import {
+  chooseOwnName,
+  type ClaimOver,
+} from "@obsidion/wallet-features/flows/registration/chooseOwnName"
 import { usertagFor } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { savedIdentity, setIdentity } from "../../support/identity"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys, committed, defaultConfig } from "../../support/page"
+import { seedDeviceKeys, committed, defaultConfig, closeTestSession } from "../../support/page"
 import { accountRecords, nameClaim } from "../../support/registrationFixtures"
 import { HASH, L2, NEW, OLD, OWNER, TOKEN, claimHarness } from "../../support/claimHarness"
 
@@ -57,7 +59,7 @@ beforeEach(async () => {
   over = (tag, keys, replaced) =>
     claimWith(harness.deps, { handle: tag, keys, replacedRecord: replaced, ticket: null })
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("chooseOwnName", () => {
   it("claims the new name at a new address over the unfunded registration, and presents it", async () => {
@@ -117,7 +119,7 @@ describe("chooseOwnName", () => {
       startTime: 1,
     })
     // A reload: the page's withdrawals have yet to load when the tap lands.
-    closeSession()
+    closeTestSession()
     session = openTestSession()
     expect(session.withdrawals.list.get().hydrated).toBe(false)
     await session.registrations.ready

@@ -8,7 +8,7 @@ import {
 } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
 import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
-import { PasskeyMismatchError } from "../../../src/features/identity/passkeyMismatch"
+import { PasskeyMismatchError } from "../../../src/platform/auth/passkeyMismatch"
 import { PasskeySetUnreadError } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import {
   classifyEntryFailure,
@@ -18,9 +18,15 @@ import {
 } from "@obsidion/wallet-features/flows/onboarding/signInSettle"
 import type { FailureCode } from "../../../src/lib/analytics"
 import { browserHost } from "../../../src/app/browserHost"
+import { currentSession } from "../../../src/session/currentSession"
 import { browserAuthErrors } from "../../../src/platform/browserPlatform"
+import { testAnalytics } from "../../support/analytics"
+import { testDemo } from "../../support/demo"
 
-const platform = { ...browserHost(), authErrors: browserAuthErrors }
+const platform = {
+  ...browserHost(currentSession(), testAnalytics(), testDemo()),
+  authErrors: browserAuthErrors,
+}
 
 const L2 = `0x${"ac".repeat(32)}`
 const OTHER = `0x${"bd".repeat(32)}`

@@ -53,17 +53,24 @@ const MATCHER =
 // `expect.objectContaining(…)` and its kin; `expect.not.…` is negated.
 const ASYMMETRIC =
   "CallExpression[callee.object.name='expect'][callee.property.name=/^(objectContaining|arrayContaining|stringContaining|stringMatching)$/]"
+const COPY = "Assert through the constant or error code that owns this copy, not a literal string."
 const copy = (target) => ({
   selector: [MATCHER, ASYMMETRIC]
     .flatMap((m) => [`${m} > ${target}`, `${m} > :matches(ObjectExpression, ArrayExpression) ${target}`])
     .join(", "),
-  message: "Assert through the constant or error code that owns this copy, not a literal string.",
+  message: COPY,
 })
+// A case-insensitive pattern with a word in it, a run of three letters that starts after no `/`,
+// matches wording. So it pins copy under `not` too: a privacy check, a code, a hex value or a path
+// matches exactly.
+const TEXT_MATCHER = "CallExpression[callee.property.name=/^(toMatch|toHaveTextContent|stringMatching)$/]"
+const WORDING = String.raw`Literal[regex.flags=/i/][regex.pattern=/(^|[^\x2fA-Za-z])[A-Za-z]{3}/]`
 // Prose is a literal with a space.
 const NO_COPY = [
   copy("Literal[value=/\\s/]"),
   copy("Literal[regex.pattern=/ /]"),
   copy("TemplateLiteral:has(TemplateElement[value.raw=/\\s/])"),
+  { selector: `${TEXT_MATCHER} > ${WORDING}`, message: COPY },
 ]
 const COPY_ATTR = "JSXAttribute[name.name=/^(title|label|placeholder|aria-label|alt)$/]"
 // Preamble "Storage": only platform storage touches browser storage or walletStorage's copy.
@@ -73,6 +80,10 @@ const STORAGE_IMPORTS = {
   group: ["**/walletStorage", "**/walletStorage.js"],
   importNames: ["walletStorage"],
   message: STORAGE,
+}
+const EMITTER_IMPORTS = {
+  group: ["eventemitter3", "**/GlobalEventEmitter"],
+  message: "Replace the event emitter with a store that readers subscribe to.",
 }
 const NO_STORAGE_IMPORT = { selector: "ImportExpression[source.value=/walletStorage/]", message: STORAGE }
 const STORAGE_RULES = {
@@ -163,8 +174,11 @@ const HELD = [
 ]
 // A const typed read-only, or a `memoryStore(…).readonly` sentinel, is not state.
 const STATE_CONST =
-  "VariableDeclarator:not([id.typeAnnotation.typeAnnotation.typeName.name=/^(ReadonlySet|ReadonlyMap|Readonly)$/])" +
+  "VariableDeclarator:not([id.typeAnnotation.typeAnnotation.typeName.name=/^(ReadonlySet|ReadonlyMap|ReadonlyArray|Readonly)$/])" +
+  ":not([id.typeAnnotation.typeAnnotation.operator='readonly'])" +
   ":not([init.type='MemberExpression'][init.property.name='readonly'])"
+// An array or object that starts empty, which only a later write fills.
+const EMPTY = ["ArrayExpression[elements.length=0]", "ObjectExpression[properties.length=0]"]
 const moduleState = (selector) => ({ selector, message: MODULE })
 const DEBT_SYNTAX = [
   ...TOP.map((top) => moduleState(`${top} > VariableDeclaration[kind=/^(let|var)$/][declare!=true]`)),
@@ -176,6 +190,12 @@ const DEBT_SYNTAX = [
   ),
   ...TOP.map((top) =>
     moduleState(`${top} > VariableDeclaration[kind='const'] > ${STATE_CONST} > MemberExpression.init[property.name='instance']`),
+  ),
+  ...TOP.flatMap((top) =>
+    EMPTY.flatMap((empty) => [
+      moduleState(`${top} > VariableDeclaration[kind='const'] > ${STATE_CONST} > ${empty}.init`),
+      moduleState(`${top} > VariableDeclaration[kind='const'] > ${STATE_CONST} > :matches(TSAsExpression, TSSatisfiesExpression).init > ${empty}.expression`),
+    ]),
   ),
   ...HELD.map((held) => moduleState(`${DEFAULT} > ${held}`)),
   moduleState("PropertyDefinition[static=true][readonly!=true]"),
@@ -197,7 +217,7 @@ const OUTPUT = [
   ...["dist", "dest", ".vercel", "coverage", "storybook-static"],
   ...["test-results", "playwright-report", "test-artifacts"],
 ].map((dir) => `${dir}/**`)
-const CURRENT = "Pass in the session this code runs in, instead of reading the current one with session() or openedSession.get()."
+const CURRENT = "Pass in the session this code runs in, instead of reading the page's current one through current.open."
 const STORE = "Move the records kept in {{channel}} into a persistent store on the Database."
 const HEADER = 'Start the file with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
 const MIGRATIONS = ["src/**/storageMigrations/**/*.{ts,tsx,js,mjs}"]
@@ -206,7 +226,7 @@ const MESSAGE = "Keep the error's code and render its copy, instead of showing e
 const WALL_CLOCK =
   'Take the time from the `now` in deps or an argument, not Date.now (docs/conventions/wallet-architecture.md, "The engine").'
 const UI_SESSION =
-  "Keep ui/ presentational: take this value as a prop, or move the component into the feature that reads the Session."
+  "Keep ui/parts/ presentational: take this value as a prop, or move the component into the feature that reads the Session."
 const TEST_EXPORT = "Test through the module's public interface, instead of exporting a hook for tests."
 const HOOK_JSX = "Return data from the hook and render it in a component: a hook never returns JSX."
 const BARREL =
@@ -233,12 +253,11 @@ function packageEntries(dir) {
 // A view is a component file or a file named for a hook.
 const isView = (file) => /\.tsx$/.test(file) || /(^|[\\/])use[A-Z]\w*\.ts$/.test(file)
 const isHookName = (id) => id?.type === "Identifier" && /^use[A-Z]/.test(id.name)
-// Presentational code: any file under a `ui/` folder, or in a component's folder but its screen
-// flow and Transition.
+// Presentational code: any file under a `ui/` folder or in a component's folder.
 const isPresentational = (context) => {
   const file = path.relative(context.cwd, context.filename)
   if (/(^|[\\/])ui[\\/]/.test(file)) return true
-  return /(^|[\\/])[A-Z]\w*[\\/][^\\/]+$/.test(file) && !/(Flow|Transition)\.ts$/.test(file)
+  return /(^|[\\/])[A-Z]\w*[\\/][^\\/]+$/.test(file)
 }
 const TIMERS = /^(setInterval|setTimeout)$/
 const POLLS = /^(every|after|wait)$/
@@ -282,20 +301,16 @@ function readsError(context, member) {
   if (object.type !== "Identifier") return false
   return ERROR_NAME.test(object.name) || boundToError(context, object) || narrowedToError(member, object.name)
 }
-// The session module, from anywhere or from its own directory.
-const SESSION_MODULE = /(^|\/)session\/session$|^\.\/session$/
-const importOf = (node) => {
-  const expr = node?.type === "AwaitExpression" ? node.argument : node
-  return expr?.type === "ImportExpression" && SESSION_MODULE.test(expr.source.value ?? "")
-}
+// The modules that hold and switch the page's current session.
+const SESSION_HOLDER = /[\\/]session[\\/](session|currentSession)\.ts$/
 const calledAt = (node) => node.parent.type === "CallExpression" && node.parent.callee === node
-// `x.get()` on the node.
-const gotAt = (node) =>
-  node.parent.type === "MemberExpression" &&
-  node.parent.object === node &&
-  memberKey(node.parent) === "get" &&
-  calledAt(node.parent)
-
+// `page` or `x.page`: what a bound holder hangs off, so a React ref's `current` is never one.
+const pageAt = (node) =>
+  (node.type === "Identifier" && node.name === "page") || (node.type === "MemberExpression" && memberKey(node) === "page")
+// `x.current` or a binding named `current`: a page's `CurrentSession`.
+const currentHolder = (node) =>
+  (node.type === "MemberExpression" && memberKey(node) === "current") ||
+  (node.type === "Identifier" && node.name === "current")
 const memberKey = (member) => member.property.name ?? member.property.value
 /**
  * The nodes `pick` returns for each use of react's default or namespace binding ("react") or an
@@ -383,7 +398,8 @@ const disableChecks = {
     return [...messages, ...found]
   },
 }
-const VIEW_COPY = "Move this text into the component's Foo.copy.ts and render it from there."
+const VIEW_COPY =
+  "Move this text into the feature's copy file in wallet-features, or into a part's or shell view's Foo.copy.ts, and render it from there."
 const WORDS = ["Literal[value=/[A-Za-z]/]", "TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]/])"]
 // JSX text, a copy attribute's literal, and words in a child or copy attribute's `{…}`, directly or
 // as a branch of `?:`, `&&`, `||` or `??`.
@@ -593,82 +609,48 @@ const local = {
         },
       }),
     },
-    // Each read of the current session outside React: a call of the module's `session()`, or
-    // `openedSession.get()`, through a named, aliased, namespace or dynamic import.
+    // Each reach for the page's current session outside the modules that hold and switch it: its
+    // `current.open` store, read, subscribed to or bound.
     "session-accessor": {
       meta: { type: "problem", schema: [], messages: { current: CURRENT } },
       create: (context) => {
-        if (/export const openedSession\b/.test(context.sourceCode.text)) return {}
+        if (SESSION_HOLDER.test(context.filename)) return {}
         const report = (node) => context.report({ node, messageId: "current" })
-        // A read through the whole module: `ns.session()` or `ns.openedSession.get()`.
-        const fromModule = (node) => {
-          const member = node.parent.type === "MemberExpression" && node.parent.object === node && node.parent
-          if (!member) return
-          if (memberKey(member) === "session" && calledAt(member)) report(member.parent)
-          if (memberKey(member) === "openedSession" && gotAt(member)) report(member.parent.parent)
+        // Each use of a variable a holder was bound to.
+        const aliases = new Set()
+        const holder = (node) => currentHolder(node) || aliases.has(node)
+        const bind = (declarator, name) => {
+          const variable = context.sourceCode.getDeclaredVariables(declarator).find((v) => v.name === name)
+          for (const { identifier } of variable?.references ?? []) aliases.add(identifier)
         }
-        const bound = (variable, name) => {
-          for (const { identifier: id } of variable.references) {
-            if (name === "module") fromModule(id)
-            else if (name === "session" && calledAt(id)) report(id.parent)
-            else if (name === "openedSession" && gotAt(id)) report(id.parent.parent)
-          }
-        }
+        // A page's holder bound to another name: `page.current`, `x.page.current`, a `current` or an alias.
+        const bound = (node) =>
+          aliases.has(node) ||
+          (node.type === "Identifier" && node.name === "current") ||
+          (node.type === "MemberExpression" && memberKey(node) === "current" && pageAt(node.object))
+        const keyOf = (prop) => prop.type === "Property" && (prop.key.name ?? prop.key.value)
         return {
-          ImportDeclaration(node) {
-            if (node.importKind === "type" || !SESSION_MODULE.test(node.source.value)) return
-            for (const spec of node.specifiers) {
-              if (spec.importKind === "type") continue
-              const name = spec.type === "ImportSpecifier" ? (spec.imported.name ?? spec.imported.value) : "module"
-              for (const variable of context.sourceCode.getDeclaredVariables(spec)) bound(variable, name)
-            }
+          MemberExpression(node) {
+            if (memberKey(node) === "open" && holder(node.object) && !calledAt(node)) report(node)
           },
+          // `const { open } = page.current`, `const held = page.current` and `const { current: held } = page`.
           VariableDeclarator(node) {
-            if (!importOf(node.init)) return
-            if (node.id.type === "Identifier")
-              for (const variable of context.sourceCode.getDeclaredVariables(node)) bound(variable, "module")
+            if (!node.init) return
+            if (bound(node.init) && node.id.type === "Identifier") bind(node, node.id.name)
             if (node.id.type !== "ObjectPattern") return
-            const declared = context.sourceCode.getDeclaredVariables(node)
             for (const prop of node.id.properties) {
-              if (prop.type !== "Property" || prop.value.type !== "Identifier") continue
-              const variable = declared.find((v) => v.name === prop.value.name)
-              if (variable) bound(variable, prop.key.name ?? prop.key.value)
+              if (keyOf(prop) === "open" && holder(node.init)) report(prop)
+              if (keyOf(prop) === "current" && pageAt(node.init) && prop.value.type === "Identifier") bind(node, prop.value.name)
             }
-          },
-          // `m = await import(…)` or `({ session: o } = await import(…))`.
-          AssignmentExpression(node) {
-            if (!importOf(node.right)) return
-            const scope = context.sourceCode.getScope(node)
-            const resolve = (id) => {
-              for (let s = scope; s; s = s.upper) {
-                const ref = s.references.find((r) => r.identifier === id)
-                if (ref) return ref.resolved
-              }
-              return undefined
-            }
-            if (node.left.type === "Identifier") {
-              const variable = resolve(node.left)
-              if (variable) bound(variable, "module")
-            }
-            if (node.left.type !== "ObjectPattern") return
-            for (const prop of node.left.properties) {
-              if (prop.type !== "Property" || prop.value.type !== "Identifier") continue
-              const variable = resolve(prop.value)
-              if (variable) bound(variable, prop.key.name ?? prop.key.value)
-            }
-          },
-          // `(await import("…/session/session")).session()`.
-          AwaitExpression(node) {
-            if (importOf(node)) fromModule(node)
           },
         }
       },
     },
-    // Each import of the web wallet's session/ from a file under ui/, types included.
+    // Each import of the web wallet's session/ from a file under ui/parts/, types included.
     "ui-session": {
       meta: { type: "problem", schema: [], messages: { session: UI_SESSION } },
       create: (context) => {
-        if (!fromPackage(context).startsWith("src/ui/")) return {}
+        if (!fromPackage(context).startsWith("src/ui/parts/")) return {}
         const check = (node, source) => {
           const spec =
             source?.type === "TemplateLiteral" && source.expressions.length === 0
@@ -764,6 +746,7 @@ const local = {
  * @param {string} migrated.tsconfigRootDir the package directory (`import.meta.dirname`)
  * @param {string[]} [migrated.engine] framework-free code: no React, no event emitters, no floating promises
  * @param {string[]} [migrated.react] hooks and components
+ * @param {string[]} [migrated.hooks] framework-free code that also holds hooks: it may import React, and React's hook rules cover it
  * @param {string[]} [migrated.views] components: also no user-facing text in their JSX (`local/view-copy`)
  * @param {string[]} [migrated.copyBaseline] components that still hold text of their own; may only shrink
  * @param {string[]} [migrated.tests] tests: no module mocks
@@ -776,11 +759,13 @@ const local = {
  * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
  * @param {string[]} [migrated.pageTime] code that takes the time as an input: no Date.now
  * @param {boolean} [migrated.allowBarrels] the package's index files are exempt from the barrel check
+ * @param {string[]} [migrated.moduleStateIgnores] source files that keep module state, each saying why beside it
  */
 export function migrated({
   tsconfigRootDir,
   engine = [],
   react = [],
+  hooks = [],
   views = [],
   copyBaseline = [],
   tests = [],
@@ -793,8 +778,9 @@ export function migrated({
   effectPrimitives = [],
   pageTime = [],
   allowBarrels = false,
+  moduleStateIgnores = [],
 }) {
-  const all = [...engine, ...react, ...views, ...tests]
+  const all = [...engine, ...react, ...hooks, ...views, ...tests]
   const debtSyntax = debt ? DEBT_SYNTAX : []
   const storageExempt = [...platformStorage, ...storageBaseline]
   // The rule for `files`, with the storage bans added for each file that is not storage-exempt.
@@ -904,10 +890,14 @@ export function migrated({
     ...exempting(engine, "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW])),
     ...exempting(engine, "no-restricted-imports", (storage) =>
       imports(
-        { group: ["react", "react-dom", "react/*"], message: "Keep React out of engine code, and move this into a hook or a view." },
-        { group: ["eventemitter3", "**/GlobalEventEmitter"], message: "Replace the event emitter with a store that readers subscribe to." },
+        { group: ["react", "react-dom", "react/*"], message: "Keep React out of framework-free code, and move this into a hook or a view." },
+        EMITTER_IMPORTS,
         ...(storage ? [STORAGE_IMPORTS] : []),
       ),
+    ),
+    // Framework-free code that holds hooks keeps the engine list's import bans but the one on React.
+    ...exempting(hooks, "no-restricted-imports", (storage) =>
+      imports(EMITTER_IMPORTS, ...(storage ? [STORAGE_IMPORTS] : [])),
     ),
     engine.length + react.length + views.length > 0 && {
       files: [...engine, ...react, ...views],
@@ -919,8 +909,8 @@ export function migrated({
       ignores: [...storageExempt, ...engine],
       rules: { "no-restricted-imports": imports(STORAGE_IMPORTS) },
     },
-    react.length + views.length > 0 && {
-      files: [...react, ...views],
+    react.length + hooks.length + views.length > 0 && {
+      files: [...react, ...hooks, ...views],
       plugins: { "react-hooks": reactHooks },
       rules: {
         ...reactHooks.configs.recommended.rules,
@@ -928,6 +918,9 @@ export function migrated({
       },
     },
     ...exempting([...react, ...views], "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW])),
+    ...exempting(moduleStateIgnores, "no-restricted-syntax", (storage) =>
+      syntax([...NO_SWALLOW, ...NO_THROW])(storage).filter((option) => option.message !== MODULE),
+    ),
     views.length > 0 && { files: views, ignores: copyBaseline, rules: { "local/view-copy": "error" } },
     tests.length > 0 && {
       files: tests,

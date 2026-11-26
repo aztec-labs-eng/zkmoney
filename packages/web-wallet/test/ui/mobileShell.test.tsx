@@ -4,8 +4,15 @@
  * runs. The view decides all three, so they are pinned here.
  */
 import { act, type ReactNode } from "react"
-import { seedDeviceKeys, testPage, testCore } from "../support/page"
-import { createRoot, type Root } from "react-dom/client"
+import {
+  seedDeviceKeys,
+  testPage,
+  testCore,
+  closeTestSession,
+  pageRoot,
+  openedTestSession,
+} from "../support/page"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
@@ -32,12 +39,16 @@ const state = vi.hoisted(() => ({
   path: "",
   back: null as (() => void) | null,
 }))
-vi.mock("../../src/features/actionGate", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../src/features/actionGate")>()
+vi.mock("../../../wallet-features/src/flows/useActionGate", async (importOriginal) => {
+  const real = await importOriginal<
+    typeof import("../../../wallet-features/src/flows/useActionGate")
+  >()
   return {
     ...real,
-    useActionGuard: (): ReturnType<typeof real.useActionGuard> => {
-      const guard = real.useActionGuard()
+    useActionGuard: (
+      ...args: Parameters<typeof real.useActionGuard>
+    ): ReturnType<typeof real.useActionGuard> => {
+      const guard = real.useActionGuard(...args)
       return (action, run, options) => {
         state.asked.push(action)
         if (state.realGuard) guard(action, run, options)
@@ -46,12 +57,17 @@ vi.mock("../../src/features/actionGate", async (importOriginal) => {
     },
   }
 })
-vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
-  useRegistrationTagChangeable: () => false,
-  useNameClaimPending: () => false,
-  useRegistrationDepositOwed: () => state.owed,
-}))
+vi.mock(
+  "../../../wallet-features/src/flows/registration/useOpenRegistration",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../wallet-features/src/flows/registration/useOpenRegistration")
+    >()),
+    useRegistrationTagChangeable: () => false,
+    useNameClaimPending: () => false,
+    useRegistrationDepositOwed: () => state.owed,
+  }),
+)
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
   Icon: () => null,
@@ -71,21 +87,19 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   ZkMoneyRoot: ({ children }: { children: ReactNode }) => children,
 }))
-vi.mock("../../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
 const fakeAuth = () => ({ getSecretKey: async () => new Uint8Array([1]) })
 vi.mock("../../src/platform/desktopBridge", () => ({
   getDesktopL1Bridge: () => (state.launcher ? { l1SubmitPath: "/bridge" } : null),
 }))
-vi.mock("../../src/features/scan/ScannerModal", () => ({
+vi.mock("../../src/ui/scan/ScannerModal", () => ({
   ScannerModal: ({ onClose }: { onClose: () => void }) => (
     <div role="dialog" aria-label="Scan QR code">
       <button onClick={onClose}>Close scanner</button>
     </div>
   ),
 }))
-vi.mock("../../src/features/scan/scanPayload", () => ({ scanPayload: vi.fn() }))
 vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
-vi.mock("../../src/features/contacts/TagSearchBar", () => ({
+vi.mock("../../src/ui/contacts/TagSearchBar", () => ({
   TagSearchBar: ({
     autoFocus,
     onDismiss,
@@ -103,35 +117,30 @@ vi.mock("../../src/features/contacts/TagSearchBar", () => ({
     />
   ),
 }))
-vi.mock("../../src/ui/LogoutModal", () => ({
+vi.mock("../../src/ui/parts/LogoutModal", () => ({
   LogoutModal: ({ onConfirm }: { onConfirm: () => void }) => (
     <div role="dialog" aria-label="Log out">
       <button onClick={onConfirm}>Confirm logout</button>
     </div>
   ),
 }))
-vi.mock("../../src/ui/LogoutBlockedModal", () => ({
+vi.mock("../../src/ui/parts/LogoutBlockedModal", () => ({
   LogoutBlockedModal: ({ onClose }: { onClose: () => void }) => (
     <div role="dialog" aria-label="Registration in progress">
       <button onClick={onClose}>OK</button>
     </div>
   ),
 }))
-import { SidebarLayout } from "../../src/ui/AppShell/AppShell"
-import {
-  activeNamespace,
-  closeSession,
-  openedSession,
-  switchSession,
-} from "../../src/session/session"
-import shellCopy from "../../src/ui/AppShell/AppShell.copy"
+import { SidebarLayout } from "../../src/ui/shell/AppShell/AppShell"
+import { activeNamespace, switchSession } from "../../src/session/session"
+import shellCopy from "../../src/ui/shell/AppShell/AppShell.copy"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
 import { pendingRecord, seedRegistration } from "../support/registrationFixtures"
 import { ESCALATION_MAX_AGE_MS } from "@obsidion/front-core"
-import { REQUESTS_PATH } from "../../src/features/requests/nonContactView"
-import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
+import { useMigrationDialogRequest } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 
 const ADDRESS = "0x123"
 
@@ -220,7 +229,7 @@ beforeEach(async () => {
   }
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = pageRoot(host)
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -228,7 +237,7 @@ afterEach(() => {
   document.documentElement.style.overflow = ""
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  closeSession()
+  closeTestSession()
 })
 
 describe("logout gate", () => {
@@ -309,7 +318,7 @@ describe("logout gate", () => {
 describe("theme control", () => {
   it("switches the page theme from the phone menu, naming the theme it switches to", () => {
     render()
-    const theme = openedSession.get()!.page.theme.current
+    const theme = openedTestSession()!.page.theme.current
     click(shellCopy.openMenu)
     click(shellCopy.theme.light)
     expect(theme.get()).toBe("light")

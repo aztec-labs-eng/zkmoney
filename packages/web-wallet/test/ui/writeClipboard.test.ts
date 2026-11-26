@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The clipboard write: the async Clipboard API, else the selection copy, which can fail too. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { writeClipboard } from "../../src/ui/hooks"
+import { writeClipboard } from "../../src/ui/parts/hooks"
 
 afterEach(() => vi.unstubAllGlobals())
 

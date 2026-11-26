@@ -1,5 +1,4 @@
 import { act, createElement } from "react"
-import { createRoot } from "react-dom/client"
 import { describe, expect, it, vi } from "vitest"
 import {
   acquireUpgradeLock,
@@ -12,13 +11,15 @@ import {
   retiredSourceSettled,
   upgradeLock,
 } from "@obsidion/wallet-features/flows/migration/upgradeLock"
-import { useUpgradeLock } from "../../../../src/features/migration/useUpgradeLock"
+import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
+import { useSession } from "../../../../src/session/session"
 import { platformStorage } from "../../../../src/platform/storage/platformStorage"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
 import { sandboxProfile } from "../../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../../support/fakeWalletDb"
 import { sandboxConfig } from "../../../support/seedBootConfig"
+import { pageRoot } from "../../../support/page"
 
 const ACCOUNT = "0xabc"
 const SOURCE = "0x" + "05".repeat(20)
@@ -93,12 +94,12 @@ describe("the upgrade lock", () => {
   it("stays unread until the account's runs are read", async () => {
     let read = () => false
     function Probe() {
-      const { checked } = useUpgradeLock("0xdef")
+      const { checked } = useUpgradeLock(useSession(), "0xdef", false)
       read = () => checked
       return null
     }
     ;(await import("../../../support/session")).openTestSession({ config })
-    const root = createRoot(document.createElement("div"))
+    const root = pageRoot(document.createElement("div"))
     act(() => root.render(createElement(Probe)))
     await closeWalletStore()
 

@@ -1,0 +1,126 @@
+/**
+ * The deposit screen's registration target and the owed registration decide on one clock, the
+ * **Page**'s wall clock: between a quote's deadline and the clock's next tick the screen still asks
+ * for the deposit at the address it shows, and on the tick both stop.
+ */
+import { describe, expect, it } from "vitest"
+import { createPace } from "@obsidion/core/cadence"
+import type { RegistrationSchedule } from "@obsidion/core/types"
+import {
+  createIdentity,
+  createRegistrations,
+  createSipaDeposits,
+  createWithdrawals,
+  encodeRecord,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  queries,
+  registrationAsk,
+  registrationId,
+  type Page,
+  type PendingRegistrationRecord,
+  type WalletIdentity,
+} from "@obsidion/front-core/headless"
+import { owedRegistrationStore } from "../../../src/flows/registration/owedRegistration"
+import { registrationDepositTarget } from "../../../src/flows/registration/registrationDepositTarget"
+import type { AdmissionRules } from "../../../src/registration/admission"
+import { signedWithoutSchedule } from "../../../src/registration/registrationAsk"
+
+const DEADLINE = 1_800_000_000
+const SIPA = "0x00000000000000000000000000000000000000c3"
+const record = {
+  account: "0x00000000000000000000000000000000000000aa",
+  sipaAddress: SIPA,
+  nameHash: `0x${"77".repeat(32)}`,
+  l2Address: `0x${"cd".repeat(32)}`,
+  tag: "alice",
+  l1ChainId: 11155111,
+  depositToken: `0x${"bb".repeat(20)}`,
+  broadcast: true,
+  phase: "awaiting_deposit",
+  retries: 0,
+  startTime: 1_700_000_000_000,
+  terms: { deadline: DEADLINE, fee: "1", minDeposit: "5" },
+} as PendingRegistrationRecord
+
+const unused = () => {
+  throw new Error("no sweep here converts units")
+}
+const rules: AdmissionRules = {
+  askedTotal: (kind) => (kind === "earned_tag" ? 10n : 20n),
+  askOverrideName: (kind) => kind,
+  registrationFloor: ({ min, fee }) => min + fee,
+  parseUnits: unused,
+  formatUnits: unused,
+}
+
+/** One owed registration whose quote lapsed a second ago, on a wall clock that last ticked before it. */
+async function world() {
+  const root = openDatabase(memoryBackend())
+  const db = root.scoped("webwallet.ns.")
+  const now = () => DEADLINE * 1000 + 1_000
+  const sipaDeposits = createSipaDeposits({ db, account: true, now })
+  const withdrawals = createWithdrawals({ db, now })
+  const registrations = createRegistrations({
+    db,
+    legacy: root,
+    deposits: sipaDeposits,
+    account: true,
+    now,
+  })
+  const identity = createIdentity({ db, legacy: root, opened: () => undefined })
+  await Promise.all([registrations.ready, identity.ready, sipaDeposits.ready])
+  const own: WalletIdentity = { handle: record.tag, address: record.l2Address, claimedAt: 1 }
+  await db.write(async (w) => {
+    w.put(`acct/registrations/${registrationId(record.sipaAddress)}`, encodeRecord(record))
+    w.put("acct/identity/current", encodeRecord(own))
+  })
+  const unsubscribe = withdrawals.list.subscribe(() => {})
+  await withdrawals.all()
+  const wallClock = memoryStore(DEADLINE * 1000 - 29_000)
+  const page = {
+    wallClock: wallClock.readonly,
+    platform: { registrationAsks: { admissionRules: rules } } as Page["platform"],
+  }
+  const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now })
+  const facts = registrationAsk({
+    registrations,
+    identity,
+    sipaDeposits,
+    wallClock: wallClock.readonly,
+    registrationSchedule: query<[], RegistrationSchedule | null>("registrationSchedule", {
+      load: async () => null,
+      stale: 0,
+    })(),
+    readsSchedule: signedWithoutSchedule,
+    railWatch: memoryStore(undefined).readonly,
+  })
+  const owed = owedRegistrationStore({
+    registrations,
+    identity,
+    sipaDeposits,
+    withdrawals,
+    registrationRecovery: { refunded: () => false },
+    page,
+  })
+  const target = registrationDepositTarget({
+    registrationAsk: facts,
+    owedRegistration: owed,
+    identity,
+    page,
+  })
+  return { owed, target, wallClock, unsubscribe }
+}
+
+describe("registrationDepositTarget", () => {
+  it("agrees with the owed registration between a quote's deadline and the wall clock's next tick", async () => {
+    const { owed, target, wallClock, unsubscribe } = await world()
+    expect(owed.get()).toMatchObject({ record: { sipaAddress: SIPA }, needsCheck: false })
+    expect(target.get()?.address.address).toBe(SIPA)
+    wallClock.set(DEADLINE * 1000 + 1_000)
+    expect(owed.get()).toMatchObject({ needsCheck: true })
+    expect(target.get()).toBeUndefined()
+    unsubscribe()
+  })
+})

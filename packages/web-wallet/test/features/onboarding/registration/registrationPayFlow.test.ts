@@ -29,12 +29,11 @@ import {
   type PayInputs,
 } from "@obsidion/wallet-features/flows/onboarding/registrationPayFlow"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../../src/errors/errorModal"
-import { closeSession } from "../../../../src/session/session"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../../fixtures/sandboxProfile"
 import { tokenOption } from "../../../support/depositTokens"
 import { testWalletDbs } from "../../../support/fakeWalletDb"
-import { seedDeviceKeys } from "../../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../../support/page"
 import { pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
 import { openTestSession } from "../../../support/session"
 import { testQuery } from "../../../support/query"
@@ -146,7 +145,7 @@ const openPage = async () => {
 }
 /** A page reload: the session reopens over what its database saved, with no wallet request open. */
 const reload = async () => {
-  closeSession()
+  closeTestSession()
   await closeWalletStore()
   await openPage()
   return open()
@@ -193,7 +192,7 @@ beforeEach(async () => {
   await seedRegistration(pendingRecord({ sipaAddress: inputs.address }))
 })
 afterEach(async () => {
-  closeSession()
+  closeTestSession()
   await closeWalletStore()
   vi.restoreAllMocks()
 })

@@ -33,7 +33,6 @@ import {
   ticketClaimView,
 } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import {
   L2_ADDRESS,
@@ -43,6 +42,7 @@ import {
 } from "../../../support/registrationFixtures"
 import { PAYLINK_FRAGMENT } from "../../../../../wallet-features/test/fixtures/scanPayloads"
 import { later, sessions, table } from "../../../../../front-core/test/engine/taskTable"
+import { closeTestSession } from "../../../support/page"
 
 const OPENS = 1_000
 const link = (over: Partial<PaymentLink> = {}): PaymentLink => ({
@@ -166,7 +166,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   for (const end of ends.splice(0)) end()
-  closeSession()
+  closeTestSession()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })

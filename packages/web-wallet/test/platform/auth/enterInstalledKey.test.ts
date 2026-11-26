@@ -9,11 +9,11 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WebSignIn } from "../../../src/features/identity/signInDeps"
+import type { WebSignIn } from "../../../src/app/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
-import { testPage, committed, pageOver, testPlatform } from "../../support/page"
+import { testPage, committed, pageOver, testPlatform, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { closeSession, commitSecret, handOffAccount } from "../../../src/session/session"
+import { commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
@@ -84,7 +84,7 @@ const signInDeps: WebSignIn = {
   commit: commitSecret,
   handOff: handOffAccount,
 }
-const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
+const { predictAccountAddressLocally } = await import("@obsidion/l1-contracts/account.js")
 /** The L1 account the installed-key read predicts for a master key under the catalog's factory. */
 const accountOf = (secret: Fr) =>
   predictAccountAddressLocally(FACTORY, deriveBootstrapKey(secret).address)
@@ -178,7 +178,7 @@ beforeEach(() => {
   h.readAuthKeys.mockResolvedValue([])
 })
 afterEach(() => vi.unstubAllGlobals())
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("a sign-in anchored only by the master key adopts the credential's real key", () => {
   const masterKeyOnly = (secret: Fr): AnchorTier[] => {

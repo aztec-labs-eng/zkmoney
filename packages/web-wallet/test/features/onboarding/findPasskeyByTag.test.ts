@@ -9,11 +9,11 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WebSignIn } from "../../../src/features/identity/signInDeps"
+import type { WebSignIn } from "../../../src/app/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
-import { testPage, pageOver, testCore, testPlatform } from "../../support/page"
+import { testPage, pageOver, testCore, testPlatform, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { closeSession, commitSecret, handOffAccount } from "../../../src/session/session"
+import { commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
@@ -81,7 +81,7 @@ const { enterWithPasskey } = await import(
 const { isCommittedFailure } = await import(
   "@obsidion/wallet-features/flows/identity/passkeyAccount"
 )
-const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
+const { PasskeyMismatchError } = await import("../../../src/platform/auth/passkeyMismatch")
 const { collectOnboardingKeys } = await import("../../../src/session/account")
 const byTag = await import("@obsidion/wallet-features/flows/onboarding/findPasskeyByTag")
 const { diagnoseUnknown } = byTag
@@ -118,7 +118,7 @@ const registryPage = {
 } as never
 const lookup = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: registryPage })
 const miss = (e: object, t: string) => byTag.diagnoseMiss(e as never, t, registryPage)
-const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
+const { predictAccountAddressLocally } = await import("@obsidion/l1-contracts/account.js")
 
 const ADDR = `0x${"aa".repeat(32)}`
 const OTHER = `0x${"bb".repeat(32)}`
@@ -317,7 +317,7 @@ afterEach(() => {
   // A test that wraps a prototype method calls the one it found there: a spy left from an earlier test would call itself.
   vi.restoreAllMocks()
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("enterWithPasskey under a credential hint", () => {
   it("one assertion pinned to the hinted credential, then the anchors, then the same adoption", async () => {
@@ -1645,7 +1645,7 @@ describe("the backup sign-in event, once the envelope opened", () => {
       hints,
       signal,
     })
-  const outcomes = () => h.reportBackupPasskeySignIn.mock.calls.map(([outcome]) => outcome)
+  const outcomes = () => h.reportBackupPasskeySignIn.mock.calls.map(([, outcome]) => outcome)
 
   it("a session change after the commit leaves the one success standing", async () => {
     const { service, a, hints } = await backupAnswers()

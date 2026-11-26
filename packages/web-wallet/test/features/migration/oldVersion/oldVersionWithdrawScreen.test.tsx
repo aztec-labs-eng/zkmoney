@@ -1,9 +1,10 @@
 import { createPace } from "@obsidion/core/cadence"
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import { setIdentity } from "../../../support/identity"
+import { closeTestSession, pageRoot } from "../../../support/page"
 
 const m = vi.hoisted(() => ({
   zk: { fee: vi.fn(), run: vi.fn() },
@@ -39,21 +40,21 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("../../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
-vi.mock("../../../../src/ui/BrandLockup", () => ({ BrandLockup: () => null }))
-vi.mock("../../../../src/ui/screening", () => ({
+vi.mock("../../../../src/ui/parts/BrandLockup", () => ({ BrandLockup: () => null }))
+vi.mock("../../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => ({ cleared: true }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../../../../src/ui/detailRows", () => ({ HashRow: () => null, useL1Links: () => ({}) }))
+vi.mock("../../../../src/ui/parts/detailRows", () => ({
+  HashRow: () => null,
+  useL1Links: () => ({}),
+}))
 vi.mock("../../../../src/session/useL1Wallet", () => ({
   useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
 }))
 vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
 vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
-vi.mock("../../../../src/features/migration/migrationDialog", () => ({
-  openMigrationDialog: vi.fn(),
-}))
 vi.mock("../../../../../wallet-features/src/flows/migration/oldVersionWithdraw", () => {
   // One list for each `m.extra`, as the store keeps one until it changes.
   const lists = new WeakMap<unknown[], unknown[]>()
@@ -80,16 +81,13 @@ vi.mock("../../../../../wallet-features/src/flows/withdraw/frozenExitRun", () =>
 vi.mock("../../../../../wallet-features/src/flows/withdraw/zkMoneyExit", () => ({
   zkMoneyExit: () => m.zk,
 }))
-vi.mock("../../../../src/features/cutover/networkReady", () => ({
-  useNetworkReady: () => m.networkReady,
-}))
 
 const { reviewCopy, withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
   "@obsidion/wallet-features/cutover/cutoverCopy"
 )
-const { shortL1Addr } = await import("../../../../src/ui/format")
+const { shortL1Addr } = await import("../../../../src/ui/parts/format")
 const { OldVersionWithdrawScreen } = await import(
-  "../../../../src/features/withdraw/OldVersionWithdrawScreen"
+  "../../../../src/ui/withdraw/OldVersionWithdrawScreen"
 )
 
 const ADDRESS = `0x${"12".repeat(20)}`
@@ -130,23 +128,24 @@ const tick = () =>
 beforeEach(() => {
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = pageRoot(host)
 })
 
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
   // After the unmount: a mounted screen reads the session as it renders.
-  closeSession()
+  closeTestSession()
 })
 
 const { openTestSession } = await import("../../../support/session")
-const { closeSession } = await import("../../../../src/session/session")
 let session: ReturnType<typeof openTestSession>
 // The account's lines: the listed holdings only.
 beforeEach(async () => {
   session = openTestSession({
     primed: { tuple: { withdrawalSubsidy: "0xsubsidy" } as never },
+    // Built, so the screen reads whether the network has proven a checkpoint.
+    wallet: {},
     savingsLine: memoryStore({
       lines: [
         { line: { held: { underlying: "0xOther" } }, price: { sharePrice: 3n * 10n ** 18n } },
@@ -166,7 +165,12 @@ beforeEach(async () => {
     sharePrice,
   }))
   const savingsPrices = memoryStore({ status: "ready", refreshing: false, value }).readonly
-  const page = { ...session.page, chain: { ...session.page.chain, savingsPrices } }
+  // Read at each render, so a test sets whether the network has proven a checkpoint.
+  const networkReady = {
+    get: () => ({ status: "ready" as const, refreshing: false, value: m.networkReady }),
+    subscribe: () => () => {},
+  }
+  const page = { ...session.page, chain: { ...session.page.chain, savingsPrices }, networkReady }
   Object.defineProperty(session, "page", { configurable: true, value: page })
   await setIdentity({ handle: "brave-otter-42" })
 })

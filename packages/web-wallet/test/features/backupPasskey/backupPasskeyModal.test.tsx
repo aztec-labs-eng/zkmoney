@@ -1,6 +1,6 @@
 /** Guards: only a one-key account whose reads allow it starts an add, and a pending one stays. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
@@ -75,12 +75,13 @@ vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOrigina
   authenticatorFor: (_map: string | null, pubkeyHex: string) => h.authenticators[pubkeyHex],
 }))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys, probePhoneReach: h.probePhoneReach })
-vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
-  buildBackupAddDeps: async (input: unknown) => {
+/** The session's backup deps: the add's record their input, and the flow's fail `depsFailures` times first. */
+const backupPasskeyDeps = {
+  add: async (input: unknown) => {
     h.addInputs.push(input)
     return h.deps
   },
-  buildBackupFlowDeps: async () => {
+  flow: async () => {
     h.depsBuilt++
     if (h.depsFailures > 0) {
       h.depsFailures--
@@ -88,8 +89,8 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
     }
     return h.flowDeps
   },
-}))
-vi.mock("../../../src/features/backupPasskey/useBackupEntryFacts", () => ({
+}
+vi.mock("../../../../wallet-features/src/flows/backupPasskey/useBackupEntryFacts", () => ({
   useBackupEntryFacts: () => ({ facts: h.facts, refresh: h.factsRefresh }),
 }))
 
@@ -116,7 +117,7 @@ import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { seedDeviceKeys, testCore } from "../../support/page"
+import { seedDeviceKeys, testCore, pageRoot } from "../../support/page"
 import {
   OWNER,
   createdRecord,
@@ -132,8 +133,8 @@ import { holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyC
 import introCopy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
-const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
-const { PasskeysSheet } = await import("../../../src/ui/PasskeysSheet/PasskeysSheet")
+const { PasskeysModal } = await import("../../../src/ui/backupPasskey/PasskeysModal")
+const { PasskeysSheet } = await import("../../../src/ui/backupPasskey/PasskeysSheet/PasskeysSheet")
 
 const BOOTSTRAP = `0x${"b0".repeat(20)}` as const
 const L2_ADDRESS = `0x${"12".repeat(32)}`
@@ -186,7 +187,7 @@ const flush = async (rounds = 1) => {
 async function mount(node = <PasskeysModal onClose={onClose} onAction={onAction} />) {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   await act(async () => {
     root.render(node)
   })
@@ -296,6 +297,7 @@ beforeEach(async () => {
     railPending: rail.readonly,
     sponsoredAllowance: { snapshot: allowance.readonly, refresh: h.refresh },
     backupAddRelease: () => release.readonly,
+    backupPasskeyDeps,
   })
   localStorage.clear()
   page.extension = "none"
@@ -596,7 +598,7 @@ describe("the Passkeys modal's add entry", () => {
       JSON.stringify({ owner: OWNER, phase: "typo" }),
     )
     rotations = testRotations(backend)
-    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations })
+    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations, backupPasskeyDeps })
     h.deps = makeBackupAddDeps({ store: rotations }).deps
     await mount()
     await flush(2)

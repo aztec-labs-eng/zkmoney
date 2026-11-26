@@ -1,15 +1,21 @@
-import { Modal } from "../ui/Modal"
+import { Modal } from "../ui/parts/Modal"
 import { useEffect, useRef, useState } from "react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { showReportableError, subscribeErrorModal, type ErrorModalPayload } from "./errorModal"
+import { useDemoMode } from "../dev/demoFlag"
+import { useAnalytics } from "../lib/analytics"
+import {
+  reportEnv,
+  showReportableError,
+  subscribeErrorModal,
+  type ErrorModalPayload,
+} from "./errorModal"
 import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
 import { isExtensionError } from "./extensionError"
 import { isWalletConnectChainSwitchError } from "./walletConnectError"
 import type { Network } from "@obsidion/core/constants"
 
 const WALLETCONNECT_PROPOSAL_EXPIRED = "Proposal expired"
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const BROWSER_NOTICES = new Set([
+const BROWSER_NOTICES: ReadonlySet<string> = new Set([
   "Script error.",
   "ResizeObserver loop completed with undelivered notifications.",
 ])
@@ -24,6 +30,8 @@ function surfaceUncaught(raw: unknown): void {
  * route); catch blocks surface reportable failures via `showReportableError()`.
  */
 export function ErrorModalHost({ network }: { network: Network }) {
+  const analytics = useAnalytics()
+  const demo = useDemoMode()
   const [payload, setPayload] = useState<ErrorModalPayload | null>(null)
   const [copyLabel, setCopyLabel] = useState("Copy")
   const [reportLabel, setReportLabel] = useState("Report")
@@ -33,11 +41,12 @@ export function ErrorModalHost({ network }: { network: Network }) {
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(
     () =>
-      subscribeErrorModal((next) => {
-        if (next === null) {
+      subscribeErrorModal((raised) => {
+        if (raised === null) {
           setPayload(queueRef.current.shift() ?? null)
           return
         }
+        const next = { ...raised, env: reportEnv(analytics.passkeys.tracker) }
         setPayload((current) => {
           if (current) {
             if (queueRef.current.length < 3) queueRef.current.push(next)
@@ -46,7 +55,7 @@ export function ErrorModalHost({ network }: { network: Network }) {
           return next
         })
       }),
-    [],
+    [analytics],
   )
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
@@ -91,7 +100,7 @@ export function ErrorModalHost({ network }: { network: Network }) {
   }
   const report = async () => {
     setReportLabel("Sending…")
-    setReportLabel((await sendErrorReport(payload)) ? "Sent" : "Failed")
+    setReportLabel((await sendErrorReport(payload, analytics, demo)) ? "Sent" : "Failed")
   }
 
   return (

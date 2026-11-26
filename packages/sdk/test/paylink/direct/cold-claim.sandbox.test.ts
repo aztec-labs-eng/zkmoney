@@ -29,6 +29,7 @@ import {
   waitForPaylinkDepositMined,
 } from "../../utils/index.js"
 import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
+import { sandboxTokenImmutables } from "../../utils/oxide/sandboxTokenImmutables.js"
 import {
   type ContractService,
   DEFAULT_CONTRACTS,
@@ -125,7 +126,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
       node,
       { dataDirectory: "pxe-coldclaim" },
       undefined,
-      { contractService: () => contractService },
+      { contractService: () => contractService, tokenImmutables: sandboxTokenImmutables },
     )
     const accountsData = await getInitialTestAccountsData()
     const recipientData = accountsData[RECEIVER_ACCOUNT_INDEX]!

@@ -1,6 +1,6 @@
 // Guards: Standard when the note cannot cover the tip; no decision on an unread schedule.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   type WithdrawalSpeedupEstimate,
@@ -9,13 +9,14 @@ import {
 } from "@obsidion/front-core"
 import type { ProverTipQuote } from "@obsidion/sdk"
 import {
-  REGISTRATION_TIP_BLOCKED_COPY,
   useRegistrationSpeed,
   type RegistrationSpeed,
-} from "../../../src/features/paylink/registrationProverTip"
-import { closeSession } from "../../../src/session/session"
+} from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
+import copy from "@obsidion/wallet-features/paylink/registrationSpeed.copy"
+import { useSession } from "../../../src/session/session"
 import { testQuery } from "../../support/query"
 import { openTestSession } from "../../support/session"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -47,8 +48,8 @@ describe("useRegistrationSpeed", () => {
   let root: Root
   let seen: RegistrationSpeed
 
-  function Harness(props: Partial<Parameters<typeof useRegistrationSpeed>[0]>) {
-    seen = useRegistrationSpeed({
+  function Harness(props: Partial<Parameters<typeof useRegistrationSpeed>[1]>) {
+    seen = useRegistrationSpeed(useSession(), {
       active: true,
       noteAmount: dai(4),
       schedule: TICKET,
@@ -64,7 +65,7 @@ describe("useRegistrationSpeed", () => {
       fasterOffer: fasterOffers(testQuery(), load, () => Date.now()),
     })
   }
-  const render = (props: Partial<Parameters<typeof useRegistrationSpeed>[0]>) =>
+  const render = (props: Partial<Parameters<typeof useRegistrationSpeed>[1]>) =>
     act(async () => {
       root.render(<Harness {...props} />)
     })
@@ -73,19 +74,19 @@ describe("useRegistrationSpeed", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
-    closeSession()
+    closeTestSession()
   })
 
   it("falls back to Standard when the note cannot cover the tip", async () => {
     quoting(async () => loaded(600))
     await render({ noteAmount: BURN + TIP })
-    expect(seen.outcome.blocked).toBe(REGISTRATION_TIP_BLOCKED_COPY)
+    expect(seen.outcome.blocked).toBe(copy.tipBlocked)
     expect(seen.choice.speed).toBe("standard")
     expect(seen.proverTip).toBe(0n)
   })

@@ -7,10 +7,9 @@ import {
   openSignupFlow,
   type SignupInputs,
 } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
-import { signupFront } from "../../../src/features/onboarding/OnboardingScreen/signupFront"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
+import { closeTestSession } from "../../support/page"
 
 const ENS = "obsidion.eth"
 const DEBOUNCE = 350
@@ -52,7 +51,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   ended?.abort()
-  closeSession()
+  closeTestSession()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -77,7 +76,7 @@ async function open(over: Partial<SignupInputs> = {}, grant?: { handle: string; 
   const flow = openSignupFlow(
     {
       session,
-      front: signupFront(session.page),
+      front: session.page.signupFront(session.page),
       io: {
         fireOnboarding: vi.fn(),
         landing: vi.fn(),

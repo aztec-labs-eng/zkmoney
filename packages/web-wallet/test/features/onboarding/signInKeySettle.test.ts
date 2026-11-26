@@ -11,10 +11,10 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
 import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
 import { PhoneUnreachableError } from "@obsidion/passkey-web"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { BaseError, RpcRequestError, getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WebSignIn } from "../../../src/features/identity/signInDeps"
+import type { WebSignIn } from "../../../src/app/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
 import { openTestSession } from "../../support/session"
 import { testCore, testPlatform } from "../../support/page"
@@ -85,7 +85,7 @@ const { enterWithPasskey } = await import(
 const { reusePasskeyAccount } = await import(
   "@obsidion/wallet-features/flows/identity/passkeyAccount"
 )
-const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
+const { PasskeyMismatchError } = await import("../../../src/platform/auth/passkeyMismatch")
 const { commitSecret, handOffAccount } = await import("../../../src/session/session")
 const { GateCancelledError, isGateCancelled } = await import(
   "@obsidion/wallet-features/flows/identity/ceremonyGate"

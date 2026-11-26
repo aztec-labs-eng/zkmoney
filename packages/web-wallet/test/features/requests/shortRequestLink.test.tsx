@@ -1,7 +1,7 @@
 /** The hook's no-double-send guard: one announce per request, across remounts and racing taps. */
 import { act } from "react"
-import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 const h = vi.hoisted(() => ({
@@ -33,8 +33,11 @@ const { decodeLinkFragment } = await import("@obsidion/sdk")
 const { requestLinkOrigin } = await import(
   "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 )
-const { useShortRequestLink } = await import("../../../src/features/requests/shortRequestLink")
-const { closeSession } = await import("../../../src/session/session")
+const { useShortRequestLink } = await import(
+  "@obsidion/wallet-features/flows/requests/useShortRequestLink"
+)
+const { sessionShortLinks } = await import("@obsidion/wallet-features/flows/requests/shortLinks")
+const { useSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
 let CODE = {
@@ -51,15 +54,15 @@ function seedOf(url: string): string {
 }
 
 /** Every mounted probe: each unmounts before its session closes. */
-const roots: ReturnType<typeof createRoot>[] = []
+const roots: ReturnType<typeof pageRoot>[] = []
 
 async function mount() {
   let seen: ReturnType<typeof useShortRequestLink> | undefined
   const Probe = () => {
-    seen = useShortRequestLink(CODE)
+    seen = useShortRequestLink(useSession(), CODE)
     return null
   }
-  const root = createRoot(document.createElement("div"))
+  const root = pageRoot(document.createElement("div"))
   roots.push(root)
   await act(async () => root.render(<Probe />))
   const hook = () => seen!
@@ -74,19 +77,24 @@ describe("useShortRequestLink", () => {
     h.announced.length = 0
     h.sendTx.mockReset()
     h.enabled = true
-    const { page } = openTestSession({
+    const session = openTestSession({
       wallet,
       account,
       contractService: {},
       sponsors: { context: async () => ({ fpcAddress: "0xfpc", railId: 1, policy: {} } as never) },
     })
+    // The session builds its short links over its own services: these are swapped in after.
+    Object.defineProperty(session, "shortLinks", {
+      value: sessionShortLinks(session, session.requests),
+    })
+    const { page } = session
     // Request links open on the production wallet's origin, as a deploy there mints them.
     page.platform.links.requestOrigin = (network) =>
       requestLinkOrigin("https://wallet.zk.money", network)
   })
   afterEach(async () => {
     await act(async () => roots.splice(0).forEach((root) => root.unmount()))
-    closeSession()
+    closeTestSession()
   })
 
   it("publishes the link it shares, once", async () => {

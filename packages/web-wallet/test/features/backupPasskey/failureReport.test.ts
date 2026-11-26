@@ -12,8 +12,12 @@ import {
 import {
   failureId,
   sendFailureReport,
-} from "../../../src/features/backupPasskey/screens/FailedScreen/failureReport"
+} from "@obsidion/wallet-features/flows/backupPasskey/failureReport"
+import { browserHost } from "../../../src/app/browserHost"
+import { currentSession } from "../../../src/session/currentSession"
 import { BACKUP_PASSKEY } from "../../support/backupAdd"
+import { testAnalytics } from "../../support/analytics"
+import { testDemo } from "../../support/demo"
 
 const SECRET = "0xfeedface"
 
@@ -45,7 +49,12 @@ describe("a backup bug report", () => {
       "approve",
       BACKUP_PASSKEY,
     )
-    expect(await sendFailureReport(failure)).toBe(true)
+    expect(
+      await sendFailureReport(
+        browserHost(currentSession(), testAnalytics(), testDemo()).errors,
+        failure,
+      ),
+    ).toBe(true)
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).not.toContain(SECRET)
     expect(JSON.parse(bodies[0]!)).toMatchObject({ message: failureId(failure) })

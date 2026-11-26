@@ -16,7 +16,7 @@ import {
   savedRotations,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, type AlphaAuthProvider } from "@obsidion/sdk"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { flush, later, sessions, table } from "../../../front-core/test/engine/taskTable"
@@ -28,7 +28,7 @@ import {
 import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { isCommittedFailure } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
-import { signInDeps } from "../../src/features/identity/signInDeps"
+import { signInDeps } from "../../src/app/signInDeps"
 import { signedInAccount } from "../../src/session/session"
 import { stillCommitted } from "../../src/session/stillCommitted"
 import { giveAccountRecord } from "../support/accountRecord"

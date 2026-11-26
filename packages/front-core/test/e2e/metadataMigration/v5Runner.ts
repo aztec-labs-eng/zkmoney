@@ -17,14 +17,14 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
-import { fetchArtifact, runnerSpawnArgs, unpackArtifact } from "@oxide/migration-lib/artifact.js"
-import { RunnerClient } from "@oxide/migration-lib/runner_client.js"
-import { sourceProtocol } from "@oxide/migration-lib/scenarios.js"
+import { fetchArtifact, runnerSpawnArgs, unpackArtifact } from "@obsidion/migration-lib/artifact.js"
+import { RunnerClient } from "@obsidion/migration-lib/runner_client.js"
+import { sourceProtocol } from "@obsidion/migration-lib/scenarios.js"
 import {
   isFromCheckout,
   readSourceList,
   type PinnedSource,
-} from "@oxide/migration-lib/source_list.js"
+} from "@obsidion/migration-lib/source_list.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import {
   createPublicClient,
@@ -43,10 +43,10 @@ import {
 import { foundry } from "viem/chains"
 import { mintTestTokens } from "../../../../sdk/test/utils/tee/oxidePortalHarness.js"
 
-/** The pinned Oxide v5 release in vendor/oxide's source list. */
+/** The pinned Oxide v5 release in migration-lib's source list. */
 const SOURCE_ID = "oxide-v1-aztec-v5"
 const SOURCE_LIST = fileURLToPath(
-  new URL("../../../../../vendor/oxide/migration/sources.json", import.meta.url),
+  new URL("../../../../migration-lib/migration/sources.json", import.meta.url),
 )
 const ENCLAVE = fileURLToPath(new URL("./v5Enclave.mjs", import.meta.url))
 const RUNNER_CALL = { timeoutMs: 20 * 60_000 }

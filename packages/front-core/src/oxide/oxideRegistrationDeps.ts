@@ -1,31 +1,30 @@
-import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
+import { predictLegacySIPA, type LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
 /**
  * Wiring helpers that assemble the real collaborators the registration session and
  * resume tick consume: the a1 environment from the resolved OxideEnvTuple, and the
- * L1 reads backed by a viem PublicClient + @oxide/l1-contracts.
+ * L1 reads backed by a viem PublicClient + @obsidion/l1-contracts.
  */
 
 import { type Address, type Hex, type PublicClient, zeroAddress } from "viem"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { type SipaDeployArgs, predictSIPA } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
-  type SipaDeployArgs,
   NamePortalAbi,
   OxideAccountAbi,
   OxideAccountFactoryAbi,
-  getAccountNonce,
-  getAuthKeys,
-  getUserRecord,
-  hasUserRecord,
-  predictAccountAddress,
-  predictSIPA,
+} from "@obsidion/l1-contracts/artifacts.js"
+import { getAccountNonce } from "@obsidion/l1-contracts/entrypoint.js"
+import { getAuthKeys, predictAccountAddress } from "@obsidion/l1-contracts/account.js"
+import { getUserRecord, hasUserRecord } from "@obsidion/l1-contracts/account_metadata_registry.js"
+import {
   readAccountMetadataRegistry,
   readNameOf,
-  readR1InstallGas,
   readRegistrationController,
   readUserAddress,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/name_registry.js"
+import { readR1InstallGas } from "@obsidion/l1-contracts/registration_controller.js"
 import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
 import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
@@ -34,13 +33,11 @@ import type { SipaDeposits } from "../engine/deposits/sipaDeposits"
 import {
   MAX_NONCE,
   deriveRecoveryAddress,
-  type Network,
   SipaSelfResolver,
   deriveSharedSecret,
   readDepositFee,
   type SipaRoute,
   readRegistrationSIPAImplementation,
-  resolverSelectionPolicy,
   selectManifestResolverOperator,
   type SipaK1Point,
   type SipaResolverOperatorRecord,
@@ -64,23 +61,21 @@ import {
 
 /**
  * The operator EOA to record into `UserRecord.resolverOperator` at signup, read from the live
- * AccountMetadataRegistry: the `ResolverOperatorUpdated` history → the record matching the
- * manifest's forwarding table (+ gateway URL), preferring the known operator EOA among matches.
- * Same selection the SIPA discovery path uses, so signup and discovery always agree on the operator.
+ * AccountMetadataRegistry: the manifest's operator, once its record serves the manifest's
+ * forwarding table. Same selection the SIPA discovery path uses, so signup and discovery always
+ * agree on the operator.
  */
 export async function fetchSignupResolverOperator(
   scans: DeploymentScans,
   tuple: OxideEnvTuple,
-  network: Network,
 ): Promise<Address> {
-  return (await fetchSignupResolverRecord(scans, tuple, network)).owner as Address
+  return (await fetchSignupResolverRecord(scans, tuple)).owner as Address
 }
 
 /** The resolver operator record {@link fetchSignupResolverOperator} selects. */
 export async function fetchSignupResolverRecord(
   scans: DeploymentScans,
   tuple: OxideEnvTuple,
-  network: Network,
 ): Promise<SipaResolverOperatorRecord> {
   const { accountMetadataRegistry, forwardingTable } = tuple
   if (!accountMetadataRegistry || !forwardingTable) {
@@ -93,8 +88,8 @@ export async function fetchSignupResolverRecord(
   const records = await scans.operatorRecords(accountMetadataRegistry as Address, tuple).read()
   const record = selectManifestResolverOperator(records, {
     forwardingTable,
+    resolverOperator: tuple.resolverOperator,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
-    ...resolverSelectionPolicy(network),
   })
   logger.info(
     "[oxideRegistration] signup resolver operator:",
@@ -240,7 +235,10 @@ export function createRegistrationSipaDeriver(deps: {
   publicClient: PublicClient
   env: OxideRegistrationEnv
   tuple: OxideEnvTuple
+  /** The SIPA factory's address predictions; a test passes fakes. */
+  predict?: { legacy: typeof predictLegacySIPA; sipa: typeof predictSIPA }
 }): RegistrationSipaDeriver {
+  const predict = deps.predict ?? { legacy: predictLegacySIPA, sipa: predictSIPA }
   const sipaFactory = requireNonZeroL1Address(deps.tuple.sipaFactory, "sipaFactory") as Address
   const forwardingTable = requireNonZeroL1Address(
     deps.tuple.forwardingTable,
@@ -313,8 +311,8 @@ export function createRegistrationSipaDeriver(deps: {
         : { ...common, recoveryCommitment, forwardingTable }
     const sipaAddress =
       "recoveryAddress" in sipaArgs
-        ? await predictLegacySIPA(deps.publicClient, sipaFactory, sipaArgs)
-        : await predictSIPA(
+        ? await predict.legacy(deps.publicClient, sipaFactory, sipaArgs)
+        : await predict.sipa(
             deps.publicClient,
             sipaFactory,
             implementation,

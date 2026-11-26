@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vitest"
+import { donationMaxAtomic, wholeDollars } from "../../src/donate/donationAmounts"
+
+const dai = (dollars: bigint) => dollars * 10n ** 18n
+
+describe("donation amounts", () => {
+  it("caps a donation at the limit less its fee, in whole dollars", () => {
+    expect(donationMaxAtomic(dai(5000n), dai(1n) / 2n, 18)).toBe(dai(4999n))
+    expect(donationMaxAtomic(undefined, 1n, 18)).toBeUndefined()
+    expect(donationMaxAtomic(dai(5000n), undefined, 18)).toBeUndefined()
+  })
+
+  it("reads whole dollars only", () => {
+    expect(wholeDollars("100")).toBe(100n)
+    expect(wholeDollars("1.5")).toBeUndefined()
+    expect(wholeDollars("0")).toBeUndefined()
+    expect(wholeDollars("1234567")).toBeUndefined()
+  })
+})

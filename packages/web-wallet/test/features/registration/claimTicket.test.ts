@@ -14,9 +14,8 @@ import {
   ticketSignupContinuation,
   ticketSignupRegistration,
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { DAI, accountRecords, earnedTerms, nameClaim } from "../../support/registrationFixtures"
 import { PAID, RANDOM } from "../../support/registrationPrices"
 import { HASH, L2, NEW, OWNER, claimHarness, keys } from "../../support/claimHarness"
@@ -46,7 +45,7 @@ beforeEach(async () => {
     nameClaim({ terms: earnedTerms({ fee: String(PAID.fee), minDeposit: String(PAID.min) }) }),
   )
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("ticket redemption after the registration preflight", () => {
   const ticket = {

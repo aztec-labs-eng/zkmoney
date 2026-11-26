@@ -1,10 +1,11 @@
 // Guards: one handoff for racing inputs; no handoff after the scanner closes or unmounts.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
+import { uiRoot } from "../../support/uiRoot"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { CameraState } from "../../../src/features/scan/cameraSession"
+import type { CameraState } from "../../../src/platform/scan/cameraSession"
 import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
-import { ScannerModal, type ScannerModalProps } from "../../../src/features/scan/ScannerModal"
+import { ScannerModal, type ScannerModalProps } from "../../../src/ui/scan/ScannerModal"
 
 const fixture = vi.hoisted(() => ({
   state: { kind: "requesting" } as CameraState,
@@ -14,7 +15,7 @@ const fixture = vi.hoisted(() => ({
   setTorch: vi.fn(async () => true),
   videoRef: vi.fn(),
 }))
-vi.mock("../../../src/features/scan/useQrCamera", () => ({
+vi.mock("../../../src/ui/scan/useQrCamera", () => ({
   useQrCamera: (_enabled: boolean, onPayload: (text: string) => void) => {
     fixture.onPayload = onPayload
     return fixture
@@ -61,7 +62,7 @@ beforeEach(() => {
   fixture.state = { kind: "requesting" }
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = uiRoot(host)
   props = {
     onClose: vi.fn(),
     onShare: vi.fn(),

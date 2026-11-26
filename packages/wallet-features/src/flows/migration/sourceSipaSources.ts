@@ -23,7 +23,6 @@ import {
 import {
   fetchHistoricalResolverKeys,
   fetchHistoricalSipaResolverOperators,
-  resolverSelectionPolicy,
   fetchSipaEvents,
   predictAccountAddress,
 } from "@obsidion/sdk"
@@ -43,7 +42,7 @@ const FRONT_CORE_DERIVATION: SipaDerivation = {
 }
 
 export interface SourceSipaScan {
-  page: Pick<Page, "config" | "chain">
+  page: Pick<Page, "chain">
   /** Where the deployment's rollup is read. */
   chain: SourceChain
   tuple: OxideEnvTuple
@@ -85,8 +84,8 @@ export async function sourceSipaScanParams(
       await deploymentScanRange(publicClient, tuple, o.scanHead),
       {
         forwardingTable: tuple.forwardingTable ?? tuple.portal,
+        resolverOperator: tuple.resolverOperator,
         resolverGatewayUrl: tuple.resolverGatewayUrl,
-        ...resolverSelectionPolicy(o.page.config.network),
       },
     )
   ).map((record) => record.l2Address)
@@ -180,7 +179,6 @@ async function pxeSipaEvents(o: SourceSipaScan & { chain: Extract<SourceChain, {
     scans: o.page.chain.scans,
     publicClient,
     tuple,
-    network: o.page.config.network,
     historical: true,
     sponsorFpc: tuple.fpcBeneficiary
       ? AztecAddress.fromStringUnsafe(tuple.fpcBeneficiary)

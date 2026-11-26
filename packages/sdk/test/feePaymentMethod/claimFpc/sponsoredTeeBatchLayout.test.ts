@@ -12,7 +12,8 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib/abi"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
-import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+import { finalizationRequestCallFor } from "@obsidion/app-client/withdrawal_finalization_request.js"
+import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { withdrawalRecoveryChunks } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
@@ -53,6 +54,11 @@ const EXECUTOR = EthAddress.fromNumber(0xe0)
 const broadcaster = {
   methods: new Proxy({}, { get: () => () => interaction("broadcast_finalization_request") }),
 }
+const finalizationRequest = {
+  broadcaster: broadcaster as never,
+  portal: EthAddress.fromNumber(0xb0),
+  payoutToken: EthAddress.fromNumber(0xb1),
+}
 
 const withdrawOp = (relayerTip = 10n, proverTip = 0n) => ({
   kind: "withdraw",
@@ -61,11 +67,7 @@ const withdrawOp = (relayerTip = 10n, proverTip = 0n) => ({
   userPayload: encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(0xa1), relayerTip }),
   amount: 1_000n,
   proverTip,
-  finalizationRequestBroadcastParams: {
-    broadcaster,
-    portal: EthAddress.fromNumber(0xb0),
-    payoutToken: EthAddress.fromNumber(0xb1),
-  },
+  buildFinalizationRequestCall: finalizationRequestCallFor(finalizationRequest),
 })
 
 const args = (over: Record<string, unknown> = {}) =>
@@ -140,10 +142,10 @@ describe("buildSponsoredTeeOperation per-call pricing", () => {
   const fourChunkBurn = {
     ...withdrawOp(),
     recoveryMemo: Buffer.alloc(800, 7),
-    finalizationRequestBroadcastParams: {
-      ...withdrawOp().finalizationRequestBroadcastParams,
-      broadcaster: tiered,
-    },
+    buildFinalizationRequestCall: finalizationRequestCallFor({
+      ...finalizationRequest,
+      broadcaster: tiered as never,
+    }),
   }
   const accountCall = { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } }
 
@@ -203,11 +205,11 @@ describe("a vault move's burn under the open policy every network commits", () =
         recoveryMemo: Buffer.alloc(length, 7),
       })
       if (recoveryChunks === chunks) {
-        const broadcast = {
-          ...withdrawOp().finalizationRequestBroadcastParams,
-          broadcaster: tiered,
-        }
-        return { ...operation, finalizationRequestBroadcastParams: broadcast }
+        const broadcast = finalizationRequestCallFor({
+          ...finalizationRequest,
+          broadcaster: tiered as never,
+        })
+        return { ...operation, buildFinalizationRequestCall: broadcast }
       }
     }
   }
@@ -267,7 +269,7 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
   })
 
   it("refuses a withdrawal that does not broadcast its finalization request", async () => {
-    const silent = { ...withdrawOp(), finalizationRequestBroadcastParams: undefined }
+    const silent = { ...withdrawOp(), buildFinalizationRequestCall: undefined }
     await expect(build({ operations: [silent] })).rejects.toThrow(
       /must broadcast its finalization request/,
     )

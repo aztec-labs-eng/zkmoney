@@ -20,10 +20,10 @@ export const MULTI_STEP_EXTERNALS = [
 ] as const
 export type MultiStepExternal = (typeof MULTI_STEP_EXTERNALS)[number]
 
-/** Oxide's seed of its mainnet `multistep` feature. */
+/** The seed of the mainnet `multistep` feature, zk.money's copy of oxide's. */
 export const MAINNET_MULTI_STEP_SEED = resolve(
   REPO_ROOT,
-  "vendor/oxide/environments/deployments/seeds/v6-prod/features/fea-multistep-v6.json",
+  "packages/tooling/l1-deployer/environments/deployments/seeds/v6-prod/features/fea-multistep-v6.json",
 )
 
 /** The externals a seed names: on a fork of mainnet, the executor binds mainnet's, as oxide's does. */

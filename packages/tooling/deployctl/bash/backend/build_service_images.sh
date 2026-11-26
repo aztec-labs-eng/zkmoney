@@ -39,6 +39,8 @@ for svc in ${SERVICES}; do
   dir="$(jq -r --arg s "${svc}" '.[$s].dir // empty' packages/backend/images.json)"
   entry="$(jq -r --arg s "${svc}" '.[$s].entry // empty' packages/backend/images.json)"
   max_bytes="$(jq -r --arg s "${svc}" '.[$s].maxBytes // empty' packages/backend/images.json)"
+  dockerfile="$(jq -r --arg s "${svc}" '.[$s].dockerfile // "packages/backend/Dockerfile.service"' packages/backend/images.json)"
+  target="$(jq -r --arg s "${svc}" '.[$s].target // empty' packages/backend/images.json)"
   [ -n "${dir}" ] && [ -n "${entry}" ] && [ -n "${max_bytes}" ] ||
     { echo "no build recipe for '${svc}' in packages/backend/images.json" >&2; exit 1; }
 
@@ -69,8 +71,12 @@ for svc in ${SERVICES}; do
     )
   fi
 
+  target_args=()
+  [ -n "${target}" ] && target_args=(--target "${target}")
+
   docker buildx build "${CONTEXT}" \
-    --file "${CONTEXT}/packages/backend/Dockerfile.service" \
+    --file "${CONTEXT}/${dockerfile}" \
+    ${target_args[@]+"${target_args[@]}"} \
     --platform linux/amd64 \
     --provenance=false \
     --build-arg "SERVICE_DIR=${dir}" \

@@ -16,6 +16,12 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   CANONICAL_ENTRY_POINT_V08,
+  getUserOpHash,
+  handleOps,
+  packU128LimbsToBytes32,
+  type PackedUserOperation,
+} from "@obsidion/l1-contracts/entrypoint.js"
+import {
   DepositSubsidyAbi,
   EntryPointAbi,
   ErrorsAbi,
@@ -23,33 +29,37 @@ import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   OxideAccountAbi,
-  OxidePortalEventsAbi,
   SIPAFactoryAbi,
-  ADD_PASSKEY_SWEEP_FEE,
-  SipaIntent,
+} from "@obsidion/l1-contracts/artifacts.js"
+import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
+import { ADD_PASSKEY_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/deploy_forwarding_table.js"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import {
   blessSIPAImplementation,
-  claimName,
-  deployAccount,
-  deployAddPasskeySIPA,
   deployDepositSubsidy,
   deployOperationExecutor,
+} from "@obsidion/l1-contracts/deploy/index.js"
+import {
+  claimName,
+  signDomainAuth,
+  updateRegistrationController,
+} from "@obsidion/l1-contracts/name_registry.js"
+import {
+  deployAccount,
   encodeAddAuthKey,
   encodeExecuteBatch,
   encodeR1UserOpSignature,
   getAuthKeys,
-  getUserOpHash,
-  handleOps,
-  packU128LimbsToBytes32,
-  setUserRecord,
-  signDomainAuth,
-  updateRegistrationController,
-  type PackedUserOperation,
   type R1PublicKeyArg,
+} from "@obsidion/l1-contracts/account.js"
+import { deployAddPasskeySIPA } from "@obsidion/l1-contracts/deploy/deploy_sipa_implementations.js"
+import {
+  setUserRecord,
   type UserRecordArg,
-} from "@oxide/l1-contracts"
-import { buildAddPasskeyUserOp } from "@oxide/oxide-client/add_passkey.js"
-import { encodeOperationExecute } from "@oxide/oxide-client/l1_operation_quote.js"
-import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { buildAddPasskeyUserOp } from "@obsidion/app-client/add_passkey.js"
+import { encodeOperationExecute } from "@obsidion/app-client/l1_operation_quote.js"
+import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import {
   BaseError,

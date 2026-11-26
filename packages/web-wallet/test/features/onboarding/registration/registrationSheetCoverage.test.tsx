@@ -1,9 +1,10 @@
 /** Guards: the sheet takes a deposit over the floor, asks the whole ask, then the shortfall. */
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
+import { closeTestSession, pageRoot } from "../../../support/page"
 
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
@@ -13,14 +14,14 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
 }))
-vi.mock("../../../../src/features/onboarding/OnboardingCard", () => ({
+vi.mock("../../../../src/ui/onboarding/OnboardingCard", () => ({
   OnboardingCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
 vi.mock(
-  "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress",
+  "../../../../src/ui/onboarding/steps/DepositAddress/DepositAddress",
   async (importOriginal) => ({
     ...(await importOriginal<
-      typeof import("../../../../src/features/onboarding/steps/DepositAddress/DepositAddress")
+      typeof import("../../../../src/ui/onboarding/steps/DepositAddress/DepositAddress")
     >()),
     DepositAddressRow: ({ overLimit }: { overLimit?: string }) => (
       <div data-testid="address-row" data-over-limit={overLimit ?? ""} />
@@ -52,24 +53,23 @@ vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (im
   )
 })
 
-vi.mock("../../../../src/features/token/useTxAmountCap", () => ({
+vi.mock("../../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 10_000n * 10n ** 18n,
   useRowTxAmountCap: () => 10_000n * 10n ** 18n,
 }))
 
 const { RegistrationSheet } = await import(
-  "../../../../src/features/onboarding/RegistrationSheet/RegistrationSheet"
+  "../../../../src/ui/onboarding/RegistrationSheet/RegistrationSheet"
 )
 const { DEPOSIT_TERMS_PENDING } = await import(
-  "../../../../src/features/deposit/DepositTermsRows/DepositTermsRows"
+  "../../../../src/ui/deposit/DepositTermsRows/DepositTermsRows"
 )
 const { formatDepositDue, formatDepositSeen } = await import(
   "@obsidion/wallet-features/registration/depositAmounts"
 )
-const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 beforeEach(() => void openTestSession())
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 /** Figures are built from the formatters the sheet prices with, never from its sentences. */
@@ -108,7 +108,7 @@ const render = (over: Partial<typeof payment> & { received?: bigint }) =>
 beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(() => {

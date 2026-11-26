@@ -56,12 +56,12 @@ import { adoptRecoveredAccount } from "@obsidion/wallet-features/flows/identity/
 import { recordingAccounts } from "../../support/accountRecord"
 import { sessionPage } from "../../support/session"
 import { commitSecret, handOffAccount } from "../../../src/session/session"
-import type { WebSignIn } from "../../../src/features/identity/signInDeps"
+import type { WebSignIn } from "../../../src/app/signInDeps"
 
 const deviceDb = testPage().database
 
 const h = vi.hoisted(() => ({ noteBackupSignIn: vi.fn() }))
-vi.mock("../../../src/features/identity/backupSignIn", () => ({
+vi.mock("../../../src/telemetry/backupSignIn", () => ({
   noteBackupSignIn: h.noteBackupSignIn,
 }))
 
@@ -2211,7 +2211,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
       reason: "unverified",
       observed: { credentialId: backup.credentialId, attachment: "platform" },
     })
-    expect(h.noteBackupSignIn).toHaveBeenCalledWith("failed", {
+    expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
       backupEligible: true,
       route: "enter",
     })
@@ -2373,7 +2373,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
       ceremony.opts.backupEligible = false
       await service.unlock(derive, {})
       expect(service.isUnlocked()).toBe(true)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("succeeded", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "succeeded", {
         backupEligible: false,
         route: "unlock",
       })
@@ -2388,7 +2388,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
       })
       expect(service.isUnlocked()).toBe(false)
       expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("failed", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
         backupEligible: true,
         route: "unlock",
       })
@@ -2448,7 +2448,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
         name: "AbortError",
       })
       expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("cancelled", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "cancelled", {
         backupEligible: true,
         route: "unlock",
       })
@@ -2459,7 +2459,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
         service.unlock(deriveFor(root, "0xelsewhere", passkeys), {}),
       ).rejects.toBeInstanceOf(StoredAddressMismatchError)
       expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("failed", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
         backupEligible: true,
         route: "unlock",
       })
@@ -2509,7 +2509,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
         service.unlock(deriveFor(root, ADDR, passkeys), { signal: cancel.signal }),
       ).rejects.toMatchObject({ name: "AbortError" })
       expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("cancelled", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "cancelled", {
         backupEligible: true,
         route: "unlock",
       })
@@ -2553,7 +2553,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
       expect(service.isUnlocked()).toBe(true)
       expect(ceremony.asserts).toEqual([[backup.credentialId]])
       expect(derive).toHaveBeenCalledWith(root.secretKey, passkeys)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("succeeded", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "succeeded", {
         backupEligible: true,
         aaguid: GPM_AAGUID,
         route: "unlock",
@@ -2565,7 +2565,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
         throw new DOMException("Dismissed", "NotAllowedError")
       }
       await expect(service.unlock(derive, {})).rejects.toBeDefined()
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("cancelled", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "cancelled", {
         aaguid: GPM_AAGUID,
         route: "unlock",
       })

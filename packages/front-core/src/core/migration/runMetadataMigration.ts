@@ -1,5 +1,9 @@
 import type { MetadataMigrationController } from "./MetadataMigrationController"
-import type { MetadataMigrationRecord, MetadataMigrationSummary } from "./metadataMigrationFlow"
+import {
+  restartable,
+  type MetadataMigrationRecord,
+  type MetadataMigrationSummary,
+} from "./metadataMigrationFlow"
 
 /** Failed passes in a row the run tries again, with growing waits, before it stops for the user. */
 const RETRIES = 5
@@ -7,6 +11,14 @@ const RETRIES = 5
 /** A stop the user need not act on: a later pass, which never prompts, may clear it. */
 export function retryableStop(record: MetadataMigrationRecord | null): boolean {
   return record?.phase === "needsAttention" && !record.stale && !record.halt && !record.refused
+}
+
+/**
+ * A halt the user's start cannot clear, so the run waits for a report. An `account` halt on a run
+ * that can start over, such as one an earlier version left, prepares again instead.
+ */
+export function hardHalt(record: MetadataMigrationRecord | null): boolean {
+  return !!record?.halt && (record.halt !== "account" || !restartable(record))
 }
 
 /** Continue an explicitly authorized migration; release storage locks between observations. */

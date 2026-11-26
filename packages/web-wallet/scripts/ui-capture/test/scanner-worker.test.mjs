@@ -22,7 +22,7 @@ test("bundled scanner worker reads controlled media and releases late permission
     logLevel: "error",
     build: {
       outDir: output,
-      lib: { entry: path.join(wallet, "src/features/scan/cameraSession.ts"), formats: ["es"], fileName: "scanner" },
+      lib: { entry: path.join(wallet, "src/platform/scan/cameraSession.ts"), formats: ["es"], fileName: "scanner" },
     },
     worker: { format: "es" },
   })

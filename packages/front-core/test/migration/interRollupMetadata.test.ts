@@ -4,13 +4,12 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { zeroHash, type Address, type Hex } from "viem"
+import { CANONICAL_ENTRY_POINT_V08, computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
 import {
-  CANONICAL_ENTRY_POINT_V08,
-  computeUserOpHash,
   decodeMetadataUpdateIntentData,
   decodeUserRecordMetadata,
   userRecordStateHash,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/account_metadata_registry.js"
 import {
   MetadataMigrationService,
   type MetadataMigrationServiceOptions,
@@ -25,7 +24,7 @@ import { selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
 import { MetadataMigrationController } from "../../src/core/migration/MetadataMigrationController"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 
 // Real wallet codecs, bootstrap assembly, source adapter and durable driver. Contract responses
 // and source proofs are synthetic. This does not implement or claim compatibility with Aztec v6.

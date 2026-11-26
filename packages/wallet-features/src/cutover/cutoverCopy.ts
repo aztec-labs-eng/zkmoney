@@ -150,6 +150,15 @@ export const errorCopy = {
   reference: "Reference",
   retry: "Retry",
   support: "Report this issue",
+  /** A hard halt: the run cannot go on, so the sheet sends its report. */
+  halted:
+    "The upgrade did not complete and can't continue on its own. Report this issue so the team can look into it.",
+  report: {
+    idle: "Report this issue",
+    sending: "Sending…",
+    sent: "Report sent",
+    failed: "Couldn't send, try again",
+  },
 }
 
 /** Figma W2 394:2165 / 426:1941, and E3 398:2009 / 426:2135 when the fee is more than the balance. */

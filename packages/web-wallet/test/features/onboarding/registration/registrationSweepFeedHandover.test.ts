@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { closeTestSession } from "../../../support/page"
 import { setIdentity } from "../../../support/identity"
 import {
+  loadedRegistrations,
   loadRecords,
   registrationForFeed,
   type PendingRegistrationRecord,
@@ -9,9 +11,17 @@ import {
 const IDENTITY = { address: `0x${"cd".repeat(32)}`, handle: "taga", claimedAt: 1 }
 
 const { accountRecords } = await import("../../../support/registrationFixtures")
-const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { seedSipaDeposit, testSipaDeposits } = await import("../../../support/sipaDeposits")
+
+const feedRegistration = () => {
+  const session = openTestSession()
+  return registrationForFeed({
+    registrations: loadedRegistrations(session.registrations),
+    sipaDeposits: session.sipaDeposits.view.get(),
+    identity: session.identity.get().value,
+  })
+}
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const SIPA = "0x00000000000000000000000000000000000000c3"
@@ -51,7 +61,7 @@ beforeEach(async () => {
   openTestSession()
   await accountRecords.upsert(ACCOUNT, {}, record())
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 /**
  * One deposit must produce one row. The registration speaks for it until the rail holds the funds;
@@ -64,23 +74,23 @@ beforeEach(() => setIdentity(IDENTITY))
 describe("registration deposit hands over to the rail exactly once", () => {
   it("the registration speaks while the rail holds nothing at broadcast", async () => {
     await seedDeposit("broadcast", "0")
-    expect(registrationForFeed(openTestSession())?.tag).toBe("taga")
+    expect(feedRegistration()?.tag).toBe("taga")
   })
 
   it("falls silent once the rail holds the funds, before any sweep", async () => {
     await seedDeposit("broadcast")
-    expect(registrationForFeed(openTestSession())).toBeNull()
+    expect(feedRegistration()).toBeNull()
   })
 
   it("falls silent once the rail is sweeping, so the feed shows one row", async () => {
     await seedDeposit("sweeping")
-    expect(registrationForFeed(openTestSession())).toBeNull()
+    expect(feedRegistration()).toBeNull()
   })
 
   it("stays silent through every phase past the sweep", async () => {
     for (const phase of ["pendingClaim", "claimed", "recoverable", "recovered", "failed"]) {
       await seedDeposit(phase)
-      expect(registrationForFeed(openTestSession()), `phase ${phase}`).toBeNull()
+      expect(feedRegistration(), `phase ${phase}`).toBeNull()
     }
   })
 
@@ -91,7 +101,7 @@ describe("registration deposit hands over to the rail exactly once", () => {
       record(),
     )
     await seedDeposit("recovered", "0.02")
-    expect(registrationForFeed(openTestSession())?.tag).toBe("taga")
+    expect(feedRegistration()?.tag).toBe("taga")
   })
 
   it("stays silent while the deposit still needs recovery", async () => {
@@ -101,10 +111,10 @@ describe("registration deposit hands over to the rail exactly once", () => {
       record(),
     )
     await seedDeposit("recoverable", "0.02")
-    expect(registrationForFeed(openTestSession())).toBeNull()
+    expect(feedRegistration()).toBeNull()
   })
 
   it("speaks when the rail has no record of the deposit at all", async () => {
-    expect(registrationForFeed(openTestSession())?.tag).toBe("taga")
+    expect(feedRegistration()?.tag).toBe("taga")
   })
 })

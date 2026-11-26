@@ -33,7 +33,7 @@ import { requireTupleField } from "../registration/registrationFacts"
 
 /** What the rail reads of the page. */
 export interface SipaRailPage {
-  config: Pick<PageChainConfig, "l1ChainId" | "l1Chain" | "l1RpcUrl" | "network">
+  config: Pick<PageChainConfig, "l1ChainId" | "l1Chain" | "l1RpcUrl">
   chain: PageChainCore
 }
 
@@ -135,7 +135,6 @@ export function openSipaDiscovery(
         scans: chain.scans,
         publicClient: l1PublicClient(config),
         tuple,
-        network: config.network,
         sponsorFpc,
       })
       const address = requireTupleField(tuple, "l2Broadcaster")

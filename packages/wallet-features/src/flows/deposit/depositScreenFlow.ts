@@ -1,6 +1,11 @@
 /** The deposit screen's flow: its sheets, the wallet steps it holds, and the router's start. */
+import type { Address } from "viem"
+import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
   memoryStore,
+  type DepositDisplayFacts,
+  type DepositTokenOption,
+  type QueryEntry,
   type ReadonlyStore,
   type SipaDeposit,
   type UnresolvedSend,
@@ -22,7 +27,7 @@ import {
   type DepositScreenState,
   type DepositSheet,
 } from "./depositScreenTransition"
-import type { DepositTarget, ShownAddress } from "../../sipa/depositTarget"
+import { settledInCoin, type DepositTarget, type ShownAddress } from "../../sipa/depositTarget"
 import type { WalletKind } from "../../deposit/depositStart"
 
 /** How long the sheet says "Address copied!" before it waits for the funds, to the next second. */
@@ -39,8 +44,6 @@ export interface DepositScreenInputs extends Omit<HandOutInputs, "sheetOpen"> {
   pickerShown: () => boolean
   /** Carries a held step on with the wallet as it is now. */
   resume: (kind: WalletKind | "pick", saved?: SavedL1Wallet) => void
-  /** The registration's address, shown in place of a handed-out one. */
-  target?: DepositTarget
   /** A demo page's fixture address, shown in place of a handed-out one. */
   demo?: ShownAddress
   /** The shown address's funds are read: a coin is picked, and the page is no demo. */
@@ -59,19 +62,29 @@ export interface DepositScreenDeps {
   initial: DepositScreenState
   /** The rail's records, and when its last pass read L1. */
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>
-  passedAt: ReadonlyStore<number | undefined>
+  passedAt?: ReadonlyStore<number | undefined>
   /** Whether the wallet owes its registration deposit. */
   owed: ReadonlyStore<boolean>
+  /** The quote of the row a token settles on, for an intent: the page's `depositQuote`. */
+  quotes: (token: Address, intent: SipaIntentName) => QueryEntry<DepositDisplayFacts>
+  /** The registration's address, shown in place of a handed-out one. */
+  target: ReadonlyStore<DepositTarget | undefined>
   friendlyError: (e: unknown) => string
 }
 
 export interface DepositScreenFlow {
   state: ReadonlyStore<DepositScreenState>
+  /** The registration's address, shown in place of a handed-out one. */
+  target: ReadonlyStore<DepositTarget | undefined>
   start(signal: AbortSignal): void
   /** The screen's address. */
   handOut: Omit<ReturnType<typeof openDepositHandOutFlow>, "start">
   /** The shown address, watched for a send from elsewhere while no sheet tracks its funds. */
   watched(): string | undefined
+  /** The picked coin's quote: its row's, for a registration's deposit while one is owed. */
+  quote(): QueryEntry<DepositDisplayFacts>
+  /** The coin to deposit: the sheet sends it, and its row's quote shows. */
+  pickToken(token: DepositTokenOption): void
   entry(entry?: DepositEntry): void
   /** The open modal's sender changed: to `saved`, or to an account no saved wallet names. */
   sender(saved?: SavedL1Wallet): void
@@ -106,7 +119,18 @@ export interface DepositScreenFlow {
  * coming closes, and the first funds the watched address holds are kept.
  */
 export function openDepositScreenFlow(
-  { l1Wallet, platform, clock, initial, records, passedAt, owed, friendlyError }: DepositScreenDeps,
+  {
+    l1Wallet,
+    platform,
+    clock,
+    initial,
+    records,
+    passedAt = memoryStore<number | undefined>(undefined).readonly,
+    owed,
+    quotes,
+    target,
+    friendlyError,
+  }: DepositScreenDeps,
   latest: () => DepositScreenInputs,
 ): DepositScreenFlow {
   const state = memoryStore<DepositScreenState>(initial)
@@ -125,9 +149,30 @@ export function openDepositScreenFlow(
     handOff = undefined
     dispatch({ type: "copied", on: false })
   }
-  const shown = () => latest().target?.address ?? handOut.state.get().address ?? latest().demo
+  const shown = () => target.get()?.address ?? handOut.state.get().address ?? latest().demo
   const reported = new Set<string>()
   let owing = false
+
+  const quote = () => quotes(state.get().token.settlesIn, owed.get() ? "registration" : "deposit")
+  /** The quote the screen shows, followed while it shows so each failed read is reported once. */
+  let quoted: { entry: QueryEntry<DepositDisplayFacts>; off: () => void } | undefined
+  const followQuote = () => {
+    const entry = quote()
+    if (quoted?.entry === entry) return
+    quoted?.off()
+    let failure = entry.get().error
+    const report = () => {
+      const { error } = entry.get()
+      if (error === undefined || error === failure) return
+      failure = error
+      const { telemetry } = platform
+      telemetry.event("action_failed", {
+        action: "deposit:facts",
+        code: telemetry.failureCode(error),
+      })
+    }
+    quoted = { entry, off: entry.subscribe(report) }
+  }
 
   const settle = () => {
     const view = l1Wallet.view.get()
@@ -156,7 +201,7 @@ export function openDepositScreenFlow(
     const { running, capped } = handOut.state.get()
     const holding = s.start?.address === "creating" || s.start?.address === "capped"
     if (!address) return void (!running && !capped && !holding && shut("address"))
-    if (latest().target || reported.has(address.address)) return
+    if (target.get() || reported.has(address.address)) return
     reported.add(address.address)
     platform.telemetry.event("deposit_address_shown", { address_source: address.source })
   }
@@ -180,18 +225,20 @@ export function openDepositScreenFlow(
   const watch = () => {
     const record = observed()
     if (!record || state.get().funded !== undefined) return
-    const { decimals, target } = latest()
+    const { decimals } = latest()
+    const registration = target.get()
     const coin = 10n ** BigInt(decimals.coin)
     const unit = 10n ** BigInt(decimals.settlement)
-    const amount = (BigInt(record.heldBalance ?? 0) * coin) / unit
+    const amount = settledInCoin(BigInt(record.heldBalance ?? 0), decimals)
     // Rounded up, so a coin with fewer decimals still covers all of the floor.
-    const floor = target?.floor === undefined ? undefined : (target.floor * coin + unit - 1n) / unit
-    if (amount === 0n || (target && (floor === undefined || amount < floor))) return
+    const floor =
+      registration?.floor === undefined ? undefined : (registration.floor * coin + unit - 1n) / unit
+    if (amount === 0n || (registration && (floor === undefined || amount < floor))) return
     dispatch({ type: "funded", amount })
     platform.telemetry.event("deposit_funded", {
       funding: "external",
       amount_bucket: amountBucket(amount, decimals.coin),
-      ...(target && { registration: true }),
+      ...(registration && { registration: true }),
     })
   }
 
@@ -223,8 +270,10 @@ export function openDepositScreenFlow(
 
   return {
     state: state.readonly,
+    target,
     handOut,
     watched,
+    quote,
     start(signal) {
       screen = signal
       handOut.start(signal)
@@ -232,7 +281,10 @@ export function openDepositScreenFlow(
       sheet()
       look(false)
       follow()
+      followQuote()
       const offs = [
+        state.subscribe(followQuote),
+        owed.subscribe(followQuote),
         l1Wallet.view.subscribe(settle),
         state.subscribe(sheet),
         handOut.state.subscribe(sheet),
@@ -244,9 +296,12 @@ export function openDepositScreenFlow(
       ]
       signal.addEventListener("abort", () => {
         for (const off of offs) off()
+        quoted?.off()
+        quoted = undefined
         dropHandOff()
       })
     },
+    pickToken: (token) => dispatch({ type: "token", token }),
     entry: (entry) => dispatch({ type: "entry", entry, startKey: latest().startKey }),
     sender: (saved) => dispatch({ type: "sender", saved }),
     pick: (step) => dispatch({ type: "picking", step }),

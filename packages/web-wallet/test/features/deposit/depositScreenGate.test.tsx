@@ -1,8 +1,8 @@
 /** Guards: no address while the claim is unsettled; one per open; no early spot; the right QR. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   type PendingRegistrationRecord,
   type RegistrationTerms,
@@ -10,7 +10,7 @@ import {
 } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
-import { testScreenings } from "../../support/page"
+import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -31,15 +31,9 @@ const aztec = { obsidionWallet: { networkId: "0xnet" } }
 const navigate = vi.hoisted(() => vi.fn())
 // What the rail observes at the address.
 const held = vi.hoisted(() => vi.fn(async (): Promise<bigint> => 0n))
-const fireEvent = vi.hoisted(() => vi.fn())
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
 const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  fireEvent,
-  fireOnboardingEvent: fireEvent,
-}))
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
@@ -62,7 +56,7 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
 })
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 
-const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
 const { backToMethod, openDepositSheet } = await import("../../support/depositFlow")
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
@@ -80,17 +74,25 @@ import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarge
  * tag is unconfirmed. A settled tag reads the pool on open and derives one on the coin row, which
  * opens the address sheet.
  */
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
 const { testPage } = await import("../../support/page")
 const deviceDb = testPage().database
+const { testAnalytics } = await import("../../support/analytics")
+// Both streams into one record, as the screen sends them.
+const fireEvent = vi.fn()
+const sends = [
+  vi.spyOn(testAnalytics(), "fireEvent").mockImplementation(fireEvent),
+  vi.spyOn(testAnalytics(), "fireOnboardingEvent").mockImplementation(fireEvent),
+]
+afterAll(() => sends.forEach((send) => send.mockRestore()))
 const { fakeL1Wallet, withL1Wallet } = await import("../../support/fakeL1Wallet")
 let wallet: ReturnType<typeof fakeL1Wallet>
 beforeEach(async () => {
   // An account's session: a visitor's files no registration.
   await writeDeviceKeys(deviceDb, { storageId: "a1" })
-  const session = openTestSession({ capacity: capacityFake,
+  const session = openTestSession({
+    capacity: capacityFake,
     wallet: aztec.obsidionWallet,
     contractService: {},
     account: { getAddress: () => "0xaztec" },
@@ -100,7 +102,7 @@ beforeEach(async () => {
   withL1Wallet(session, wallet.wallet)
   await session.registrations.ready
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("DepositScreen — claiming gate", () => {
   let container: HTMLDivElement
@@ -185,7 +187,7 @@ describe("DepositScreen — claiming gate", () => {
     })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {
