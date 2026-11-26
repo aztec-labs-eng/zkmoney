@@ -98,6 +98,7 @@ import {
   l1PublicClient,
   NO_SAVINGS,
   savingsLine,
+  registrationAsk,
   type Page,
   type SessionCore,
   type Claims,
@@ -145,6 +146,7 @@ import { historicImports } from "./migration/historicActivityImport"
 import { upgradeStatusStore } from "./migration/upgradeStatus"
 import { upgradeLockReads } from "./migration/upgradeLock"
 import { bell, bellRows, notificationSources } from "../notifications/notifications"
+import { signedWithoutSchedule } from "../registration/registrationAsk"
 import { claimPublishesAddress } from "./paylink/ticketContinuation"
 import { TICKET_CLAIM_IO, ticketClaim } from "./paylink/ticketClaim"
 import { claimVerdictNow } from "./claimVerdict"
@@ -1110,6 +1112,15 @@ export function sessionFront(
       confirmTag,
       registrationRecovery: recovery,
       ...pricing,
+      registrationAsk: registrationAsk({
+        registrations: session.registrations,
+        identity: session.identity,
+        sipaDeposits,
+        wallClock: page.wallClock,
+        registrationSchedule: pricing.registrationSchedule,
+        readsSchedule: signedWithoutSchedule,
+        railWatch: pipeline?.observedAt ?? memoryStore(undefined).readonly,
+      }),
       /** Who funded each registration address, read while a view subscribes. */
       fundingTransfers: funding,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
