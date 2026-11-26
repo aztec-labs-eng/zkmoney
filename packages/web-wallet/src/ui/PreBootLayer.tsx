@@ -87,7 +87,6 @@ function PreBootLanding({ preBoot, page, landingRate }: PreBootProps) {
           landingRate={landingRate}
           onCreate={() => preBoot.setCreate(true)}
           onLogIn={() => navigate("/enter", { replace: true })}
-          onCancel={() => preBoot.setCreate(false)}
         />
       </InvitationChrome>
     </ShellRoot>
