@@ -92,6 +92,6 @@ export function useAccountTotals(feed: Pick<Feed, "arriving" | "upgradesLoaded">
       savings: lock.state === "held" ? lock.savings : undefined,
     },
     savingsAvailable: savings.available,
-    savingsValue: savings.hydrated && savings.lines.length === 0 ? 0n : estimate.value,
+    savingsValue: estimate.value,
   })
 }

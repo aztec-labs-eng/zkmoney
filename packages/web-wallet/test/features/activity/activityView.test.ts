@@ -56,20 +56,30 @@ const request = item("request", at(11, 13, 9), { kind: "request", role: "incomin
 
 const main = [sent, sending, request, received, move, failedSend, deposit, withdrawal, lastYear]
 
-const savingsMove = (id: string, holdingId: string, ts: number, state = "done") =>
+const savingsMove = (
+  id: string,
+  holdingId: string,
+  ts: number,
+  state = "done",
+  intoHoldingId?: string,
+) =>
   ({
     id,
     ts,
     kind: "move",
     direction: "in",
     pending: state !== "done",
-    move: { holdingId },
+    move: { holdingId, ...(intoHoldingId ? { intoHoldingId } : {}) },
     state: { kind: state },
   } as unknown as MoveItem)
 
 const usds = savingsMove("usds", "usds", at(11, 10))
 const susde = savingsMove("susde", "susde", at(11, 1), "pending")
-const feed: Pick<Feed, "savings"> = { savings: { items: [usds, susde], hydrated: true } }
+/** A switch out of sUSDe into USDS: it shows under either vault. */
+const toUsds = savingsMove("toUsds", "susde", at(10, 10), "done", "usds")
+const feed: Pick<Feed, "savings"> = {
+  savings: { items: [usds, susde, toUsds], hydrated: true },
+}
 
 const ids = (filters: Partial<ActivityFilters>) =>
   selectActivity(feed, main, { ...NO_FILTERS, ...filters }, now).items.map((i) => i.id)
@@ -90,8 +100,9 @@ describe("selectActivity", () => {
 
   it.each<[string, Partial<ActivityFilters>, string[]]>([
     ["Wallet", { account: "wallet" }, ids({})],
-    ["Savings", { account: "savings" }, ["usds", "susde"]],
-    ["a vault", { account: "savings", vault: "usds" }, ["usds"]],
+    ["Savings", { account: "savings" }, ["usds", "susde", "toUsds"]],
+    ["a vault", { account: "savings", vault: "usds" }, ["usds", "toUsds"]],
+    ["the vault a switch left", { account: "savings", vault: "susde" }, ["susde", "toUsds"]],
     ["a vault without Savings", { vault: "usds" }, ids({})],
     ["Sent", { types: ["sent"] }, ["sent", "sending", "failedSend"]],
     ["Received", { types: ["received"] }, ["received", "lastYear"]],

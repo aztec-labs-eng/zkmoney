@@ -155,7 +155,11 @@ export function selectActivity(
     return {
       account: "savings",
       items: feed.savings.items.filter(
-        (item) => (vault === undefined || item.move.holdingId === vault) && keep(item),
+        (item) =>
+          (vault === undefined ||
+            item.move.holdingId === vault ||
+            item.move.intoHoldingId === vault) &&
+          keep(item),
       ),
     }
   }
