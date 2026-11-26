@@ -24,6 +24,7 @@ import { PhoneLink } from "./PhoneLink/PhoneLink"
 import type { PhoneLinkTarget } from "./PhoneLink/phoneLinkFor"
 import { SignUpChoiceSelect } from "./SignUpChoiceSelect"
 import { PHONE_CREATION, signUpSheetOptions } from "../../platform/auth/signUpSheetOptions"
+import { useAnalytics } from "../../lib/analytics"
 import { phoneHandoffShown } from "../../telemetry/phoneHandoffTelemetry"
 
 const SIGN_UP_ICONS: Readonly<Record<SignUpChoice, IconName>> = {
@@ -252,6 +253,7 @@ export function PhoneSteps({
   tag?: string
 }) {
   const pickerLabel = useId()
+  const analytics = useAnalytics()
   const refusals = useStore(useSession().device, (s) => s.localRefusals)
   const sheet = useRef<SignUpOptions>(undefined)
   if (!loading && !busy && sheet.current === undefined) {
@@ -369,7 +371,7 @@ export function PhoneSteps({
         isDisabled={disabled}
         onClick={() => {
           if (!option.phoneLink) return onChoose(option.id, option.supported, sheetWarning)
-          phoneHandoffShown()
+          phoneHandoffShown(analytics)
           setLink("shown")
         }}
       />
