@@ -266,15 +266,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Check the Expo token
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: |
-          if [ -z "$EXPO_TOKEN" ]; then
-            echo "::error::Set the EXPO_TOKEN secret: a token of the Expo account that owns the project (docs/mobile/README.md#releasing-the-app)."
-            exit 1
-          fi
-
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
@@ -325,6 +316,16 @@ jobs:
               printf '\n%s\n' "$fence"
             done
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # After the summary, so a run without the token still checks the page, the prover and their sync.
+      - name: Check the Expo token
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Set the EXPO_TOKEN secret: a token of the Expo account that owns the project (docs/mobile/README.md#releasing-the-app)."
+            exit 1
+          fi
 
       # The store shows each build's number. EAS's page shows the number that app.config.ts gave on
       # this runner, which can be a minute or more before the build machine's
