@@ -558,6 +558,14 @@ jobs:
           bucket=$(aws ssm get-parameter --name "/obsidion/$tier/facts/config-service/bucket" --query Parameter.Value --output text)
           [[ $bucket != NONE ]] || { echo "The $tier tier has no config-service bucket" >&2; exit 1; }
           echo "MANIFEST_BUCKET=$bucket" >> "$GITHUB_ENV"
+      # The live checks read the entry's L2, as the operator job does.
+      - name: Select the entry's L2
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          mkdir -p "$COMPOSE_DIR"
+          printf '%s' "$FORWARDING_TABLE_REF" | jq -e '{path, sha256}' > "$COMPOSE_DIR/forwarding-table-ref.json"
+          node dist/cli.js select_l2 --github-env "$RELEASE_BUCKET" "$COMPOSE_DIR/forwarding-table-ref.json"
       - name: Compose and publish the entry
         run: |
           set -euo pipefail
@@ -582,9 +590,10 @@ jobs:
           set -euo pipefail
           cd "$DEPLOYER"
           if [[ -n $OXIDE_MANIFEST_SHA256 ]]; then
-            read -ra pins <<< "${OXIDE_MANIFEST_SHA256//,/ }"
-            node dist/cli.js copy_oxide_manifest "$TARGET_ENVIRONMENT" "$MAJOR_VERSION" "$MANIFEST_BUCKET" \
-              --sha256 "${pins[@]}"
+            IFS=',' read -ra files <<< "$OXIDE_MANIFEST_SHA256"
+            pins=()
+            for file in "${files[@]}"; do pins+=(--sha256 "$file"); done
+            node dist/cli.js copy_oxide_manifest "$TARGET_ENVIRONMENT" "$MAJOR_VERSION" "$MANIFEST_BUCKET" "${pins[@]}"
           fi
           node dist/cli.js publish_deployment_manifest "$DEPLOYMENT_ID" "$MAJOR_VERSION" "$RELEASE_BUCKET" \
             "$MANIFEST_BUCKET" "$TARGET_ENVIRONMENT" --bump "$VERSION_BUMP"
