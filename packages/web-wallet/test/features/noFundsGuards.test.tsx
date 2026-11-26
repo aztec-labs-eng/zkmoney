@@ -5,7 +5,7 @@
  * covered in front-core alongside the store it reads.
  */
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedOnboarded } from "../support/identity"
@@ -13,6 +13,7 @@ import { liveBalances } from "../support/balances"
 import { memoryStore } from "@obsidion/front-core"
 import { openTestSession } from "../support/session"
 import { testContacts } from "../support/contacts"
+import { pageRoot } from "../support/page"
 
 const balance = { walletAsset: null as { balanceAtomic: bigint } | null }
 let assetsLoaded = true
@@ -126,7 +127,7 @@ const max = (c: HTMLDivElement) =>
 function mountHarness(ui: React.ReactElement) {
   const container = document.createElement("div")
   document.body.appendChild(container)
-  const root = createRoot(container)
+  const root = pageRoot(container)
   return { container, root, ui }
 }
 

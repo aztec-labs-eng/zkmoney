@@ -6,7 +6,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
-import { testPage, testCore } from "../../../support/page"
+import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -117,9 +117,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
   await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
 const { TxInFlightError, fixed } = await import("@obsidion/front-core")
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../../src/session/session"
-)
+const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(() => {
@@ -132,7 +130,7 @@ beforeEach(() => {
   Object.assign(page.sponsors, { context: async () => ({ fpcAddress: {}, policy: {} }) })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
   Promise.all(

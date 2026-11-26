@@ -36,9 +36,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { viewLink } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
 const { browserHost } = await import("../../../src/app/browserHost")
+const { currentSession } = await import("../../../src/session/currentSession")
 const page = {
   config,
-  platform: browserHost(),
+  platform: browserHost(currentSession()),
   chain: { resolveTag: (tag: string) => resolveTagViaRegistry(tag) },
 }
 const deps = { session: { page }, wallet: {}, contractService: {} } as never

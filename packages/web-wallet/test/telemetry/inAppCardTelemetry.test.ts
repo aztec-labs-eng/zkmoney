@@ -1,5 +1,6 @@
 /** The in-app browser card's counts, through the real sign-up channel with fetch stubbed. */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import { currentSession } from "../../src/session/currentSession"
 
 const API = "https://api.test"
 const UA = {
@@ -32,7 +33,7 @@ afterEach(() => {
 const load = () => import("../../src/telemetry/inAppCardTelemetry")
 /** A page load's telemetry, as the page's browser host builds it once. */
 const pageTelemetry = async () =>
-  (await import("../../src/app/browserHost")).browserHost().telemetry
+  (await import("../../src/app/browserHost")).browserHost(currentSession()).telemetry
 const as = (userAgent: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
 const sent = () =>
   fetchSpy.mock.calls.map(([url, init]) => ({

@@ -26,7 +26,7 @@ import {
 } from "@obsidion/front-core"
 import { useTagPresentationPending } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { openedSession, useSession } from "../../session/session"
+import { useOpenSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { nextTheme, type Theme } from "../../platform/storage/theme"
 import { ScannerModal } from "../../features/scan/ScannerModal"
@@ -60,7 +60,7 @@ import { activePath } from "./activePath"
  */
 export function AppShell({ notice }: { notice?: ReactNode }) {
   // Every route reads the session, which boot opens before the first render.
-  const open = useStore(openedSession) !== null
+  const open = useOpenSession() !== null
   return (
     <ShellRoot>
       {notice}

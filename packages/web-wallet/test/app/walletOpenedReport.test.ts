@@ -6,6 +6,7 @@ import { memoryBackend, openDatabase, startRuntime } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { later, sessions, table } from "../../../front-core/test/engine/taskTable"
+import { currentSession } from "../../src/session/currentSession"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
@@ -15,7 +16,7 @@ const { walletOpenedReport } = await import(
   "@obsidion/wallet-features/flows/identity/walletOpenedReport"
 )
 const { markWalletOpened } = await import("../../src/platform/storage/deviceKeys")
-const { telemetry } = (await import("../../src/app/browserHost")).browserHost()
+const { telemetry } = (await import("../../src/app/browserHost")).browserHost(currentSession())
 
 const ends: (() => void)[] = []
 beforeEach(() => {

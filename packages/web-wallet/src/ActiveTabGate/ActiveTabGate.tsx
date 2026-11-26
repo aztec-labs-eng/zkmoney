@@ -19,7 +19,8 @@ import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompa
 import { bindSavedConsent } from "../lib/bootConsent"
 import { warmSyncBackend } from "../platform/barretenberg"
 import { bindWalletAuth } from "../platform/auth/useAuthenticator"
-import { accountsOfSession, activeNamespace, sessionLoaded } from "../session/session"
+import { accountsOfSession } from "../session/currentSession"
+import { activeNamespace, sessionLoaded } from "../session/session"
 import type { Page, PageBoot } from "../app/sessionDeps"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/activeTabLifecycle"
@@ -168,7 +169,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
           ),
         ),
       )
-      bindWalletAuth(page.auth, page.wallet, accountsOfSession)
+      bindWalletAuth(page.auth, page.wallet, () => accountsOfSession(page.current))
       const session = page.switchTo(activeNamespace(page.device))
       // The tag's pending state derives from these stores, and the first render reads them. A
       // failed open is the store's `failed` view.

@@ -1,5 +1,5 @@
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const faster = vi.hoisted(() => ({
@@ -29,7 +29,8 @@ const { useSpeedChoice, useSpeedOutcome } = await import(
 )
 const { FASTER_BLOCKED_COPY } = await import("../../../src/features/withdraw/speedChoice")
 const { openTestSession } = await import("../../support/session")
-const { closeSession, useSession } = await import("../../../src/session/session")
+const { useSession } = await import("../../../src/session/session")
+const { closeTestSession, pageRoot } = await import("../../support/page")
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -72,11 +73,11 @@ describe("useSpeedChoice + useSpeedOutcome", () => {
     faster.offer = OFFER
     openTestSession()
     container = document.createElement("div")
-    root = createRoot(container)
+    root = pageRoot(container)
   })
   afterEach(async () => {
     await act(async () => root.unmount())
-    closeSession()
+    closeTestSession()
   })
 
   it("starts on Faster and burns the tip it can cover", async () => {

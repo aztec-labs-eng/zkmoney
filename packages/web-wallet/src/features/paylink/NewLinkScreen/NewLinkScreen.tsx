@@ -48,7 +48,7 @@ import {
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
 import { paylinkRowUrl } from "@obsidion/wallet-features/flows/shortLinks"
-import { useSession, openedSession } from "../../../session/session"
+import { useSession, useOpenSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "@obsidion/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
 import balanceCopy from "../../../ui/balance.copy"
@@ -132,7 +132,7 @@ export function NewLinkScreen() {
   // The token and co-signer connect async after mount; the CTA waits for the full deps set.
   const ready = !!deps
   const busy = useUserFlowActive(useSession())
-  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   // Resolved on the review sheet, so the row promises exactly what the create will do.
   // eslint-disable-next-line local/effect-hook -- ZKM-1942

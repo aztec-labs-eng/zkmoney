@@ -76,7 +76,7 @@ import { moveNowEta } from "@obsidion/front-core"
 import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
-import { useSession, openedSession } from "../../../session/session"
+import { useSession, useOpenSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "@obsidion/wallet-features/savings/MoveFundsSheet/MoveFundsSheet.copy"
 import { fmt } from "../../../lib/fmt"
@@ -240,7 +240,7 @@ export function MoveFundsSheet({
   )
   const outcome = useProvingOutcome("savings")
   const busy = useUserFlowActive(useSession())
-  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   const timing = useSavingsMoveTiming(session)
 

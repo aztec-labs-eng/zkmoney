@@ -1,6 +1,6 @@
 // Guards: no pay on a wrong rollup, node, payee or expired packet; a stale resolve never wins.
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import {
   MemoryRouter,
   Route,
@@ -10,6 +10,7 @@ import {
   type NavigateFunction,
 } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { pageRoot } from "../../support/page"
 import { setIdentity, seedOnboarded } from "../../support/identity"
 import type { Address } from "viem"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -177,7 +178,7 @@ describe("RequestLandingScreen accountless landing", () => {
     getNodeInfo.mockClear()
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(() => {

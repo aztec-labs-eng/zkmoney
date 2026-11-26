@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { seedDeviceKeys, testPage } from "../../support/page"
+import { seedDeviceKeys, testPage, closeTestSession } from "../../support/page"
 const h = vi.hoisted(() => ({ stale: false, reload: vi.fn() }))
 const fakeAuth = () => ({ recordsStale: () => h.stale })
 import { reloadIfSessionSwitched } from "../../../src/session/sessionReload"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { savedIdentity, setIdentity } from "../../support/identity"
-import { closeSession, namespaceOf, switchSession } from "../../../src/session/session"
+import { namespaceOf, switchSession } from "../../../src/session/session"
 import { openSession, type Session } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 
@@ -13,7 +13,7 @@ const address = `0x${"ab".repeat(32)}`
 let open: Session
 /** A session for `id` this page has not made current: one a sign-in started under. */
 const startedUnder = (id: string) =>
-  openSession(pageSessionDeps(testPage(fakeAuth()))(namespaceOf(id)))
+  openSession(pageSessionDeps(testPage(fakeAuth())).open(namespaceOf(id)))
 
 describe("reloadIfSessionSwitched", () => {
   beforeEach(() => {
@@ -25,7 +25,7 @@ describe("reloadIfSessionSwitched", () => {
     open = switchSession({ id: null, prefix: "" }, pageSessionDeps(testPage(fakeAuth())))
   })
   afterEach(() => {
-    closeSession()
+    closeTestSession()
     vi.unstubAllGlobals()
   })
 
@@ -65,18 +65,18 @@ describe("reloadIfSessionSwitched", () => {
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(open, address)).toBe(true)
     await vi.waitFor(() => expect(h.reload).toHaveBeenCalledTimes(1))
-    closeSession()
+    closeTestSession()
   })
 
   it("reloads a sign-in after a dropped key when the page served another account", async () => {
     switchSession({ id: "acct-a", prefix: "a." }, pageSessionDeps(testPage(fakeAuth())))
     // The dropped key: the page falls back to the anonymous namespace.
-    closeSession()
+    closeTestSession()
     open = switchSession({ id: null, prefix: "" }, pageSessionDeps(testPage(fakeAuth())))
     await seedDeviceKeys({ storageId: "acct-b" })
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(open, address)).toBe(true)
     await vi.waitFor(() => expect(h.reload).toHaveBeenCalledTimes(1))
-    closeSession()
+    closeTestSession()
   })
 })

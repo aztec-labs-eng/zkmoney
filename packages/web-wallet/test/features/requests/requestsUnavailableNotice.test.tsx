@@ -1,12 +1,12 @@
 // Guard: a failed contacts read shows unavailable, not empty.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import { NonContactRequestsScreen } from "../../../src/features/requests/NonContactRequestsScreen"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 let container: HTMLDivElement
 let root: Root
@@ -14,13 +14,13 @@ let root: Root
 beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
-  closeSession()
+  closeTestSession()
 })
 
 const tryAgain = () =>

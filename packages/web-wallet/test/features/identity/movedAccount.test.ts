@@ -5,6 +5,7 @@ import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { browserHost } from "../../../src/app/browserHost"
+import { currentSession } from "../../../src/session/currentSession"
 import {
   clearMovedAccountMark,
   markMovedAccount,
@@ -13,7 +14,7 @@ import {
   type MovedAccountCheck,
 } from "@obsidion/wallet-features/flows/identity/movedAccount"
 
-const { storage } = browserHost()
+const { storage } = browserHost(currentSession())
 
 const msk = Fr.random()
 const BOOTSTRAP = deriveBootstrapKey(msk).address

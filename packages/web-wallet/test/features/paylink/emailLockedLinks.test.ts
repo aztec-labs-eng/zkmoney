@@ -12,7 +12,8 @@ const { createSponsoredLink, decodeLink, EmailPaylinkUnsupportedError } = await 
 )
 const { demoClaimFragments } = await import("../../../src/dev/demoFixtures")
 const { browserHost } = await import("../../../src/app/browserHost")
-const page = { config, platform: browserHost() }
+const { currentSession } = await import("../../../src/session/currentSession")
+const page = { config, platform: browserHost(currentSession()) }
 
 describe("email-locked links", () => {
   it("decodeLink refuses an email link by its paylink type and decodes a direct one", () => {

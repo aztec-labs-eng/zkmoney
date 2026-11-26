@@ -31,7 +31,7 @@ import type { WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { openedSession } from "../session/session"
+import { useOpenSession } from "../session/session"
 import { networkHasSwapStack } from "@obsidion/front-core"
 import { fireEvent } from "../lib/analytics"
 import { reloadPage } from "../platform/storage/walletStorage"
@@ -338,7 +338,7 @@ export const isPayPath = (pathname: string): boolean =>
 const NO_IDENTITY = memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly
 
 /** The open session's identity; none before the active tab opens one. */
-const useOpenIdentity = () => useStore(openedSession)?.identity ?? NO_IDENTITY
+const useOpenIdentity = () => useOpenSession()?.identity ?? NO_IDENTITY
 
 /**
  * A signed-out visitor on a pay page shows nothing the PXE serves, so the boot waits until a screen

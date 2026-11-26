@@ -34,8 +34,7 @@ import {
   useCurrentOperation,
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
-import { useStore } from "@obsidion/front-core/react"
-import { openedSession, useSession } from "../../session/session"
+import { useOpenSession, useSession } from "../../session/session"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 
@@ -94,7 +93,7 @@ export function LinkRecoverModal({
 }) {
   const copy = COPY[action]
   const busy = useUserFlowActive(useSession())
-  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working">("form")
   const left = useRef(false)

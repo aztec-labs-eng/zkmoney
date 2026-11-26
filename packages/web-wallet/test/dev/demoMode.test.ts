@@ -21,7 +21,9 @@ import {
   walletStorage,
 } from "../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
+import { closeSession } from "../../src/session/currentSession"
 import { testWalletDbs } from "../support/fakeWalletDb"
+import { closeTestSession } from "../support/page"
 const pace = createPace()
 
 // Every test, and the hook closing its session, re-imports the aztec + front-core graph; the first
@@ -66,6 +68,10 @@ const injected = () =>
 let config: WebWalletConfig
 /** The last seeded page. */
 let seeded: Page
+/** Every page this test seeded, whose sessions close after it. */
+const pages: Page[] = []
+/** The seeded page's open session. */
+const seededSession = () => seeded.current.open.get()!
 async function bootConfig() {
   const { resolveBootConfig } = await import("../../src/config/env")
   const { demoBootInput } = await import("../../src/dev/demoProfile")
@@ -78,7 +84,7 @@ async function seed(scenario: string): Promise<boolean> {
   const boot = await bootConfig()
   const { seedDemo } = await import("../../src/dev/seedDemo")
   const page = await seedDemo(scenario as never, boot)
-  if (page) seeded = page
+  if (page) pages.push((seeded = page))
   return page !== null
 }
 
@@ -99,18 +105,18 @@ beforeEach(async () => {
 /** The session's deposit records, once loaded. */
 async function depositRecords() {
   const { loadRecords } = await import("@obsidion/front-core")
-  const { openTestSession } = await import("../support/session")
-  return [...(await loadRecords(openTestSession({ config }).sipaDeposits.view))]
+  return [...(await loadRecords(seededSession().sipaDeposits.view))]
 }
 
 async function withdrawalStore() {
-  const store = (await import("../support/session")).openTestSession({ config }).withdrawals
+  const store = seededSession().withdrawals
   await store.ready
   return store
 }
 
 afterEach(async () => {
-  ;(await import("../../src/session/session")).closeSession()
+  closeTestSession()
+  for (const page of pages.splice(0)) closeSession(page.current)
   globalThis.fetch = originalFetch
   vi.restoreAllMocks()
 })
@@ -188,8 +194,7 @@ describe("explorer links", () => {
 /** The open session's entered identity, as the wallet-route gate reads it. */
 async function entered() {
   const { enteredIdentity } = await import("../../src/session/account")
-  const { openTestSession } = await import("../support/session")
-  const { identity, device, page } = openTestSession({ config })
+  const { identity, device, page } = seededSession()
   await identity.ready
   return enteredIdentity(identity.get(), device.get().passkeyMap, page.config.rpId)
 }
@@ -218,10 +223,9 @@ describe("seeded session", () => {
       globalThis.fetch = fetchBefore
       window.history.replaceState({}, "", "/?demo=onboarding")
       await seed("onboarding")
-      const { openTestSession } = await import("../support/session")
       const { loadDepositTokens } = await import("@obsidion/front-core")
       const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
-      expect(openTestSession({ config }).identity.get().value).toBeNull()
+      expect(seededSession().identity.get().value).toBeNull()
       expect(window.ethereum).toBe(provider)
       expect(await seeded.chain.oxideTuple.read()).toEqual(DEMO_OXIDE_TUPLE)
       // Only the L1 endpoint is answered locally, so the token lists read the table.
@@ -245,8 +249,7 @@ describe("seeded session", () => {
     async (scenario) => {
       await seed(scenario)
       expect((await entered())?.handle).toBe("demo")
-      const { openTestSession } = await import("../support/session")
-      expect(openTestSession({ config }).auth.isUnlocked()).toBe(true)
+      expect(seededSession().auth.isUnlocked()).toBe(true)
     },
   )
 
@@ -273,7 +276,7 @@ describe("seeded session", () => {
     const { DEMO_BALANCE_RAW, DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import(
       "../../src/dev/demoFixtures"
     )
-    const { balanceStore } = (await import("../support/session")).openTestSession({ config })
+    const { balanceStore } = seededSession()
     const scope = `${config.network}:${DEMO_COMPLETE_ADDRESS}`
     await loadRecords(balanceStore!.view)
     expect(selectEntry(balanceStore!.view.get(), scope, DEMO_L2_TOKEN)).toMatchObject({
@@ -287,21 +290,17 @@ describe("seeded session", () => {
     const { loadRecords, selectEntry } = await import("@obsidion/front-core")
     const { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import("../../src/dev/demoFixtures")
     const scope = `${config.network}:${DEMO_COMPLETE_ADDRESS}`
-    const { balanceStore } = (await import("../support/session")).openTestSession({ config })
+    const { balanceStore } = seededSession()
     await loadRecords(balanceStore!.view)
     expect(selectEntry(balanceStore!.view.get(), scope, DEMO_L2_TOKEN)?.atomic).toBe(0n)
-    expect(
-      await (await import("../support/session")).openTestSession({ config }).transfers.all(),
-    ).toEqual([])
+    expect(await seededSession().transfers.all()).toEqual([])
   })
 
   it("leaves the fresh scenario with nothing in the feed", async () => {
     await seed("fresh")
     expect(await depositRecords()).toEqual([])
     expect((await withdrawalStore()).list.get().records).toEqual([])
-    expect(
-      await (await import("../support/session")).openTestSession({ config }).transfers.all(),
-    ).toEqual([])
+    expect(await seededSession().transfers.all()).toEqual([])
   })
 })
 
@@ -340,8 +339,7 @@ describe("existing wallet guard", () => {
     expect(await seed("recovery")).toBe(true)
 
     expect(saved()).toEqual(real)
-    const { openTestSession } = await import("../support/session")
-    expect(openTestSession({ config }).identity.get().value?.handle).not.toBe("alice")
+    expect(seededSession().identity.get().value?.handle).not.toBe("alice")
   })
 
   it("refuses on a passkey from an onboarding that never claimed a handle", async () => {
@@ -469,13 +467,12 @@ describe("recovery scenario", () => {
 describe("activity scenario", () => {
   it("seeds a mixed feed across every source the activity list reads", async () => {
     await seed("activity")
-    const { openTestSession } = await import("../support/session")
 
-    const transactions = await openTestSession({ config }).transfers.all()
+    const transactions = await seededSession().transfers.all()
     expect(transactions.map((tx) => tx.status)).toContain("failed")
     // The pending sends are their operations, one in the mempool. One pre-submit send is two hours
     // old: a sweep from a tab active since an hour ago fails it and leaves the live one.
-    const { operations } = openTestSession({ config })
+    const { operations } = seededSession()
     const sends = (state: string) =>
       operations.view.get().records.filter((op) => op.kind === "send" && op.state === state)
     const unsent = () => sends("local")
@@ -489,9 +486,9 @@ describe("activity scenario", () => {
     })
     expect((await withdrawalStore()).list.get().records.length).toBeGreaterThan(0)
     expect((await depositRecords()).length).toBeGreaterThan(0)
-    expect(await openTestSession({ config }).contacts?.all()).toHaveLength(6)
+    expect(await seededSession().contacts?.all()).toHaveLength(6)
 
-    const requests = openTestSession({ config }).requests.view.get()
+    const requests = seededSession().requests.view.get()
     expect(
       new Set(
         requests.filter((r) => r.status === "pending").map((r) => `${r.direction}:${r.kind}`),
@@ -510,9 +507,9 @@ describe("activity scenario", () => {
   it("writes a sender tag, never an address, on every receive", async () => {
     await seed("activity")
     const { validateAddress } = await import("@obsidion/front-core")
-    const rows = (
-      await (await import("../support/session")).openTestSession({ config }).transfers.all()
-    ).filter((tx) => tx.action === "receive") as { from?: string; senderL2Address?: string }[]
+    const rows = (await seededSession().transfers.all()).filter(
+      (tx) => tx.action === "receive",
+    ) as { from?: string; senderL2Address?: string }[]
 
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) {
@@ -535,9 +532,8 @@ describe("activity scenario", () => {
     const { creatorLinkAction } = await import("@obsidion/front-core")
     const { DEMO_L2_ADDRESS } = await import("../../src/dev/demoFixtures")
 
-    const { openTestSession } = await import("../support/session")
     const { linkedActivity } = await import("@obsidion/front-core")
-    const { transfers, paylinks, operations } = openTestSession({ config })
+    const { transfers, paylinks, operations } = seededSession()
     const rows = (await linkedActivity(transfers, paylinks, operations)).filter(
       (tx) => tx.action === "Pay To Email",
     ) as PaylinkTransaction[]
@@ -1103,7 +1099,7 @@ describe("deposit mock", () => {
 
 describe("mock switch", () => {
   it("seeds the next mock over a new page and session, and the last page's journey stops", async () => {
-    const { openedSession } = await import("../../src/session/session")
+    const { stopSession } = await import("../../src/session/currentSession")
     const { opfsBackend } = await import("../../src/platform/storage/walletStorage")
     // The withdrawal the journey's later steps write.
     const journeyed = async () =>
@@ -1111,12 +1107,13 @@ describe("mock switch", () => {
     window.history.replaceState({}, "", "/dev/mock/withdraw/withdraw-journey")
     await seed("fresh")
     const first = seeded
-    // The boot marks the page it leaves.
+    // The boot marks the page it leaves and stops its session.
     first.leaving.set(true)
+    stopSession(first.current)
     window.history.replaceState({}, "", "/dev/mock/withdraw/landing")
     await seed("fresh")
     expect(seeded).not.toBe(first)
-    expect(openedSession.get()?.page).toBe(seeded)
+    expect(seeded.current.open.get()?.page).toBe(seeded)
     first.pace.wake()
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(await journeyed()).toEqual([])
