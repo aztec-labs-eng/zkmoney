@@ -66,11 +66,31 @@ const { enterWithPasskey } = await import(
   "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 )
 const {
+  composeWireNameHash,
   credentialIdToMetadata,
   deriveBootstrapKey,
   MAX_PASSKEY_CANDIDATES,
+  parseKeyMetadata,
   readInstalledPasskeyKey,
 } = await import("@obsidion/front-core")
+/** A key as a tag read lists it. */
+const listed = (pubkeyHex: string, metadata: `0x${string}`) => ({
+  pubkeyHex,
+  metadata,
+  parsed: parseKeyMetadata(metadata),
+})
+const OXIDE_ACCOUNT = `0x${"33".repeat(20)}` as const
+/** The Registry holds "alice" for the account, and its record names `ADDR`. */
+const nameAlice = () => {
+  h.generations = {
+    ...unnamedGenerations,
+    reader: {
+      ...unnamedGenerations.reader,
+      readNameOf: async () => composeWireNameHash("alice", "zkmoney.eth"),
+      readUserRecord: async () => ({ l2Address: ADDR, rollupVersion: 1n }),
+    },
+  }
+}
 let accounts = recordingAccounts()
 /** What a sign-in reads beside its request: the account records and the session it starts in. */
 const signInDeps: WebSignIn = {
@@ -311,17 +331,8 @@ describe("a sign-in anchored only by the master key adopts the credential's real
   })
 
   it("the name the passkey carries names a registered claim, with nothing typed", async () => {
-    const { composeWireNameHash } = await import("@obsidion/front-core")
     const { created, wallet } = await freshBrowserWithPasskey()
-    // The account holds "alice" on the Registry and its record names this account.
-    h.generations = {
-      ...unnamedGenerations,
-      reader: {
-        ...unnamedGenerations.reader,
-        readNameOf: async () => composeWireNameHash("alice", "zkmoney.eth"),
-        readUserRecord: async () => ({ l2Address: ADDR, rollupVersion: 1n }),
-      },
-    }
+    nameAlice()
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, page, undefined, {
       signIn: signInDeps,
@@ -331,6 +342,88 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       chooser: true,
     })
     expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
+  })
+
+  const resolvedTo = (keys: ReturnType<typeof listed>[]) => async (tag: string) => ({
+    kind: "resolved" as const,
+    tag,
+    account: OXIDE_ACCOUNT,
+    l2Address: ADDR,
+    keys,
+    moreKeys: keys.length > 1,
+  })
+
+  it("a backup's user handle names its account: one assertion opens its envelope and enters", async () => {
+    const { sealMasterKey } = await import("@obsidion/front-core")
+    const { backupKeyEntry } = await import("@obsidion/sdk")
+    const ceremony = new FakePasskeyCeremony({ route: "local", manager: "icloud" })
+    const root = await serviceOver(ceremony).createPasskey("@alice")
+    const backup = await serviceOver(ceremony).createPasskey("@alice")
+    const envelope = await sealMasterKey({
+      masterKey: new Uint8Array(root.secretKey.toBuffer()),
+      prfOutput: ceremony.prfFor(backup.credentialId, "first"),
+      slot: "first",
+      account: OXIDE_ACCOUNT,
+      credentialId: backup.credentialId,
+    })
+    const envelopeHex = `0x${Buffer.from(envelope).toString("hex")}` as const
+    const { metadata } = backupKeyEntry({
+      pubkey: { qx: `0x${backup.pubkey.slice(0, 64)}`, qy: `0x${backup.pubkey.slice(64)}` },
+      credentialId: credentialIdToMetadata(backup.credentialId),
+      envelope: envelopeHex,
+    })
+    const lookup = resolvedTo([
+      listed(root.pubkey, credentialIdToMetadata(root.credentialId)),
+      listed(backup.pubkey, metadata),
+    ])
+    nameAlice()
+    const set = [root.pubkey, backup.pubkey]
+    const derive = async (msk: Fr, keys: readonly string[]) =>
+      msk.equals(root.secretKey) && keys.join() === set.join() ? ADDR : "0xbb"
+    const wallet = { deriveAccountAddress: derive, createObsidionAccount: async () => account }
+    const service = (h.service = serviceOver(ceremony))
+    openTestSession({ auth: service })
+    ceremony.asserts.length = 0
+    ceremony.opts.assertOverride = () => backup.credentialId
+    const result = await enterWithPasskey(wallet as never, page, undefined, {
+      signIn: signInDeps,
+      contractService: {} as never,
+      gate: gateFor().gate,
+      tiers: masterKeyOnly(root.secretKey),
+      chooser: true,
+      lookup,
+    })
+    expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
+    expect(ceremony.asserts).toHaveLength(1)
+    expect(await accounts().get()).toMatchObject({
+      signKeyConfig: { webauthnData: { credentialId: backup.credentialId, pubkey: backup.pubkey } },
+    })
+    expect(await service.accountRecord(ADDR)).toMatchObject({
+      credentialId: backup.credentialId,
+      passkeySet: set,
+      backup: { account: OXIDE_ACCOUNT, envelope: envelopeHex },
+    })
+  })
+
+  it.each([
+    ["names no account", async () => ({ kind: "notFound" as const })],
+    ["lists the credential as a root", null],
+    ["cannot be read", async () => Promise.reject(new Error("rpc down"))],
+  ])("a root whose handle %s keeps its second assertion", async (_, read) => {
+    const { ceremony, created, wallet } = await freshBrowserWithPasskey()
+    const asRoot = resolvedTo([
+      listed(created.pubkey, credentialIdToMetadata(created.credentialId)),
+    ])
+    const result = await enterWithPasskey(wallet as never, page, undefined, {
+      signIn: signInDeps,
+      contractService: {} as never,
+      gate: gateFor().gate,
+      tiers: masterKeyOnly(created.secretKey),
+      chooser: true,
+      lookup: read ?? asRoot,
+    })
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+    expect(ceremony.asserts).toHaveLength(2)
   })
 
   describe("on a laptop whose browser mislabels a cross-device answer", () => {
