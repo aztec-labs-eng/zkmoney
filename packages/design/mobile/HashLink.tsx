@@ -7,8 +7,8 @@ import { usePalette } from "./theme"
 
 const SHOWN = 12
 
-/** `0x123...cdef`: the web's `truncateMiddle(hash, 12)`. */
-function truncateMiddle(text: string) {
+/** `0x123...cdef`: the web's `truncateMiddle(hash, 12)`, as a hash link shows it. */
+export function shortHash(text: string) {
   if (text.length <= SHOWN) return text
   const chars = SHOWN - 3
   return `${text.slice(0, Math.ceil(chars / 2))}...${text.slice(-Math.floor(chars / 2))}`
@@ -29,7 +29,7 @@ export function HashLink({ hash, onPress }: HashLinkProps) {
       onPress={onPress}
       style={({ pressed }) => [styles.link, pressed && pressable.pressed]}
     >
-      <Text variant="bodyMed">{truncateMiddle(hash)}</Text>
+      <Text variant="bodyMed">{shortHash(hash)}</Text>
       <Icon name="share-box" size={size.hashIcon} color={color.textPrimary} />
     </Pressable>
   )

@@ -49,7 +49,8 @@ const transfer: ActivityItem = {
   ts: NOW,
   direction: "out",
   pending: false,
-  amount: { atomic: "25000000", decimals: 6 },
+  title: "@leo",
+  amount: "-$25.00",
   tx: { hash: HASH, url: "https://explorer.test/tx" },
   kind: "transfer",
   state: "success",
@@ -352,8 +353,11 @@ test("a send's row leads Wallet's activity from its proof until the page lists i
     tone: "pending",
   })
   assert.equal(paymentRow(at("passkey"), NOTHING, NOW), undefined)
-  // No second row once the page lists the transfer.
+  // No second row once the page lists the transfer, or the Operation's row before its hash.
   assert.equal(paymentRow(SENT, LISTED, NOW), undefined)
+  const proving = at("proving", { operationId: "send-1" })
+  const operationRow = { ...transfer, id: "send-1", pending: true, state: "pending" } as const
+  assert.equal(paymentRow(proving, { items: [operationRow], complete: true }, NOW), undefined)
   assert.equal(paymentRow(at("sent", { txHash: HASH }, LINK), NOTHING, NOW), undefined)
 })
 
@@ -394,17 +398,20 @@ test("a payment follows the page's run until its Operation holds the transaction
   assert.equal(paymentOf(undefined, undefined, sentAt, NOW), undefined)
   assert.deepEqual(paymentOf(RUN, op("local"), sentAt, NOW), {
     ...SEND,
+    operationId: "send-1",
     step: "proving",
     since: RUN.since,
   })
   assert.deepEqual(paymentOf(RUN, op("sent"), sentAt, NOW), {
     ...SEND,
+    operationId: "send-1",
     step: "sent",
     since: sentAt,
     txHash: HASH,
   })
   assert.deepEqual(paymentOf(RUN, op("settled", { endedAt: NOW }), sentAt, NOW), {
     ...SEND,
+    operationId: "send-1",
     step: "settled",
     since: NOW,
     txHash: HASH,
@@ -414,6 +421,7 @@ test("a payment follows the page's run until its Operation holds the transaction
     paymentOf(RUN, op("failed", { endedAt: NOW, failure: { code: "tx.dropped" } }), sentAt, NOW),
     {
       ...SEND,
+      operationId: "send-1",
       step: "failed",
       since: NOW,
       during: "sent",
@@ -434,6 +442,7 @@ test("a payment gives up on its block five minutes after the node has it, and ke
   } as const
   assert.deepEqual(paymentOf(link, op("sent", { flow: "paylink-create" }), sentAt, NOW), {
     ...LINK,
+    operationId: "send-1",
     url: link.url,
     step: "settled",
     since: NOW,
@@ -494,7 +503,13 @@ test("the payment Store joins the run with its own Operation alone, and moves on
     })
     assert.equal(payment.get()?.step, "proving")
     operations.set({ records: [op("sent")], loaded: true, failed: false })
-    assert.deepEqual(payment.get(), { ...SEND, step: "sent", since: NOW, txHash: HASH })
+    assert.deepEqual(payment.get(), {
+      ...SEND,
+      operationId: "send-1",
+      step: "sent",
+      since: NOW,
+      txHash: HASH,
+    })
     mock.timers.tick(INCLUDED_WAIT_MS)
     assert.deepEqual(
       seen.map((p) => p && [p.step, "inBlock" in p && p.inBlock]),

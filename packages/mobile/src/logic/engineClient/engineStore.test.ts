@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { createEngineClient, type EngineNative } from "./engineClient.ts"
 
 const signedIn = (address: string) => ({
-  protocol: 4,
+  protocol: 6,
   build: "b",
   network: "sandbox",
   wallet: "ready",
@@ -39,6 +39,8 @@ function fakeNative() {
 test("reads a Store the page posts, with its bigints whole and null as empty, while something subscribes", () => {
   const { native, asked, post } = fakeNative()
   const client = createEngineClient(native)
+  post("onState", { state: JSON.stringify(signedIn("0x1")) })
+  asked.length = 0
   const run = client.store("paymentRun")
   assert.equal(client.store("paymentRun"), run)
   const heard: unknown[] = []
@@ -64,7 +66,48 @@ test("subscribes again when another account opens, or a new page posts its accou
   post("onState", { state: JSON.stringify(signedIn("0x1")) })
   post("onState", { state: null })
   post("onState", { state: JSON.stringify(signedIn("0x1")) })
-  assert.equal(asked.filter((a) => a.startsWith("storeSubscribe")).length, 3)
+  assert.equal(asked.filter((a) => a.startsWith('storeSubscribe {"id":"operations"')).length, 2)
+})
+
+test("shows the account with the activity and contacts the page posts for it", () => {
+  const { native, asked, post } = fakeNative()
+  const client = createEngineClient(native)
+  assert.deepEqual(asked, [])
+  post("onState", { state: JSON.stringify(signedIn("0x1")) })
+  assert.deepEqual(asked.sort(), [
+    'storeSubscribe {"id":"activity","store":"activity"}',
+    'storeSubscribe {"id":"contacts","store":"contacts"}',
+  ])
+  assert.deepEqual(client.getState()?.account, { address: "0x1", tag: "ana" })
+  const activity = { items: [], complete: true }
+  const contacts = { all: [], recent: [], complete: true }
+  post("onStores", { values: JSON.stringify({ activity, contacts }) })
+  const shown = client.getState()
+  assert.deepEqual(shown?.account, { address: "0x1", tag: "ana", activity, contacts })
+  assert.equal(client.getState(), shown)
+  post("onState", { state: JSON.stringify(signedIn("0x2")) })
+  assert.deepEqual(client.getState()?.account, { address: "0x2", tag: "ana" })
+})
+
+test("asks again with the next state for a Store whose subscribe failed", async () => {
+  const { native, asked, post } = fakeNative()
+  let refuse = true
+  const request = native.request
+  native.request = (method, params) =>
+    refuse
+      ? (asked.push(`${method} ${params}`), Promise.resolve('{"ok":false}'))
+      : request(method, params)
+  createEngineClient(native)
+  post("onState", { state: JSON.stringify(signedIn("0x1")) })
+  await new Promise((resolve) => setTimeout(resolve))
+  refuse = false
+  asked.length = 0
+  post("onState", { state: JSON.stringify(signedIn("0x1")) })
+  post("onState", { state: JSON.stringify(signedIn("0x1")) })
+  assert.deepEqual(asked.sort(), [
+    'storeSubscribe {"id":"activity","store":"activity"}',
+    'storeSubscribe {"id":"contacts","store":"contacts"}',
+  ])
 })
 
 test("empties every Store when the account signs out or another opens", () => {
