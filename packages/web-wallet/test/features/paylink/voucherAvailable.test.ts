@@ -3,11 +3,11 @@
 import { afterEach, expect, it, vi } from "vitest"
 import { service } from "@obsidion/front-core"
 import { voucherAvailable } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
+import { closeTestSession } from "../../support/page"
 
 afterEach(() => {
-  closeSession()
+  closeTestSession()
   vi.useRealTimers()
 })
 

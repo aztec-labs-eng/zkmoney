@@ -38,7 +38,7 @@ import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { showReportableError } from "../../errors/errorModal"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
-import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { failureCode, lapTimer, useAnalytics } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
@@ -106,9 +106,10 @@ export function SwapExitModal({
       move: { record: MoveRecord; run: boolean }
     }
 )) {
+  const analytics = useAnalytics()
   const session = useSession()
-  const { config } = session.page
-  const { l1TxUrl } = l1Links(config)
+  const { config, demo } = session.page
+  const { l1TxUrl } = l1Links({ config, demo })
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const { copied, copy } = useCopy()
@@ -212,11 +213,14 @@ export function SwapExitModal({
       setTxHash(hash)
       setPhase("done")
       // Reason and timing only — the addresses are as identifying as the withdrawal itself.
-      fireEvent(next === "execute" ? "withdrawal_swap_executed" : "withdrawal_swap_recovered", {
-        duration_ms: elapsed(),
-        reason,
-        kind: swap ? withdrawKind(swap) : "savings",
-      })
+      analytics.fireEvent(
+        next === "execute" ? "withdrawal_swap_executed" : "withdrawal_swap_recovered",
+        {
+          duration_ms: elapsed(),
+          reason,
+          kind: swap ? withdrawKind(swap) : "savings",
+        },
+      )
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletPromptOpenError) {
@@ -226,7 +230,7 @@ export function SwapExitModal({
       }
       if (prompt.cancelled(request) || isPasskeyCancelled(e) || isWalletRejection(e)) return
       const scope = next === "execute" ? "withdrawal:swap-execute" : "withdrawal:swap-recover"
-      fireEvent("action_failed", { action: scope, code: failureCode(e) })
+      analytics.fireEvent("action_failed", { action: scope, code: failureCode(e) })
       showReportableError(e, next === "execute" ? "withdrawal:swap" : "withdrawal:recovery", {
         title:
           next === "execute"

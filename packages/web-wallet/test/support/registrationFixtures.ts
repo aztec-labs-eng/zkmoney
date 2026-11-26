@@ -1,4 +1,5 @@
 /** One registration as the stores, the claim server and the tab's stash hold it. */
+import { openedTestSession } from "./page"
 import { isAddress, type Address, type Hex } from "viem"
 import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
 import {
@@ -14,7 +15,6 @@ import {
   type TicketSignupStash,
 } from "@obsidion/front-core"
 import { RANDOM } from "./registrationPrices"
-import { openedSession } from "../../src/session/session"
 import { openTestSession } from "./session"
 import { seedSipaDeposit } from "./sipaDeposits"
 
@@ -122,7 +122,7 @@ export async function seedRegistrationRail(
 }
 
 /** The open session; opens the namespace's session when none is. */
-const sessionNow = () => openedSession.get() ?? openTestSession()
+const sessionNow = () => openedTestSession() ?? openTestSession()
 
 /**
  * Saves `record` as is, past every fence the transition keeps: a fixture's state, not an event a

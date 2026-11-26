@@ -25,7 +25,7 @@ import { showReportableError } from "../../../errors/errorModal"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
 import type { PickerItem } from "../../../ui/PickerList/PickerList"
 import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
-import { failureCode, fireEvent } from "../../../lib/analytics"
+import { failureCode, useAnalytics } from "../../../lib/analytics"
 import {
   amountError,
   decimalInput,
@@ -76,7 +76,7 @@ import { moveNowEta } from "@obsidion/front-core"
 import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
-import { useSession, openedSession } from "../../../session/session"
+import { useSession, useOpenSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "@obsidion/wallet-features/savings/MoveFundsSheet/MoveFundsSheet.copy"
 import { fmt } from "../../../lib/fmt"
@@ -173,6 +173,7 @@ export function MoveFundsSheet({
   holdingId?: string
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const session = useSession()
   const txAmountCap = useTxAmountCap(session)
   const savings = useStore(session.savingsLine)
@@ -240,7 +241,7 @@ export function MoveFundsSheet({
   )
   const outcome = useProvingOutcome("savings")
   const busy = useUserFlowActive(useSession())
-  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   const timing = useSavingsMoveTiming(session)
 
@@ -539,7 +540,7 @@ export function MoveFundsSheet({
         setPhase("confirm")
         return
       }
-      fireEvent("action_failed", { action: "savings:move", code: failureCode(e) })
+      analytics.fireEvent("action_failed", { action: "savings:move", code: failureCode(e) })
       if (left.current) return
       showReportableError(e, "savings:move")
       setPhase("confirm")

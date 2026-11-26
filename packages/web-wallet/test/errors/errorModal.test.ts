@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { LIMITS_DOCS_URL } from "../../src/lib/links"
-import { passkeyTelemetry } from "../../src/lib/passkeyTelemetry"
 import {
   type ErrorModalPayload,
   outOfMemoryCopy,
+  reportEnv,
   showErrorModal,
   showReportableError,
   subscribeErrorModal,
 } from "../../src/errors/errorModal"
+import { testAnalytics } from "../support/analytics"
 
 const WEDGED_TAB_MESSAGE =
   "Your browser is still holding an earlier passkey request. Close any open passkey dialog, " +
@@ -149,13 +150,15 @@ describe("showErrorModal", () => {
   afterEach(() => vi.restoreAllMocks())
 
   it("shows the error without a device description when the device cannot be described", () => {
-    vi.spyOn(passkeyTelemetry, "snapshot").mockImplementation(() => {
+    const { tracker } = testAnalytics().passkeys
+    vi.spyOn(tracker, "snapshot").mockImplementation(() => {
       throw new Error("no device")
     })
     const seen: ErrorModalPayload[] = []
     const unsub = subscribeErrorModal((p) => seen.push(p))
     showErrorModal({ title: "t", message: "m" })
     unsub()
-    expect(seen).toEqual([expect.objectContaining({ title: "t", env: undefined })])
+    expect(seen).toEqual([expect.objectContaining({ title: "t" })])
+    expect(reportEnv(tracker)).toBeUndefined()
   })
 })

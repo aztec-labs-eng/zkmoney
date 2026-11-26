@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { closeTestSession } from "../../../support/page"
 import { setIdentity } from "../../../support/identity"
 import {
   loadedRegistrations,
@@ -10,7 +11,6 @@ import {
 const IDENTITY = { address: `0x${"cd".repeat(32)}`, handle: "taga", claimedAt: 1 }
 
 const { accountRecords } = await import("../../../support/registrationFixtures")
-const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { seedSipaDeposit, testSipaDeposits } = await import("../../../support/sipaDeposits")
 
@@ -61,7 +61,7 @@ beforeEach(async () => {
   openTestSession()
   await accountRecords.upsert(ACCOUNT, {}, record())
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 /**
  * One deposit must produce one row. The registration speaks for it until the rail holds the funds;

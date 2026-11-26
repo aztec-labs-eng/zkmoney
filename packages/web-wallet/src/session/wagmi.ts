@@ -13,7 +13,7 @@ import {
   zerionWallet,
 } from "@rainbow-me/rainbowkit/wallets"
 import { l1Transport, type WebWalletConfig } from "../config/env"
-import { isDemoMode } from "../dev/demoFlag"
+import type { DemoMode } from "../dev/demoFlag"
 import { rabbyWallet } from "./rabbyWallet"
 import { walletChains } from "@obsidion/wallet-features/flows/walletChains"
 import { createConfig, type Config } from "wagmi"
@@ -74,11 +74,11 @@ const projectId =
   "119816ec622bbdb56824439b1e72e824"
 
 /** wagmi config for RainbowKit: the L1 over the shared transport, then the bridge's chains. */
-export function wagmiConfig(config: WebWalletConfig): Config {
+export function wagmiConfig(config: WebWalletConfig, demo: Pick<DemoMode, "active">): Config {
   const { chains, transports: bridgeTransports } = walletChains(config)
   const transports = { ...bridgeTransports, [chains[0].id]: l1Transport(config) }
   // Capture fixtures do not initialize wallet connectors or their remote configuration clients.
-  if (import.meta.env.DEV && isDemoMode()) {
+  if (import.meta.env.DEV && demo.active()) {
     return createConfig({
       chains,
       connectors: [],

@@ -19,8 +19,8 @@ import { APPLE_ICLOUD_AAGUID } from "@obsidion/core/constants"
 import { EcdsaK256AlphaAuthProvider, pubkeyHexOf, RotationRouteNotLiveError } from "@obsidion/sdk"
 import type { EntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import type { Address, Hex } from "viem"
-import { isDemoMode } from "../../../src/dev/demoFlag"
 import { DEMO_SIGNING_KEY_HEX } from "../../../src/dev/demoFixtures"
+import { captureDemo } from "./control"
 import { CAPTURE_OFFER } from "./faster-offer"
 import type {
   BackupScreenId,
@@ -604,7 +604,7 @@ export const BACKUP_FIXTURES = {
 
 /** The fixture this page was opened on, in demo mode only. */
 export function backupFixture(): BackupFixture | null {
-  if (!isDemoMode()) return null
+  if (!captureDemo.active()) return null
   const name = new URLSearchParams(location.search).get("backupFixture")
   if (name === null) return null
   if (!Object.hasOwn(BACKUP_FIXTURES, name))

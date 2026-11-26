@@ -156,6 +156,7 @@ export function withdrawInitial(
     signing: false,
     live: false,
     closed: false,
+    donation: start?.donation,
   }
 }
 

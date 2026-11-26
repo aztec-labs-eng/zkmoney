@@ -10,9 +10,10 @@ import {
 } from "@obsidion/passkey-web"
 import { openSignInFlow, signInIo } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
 import { browserHost } from "../../../src/app/browserHost"
+import { currentSession } from "../../../src/session/currentSession"
 import { signInDeps } from "../../../src/app/signInDeps"
-import { passkeyTelemetry } from "../../../src/lib/passkeyTelemetry"
 import { browserIdentityMap } from "../../../src/platform/browserPlatform"
+import { testAnalytics } from "../../support/analytics"
 import { seedDeviceKeys } from "../../support/page"
 import { passkeyTelemetryHarness, type HeldRequest } from "../../support/passkeyTelemetryHarness"
 import {
@@ -27,6 +28,7 @@ import {
 } from "../../support/signIn"
 import { signInSuite } from "../../support/signInFlow"
 import { askRules } from "../../../src/app/askRules"
+import { testDemo } from "../../support/demo"
 
 const open = signInSuite()
 let events: PasskeyCeremonyProps[]
@@ -91,8 +93,12 @@ const held = (opened: Opened) => {
 
 describe("the sign-in's own IO", () => {
   it("reports to the page's passkey telemetry", () => {
-    const begin = vi.spyOn(passkeyTelemetry, "begin")
-    const io = signInIo({ ...browserHost(), identityMap: browserIdentityMap })
+    const analytics = testAnalytics()
+    const begin = vi.spyOn(analytics.passkeys.tracker, "begin")
+    const io = signInIo({
+      ...browserHost(currentSession(), analytics, testDemo()),
+      identityMap: browserIdentityMap,
+    })
     io.telemetry().begin({ ceremony: "sign_in", flow: "enter" })
     expect(begin).toHaveBeenCalledWith({ ceremony: "sign_in", flow: "enter" })
     begin.mockRestore()

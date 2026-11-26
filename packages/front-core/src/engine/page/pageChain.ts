@@ -210,7 +210,7 @@ export function openPageChain(
       load: async (signal) => {
         const pinned = await facts.oxideTuple.read(signal)
         const publicClient = client()
-        const record = await fetchSignupResolverRecord(scans, pinned, config.network)
+        const record = await fetchSignupResolverRecord(scans, pinned)
         return oxideEnvOf(config, pinned, publicClient, record)
       },
       stale: RESOLVER_OPERATOR_REUSE_MS,

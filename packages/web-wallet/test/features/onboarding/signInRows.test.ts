@@ -1,7 +1,6 @@
 // The accounts the sign-in lists: this browser's rows, earlier rollups', and the keys a tap chooses.
 import { afterEach, describe, expect, it } from "vitest"
-import { closeSession } from "../../../src/session/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
   ACCOUNT,
   CREDENTIAL,
@@ -78,7 +77,7 @@ const ids = (options?: { credentialId: string; lastUsed?: true }[]) =>
 afterEach(() => {
   for (const end of ended) end.abort()
   ended = []
-  closeSession()
+  closeTestSession()
 })
 
 describe("the remembered accounts", () => {
