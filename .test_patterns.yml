@@ -46,3 +46,9 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*sirasistant]
+  # ZKM-2298: the suite failed once on main, about two minutes into a CI3 run that had restarted on an on-demand
+  # instance after a spot eviction, and passed when rerun at the same commit. No error_regex, as the failure's log
+  # could not be read when this entry was added. Remove this entry once the deflake finds the cause.
+  - regex: 'scripts/run_test\.sh packages/app-e2e src/e2e_l1_operation_relayer_submission\.test\.ts'
+    retry: true
+    channel: *ci_channel
