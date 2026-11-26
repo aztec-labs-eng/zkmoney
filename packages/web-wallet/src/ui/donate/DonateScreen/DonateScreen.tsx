@@ -172,7 +172,8 @@ export function DonateScreen({
               value={choice.text}
               onChange={(text) => {
                 flow.other(text)
-                keepAmount(wholeDollars(text))
+                const typed = flow.state.get().choice.atomic
+                keepAmount(typed === undefined ? undefined : typed / 10n ** BigInt(decimals))
               }}
               placeholder={copy.otherPlaceholder}
               inputMode="numeric"
