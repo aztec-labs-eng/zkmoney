@@ -20,8 +20,12 @@ import { useSession } from "../../session/session"
 import { TipRow } from "../parts/TipRow"
 import type { GateState } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../platform/browserPlatform"
+import { PhoneLink } from "./PhoneLink/PhoneLink"
+import type { PhoneLinkTarget } from "./PhoneLink/phoneLinkFor"
 import { SignUpChoiceSelect } from "./SignUpChoiceSelect"
 import { PHONE_CREATION, signUpSheetOptions } from "../../platform/auth/signUpSheetOptions"
+import { useAnalytics } from "../../lib/analytics"
+import { phoneHandoffShown } from "../../telemetry/phoneHandoffTelemetry"
 
 const SIGN_UP_ICONS: Readonly<Record<SignUpChoice, IconName>> = {
   "computer": "fingerprint",
@@ -201,7 +205,8 @@ export function ExtensionWarning({ text }: { text: string }) {
  * offers, the picked option's advice, and one Continue that opens the browser's prompt. The options
  * are read once the browser has answered and kept for the mount, so nothing moves under a user
  * looking at them: not an extension that appears later, nor a refusal counted meanwhile. `reach` is
- * required so a new call site cannot silently offer a browser the phone it just said it lacks.
+ * required so a new call site cannot silently offer a browser the phone it just said it lacks. Where
+ * the phone option is a link (`phoneLink`), Continue shows it in place of the options.
  */
 export function PhoneSteps({
   onChoose,
@@ -211,6 +216,7 @@ export function PhoneSteps({
   creation = PHONE_CREATION,
   openOn,
   reopened,
+  phoneLink,
   details,
   disabled,
   loading,
@@ -228,6 +234,11 @@ export function PhoneSteps({
   openOn?: SignUpChoice
   /** Why the sheet re-opens after a creation made nothing. */
   reopened?: SheetReopen
+  /**
+   * Where this computer reaches no phone, the phone option opens this address on the phone
+   * (`phoneLinkFor`). A sheet that can't hand its sign-up over passes none.
+   */
+  phoneLink?: PhoneLinkTarget
   /** What the signup commits to, above the picker: a payment's split. */
   details?: ReactNode
   /** Nothing can start: what it would commit to is not priced yet, or cannot be afforded. */
@@ -242,6 +253,7 @@ export function PhoneSteps({
   tag?: string
 }) {
   const pickerLabel = useId()
+  const analytics = useAnalytics()
   const refusals = useStore(useSession().device, (s) => s.localRefusals)
   const sheet = useRef<SignUpOptions>(undefined)
   if (!loading && !busy && sheet.current === undefined) {
@@ -252,27 +264,31 @@ export function PhoneSteps({
       reopened,
       refusals,
       backupAddable: backupPasskeySettingsEnabled,
+      phoneLink: phoneLink !== undefined,
     })
   }
   const [picked, setPicked] = useState<SignUpChoice>()
+  /** The phone's link stands in place of the options, then gives the focus back to them. */
+  const [link, setLink] = useState<"shown" | "closed">()
   const tagPill = tag && (
     <span className="ww-tag-pill ww-tag-pill--sm">
       <strong>@{tag}</strong>
       <span>.zk.money</span>
     </span>
   )
-  const top = (
+  const heading = (pill: ReactNode) => (
     <>
       <span className="ww-phone-steps__badge">
         <Icon name="key" size={28} color="#fff" />
       </span>
       <div className="ww-phone-steps__heading">
         <p className="ww-phone-steps__hero-title">{SIGN_UP_SHEET_COPY.title}</p>
-        {tagPill}
+        {pill}
       </div>
       {details}
     </>
   )
+  const top = heading(tagPill)
 
   const classes = "ww-invite-spinner ww-phone-steps ww-phone-steps--create"
   if (loading || busy || !sheet.current) {
@@ -285,6 +301,17 @@ export function PhoneSteps({
           testId="phone-steps-loading"
           isLoading
         />
+        <SheetFoot onCancel={onCancel} cancelLabel={cancelLabel} />
+      </div>
+    )
+  }
+
+  // The tag stays out: the phone's sign-up picks its own.
+  if (link === "shown" && phoneLink) {
+    return (
+      <div className={classes} data-testid="phone-steps" data-choice="phone">
+        {heading(undefined)}
+        <PhoneLink target={phoneLink} onBack={() => setLink("closed")} />
         <SheetFoot onCancel={onCancel} cancelLabel={cancelLabel} />
       </div>
     )
@@ -321,6 +348,7 @@ export function PhoneSteps({
         onChange={setPicked}
         labelledBy={pickerLabel}
         disabled={disabled}
+        autoFocus={link === "closed"}
       />
       <div className="ww-phone-steps__advice">
         {/* The key warning sits outside, so opening its tip is not read as new advice. */}
@@ -341,7 +369,11 @@ export function PhoneSteps({
         title={SIGN_UP_SHEET_COPY.continueLabel}
         testId="phone-steps-continue"
         isDisabled={disabled}
-        onClick={() => onChoose(option.id, option.supported, sheetWarning)}
+        onClick={() => {
+          if (!option.phoneLink) return onChoose(option.id, option.supported, sheetWarning)
+          phoneHandoffShown(analytics)
+          setLink("shown")
+        }}
       />
       <DocsLink />
       <SheetFoot onCancel={onCancel} cancelLabel={cancelLabel} />
@@ -445,12 +477,15 @@ export function GateStep({
   details,
   tag,
   onPick,
+  phoneLink,
 }: {
   state: Extract<GateState<BrowserPasskey>, { kind: "awaiting-action" }>
   onCancel?: () => void
   cancelLabel?: string
   /** A creation's payment split, shown on its sheet. */
   details?: ReactNode
+  /** See `PhoneSteps`. */
+  phoneLink?: PhoneLinkTarget
   /** Bare tag the passkey is for. */
   tag?: string
   /** The sheet's warning for the run that follows, handed over in the same click as the pick. */
@@ -486,6 +521,7 @@ export function GateStep({
       creation={state.creation}
       openOn={state.openOn}
       reopened={state.reopened}
+      phoneLink={phoneLink}
       details={details}
       tag={tag}
     />
