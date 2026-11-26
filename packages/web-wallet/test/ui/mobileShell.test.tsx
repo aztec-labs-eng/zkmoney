@@ -98,7 +98,6 @@ vi.mock("../../src/ui/scan/ScannerModal", () => ({
     </div>
   ),
 }))
-vi.mock("../../src/ui/scan/scanPayload", () => ({ scanPayload: vi.fn() }))
 vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
 vi.mock("../../src/ui/contacts/TagSearchBar", () => ({
   TagSearchBar: ({
