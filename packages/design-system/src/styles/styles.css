@@ -21,6 +21,7 @@
   /* ---- Surfaces ---- */
   --surface-canvas: #181818; /* AppTheme.background */
   --surface-dark: #070707; /* AppTheme.surfaceDark — card/modal base, radial stop */
+  --surface-tabbar: #141414; /* the docked tab bar: --surface-card composited over --surface-dark */
   --surface-sheet: #212121; /* AppTheme.sheetSurface — bottom sheets */
   --surface-card: rgba(255, 255, 255, 0.05); /* AppTheme.cardSurface — cards, row groups */
   --surface-faint: rgba(255, 255, 255, 0.03); /* searchBar / sendFunds button bg */
@@ -33,9 +34,20 @@
   --glass-secondary-tint: rgba(36, 36, 36, 0.75); /* the "secondary" capsule's charcoal glass */
   --brand-disabled-base: #1a1a1a; /* under a disabled brand-gradient button's dimmed gradient */
   --brand-disabled-text: rgba(255, 255, 255, 0.5);
+  --surface-chip: rgba(var(--ink-rgb), 0.15); /* the neutral coming-soon pill */
+  --surface-icon: rgba(var(--ink-rgb), 0.1); /* the disc behind a list row's glyph */
 
   /* ---- Shadows ---- */
   --shadow-raised: 0 0 #0000; /* cards and controls lifted off the canvas */
+  /* The glow under a large tappable card (zkm-glow), at rest and lifted; its color is --glow-color. */
+  --shadow-glow-rest: 0 18px 40px -24px;
+  --shadow-glow-lift: 0 24px 48px -20px;
+  /* The one scrollbar (zkm scrollbar, below): a thin rounded thumb on a faint track. */
+  --scrollbar-size: 6px;
+  --scrollbar-radius: 3px;
+  --scrollbar-thumb: rgba(var(--ink-rgb), 0.35);
+  --scrollbar-thumb-hover: rgba(var(--ink-rgb), 0.5);
+  --scrollbar-track: rgba(var(--ink-rgb), 0.06);
 
   /* ---- On-brand foreground: the same in every theme (see zkm-on-brand) ---- */
   --on-brand-ink-rgb: 255, 255, 255;
@@ -48,6 +60,7 @@
   --text-secondary: #bfc2d7; /* AppTheme.secondaryText */
   --text-tab-inactive: #c7cdea; /* AppTheme.inactiveTabText */
   --text-muted: #8b8fa8; /* finished and upcoming steps */
+  --text-label: #8b9dbc; /* group labels in the side navigation */
 
   /* ---- Semantic accents; the -rgb channels tint fills with an alpha ---- */
   --accent-gold-rgb: 238, 208, 78;
@@ -63,10 +76,15 @@
   --accent-bluegrey: #7aa8c7; /* tx-race: informational */
   --accent-yellow: #f5d547; /* payment warnings */
   --accent-orange: #ee9b4e; /* in progress: pending badges */
+  --accent-indigo: #5762ea; /* count badges in the side navigation; white text holds on both themes */
 
   /* ---- Borders ---- */
   --border-hairline: rgba(var(--ink-rgb), 0.08); /* AppTheme.divider */
   --border-solid: #303030;
+  --border-card: rgba(var(--ink-rgb), 0.07); /* card and list outlines on the shell */
+  --border-panel: rgba(var(--ink-rgb), 0.1); /* the side navigation's edge */
+  --border-field: rgba(76, 94, 160, 0.5); /* the side navigation's search field */
+  --border-accent: #254a88; /* the side navigation's rule under the search field */
 
   /* ---- Gradients ---- */
   --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%); /* purpleCyanGradient */
@@ -93,22 +111,86 @@
 
   /* ---- Radii ---- */
   --radius-4: 4px;
+  --radius-8: 8px;
+  --radius-10: 10px; /* side-navigation sub-entries */
   --radius-12: 12px; /* default card radius (.cardContainer) */
   --radius-16: 16px;
   --radius-32: 32px;
   --radius-full: 9999px;
 
   /* ---- Spacing scale ---- */
+  --space-2: 2px;
   --space-4: 4px;
+  --space-6: 6px;
   --space-8: 8px;
+  --space-10: 10px;
   --space-12: 12px;
   --space-16: 16px;
+  --space-20: 20px;
   --space-24: 24px;
   --space-32: 32px;
+  --space-40: 40px;
+  --space-80: 80px;
+
+  /* ---- Type scale: sizes the type helper classes and components read ---- */
+  --font-size-10: 10px;
+  --font-size-11: 11px;
+  --font-size-13: 13px;
+  --font-size-14: 14px;
+  --font-size-16: 16px;
+  --font-size-17: 17px;
+  --font-size-18: 18px;
+  --font-size-24: 24px;
+  --font-size-26: 26px;
+  --font-size-48: 48px;
+
+  /* ---- Shell layout ---- */
+  --shell-nav-width: 300px; /* the side navigation */
+  --shell-topbar-height: 72px;
+  --shell-content-width: 820px; /* a page's column inside the shell */
+  --shell-aside-width: 244px; /* a card beside a page's lead card, such as Invite friends */
+
+  /* ---- Breakpoints, mirrored by BREAKPOINTS in tokens.ts. Custom properties cannot drive a
+     media query, so stylesheets write the pixel value and name the token beside it. ---- */
+  --breakpoint-phone: 640px; /* at or below: the phone layout */
+  --breakpoint-compact: 960px; /* at or below: the narrow side navigation */
+  --breakpoint-wide: 1180px; /* above: room for a side rail beside the content */
 
   /* ---- Type ---- */
   --font-display: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-body: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* The scrollbar every scroll container gets, with a mouse or trackpad; touch keeps its native
+   overlay bars. Chromium drops the ::-webkit-scrollbar rules wherever scrollbar-width or
+   scrollbar-color is set, so those standard properties are for Firefox only, which has no
+   pseudo-elements and draws its own thin width. A container that hides its bar by design sets
+   scrollbar-width: none and display: none on its ::-webkit-scrollbar. */
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: var(--scrollbar-size);
+    height: var(--scrollbar-size);
+  }
+  ::-webkit-scrollbar-track {
+    border-radius: var(--scrollbar-radius);
+    background: var(--scrollbar-track);
+  }
+  ::-webkit-scrollbar-thumb {
+    border-radius: var(--scrollbar-radius);
+    background: var(--scrollbar-thumb);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+  }
 }
 
 /* The light theme: the same color tokens over a pale canvas. */
@@ -124,6 +206,7 @@
 
   --surface-canvas: #f7f6fb;
   --surface-dark: #f4f3f9;
+  --surface-tabbar: #fdfdfe;
   --surface-sheet: #fbfbfe;
   --surface-card: rgba(255, 255, 255, 0.8);
   --surface-faint: rgba(255, 255, 255, 0.72);
@@ -155,6 +238,10 @@
   --accent-orange: #a3560f;
 
   --border-solid: #e1dfea;
+  --border-field: rgba(76, 94, 160, 0.35);
+  --border-accent: #c9c3e6;
+
+  --text-label: #5f6b85;
 
   --gradient-title: linear-gradient(52deg, #1b1930 30.5%, #2d2a48 69.5%);
   --gradient-icon: linear-gradient(to top, #1b1930 0%, #4a4766 71.2%);
@@ -333,6 +420,44 @@
 .zkm-pressable:active:where(:not(:disabled, [aria-disabled="true"])) {
   transform: scale(0.97);
   opacity: 0.7;
+}
+
+/* A large tappable card: a glow underneath, lifting on hover and on keyboard focus of the card or a
+   control inside it. --glow-color tints it (the brand purple by default); a card that draws its own
+   edge or shadow sets it in --glow-base so the glow adds to it. zkm-glow--hover shows no glow at
+   rest. */
+.zkm-glow {
+  --glow-rest: var(--shadow-glow-rest)
+    color-mix(in srgb, var(--glow-color, var(--purple-500)) 70%, transparent);
+  --glow-lift: var(--shadow-glow-lift)
+    color-mix(in srgb, var(--glow-color, var(--purple-500)) 80%, transparent);
+  box-shadow: var(--glow-base, 0 0 #0000), var(--glow-rest);
+  transition: transform 200ms ease, box-shadow 200ms ease, opacity 0.2s ease;
+}
+.zkm-glow:focus-visible,
+.zkm-glow:has(:focus-visible) {
+  transform: translateY(-2px);
+  box-shadow: var(--glow-base, 0 0 #0000), var(--glow-lift);
+}
+@media (hover: hover) {
+  .zkm-glow:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--glow-base, 0 0 #0000), var(--glow-lift);
+  }
+}
+/* Same geometry, transparent, so the glow fades in on hover rather than popping; softer when lifted. */
+.zkm-glow.zkm-glow--hover {
+  --glow-rest: var(--shadow-glow-rest) transparent;
+  --glow-lift: var(--shadow-glow-lift)
+    color-mix(in srgb, var(--glow-color, var(--purple-500)) 40%, transparent);
+}
+.zkm-glow.zkm-pressable:active:where(:not(:disabled, [aria-disabled="true"])) {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .zkm-glow {
+    transition: none;
+  }
 }
 
 /* Liquid-glass chrome: translucent fill + backdrop blur + soft ambient shadow. */
@@ -1274,6 +1399,33 @@
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
+}
+/* Docked: a flat bar across the full width (Figma 3263:2289). The card tint sits on the canvas so
+   the page never shows through; the 1px top edge is inside the bar's 75px. */
+.zkm-tab-bar--docked {
+  height: auto;
+  padding: var(--space-10) var(--space-8);
+  border-radius: 0;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.06);
+  background: var(--surface-tabbar);
+}
+.zkm-tab-bar--docked .zkm-tab-bar__tab {
+  justify-content: flex-start;
+  gap: var(--space-6);
+  height: 54px;
+  padding-top: var(--space-6);
+  color: var(--text-secondary);
+  border-radius: var(--radius-10);
+}
+.zkm-tab-bar--docked .zkm-tab-bar__tab--active {
+  color: var(--ink);
+}
+.zkm-tab-bar--docked .zkm-tab-bar__icon {
+  width: 20px;
+  height: 20px;
+}
+.zkm-tab-bar--docked .zkm-tab-bar__label {
+  line-height: 16px;
 }
 /* iOS haptics: an invisible native switch over each tab (TabBar.tsx). */
 .zkm-tab-bar__haptic {

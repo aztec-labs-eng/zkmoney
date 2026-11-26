@@ -68,7 +68,11 @@ export interface SavingsLineFigures {
 export interface SavingsLine {
   /** The profile's lines in its order, then each unlisted one the account holds, exit-only. */
   lines: readonly SavingsLineFigures[]
-  /** Every line's shares are read and the first price read has answered, with a price or not. */
+  /**
+   * The deployment is read and, where the account has lines, every line's shares are read and the
+   * first price read has answered, with a price or not. With no lines, nothing is held once every
+   * deployment holding's shares are read for the account, or at once on a deployment with none.
+   */
   hydrated: boolean
   /**
    * When the balance store last read each of the deployment's holdings' shares, by holding id. A
@@ -180,7 +184,10 @@ export function selectSavingsLine(
   return {
     lines,
     hydrated:
-      prices.status !== "pending" && lines.length > 0 && lines.every((l) => l.shares !== undefined),
+      !!deployment &&
+      (lines.length === 0
+        ? deployment.holdings.every((holding) => entryOf(holding) !== undefined)
+        : prices.status !== "pending" && lines.every((l) => l.shares !== undefined)),
     sharesReadAt: new Map(
       (deployment?.holdings ?? []).flatMap((holding) => {
         const at = entryOf(holding)?.readAt

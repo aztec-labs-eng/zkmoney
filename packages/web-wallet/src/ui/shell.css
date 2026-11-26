@@ -14,8 +14,6 @@
   --ww-shadow-consent: 0 24px 80px rgba(0, 0, 0, 0.55); /* the analytics consent card */
 
   /* The wallet's own surfaces. */
-  --ww-surface-nav: rgba(255, 255, 255, 0.05); /* the desktop sidebar */
-  --ww-surface-nav-active: rgba(255, 255, 255, 0.05);
   --ww-surface-menu: #131313; /* the phone menu and the account menu */
   --ww-surface-slide: rgba(255, 255, 255, 0.1); /* home quick-action slides */
   --ww-surface-slide-fresh: linear-gradient(90deg, rgba(156, 4, 255, 0.3), rgba(6, 147, 255, 0.3));
@@ -31,8 +29,6 @@
 :root[data-theme="light"] {
   /* The dialog clips past its 16px padding, and over the pale scrim that clip shows a hard edge. */
   --ww-shadow-consent: 0 4px 12px rgba(60, 40, 120, 0.12);
-  --ww-surface-nav: rgba(255, 255, 255, 0.45);
-  --ww-surface-nav-active: #ffffff;
   --ww-surface-menu: var(--surface-sheet);
   --ww-surface-slide: var(--surface-faint);
   /* Paler, over the slide surface, so the slide's gray body text reads. */
@@ -207,27 +203,15 @@
   color: var(--text-primary);
 }
 
-.ww-sidebar {
-  width: 308px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  padding: 40px;
-  background: var(--ww-surface-nav);
-  border-right: 1px solid rgba(var(--ink-rgb), 0.1);
+/* The side navigation's place in the shell: pinned beside the page, a viewport tall. Scoped to the
+   shell to outrank the design system's height: 100%, which loads later and, against a shell sized
+   by min-height, collapsed the rail to its content. */
+.ww-shell .ww-sidebar {
   position: sticky;
   top: 0;
+  flex: none;
   height: 100vh;
   height: 100dvh;
-  box-sizing: border-box;
-  overflow-y: auto;
-}
-.ww-sidebar__menu {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
 }
 .ww-divider {
   width: 100%;
@@ -237,60 +221,19 @@
   background: rgba(var(--ink-rgb), 0.1);
 }
 
-.ww-shell .ww-nav-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 12px 16px;
-  box-sizing: border-box;
-  border-radius: var(--radius-12);
-  cursor: pointer;
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-.ww-shell .ww-nav-item:hover {
-  background: rgba(var(--ink-rgb), 0.03);
-}
-.ww-shell .ww-nav-item--active {
-  background: var(--ww-surface-nav-active);
-  box-shadow: var(--shadow-raised);
-  color: var(--text-primary);
-}
-
-:is(.ww-shell, .ww-invite) .ww-iconbtn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  flex: none;
-  border-radius: 9999px;
-  background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.07), var(--shadow-raised);
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-:is(.ww-shell, .ww-invite) .ww-iconbtn:disabled {
-  cursor: default;
-}
-:is(.ww-shell, .ww-invite) .ww-iconbtn--lg {
-  width: 50px;
-  height: 50px;
-}
-
 /* The header stacks the top bar above any page-owned row; desktop keeps its single top bar. */
 .ww-shell-header {
   display: flex;
   flex-direction: column;
   gap: 16px;
   flex: none;
+}
+/* Desktop: the top bar runs along the top of the content area, 24px above the page, from the
+   content's left edge so a banner in it centers between the rail and the controls. */
+@media (min-width: 641px) {
+  .ww-shell-header {
+    margin: -40px -40px -16px -80px;
+  }
 }
 .ww-menu-dialog {
   position: fixed;
@@ -311,9 +254,15 @@
   -webkit-backdrop-filter: blur(24px);
 }
 
+/* Focused only as the landing spot when a layout switch removes the focused control. */
+.ww-main:focus {
+  outline: none;
+}
 .ww-main {
   flex: 1;
   min-width: 0;
+  /* The bar's room is kept, so a page that grows past the window does not shift sideways. */
+  scrollbar-gutter: stable;
   height: 100vh;
   height: 100dvh;
   overflow-y: auto;
@@ -371,6 +320,14 @@
 }
 .ww-shell .ww-search input::-webkit-search-cancel-button {
   display: none;
+}
+/* The side navigation's search: the design system's field, its results under it. */
+.ww-search-field {
+  position: relative;
+}
+.ww-shell .ww-search-field .ww-search__results {
+  right: auto;
+  width: 360px;
 }
 .ww-shell .ww-search__results {
   position: absolute;
@@ -893,9 +850,9 @@
   box-sizing: border-box;
   overflow: hidden;
   border-radius: 12px;
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12);
+  --glow-base: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12);
+  box-shadow: var(--glow-base);
   color: var(--ink);
-  transition: transform 200ms ease, box-shadow 200ms ease;
 }
 @media (max-width: 720px) {
   .ww-past-user {
@@ -948,8 +905,6 @@
   display: flex;
   border-radius: 20px;
   color: #fff;
-  box-shadow: 0 18px 40px -24px rgba(160, 0, 255, 0.7);
-  transition: transform 200ms ease, box-shadow 200ms ease;
 }
 .ww-activation__hero .zkm-hero-card {
   display: flex;
@@ -1043,16 +998,8 @@
   color: rgba(var(--ink-rgb), 0.6);
 }
 @media (hover: hover) {
-  .ww-activation__hero:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 24px 48px -20px rgba(160, 0, 255, 0.8);
-  }
   .ww-past-user:not([data-verified]) {
     cursor: pointer;
-  }
-  .ww-past-user:not([data-verified]):hover {
-    transform: translateY(-2px);
-    box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12), 0 24px 48px -20px rgba(160, 0, 255, 0.8);
   }
   .ww-activation__hero:hover .ww-activation__cta svg {
     transform: translateX(3px);
@@ -1466,6 +1413,12 @@
     padding: 32px 32px 64px;
   }
 }
+@media (min-width: 641px) and (max-width: 1180px) {
+  .ww-shell-header {
+    margin-top: -32px;
+    margin-left: -32px;
+  }
+}
 
 /* Routed flows (send, withdraw, receive…) render as a narrow column inside the content area. */
 .ww-flow {
@@ -1560,8 +1513,6 @@
   width: min(440px, calc(100vw - 32px));
   max-height: 86dvh;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--ink-rgb), 0.18) transparent;
   box-sizing: border-box;
   background: var(--surface-sheet);
   border-radius: var(--radius-32);
@@ -1569,16 +1520,9 @@
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(var(--ink-rgb), 0.06);
   animation: ww-modal-in 0.5s var(--ease-spring);
 }
-/* Safari before 18.2 ignores scrollbar-width/color. */
-.ww-modal::-webkit-scrollbar {
-  width: 6px;
-}
-.ww-modal::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: rgba(var(--ink-rgb), 0.18);
-}
+/* Keep the sheet's scrollbar clear of its rounded corners. */
 .ww-modal::-webkit-scrollbar-track {
-  background: transparent;
+  margin-block: var(--space-24);
 }
 
 .ww-modal:focus {
@@ -1666,12 +1610,14 @@ dialog.ww-modal-overlay[data-closing] {
 /* Mid-width layouts retain desktop navigation without compressing the content below phone width. */
 @media (min-width: 641px) and (max-width: 960px) {
   .ww-sidebar {
-    width: 200px;
-    padding: 24px 12px;
+    --shell-nav-width: 240px;
   }
   .ww-content {
     padding: 24px 20px 48px;
     gap: 24px;
+  }
+  .ww-shell-header {
+    margin: -24px -20px 0 -20px;
   }
   .ww-topbar {
     flex-wrap: wrap;
@@ -1703,34 +1649,14 @@ dialog.ww-modal-overlay[data-closing] {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+  /* The drawer pads past the safe areas and paints the menu's own opaque surface. */
   .ww-menu-dialog .ww-sidebar {
     position: static;
-    width: 100%;
     height: 100%;
-    padding: calc(40px + var(--ww-safe-area-top)) calc(40px + var(--ww-safe-area-right))
-      calc(24px + var(--ww-safe-area-bottom)) calc(40px + var(--ww-safe-area-left));
-    border-right: 0;
+    padding: calc(24px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
+      calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
     background: var(--ww-surface-menu);
     overscroll-behavior: contain;
-    gap: 24px;
-  }
-  .ww-menu-dialog .ww-sidebar > * {
-    flex-shrink: 0;
-  }
-  .ww-menu-dialog .ww-divider {
-    overflow: visible;
-    position: relative;
-    height: 0;
-  }
-  .ww-menu-dialog .ww-divider::after {
-    content: "";
-    position: absolute;
-    inset: -1px 0 auto;
-    height: 1px;
-    background: rgba(var(--ink-rgb), 0.1);
-  }
-  .ww-sidebar__menu {
-    flex: none;
   }
   /* The page scrolls here, not the window, so Safari never collapses its toolbar mid-scroll: on a
      short page that runs out of room while the toolbar animates and jolts the pinned header. */
@@ -1744,24 +1670,24 @@ dialog.ww-modal-overlay[data-closing] {
       calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
     gap: 24px;
   }
+  /* The docked bar's 75px plus 24px of air above it. */
   .ww-shell--tabbar .ww-content {
-    padding-bottom: calc(87px + max(4px, var(--ww-safe-area-bottom)));
+    padding-bottom: calc(99px + var(--ww-safe-area-bottom));
   }
-  /* Home and the four payment actions on the design system's glass pill, floating above the
-     browser bar. Only the pill takes taps. */
+  /* The tab bar is docked to the bottom edge; its background runs into the safe areas and its tabs
+     sit inside them. */
   .ww-tabbar {
     position: fixed;
     right: 0;
     bottom: 0;
     left: 0;
     z-index: 20;
-    padding: 0 calc(12px + var(--ww-safe-area-right)) max(4px, var(--ww-safe-area-bottom))
-      calc(12px + var(--ww-safe-area-left));
-    pointer-events: none;
   }
   .ww-tabbar > .zkm-tab-bar {
     width: 100%;
-    pointer-events: auto;
+    padding-right: calc(var(--space-8) + var(--ww-safe-area-right));
+    padding-bottom: calc(var(--space-10) + var(--ww-safe-area-bottom));
+    padding-left: calc(var(--space-8) + var(--ww-safe-area-left));
   }
   /* Pinned from the first pixel: margins cancel the content's top padding, so the row never moves.
      The glass follows the page sliding under it (SidebarLayout sets --ww-header-glass). */
@@ -2416,18 +2342,6 @@ dialog.ww-modal-overlay[data-closing] {
   padding-right: 8px;
   background: transparent;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--ink-rgb), 0.28) transparent;
-}
-.ww-page-modal__scroll::-webkit-scrollbar {
-  width: 6px;
-}
-.ww-page-modal__scroll::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: rgba(var(--ink-rgb), 0.28);
-}
-.ww-page-modal__scroll::-webkit-scrollbar-track {
-  background: transparent;
 }
 .ww-page-modal__panel {
   min-width: 0;
@@ -2814,6 +2728,11 @@ dialog.ww-modal-overlay[data-closing] {
   border-radius: var(--radius-16);
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.07), var(--shadow-raised);
+}
+/* A narrow form on its own page (Send, New request) sits in the middle of the content column; list
+   pages keep the left edge their page title shares. */
+.ww-panel.ww-panel--form {
+  align-self: center;
 }
 /* A page that is one panel ends at the viewport, so only the panel's list scrolls. The panel's
    max-height guesses the header's height; this sizes it from the content box instead. Phones
@@ -4600,10 +4519,6 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-deposit-warning.ww-reqpay {
   gap: 16px;
 }
-/* Keep the sheet's scrollbar clear of its rounded corners. */
-.ww-reqpay::-webkit-scrollbar-track {
-  margin-block: 24px;
-}
 .ww-reqpay .ww-paylink-summary {
   padding: 16px;
 }
@@ -6186,12 +6101,14 @@ details[open] .ww-withdraw__warning-chevron {
     animation: none;
   }
 }
+/* Hangs from the bell's right edge (frame 2621:44017), 8px below it, and opens leftward. The bell
+   sets the room and shift that keep it inside the top bar, clear of the side rail. */
 :is(.ww-shell, .ww-invite) .ww-notifications {
   position: absolute;
-  top: calc(100% + 12px);
-  left: 0;
+  top: calc(100% + var(--space-8));
+  right: calc(-1 * var(--ww-notifications-shift, 0px));
   z-index: 20;
-  width: var(--ww-notifications-width);
+  width: min(var(--ww-notifications-width), var(--ww-notifications-room, calc(100vw - 32px)));
   max-height: 420px;
   display: flex;
   flex-direction: column;
@@ -6272,13 +6189,13 @@ details[open] .ww-withdraw__warning-chevron {
 }
 :is(.ww-shell, .ww-invite) .ww-notifications__toast {
   position: absolute;
-  top: calc(100% + 12px);
-  left: 0;
+  top: calc(100% + var(--space-8));
+  right: calc(-1 * var(--ww-notifications-shift, 0px));
   z-index: 20;
   /* Capped at the panel width: both open from the bell. */
   box-sizing: border-box;
   width: max-content;
-  max-width: min(var(--ww-notifications-width), calc(100vw - 32px));
+  max-width: min(var(--ww-notifications-width), var(--ww-notifications-room, calc(100vw - 32px)));
   animation: ww-fade-in 160ms ease-out;
 }
 /* The toast carries failure reasons too: wrap them at every width instead of clipping to one line. */
@@ -6291,12 +6208,6 @@ details[open] .ww-withdraw__warning-chevron {
 :is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast > svg,
 :is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast > button {
   flex-shrink: 0;
-}
-/* The visitor page's bell is at the right edge, so its panel and toast open leftward. */
-.ww-invite .ww-notifications,
-.ww-invite .ww-notifications__toast {
-  left: auto;
-  right: 0;
 }
 :is(.ww-shell, .ww-invite) .ww-notifications__item {
   display: flex;
@@ -6485,8 +6396,6 @@ details[open] .ww-withdraw__warning-chevron {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--ink-rgb), 0.28) transparent;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: 12px/18px monospace;
@@ -6556,15 +6465,6 @@ details[open] .ww-withdraw__warning-chevron {
   overflow-y: auto;
   padding-right: 8px;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--ink-rgb), 0.28) transparent;
-}
-.ww-config-profile__errors-scroll::-webkit-scrollbar {
-  width: 6px;
-}
-.ww-config-profile__errors-scroll::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: rgba(var(--ink-rgb), 0.28);
 }
 .ww-config-profile__issue-list {
   color: var(--text-secondary);
@@ -7679,8 +7579,6 @@ details[open] .ww-withdraw__warning-chevron {
     margin-right: 12px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(var(--ink-rgb), 0.18) transparent;
   }
 }
 

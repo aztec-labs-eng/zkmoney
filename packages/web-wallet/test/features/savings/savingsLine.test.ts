@@ -340,6 +340,32 @@ describe("a vault's line beside Sky's", () => {
     expect(savingsTotal(select(held(5n * WAD, 0n), failed))).toBe(10n * WAD)
   })
 
+  it("reads an account on a deployment that lists no line as loaded once its shares are read", () => {
+    const pending = { status: "pending", refreshing: false } as const
+    const none = selectSavingsLine([], ready(holdings), pending, held(0n, 0n), SCOPE, [], [])
+    expect(none.lines).toEqual([])
+    expect(none.hydrated).toBe(true)
+    const unreadShares = selectSavingsLine(
+      [],
+      ready(holdings),
+      pending,
+      held(0n, undefined),
+      SCOPE,
+      [],
+      [],
+    )
+    expect(unreadShares.lines).toEqual([])
+    expect(unreadShares.hydrated).toBe(false)
+    const unreadDeployment = selectSavingsLine([], pending, pending, balances, SCOPE, [], [])
+    expect(unreadDeployment.hydrated).toBe(false)
+    const noAccount = selectSavingsLine([], ready(holdings), pending, balances, undefined, [], [])
+    expect(noAccount.hydrated).toBe(false)
+    const noHoldings = { holdings: [], rejected: [] }
+    expect(
+      selectSavingsLine([], ready(noHoldings), pending, balances, undefined, [], []).hydrated,
+    ).toBe(true)
+  })
+
   describe("the rate Savings shows", () => {
     it("weighs each funded line's rate by its value", () => {
       // 10 at 4% and 105 at 8%.

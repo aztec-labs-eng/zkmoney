@@ -238,11 +238,21 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   :is(.ww-shell, .ww-invite) dialog.ww-modal-overlay > .ww-modal.ww-notifications {
     --flow-pad-x: 0px;
     --sheet-pad-bottom: 8px;
-    position: static;
+    position: relative;
+    inset: auto;
+    isolation: isolate;
     width: 100%;
-    max-height: min(92dvh, calc(100dvh - var(--ww-safe-area-top)));
-    border-radius: var(--radius-32) var(--radius-32) 0 0;
-    padding-top: 0;
+    height: var(--ww-visible-height, 100dvh);
+    max-height: none;
+    border-radius: 0;
+    padding-top: var(--ww-safe-area-top);
+    background: var(--surface-dark);
+    box-shadow: none;
+  }
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__item {
+    border-radius: 16px;
+    background: rgba(var(--ink-rgb), 0.04);
+    box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
   }
   :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__row {
     flex-wrap: wrap;

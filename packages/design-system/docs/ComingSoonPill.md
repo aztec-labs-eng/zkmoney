@@ -6,3 +6,5 @@ Small brand-gradient capsule badge reading "Coming soon" (override with `label`)
 Its home is the trailing slot of a disabled `ListRow` with `floatingTrailing` so the badge floats top-right and the subtitle keeps full width. Pair with `disabled` on the row so the greyed text contrasts with the gradient pill.
 
 `size="sm"` is the 10px tag that sits beside a 14px title, as "New" on a `HoldingRow`.
+
+`tone="neutral"` is the gray pill (`--surface-chip`, 10px, `--text-primary`) at the end of a `SideNavItem` for a section that is not live yet; it has one size, so `size` applies to the brand tone only.

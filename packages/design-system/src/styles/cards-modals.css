@@ -290,16 +290,13 @@
 }
 
 .zkm-bg--aurora {
-  background:
-    radial-gradient(480px at 55% 5%, rgba(153, 7, 255, 0.5), transparent 70%),
+  background: radial-gradient(480px at 55% 5%, rgba(153, 7, 255, 0.5), transparent 70%),
     radial-gradient(480px at 50% 30%, rgba(83, 73, 255, 0.4), transparent 70%),
-    radial-gradient(480px at 45% 55%, rgba(3, 150, 255, 0.25), transparent 70%),
-    var(--surface-dark);
+    radial-gradient(480px at 45% 55%, rgba(3, 150, 255, 0.25), transparent 70%), var(--surface-dark);
 }
 
 .zkm-bg--modal {
-  background:
-    radial-gradient(
+  background: radial-gradient(
       620px at 19% 0%,
       rgba(99, 58, 255, 0.7),
       rgba(99, 58, 255, 0.5) 25%,
@@ -424,6 +421,30 @@
   75%,
   100% {
     transform: translateX(200%);
+  }
+}
+/* A figure still being read: its glyphs, muted, with a light sweeping through them. Static and
+   muted under reduced motion. --glyph-shimmer-base sets the muted color. */
+.zkm-glyph-shimmer {
+  --glyph-shimmer-base: rgba(var(--ink-rgb), 0.55);
+  width: fit-content;
+  color: transparent;
+  background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--text-primary) 50%,
+      transparent 100%
+    ),
+    linear-gradient(var(--glyph-shimmer-base), var(--glyph-shimmer-base));
+  background-size: 55% 100%, 100% 100%;
+  background-position: -123% 0, 0 0;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .zkm-glyph-shimmer {
+    animation: zkm-shimmer-sweep 1.4s linear infinite;
   }
 }
 /* The glyph-clipped shimmer can only move its background: a 55% band maps position % to the
@@ -1208,3 +1229,1108 @@
   position: absolute;
   inset: -8px;
 }
+
+/* ============================================================
+   Shell navigation: SideNav, TopBar and their parts (New UI 3.0)
+   ============================================================ */
+
+/* No token covers this: the neutral coming-soon pill's vertical padding. */
+:root {
+  --space-3: 3px;
+}
+
+/* ---- SideNav ---- */
+.zkm-side-nav {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  width: var(--shell-nav-width);
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-24);
+  background: var(--surface-card);
+  border-right: 1px solid var(--border-panel);
+  font-family: var(--font-body);
+}
+.zkm-side-nav__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+/* On a short window the rail scrolls the entries and the bottom group as one column, so the bottom
+   gives way first. Brand and search stay outside it, so the search popover can leave the column. */
+.zkm-side-nav--rail .zkm-side-nav__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* Room for the entries' focus rings inside the scroller, and a gutter for the bar out in the
+     rail's padding, so the entries keep their width whether or not it shows. */
+  margin: calc(-1 * var(--space-4));
+  margin-right: calc(-1 * (var(--space-4) + var(--scrollbar-size)));
+  padding: var(--space-4);
+  scrollbar-gutter: stable;
+}
+.zkm-side-nav--drawer {
+  width: 100%;
+  overflow-y: auto;
+  border-right: none;
+}
+.zkm-side-nav__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  flex: none;
+}
+.zkm-side-nav__rule {
+  flex: none;
+  width: 100%;
+  margin: 0;
+  border: none;
+  border-top: 1px solid var(--border-accent);
+}
+.zkm-side-nav__items,
+.zkm-side-nav__bottom {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+.zkm-side-nav__bottom {
+  margin-top: auto;
+}
+
+/* ---- SideNavItem ---- */
+.zkm-side-nav-item {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-12);
+  border-radius: var(--radius-12);
+  color: var(--text-secondary);
+  transition: background-color 0.15s ease;
+}
+.zkm-side-nav-item__label {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-14);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.zkm-side-nav-item:hover,
+.zkm-side-nav-expandable__header:hover,
+.zkm-side-nav-footer:hover {
+  background: rgba(var(--ink-rgb), 0.03);
+}
+/* Ink 5% equals --surface-card on the dark theme and stays visible on the light one. */
+.zkm-side-nav-item--selected,
+.zkm-side-nav-item--selected:hover,
+.zkm-side-nav-expandable__header--selected,
+.zkm-side-nav-expandable__header--selected:hover {
+  background: rgba(var(--ink-rgb), 0.05);
+  color: var(--text-primary);
+}
+
+/* ---- SideNavGroupLabel ---- */
+.zkm-side-nav-label {
+  margin-top: var(--space-4);
+  padding: 0 var(--space-16);
+  color: var(--text-label);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.43;
+}
+
+/* ---- SideNavExpandable ---- */
+.zkm-side-nav-expandable__header {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-12);
+  color: var(--text-secondary);
+  transition: background-color 0.15s ease;
+}
+.zkm-side-nav-expandable__select {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) 0 var(--space-12) var(--space-12);
+  border-radius: var(--radius-12);
+}
+.zkm-side-nav-expandable__label {
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.375;
+}
+.zkm-side-nav-expandable__toggle {
+  display: flex;
+  padding: var(--space-12);
+  border-radius: var(--radius-12);
+}
+.zkm-side-nav-expandable__items {
+  display: flex;
+  flex-direction: column;
+  padding-left: var(--space-24);
+}
+.zkm-side-nav-expandable__items[hidden] {
+  display: none;
+}
+/* Not collapsible: a plain entry over its sub-entries, which carry their own indent. */
+.zkm-side-nav-expandable--open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+.zkm-side-nav-expandable--open .zkm-side-nav-expandable__items {
+  gap: var(--space-4);
+  padding-left: 0;
+}
+
+/* ---- SideNavItem: sub-entry and count ---- */
+.zkm-side-nav-item--sub {
+  min-height: 36px;
+  padding: 0 var(--space-12) 0 calc(var(--space-12) + var(--space-24));
+  border-radius: var(--radius-10);
+}
+.zkm-side-nav-item--sub .zkm-side-nav-item__label {
+  font-weight: 500;
+  line-height: 1.2;
+}
+.zkm-side-nav-item__count {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-full);
+  background: var(--accent-indigo);
+  color: var(--on-brand-text-primary);
+  font-size: var(--font-size-11);
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- SideNavFooterCard ---- */
+.zkm-side-nav-footer {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  padding: var(--space-12);
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--border-panel);
+  color: var(--text-primary);
+}
+.zkm-side-nav-footer__tile {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-8);
+  background: var(--gradient-brand);
+  box-shadow: none;
+}
+.zkm-side-nav-footer__label {
+  flex: 1;
+  font-size: var(--font-size-14);
+  font-weight: 600;
+  line-height: 1.43;
+  text-align: left;
+}
+.zkm-side-nav-footer__arrow {
+  flex: none;
+  color: var(--text-primary);
+}
+
+/* ---- SearchField ---- */
+.zkm-search-field {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  height: 44px;
+  flex: none;
+  padding: 0 var(--space-16);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-12);
+  background: var(--surface-faint);
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  cursor: text;
+}
+.zkm-search-field__glyph {
+  flex: none;
+  opacity: 0.9;
+}
+.zkm-search-field__input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.43;
+}
+.zkm-search-field__input::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.9;
+}
+.zkm-search-field__suffix {
+  flex: none;
+  margin-left: var(--space-4);
+  color: var(--text-secondary);
+  opacity: 0.5;
+  font-size: var(--font-size-14);
+  font-weight: 500;
+}
+
+/* ---- ComingSoonPill tone="neutral" ---- */
+/* The pill sits in the on-brand list, which pins white ink; the neutral tone takes the theme's back. */
+.zkm-coming-soon.zkm-coming-soon--neutral {
+  --ink-rgb: inherit;
+  --ink: inherit;
+  --text-primary: inherit;
+  flex: none;
+  padding: var(--space-3) var(--space-8);
+  background: var(--surface-chip);
+  box-shadow: none;
+  color: var(--text-primary);
+  font-size: var(--font-size-10);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* ---- TopBar ---- */
+.zkm-top-bar {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-24);
+  min-height: var(--shell-topbar-height);
+  padding: var(--space-16) var(--space-40);
+}
+.zkm-top-bar__leading {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-right: auto;
+}
+.zkm-top-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-24);
+  margin-left: auto;
+}
+/* Laid out from the end, so the banner takes only the room left of the actions and wraps below
+   them, never they below it. It centers its content in that room and hangs it from the bar's top
+   edge; its minimum is its content's, below which it takes its own line under the actions. */
+.zkm-top-bar--banner {
+  flex-flow: row-reverse wrap;
+}
+.zkm-top-bar--banner > .zkm-top-bar__actions {
+  margin-left: 0;
+}
+.zkm-top-bar__banner {
+  order: 1;
+  display: flex;
+  flex: 1 1 0;
+  align-self: stretch;
+  align-items: flex-start;
+  justify-content: center;
+  max-width: 100%;
+  margin-top: calc(-1 * var(--space-16));
+}
+.zkm-top-bar__banner:first-child {
+  margin-left: calc(var(--space-24) - var(--space-40));
+}
+.zkm-top-bar--banner-wrapped > .zkm-top-bar__banner {
+  margin-top: 0;
+}
+.zkm-top-bar--banner > .zkm-top-bar__leading {
+  order: 2;
+}
+
+/* ---- TopNavIconButton ---- */
+.zkm-top-nav-icon {
+  position: relative;
+  width: 40px;
+  height: 40px;
+}
+/* The 13 November frames draw it as a rounded square: 12px radius, 5% fill, 10% outline. */
+.zkm-top-nav-icon--outline {
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--border-panel);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.zkm-top-nav-icon__overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.zkm-top-nav-icon__badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  transform: translate(25%, -25%);
+}
+
+/* ---- AccountPill ---- */
+.zkm-account-pill {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-4);
+  height: 40px;
+  padding: 0 var(--space-12) 0 var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--surface-faint);
+  box-shadow: 0 0 0 1.5px var(--border-card);
+  font-family: var(--font-body);
+}
+.zkm-account-pill__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-align: left;
+}
+.zkm-account-pill__name {
+  color: var(--text-primary);
+  font-size: var(--font-size-14);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+.zkm-account-pill__domain {
+  color: var(--text-secondary);
+  font-size: var(--font-size-11);
+  font-weight: 400;
+  line-height: 1.2;
+}
+.zkm-account-pill__chevron {
+  flex: none;
+  margin-left: var(--space-12);
+  color: var(--text-secondary);
+}
+
+.zkm-side-nav-item:focus-visible,
+.zkm-side-nav-expandable__select:focus-visible,
+.zkm-side-nav-expandable__toggle:focus-visible,
+.zkm-side-nav-footer:focus-visible,
+.zkm-search-field:focus-within,
+.zkm-top-nav-icon:focus-visible,
+.zkm-account-pill:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+
+/* Phone (--breakpoint-phone): tighter bar, and the account pill shows only its avatar. */
+@media (max-width: 640px) {
+  .zkm-top-bar {
+    gap: var(--space-12);
+    padding: var(--space-16);
+  }
+  .zkm-top-bar__leading {
+    flex: 1;
+  }
+  .zkm-top-bar__actions {
+    gap: var(--space-12);
+  }
+  .zkm-account-pill {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .zkm-account-pill__text,
+  .zkm-account-pill__chevron {
+    display: none;
+  }
+}
+
+/* end of shell navigation */
+
+/* ------------------------------------------------------------
+   (spacer between the navigation and content sections)
+   ------------------------------------------------------------ */
+
+/* ============================================================
+   Shell content: page header, balance hero, menu list, section
+   header, promo carousel, coming-soon card (New UI 3.0)
+   ============================================================ */
+
+/* Tokens the shell content needs that styles.css does not declare yet. */
+:root {
+  --font-size-12: 12px; /* the shell's small capsules */
+  --font-size-15: 15px; /* the coming-soon card's body */
+  --font-size-20: 20px; /* a feature card's title */
+  --font-size-22: 22px; /* the coming-soon card's title */
+  --space-6: 6px; /* inside the shell's small capsules */
+  --space-10: 10px;
+  --space-14: 14px; /* between the invite card's glyph and its text */
+  --surface-icon-strong: rgba(var(--ink-rgb), 0.2); /* the invite card's glyph disc */
+  --space-48: 48px;
+  --space-64: 64px;
+  --shadow-tile: 0 0 22px rgba(0, 0, 0, 0.05); /* a large quick-action tile */
+  --shadow-promo: 0 12px 32px rgba(0, 0, 0, 0.55); /* the golden ticket card */
+  --shadow-promo-nav: 0 0 12px 3px rgba(0, 0, 0, 0.1); /* the carousel's round buttons */
+  /* Promo card palettes: the same in every theme. */
+  --promo-gold-1: #ffeba6;
+  --promo-gold-2: #e3c258;
+  --promo-gold-3: #fffae7;
+  --promo-gold-4: #b9922c;
+  --promo-gold-glow-rgb: 202, 157, 38;
+  --promo-gold-shade: #3a2a00;
+  --promo-gold-core: #1a1400;
+  --promo-core: #121619; /* the dark corner of the violet and green glows */
+  --promo-violet-base: #90cfff;
+  --promo-violet-glow: #5d2fdd;
+  --promo-violet-shade: #261851;
+  --promo-green-base: #b1fed7;
+  --promo-green-glow: #218260;
+  --promo-green-shade: #103221;
+}
+:root[data-theme="light"] {
+  --shadow-tile: 0 0 22px rgba(60, 40, 120, 0.06);
+  --shadow-promo: 0 12px 32px -8px rgba(60, 40, 120, 0.35);
+}
+
+/* ---- PageHeader ---- */
+.zkm-page-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.zkm-page-header__heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  line-height: 1.2;
+}
+.zkm-page-header__title {
+  overflow: hidden;
+  font-size: var(--font-size-26);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.zkm-page-header__currency {
+  font-size: var(--font-size-24);
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.zkm-page-header__toggle {
+  display: inline-flex;
+  flex: none;
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
+}
+.zkm-page-header__trailing {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+/* ---- HomeQuickActionsRow size="lg" ---- */
+.zkm-quick-actions--lg {
+  gap: var(--space-20);
+  width: auto;
+}
+.zkm-quick-actions--lg .zkm-quick-action {
+  flex: none;
+  width: 70px;
+}
+.zkm-quick-actions--lg .zkm-quick-action__tile {
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  box-shadow: var(--shadow-tile), var(--shadow-raised);
+}
+.zkm-quick-actions--lg .zkm-quick-action__caption {
+  line-height: 1.4;
+}
+
+/* ---- BalanceHeroCard ---- */
+.zkm-balance-hero {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  padding: var(--space-24);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-balance-hero__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-24);
+}
+.zkm-balance-hero__stats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.zkm-balance-hero__amount {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  transition: opacity 0.2s ease;
+}
+.zkm-balance-hero__amount.zkm-glyph-shimmer > * {
+  color: transparent;
+}
+.zkm-balance-hero__placeholder {
+  width: 220px;
+  height: calc(var(--font-size-48) * 1.2);
+}
+.zkm-balance-hero__whole {
+  font-size: var(--font-size-48);
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-balance-hero__fraction {
+  font-size: var(--font-size-17);
+  line-height: 1.2;
+  color: var(--text-muted);
+}
+.zkm-balance-hero__caption {
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+/* Narrower than the amount and three tiles need side by side, measured on the card itself: the
+   phone's column, not the desktop card that shares its row with Invite friends. */
+@container (max-width: 440px) {
+  .zkm-balance-hero__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .zkm-balance-hero__stats {
+    align-items: center;
+    text-align: center;
+  }
+  .zkm-balance-hero__actions {
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+}
+
+/* ---- InviteCard ---- */
+.zkm-invite-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-16);
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--space-16);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-invite-card__info {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-14);
+}
+.zkm-invite-card__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--surface-icon-strong);
+  color: var(--text-primary);
+}
+.zkm-invite-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.zkm-invite-card__title {
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.zkm-invite-card__body {
+  font-size: var(--font-size-12);
+  line-height: 1.33;
+  color: var(--text-secondary);
+}
+.zkm-invite-card__actions {
+  display: flex;
+  gap: var(--space-8);
+}
+.zkm-invite-card__action {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  height: 34px;
+  padding: 0 var(--space-14);
+  border-radius: var(--radius-full);
+  background: var(--surface-icon);
+  color: var(--text-primary);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.zkm-invite-card__action-icon {
+  color: var(--text-secondary);
+}
+.zkm-invite-card__action--share {
+  background: var(--gradient-brand);
+  color: var(--on-brand-text-primary);
+}
+.zkm-invite-card__action:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+
+/* ---- MenuList ---- */
+.zkm-menu-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-menu-list__item + .zkm-menu-list__item {
+  border-top: 1px solid var(--border-card);
+}
+.zkm-menu-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  padding: var(--space-16);
+}
+.zkm-menu-row--button {
+  transition: background 0.15s ease;
+}
+.zkm-menu-row--button:hover {
+  background: rgba(var(--ink-rgb), 0.04);
+}
+.zkm-menu-row__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-full);
+  background: var(--surface-icon);
+  color: var(--text-primary);
+}
+.zkm-menu-row__icon--brand {
+  border-radius: var(--radius-8);
+  background: var(--gradient-brand);
+}
+.zkm-menu-row__labels {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.zkm-menu-row__title,
+.zkm-menu-row__subtitle {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.zkm-menu-row__title {
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-menu-row__subtitle {
+  font-size: var(--font-size-13);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+.zkm-menu-row__subtitle--positive {
+  color: var(--accent-green);
+}
+.zkm-menu-row__value {
+  flex: none;
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-menu-row__chevron {
+  flex: none;
+  color: var(--text-primary);
+}
+.zkm-menu-row--dimmed .zkm-menu-row__labels,
+.zkm-menu-row__value.zkm-glyph-shimmer {
+  color: transparent;
+}
+.zkm-menu-row__placeholder {
+  flex: none;
+  width: 72px;
+}
+.zkm-menu-row--dimmed .zkm-menu-row__value {
+  opacity: 0.6;
+}
+
+/* ---- SectionHeader, and the small capsule it shares with FeatureCard ---- */
+.zkm-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  margin-bottom: var(--space-12);
+}
+.zkm-section-header__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-18);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-shell-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-8) var(--space-4) var(--space-10);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-full);
+  background: var(--surface-card);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  font-family: var(--font-body);
+  font-size: var(--font-size-12);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-section-header .zkm-shell-pill {
+  align-self: center;
+}
+
+/* ---- FeatureCard ---- */
+.zkm-feature-card-row {
+  display: grid;
+  /* Two columns while each gets 314px, so the row stacks below --breakpoint-phone (640px). */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 314px), 1fr));
+  gap: var(--space-12);
+}
+.zkm-feature-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-12);
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--space-24);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-feature-card--button {
+  width: 100%;
+  transition: background 0.15s ease;
+}
+.zkm-feature-card--button:hover {
+  background: var(--surface-card);
+}
+.zkm-feature-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.zkm-feature-card__title {
+  font-family: var(--font-display);
+  font-size: var(--font-size-20);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.zkm-feature-card__body {
+  font-size: var(--font-size-14);
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.zkm-feature-card__art {
+  display: flex;
+  align-items: center;
+}
+.zkm-feature-card .zkm-shell-pill {
+  margin-top: var(--space-8);
+}
+
+/* ---- PromoCarousel and PromoCard ---- */
+.zkm-promo-carousel {
+  position: relative;
+  min-width: 0;
+}
+.zkm-promo-carousel__track {
+  display: flex;
+  gap: var(--space-12);
+  /* Room inside the scroller for the cards' glow, lift and focus ring, which it would clip. */
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) calc(-1 * var(--space-32));
+  padding: var(--space-4) var(--space-4) var(--space-32);
+  scroll-padding-inline: var(--space-4);
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.zkm-promo-carousel__track[data-dragging] {
+  cursor: grabbing;
+  scroll-snap-type: none;
+  user-select: none;
+}
+.zkm-promo-carousel__track::-webkit-scrollbar {
+  display: none;
+}
+.zkm-promo-carousel__item {
+  display: flex;
+  flex: none;
+  scroll-snap-align: start;
+}
+/* Reaches out over the track's side padding, so it ends at the edge where the track clips. */
+.zkm-promo-carousel__fade {
+  position: absolute;
+  top: calc(-1 * var(--space-4));
+  bottom: 0;
+  width: calc(var(--space-80) + var(--space-4));
+  pointer-events: none;
+}
+.zkm-promo-carousel__fade--next {
+  right: calc(-1 * var(--space-4));
+  background: linear-gradient(to right, rgba(var(--canvas-rgb), 0), rgb(var(--canvas-rgb)));
+}
+.zkm-promo-carousel__fade--previous {
+  left: calc(-1 * var(--space-4));
+  background: linear-gradient(to left, rgba(var(--canvas-rgb), 0), rgb(var(--canvas-rgb)));
+}
+.zkm-promo-carousel__nav {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  border-radius: var(--radius-full);
+  background: var(--gradient-brand);
+  box-shadow: var(--shadow-promo-nav);
+  color: var(--on-brand-text-primary);
+}
+.zkm-promo-carousel__nav--next {
+  right: var(--space-12);
+}
+.zkm-promo-carousel__nav--previous {
+  left: var(--space-12);
+}
+
+.zkm-promo-card {
+  --ink-rgb: var(--on-brand-ink-rgb);
+  --ink: rgb(var(--ink-rgb));
+  --text-primary: var(--on-brand-text-primary);
+  --text-secondary: var(--on-brand-text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  width: 300px;
+  height: 87px;
+  padding: var(--space-12) var(--space-16);
+  overflow: hidden;
+  border-radius: var(--radius-12);
+  color: var(--text-primary);
+  text-align: left;
+}
+.zkm-promo-card--button {
+  position: relative;
+  padding-right: var(--space-40);
+}
+.zkm-promo-card__chevron {
+  position: absolute;
+  top: 50%;
+  right: var(--space-16);
+  margin-top: -10px;
+  color: var(--text-primary);
+}
+.zkm-promo-card__title {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.zkm-promo-card__body {
+  max-width: 162px;
+  font-size: var(--font-size-11);
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.zkm-promo-card__art {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
+  font-size: var(--font-size-12);
+  color: var(--text-secondary);
+}
+.zkm-promo-card--gold {
+  --glow-base: var(--shadow-promo);
+  --glow-color: rgb(var(--promo-gold-glow-rgb));
+  border-radius: var(--radius-16);
+  /* The Figma's blurred ellipses, fitted to its render as one glow from the top-left corner. */
+  background: radial-gradient(
+      340px 150px at 0 -20px,
+      var(--promo-gold-core) 22%,
+      var(--promo-gold-shade) 50%,
+      rgba(var(--promo-gold-glow-rgb), 0.7) 80%,
+      transparent 110%
+    ),
+    linear-gradient(
+      281deg,
+      var(--promo-gold-1) 0%,
+      var(--promo-gold-2) 17%,
+      var(--promo-gold-3) 33%,
+      var(--promo-gold-4) 48%
+    );
+}
+/* Zero specificity, so a button's zkm-glow adds its glow on top. */
+:where(.zkm-promo-card--gold) {
+  box-shadow: var(--glow-base);
+}
+.zkm-promo-card--violet {
+  --glow-color: var(--promo-violet-glow);
+  background: radial-gradient(
+      360px 150px at 0 -20px,
+      var(--promo-core) 30%,
+      var(--promo-violet-shade) 55%,
+      var(--promo-violet-glow) 85%,
+      transparent 120%
+    ),
+    var(--promo-violet-base);
+}
+.zkm-promo-card--green {
+  --glow-color: var(--promo-green-glow);
+  background: radial-gradient(
+      360px 150px at 0 -20px,
+      var(--promo-core) 30%,
+      var(--promo-green-shade) 55%,
+      var(--promo-green-glow) 85%,
+      transparent 120%
+    ),
+    var(--promo-green-base);
+}
+
+/* ---- ComingSoonCard ---- */
+.zkm-coming-soon-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--space-64) var(--space-48);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+  text-align: center;
+}
+.zkm-coming-soon-card__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-full);
+  background: var(--gradient-brand);
+  color: var(--on-brand-text-primary);
+}
+.zkm-coming-soon-card__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-22);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-coming-soon-card__body {
+  max-width: 324px;
+  margin: 0;
+  font-size: var(--font-size-15);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+/* ---- Focus ---- */
+.zkm-page-header__toggle:focus-visible,
+.zkm-shell-pill:focus-visible,
+.zkm-feature-card--button:focus-visible,
+.zkm-promo-card:focus-visible,
+.zkm-promo-carousel__nav:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+/* Inside the list's clipped corners, the ring sits within the row. */
+.zkm-menu-row--button:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: -2px;
+}
+
+/* end of shell content */

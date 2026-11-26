@@ -104,6 +104,9 @@ export default migrated({
     "src/ui/screens/DepositDetailModal/DepositDetailModal.tsx",
   ],
   tests: [
+    "test/features/portfolio/accountTotals.test.ts",
+    "test/ui/AppShell/activePath.test.ts",
+    "test/features/requests/receivedRequestCount.test.ts",
     "e2e/preflight/page-state.spec.ts",
     "e2e/support/pageState.ts",
     "e2e/support/test.ts",

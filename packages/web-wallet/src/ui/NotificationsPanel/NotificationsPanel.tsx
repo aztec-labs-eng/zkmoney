@@ -344,8 +344,12 @@ export function NotificationsPanel({
 
   const content = (
     <>
+      {phone && <div className="ww-shell__glow" aria-hidden />}
       <div className={styles.notificationsHead}>
-        <span>{copy.panel.title}</span>
+        {phone && (
+          <TopNavIconButton icon="chevron-left" ariaLabel={copy.panel.close} onClick={onClose} />
+        )}
+        <span className={styles.notificationsTitle}>{copy.panel.title}</span>
         <span className={styles.notificationsHeadActions}>
           {unreadCount > 0 && (
             <span className={styles.notificationsNew}>
@@ -361,7 +365,6 @@ export function NotificationsPanel({
               {copy.panel.clearAll}
             </button>
           )}
-          {phone && <TopNavIconButton icon="x" ariaLabel={copy.panel.close} onClick={onClose} />}
         </span>
       </div>
       <div className={styles.notificationsList}>

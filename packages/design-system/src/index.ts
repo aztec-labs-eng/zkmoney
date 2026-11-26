@@ -162,3 +162,53 @@ export {
   type KeyStatusRowProps,
 } from "./components/StatusRows"
 export { NudgeCard, type NudgeCardProps } from "./components/NudgeCard"
+export { BREAKPOINTS, atOrBelow, type Breakpoint } from "./tokens"
+
+// ---- Shell navigation (New UI 3.0) ----
+export {
+  SideNav,
+  SideNavItem,
+  SideNavGroupLabel,
+  SideNavExpandable,
+  useSideNavExpanded,
+  SideNavFooterCard,
+  SearchField,
+  type SideNavProps,
+  type SideNavItemProps,
+  type SideNavExpandableProps,
+  type SideNavFooterCardProps,
+  type SearchFieldProps,
+} from "./components/SideNav"
+export { TopBar, AccountPill, type TopBarProps, type AccountPillProps } from "./components/TopBar"
+export type { TopNavIconButtonProps } from "./components/NavBars"
+
+// ---- end shell navigation ----
+
+// (spacer between the navigation and content exports)
+
+// ---- Shell content (New UI 3.0) ----
+export { PageHeader, type PageHeaderProps } from "./components/PageHeader"
+export { BalanceHeroCard, type BalanceHeroCardProps } from "./components/BalanceHeroCard"
+export { InviteCard, type InviteCardProps } from "./components/InviteCard"
+export {
+  MenuList,
+  MenuListRow,
+  type MenuListProps,
+  type MenuListRowProps,
+} from "./components/MenuList"
+export { SectionHeader, type SectionHeaderProps } from "./components/SectionHeader"
+export {
+  PromoCarousel,
+  PromoCard,
+  type PromoCarouselProps,
+  type PromoCardProps,
+} from "./components/PromoCarousel"
+export {
+  FeatureCard,
+  FeatureCardRow,
+  type FeatureCardProps,
+  type FeatureCardRowProps,
+} from "./components/FeatureCard"
+export { ComingSoonCard, type ComingSoonCardProps } from "./components/ComingSoonCard"
+
+// ---- end shell content ----

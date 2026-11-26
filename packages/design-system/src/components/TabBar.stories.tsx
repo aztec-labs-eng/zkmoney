@@ -71,3 +71,30 @@ export const OverAurora: Story = {
     </div>
   ),
 }
+
+const dockedTabs = [
+  { name: "accounts", label: "Accounts", icon: "home-3-line" },
+  { name: "wallet", label: "Wallet", icon: "wallet-line" },
+  { name: "savings", label: "Savings", icon: "line-chart-line" },
+  { name: "invest", label: "Invest", icon: "coins-line" },
+  { name: "activity", label: "Activity", icon: "history-line" },
+]
+
+/** Docked to a phone's bottom edge across the full width (Figma 3263:2289). */
+export const Docked: Story = {
+  args: { tabs: dockedTabs, activeTab: "savings", docked: true, gap: 0 },
+  decorators: [(Story) => <div style={{ width: 402 }}>{Story()}</div>],
+  render: (args) => <InteractiveTabBar key={args.activeTab} {...args} />,
+}
+
+/** Four tabs share the width equally when one is left out. */
+export const DockedFourTabs: Story = {
+  args: {
+    tabs: dockedTabs.filter((t) => t.name !== "savings"),
+    activeTab: "wallet",
+    docked: true,
+    gap: 0,
+  },
+  decorators: [(Story) => <div style={{ width: 402 }}>{Story()}</div>],
+  render: (args) => <InteractiveTabBar key={args.activeTab} {...args} />,
+}

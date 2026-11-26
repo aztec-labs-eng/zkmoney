@@ -12,7 +12,13 @@ import {
 } from "../support/browser"
 import { L1_RPC } from "../support/l1"
 import { onboard, pendingRegistrationRecord } from "../support/onboarding"
-import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../support/wallet"
+import {
+  depositIntoWallet,
+  navigateTo,
+  pollBalance,
+  walletBalance,
+  homeScreen,
+} from "../support/wallet"
 
 /**
  * Paying a person by @tag — the wallet's reason to exist, and the one rail no other spec touches.
@@ -43,7 +49,7 @@ async function sendToTag(page: Page, tag: string, amount: number) {
   // The row is a live Registry resolution the first time ("Not a contact" — picking it saves the
   // contact) and a saved contact after that: a wiped browser re-adopts past recipients from its own
   // Transfer events on rescan. Either row opens their chat.
-  await page.getByPlaceholder("Search @tag").fill(tag)
+  await page.getByLabel("Search @tag").fill(tag)
   await page
     .getByRole("region", { name: "Contact search results" })
     .getByText(`@${tag}`, { exact: true })
@@ -113,7 +119,7 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
     if (msg.text().includes("installed passkey key:")) installedKeyWarnings.push(msg.text())
   }
   page.on("console", onConsole)
-  const home = page.getByText(/^(Balance|Main account)$/i)
+  const home = homeScreen(page)
   try {
     await page.goto("/enter")
     await continueSignIn(page, 180_000)

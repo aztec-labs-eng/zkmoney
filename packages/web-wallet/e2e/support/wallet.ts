@@ -25,7 +25,58 @@ export async function depositRecords(page: Page): Promise<StoredDepositRecord[]>
  * four labels, and an unscoped "Deposit" matches both.
  */
 export async function navigateTo(page: Page, label: string) {
-  await page.getByRole("navigation").getByRole("button", { name: label, exact: true }).click()
+  // Deposit, Send and Withdraw left the navigation for the Payments page's list.
+  if (["Deposit", "Send", "Withdraw"].includes(label)) {
+    await navigateTo(page, "Payments")
+    await page
+      .getByTestId("payments")
+      .getByRole("button", { name: new RegExp(`^${label}\\b`) })
+      .click()
+    return
+  }
+  const menu = page.getByRole("button", { name: "Open menu", exact: true })
+  const phone = await menu.isVisible()
+  // On a desktop, Settings opens from the account pill.
+  if (label === "Settings" && !phone) {
+    await page.getByRole("button", { name: /^Account settings/ }).click()
+    return
+  }
+  // Home is the Wallet page now; Portfolio owns `/`.
+  const name = label === "Home" ? "Wallet" : label
+  const quick = page.getByRole("navigation").getByRole("button", { name, exact: true })
+  if (!phone || (await quick.count()) > 0) return quick.click()
+  await menu.click()
+  await page
+    .getByRole("dialog", { name: "Wallet menu" })
+    .getByRole("button", { name, exact: true })
+    .click()
+}
+
+/** Home's landmark: the Wallet page's balance label, or Portfolio's total, which owns `/`. */
+export const homeScreen = (page: Page) =>
+  page
+    .getByText(/^(Balance|Main account)$/i)
+    .or(page.getByTestId("portfolio-total"))
+    .first()
+
+/** The signed-in tag in the shell: the desktop account pill shows the bare handle, other places @handle. */
+export const shownTag = (page: Page, handle: string) =>
+  page
+    .getByText(`@${handle}`)
+    .or(page.getByText(handle, { exact: true }))
+    .first()
+
+/** Opens the payment link sheet from the Wallet page's quick action, leaving Portfolio first. */
+export async function openCreatePaymentLink(page: Page) {
+  const button = page.getByRole("button", { name: "Create payment link" })
+  if (!(await button.isVisible())) await navigateTo(page, "Home")
+  await button.click()
+}
+
+/** The balance helpers read the Wallet page, so leave Portfolio for it. */
+async function leavePortfolio(page: Page) {
+  // Portfolio's Wallet row carries wallet-balance too, so test for Portfolio first.
+  if ((await page.getByTestId("portfolio").count()) > 0) await navigateTo(page, "Home")
 }
 
 /**
@@ -165,6 +216,7 @@ export async function continueToReview(
 
 /** The home screen's balance, in whole dollars. Home is where it renders, so go there first. */
 export async function walletBalance(page: Page): Promise<number> {
+  await leavePortfolio(page)
   const text = await page.getByTestId("wallet-balance").innerText()
   return Number.parseFloat(text.replace(/[^0-9.]/g, "")) || 0
 }
@@ -189,6 +241,7 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
       // A fresh-device catch-up deliberately leaves the balance as a skeleton. Do not let the
       // locator's action timeout escape the poll on its first sample; NaN fails the numeric matcher
       // and lets expect.poll keep sampling within the chain-specific timeout.
+      await leavePortfolio(page)
       if ((await page.getByTestId("wallet-balance").count()) === 0) return Number.NaN
       return walletBalance(page)
     },

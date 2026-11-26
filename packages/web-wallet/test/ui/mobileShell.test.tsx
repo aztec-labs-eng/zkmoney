@@ -68,7 +68,8 @@ vi.mock(
     useRegistrationDepositOwed: () => state.owed,
   }),
 )
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientInitialAvatar: () => null,
   Icon: () => null,
   Toast: ({ message, onDismiss }: { message: string; onDismiss: () => void }) => (
@@ -340,26 +341,26 @@ describe("tab bar", () => {
   const back = () => act(() => state.back!())
 
   it("counts a tab change only when the guard lets it through", () => {
-    state.upgrade.add("withdraw")
+    state.upgrade.add("requests")
     render()
-    expect(change("/send")).toBe(true)
-    expect(change("/withdraw")).toBe(false)
-    expect(state.asked).toEqual(["send", "withdraw"])
+    expect(change("/wallet")).toBe(true)
+    expect(change("/requests")).toBe(false)
+    expect(state.asked).toEqual(["requests"])
   })
 
   it("counts the activation gate's redirect to Deposit only when it leaves another tab", () => {
     state.owed = true
     render()
-    expect(change("/send")).toBe(true)
-    expect(change("/withdraw")).toBe(false)
+    expect(change("/requests")).toBe(true)
+    expect(change("/requests")).toBe(false)
   })
 
   it("leaves one history entry per drag, through the guard and a plain navigation", () => {
     render()
-    change("/send")
+    change("/wallet")
     change("/requests", true)
     change("/", true)
-    expect(state.asked).toEqual(["send", "requests"])
+    expect(state.asked).toEqual(["requests"])
     back()
     expect(state.path).toBe("/")
   })
@@ -380,8 +381,8 @@ describe("tab bar", () => {
   it("leaves one history entry per drag that the activation gate redirects", () => {
     state.owed = true
     render()
-    change("/send")
-    change("/withdraw", true)
+    change("/wallet")
+    change("/requests", true)
     expect(state.path).toBe("/deposit")
     back()
     expect(state.path).toBe("/")

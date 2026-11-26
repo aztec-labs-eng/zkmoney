@@ -51,7 +51,7 @@ export function useSavingsTokens({
   return useMemo(() => selectSavingsTokens(holdings, listed), [holdings, listed])
 }
 
-/** Whether the nav offers Savings: the wallet lists a holding, or the account has a line. */
+/** Whether Savings takes funds: the wallet lists a holding, or the account has a line. */
 export function useSavingsAvailable({
   page,
   savingsLine,

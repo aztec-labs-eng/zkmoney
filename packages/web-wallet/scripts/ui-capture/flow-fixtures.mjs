@@ -38,6 +38,7 @@ export function flowFixturePlugin(walletDir) {
       ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
       ["config/features.ts", "features.ts"],
       ["../../front-core/src/engine/balances/savingsLine.ts", "savings.ts"],
+      ["features/portfolio/accountTotals.ts", "account-totals.ts"],
     ].map(([source, fixture]) => [
       path.join(walletDir, "src", source),
       path.join(fixtures, fixture),

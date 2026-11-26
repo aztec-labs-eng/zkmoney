@@ -213,7 +213,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   }
 })
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about the sheet's content.
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
   PrimaryGradientButton: ({
     title,

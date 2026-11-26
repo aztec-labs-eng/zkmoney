@@ -1,13 +1,19 @@
 export default {
   nav: {
-    home: "Home",
-    savings: "Savings",
-    deposit: "Deposit",
-    send: "Send",
+    // Proposed copy, pending review.
+    portfolio: "Accounts",
+    wallet: "Wallet",
+    payments: "Payments",
     requests: "Requests",
-    withdraw: "Withdraw",
+    // Proposed copy, pending review.
+    requestsCount: "{count} waiting on you",
+    savings: "Savings",
+    invest: "Invest",
     activity: "Activity",
+    contacts: "Contacts",
     settings: "Settings",
+    comingSoon: "Coming soon",
+    feedback: "Give feedback",
   },
   identity: {
     tag: "@{handle}.zk.money",
@@ -28,5 +34,6 @@ export default {
   accountSettings: "Account settings, {identity}",
   quickNav: "Quick navigation",
   search: "tag",
+  searchNav: "Search",
   openMenu: "Open menu",
 } as const

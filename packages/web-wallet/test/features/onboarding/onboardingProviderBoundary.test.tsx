@@ -31,7 +31,8 @@ vi.mock("../../../src/ui/screening", () => ({
   useScreenedAddress: () => ({ verdict: null, cleared: true, rescreen: vi.fn() }),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about what mounts.
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   DoubleCheckIcon: () => null,
   Icon: () => null,
   Spinner: () => null,

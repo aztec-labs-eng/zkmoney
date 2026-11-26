@@ -34,29 +34,56 @@ export function TopNavBarStackedTitle({ name, handle }: { name: string; handle: 
   )
 }
 
-/** Glass-circle icon button sized for nav bars. */
+export interface TopNavIconButtonProps {
+  icon: string
+  onClick?: () => void
+  ariaLabel?: string
+  disabled?: boolean
+  testId?: string
+  /** "glass" for phone nav bars; "outline" is the shell's action-bar circle. */
+  variant?: "glass" | "outline"
+  /** Pinned to the top-right corner, such as an AlertBadge. */
+  badge?: ReactNode
+  /** Laid over the whole circle without catching the pointer, such as a progress ring. */
+  overlay?: ReactNode
+  expanded?: boolean
+  hasPopup?: "dialog" | "menu"
+  controls?: string
+}
+
+/** 40px circle icon button for nav bars and the shell's action bar. */
 export function TopNavIconButton({
   icon,
   onClick,
   ariaLabel,
   disabled,
   testId,
-}: {
-  icon: string
-  onClick?: () => void
-  ariaLabel?: string
-  disabled?: boolean
-  testId?: string
-}) {
+  variant = "glass",
+  badge,
+  overlay,
+  expanded,
+  hasPopup,
+  controls,
+}: TopNavIconButtonProps) {
   return (
-    <GlassCircleButton
-      onClick={onClick ?? (() => {})}
-      ariaLabel={ariaLabel ?? icon}
+    <button
+      type="button"
+      className={[
+        "zkm-btn-reset zkm-glass-circle zkm-top-nav-icon",
+        variant === "outline" ? "zkm-top-nav-icon--outline" : "zkm-glass-circle--faint",
+      ].join(" ")}
+      onClick={onClick}
+      aria-label={ariaLabel ?? icon}
+      aria-expanded={expanded}
+      aria-haspopup={hasPopup}
+      aria-controls={controls}
       disabled={disabled}
-      testId={testId}
+      data-testid={testId}
     >
-      <Icon name={icon} size={16} color="var(--ink)" />
-    </GlassCircleButton>
+      <Icon name={icon} size={variant === "outline" ? 24 : 16} color="var(--ink)" />
+      {overlay && <span className="zkm-top-nav-icon__overlay">{overlay}</span>}
+      {badge && <span className="zkm-top-nav-icon__badge">{badge}</span>}
+    </button>
   )
 }
 

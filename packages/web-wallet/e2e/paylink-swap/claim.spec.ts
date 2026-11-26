@@ -14,6 +14,7 @@ import {
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
 import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
+import { openCreatePaymentLink } from "../support/wallet"
 
 const ESCROW_EXECUTED = parseAbiItem(
   "event EscrowExecuted(address indexed escrow, address tipRecipient)",
@@ -45,7 +46,7 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
     forwardBrowserProblems(recipient, "recipient")
     await onboard(recipient, `${handle}r`, FLOW_TIMEOUT)
     await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
-    await page.getByRole("button", { name: "Create payment link" }).click()
+    await openCreatePaymentLink(page)
     await page.getByLabel("Amount", { exact: true }).fill("20")
     await page.getByRole("button", { name: "Next" }).click()
     await page.getByRole("button", { name: "Confirm", exact: true }).click()
