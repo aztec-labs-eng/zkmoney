@@ -1,4 +1,4 @@
-import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   Alert,
@@ -32,7 +32,7 @@ import {
   usePageSides,
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
-import type { EngineClient } from "../../logic/engineClient/engineClient"
+import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import type { BarTab, Page, Tab } from "../../logic/stack/stack"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { TagSearch } from "../TagSearch/TagSearch"
@@ -53,7 +53,7 @@ interface Props {
    * Absent on the way in, while Wallet draws before the account opens: the menu's button shows the
    * remembered account's avatar, or the brand tile on a first run, and the search takes no typing.
    */
-  account?: EngineAccount
+  account?: WalletAccount
   /** The open tab's pages, its own page first and the open page last. */
   pages: readonly [BarTab, ...Page[]]
   onTab(tab: Tab): void

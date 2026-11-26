@@ -1,4 +1,4 @@
-import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Alert, AppState, Share, View } from "react-native"
@@ -25,7 +25,7 @@ import {
 } from "@obsidion/mobile-ds"
 import { copy as activityCopy } from "../../logic/activity/activity.copy"
 import { dollars, maxAmount } from "../../logic/amount/amount"
-import type { EngineClient } from "../../logic/engineClient/engineClient"
+import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill, sentences } from "../../logic/fill/fill"
 import {
   afterPay,
@@ -61,7 +61,7 @@ interface Props {
   engine: EngineClient
   to: PayTo
   /** The signed-in account, or the last one the page reported once it holds none. */
-  account: EngineAccount
+  account: WalletAccount
   /** The page holds no account any more: iOS ended its process. */
   signedOut: boolean
   /** The balance shows as dots, as the wallet page's eye hides it. */

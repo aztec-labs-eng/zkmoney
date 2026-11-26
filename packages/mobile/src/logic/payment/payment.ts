@@ -40,6 +40,8 @@ export type EnginePayment = {
   url?: string
   /** When the step began, in ms since the epoch, by the phone's clock. */
   since: number
+  /** Its Operation, once it began. The feed lists it by this id until it holds the hash. */
+  operationId?: string
 } & (
   | {
       step: PaymentRunningStep
@@ -90,6 +92,7 @@ export function paymentOf(
     amount: run.amount,
     ...(run.tag && { tag: run.tag }),
     ...(run.url && { url: run.url }),
+    ...(operation && { operationId: operation.operationId }),
   }
   const txHash = operation?.txHash
   if (operation && operation.state !== "local" && txHash) {
@@ -290,11 +293,13 @@ export function linkConfirmation(payment: EnginePayment | undefined): LinkConfir
   return payment.step === "settled" && payment.inBlock ? "confirmed" : "pending"
 }
 
-/** The page lists the payment's transaction in its activity. */
+/** The page lists the payment in its activity: its Operation's row, or its transaction's. */
 const listed = (payment: EnginePayment, activity: EngineActivity | undefined) =>
-  "txHash" in payment &&
-  !!payment.txHash &&
-  !!activity?.items.some((item) => item.tx?.hash === payment.txHash)
+  !!activity?.items.some(
+    (item) =>
+      (payment.operationId !== undefined && item.id === payment.operationId) ||
+      ("txHash" in payment && !!payment.txHash && item.tx?.hash === payment.txHash),
+  )
 
 /** Who and what a payment's words name. */
 export interface PaymentAbout {

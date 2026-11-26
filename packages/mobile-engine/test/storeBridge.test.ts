@@ -25,7 +25,12 @@ function session() {
   const operations = memoryStore(records(op("a", "local")))
   const paymentRun = memoryStore<PaymentRun | undefined>(undefined)
   const bridged: Bridged = {
-    stores: { operations: operations.readonly, paymentRun: paymentRun.readonly },
+    stores: {
+      operations: operations.readonly,
+      paymentRun: paymentRun.readonly,
+      activity: memoryStore({ items: [], complete: true }).readonly,
+      contacts: memoryStore({ all: [], recent: [], complete: true }).readonly,
+    },
     actions: {
       send: async () => ({ txHash: "0x1" }),
       createPaylink: async () => ({ txHash: "0x2", url: "https://wallet.test/link#a" }),
@@ -53,6 +58,23 @@ describe("storeBridge", () => {
     operations.set(records())
     await settle()
     expect(posted).toEqual([{ o: records(op("a", "local")) }, { o: records(op("a", "sent")) }])
+  })
+
+  it("posts an equal value once, and again to a new subscription", async () => {
+    const { paymentRun, bridged } = session()
+    const posted: unknown[] = []
+    const bridge = storeBridge(
+      () => bridged,
+      (values) => posted.push(JSON.parse(values)),
+    )
+    paymentRun.set(RUN)
+    bridge.subscribe({ id: "p", store: "paymentRun" })
+    await settle()
+    paymentRun.set({ ...RUN })
+    await settle()
+    bridge.subscribe({ id: "p", store: "paymentRun" })
+    await settle()
+    expect(posted).toEqual([{ p: RUN }, { p: RUN }])
   })
 
   it("posts the changes of one batch as one message, and an empty Store as null", async () => {
