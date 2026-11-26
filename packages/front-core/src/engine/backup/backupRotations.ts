@@ -388,6 +388,8 @@ export interface MovePreauth {
   funding: string
   batches: PreauthorizedBatch[]
   sends: PreauthorizedSend[]
+  /** Every move the pay planned rides a signature: no further prompt was closed. */
+  complete?: true
 }
 
 export interface BackupRotationRecord {
@@ -644,7 +646,8 @@ const isPreauth = (v: unknown): v is MovePreauth =>
       isObj(b) && arrayOf(b.intents, isField) && b.intents.length > 0 && isHex(b.witness),
   ) &&
   arrayOf(v.sends, isPreauthSend) &&
-  v.sends.every((s) => s.batch >= 0 && s.batch < (v.batches as unknown[]).length)
+  v.sends.every((s) => s.batch >= 0 && s.batch < (v.batches as unknown[]).length) &&
+  optional(v.complete, (c) => c === true)
 
 const isRun = (v: unknown): v is MoveRun =>
   isObj(v) &&

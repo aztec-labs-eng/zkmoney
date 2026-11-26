@@ -87,7 +87,11 @@ const chunks = (record: BackupRotationRecord | undefined) =>
 describe("a move the pay's approval covers", () => {
   it("saves what the approval authorized with the funding's hash, and a reload reads it", async () => {
     const { deps, store, storage } = harness()
-    const covered = { batches: preauth([]).batches, sends: [transfer(2n * DAI, 0x41)] }
+    const covered = {
+      batches: preauth([]).batches,
+      sends: [transfer(2n * DAI, 0x41)],
+      complete: true as const,
+    }
     deps.fund = vi.fn(async (_r, _f, onTxHash) => {
       deps.node.getTxReceipt = vi.fn(async () => receipt(TxStatus.PENDING))
       await onTxHash(word(0x101), { expiresAtMs: 5000 }, covered)
