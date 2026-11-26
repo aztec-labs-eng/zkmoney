@@ -899,10 +899,16 @@
   inset: auto 0 0 auto;
   width: auto;
   max-width: 100%;
-  height: 184px;
+  height: 368px;
   object-fit: cover;
   object-position: right bottom;
   pointer-events: none;
+}
+/* On a phone the art at full size would run under the text. */
+@media (max-width: 640px) {
+  .ww-past-user__art {
+    height: 184px;
+  }
 }
 .ww-past-user > :not(.ww-past-user__art) {
   position: relative;
