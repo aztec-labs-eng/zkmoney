@@ -976,6 +976,7 @@ export function OnboardingScreen({
       {step === "backup" && s.rootPasskey && (
         <BackupPickStep
           root={s.rootPasskey}
+          tag={handle}
           refused={s.backupRefused === true}
           refusal={s.backupRefusal}
           busy={s.backupBusy === true}

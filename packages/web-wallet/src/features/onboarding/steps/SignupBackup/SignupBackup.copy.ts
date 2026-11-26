@@ -33,6 +33,7 @@ export default {
     refusedTitleUnnamed: "Your backup landed in the same place",
     refusedBody: "That's where your sign-up passkey already is. Pick somewhere else.",
     anotherKey: "Another security key",
+    createTitle: "Create your backup passkey",
     add: "Add backup passkey",
     // Proposed copy, pending review: the refusal card's way back to the picker.
     chooseAnother: "Choose another place",

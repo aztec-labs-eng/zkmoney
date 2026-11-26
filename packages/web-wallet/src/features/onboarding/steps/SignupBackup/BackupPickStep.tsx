@@ -23,12 +23,13 @@ function lead(root: SignupPasskey, manager: string | undefined): string {
 }
 
 /**
- * A3: where the backup lives, before the account derives. A laptop picks another device; a phone
- * goes straight to its own prompt. A backup in the sign-up passkey's own manager comes back here,
+ * A3: where the backup lives, before the account derives. A laptop picks another device; a phone,
+ * with nothing to pick, names the tag and goes on to its own prompt. A backup in the sign-up passkey's own manager comes back here,
  * refused; any other refused backup shows the refusal card, whose one way on is the picker again.
  */
 export function BackupPickStep({
   root,
+  tag,
   refused,
   refusal,
   busy,
@@ -38,6 +39,8 @@ export function BackupPickStep({
   onClose,
 }: {
   root: SignupPasskey
+  /** Bare tag the backup is for, named on a phone's sheet. */
+  tag: string
   refused: boolean
   refusal?: RouteRefusal
   busy: boolean
@@ -83,8 +86,17 @@ export function BackupPickStep({
     >
       <SheetShell
         hero="key"
-        title={BACKUP_ADD_SHEET_COPY.pickerLabel}
-        lead={lead(root, manager)}
+        title={laptop ? BACKUP_ADD_SHEET_COPY.pickerLabel : copy.backup.createTitle}
+        lead={
+          laptop ? (
+            lead(root, manager)
+          ) : (
+            <span className="ww-tag-pill ww-tag-pill--sm">
+              <strong>@{tag}</strong>
+              <span>.zk.money</span>
+            </span>
+          )
+        }
         primary={{
           label: copy.backup.add,
           onClick: () => onAdd(selected),
