@@ -6,7 +6,7 @@ import path from 'node:path';
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { featureUnit } from '../feature/feature_record.js';
-import { root } from '../lib/commands.js';
+import { environmentChain } from '../lib/environment.js';
 import { type CatalogRef, catalogPrefix } from '../lib/s3_catalog_store.js';
 import {
   type Candidate,
@@ -25,8 +25,7 @@ type Json = Record<string, unknown>;
 // A candidate as tests build it: any body, with a stage and dependencies.
 export type TestCandidate = Json & { stage: string; requires: Requires };
 
-export const dev = JSON.parse(readFileSync(path.join(root, 'environments/profiles/v6-staging.json'), 'utf8'));
-export const chain = dev.chain;
+export const chain = environmentChain('v6-staging');
 // The L2 test bridges and channels serve: a rollup version the dev Registry knows.
 export const l2 = { rollupVersion: '1821665230', rollup: '0xD73A91bdcF6891C7642F3e460036e1ef2CC23178' };
 export const onChain = {

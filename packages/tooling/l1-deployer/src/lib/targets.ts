@@ -4,13 +4,13 @@ import path from 'node:path';
 import { parseJson, record, repoRoot, requireValue, stringField } from './commands.js';
 
 // The wallet's deploy targets with an Oxide periphery (targets/<target>.json `oxidePeriphery`): the Oxide environment,
-// the tier and the SSM paths of each. The deployer works in Oxide environments, and finds every AWS resource of the
-// environment through the target that deploys it.
+// the tier and the SSM paths of each, and the file that holds the periphery's settings (environment.ts). The deployer
+// works in Oxide environments, and finds every AWS resource of the environment through the target that deploys it.
 export type DeployTarget = { target: string; oxideEnvironment: string; tier: 'dev' | 'staging' | 'prod' };
 
 export const targetsDirectory = path.join(repoRoot, 'targets');
 
-type PeripheryTarget = DeployTarget & { factsPath: string; ssmPath: string };
+type PeripheryTarget = DeployTarget & { factsPath: string; ssmPath: string; document: Record<string, unknown> };
 
 const ssmPathPattern = /^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
 
@@ -24,13 +24,15 @@ function peripheryTargets(): PeripheryTarget[] {
       const target = stringField(document.target, `${file} target`, /^[a-z][a-z0-9-]*$/);
       requireValue(`${target}.json` === file, `${source} names the target ${target}`);
       const periphery = record(document.oxidePeriphery, `${target} oxidePeriphery`);
+      const ssmPrefix = stringField(document.ssmPrefix, `${target} ssmPrefix`, ssmPathPattern);
       return [
         {
           target,
           oxideEnvironment: stringField(periphery.oxideEnvironment, `${target} Oxide environment`, /^[a-z][a-z0-9-]*$/),
           tier: stringField(document.tier, `${target} tier`, /^(dev|staging|prod)$/) as DeployTarget['tier'],
-          factsPath: stringField(periphery.factsPath, `${target} factsPath`, ssmPathPattern),
-          ssmPath: stringField(periphery.ssmPath, `${target} ssmPath`, ssmPathPattern),
+          factsPath: `${ssmPrefix}/facts/oxide-periphery/${target}`,
+          ssmPath: `${ssmPrefix}/oxide-periphery/${target}`,
+          document,
         },
       ];
     });
@@ -40,6 +42,13 @@ function peripheryTarget(environment: string): PeripheryTarget {
   const found = peripheryTargets().filter(target => target.oxideEnvironment === environment);
   requireValue(found.length === 1, `${targetsDirectory} has no single target for ${environment}`);
   return found[0]!;
+}
+
+// The file of the target that deploys an Oxide environment, or undefined when no target deploys it.
+export function targetDocument(environment: string): Record<string, unknown> | undefined {
+  const found = peripheryTargets().filter(target => target.oxideEnvironment === environment);
+  requireValue(found.length <= 1, `${targetsDirectory} has no single target for ${environment}`);
+  return found[0]?.document;
 }
 
 export function deployTargets(): DeployTarget[] {

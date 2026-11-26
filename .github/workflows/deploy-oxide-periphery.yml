@@ -132,8 +132,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ $UNIT_TAG =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#UNIT_TAG} -le 15 ]]
-          profile="$DEPLOYER/environments/profiles/$TARGET_ENVIRONMENT.json"
-          shared_seeds=$(jq -r '.sharedSeeds // false' "$profile")
+          shared_seeds=$(jq -er '.oxidePeriphery.sharedSeeds | if type == "boolean" then tostring else error("sharedSeeds must be true or false") end' "targets/$DEPLOY_TARGET.json")
           seed_of() { if [[ $shared_seeds == true ]]; then printf '%s' "${1%-*}"; else printf '%s' "$1"; fi; }
           # zk.money holds the app seeds; Oxide keeps the bridge and bridge factory seeds.
           app_seeds="$DEPLOYER/environments/deployments/seeds/$TARGET_ENVIRONMENT"
@@ -237,9 +236,9 @@ jobs:
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail
-          profile="$DEPLOYER/environments/profiles/$TARGET_ENVIRONMENT.json"
-          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .accountId "$profile")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
-          [[ $AWS_REGION == "$(jq -er .region "$profile")" ]]
+          target="targets/$DEPLOY_TARGET.json"
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .awsAccountId "$target")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
+          [[ $AWS_REGION == "$(jq -er .awsRegion "$target")" ]]
           bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -331,9 +330,9 @@ jobs:
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail
-          profile="$DEPLOYER/environments/profiles/$TARGET_ENVIRONMENT.json"
-          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .accountId "$profile")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
-          [[ $AWS_REGION == "$(jq -er .region "$profile")" ]]
+          target="targets/$DEPLOY_TARGET.json"
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .awsAccountId "$target")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
+          [[ $AWS_REGION == "$(jq -er .awsRegion "$target")" ]]
           bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -411,9 +410,9 @@ jobs:
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail
-          profile="$DEPLOYER/environments/profiles/$TARGET_ENVIRONMENT.json"
-          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .accountId "$profile")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
-          [[ $AWS_REGION == "$(jq -er .region "$profile")" ]]
+          target="targets/$DEPLOY_TARGET.json"
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .awsAccountId "$target")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
+          [[ $AWS_REGION == "$(jq -er .awsRegion "$target")" ]]
           bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -539,9 +538,9 @@ jobs:
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail
-          profile="$DEPLOYER/environments/profiles/$TARGET_ENVIRONMENT.json"
-          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .accountId "$profile")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
-          [[ $AWS_REGION == "$(jq -er .region "$profile")" ]]
+          target="targets/$DEPLOY_TARGET.json"
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .awsAccountId "$target")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
+          [[ $AWS_REGION == "$(jq -er .awsRegion "$target")" ]]
           bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:

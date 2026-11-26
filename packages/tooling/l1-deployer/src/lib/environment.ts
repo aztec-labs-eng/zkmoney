@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { environmentsDirectory, parseJson, record, requireValue, stringField } from './commands.js';
+import { targetDocument } from './targets.js';
 
 // The chain an environment deploys to: one L1 and the Aztec Registry on it. Receipts record the L1 they were deployed
 // against, and every stage checks it with requireL1Chain. Each bridge chooses its L2, a rollup version the Registry
@@ -42,9 +43,28 @@ export const environmentName = /^[a-z][a-z0-9-]{0,14}[a-z0-9]$/;
 const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 
+// The settings of an environment, in the names of Oxide's profiles: from the target that deploys it
+// (targets/<target>.json: its AWS account and region, its L1 and its oxidePeriphery), or, for the local chain that no
+// target deploys, from the profile that run_local_root writes beside its seeds.
 function environmentFacts(environment: string): Record<string, unknown> {
-  const file = path.join(environmentsDirectory(), 'profiles', `${environment}.json`);
-  return record(parseJson(readFileSync(file), file), `environment ${environment} in ${file}`);
+  const target = targetDocument(environment);
+  if (target === undefined) {
+    const file = path.join(environmentsDirectory(), 'profiles', `${environment}.json`);
+    return record(parseJson(readFileSync(file), file), `environment ${environment} in ${file}`);
+  }
+  const { manifestCdnDomain, bridgeSite, chain, ...periphery } = record(
+    target.oxidePeriphery,
+    `${environment} oxidePeriphery`,
+  );
+  requireValue(typeof periphery.sharedSeeds === 'boolean', `${environment} sharedSeeds must be true or false`);
+  return {
+    ...periphery,
+    accountId: target.awsAccountId,
+    region: target.awsRegion,
+    domain: manifestCdnDomain,
+    chain: { ...record(chain, `${environment} chain`), chainId: target.l1ChainId },
+    oxide: { site: bridgeSite },
+  };
 }
 
 // The chain identity checked in for one environment.
@@ -88,7 +108,7 @@ export function requireSameL2(a: Partial<L2Identity>, b: Partial<L2Identity>, me
 }
 
 // The one way deployment commands learn their environment: TARGET_ENVIRONMENT, resolved against
-// the facts in environments/profiles/<environment>.json. There is no default.
+// the settings of the target that deploys it. There is no default.
 export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT): DeployEnvironment {
   const environment = stringField(name, 'TARGET_ENVIRONMENT', environmentName);
   const facts = environmentFacts(environment);
@@ -112,14 +132,14 @@ export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT
   };
 }
 
-// Whether an accounts seed of the environment may adopt existing contracts. It reads only the profile, so the names
+// Whether an accounts seed of the environment may adopt existing contracts. It reads only the settings, so the names
 // stages can check it without the AWS settings that deployEnvironment checks.
 export function accountsAdoptionAllowed(name: unknown): boolean {
   const environment = stringField(name, 'environment', environmentName);
   return optionalBoolean(environmentFacts(environment).allowAccountsAdoption, `${environment} allowAccountsAdoption`);
 }
 
-// Whether the hashed IDs of one seed share its seed file (seed_name.ts). It reads only the profile.
+// Whether the hashed IDs of one seed share its seed file (seed_name.ts). It reads only the settings.
 export function sharedSeeds(name: unknown): boolean {
   const environment = stringField(name, 'environment', environmentName);
   return optionalBoolean(environmentFacts(environment).sharedSeeds, `${environment} sharedSeeds`);

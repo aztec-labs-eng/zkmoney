@@ -6,8 +6,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { environmentsDirectory, repoRoot } from './commands.js';
-import { deployTarget, targetPath } from './targets.js';
+import { repoRoot } from './commands.js';
+import { deployTarget, targetDocument, targetPath } from './targets.js';
 import { maxUnitIdLength, unitIdPattern } from './unit_id.js';
 
 export type Section = 'vars' | 'secrets';
@@ -34,7 +34,7 @@ type Manifest = {
   vars: Record<string, Omit<Entry, 'name' | 'unit' | 'section'>>;
   secrets: Record<string, Omit<Entry, 'name' | 'unit' | 'section'>>;
 };
-type Profile = { accountId: string; region: string; profile?: string };
+type Account = { accountId: string; region: string };
 export type LoadedValue = { value: string; secret: boolean; path: string };
 
 export const unitKinds: Record<string, string> = { relayer: 'relayer', operator: 'resolver' };
@@ -96,20 +96,14 @@ function fieldFor(name: string): string | undefined {
   return byName.get(name)?.field;
 }
 
-export function environmentFacts(environment: string | undefined): Profile {
+// The AWS account and region of the target that deploys the environment (targets/<target>.json).
+export function environmentFacts(environment: string | undefined): Account {
   if (!/^[a-z][a-z0-9-]*$/.test(environment ?? '')) {
     throw new Error('Set TARGET_ENVIRONMENT to the deployment environment');
   }
-  try {
-    return JSON.parse(
-      readFileSync(path.join(environmentsDirectory(), 'profiles', `${environment}.json`), 'utf8'),
-    ) as Profile;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      throw new Error(`environments/profiles has no environment ${environment}`);
-    }
-    throw error;
-  }
+  const target = targetDocument(environment!);
+  if (!target) throw new Error(`targets/ has no target for ${environment}`);
+  return { accountId: target.awsAccountId as string, region: target.awsRegion as string };
 }
 
 // The SSM root of the environment's target (targets/<target>.json).

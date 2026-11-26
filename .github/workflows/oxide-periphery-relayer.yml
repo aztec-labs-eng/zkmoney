@@ -98,9 +98,9 @@ jobs:
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail
-          profile="$DEPLOYER/environments/profiles/$TARGET_ENVIRONMENT.json"
-          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .accountId "$profile")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
-          [[ $AWS_REGION == "$(jq -er .region "$profile")" ]]
+          target="targets/$DEPLOY_TARGET.json"
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .awsAccountId "$target")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
+          [[ $AWS_REGION == "$(jq -er .awsRegion "$target")" ]]
           bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:

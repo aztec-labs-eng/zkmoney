@@ -1,13 +1,17 @@
 # The resolver gateway, relayers, L1 observer and OTel collector of this target (services.md). targets/<target>.json
-# names the target's Oxide environment and SSM paths, which the deployer and the workflows also read.
-# Every AWS name follows the target; metrics keep the Oxide environment.
+# names the target's Oxide environment and its tier's SSM root, under which the target's facts and settings live; the
+# deployer and the workflows read the same file. Every AWS name follows the target; metrics keep the Oxide environment.
 
 locals {
   oxide_environment = local.target.oxidePeriphery.oxideEnvironment
   periphery_names = {
-    factsPath = local.target.oxidePeriphery.factsPath
-    ssmPath   = local.target.oxidePeriphery.ssmPath
+    factsPath = "${local.target.ssmPrefix}/facts/oxide-periphery/${var.environment}"
+    ssmPath   = "${local.target.ssmPrefix}/oxide-periphery/${var.environment}"
   }
+  # The target's oxidePeriphery.allowUnprofitableRelayer, false when absent. prod runs no relayer.
+  relayer_allow_unprofitable = lookup(local.target.oxidePeriphery, "allowUnprofitableRelayer", false)
+  # The target's oxidePeriphery.l1ObserverTokenSymbols; without them every token gets the alarms.
+  l1_observer_token_symbols = lookup(local.target.oxidePeriphery, "l1ObserverTokenSymbols", [])
 
   zone_name = {
     dev     = "dev.zk.money"
@@ -59,12 +63,10 @@ module "oxide_periphery" {
     staging = { reserved_concurrency = 60, provisioned_concurrency = 0, api_rate_limit = 5, api_burst_limit = 10 }
     prod    = { reserved_concurrency = 100, provisioned_concurrency = 14, api_rate_limit = 5, api_burst_limit = 50 }
   }[var.environment]
-  # The allowUnprofitableRelayer field of each Oxide environment's profile. prod runs no relayer.
-  relayer_allow_unprofitable = var.environment != "prod"
+  relayer_allow_unprofitable = local.relayer_allow_unprofitable
   # Off until the target's switch-over has copied the cursor and the state files of oxide's observer.
   l1_observer_schedule_enabled = false
-  # The l1ObserverTokenSymbols field of each Oxide environment's profile.
-  l1_observer_token_symbols = var.environment == "dev" ? ["TST", "sUSDS"] : []
+  l1_observer_token_symbols    = local.l1_observer_token_symbols
 
   resolver           = local.releases.resolver
   resolver_bootstrap = var.resolver_bootstrap

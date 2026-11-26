@@ -148,6 +148,14 @@ run "dev_names_match_the_backend" {
     error_message = "The facts and SSM paths are no longer siblings."
   }
   assert {
+    condition     = local.periphery_names.factsPath == "/obsidion/dev/facts/oxide-periphery/dev" && local.periphery_names.ssmPath == "/obsidion/dev/oxide-periphery/dev"
+    error_message = "The target's facts or SSM path moved."
+  }
+  assert {
+    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode(["TST", "sUSDS"])
+    error_message = "The target's relayer or observer settings changed."
+  }
+  assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
     error_message = "The backend no longer names its resources after the target the services use."
   }
@@ -181,6 +189,14 @@ run "devnext_names_match_the_backend" {
   assert {
     condition     = local.periphery_names.factsPath == replace(local.periphery_names.ssmPath, "oxide-periphery/", "facts/oxide-periphery/")
     error_message = "The facts and SSM paths are no longer siblings."
+  }
+  assert {
+    condition     = local.periphery_names.factsPath == "/obsidion/dev/facts/oxide-periphery/devnext" && local.periphery_names.ssmPath == "/obsidion/dev/oxide-periphery/devnext"
+    error_message = "The target's facts or SSM path moved."
+  }
+  assert {
+    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    error_message = "The target's relayer or observer settings changed."
   }
   assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
@@ -218,6 +234,14 @@ run "staging_names_match_the_backend" {
     error_message = "The facts and SSM paths are no longer siblings."
   }
   assert {
+    condition     = local.periphery_names.factsPath == "/obsidion/staging/facts/oxide-periphery/staging" && local.periphery_names.ssmPath == "/obsidion/staging/oxide-periphery/staging"
+    error_message = "The target's facts or SSM path moved."
+  }
+  assert {
+    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    error_message = "The target's relayer or observer settings changed."
+  }
+  assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
     error_message = "The backend no longer names its resources after the target the services use."
   }
@@ -251,6 +275,14 @@ run "prod_names_match_the_backend" {
   assert {
     condition     = local.periphery_names.factsPath == replace(local.periphery_names.ssmPath, "oxide-periphery/", "facts/oxide-periphery/")
     error_message = "The facts and SSM paths are no longer siblings."
+  }
+  assert {
+    condition     = local.periphery_names.factsPath == "/obsidion/prod/facts/oxide-periphery/prod" && local.periphery_names.ssmPath == "/obsidion/prod/oxide-periphery/prod"
+    error_message = "The target's facts or SSM path moved."
+  }
+  assert {
+    condition     = local.relayer_allow_unprofitable == false && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    error_message = "The target's relayer or observer settings changed."
   }
   assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"

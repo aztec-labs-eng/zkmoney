@@ -2,7 +2,7 @@
 
 The [`oxide-periphery`](README.md) root also holds the target's resolver gateway, relayers, L1 observer and OTel collector, in the same state. [`services.tf`](services.tf) calls [`modules/oxide-periphery`](../modules/oxide-periphery/README.md) once, and [`releases.tf`](releases.tf) holds each service's release.
 
-Each target's [`targets/<target>.json`](../../targets/README.md) names its tier, its Oxide environment and the facts and SSM paths the services use. The deployer and the workflows read the same file. Every AWS name follows the target, so `dev` and `devnext` stay apart in one account. The Oxide environment stays on the metrics: every service sends it as `deployment.environment.name`, so oxide's alarm and dashboard queries keep working.
+Each target's [`targets/<target>.json`](../../targets/README.md) names its tier, its Oxide environment and its tier's SSM root, `ssmPrefix`. The services' facts live under `<ssmPrefix>/facts/oxide-periphery/<target>` and their settings under `<ssmPrefix>/oxide-periphery/<target>`. The deployer and the workflows read the same file. Every AWS name follows the target, so `dev` and `devnext` stay apart in one account. The Oxide environment stays on the metrics: every service sends it as `deployment.environment.name`, so oxide's alarm and dashboard queries keep working.
 
 ## What the services create
 
@@ -33,7 +33,7 @@ Every difference is in [`services.tf`](services.tf).
 | Observer token alarms | TST, sUSDS | all tokens | all tokens | all tokens |
 | Observer schedule | off | off | off | off |
 
-The gateway's origin is `origin-<op>` on the same domain. The gateway and relayer values are the `resolverGateway`, `allowUnprofitableRelayer` and `l1ObserverTokenSymbols` fields of each Oxide environment's profile. The alarms notify the tier's alert topic (`/obsidion/<tier>/facts/observability/alert-topic-arn`).
+The gateway's origin is `origin-<op>` on the same domain. The gateway values are the `resolverGateway` field of Oxide's profiles. The relayer and observer values are `allowUnprofitableRelayer` and `l1ObserverTokenSymbols` in each target's `oxidePeriphery`. The alarms notify the tier's alert topic (`/obsidion/<tier>/facts/observability/alert-topic-arn`).
 
 At a switch-over, check the gateway host against the gateway URL that the target's app manifest and the on-chain resolver entry carry before you stop oxide's gateway.
 
