@@ -10,6 +10,10 @@ export default {
   send: "Send {amount} to @{tag}",
   /** A pasted pay link or tag. */
   sendTo: "Send to @{tag}",
+  /** A typed request, which makes a link anyone can pay. */
+  request: "Request {amount}",
+  /** A typed request that names a contact; the link still lets anyone pay. */
+  requestFrom: "Request {amount} from @{tag}",
   actions: {
     send: { title: "Send", keywords: ["pay", "transfer"] },
     receive: { title: "Receive", keywords: ["request", "deposit", "top up", "add funds"] },
@@ -18,9 +22,11 @@ export default {
     activity: { title: "Activity", keywords: ["history", "transactions", "payments"] },
     settings: { title: "Settings", keywords: ["theme", "dark mode", "appearance", "hide balance"] },
   },
-  /** The verbs that start a send typed into the search, as "send 10 to @ada". */
-  sendVerbs: ["send", "pay"],
-  sendToWord: "to",
+  /** The verbs that start a typed send or request, and the words around its tag. */
+  intents: {
+    send: { verbs: ["send", "pay"], joins: ["to"] },
+    request: { verbs: ["request", "ask"], joins: ["from", "for"] },
+  },
   today: "today",
   yesterday: "yesterday",
   thisWeek: "this week",

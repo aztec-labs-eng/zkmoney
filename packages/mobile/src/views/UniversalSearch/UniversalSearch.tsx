@@ -1,7 +1,12 @@
 import type { ActivityItem, EngineContact, EngineReply } from "@obsidion/mobile-engine/protocol"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import copy from "@obsidion/wallet-features/search/search.copy"
-import { linkLike, searchResults, type SearchAction } from "@obsidion/wallet-features/search/search"
+import {
+  type Intent,
+  linkLike,
+  searchResults,
+  type SearchAction,
+} from "@obsidion/wallet-features/search/search"
 import { useEffect, useState } from "react"
 import { Keyboard, ScrollView, StyleSheet } from "react-native"
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
@@ -46,6 +51,8 @@ interface Props {
   onSend(tag: string): void
   /** Opens the pay sheet for a typed send. */
   onPay(tag: string, amount: string): void
+  /** Opens Receive for a typed request, with its amount. */
+  onRequest(amount: string): void
   onDetail(item: ActivityItem): void
   onAction(action: SearchAction): void
   /** Whether the search is open: focused, or holding a query. */
@@ -54,7 +61,7 @@ interface Props {
   disabled?: boolean
 }
 
-/** The top bar's search: people, activity and pages, a typed send, and a pasted link or code. */
+/** The top bar's search: people, activity, pages, a typed send or request, and a pasted code. */
 export function UniversalSearch({
   engine,
   contacts,
@@ -63,6 +70,7 @@ export function UniversalSearch({
   onOpen,
   onSend,
   onPay,
+  onRequest,
   onDetail,
   onAction,
   onOpenChange,
@@ -76,8 +84,8 @@ export function UniversalSearch({
   const found = searchResults(query, { people: contacts, activity: shown }, now)
   const { intent } = found
   const link = linkLike(query) ? query.trim() : undefined
-  const tagLike = intent !== undefined || query.trim().startsWith("@")
-  // The registry is asked for one word only: a typed send's tag, or a query that could be a tag.
+  const tagLike = intent?.tag !== undefined || query.trim().startsWith("@")
+  // The registry is asked for one word only: a typed tag, or a query that could be a tag.
   const lookupQuery = intent?.tag ?? (link || /\s/.test(query.trim()) ? "" : query)
   const lookup = useTagLookup(engine, contacts, lookupQuery, ownTag)
   const open = focused || query !== ""
@@ -103,17 +111,20 @@ export function UniversalSearch({
     setFocused(false)
     Keyboard.dismiss()
   }
-  // A typed send goes to the contact its tag names, else to each contact or registry tag it matches.
-  const exact = intent && contacts.find((c) => c.tag === intent.tag)
-  const payees: Payee[] = !intent
-    ? []
-    : exact
-    ? [exact]
-    : [...found.people, ...(lookup.kind === "add-offer" ? [{ tag: lookup.tag }] : [])]
-  const pay = (to: Payee) => {
+  // A typed tag names the contact it equals, else each contact or registry tag it matches.
+  const exact = contacts.find((c) => c.tag === intent?.tag)
+  const named: Payee[] =
+    intent?.tag === undefined
+      ? []
+      : exact
+      ? [exact]
+      : [...found.people, ...(lookup.kind === "add-offer" ? [{ tag: lookup.tag }] : [])]
+  const offers = intent ? offersOf(intent, named) : []
+  const take = (offer: Offer) => {
     if (!intent) return
     leave()
-    onPay(to.tag, intent.amount)
+    if (intent.kind === "send") onPay(offer.tag, intent.amount)
+    else onRequest(intent.amount)
   }
   const go = (scanned: ScanNext) => {
     leave()
@@ -121,12 +132,12 @@ export function UniversalSearch({
     else if (scanned.kind === "contact") onOpen(scanned.contact)
   }
   const submit = () => {
-    if (payees[0]) pay(payees[0])
+    if (offers[0]) take(offers[0])
     else if (next?.kind === "send" || next?.kind === "contact") go(next)
   }
   const matched = found.people.length + found.activity.length + found.actions.length > 0
   // The registry's row shows for a tag, or when nothing here matched; a word it lacks is no result.
-  const lookupShown = payees.length === 0 && (tagLike || !matched)
+  const lookupShown = offers.length === 0 && (tagLike || !matched)
   const missing = lookup.kind === "none" || (lookup.kind === "not-found" && !tagLike)
 
   const results = open && (
@@ -136,15 +147,15 @@ export function UniversalSearch({
       automaticallyAdjustKeyboardInsets
       contentContainerStyle={styles.results}
     >
-      {intent &&
-        payees.map((to) => (
-          <SendRow
-            key={to.tag}
-            title={fmt(copy.send, { amount: shownAmount(intent.amount), tag: to.tag })}
-            subtitle={to.name || undefined}
-            onPress={() => pay(to)}
-          />
-        ))}
+      {offers.map((offer) => (
+        <IntentRow
+          key={offer.tag}
+          icon={offer.icon}
+          title={offer.title}
+          subtitle={offer.name || undefined}
+          onPress={() => take(offer)}
+        />
+      ))}
       {next && <LinkRow next={next} onGo={go} />}
       {!intent && found.people.length > 0 && <GroupLabel>{copy.sections.people}</GroupLabel>}
       {!intent &&
@@ -219,7 +230,13 @@ export function UniversalSearch({
 function LinkRow({ next, onGo }: { next: ScanNext; onGo(next: ScanNext): void }) {
   switch (next.kind) {
     case "send":
-      return <SendRow title={fmt(copy.sendTo, { tag: next.tag })} onPress={() => onGo(next)} />
+      return (
+        <IntentRow
+          icon={ICONS.send}
+          title={fmt(copy.sendTo, { tag: next.tag })}
+          onPress={() => onGo(next)}
+        />
+      )
     case "contact":
       return <ContactItem contact={next.contact} onPress={() => onGo(next)} />
     case "missing":
@@ -236,14 +253,31 @@ function LinkRow({ next, onGo }: { next: ScanNext; onGo(next: ScanNext): void })
   }
 }
 
-/** Whom a typed send can go to: a contact, or a tag the registry found. */
+/** Whom a typed tag names: a contact, or a tag the registry found. */
 type Payee = { tag: string; name?: string }
 
-function SendRow({
+/** A row a typed send or request offers. A request makes a link anyone can pay, whoever it names. */
+type Offer = Payee & { icon: IconName; title: string }
+
+function offersOf({ kind, amount }: Intent, named: readonly Payee[]): Offer[] {
+  const shown = shownAmount(amount)
+  if (kind === "send") {
+    const title = (tag: string) => fmt(copy.send, { amount: shown, tag })
+    return named.map((to) => ({ ...to, icon: ICONS.send, title: title(to.tag) }))
+  }
+  if (named.length === 0)
+    return [{ tag: "", icon: ICONS.receive, title: fmt(copy.request, { amount: shown }) }]
+  const title = (tag: string) => fmt(copy.requestFrom, { amount: shown, tag })
+  return named.map((from) => ({ ...from, icon: ICONS.receive, title: title(from.tag) }))
+}
+
+function IntentRow({
+  icon,
   title,
   subtitle,
   onPress,
 }: {
+  icon: IconName
   title: string
   subtitle?: string
   onPress(): void
@@ -251,7 +285,7 @@ function SendRow({
   return (
     <ListRow
       size="large"
-      leading={<Disc icon={ICONS.send} tone="control" size={size.avatar} />}
+      leading={<Disc icon={icon} tone="control" size={size.avatar} />}
       title={title}
       subtitle={subtitle}
       announce

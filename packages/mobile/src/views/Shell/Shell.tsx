@@ -66,6 +66,8 @@ interface Props {
   onSend(tag: string): void
   /** Opens the pay sheet for a send typed into the search. */
   onPay(tag: string, amount: string): void
+  /** Opens Receive for a request typed into the search. */
+  onRequest(amount: string): void
   /** Opens an activity item the search found. */
   onDetail(item: ActivityItem): void
   /** Opens a page the search found. */
@@ -113,6 +115,7 @@ export function Shell({
   onOpen,
   onSend,
   onPay,
+  onRequest,
   onDetail,
   onAction,
   onScan,
@@ -199,6 +202,7 @@ export function Shell({
         onOpen={onOpen}
         onSend={onSend}
         onPay={onPay}
+        onRequest={onRequest}
         onDetail={onDetail}
         onAction={onAction}
         onOpenChange={onSearching}

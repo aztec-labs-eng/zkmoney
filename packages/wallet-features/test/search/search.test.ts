@@ -83,16 +83,36 @@ describe("searchResults", () => {
 
   it("reads a typed send, in either order, and the people its tag matches", () => {
     expect(find("Send 10 to @Ada")).toEqual({
-      intent: { tag: "ada", amount: "10" },
+      intent: { kind: "send", tag: "ada", amount: "10" },
       people: [people[0]],
       activity: [],
       actions: [],
     })
-    expect(find("pay @bob $5.50").intent).toEqual({ tag: "bob", amount: "5.50" })
+    expect(find("pay @bob $5.50").intent).toEqual({ kind: "send", tag: "bob", amount: "5.50" })
     // Grouping commas go; the pay sheet reads a comma as the decimal point.
-    expect(find("send 1,250.50 to @ada").intent).toEqual({ tag: "ada", amount: "1250.50" })
+    expect(find("send 1,250.50 to @ada").intent).toEqual({
+      kind: "send",
+      tag: "ada",
+      amount: "1250.50",
+    })
     for (const query of ["send 0 to @ada", "send 10.555 to @ada", "send 1,25 to @ada", "send 10"])
       expect(find(query).intent).toBeUndefined()
     expect(find("send ada bob").intent).toBeUndefined()
+  })
+
+  it("reads a typed request, with or without a tag", () => {
+    expect(find("request 10")).toEqual({
+      intent: { kind: "request", amount: "10" },
+      people: [],
+      activity: [],
+      actions: [],
+    })
+    expect(find("request 10 from ada").intent).toEqual({
+      kind: "request",
+      tag: "ada",
+      amount: "10",
+    })
+    expect(find("ask @bob for $5").intent).toEqual({ kind: "request", tag: "bob", amount: "5" })
+    expect(find("request 10 20").intent).toBeUndefined()
   })
 })

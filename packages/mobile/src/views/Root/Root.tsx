@@ -103,6 +103,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [scanning, setScanning] = useState(false)
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
+  const [requestAmount, setRequestAmount] = useState("")
   const screen = screenFor(state)
   if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
   const hidden = !!state?.prefs?.hideBalances
@@ -188,6 +189,10 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const openSend = (query = "") => {
     setSendQuery(query)
     open("send")
+  }
+  const openRequest = (amount = "") => {
+    setRequestAmount(amount)
+    open("request")
   }
   const openContacts = () => {
     if (tab !== "contacts") setContactsFrom(tab)
@@ -287,10 +292,11 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         onOpen={setPerson}
         onSend={openSend}
         onPay={(tag, amount) => pay({ kind: "tag", tag, amount })}
+        onRequest={openRequest}
         onDetail={setDetail}
         onAction={(action) => {
           if (action === "send") openSend()
-          else if (action === "receive") open("request")
+          else if (action === "receive") openRequest()
           else if (action === "scan") setScanning(true)
           else if (action === "contacts") openContacts()
           else open(action)
@@ -355,7 +361,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   receive={page.receive}
                   send={page.send}
                   payment={paymentRow(payment, account?.activity, Date.now())}
-                  onReceive={() => open("request")}
+                  onReceive={() => openRequest()}
                   onSend={() => openSend()}
                   onOpen={setDetail}
                   onViewAll={() => open("activity")}
@@ -376,7 +382,13 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                 />
               )}
               {holds === "request" && account && (
-                <RequestScreen engine={engine} account={account} onBack={() => open("wallet")} />
+                <RequestScreen
+                  key={requestAmount}
+                  engine={engine}
+                  account={account}
+                  initialAmount={requestAmount}
+                  onBack={() => open("wallet")}
+                />
               )}
               {holds === "settings" && account && (
                 <SettingsScreen
