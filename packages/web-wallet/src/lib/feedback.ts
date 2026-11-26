@@ -1,8 +1,8 @@
 import { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { FixedBugReports } from "@obsidion/front-core"
-import { isDemoMode } from "../dev/demoFlag"
-import { analyticsUrl, appVersion, reportId } from "./analytics"
+import type { DemoMode } from "../dev/demoFlag"
+import { analyticsUrl, appVersion, type Analytics } from "./analytics"
 
 export type FeedbackPayload = {
   kind: "feedback" | "bug"
@@ -36,9 +36,11 @@ function mintBugReportId(): string {
  */
 export async function sendFeedback(
   payload: FeedbackPayload,
+  analytics: Pick<Analytics, "reportId">,
+  demo: Pick<DemoMode, "active">,
   bugReportId?: string,
 ): Promise<boolean> {
-  if (isDemoMode()) return true
+  if (demo.active()) return true
   if (!analyticsUrl) return false
   try {
     const res = await fetch(`${analyticsUrl}/feedback`, {
@@ -50,7 +52,7 @@ export async function sendFeedback(
         text: payload.text.trim().slice(0, 4_096) || undefined,
         // Report-scoped id, NOT the analytics id: free text may carry raw tags/addresses, and
         // sharing the analytics id would let one submission de-anonymize the whole event stream.
-        session_id: reportId(),
+        session_id: analytics.reportId(),
         platform: "web",
         app_version: appVersion,
         bug_report_id: bugReportId,
@@ -63,21 +65,27 @@ export async function sendFeedback(
 }
 
 /** The id the report was sent under, which the wallet looks for later; undefined when not sent. */
-export async function sendBugReport(text: string): Promise<string | undefined> {
+export async function sendBugReport(
+  text: string,
+  analytics: Pick<Analytics, "reportId">,
+  demo: Pick<DemoMode, "active">,
+): Promise<string | undefined> {
   const id = mintBugReportId()
-  return (await sendFeedback({ kind: "bug", text }, id)) ? id : undefined
+  return (await sendFeedback({ kind: "bug", text }, analytics, demo, id)) ? id : undefined
 }
 
-/** The ids among `ids` that this network's published list says are fixed, with when. */
-export const fixedBugReports: FixedBugReports = async (ids, signal) => {
-  if (isDemoMode() || ids.length === 0) return []
-  const res = await fetch(FIXED_BUG_REPORTS_URL, { signal })
-  // Nothing is published before CI's first run.
-  if (res.status === 404) return []
-  if (!res.ok) throw new WalletError("unknown", `fixed bug reports: ${res.status}`)
-  const fixed = (await res.json()) as Partial<Record<string, string>>
-  return ids.flatMap((id) => {
-    const at = fixed[id]
-    return at ? [{ id, fixedAt: Date.parse(at) }] : []
-  })
-}
+/** The ids among `ids` that this network's published list says are fixed, with when; none on a demo page. */
+export const fixedBugReports =
+  (demo: Pick<DemoMode, "active">): FixedBugReports =>
+  async (ids, signal) => {
+    if (demo.active() || ids.length === 0) return []
+    const res = await fetch(FIXED_BUG_REPORTS_URL, { signal })
+    // Nothing is published before CI's first run.
+    if (res.status === 404) return []
+    if (!res.ok) throw new WalletError("unknown", `fixed bug reports: ${res.status}`)
+    const fixed = (await res.json()) as Partial<Record<string, string>>
+    return ids.flatMap((id) => {
+      const at = fixed[id]
+      return at ? [{ id, fixedAt: Date.parse(at) }] : []
+    })
+  }

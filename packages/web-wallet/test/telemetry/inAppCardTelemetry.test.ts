@@ -29,10 +29,14 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
-const load = () => import("../../src/telemetry/inAppCardTelemetry")
-/** A page load's telemetry, as the page's browser host builds it once. */
-const pageTelemetry = async () =>
-  (await import("../../src/app/browserHost")).browserHost().telemetry
+/** The telemetry on a fresh page load, with the page's own analytics and demo switch. */
+const load = async () => {
+  const { createAnalytics } = await import("../../src/lib/analytics")
+  const { createDemoMode } = await import("../../src/dev/demoFlag")
+  const { captureLanding } = await import("../../src/lib/trafficSource")
+  const telemetry = await import("../../src/telemetry/inAppCardTelemetry")
+  return { ...telemetry, analytics: createAnalytics(captureLanding(), createDemoMode()) }
+}
 const as = (userAgent: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
 const sent = () =>
   fetchSpy.mock.calls.map(([url, init]) => ({
@@ -44,11 +48,10 @@ const sent = () =>
 describe("in-app card telemetry", () => {
   it("posts a display through the sign-up channel: no identifier, no cookie, whatever consent says", async () => {
     as(UA.iosX)
-    const { bindAnalyticsConsent } = await import("../../src/lib/analytics")
     const consent = vi.fn(() => false)
-    bindAnalyticsConsent(consent)
-    const { inAppCardShown } = await load()
-    inAppCardShown(await pageTelemetry(), UP_FRONT)
+    const { analytics, inAppCardShown } = await load()
+    analytics.bindConsent(consent)
+    inAppCardShown(analytics, UP_FRONT)
     expect(sent()).toEqual([
       {
         url: `${API}/events`,
@@ -69,32 +72,33 @@ describe("in-app card telemetry", () => {
     ["android_x", UA.androidX],
   ])("names the app %s from the user agent", async (expected, userAgent) => {
     as(userAgent)
-    const { inAppCardShown } = await load()
-    inAppCardShown(await pageTelemetry(), UP_FRONT)
+    const { analytics, inAppCardShown } = await load()
+    inAppCardShown(analytics, UP_FRONT)
     expect(sent()[0].body.props.in_app).toBe(expected)
   })
 
   it("counts the first display per page load per moment", async () => {
     as(UA.iosX)
-    const { inAppCardShown } = await load()
-    const page = await pageTelemetry()
-    inAppCardShown(page, UP_FRONT)
-    inAppCardShown(page, { when: "up_front", screen: "enter" })
+    let telemetry = await load()
+    telemetry.inAppCardShown(telemetry.analytics, UP_FRONT)
+    telemetry.inAppCardShown(telemetry.analytics, { when: "up_front", screen: "enter" })
     expect(sent()).toHaveLength(1)
-    inAppCardShown(page, { when: "after_miss", screen: "onboarding" })
+    telemetry.inAppCardShown(telemetry.analytics, { when: "after_miss", screen: "onboarding" })
     expect(sent().map((s) => s.body.props.when)).toEqual(["up_front", "after_miss"])
 
-    // A reload is a new page load, with its own telemetry.
-    inAppCardShown(await pageTelemetry(), UP_FRONT)
+    // A reload is a new page load.
+    vi.resetModules()
+    telemetry = await load()
+    telemetry.inAppCardShown(telemetry.analytics, UP_FRONT)
     expect(sent()).toHaveLength(3)
   })
 
   it("counts every tap with its control", async () => {
     as(UA.android)
-    const { inAppCardTapped } = await load()
-    inAppCardTapped(UP_FRONT, "copy_link")
-    inAppCardTapped(UP_FRONT, "copy_link")
-    inAppCardTapped({ when: "after_miss", screen: "enter" }, "update_link")
+    const { analytics, inAppCardTapped } = await load()
+    inAppCardTapped(analytics, UP_FRONT, "copy_link")
+    inAppCardTapped(analytics, UP_FRONT, "copy_link")
+    inAppCardTapped(analytics, { when: "after_miss", screen: "enter" }, "update_link")
     expect(sent().map((s) => [s.body.event, s.body.props])).toEqual([
       [
         "onboarding_in_app_exit",
@@ -114,9 +118,9 @@ describe("in-app card telemetry", () => {
   it("sends nothing in demo mode", async () => {
     as(UA.iosX)
     window.history.replaceState(null, "", "/?demo=activity")
-    const { inAppCardShown, inAppCardTapped } = await load()
-    inAppCardShown(await pageTelemetry(), UP_FRONT)
-    inAppCardTapped(UP_FRONT, "copy_link")
+    const { analytics, inAppCardShown, inAppCardTapped } = await load()
+    inAppCardShown(analytics, UP_FRONT)
+    inAppCardTapped(analytics, UP_FRONT, "copy_link")
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 

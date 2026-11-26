@@ -40,7 +40,6 @@ import {
   type MetadataMigrationSummary,
   paylinkRefundEligibility,
   type ResidualItem,
-  WalletSyncCoordinator,
   type Session,
 } from "@obsidion/front-core"
 import { useStore, useResource } from "@obsidion/front-core/react"
@@ -63,8 +62,7 @@ import {
 import { formatUnits, type Address } from "viem"
 import { showReportableError } from "../../../errors/errorModal"
 import { BootSplash } from "../../../ui/PxeBoot"
-import { fireEvent } from "../../../lib/analytics"
-import { isDemoMode } from "../../../dev/demoFlag"
+import { useAnalytics } from "../../../lib/analytics"
 import {
   migrationSource,
   reportMigrationError,
@@ -92,7 +90,7 @@ import {
   lockedUntil,
   money,
 } from "@obsidion/wallet-features/flows/migration/residualNotes"
-import { useSession, openedSession } from "../../../session/session"
+import { useSession, useOpenSession } from "../../../session/session"
 import { runListedOperation } from "@obsidion/wallet-features/operations/operations"
 import {
   useCurrentOperation,
@@ -235,6 +233,7 @@ function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean 
 }
 
 export function MigrationDetectionMount() {
+  const analytics = useAnalytics()
   const session = useSession()
   // eslint-disable-next-line local/held-service -- ZKM-1625
   const obsidionWallet = useResource(session.wallet)
@@ -278,9 +277,9 @@ export function MigrationDetectionMount() {
   const repointed = useProfileRepoint(session.page)
   const [repointDismissed, setRepointDismissed] = useState(false)
   // Its Reload would end a running proof, so the prompt waits for the transaction to settle.
-  const losesTransaction = useLeavingLosesTransaction(useStore(openedSession))
+  const losesTransaction = useLeavingLosesTransaction(useOpenSession())
   const busy = useUserFlowActive(useSession())
-  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const [resumeSource, setResumeSource] = useState<OxideEnvTuple | null>(null)
   const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
   // The approvals of every run of the upgrade, counted as one; unset, the shown run's own count.
@@ -397,7 +396,7 @@ export function MigrationDetectionMount() {
       ? bootChoice.choose
       : upgradeMovedFunds(session.page, account)
   const mainBalance = useStore(balances.view)
-  const oldHoldings = useOldVersionHoldings(session, isDemoMode())
+  const oldHoldings = useOldVersionHoldings(session, session.page.demo.active())
   // Old versions not read yet hold the boot sync open.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
@@ -619,7 +618,7 @@ export function MigrationDetectionMount() {
           if (observing.signal.aborted || !record) return
           if (record.phase === "done") {
             if (shown) setResumeSource(null)
-            await WalletSyncCoordinator.refresh()
+            await session.refreshTransfers?.()
             await refresh()
             return
           }
@@ -1463,7 +1462,11 @@ export function MigrationDetectionMount() {
     return () => clearTimeout(timer)
   }, [session.page, state, obsidionAccount, releaseRetries])
   // A held action goes ahead once the gate would let a press through now.
-  const lock = useUpgradeLock(session, obsidionAccount?.getAddress().toString(), isDemoMode())
+  const lock = useUpgradeLock(
+    session,
+    obsidionAccount?.getAddress().toString(),
+    session.page.demo.active(),
+  )
   const recordState = useRecordState(session)
   const cleared = !upgradeVerdict({
     upgrade: state,
@@ -1501,8 +1504,8 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!askedOverChoose) return
     console.warn("[migration] a dialog request reached boot's 1 Choose")
-    fireEvent("action_failed", { action: "upgrade:open", code: "unknown" })
-  }, [askedOverChoose])
+    analytics.fireEvent("action_failed", { action: "upgrade:open", code: "unknown" })
+  }, [askedOverChoose, analytics])
 
   const movedOn =
     runActive ||
@@ -1844,7 +1847,7 @@ export function MigrationDetectionMount() {
         if (run.signal.aborted) return
         if (record?.phase === "done") {
           setResumeSource(null)
-          await WalletSyncCoordinator.refresh()
+          await session.refreshTransfers?.()
         }
       } finally {
         unsubscribe()

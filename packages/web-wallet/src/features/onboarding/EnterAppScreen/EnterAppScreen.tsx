@@ -120,7 +120,10 @@ export function EnterAppScreen() {
   const resuming = refusal?.name === GRANTED_REGISTRATION
 
   // The spinner and the security-key step: a sign-in is running.
-  useHoldEndpoints(!confirming && !refusal && (gateState.kind === "awaiting-action" || !start))
+  useHoldEndpoints(
+    page.endpointHolds,
+    !confirming && !refusal && (gateState.kind === "awaiting-action" || !start),
+  )
 
   if (refusal && !confirming) {
     const notOffered = refusal.name === PASSKEY_NOT_OFFERED

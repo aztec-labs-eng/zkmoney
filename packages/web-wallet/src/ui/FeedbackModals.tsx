@@ -11,6 +11,8 @@ import {
 } from "@obsidion/web-ds"
 
 import { sendBugReport, sendFeedback } from "../lib/feedback"
+import { useDemoMode } from "../dev/demoFlag"
+import { useAnalytics } from "../lib/analytics"
 import { BugReportSent, BugReportSentMark } from "./BugReportSent/BugReportSent"
 import sentCopy from "./BugReportSent/BugReportSent.copy"
 import { useSubmit } from "./hooks"
@@ -112,7 +114,11 @@ function Field({
 export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void } & UsageData) {
   const [rating, setRating] = useState<"good" | "bad">()
   const [text, setText] = useState("")
-  const { status, submit } = useSubmit(() => sendFeedback({ kind: "feedback", rating, text }))
+  const analytics = useAnalytics()
+  const demo = useDemoMode()
+  const { status, submit } = useSubmit(() =>
+    sendFeedback({ kind: "feedback", rating, text }, analytics, demo),
+  )
 
   return (
     <Sheet title="Help us improve zk.money" onClose={onClose}>
@@ -171,8 +177,10 @@ export function BugReportModal({
   onSent: (id: string, text: string) => Promise<void>
 } & UsageData) {
   const [text, setText] = useState("")
+  const analytics = useAnalytics()
+  const demo = useDemoMode()
   const { status, submit } = useSubmit(async () => {
-    const id = await sendBugReport(text)
+    const id = await sendBugReport(text, analytics, demo)
     if (id === undefined) return false
     await onSent(id, text.trim())
     return true

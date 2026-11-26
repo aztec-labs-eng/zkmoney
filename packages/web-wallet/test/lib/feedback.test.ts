@@ -7,6 +7,8 @@ vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "/svc/usage"))
 afterEach(() => vi.unstubAllGlobals())
 
 const signal = new AbortController().signal
+const analytics = { reportId: () => "report-1" }
+const demo = { active: () => false }
 
 describe("sendBugReport", () => {
   it("sends a report under a new id that names this build's network, and returns it once accepted", async () => {
@@ -18,10 +20,10 @@ describe("sendBugReport", () => {
         return new Response(null, { status: bodies.length === 1 ? 204 : 502 })
       }),
     )
-    const id = await sendBugReport("Balance not updating")
+    const id = await sendBugReport("Balance not updating", analytics, demo)
     expect(id).toMatch(/^bug-staging-[0-9a-f]{24}$/)
     expect(bodies[0]!.bug_report_id).toBe(id)
-    expect(await sendBugReport("Balance not updating")).toBeUndefined()
+    expect(await sendBugReport("Balance not updating", analytics, demo)).toBeUndefined()
     expect(bodies[1]!.bug_report_id).not.toBe(id)
   })
 })
@@ -42,7 +44,7 @@ describe("fixedBugReports", () => {
         })
       }),
     )
-    expect(await fixedBugReports([listed, open], signal)).toEqual([
+    expect(await fixedBugReports(demo)([listed, open], signal)).toEqual([
       { id: listed, fixedAt: Date.parse("2026-11-20T10:00:00.000Z") },
     ])
     // The branch and file the workflow writes (.github/scripts/publish-fixed-bug-reports.mjs).
@@ -57,8 +59,8 @@ describe("fixedBugReports", () => {
       "fetch",
       vi.fn(async () => new Response("Not Found", { status })),
     )
-    expect(await fixedBugReports([listed], signal)).toEqual([])
+    expect(await fixedBugReports(demo)([listed], signal)).toEqual([])
     status = 503
-    await expect(fixedBugReports([listed], signal)).rejects.toMatchObject({ code: "unknown" })
+    await expect(fixedBugReports(demo)([listed], signal)).rejects.toMatchObject({ code: "unknown" })
   })
 })

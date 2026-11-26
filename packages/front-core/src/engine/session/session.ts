@@ -1,7 +1,8 @@
 /**
  * A Session: the stores, services and Tasks of one namespace, a visitor's or an account's, over the
- * Page every session shares. A front opens it with its deps and holds the current one; what its
- * features build over the core, each of its domains declares in `SessionParts` and `SessionTasks`.
+ * Page every session shares. A front opens it with its deps and holds the current one; each feature
+ * declares what it builds over the core in `SessionParts` and `SessionTasks`, and so does the front
+ * for the parts only it has.
  */
 import { WalletError } from "@obsidion/core/errors"
 import type {
@@ -124,21 +125,21 @@ export interface SessionDeps {
     upgrades: UpgradeActivity
     oldVersionWithdrawals(): ReadonlyStore<Loaded<OldVersionWithdrawal>>
   }
-  /** The front's feature tasks and parts over the session's core. */
+  /** The tasks and parts the features and the front build over the session's core. */
   features(core: SessionCore): SessionFeatures
   /** What every session of the page shares. */
   page: SessionPage
 }
 
 /**
- * What a session holds beside its core: the front's page (`page`), and the parts the front and its
- * features build. Each of the front's domains declares the members it builds, by declaration
- * merging, so the engine names no feature.
+ * What a session holds beside its core: the front's page (`page`), and the parts the features and
+ * the front build. Each feature, and the front for the parts only it has, declares the members it
+ * builds, by declaration merging, so the engine names no feature.
  */
 export interface SessionParts {}
 type SessionPage = SessionParts extends { page: infer P extends CorePage } ? P : CorePage
 
-/** The session's Tasks a caller wakes by name: each of the front's domains declares its own. */
+/** The session's Tasks a caller wakes by name: each feature declares its own. */
 export interface SessionTasks {
   withdrawalTracker: Task
   /** The core wakes it when a registration record opens, or its address shows its first funds. */
@@ -164,7 +165,7 @@ const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
 const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
 
 /**
- * What a session builds before its front's features: its stores, services and milestones. `detect`
+ * What a session builds before the features: its stores, services and milestones. `detect`
  * wakes registration detection: a record opened, or its address showed its first funds.
  */
 function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) {
@@ -313,16 +314,16 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   }
 }
 
-/** What a front's features build over: the session's stores, services and milestones. */
+/** What the features build over: the session's stores, services and milestones. */
 export type SessionCore = ReturnType<typeof openCore>
 
-/** The session's stores by name: a front mirrors them without knowing any domain. */
+/** The session's stores by name: a front mirrors them without knowing any feature. */
 export type SessionStores = SessionCore["stores"]
 
 /**
- * An open session: its stores, services and tasks, and the parts its front builds over them, which
- * each of the front's domains declares in `SessionParts`. Deps a task builds take a `Pick` of it,
- * which the core it is built over satisfies.
+ * An open session: its stores, services and tasks, and the parts built over them, which each
+ * feature, and the front for the parts only it has, declares in `SessionParts`. Deps a task builds
+ * take a `Pick` of it, which the core it is built over satisfies.
  */
 export interface Session
   extends Omit<SessionCore, "deps" | "ended" | "rollup" | "sipaProcessingObserver">,

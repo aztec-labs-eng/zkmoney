@@ -15,9 +15,15 @@ import {
   type CreateAttempt,
 } from "@obsidion/wallet-features/flows/onboarding/createFailure"
 import { browserHost } from "../../../src/app/browserHost"
+import { currentSession } from "../../../src/session/currentSession"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
+import { testAnalytics } from "../../support/analytics"
+import { testDemo } from "../../support/demo"
 
-const platform = { ...browserHost(), now: () => Date.now() }
+const platform = {
+  ...browserHost(currentSession(), testAnalytics(), testDemo()),
+  now: () => Date.now(),
+}
 
 const WINDOWS: LaptopCreation = {
   local: true,

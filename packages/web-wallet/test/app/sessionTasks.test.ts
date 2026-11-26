@@ -27,6 +27,7 @@ import { platformStorage } from "../../src/platform/storage/platformStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { PAYLINK_FRAGMENT } from "../../../wallet-features/test/fixtures/scanPayloads"
 import { testPage } from "../support/page"
+import { testDemo } from "../support/demo"
 import { pendingRecord } from "../support/registrationFixtures"
 
 type Core = Parameters<SessionDeps["features"]>[0]
@@ -69,7 +70,7 @@ function open(
     tasks = names === "all" ? real.tasks : real.tasks.filter((t) => names.includes(t.name))
     return { ...real, tasks }
   }
-  const page = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
+  const page = pageSessionDeps(testPage()).open({ id: "a", prefix: "a." })
   const previous = {
     state: memoryStore({ checking: false, signs: false, moving: false, refusals: 0 }).readonly,
     serve: () => () => {},
@@ -153,7 +154,7 @@ describe("an account session's tasks", () => {
       {},
       {},
       {
-        front: (page) => webFront(page, { ...webPorts(), run: new Set() }),
+        front: (page) => webFront(page, { ...webPorts(testDemo()), run: new Set() }),
         secretKey: Fr.random(),
       },
     )
@@ -164,7 +165,7 @@ describe("an account session's tasks", () => {
   })
 
   it("need the catch-up and wallet-opened ports only while the groups that read them run", () => {
-    const { catchUp, markWalletOpened, ...phone } = webPorts()
+    const { catchUp, markWalletOpened, ...phone } = webPorts(testDemo())
     const front = (ports: FrontPorts) => ({
       front: (page: SessionDeps["page"]) => webFront(page, ports),
     })

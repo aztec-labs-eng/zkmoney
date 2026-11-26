@@ -14,7 +14,7 @@ import {
   TextField,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, fireEvent } from "../../../lib/analytics"
+import { failureCode, useAnalytics } from "../../../lib/analytics"
 import { SendScreen } from "../../contacts/SendScreen/SendScreen"
 import type { CreateStage, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import {
@@ -48,7 +48,7 @@ import {
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
 import { paylinkRowUrl } from "@obsidion/wallet-features/flows/shortLinks"
-import { useSession, openedSession } from "../../../session/session"
+import { useSession, useOpenSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "@obsidion/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
 import balanceCopy from "../../../ui/balance.copy"
@@ -68,6 +68,7 @@ const MIN_AMOUNT = 1
  * deposit proves under the bell.
  */
 export function NewLinkScreen() {
+  const analytics = useAnalytics()
   const navigate = useNavigate()
   const back = useBack("/send")
   const deps = usePaylinkDeps(useSession())
@@ -96,7 +97,7 @@ export function NewLinkScreen() {
   const left = useRef(false)
   const link = useRef<PaymentLink | null>(null)
 
-  useOpened(() => fireEvent("paylink_create_opened"))
+  useOpened(() => analytics.fireEvent("paylink_create_opened"))
   const outcome = useProvingOutcome("paylink-create")
 
   const leave = () => {
@@ -132,7 +133,7 @@ export function NewLinkScreen() {
   // The token and co-signer connect async after mount; the CTA waits for the full deps set.
   const ready = !!deps
   const busy = useUserFlowActive(useSession())
-  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   // Resolved on the review sheet, so the row promises exactly what the create will do.
   // eslint-disable-next-line local/effect-hook -- ZKM-1942
@@ -158,13 +159,13 @@ export function NewLinkScreen() {
 
   // Input complete (amount + options), review sheet next — email_locked is decided by here.
   const toConfirm = () => {
-    fireEvent("paylink_create_amount_confirmed", { email_locked: emailLocked })
+    analytics.fireEvent("paylink_create_amount_confirmed", { email_locked: emailLocked })
     setPhase("confirm")
   }
 
   const create = async () => {
-    fireEvent("paylink_create_submitted", { email_locked: emailLocked })
-    if (failedOnce) fireEvent("retry_clicked", { flow: "paylink-create" })
+    analytics.fireEvent("paylink_create_submitted", { email_locked: emailLocked })
+    if (failedOnce) analytics.fireEvent("retry_clicked", { flow: "paylink-create" })
     outcome.start("building")
     setPhase("working")
     setStage("building")
@@ -207,7 +208,7 @@ export function NewLinkScreen() {
         return
       }
       outcome.finish()
-      fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
+      analytics.fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
       // Past the hand-off the create's operation row reports it.
       if (left.current) return
       showReportableError(e, "paylink:create")

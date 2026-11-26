@@ -1,5 +1,4 @@
 import { act } from "react"
-import { createRoot } from "react-dom/client"
 import { beforeEach, expect, it } from "vitest"
 import { memoryStore, type BalanceEntry, type RecordSet } from "@obsidion/front-core"
 import { setIdentity } from "../../../support/identity"
@@ -18,7 +17,7 @@ import { useSession } from "../../../../src/session/session"
 import { platformStorage } from "../../../../src/platform/storage/platformStorage"
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"
 import { sandboxConfig } from "../../../support/seedBootConfig"
-import { seedDeviceKeys } from "../../../support/page"
+import { seedDeviceKeys, pageRoot } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
 
 const config = await sandboxConfig()
@@ -61,7 +60,7 @@ it.each([[false, false]])(
       shown = useOldVersionHoldings(useSession(), false)
       return null
     }
-    const root = createRoot(document.createElement("div"))
+    const root = pageRoot(document.createElement("div"))
     try {
       await act(async () => root.render(<Holdings />))
       expect(shown.recordedMain).toBe(59n * wad)
@@ -88,7 +87,7 @@ it("counts an upgraded account's old versions again while a later check offers t
     shown = useOldVersionHoldings(useSession(), false)
     return null
   }
-  const root = createRoot(document.createElement("div"))
+  const root = pageRoot(document.createElement("div"))
   try {
     await act(async () => root.render(<Holdings />))
     // No check offers to move them: what is left is abandoned.
@@ -124,7 +123,7 @@ it("waits while the balance store has not read its records, or failed to", async
     shown = useOldVersionHoldings(useSession(), false)
     return null
   }
-  const root = createRoot(document.createElement("div"))
+  const root = pageRoot(document.createElement("div"))
   try {
     await act(async () => root.render(<Holdings />))
     expect(shown.pending).toBe(true)
@@ -164,7 +163,7 @@ it.each([
       shown = useOldVersionHoldings(useSession(), false)
       return null
     }
-    const root = createRoot(document.createElement("div"))
+    const root = pageRoot(document.createElement("div"))
     try {
       await act(async () => root.render(<Holdings />))
       expect(shown.main).toBe(main)

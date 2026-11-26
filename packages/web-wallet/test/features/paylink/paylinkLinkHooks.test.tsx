@@ -1,7 +1,8 @@
 // Guards: a funded link stays reclaimable; no other link's or burn's cash-out; no stale reads.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const records: { list: unknown[] } = { list: [] }
 const linkVoucherUses = vi.fn()
@@ -26,13 +27,12 @@ const CTX = {
 const { useLinkVoucher, useLinkWithdrawal } = await import(
   "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 )
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
 /** A visitor's session over the wallet and signer `CTX` holds; one left out is not up yet. */
 let session: ReturnType<typeof openTestSession>
 const openSession = () => {
-  closeSession()
+  closeTestSession()
   session = openTestSession({
     wallet: CTX.wallet,
     contractService: CTX.cs.contractService,
@@ -59,7 +59,7 @@ beforeEach(() => {
   linkVoucherUses.mockReturnValue(new Promise<number>(() => {}))
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(() => {

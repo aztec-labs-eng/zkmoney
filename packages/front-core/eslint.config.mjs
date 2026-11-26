@@ -38,6 +38,8 @@ const lint = migrated({
   ],
   react: ["src/**/*.ts", "src/**/*.tsx"],
   views: ["src/**/*.tsx"],
+  // store.ts says beside `depth` and `queue` why the Store primitive keeps its batch at module level.
+  moduleStateIgnores: ["src/engine/store/store.ts"],
   tests: [
     "test/engine/**/*.ts",
     "test/core/failureReason.test.ts",
