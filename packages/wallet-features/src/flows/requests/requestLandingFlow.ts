@@ -7,8 +7,10 @@
 import type { Address, PublicClient } from "viem"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import {
+  decodeRequestInline,
   loadDepositTokens,
   memoryStore,
+  normalizeTag,
   type DepositTokenFacts,
   type PageChainCore,
   type ReadonlyStore,
@@ -50,6 +52,40 @@ interface LandingDeps {
   standing: boolean
   /** The rollup the tab verified before the app mounted. */
   rollupAddress: () => Promise<string>
+}
+
+/** 31 random bytes: a valid field, so it can ride in the transfer's request reference. */
+function standingRequestId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(31))
+  return `0x00${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`
+}
+
+/**
+ * The request a landing opens on: the link's fragment, or for a bare `/pay/<tag>` any amount to the
+ * tag on this wallet's network. Null for a link nothing can be paid to.
+ */
+export function landingPacket(
+  fragment: string,
+  pathTag: string | undefined,
+): RequestInlinePacket | null {
+  // The link is untrusted input and its tag derives the payee's deposit address, which a
+  // different case resolves differently. Fold it once here so every consumer agrees; a tag
+  // that does not survive the fold is a link nothing can be paid to.
+  const payee = pathTag === undefined ? undefined : normalizeTag(pathTag)
+  if (payee === null) return null
+  if (!fragment) {
+    if (!payee) return null
+    return { requestId: standingRequestId(), requesterTag: payee, amountAtomic: 0n, networkId: "" }
+  }
+  try {
+    const decoded = decodeRequestInline(fragment)
+    const requesterTag = normalizeTag(decoded.requesterTag)
+    // A pay page names one payee; a fragment for another is not its request.
+    if (requesterTag === null || (payee && payee !== requesterTag)) return null
+    return { ...decoded, requesterTag }
+  } catch {
+    return null
+  }
 }
 
 /** A standing packet is built here, so only its payee can be wrong. */

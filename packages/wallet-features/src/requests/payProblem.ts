@@ -21,3 +21,7 @@ export const MISMATCH_PROBLEM: Record<RequesterMismatch, PayProblem> = {
   otherOwner: "requesterChanged",
   unknown: "requesterMismatch",
 }
+
+/** A refused link offers no way on to pay, since the send sheet refuses it too. */
+export const refusesRequester = (problem: PayProblem) =>
+  Object.values(MISMATCH_PROBLEM).includes(problem)

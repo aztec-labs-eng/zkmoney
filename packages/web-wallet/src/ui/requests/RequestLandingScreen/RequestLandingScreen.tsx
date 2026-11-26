@@ -19,7 +19,6 @@ import { createPublicClient, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   requestAmountBucket,
-  decodeRequestInline,
   normalizeTag,
   type RequestInlinePacket,
   serviceStatus,
@@ -49,10 +48,11 @@ import type { TagWarning } from "@obsidion/wallet-features/flows/requests/accoun
 import { ExternalWalletPayModal } from "../ExternalWalletPayModal"
 import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import {
+  landingPacket,
   openAccountlessRequestFlow,
   openSignedInRequestFlow,
 } from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
-import { MISMATCH_PROBLEM, type PayProblem } from "@obsidion/wallet-features/requests/payProblem"
+import { refusesRequester, type PayProblem } from "@obsidion/wallet-features/requests/payProblem"
 import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
 import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
 import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
@@ -61,9 +61,6 @@ import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
-
-/** A refused link offers no way on to pay, since the send sheet refuses it too. */
-const refusesRequester = (problem: PayProblem) => Object.values(MISMATCH_PROBLEM).includes(problem)
 
 function problemCopy(problem: PayProblem, tag: string): string {
   return problem === "notUpgraded"
@@ -91,17 +88,6 @@ async function rollupAddressOf(
   identity?: ChainIdentity,
 ): Promise<string> {
   return (identity ?? (await verifiedIdentity(analytics, config, node))).rollupAddress
-}
-
-/** 31 random bytes: a valid field, so it can ride in the transfer's request reference. */
-function standingRequestId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(31))
-  return `0x00${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`
-}
-
-/** The request a bare `/pay/<tag>` stands for: any amount, to the tag, on this wallet's network. */
-function standingPacket(tag: string): RequestInlinePacket {
-  return { requestId: standingRequestId(), requesterTag: tag, amountAtomic: 0n, networkId: "" }
 }
 
 /** A short link's fragment is looked up on chain first and replaced by the request it stands for. */
@@ -194,23 +180,7 @@ function FullRequestLanding({
     session.page.config.rpId,
   )
   const standing = !fragment && pathTag !== undefined
-  const read = useMemo(() => {
-    // The link is untrusted input and its tag derives the payee's deposit address, which a
-    // different case resolves differently. Fold it once here so every consumer agrees; a tag
-    // that does not survive the fold is a link nothing can be paid to.
-    const payee = pathTag === undefined ? undefined : normalizeTag(pathTag)
-    if (payee === null) return null
-    if (!fragment) return payee ? standingPacket(payee) : null
-    try {
-      const decoded = decodeRequestInline(fragment)
-      const requesterTag = normalizeTag(decoded.requesterTag)
-      // A pay page names one payee; a fragment for another is not its request.
-      if (requesterTag === null || (payee && payee !== requesterTag)) return null
-      return { ...decoded, requesterTag }
-    } catch {
-      return null
-    }
-  }, [fragment, pathTag])
+  const read = useMemo(() => landingPacket(fragment, pathTag), [fragment, pathTag])
   const packet = start?.request ?? read
   // The loaded identity + MSK breadcrumb. An unreadable identity is not a visitor's.
   const identity = entered ?? undefined

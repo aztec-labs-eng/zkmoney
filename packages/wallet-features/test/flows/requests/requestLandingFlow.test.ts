@@ -2,13 +2,18 @@
 /** The request landing's flows: the checks a link passes before a payer pays, and who acts on them. */
 import type { PublicClient } from "viem"
 import { WalletError } from "@obsidion/core/errors"
-import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core/headless"
+import {
+  encodeRequestInline,
+  type RegistryTagResolution,
+  type RequestInlinePacket,
+} from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import type {
   AccountlessResolveResult,
   resolveAccountlessRequest,
 } from "../../../src/flows/requests/accountlessRequest"
 import {
+  landingPacket,
   openAccountlessRequestFlow,
   openSignedInRequestFlow,
   type LandingPage,
@@ -94,6 +99,40 @@ function signedIn({
   )
   return { flow, handedOff }
 }
+
+describe("the request a landing opens on", () => {
+  const link = encodeRequestInline(packetFor())
+
+  it.each([
+    ["a link on its payee's own pay page", "alice"],
+    ["a link on a pay page that names its payee in another form", "@Alice.zk.money"],
+    ["a link outside a pay page", undefined],
+  ])("reads %s as the link's request", (_, pathTag) => {
+    expect(landingPacket(link, pathTag)).toMatchObject({
+      requestId: packetFor().requestId,
+      requesterTag: "alice",
+      amountAtomic: 1_000_000n,
+    })
+  })
+
+  it.each([
+    ["a link on another payee's pay page", link, "bob"],
+    ["a fragment that is no request", "not-a-request", undefined],
+    ["a pay page whose tag no wallet can hold", "", "not a tag"],
+    ["a request path with no link", "", undefined],
+  ])("refuses %s", (_, fragment, pathTag) => {
+    expect(landingPacket(fragment, pathTag)).toBeNull()
+  })
+
+  it("stands a bare pay page for any amount to its tag", () => {
+    expect(landingPacket("", "@Alice")).toEqual({
+      requestId: expect.stringMatching(/^0x00[0-9a-f]{62}$/),
+      requesterTag: "alice",
+      amountAtomic: 0n,
+      networkId: "",
+    })
+  })
+})
 
 describe("an accountless payer's landing", () => {
   it.each([
