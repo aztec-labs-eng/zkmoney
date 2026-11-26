@@ -93,7 +93,7 @@ function FinishSteps({
   )
 }
 
-/** B10's line under Moving your funds: the balances it moves, then the paylinks taken back. */
+/** B10's line under Moving your money: the balances it moves, then the paylinks taken back. */
 function movingLine({ rows = [] }: Finish["progress"]): StepLine | undefined {
   const auto = copy.automatic
   const names = [
@@ -112,7 +112,7 @@ function movingLine({ rows = [] }: Finish["progress"]): StepLine | undefined {
         })
   const count = rows.find((row) => row.kind === "links")?.count ?? 0
   const links = count === 0 ? undefined : count === 1 ? auto.link : fmt(auto.links, { count })
-  const detail = funds && links ? fmt(auto.fundsAndLinks, { funds, links }) : funds ?? links
+  const detail = funds && links ? fmt(auto.moneyAndLinks, { money: funds, links }) : funds ?? links
   return detail ? { detail } : undefined
 }
 

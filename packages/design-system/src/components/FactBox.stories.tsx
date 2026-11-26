@@ -56,7 +56,7 @@ export const MovingBreakdown: Story = {
         breakdown: [
           { label: "Main Account", value: "$1,240.00" },
           { label: "Savings", value: "$560.00" },
-          { label: "1 payment link, cancelled", value: "Moves too" },
+          { label: "1 paylink, cancelled", value: "Moves too" },
         ],
       },
       { label: "Fee", value: "$0.84" },

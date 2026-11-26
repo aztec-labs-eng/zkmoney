@@ -78,13 +78,13 @@ export default {
     attention: "Your backup needs attention",
     attentionDescription: "Open Passkeys to continue",
   },
-  // Funds at the earlier address after a backup add moved the account.
+  // Money at the earlier address after a backup add moved the account.
   previousMove: {
-    moving: "Moving your funds",
+    moving: "Moving your money",
     movingDescription: "From your earlier address",
-    left: "Finish moving your funds",
-    leftDescription: "Some funds are still at your earlier address",
-    moved: "Funds moved",
+    left: "Finish moving your money",
+    leftDescription: "Some of your money is still at your earlier address",
+    moved: "Money moved",
     movedDescription: "Everything from your earlier address is in your account",
   },
   registration: {
