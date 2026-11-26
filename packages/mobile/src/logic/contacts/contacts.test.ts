@@ -88,6 +88,15 @@ test("a person is saved once the user adds them, not when a transfer filed them"
   })
 })
 
+const DEPOSIT = {
+  id: "deposit",
+  direction: "in",
+  pending: false,
+  title: "Deposit",
+  amount: "+$5",
+  kind: "deposit",
+} as const
+
 const transfer = (
   id: string,
   ts: number,
@@ -100,7 +109,8 @@ const transfer = (
   ts,
   direction,
   pending: state === "pending",
-  amount: { atomic: "5000000", decimals: 6 },
+  title: "@ada",
+  amount: direction === "in" ? "+$5.00" : "-$5.00",
   kind: "transfer",
   state,
   counterparty,
@@ -115,7 +125,7 @@ test("a chat holds the transfers with the person's tag or account, oldest first"
     transfer("pending", at(10), "out", { address: ADA.toUpperCase() }, "pending"),
     transfer("other", at(9), "in", { tag: "bob", address: BOB }),
     transfer("in", at(8), "in", { address: ADA }, "success", "lunch"),
-    { id: "deposit", ts: at(7), direction: "in", pending: false, kind: "deposit" },
+    { ...DEPOSIT, ts: at(7) },
   ]
   const chat = chatOf(items, { tag: "ada", address: ADA }, now)
   assert.deepEqual(
@@ -170,17 +180,18 @@ test("a transfer leads to whoever it moved funds with, when the chain verified t
     [transfer("tagged", ts, "in", { tag: "ada", address: ADA }), { tag: "ada", address: ADA }],
     [transfer("tag only", ts, "out", { tag: "ada" }), { tag: "ada" }],
     [transfer("address only", ts, "out", { address: ADA }), undefined],
-    [{ id: "deposit", ts, direction: "in", pending: false, kind: "deposit" }, undefined],
+    [{ ...DEPOSIT, ts }, undefined],
     [
       {
         id: "paylink",
         ts,
         direction: "out",
         pending: false,
+        title: "Paylink",
+        amount: "-$5.00",
         kind: "paylink",
         state: "success",
         created: true,
-        title: "Paylink",
       },
       undefined,
     ],

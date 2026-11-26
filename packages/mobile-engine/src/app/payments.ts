@@ -1,14 +1,18 @@
 // What a signed-in account looks up and asks with: a name and a request link. Its payments run
 // through the Session's bridged flows (`bridged.ts`, and docs/mobile/README.md, "Paying and
 // requesting").
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
-  mintRequestLink,
   normalizeTag,
   randomCodeRequestId,
   RequestLinkMintError,
   type RegistryTagResolution,
+  type Requests,
 } from "@obsidion/front-core/headless"
+import {
+  createAndStoreRequestLink,
+  type RequestLinkStore,
+} from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import {
   encodeLinkFragment,
   encodePaylinkInline,
@@ -26,6 +30,8 @@ export interface PaymentsDeps {
   account: Pick<ObsidionAccount, "getAddress">
   /** Main's token. */
   token: Pick<TokenService, "fetchTokenInformation">
+  /** The Session's request links. */
+  requests: RequestLinkStore & Pick<Requests, "cancel">
   /** Reads the account a name in its registered form is registered to. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** The account's name, which a request link asks for. */
@@ -49,6 +55,13 @@ export const paylinkUrl = (origin: string, link: PaylinkParams) =>
   }`
 
 export function openPayments(deps: PaymentsDeps): Payments {
+  /**
+   * Receive makes a new request link as the person types, which replaces the one before. Only this
+   * page knows which is newest, so a replaced link stays listed after a relaunch.
+   */
+  let asked = 0
+  let lastRequest: string | undefined
+
   return {
     async findTag({ tag: input }) {
       const tag = normalizeTag(input)
@@ -59,23 +72,33 @@ export function openPayments(deps: PaymentsDeps): Payments {
     },
 
     async createRequestLink({ amount, note }) {
+      const turn = ++asked
       const { address, decimals, symbol } = await deps.token.fetchTokenInformation()
       try {
-        const { url } = mintRequestLink({
-          requestId: randomCodeRequestId(),
-          compact: true,
-          requesterTag: deps.tag,
-          requesterAddress: deps.account.getAddress().toString(),
-          tokenAddress: address,
-          tokenDecimals: decimals,
-          tokenSymbol: symbol,
-          networkId: deps.networkId,
-          baseUrl: deps.linkOrigin,
-          amountInput: amount,
-          noteInput: note ?? "",
-          durationMs: REQUEST_LASTS_MS,
-          now: deps.now(),
-        })
+        const { url, row } = await createAndStoreRequestLink(
+          {
+            requestId: randomCodeRequestId(),
+            compact: true,
+            requesterTag: deps.tag,
+            requesterAddress: deps.account.getAddress().toString(),
+            tokenAddress: address,
+            tokenDecimals: decimals,
+            tokenSymbol: symbol,
+            networkId: deps.networkId,
+            baseUrl: deps.linkOrigin,
+            amountInput: amount,
+            noteInput: note ?? "",
+            durationMs: REQUEST_LASTS_MS,
+            now: deps.now(),
+          },
+          deps.requests,
+          // The link carries no deposit address.
+          async () => undefined,
+        )
+        // As the web's Receive code: a replaced link leaves Activity. A paid one stays paid.
+        const replaced = turn === asked ? lastRequest : row.id
+        if (turn === asked) lastRequest = row.id
+        if (replaced) void bestEffort("unknown", deps.requests.cancel(replaced))
         return { url }
       } catch (e) {
         if (e instanceof RequestLinkMintError)

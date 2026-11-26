@@ -14,7 +14,7 @@ describe("engine config", () => {
 describe("wallet boot", () => {
   it("refuses to open the page's data without the app's store key, off the sandbox", async () => {
     const config = { network: "testnet", profileUrl: "https://config.test/profile.json" }
-    const page = { query: () => undefined, now: Date.now, payment: { hear: () => {} } } as never
+    const page = { now: Date.now, payment: { hear: () => {} } } as never
     await expect(bootWallet(config, page, {})).rejects.toMatchObject({ code: "config.invalid" })
   })
 })
@@ -44,7 +44,7 @@ describe("native host", () => {
         Promise.resolve(posted.push(message as (typeof posted)[0])),
     }
     const state: EngineState = {
-      protocol: 4,
+      protocol: 6,
       build: "b",
       network: "sandbox",
       wallet: "loading",

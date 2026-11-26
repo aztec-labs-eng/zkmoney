@@ -1,10 +1,9 @@
-import type { EngineState } from "@obsidion/mobile-engine/protocol"
 import {
   createAppearance,
   type Appearance,
   type AppearanceChoice,
 } from "../appearance/appearance.ts"
-import type { EngineClient } from "../engineClient/engineClient.ts"
+import type { EngineClient, WalletState } from "../engineClient/engineClient.ts"
 import type { WalletSheet } from "../walletFirst/walletFirst.ts"
 import { createDemoEngineClient, type DemoClock } from "./demoEngine.ts"
 
@@ -25,7 +24,7 @@ export const DEMO_ENTRY: DemoEntry = { kind: "hold", ms: 2_000 }
  * state counts as neither, though no sheet shows before it has.
  */
 export function offersDemo(
-  state: EngineState | undefined,
+  state: WalletState | undefined,
   sheet: WalletSheet | undefined,
 ): boolean {
   return !!sheet && !state?.account && !state?.signIn

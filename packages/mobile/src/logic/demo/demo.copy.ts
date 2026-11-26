@@ -9,6 +9,8 @@ export const copy = {
    * link on it, so a demo link can't be paid or claimed.
    */
   linkOrigin: "https://demo.invalid",
+  /** A sample receive's sender, which no name is held for, as the web wallet names one. */
+  unknownSender: "Unknown sender",
   /** The sample contacts the user renamed, by @tag. */
   names: {
     "ada-lumen": "Ada",
