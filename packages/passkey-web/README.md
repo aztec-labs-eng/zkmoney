@@ -4,11 +4,11 @@ The browser passkey policy for the web wallet: which device may answer a ceremon
 
 ## Why it sits beside the layering chain, not in it
 
-The chain is `core → contracts → sdk → front-core → wallet-features → web-wallet`. This package sits directly on `core` (the salt, the provider ids, the field modulus, the `PrfSlot` type) plus `@noble/curves` for P-256 public-key recovery, and nothing in the chain imports it. It became a leaf for the launch campaign, a second web front that could not take `sdk`: sdk compiles the contract artifacts into whatever builds it, and `front-core` sits on sdk. The campaign has closed, so only the web wallet composes the package now. It still carries no Aztec, no React, no `viem`, and no `Buffer`; SHA-256 comes from WebCrypto.
+The chain is `core → contracts → sdk → front-core → wallet-features → web-wallet`. This package sits directly on `core` (the salt, the provider ids, the `PrfSlot` type) plus `@noble/curves` for P-256 public-key recovery, and nothing in the chain imports it. It became a leaf for the launch campaign, a second web front that could not take `sdk`: sdk compiles the contract artifacts into whatever builds it, and `front-core` sits on sdk. The campaign has closed, so only the web wallet composes the package now. It still carries no Aztec, no React, no `viem`, and no `Buffer`; SHA-256 comes from WebCrypto.
 
 The package holds the browser passkey policy and its refusal words until AZT-366, a slice after S1, folds it into the web wallet's `platform/`. Its refusals then become error codes, and their words move to `wallet-features` with every other error code's words. Until then, new passkey code still goes here.
 
-**May import it:** the web wallet. **Must not import it:** `sdk` and `front-core`, until the fold. sdk keeps its own `Fr`-typed derivation; the shared fixture in `test/fixtures/mskPrfParity.json` pins the two derivations to the same vectors.
+**May import it:** the web wallet. **Must not import it:** `sdk` and `front-core`, until the fold. sdk derives the master key with its `Fr`-typed derivation; the shared fixture in `test/fixtures/mskPrfParity.json` pins this package's PRF salts to the sdk's.
 
 ## Layers
 
@@ -19,7 +19,7 @@ The package holds the browser passkey policy and its refusal words until AZT-366
 | `src/refusals/` | No DOM. The typed refusal errors and the words a screen shows for them: refusal, phone-steps and iOS-floor copy. |
 | `src/options/` | No DOM. The choices offered when a passkey is made: sign-up and backup-add options. |
 | `src/telemetry/` | No DOM. The closed `passkey_ceremony` vocabulary, its inputs, and the tracker that emits one event per attempt. |
-| `src/drivers.ts`, `src/derivation.ts` | No DOM. The ceremony sequences the web wallet runs, and the Aztec-free MSK derivation. |
+| `src/drivers.ts`, `src/derivation.ts` | No DOM. The ceremony sequences the web wallet runs, and the PRF salts every ceremony sends. |
 | `src/ceremony/` | The DOM. `BrowserPasskeyCeremony` over `navigator.credentials` (both salts, attachment and hints, the tab slot), the page-start lock on the browser's own passkey functions (`nativeLockScript`, an inline script a front puts at the top of `<head>`; `nativeLockFor` reads what it did and `keptPasskeyApiFor` the extension wrapper it kept aside), the user handle (the account name and where the passkey was made, `userHandle.ts`), authenticator-data parsing, public-key recovery, byte helpers. Nothing runs at module load, so the root export is safe to import from a node process. |
 
 A change outside `src/ceremony/` that relaxes a refusal, a gate or the provider allowlist reaches the funded wallet. Judge such a change against the wallet's risk.
