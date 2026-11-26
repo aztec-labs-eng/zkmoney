@@ -12,6 +12,13 @@ body {
   overflow: hidden;
 }
 
+/* The card's dark ground fills whatever frame X gives it, square or not. */
+html {
+  background-color: #070707;
+  background-image: radial-gradient(ellipse 80% 55% at 100% 0%, #a000ff8c 0%, #a000ff00 100%),
+    radial-gradient(ellipse 70% 50% at 0% 10%, #0099ff59 0%, #0099ff00 100%);
+}
+
 body {
   --sen: "Sen", system-ui, sans-serif;
   display: flex;
@@ -35,12 +42,8 @@ body {
   padding: 28px;
   display: grid;
   align-content: space-between;
-  border-radius: 20px;
   overflow: clip;
   color: #fdfdfd;
-  background-color: #070707;
-  background-image: radial-gradient(ellipse 80% 55% at 100% 0%, #a000ff8c 0%, #a000ff00 100%),
-    radial-gradient(ellipse 70% 50% at 0% 10%, #0099ff59 0%, #0099ff00 100%);
 }
 
 .top,

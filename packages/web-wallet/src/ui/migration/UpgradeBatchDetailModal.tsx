@@ -4,7 +4,8 @@
  * the new version's portal, with no tip and no deposit address, and that deposit is its arrival.
  */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { upgradeBatchStatus, type UpgradeBatchItem } from "@obsidion/front-core"
+import { upgradeBatchStep, type UpgradeBatchItem } from "@obsidion/front-core"
+import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeStep"
 import { GradientText, Icon, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import { useSession } from "../../session/session"
@@ -18,7 +19,7 @@ import { DepositStatusValue } from "../parts/DepositStatusValue"
 
 /** Where a batch stands before its deposit speaks for it. */
 export function batchStatus(batch: UpgradeBatchItem): { label: string; badge: StatusBadgeStyle } {
-  return { label: upgradeBatchStatus(batch), badge: "pending" }
+  return { label: upgradeStepLabel(upgradeBatchStep(batch)), badge: "pending" }
 }
 
 export function UpgradeBatchDetailModal({
