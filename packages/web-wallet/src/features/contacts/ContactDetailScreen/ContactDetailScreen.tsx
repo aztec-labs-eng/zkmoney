@@ -30,7 +30,7 @@ import {
   avatarColors,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { fireEvent } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
 import { useBack } from "../../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
@@ -90,7 +90,6 @@ import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactDetailScreen/ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
-import { isDemoMode } from "../../../dev/demoFlag"
 import { useDomEffect } from "../../../ui/useDomEffect"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
@@ -108,9 +107,10 @@ export function ContactDetailScreen() {
 }
 
 function ContactDetail() {
+  const analytics = useAnalytics()
   const session = useSession()
   const navigate = useNavigate()
-  const guard = useActionGuard(session, isDemoMode())
+  const guard = useActionGuard(session, session.page.demo.active())
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
@@ -321,7 +321,7 @@ function ContactDetail() {
         return
       }
       await session.requests.add(row)
-      fireEvent("request_created", {
+      analytics.fireEvent("request_created", {
         source: "contact",
         amount_bucket: requestAmountBucket(row.amount),
       })
@@ -367,7 +367,7 @@ function ContactDetail() {
   const { remind, stateOf: remindStateOf } = useRemind(
     session,
     tokenAddress,
-    import.meta.env.DEV && isDemoMode(),
+    import.meta.env.DEV && session.page.demo.active(),
   )
 
   // Every bubble opens its own sheet.

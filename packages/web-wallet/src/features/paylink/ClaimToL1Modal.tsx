@@ -24,14 +24,14 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent } from "../../lib/analytics"
+import { failureCode, useAnalytics } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { usdFigure, shortL1Addr, tokenAtomicFloor } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { useScreenFlow } from "../../ui/useScreenFlow"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../../session/useL1Wallet"
-import { useSession, openedSession } from "../../session/session"
+import { useSession, useOpenSession } from "../../session/session"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import { FASTER_BLOCKED_COPY, SpeedRow } from "../withdraw/speedChoice"
@@ -141,9 +141,10 @@ export function ClaimToL1Modal({
   /** Prices the faster option; without it the review offers no speed choice. */
   offersSpeed?: boolean
 }) {
+  const analytics = useAnalytics()
   const txAmountCap = useTxAmountCap(useSession())
   const busy = useUserFlowActive(useSession())
-  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const { page } = useSession()
   const { config, chain } = page
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -532,7 +533,7 @@ export function ClaimToL1Modal({
     } catch (e) {
       const userCancelled = e === cancellation || isPasskeyCancelled(e)
       if (!userCancelled)
-        fireEvent("action_failed", { action: "paylink:claim-l1", code: failureCode(e) })
+        analytics.fireEvent("action_failed", { action: "paylink:claim-l1", code: failureCode(e) })
       // Past the hand-off the caller's own surface reports the failure.
       if (left.current) return
       if (userCancelled) {

@@ -38,6 +38,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { waitForTx } from "@aztec-labs/aztec.js/node"
 import { sharedProgress, sharedStack } from "@obsidion/e2e-harness/suite-client"
+import { sandboxTokenImmutables } from "./oxide/sandboxTokenImmutables.js"
 dotenv.config()
 
 // SDK unit tests use `test_token` as the asset rather than the production
@@ -108,6 +109,7 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
             oxideEnvProfile: null,
           },
         ),
+      tokenImmutables: sandboxTokenImmutables,
     },
   )
   const contractService = wallet.contractService
@@ -196,6 +198,7 @@ export const additionalWallet = (
 ) =>
   ObsidionWalletTest.create(node, { dataDirectory, ...options }, undefined, {
     contractService: () => contractService,
+    tokenImmutables: sandboxTokenImmutables,
   })
 
 /**

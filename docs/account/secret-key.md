@@ -62,7 +62,7 @@ engineers who don't need the full harness context.
   1Password they return **different values for the same passkey**. So every ceremony sends **two
   salts**, the slot the account binds to is chosen by the **route the browser reports** (`platform`
   → `second`, `cross-platform` → `first`), and every later read evaluates both slots and lets an
-  **anchor** (the local record, the L1 Registry, the campaign's record, account-service's claim
+  **anchor** (the local record, the L1 Registry, account-service's claim
   ledger) decide which candidate is the account. At **sign-in** a laptop admits whichever device the
   browser's own prompt offers — this computer's synced copy, a phone over QR, a security key, or
   Proton Pass's extension on Chromium — and the anchors decide as always. At **creation** a laptop binds from its own password manager
@@ -166,10 +166,11 @@ it again before its HMAC sees it. The wallet never computes the MSK from `C` dir
 
 The wallet defines the label, the salt bytes, and the accepted-provider AAGUIDs once, in
 [`packages/core/src/constants/index.ts`](../../packages/core/src/constants/index.ts), with the salt
-pinned by core's own test. The web fronts (the wallet and the launch campaign) run the ceremony
+pinned by core's own test. The wallet runs the ceremony
 and the contextualization from [`@obsidion/passkey-web`](../../packages/passkey-web/README.md).
 The reduction exists twice: the SDK's `Fr`-typed `deriveMskFromPrfOutput`, which the wallet uses,
-and the package's Aztec-free `deriveMskFromPrf`, which the campaign uses; a shared fixture
+and the package's Aztec-free `deriveMskFromPrf`, which the launch campaign used and no consumer has
+called since the campaign closed; a shared fixture
 ([`mskPrfParity.json`](../../test/fixtures/mskPrfParity.json)) pins the two to
 the same vectors.
 
@@ -426,9 +427,7 @@ what, if anything, it opens; the device's own answer is still refused, except on
 sign-in, unlock and signature that sees it keeps USB, NFC and smart card as the credential's
 transports and, where this browser's record for it carries no list from creation, writes them
 beside the record as a best-effort hint. Never `ble`: Chrome reads it as the phone route and opens
-its own chooser again. When adopted material from a campaign hand-off includes the creation
-transports and this browser's record holds no creation list yet, the browser records that list as
-the credential's own, as it is, and needs no inference; a list already recorded stays. A signature
+its own chooser again. A signature
 sends a hardware key's transports so the browser's sheet opens on the key instead of asking where
 the passkey is; a synced passkey's signature sends nothing, so the copy on this device can answer. A
 signature steered by that inference that ends without an answer, for any reason, drops the
@@ -453,8 +452,8 @@ ceremony sequence and every decision in it from the package.
 ### Anchors on the web
 
 The passkey's public key is settled before any candidate is derived, because the address depends
-on it: the key comes from this browser's record for the credential, a hand-off's `pk`, the key
-registration installed on a candidate's L1 OxideAccount (when exactly one of the signature's two
+on it: the key comes from this browser's record for the credential, the keys a by-tag sign-in
+reads off the tag's L1 account, the key registration installed on a candidate's L1 OxideAccount (when exactly one of the signature's two
 candidates is installed there), or a second assertion that recovers it from the two signatures. Every candidate
 address below is then `deriveAccountAddress(msk, [key])` with that one key. A candidate is committed
 only when exactly one candidate is named by the first anchor tier that
@@ -467,21 +466,18 @@ passkey list (the r1 key registration installs, with the credential id as its me
 credential, not an L2 address, so it cannot anchor either; it only picks the signing key. Two candidates named is an ambiguity error; none is "no wallet found"; a probe that cannot
 answer aborts. In every non-answer during resolution nothing is committed and nothing is written. A
 nameless account has no Registry record and therefore opens only on a browser that already holds its
-record, through the campaign's own word on a hand-off it posted material for, or through
-account-service's claim ledger once its signup has claimed a tag — both below.
+record, or through account-service's claim ledger once its signup has claimed a tag (below).
 
-A campaign hand-off (`/claim/:handle?entry=passkey`) arrives before the deposit has registered the
-name, so the Registry has no record for either candidate. Its second anchor is the campaign's own
-word: the bridge material the campaign posts into the wallet's frame names the PRF slot it signed the
-user up under (`slot`, beside the candidates), and only the campaign origin can post that material,
-so the candidate at that slot is the account and the sibling is not. Nothing is sent to decide it. A
-Registry record still wins, and material naming no slot, expired material, or a ceremony's keys leave
-the decision to the ledger below.
+The launch campaign's hand-off (`/claim/:handle?entry=passkey`) closed with the campaign. Its
+material named the PRF slot the campaign signed the user up under. The wallet now accepts no
+hand-off: the campaign's hosts send every page to the wallet with only an invite and `utm_*` tags.
+A passkey the campaign made enters through `/enter` like any other passkey, and the anchors decide
+which account it opens.
 
-The last tier, for a hand-off and a sign-in at `/enter` alike, is account-service's claim
+The last tier is account-service's claim
 ledger. A signup files its tag claim under its bootstrap key when it reaches the deposit address,
-long before the registration lands on-chain, and the campaign reserves a tag through the same
-ledger, so a passkey whose signup claimed a tag and never registered is still named. The wallet asks
+long before the registration lands on-chain, and the launch campaign reserved its tags through the
+same ledger, so a passkey whose signup claimed a tag and never registered is still named. The wallet asks
 `POST /domain/reservation` about each candidate's key, signed by that key over a timestamped preimage
 the server refuses more than 300 seconds from its clock; a key with any claim anchors, whatever the
 claim's status or deadline, and none is absent. A claim row becomes eligible for account-service's
@@ -502,29 +498,14 @@ and its way on continues that signup at `/claim/<tag>?resume=1`. The tag is the 
 it names a claim; otherwise the user types it on the same confirm step a registered account uses,
 checked against the claimed name hashes, and the card follows. That check catches a mistyped
 tag, not a lying server: the hashes come from the same account-service. The re-check runs for any
-nameless account the campaign does not decide (a key it never saw, or the admission gate off), never
-in test mode, and it runs after the commit: a failure there leaves the account committed behind the
+nameless account, never in test mode, and it runs after the commit: a failure there leaves the account committed behind the
 network refusal, and its retry asks account-service again without another passkey prompt.
-
-The campaign's own "Use your passkey" runs the same slot rule (`@obsidion/passkey-web`): it derives
-a candidate per PRF slot and anchors the sign-in on its own admission record, signing in as the one
-candidate it has seen and refusing a passkey it has never seen — a wallet-created passkey enters the
-campaign only once the campaign holds a Registry anchor for it.
-
-The hand-off names the passkey with `cred` and `pk`. The wallet also accepts two optional hints the
-campaign does not send yet: `l2` (the L2 address it derived, `0x`-prefixed) and `pv=phone-v1` (the
-version of this slot rule). When `pv` matches and `l2` names one candidate, that candidate is probed first and alone; a hint naming
-neither, or a browser that already holds its own record for the passkey, leaves the set whole, and a
-narrowed pass that anchors nothing is retried over both candidates. The hint orders and narrows; it
-never anchors on its own.
-
-A reminder email's claim link hands off with `choose=1` instead of `cred`, `pk` and the sealed fragment: the link names a tag, not a passkey, and the passkey the campaign last saw may be another account's. The wallet then asks as `/enter?choose=1` does: a discoverable prompt that names no credential, with no answer from the session's key, this browser's recorded root or hand-off material. The anchors decide which account the picked passkey opens, and the claim server decides whether that account may claim the tag.
 
 "Find my passkey by tag" (`/enter`) is the same contract with a public hint. A sign-in prompt that
 closed without a passkey, or a passkey no anchor names, offers the tag; the wallet reads the tag's
 account on L1, takes the credential id from the metadata of its enrolled r1 key, and asks the browser
 for that one credential (`allowCredentials`) with its on-chain public key as the `pk` hint. Anyone
-can install any bytes as metadata on their own account, so the hint is checked like the hand-off's
+can install any bytes as metadata on their own account, so the hint is checked
 (the key must be one the assertion's signature recovers to, and must match this browser's own
 record when one exists) and then the usual anchors decide which account the passkey opens; the
 tag's own L2 address only words the refusal. The lookup and the prompt each run under the user's
@@ -571,7 +552,7 @@ laptop, that an iPhone in "request desktop site" mode and an Android tablet are 
 (their own passkey is refused at creation; another device or a security key is accepted), and on the
 synced-copy cells which device the browser's prompt offered first.
 
-The Safari mislabel correction has its own gate, pending: on a Mac Safari inside the 18.6–26 window with an iPhone on iCloud Keychain, (1) whether the signup sheet offers this Mac's own passkey; (2) a signup over QR with exactly one prompt, the environment record showing the phone provider's id, `hybrid` among the transports and a label other than `cross-platform`, and the stored slot `first`; (3) a sign-in in a fresh Chrome profile over QR that opens the same account with the recovery committed on `first`; (4) the same from the phone's own browser; (5) an uncached Safari sign-in over QR that opens the same account, with the first assertion's raw label; (6) a campaign hand-off whose material has expired, whose fallback assertion adopts the hinted account; (7) steps 2 to 5 again with 1Password, and with Google Password Manager, as the phone's provider; (8) on macOS Safari, the sign-in screen's two taps — a remembered account's row, and a typed tag's Login — each opening exactly one prompt, with no read between the tap and the prompt. Record Safari, macOS and iOS versions and the provider chosen on the phone. Cells not run are marked so. Steps 1, 2 and 7's signups no longer apply: a laptop Safari below 26 is refused before creating (Floors, below), since 18.6 was measured to return no PRF at creation and to label the follow-up assertion `platform`; the sign-in steps still do, for accounts made elsewhere.
+The Safari mislabel correction has its own gate, pending: on a Mac Safari inside the 18.6–26 window with an iPhone on iCloud Keychain, (1) whether the signup sheet offers this Mac's own passkey; (2) a signup over QR with exactly one prompt, the environment record showing the phone provider's id, `hybrid` among the transports and a label other than `cross-platform`, and the stored slot `first`; (3) a sign-in in a fresh Chrome profile over QR that opens the same account with the recovery committed on `first`; (4) the same from the phone's own browser; (5) an uncached Safari sign-in over QR that opens the same account, with the first assertion's raw label; (6) no longer applies: it tested the launch campaign's hand-off, which closed; (7) steps 2 to 5 again with 1Password, and with Google Password Manager, as the phone's provider; (8) on macOS Safari, the sign-in screen's two taps — a remembered account's row, and a typed tag's Login — each opening exactly one prompt, with no read between the tap and the prompt. Record Safari, macOS and iOS versions and the provider chosen on the phone. Cells not run are marked so. Steps 1, 2 and 7's signups no longer apply: a laptop Safari below 26 is refused before creating (Floors, below), since 18.6 was measured to return no PRF at creation and to label the follow-up assertion `platform`; the sign-in steps still do, for accounts made elsewhere.
 
 ---
 
@@ -933,7 +914,7 @@ on).
   `runPasskeyCreation` after the ceremony handed it a credential (a policy refusal, a follow-up
   prompt that closed or failed, the caller's own callback throwing, a caller that ended the attempt)
   calls `signalUnknownCredential` once, with the id that creation returned and no other. A failed
-  creation returns nothing, so no account, recovery record or hand-off names that credential. A
+  creation returns nothing, so no account or recovery record names that credential. A
   credential the ceremony could not decode never reaches the driver, so nothing asks for its
   removal. The call shows no prompt and is best effort:
   Chrome and Edge act on it for Google Password Manager and leave extension managers to decide,
@@ -953,7 +934,7 @@ Layer-2 divergence can yield a _wrong_ PRF, recovery does **not** trust the re-d
 1. One PRF-reading assertion returns **both** slot candidates (`candidatesFrom`): each slot is
    judged on its own, a malformed slot is dropped and a valid sibling kept, and an answer with
    neither is a hard stop.
-2. The passkey's **key set is settled** — from the record, a hand-off's `pk`, the keys the by-tag
+2. The passkey's **key set is settled** — from the record, the keys the by-tag
    read lists on the account, the key installed on a candidate's L1 account, or a second assertion
    ([above](#anchors-on-the-web)). The address depends on it, so this happens before any candidate
    is judged.
@@ -1136,7 +1117,7 @@ The SIPA checks nothing about the record before the operation runs: only the acc
   gate above is what discharges it.
 - **Layer-1 route dependence is handled by binding the slot to the reported route** and anchoring
   every read; a nameless account, which has no Registry record, has no chain anchor on a fresh
-  browser and stays openable only where its record is, through a configured campaign's record, or
+  browser and stays openable only where its record is, or
   through account-service's claim ledger while its tag claim is kept.
 - **Both PRF slots are consumed by the MSK design.** Neither output is a spare, route-stable secret
   for another purpose; a second key that must be independent of the MSK needs its own salt pair,
@@ -1173,7 +1154,6 @@ The SIPA checks nothing about the record before the operation runs: only the acc
 | Verify-before-commit selection over two candidates                                             | [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts)                                                                                                                                                                                                                          |
 | Backup passkey envelope (seal, open, metadata readers); the account's keys by tag              | [`passkeyEnvelope.ts`](../../packages/front-core/src/oxide/passkeyEnvelope.ts), [`passkeyCredentialByTag.ts`](../../packages/front-core/src/oxide/passkeyCredentialByTag.ts)                                                                                                                                        |
 | `AlphaAuthService` contract, pure `deriveAccountAddress(msk, [key])`                           | [`AlphaAuthService.ts`](../../packages/sdk/src/obsidion/alpha/auth/AlphaAuthService.ts), [`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)                                                                                                                                                     |
-| Campaign: creation and slot-rule sign-in over the shared drivers, Aztec-free reduction         | [`campaignAccount.ts`](../../packages/launch-campaign-web/src/registration/campaignAccount.ts)                                                                                                                                                                                                                        |
 
 ---
 

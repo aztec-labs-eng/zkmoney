@@ -4,7 +4,7 @@
  */
 import { act, type ReactNode } from "react"
 import type { Address } from "viem"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
 import {
@@ -16,7 +16,7 @@ import {
 } from "@obsidion/front-core"
 import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
-import { defaultConfig } from "../../support/page"
+import { defaultConfig, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
@@ -102,7 +102,6 @@ vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
 }))
 const reported = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: reported }))
-vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 import {
   MoveFundsSheet,
   sharesFor,
@@ -223,7 +222,7 @@ beforeEach(() => {
   reported.mockReset()
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = pageRoot(host)
   vi.useFakeTimers()
   state.quote.mockReset()
   state.move.mockReset()
@@ -921,7 +920,7 @@ describe("MoveFundsSheet, confirm step", () => {
     accept()
     expect(button("Confirm move").disabled).toBe(false)
     act(() => root.unmount())
-    root = createRoot(host)
+    root = pageRoot(host)
     await review()
     expect(termsBox()!.checked).toBe(false)
     expect(button("Confirm move").disabled).toBe(true)

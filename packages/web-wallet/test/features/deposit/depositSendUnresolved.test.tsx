@@ -1,13 +1,13 @@
 /** Guards: a hold is saved before approval, or refused; no reused address; no repeat payment. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
 import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
-import { testScreenings } from "../../support/page"
+import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const FIRST = `0x${"a1".repeat(20)}`
@@ -148,7 +148,7 @@ const dbs = testWalletDbs()
 const ROLLUP = sandboxProfile().shared.rollupVersion
 const openSaved = () => openWalletStore(ROLLUP, { persistent: true })
 
-const { activeNamespace, closeSession } = await import("../../../src/session/session")
+const { activeNamespace } = await import("../../../src/session/session")
 const { testCore } = await import("../../support/page")
 const { openTestSession } = await import("../../support/session")
 const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
@@ -163,7 +163,7 @@ beforeEach(
 )
 /** The address as discovery recorded it: its own casing, not the pool's. */
 const FIRST_RECORDED = FIRST.toUpperCase().replace("0X", "0x")
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("DepositScreen after an unresolved desktop send", () => {
   let container: HTMLDivElement
@@ -210,7 +210,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await act(async () => root.unmount())
     await closeWalletStore()
     await openSaved()
-    root = createRoot(container)
+    root = pageRoot(container)
     await render()
   }
   const openSheet = async (address = FIRST) => {
@@ -271,7 +271,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await closeWalletStore()
     await openSaved()
     // The session reads the database just opened.
-    closeSession()
+    closeTestSession()
     await openTestSession({
       capacity: capacityFake,
       wallet: {},
@@ -296,7 +296,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
   afterEach(async () => {
     dbs.onApply = undefined

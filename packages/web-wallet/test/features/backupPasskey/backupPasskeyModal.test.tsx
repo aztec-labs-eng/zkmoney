@@ -1,6 +1,6 @@
 /** Guards: only a one-key account whose reads allow it starts an add, and a pending one stays. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
@@ -116,7 +116,7 @@ import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { seedDeviceKeys, testCore } from "../../support/page"
+import { seedDeviceKeys, testCore, pageRoot } from "../../support/page"
 import {
   OWNER,
   createdRecord,
@@ -186,7 +186,7 @@ const flush = async (rounds = 1) => {
 async function mount(node = <PasskeysModal onClose={onClose} onAction={onAction} />) {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   await act(async () => {
     root.render(node)
   })

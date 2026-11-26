@@ -9,7 +9,7 @@ import {
 } from "@obsidion/web-ds"
 import cancelArt from "../../../assets/contacts/cancel-request.webp"
 import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, fireEvent } from "../../../lib/analytics"
+import { failureCode, useAnalytics } from "../../../lib/analytics"
 import { l2TxUrl } from "../../../lib/explorer"
 import { rowTimestamp, shortAddr, usdBalance } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
@@ -99,6 +99,7 @@ export function RequestDetailModal({
   onRemind?: () => void
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const [row, setRow] = useState<PaymentRequest>()
   const [step, setStep] = useState<"detail" | "confirm" | "cancelled">(initialStep)
   const [busy, setBusy] = useState(false)
@@ -145,7 +146,10 @@ export function RequestDetailModal({
       else onClose()
       setStep("detail")
     } catch (cause) {
-      fireEvent("action_failed", { action: "contact:request-cancel", code: failureCode(cause) })
+      analytics.fireEvent("action_failed", {
+        action: "contact:request-cancel",
+        code: failureCode(cause),
+      })
       showReportableError(cause, "contact:request-cancel")
     } finally {
       setBusy(false)

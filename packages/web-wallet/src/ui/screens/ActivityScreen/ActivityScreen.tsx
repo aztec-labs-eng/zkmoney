@@ -18,7 +18,7 @@ import { useStore } from "@obsidion/front-core/react"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
-import { isDemoMode } from "../../../dev/demoFlag"
+import { useDemoMode } from "../../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { NonContactRequestsEntry } from "../../../features/requests/NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
@@ -86,12 +86,13 @@ export function ActivityScreen() {
 }
 
 function Activity({ pages }: { pages: TransferPages }) {
+  const demoMode = useDemoMode()
   const { feed, chainName } = useActivityHost()
   const { transfers, reads, page: sessionPage } = useSession()
   const page = useStore(pages.rows)
   const items = pagedItems(feed.items, page)
   const walletToken =
-    useWalletToken() ?? (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
+    useWalletToken() ?? (import.meta.env.DEV && demoMode.active() ? DEMO_WALLET_TOKEN : undefined)
   const navigate = useNavigate()
   const savings = useSearchParams()[0].get("account") === "savings"
   const [filter, setFilter] = useState<ActivityFilter>("All")

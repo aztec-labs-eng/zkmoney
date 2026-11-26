@@ -1,9 +1,10 @@
 import { createPace } from "@obsidion/core/cadence"
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import { setIdentity } from "../../../support/identity"
+import { closeTestSession, pageRoot } from "../../../support/page"
 
 const m = vi.hoisted(() => ({
   zk: { fee: vi.fn(), run: vi.fn() },
@@ -124,18 +125,17 @@ const tick = () =>
 beforeEach(() => {
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = pageRoot(host)
 })
 
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
   // After the unmount: a mounted screen reads the session as it renders.
-  closeSession()
+  closeTestSession()
 })
 
 const { openTestSession } = await import("../../../support/session")
-const { closeSession } = await import("../../../../src/session/session")
 let session: ReturnType<typeof openTestSession>
 // The account's lines: the listed holdings only.
 beforeEach(async () => {

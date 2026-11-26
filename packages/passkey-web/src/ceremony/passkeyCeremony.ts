@@ -687,13 +687,16 @@ function notify(hook: PasskeyRequestHook | undefined, signal: () => PasskeyReque
   }
 }
 
-/** How long the browser held each rejected request, keyed by the error the ceremony threw for it. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const heldFor = new WeakMap<object, number>()
+/**
+ * How long the browser held the rejected request an error came from: a non-enumerable symbol
+ * property of the error the ceremony threw, which may be the browser's own.
+ */
+const HELD_MS = Symbol("requestHeldMs")
 
 /** Records how long the browser held the request `error` came from; a non-object records nothing. */
 export function recordRequestHeld(error: unknown, heldMs: number): void {
-  if (typeof error === "object" && error !== null) heldFor.set(error, heldMs)
+  if (typeof error === "object" && error !== null)
+    Reflect.defineProperty(error, HELD_MS, { value: heldMs, configurable: true })
 }
 
 /**
@@ -701,7 +704,9 @@ export function recordRequestHeld(error: unknown, heldMs: number): void {
  * error no request threw. Waits before the issue, for the tab or for focus, are not counted.
  */
 export function requestHeldMs(error: unknown): number | undefined {
-  return typeof error === "object" && error !== null ? heldFor.get(error) : undefined
+  return typeof error === "object" && error !== null
+    ? (Reflect.getOwnPropertyDescriptor(error, HELD_MS)?.value as number | undefined)
+    : undefined
 }
 
 /** A refusal held shorter than this came back before any prompt could have opened. */

@@ -1,8 +1,9 @@
 /** Guards: the unlock gate hides the wallet surface while the account record is unread. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { leaveTestPage } from "../../support/page"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -38,12 +39,13 @@ beforeEach(async () => {
   vi.resetModules()
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = (await import("../../support/page")).pageRoot(container)
 })
 
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  leaveTestPage()
 })
 
 describe("UnlockGate", () => {

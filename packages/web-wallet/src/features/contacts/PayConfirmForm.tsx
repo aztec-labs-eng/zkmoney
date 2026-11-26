@@ -2,8 +2,7 @@ import { ConfirmationSheetDetailRow, Icon, PrimaryGradientButton } from "@obsidi
 import { usd } from "../../ui/format"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { useCurrentOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
-import { useStore } from "@obsidion/front-core/react"
-import { openedSession } from "../../session/session"
+import { useOpenSession } from "../../session/session"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import balanceCopy from "../../ui/balance.copy"
@@ -35,7 +34,7 @@ export function PayConfirmForm({
   payee?: { tag: string; savesContact: boolean }
   onConfirm: () => void
 }) {
-  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(isSend)
   // A send waits for this session's balance read; paying a request opens here.
   const checking = isSend && balanceUnconfirmed
