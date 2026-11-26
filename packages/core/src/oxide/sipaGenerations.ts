@@ -1,14 +1,25 @@
 // A deployment can replace its SIPA contracts in place. Each address a wallet handed out commits to the set it was
-// derived under, so the wallet keeps every set: the entry's own, then the ones its `revisions` record.
+// derived under, so the wallet keeps every set: the entry's own, then the ones its `revisions` record. A set from
+// before the per-intent factories (one `sipaFactory` for every intent) is not derivable and is not kept.
 
 import type { OxideEnvTuple, SipaGeneration } from "../types/index.js"
 import { L1_ADDRESS } from "./address.js"
+import type { SipaIntentName } from "./deployment.js"
+
+const FACTORY_FIELDS = {
+  "deposit": "depositSIPAFactory",
+  "registration": "registrationSIPAFactory",
+  "add-passkey": "addPasskeySIPAFactory",
+} as const satisfies Record<SipaIntentName, keyof SipaGeneration>
 
 const FIELDS = [
-  "sipaFactory",
+  "depositSIPAFactory",
+  "registrationSIPAFactory",
+  "addPasskeySIPAFactory",
   "forwardingTable",
   "depositSIPAImplementation",
   "registrationSIPAImplementation",
+  "addPasskeySIPAImplementation",
   "depositSubsidy",
 ] as const
 
@@ -23,8 +34,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function generationOf(state: State): SipaGeneration | undefined {
-  if (!state.sipaFactory) return undefined
-  const generation: SipaGeneration = { sipaFactory: state.sipaFactory }
+  if (!state.depositSIPAFactory) return undefined
+  const generation: SipaGeneration = { depositSIPAFactory: state.depositSIPAFactory }
   for (const field of FIELDS) if (state[field]) generation[field] = state[field]
   return generation
 }
@@ -69,8 +80,8 @@ function undo(
 
 /**
  * The SIPA sets earlier publishes of `entry` served, newest first. A revision lists only the values the next publish
- * overwrote or removed, so each set is rebuilt by undoing the revisions from the entry back. A malformed revision ends
- * that: the sets after it stand, and the older ones are unknown.
+ * overwrote or removed, so each set is rebuilt by undoing the revisions from the entry back. A malformed revision, or
+ * one that restores the single `sipaFactory`, ends that: the sets after it stand, and the older ones are not kept.
  */
 export function parsePriorSipaGenerations(
   entry: Record<string, unknown>,
@@ -93,7 +104,9 @@ export function parsePriorSipaGenerations(
   const prior: SipaGeneration[] = []
   let newerMs = updatedMs
   for (let i = revisions.length - 1; i >= 0; i--) {
-    const undone = undo(state, revisions[i], newerMs, bridgeId)
+    const revision: unknown = revisions[i]
+    if (isRecord(revision) && "sipaFactory" in revision) break
+    const undone = undo(state, revision, newerMs, bridgeId)
     if (!undone) {
       console.warn(`[oxide] manifest revisions[${i}] is malformed; older SIPA sets are unknown`)
       break
@@ -113,25 +126,28 @@ export function sipaGenerations(tuple: OxideEnvTuple): SipaGeneration[] {
   return [...(current ? [current] : []), ...(tuple.priorSipaGenerations ?? [])]
 }
 
-/**
- * The set a SIPA was derived under, by its factory and table. Sets sharing both differ in an implementation, which
- * then decides.
- */
+/** The factory that deploys a SIPA of `intent` in `set`. */
+export function sipaFactoryOf(
+  set: Partial<Pick<SipaGeneration, (typeof FACTORY_FIELDS)[SipaIntentName]>>,
+  intent: SipaIntentName,
+): string | undefined {
+  return set[FACTORY_FIELDS[intent]]
+}
+
+/** The intent whose SIPAs `factory` deploys in `set`. */
+export function sipaIntentOfFactory(
+  set: Partial<Pick<SipaGeneration, (typeof FACTORY_FIELDS)[SipaIntentName]>>,
+  factory: string,
+): SipaIntentName | undefined {
+  return (Object.keys(FACTORY_FIELDS) as SipaIntentName[]).find((intent) =>
+    same(set[FACTORY_FIELDS[intent]], factory),
+  )
+}
+
+/** The set whose factory deployed a SIPA. Each factory clones one implementation, so it alone decides. */
 export function sipaGenerationOf(
   tuple: OxideEnvTuple,
-  origin: { sipaFactory: string; forwardingTable?: string; implementation?: string },
+  sipaFactory: string,
 ): SipaGeneration | undefined {
-  const matches = sipaGenerations(tuple).filter(
-    (generation) =>
-      same(generation.sipaFactory, origin.sipaFactory) &&
-      (origin.forwardingTable === undefined ||
-        same(generation.forwardingTable, origin.forwardingTable)),
-  )
-  return (
-    matches.find(
-      (generation) =>
-        same(generation.depositSIPAImplementation, origin.implementation) ||
-        same(generation.registrationSIPAImplementation, origin.implementation),
-    ) ?? matches[0]
-  )
+  return sipaGenerations(tuple).find((generation) => !!sipaIntentOfFactory(generation, sipaFactory))
 }

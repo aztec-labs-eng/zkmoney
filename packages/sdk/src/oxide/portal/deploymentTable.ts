@@ -3,7 +3,7 @@
  * caller re-reads the table rather than keeping it for the life of a deposit.
  */
 import type { Address, PublicClient } from "viem"
-import { OxidePortalAbi, readForwardingTableRow, SipaIntent } from "@oxide/l1-contracts"
+import { OxidePortalAbi, readForwardingTableRow } from "@oxide/l1-contracts"
 import {
   SIPA_INTENT_NAMES,
   type OxideBridge,
@@ -14,19 +14,8 @@ import {
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 
-const SIPA_INTENTS: Record<SipaIntentName, SipaIntent> = {
-  "deposit": SipaIntent.Deposit,
-  "registration": SipaIntent.Registration,
-  "add-passkey": SipaIntent.AddPasskey,
-}
-
-/** The factory intent of a row intent. */
-export function sipaIntentOf(intent: SipaIntentName): SipaIntent {
-  return SIPA_INTENTS[intent]
-}
-
 /**
- * Every token's row: each intent's terms and the portal's cap. Bridges sharing a token are candidates for its row, and
+ * Every token's row: the terms of each intent's factory and the portal's cap. Bridges sharing a token are candidates for its row, and
  * the portal the row names picks one. A token the table lists for no intent has no row, and neither has one it routes
  * to a portal no candidate names: the manifest and the table disagree, and offering it would sweep into a portal no
  * bridge names. A failed read still throws.
@@ -44,8 +33,11 @@ export async function readDeploymentTable(
     const token = bridge.underlying.toLowerCase()
     candidates.set(token, [...(candidates.get(token) ?? []), bridge])
   }
+  const factories = deployment.sipaFactories ?? {}
   const read = await Promise.all(
-    [...candidates.values()].map((bridges) => readTokenRow(client, forwardingTable, bridges)),
+    [...candidates.values()].map((bridges) =>
+      readTokenRow(client, forwardingTable, factories, bridges),
+    ),
   )
   const rows = read.flatMap((entry) => (entry ? [entry.row] : []))
   const beneficiary = read.find((entry) => entry?.beneficiary)?.beneficiary
@@ -55,18 +47,22 @@ export async function readDeploymentTable(
 async function readTokenRow(
   client: PublicClient,
   forwardingTable: Address,
+  factories: Partial<Record<SipaIntentName, string>>,
   candidates: readonly OxideBridge[],
 ): Promise<{ row: OxideTableRow; beneficiary: Address } | undefined> {
   const token = candidates[0]!.underlying
   const reads = await Promise.all(
-    SIPA_INTENT_NAMES.map((intent) =>
-      readForwardingTableRow(
-        client as never,
-        forwardingTable,
-        token as Address,
-        SIPA_INTENTS[intent],
-      ),
-    ),
+    SIPA_INTENT_NAMES.map((intent) => {
+      const factory = factories[intent]
+      return factory
+        ? readForwardingTableRow(
+            client as never,
+            forwardingTable,
+            token as Address,
+            factory as Address,
+          )
+        : undefined
+    }),
   )
   const routed = reads.flatMap((row) => (row ? [row] : []))
   if (!routed.length) return undefined

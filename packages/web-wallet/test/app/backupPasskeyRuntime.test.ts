@@ -699,7 +699,9 @@ describe("the funding", () => {
     fakes.store = store
     fakes.client = { getBlockNumber: async () => 99n, chain: { id: 11155111 } }
     fakes.tuple = {
-      factory: addr(0xfa),
+      addPasskeySIPAFactory: addr(0xfa),
+      forwardingTable: addr(0xfb),
+      rollupVersion: 6n,
       token: addr(0xd4),
       portal: addr(0x90),
       operationExecutor: addr(0x0e),
@@ -870,7 +872,13 @@ describe("the funding", () => {
 })
 
 describe("the stranded deposit's recovery", () => {
-  const tuple = { factory: addr(0xfa), token: addr(0xd4), portal: addr(0x90) }
+  const tuple = {
+    addPasskeySIPAFactory: addr(0xfa),
+    forwardingTable: addr(0xfb),
+    rollupVersion: 6n,
+    token: addr(0xd4),
+    portal: addr(0x90),
+  }
   const secretKey = new Fr(5n)
   // The account the bootstrap key predicts under the factory the recovery checks.
   const owner = predictAccountAddressLocally(

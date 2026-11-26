@@ -14,7 +14,6 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { FunctionSelector } from "@aztec-labs/stdlib/abi"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import {
-  SipaIntent,
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
   predictSIPA,
@@ -533,7 +532,6 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
             resolverOperator: l1Account(),
           },
           fee: 5n * 10n ** 17n,
-          beneficiary: l1Account(),
           recipientCommitment: resolution.recipientHash.toString() as Hex,
           namePortalRecipient: toHex(fpc.fpcAddress.toBuffer(), { size: 32 }),
         }
@@ -542,19 +540,12 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           implementation: l1Deployment.registrationSIPAImplementation,
           intentHash: keccak256(intentData),
           recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
-          rollupVersion: sandbox.rollupVersion,
           resweepable: false,
-          forwardingTable: l1Deployment.forwardingTable,
         }
         const sipaAddress = await predictSIPA(
           publicClient,
-          l1Deployment.sipaFactory,
-          sipaArgs.implementation,
-          sipaArgs.intentHash,
-          sipaArgs.recoveryCommitment,
-          sipaArgs.rollupVersion,
-          sipaArgs.resweepable,
-          sipaArgs.forwardingTable,
+          l1Deployment.registrationSIPAFactory,
+          sipaArgs,
         )
         return { sipaAddress, sipaArgs, intentData, messageSecret: resolution.messageSecret }
       }
@@ -567,8 +558,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           intentHash: sipa.sipaArgs.intentHash,
           sipa: sipa.sipaAddress,
           deployed: false,
-          sipaFactory: l1Deployment.sipaFactory,
-          intent: SipaIntent.Registration,
+          sipaFactory: l1Deployment.registrationSIPAFactory,
           deployArgs: sipa.sipaArgs,
           intentData: sipa.intentData,
           proofs: encodeRegistrationProofs({
@@ -583,9 +573,12 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
               signature: await sign("terms"),
             },
             r1Install: {
-              qx: keccak256(toBytes("qx")),
-              qy: keccak256(toBytes("qy")),
-              metadata: toHex("voucher-batch-credential"),
+              keys: [
+                {
+                  key: { qx: keccak256(toBytes("qx")), qy: keccak256(toBytes("qy")) },
+                  metadata: toHex("voucher-batch-credential"),
+                },
+              ],
               signature: await sign("install"),
             },
           }),

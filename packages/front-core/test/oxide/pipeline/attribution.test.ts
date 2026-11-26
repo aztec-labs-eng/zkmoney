@@ -4,7 +4,18 @@ import { describe, expect, it } from "vitest"
 import { getAddress, type Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isStuckSweep, STUCK_SWEEP_MS } from "../../../src/core/services/deposits/sipaStuck"
-import { DAI, FEE, FUNDER, pipelineWorld, PORTAL, salt, TABLE, TUPLE, USDC } from "./world"
+import {
+  DAI,
+  DEPOSIT_FACTORY,
+  FEE,
+  FUNDER,
+  pipelineWorld,
+  PORTAL,
+  salt,
+  TABLE,
+  TUPLE,
+  USDC,
+} from "./world"
 
 const ONE = 10n ** 18n
 const SESSION_WALLET = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -146,17 +157,18 @@ describe("derivation", () => {
     expect(await w.records()).toEqual([])
   })
 
-  it("reads the factory's deposit pointer on every pass, and again after a failed read", async () => {
+  it("reads the deposit factory's implementation on every pass, and again after a failed read", async () => {
     const w = await pipelineWorld()
     await w.announced(1)
     let failures = 1
-    w.l1.failing = (c) => c.fn === "implementationFor" && failures-- > 0
+    const read = { fn: "IMPLEMENTATION", to: DEPOSIT_FACTORY.toLowerCase() }
+    w.l1.failing = (c) => c.fn === read.fn && c.to === read.to && failures-- > 0
 
     await expect(w.scan()).rejects.toThrow()
     await expect(w.scan()).resolves.toMatchObject({ discovered: 1 })
     await w.scan()
 
-    expect(w.l1.count({ fn: "implementationFor" })).toBe(3)
+    expect(w.l1.count(read)).toBe(3)
   })
 })
 

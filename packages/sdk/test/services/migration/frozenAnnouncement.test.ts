@@ -83,7 +83,11 @@ async function fixture() {
     },
     directDepositClaimed: async () => chain.claimed,
     destinationAsset: addr("55"),
-    destination: { portal: ROUTE.destinationPortal, factory: addr("fa"), rollupVersion: 5n },
+    destination: {
+      portal: ROUTE.destinationPortal,
+      depositSIPAFactory: addr("fa"),
+      rollupVersion: 5n,
+    },
     selfResolver,
     token: { methods: { notify_sipa_recipient: () => interaction("notify_sipa_recipient") } },
     broadcaster: {

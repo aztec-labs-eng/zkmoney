@@ -17,7 +17,6 @@ import { computeSiloedDepositMessageNullifier } from "@oxide/oxide-lib/deposit_m
 import {
   encodeDeploySIPA,
   encodeRegistrationProofs,
-  encodeLegacyRegistrationProofs,
   encodeSweep,
   type DomainAuthArg,
   type R1InstallArg,
@@ -527,7 +526,7 @@ export function buildRegistrationSweepCall(params: {
   sipaFactory: Address
   sipa: Address
   /** The registration SIPA's create2 deploy args; its `intentHash` is `keccak256(registrationData)`. */
-  deployArgs: SipaSweepDeployArgs
+  deployArgs: SipaDeployArgs
   /** ABI-encoded registration intent — the sweep's revealed `intentData`. */
   registrationData: Hex
   consentSig: Hex
@@ -551,9 +550,7 @@ export function buildRegistrationSweepCall(params: {
       token: params.token,
       relayer: params.relayer,
       intentData: params.registrationData,
-      proofs: ("recoveryAddress" in params.deployArgs
-        ? encodeLegacyRegistrationProofs
-        : encodeRegistrationProofs)({
+      proofs: encodeRegistrationProofs({
         consentSig: params.consentSig,
         bootstrap: params.bootstrap,
         domainAuth: params.domainAuth,

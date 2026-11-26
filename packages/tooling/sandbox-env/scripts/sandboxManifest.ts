@@ -156,7 +156,11 @@ export type OxideSandboxOutputs = {
   accountMetadataRegistry: string
   accountFactory: string
   paymaster: string
-  sipaFactory: string
+  /** The SIPA factory of each intent. Each pins `forwardingTable`. */
+  depositSIPAFactory: string
+  registrationSIPAFactory: string
+  addPasskeySIPAFactory: string
+  /** Predicts deposit SIPAs on `depositSIPAFactory`. */
   sipaResolver: string
   resolverProofVerifier: string
   zkTranscriptLib?: string
@@ -166,13 +170,13 @@ export type OxideSandboxOutputs = {
   frozenDepositsRefundVerifier?: string
   unprocessedDepositRefundVerifier?: string
   portal: string
-  /** The table every SIPA of this generation commits to, and the token registrations settle in. */
+  /** The table the SIPA factories pin, and the token registrations settle in. */
   forwardingTable: string
   feeToken: string
-  /** The blessed implementations this generation's SIPA addresses commit to. A consumer derives
-   *  against these, never against a live factory read. */
+  /** The implementation each factory clones. */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
+  addPasskeySIPAImplementation?: string
   depositSubsidy: string
   withdrawalSubsidy: string
   proverSubsidy: string
@@ -304,12 +308,13 @@ export function sandboxDeployment(
     gitSha: FULL_SHA.test(gitSha) ? gitSha : "0".repeat(40),
     rollupVersion: outputs.rollupVersion,
     chainId: meta.chainId,
-    // The deployed factory recovers through accounts; after a roll the relayer keeps serving a
+    // The deployed factories recover through accounts; after a roll the relayer keeps serving a
     // retired entry only when it names the L1-operation protocol.
     sipaRecoveryProtocol: "account",
     withdrawalProtocol: "l1-operation",
     ...optional("depositSIPAImplementation", outputs.depositSIPAImplementation),
     ...optional("registrationSIPAImplementation", outputs.registrationSIPAImplementation),
+    ...optional("addPasskeySIPAImplementation", outputs.addPasskeySIPAImplementation),
     l2Broadcaster: outputs.l2Broadcaster,
     enclaveUrl: meta.enclaveUrl,
     pcr0: bareHex(meta.pcr0, 96),
@@ -341,7 +346,9 @@ export function sandboxDeployment(
     accountMetadataRegistry: outputs.accountMetadataRegistry,
     ...optional("registrationController", outputs.registrationController),
     namePortal: outputs.namePortal ?? ZERO_L1,
-    sipaFactory: outputs.sipaFactory,
+    depositSIPAFactory: outputs.depositSIPAFactory,
+    registrationSIPAFactory: outputs.registrationSIPAFactory,
+    addPasskeySIPAFactory: outputs.addPasskeySIPAFactory,
     sipaResolver: outputs.sipaResolver,
     resolverProofVerifier: outputs.resolverProofVerifier,
     zkTranscriptLib: outputs.zkTranscriptLib ?? ZERO_L1,

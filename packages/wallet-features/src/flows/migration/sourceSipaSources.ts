@@ -153,12 +153,11 @@ export async function sourceSipaSources(o: SourceSipaSearch) {
     }))
   } else {
     const synced = await pxeSipaEvents({ ...o, chain })
-    const { deriveStealthKey, deriveRefundableSipaSources } = o.derivation ?? FRONT_CORE_DERIVATION
+    const { deriveRefundableSipaSources } = o.derivation ?? FRONT_CORE_DERIVATION
     recipient = synced.recipient
     announced = await deriveRefundableSipaSources({
       events: synced.events,
       recipientL2Address: recipient,
-      stealthPublicKey: deriveStealthKey(o.masterSecret).publicKey,
       tuple,
       recoveryAccount: await sipaRecoveryAccount(o),
     })

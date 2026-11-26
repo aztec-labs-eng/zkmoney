@@ -1,8 +1,8 @@
 /**
- * A registration's terms: what a claim states, the stored quote, and the schedule and fee
- * beneficiary the deployment's registry names on L1.
+ * A registration's terms: what a claim states, the stored quote, and the schedule the
+ * deployment's registry names on L1.
  */
-import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@obsidion/core/errors"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { requireTupleField, type RegistrationFacts } from "./registrationFacts"
@@ -161,43 +161,6 @@ export async function scheduleSource(
     }),
   )
   return controller && controller !== zeroAddress ? controller : registry
-}
-
-const BENEFICIARY_ABI = parseAbi([
-  "function beneficiaries(uint256) view returns (address)",
-  "function nextBeneficiaryId() view returns (uint256)",
-])
-
-/**
- * The fee beneficiary a registration commits to, by address: the intent commits the funder itself
- * and the sweep pays exactly that funder. The configured id is per-deployment:
- * `RegistrationController` seeds only id 0 at construction and every later one needs an explicit
- * `addBeneficiary`, so a baked-in id can name an entry a given deployment never allowlisted — and
- * the sweep then reverts permanently, after the user has already deposited. Prefer the configured
- * id's address when the chain has it, else the newest allowlisted one; with none the registration
- * cannot be priced.
- */
-export async function resolveBeneficiary(
-  page: RegistrationFacts,
-  preferred: number,
-): Promise<Address> {
-  const client = page.chain.l1Client()
-  const source = await scheduleSource(page, client)
-  const read = (fn: "beneficiaries" | "nextBeneficiaryId", args?: readonly [bigint]) =>
-    client.readContract({
-      address: source,
-      abi: BENEFICIARY_ABI,
-      functionName: fn,
-      args: args as never,
-    })
-  const at = (await read("beneficiaries", [BigInt(preferred)])) as Address
-  if (at && at !== zeroAddress) return at
-  const next = (await read("nextBeneficiaryId")) as bigint
-  if (next > 0n) {
-    const newest = (await read("beneficiaries", [next - 1n])) as Address
-    if (newest && newest !== zeroAddress) return newest
-  }
-  throw new WalletError("registration.noBeneficiary")
 }
 
 /** The deployment's on-chain default schedule, the amounts a terms-less deposit must cover. */

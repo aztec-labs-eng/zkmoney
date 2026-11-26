@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * Earlier SIPA sets: a deployment that replaced its factory, table and implementations still holds
- * the addresses handed out under the set before. Discovery reads an event's address under each one.
+ * Earlier SIPA sets: a deployment that replaced its factories and table still holds the addresses
+ * handed out under the set before. Discovery reads an event's address under each one.
  */
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
@@ -13,6 +13,7 @@ import {
   pipelineWorld,
   PORTAL,
   RECIPIENT,
+  REGISTRATION_FACTORY,
   salt,
   TUPLE,
   type PipelineWorld,
@@ -22,7 +23,7 @@ const ONE = 10n ** 18n
 const OLD_FACTORY = "0x00000000000000000000000000000000000001f1" as Address
 const OLD_TABLE = "0x00000000000000000000000000000000000001f2" as Address
 const OLD_IMPL = "0x00000000000000000000000000000000000001f3" as Address
-/** A clone of the earlier factory under an implementation the manifest does not list. */
+/** A clone the earlier factory vouches for, under an implementation the manifest does not list. */
 const UNLISTED_IMPL = "0x00000000000000000000000000000000000001f4" as Address
 /** The earlier table's deposit fee, unlike the current one's. */
 const OLD_FEE = 3n * 10n ** 17n
@@ -30,15 +31,20 @@ const OLD_FEE = 3n * 10n ** 17n
 const REPLACED: OxideEnvTuple = {
   ...TUPLE,
   priorSipaGenerations: [
-    { sipaFactory: OLD_FACTORY, forwardingTable: OLD_TABLE, depositSIPAImplementation: OLD_IMPL },
+    {
+      depositSIPAFactory: OLD_FACTORY,
+      forwardingTable: OLD_TABLE,
+      depositSIPAImplementation: OLD_IMPL,
+    },
   ],
 }
 
 /** The earlier set's factory and table on the chain, answering for themselves. */
 function earlierSet(w: PipelineWorld) {
   const factory = w.l1.contract(OLD_FACTORY, "factory")
+  factory.implementation = OLD_IMPL
   const table = w.l1.contract(OLD_TABLE, "table")
-  table.row(DAI, 1, { portal: w.l1.contracts.portals[0]!, sweepTip: OLD_FEE })
+  table.row(DAI, OLD_FACTORY, { portal: w.l1.contracts.portals[0]!, sweepTip: OLD_FEE })
   return { factory, table }
 }
 
@@ -156,7 +162,7 @@ describe("earlier SIPA sets", () => {
     const w = await pipelineWorld()
     const { factory } = earlierSet(w)
     const sipa = await earlierAddress(w, 1)
-    factory.intentOf.set(sipa.address.toLowerCase(), 1)
+    factory.sipas.add(sipa.address.toLowerCase())
     await w.pass()
     w.pay(sipa.address, ONE)
     w.sweep(sipa, 7n)
@@ -204,7 +210,7 @@ describe("earlier SIPA sets", () => {
       forwardingTable: OLD_TABLE,
       implementation: UNLISTED_IMPL,
     })
-    factory.intentOf.set(clone.address.toLowerCase(), 1)
+    factory.sipas.add(clone.address.toLowerCase())
     w.l1.head += 1000n
     w.pay(sipa.address, ONE)
     w.pay(clone.address, ONE, DAI, w.l1.head - 600n)
@@ -233,7 +239,7 @@ describe("earlier SIPA sets", () => {
       forwardingTable: OLD_TABLE,
       implementation: OLD_IMPL,
     })
-    factory.intentOf.set(earlier.address.toLowerCase(), 1)
+    factory.sipas.add(earlier.address.toLowerCase())
     w.pay(earlier.address, ONE)
     w.sweep(earlier, 8n)
 
@@ -270,15 +276,16 @@ describe("earlier SIPA sets", () => {
     await w.saved(await w.announced(2), { phase: "broadcast", observedFrom })
     const failing = await w.derive(salt(1))
     await w.saved(failing, { phase: "broadcast", intent: "registration", observedFrom })
-    const registration = w.l1.implementations.get(2)!
-    w.l1.implementations.delete(2)
+    const registrations = w.l1.factory(REGISTRATION_FACTORY)
+    const registration = registrations.implementation
+    registrations.implementation = undefined
 
     await w.scan(scan)
     const backfill = w.l1.calls.find((c) => c.range)!.range![0]
     expect(await w.get(failing.address)).toMatchObject({ rescanFrom: backfill.toString() })
     expect(await w.db.get(sipaSetsKey(RECIPIENT.toString()))).toBeDefined()
 
-    w.l1.implementations.set(2, registration)
+    registrations.implementation = registration
     const cursor = (await w.cursor())!
     w.l1.head += 1n
     w.l1.calls.length = 0
@@ -291,7 +298,7 @@ describe("earlier SIPA sets", () => {
     const w = await pipelineWorld()
     const { factory } = earlierSet(w)
     const clone = await earlierAddress(w, 1, UNLISTED_IMPL)
-    factory.intentOf.set(clone.address.toLowerCase(), 1)
+    factory.sipas.add(clone.address.toLowerCase())
     w.pay(clone.address, ONE)
     w.sweep(clone, 7n)
 

@@ -328,11 +328,16 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       "oxide manifest lacks namePortal — ClaimFPC's registration rail would admit no one",
     )
   }
-  // Registrations settle fees only to a listed beneficiary, and only the NameRegistry owner lists
-  // one. An unlisted funder stops the deploy here, before any transaction or envelope write.
+  // Registrations pay their fee to the forwarding table's beneficiary, which only the table owner
+  // sets. Another beneficiary stops the deploy here, before any transaction or envelope write.
+  if (!oxideTuple.forwardingTable) {
+    throw new Error(
+      "oxide manifest lacks forwardingTable — its beneficiary takes registration fees",
+    )
+  }
   await ensureFunderBeneficiary({
     l1RpcUrl: env.l1RpcUrl,
-    nameRegistry: oxideRegistry as Address,
+    forwardingTable: oxideTuple.forwardingTable as Address,
     fpcFunder: oxideTuple.fpcFunder,
   })
   const accountFactory = requireManifestFactory(oxideTuple.accountFactory)

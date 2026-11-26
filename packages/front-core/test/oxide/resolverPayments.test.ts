@@ -111,8 +111,6 @@ async function resolverHandsOut(d: ResolverDeployment, day: number, nonce: numbe
     implementation: EthAddress.fromString(d.implementation),
     intentHash: Buffer.from(intentHash.slice(2), "hex"),
     recoveryCommitment: deriveRecoveryCommitment(salt, EthAddress.fromString(d.recoveryAccount)),
-    forwardingTable: EthAddress.fromString(d.forwardingTable),
-    rollupVersion: d.rollupVersion,
     resweepable: true,
   })
   return { address: address.toString().toLowerCase(), salt, recipientCommitment, intentHash }
@@ -243,7 +241,7 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
 describe("readResolverDeployments", () => {
   const daiTuple = {
     portal: DAI_PORTAL,
-    sipaFactory: DAI_FACTORY,
+    depositSIPAFactory: DAI_FACTORY,
     forwardingTable: DAI_TABLE,
     accountFactory: ACCOUNT_FACTORY,
     accountMetadataRegistry: REGISTRY,
@@ -251,7 +249,7 @@ describe("readResolverDeployments", () => {
   const susdsTuple = {
     ...daiTuple,
     portal: SUSDS_PORTAL,
-    sipaFactory: SUSDS_FACTORY,
+    depositSIPAFactory: SUSDS_FACTORY,
     forwardingTable: SUSDS_TABLE,
   }
   const sources: ResolverDeploymentSource[] = [

@@ -42,7 +42,6 @@ export const pendingRecord = (
   l1ChainId: 11155111,
   sipaAddress: SIPA,
   fee: String(RANDOM.fee),
-  beneficiary: "0x00000000000000000000000000000000000000b5",
   depositToken: TOKEN,
   broadcast: true,
   phase: "awaiting_deposit",

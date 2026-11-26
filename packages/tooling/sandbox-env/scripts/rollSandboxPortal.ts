@@ -12,8 +12,8 @@
  * sweeps into B). Does NOT restart mock-oxide-tee (its keys stay registered on A's TeeRegistry).
  *
  * Fund notes on A *before* this runs — fund-asserted / fund-sipa read the pinned tuple. A's stack must
- * be deployed at the current oxide pin: its SIPA factory is adopted as is, and one from before the
- * add-passkey intent cannot bless B's add-passkey implementation.
+ * be deployed at the current oxide pin: B adopts its shared contracts, which a stack from before the
+ * per-intent SIPA factories does not have.
  *
  * Usage: pnpm oxide:sandbox:roll-portal [--no-relayers] [--source-node <A's node>]
  */
@@ -274,10 +274,9 @@ Relayers not restarted (--no-relayers). Start them by hand:
   OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.historic.json OXIDE_PORTAL=${retiringTuple.portal} AZTEC_NODE_URL=${sourceNodeUrl} OXIDE_RELAYER_MODES=l1-operations ./oxide-relayer/run.sh
   OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.json OXIDE_PORTAL=${rolledIn.portal} AZTEC_NODE_URL=${aztecNodeUrl} OXIDE_RELAYER_MODES=l1-operations ./oxide-relayer/run.sh`)
   }
-  if (crossRollup) {
-    await moveResolver(outputs, aztecNodeUrl)
-    execFileSync("bash", [RESTART_SERVICES_SCRIPT], { stdio: "inherit" })
-  }
+  // The registry now names B's own Resolver, so resolver-service follows it on any roll.
+  await moveResolver(outputs, aztecNodeUrl)
+  execFileSync("bash", [RESTART_SERVICES_SCRIPT], { stdio: "inherit" })
   console.log(`
 Reload the web wallet in a fresh tab (a live tab caches the pre-roll FPC record; detection is boot-only).
 Do not restart mock-oxide-tee. Do not re-run oxide:sandbox:deploy.`)
@@ -311,7 +310,7 @@ async function assertNoPendingClaims(): Promise<void> {
   }
 }
 
-/** Points resolver-service at B: its broadcaster, subsidy and executor, and a funded L2 account. */
+/** Points resolver-service at B: its Resolver, broadcaster, subsidy, executor and L2 account. */
 async function moveResolver(outputs: OxideSandboxOutputs, aztecNodeUrl: string): Promise<void> {
   for (const [key, value] of Object.entries(resolverDeploymentEnv(outputs, aztecNodeUrl))) {
     atomicWrite(RESOLVER_ENV_PATH, withDotenvValue(RESOLVER_ENV_PATH, key, value))

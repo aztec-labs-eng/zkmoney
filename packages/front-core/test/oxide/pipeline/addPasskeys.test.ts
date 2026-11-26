@@ -1,35 +1,63 @@
 // @vitest-environment node
 /**
  * Add-passkey SIPAs (a backup passkey rotation's funding): their event reads as a registration
- * until the clone of a blessed implementation is swept, and a stray deposit is filed by the factory.
+ * until the clone of a SIPA set's add-passkey factory is swept, and a stray deposit is filed by the
+ * factory that vouches for it.
  */
 import { describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
 import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  ADD_PASSKEY_FACTORY,
+  ADD_PASSKEY_IMPL,
   DAI,
-  FACTORY,
+  DAI_ROW,
+  DEPOSIT_FACTORY,
+  FEE,
   L2_TOKEN,
   pipelineWorld,
   PORTAL,
   RECIPIENT,
   REGISTRATION_IMPL,
   salt,
-  ADD_PASSKEY_IMPL,
+  TABLE,
+  TUPLE,
   type PipelineWorld,
 } from "./world"
 
 const ONE = 10n ** 18n
 const ADD_PASSKEY_HASH = `0x${"88".repeat(32)}` as Hex
+/** An earlier SIPA set's add-passkey factory and the implementation it clones. */
+const EARLIER_FACTORY = "0x0000000000000000000000000000000000000fa5" as Address
 const EARLIER_IMPL = "0x0000000000000000000000000000000000000c04" as Address
 const FORGER = "0x00000000000000000000000000000000000000ff" as Address
 
-/** One add-passkey event, and the addresses it can resolve to. */
-async function addPasskey(w: PipelineWorld, earlierBlessed = false) {
-  if (earlierBlessed) {
-    w.l1.bless(4, EARLIER_IMPL, 0n)
-    w.l1.implementations.set(4, ADD_PASSKEY_IMPL)
-  }
+const WITH_EARLIER: OxideEnvTuple = {
+  ...TUPLE,
+  priorSipaGenerations: [
+    {
+      depositSIPAFactory: DEPOSIT_FACTORY,
+      addPasskeySIPAFactory: EARLIER_FACTORY,
+      forwardingTable: TABLE,
+    },
+  ],
+}
+
+/** The earlier add-passkey factory on the chain, and in the deployment's SIPA sets. */
+function earlierFactory(w: PipelineWorld) {
+  w.l1.contract(EARLIER_FACTORY, "factory").implementation = EARLIER_IMPL
+  for (const t of [DAI_ROW.token, ...DAI_ROW.swapped])
+    w.l1.row(t.address, EARLIER_FACTORY, { portal: PORTAL, sweepTip: FEE })
+  w.useTuple(WITH_EARLIER)
+}
+
+/**
+ * One add-passkey event, and the addresses it can resolve to. `earlier` is the address under the
+ * earlier factory, which the deployment lists only when `withEarlier` is set.
+ */
+async function addPasskey(w: PipelineWorld, withEarlier = false) {
+  if (withEarlier) earlierFactory(w)
   const registration = await w.announced(1, {
     intentHash: ADD_PASSKEY_HASH,
     implementation: REGISTRATION_IMPL,
@@ -41,6 +69,7 @@ async function addPasskey(w: PipelineWorld, earlierBlessed = false) {
   const earlier = await w.derive(salt(1), {
     intentHash: ADD_PASSKEY_HASH,
     implementation: EARLIER_IMPL,
+    sipaFactory: EARLIER_FACTORY,
   })
   return { registration, clone, earlier }
 }
@@ -50,11 +79,14 @@ const swept = (w: PipelineWorld, sipa: { address: Address; commitment: Hex }, in
   return w.sweep(sipa, index)
 }
 
-/** The factory's bless logs cannot be read. */
-const blessedListDown = (w: PipelineWorld) => {
-  const factory = (params: unknown) =>
-    String((params as { address?: string }[])[0]?.address).toLowerCase() === FACTORY.toLowerCase()
-  w.l1.failing = (c) => c.method === "eth_getLogs" && factory(c.params)
+const ADD_PASSKEY_FACTORIES = [ADD_PASSKEY_FACTORY, EARLIER_FACTORY].map((a) => a.toLowerCase())
+/** A read of an add-passkey factory's implementation. */
+const factoryRead = (c: { fn?: string; to?: string }) =>
+  c.fn === "IMPLEMENTATION" && ADD_PASSKEY_FACTORIES.includes(c.to ?? "")
+
+/** The add-passkey factories' implementations cannot be read. */
+const factoriesDown = (w: PipelineWorld) => {
+  w.l1.failing = factoryRead
 }
 
 describe("add-passkey SIPAs", () => {
@@ -62,9 +94,9 @@ describe("add-passkey SIPAs", () => {
     const w = await pipelineWorld()
     const { registration, clone } = await addPasskey(w)
     const { key } = swept(w, clone)
-    const intents: number[] = []
+    const factories: string[] = []
     w.l1.reverts = (_t, fn, args) =>
-      void (fn === "rowFor" && intents.push(Number(args[1]))) as never
+      void (fn === "rowFor" && factories.push(String(args[1]).toLowerCase())) as never
 
     const { claimed } = await w.pass()
 
@@ -77,22 +109,20 @@ describe("add-passkey SIPAs", () => {
       origin: expect.objectContaining({ implementation: ADD_PASSKEY_IMPL }),
       sweeps: [expect.objectContaining({ inboxIndex: "5", messageKey: key })],
     })
-    expect(intents).toContain(4)
+    expect(factories).toContain(ADD_PASSKEY_FACTORY.toLowerCase())
   })
 
-  it("reads the blessed list once a pass, from the pass's history start, and none for plain deposits", async () => {
+  it("reads the add-passkey factories once a pass, and none for plain deposits", async () => {
     const w = await pipelineWorld()
     const { clone } = await addPasskey(w)
     swept(w, clone)
-    await w.scan({ historyStartBlock: async () => 600_000n })
-    const factoryReads = () => w.l1.calls.filter((c) => c.method === "eth_getLogs").length
-    // Deposits, outflows, fundings, and the factory's blesses.
-    expect(factoryReads()).toBe(4)
+    await w.scan()
+    expect(w.l1.calls.filter(factoryRead)).toHaveLength(1)
 
     const plain = await pipelineWorld()
     swept(plain, await plain.announced(1))
     await plain.pass()
-    expect(plain.l1.count({ method: "eth_getLogs" })).toBe(3)
+    expect(plain.l1.calls.filter(factoryRead)).toHaveLength(0)
     expect((await plain.records())[0]).toMatchObject({ phase: "claimed" })
   })
 
@@ -114,13 +144,13 @@ describe("add-passkey SIPAs", () => {
     expect(await w.get(clone.address)).toMatchObject({ intent: "add-passkey", phase: "claimed" })
   })
 
-  it("resolves an event as a registration when the blessed list cannot be read, and re-reads its window once it can", async () => {
+  it("resolves an event as a registration when the add-passkey factories cannot be read, and re-reads its window once they can", async () => {
     const w = await pipelineWorld()
     const { registration, clone } = await addPasskey(w)
     swept(w, clone)
     const plain = await w.announced(2)
     swept(w, plain, 6n)
-    blessedListDown(w)
+    factoriesDown(w)
 
     expect((await w.pass()).claimed).toMatchObject({ claimed: 1, failed: 0 })
     expect(await w.get(plain.address)).toMatchObject({ phase: "claimed" })
@@ -138,19 +168,17 @@ describe("add-passkey SIPAs", () => {
     expect(await w.get(clone.address)).toMatchObject({ intent: "add-passkey", phase: "claimed" })
   })
 
-  it("reads a failing blessed list once a pass, however many events need it", async () => {
+  it("reads failing add-passkey factories once a pass, however many events need them", async () => {
     const w = await pipelineWorld()
     const a = await addPasskey(w)
     const b = await w.announced(2, {
       intentHash: `0x${"99".repeat(32)}`,
       implementation: REGISTRATION_IMPL,
     })
-    blessedListDown(w)
+    factoriesDown(w)
 
     expect(await w.scan()).toMatchObject({ failed: 0, complete: false })
-    // One whole-history read, then its chunks: one list read.
-    const reads = w.l1.calls.filter((c) => c.method === "eth_getLogs" && c.range?.[0] === 0n)
-    expect(reads).toHaveLength(1)
+    expect(w.l1.calls.filter(factoryRead)).toHaveLength(1)
     for (const address of [a.registration.address, b.address])
       expect(await w.get(address)).toMatchObject({
         intent: "registration",
@@ -158,7 +186,7 @@ describe("add-passkey SIPAs", () => {
       })
   })
 
-  it("fails only the event of a recorded user operation no blessed implementation derives", async () => {
+  it("fails only the event of a recorded user operation no add-passkey factory derives", async () => {
     const w = await pipelineWorld()
     const { earlier } = await addPasskey(w)
     await w.saved(earlier, { phase: "broadcast", intent: "add-passkey", amount: "0" })
@@ -173,7 +201,7 @@ describe("add-passkey SIPAs", () => {
     expect(await w.get(plain.address)).toMatchObject({ phase: "claimed" })
   })
 
-  it("lands a rotation prepared on an earlier implementation at that clone after a newer bless", async () => {
+  it("lands a rotation prepared under an earlier add-passkey factory at that factory's clone", async () => {
     const w = await pipelineWorld()
     const { registration, clone, earlier } = await addPasskey(w, true)
     swept(w, earlier)
@@ -183,13 +211,16 @@ describe("add-passkey SIPAs", () => {
     expect(await w.get(earlier.address)).toMatchObject({
       intent: "add-passkey",
       phase: "claimed",
-      origin: expect.objectContaining({ implementation: EARLIER_IMPL }),
+      origin: expect.objectContaining({
+        sipaFactory: EARLIER_FACTORY,
+        implementation: EARLIER_IMPL,
+      }),
     })
     expect(await w.get(clone.address)).toBeUndefined()
     expect(await w.get(registration.address)).toBeUndefined()
   })
 
-  it("records and claims every swept add-passkey clone of one intent, not only the first blessed", async () => {
+  it("records and claims every swept add-passkey clone of one intent, not only the current factory's", async () => {
     const w = await pipelineWorld()
     const { registration, clone, earlier } = await addPasskey(w, true)
     swept(w, clone)
@@ -296,7 +327,7 @@ describe("add-passkey SIPAs", () => {
     expect(await w.get(clone.address)).toMatchObject({ observedFrom: w.l1.head.toString() })
   })
 
-  it("keeps an event whose swept clone sits under no blessed implementation a registration", async () => {
+  it("keeps an event whose swept clone sits under no listed add-passkey factory a registration", async () => {
     const w = await pipelineWorld()
     const { registration, earlier } = await addPasskey(w)
     swept(w, earlier)
@@ -334,7 +365,7 @@ describe("add-passkey SIPAs", () => {
     },
   )
 
-  it("leaves a funded registration alone and reads no blessed list for it", async () => {
+  it("leaves a funded registration alone and reads no add-passkey factory for it", async () => {
     const w = await pipelineWorld()
     const { registration, clone } = await addPasskey(w)
     await w.saved(registration, {
@@ -348,7 +379,7 @@ describe("add-passkey SIPAs", () => {
 
     await w.pass()
 
-    expect(w.l1.count({ method: "eth_getLogs" })).toBe(3)
+    expect(w.l1.calls.filter(factoryRead)).toHaveLength(0)
     expect(await w.get(registration.address)).toMatchObject({
       intent: "registration",
       phase: "claimed",
@@ -385,7 +416,10 @@ describe("add-passkey SIPAs", () => {
 })
 
 describe("strays", () => {
-  /** A deposit to the event's commitment from a clone no plan tracks. */
+  /**
+   * A deposit to the event's commitment from a clone no plan tracks: the current add-passkey
+   * factory vouches for it, under an implementation the scan does not derive it with.
+   */
   async function stray(w: PipelineWorld, opts: { forger?: boolean } = {}) {
     const op = await addPasskey(w)
     w.pay(op.earlier.address, ONE)
@@ -403,11 +437,11 @@ describe("strays", () => {
     return op
   }
 
-  it("files an adopted stray by the factory's intent, not by what the blessed list could show", async () => {
+  it("files an adopted stray by the factory that vouches for it, while the factories' implementations are unread", async () => {
     const w = await pipelineWorld()
-    blessedListDown(w)
+    factoriesDown(w)
     const { earlier } = await stray(w)
-    w.l1.intentOf.set(earlier.address.toLowerCase(), 4)
+    w.l1.factory(ADD_PASSKEY_FACTORY).sipas.add(earlier.address.toLowerCase())
 
     expect(await w.scan()).toMatchObject({ failed: 0, complete: false })
     expect(await w.get(earlier.address)).toMatchObject({
@@ -417,12 +451,12 @@ describe("strays", () => {
     })
   })
 
-  it("leaves a stray whose intent the factory did not answer for the next pass", async () => {
+  it("leaves a stray no factory answered for to the next pass", async () => {
     const w = await pipelineWorld()
     const { earlier } = await stray(w)
-    w.l1.intentOf.set(earlier.address.toLowerCase(), 4)
+    w.l1.factory(ADD_PASSKEY_FACTORY).sipas.add(earlier.address.toLowerCase())
     let failures = 1
-    w.l1.failing = (c) => c.fn === "sipaIntentOf" && failures-- > 0
+    w.l1.failing = (c) => c.fn === "isSIPA" && failures-- > 0
 
     expect(await w.scan()).toMatchObject({ failed: 0 })
     expect(await w.get(earlier.address)).toBeUndefined()
@@ -434,7 +468,7 @@ describe("strays", () => {
   it("adopts the stray's clone the factory vouches for, past a forged sweep log ahead of it", async () => {
     const w = await pipelineWorld()
     const { earlier } = await stray(w, { forger: true })
-    w.l1.intentOf.set(earlier.address.toLowerCase(), 4)
+    w.l1.factory(ADD_PASSKEY_FACTORY).sipas.add(earlier.address.toLowerCase())
 
     expect(await w.scan()).toMatchObject({ failed: 0 })
     expect(await w.get(FORGER)).toBeUndefined()
@@ -445,39 +479,46 @@ describe("strays", () => {
     })
   })
 
-  it("claims an adopted stray from its clone's own implementation while the blessed list stays unread", async () => {
+  it("claims an adopted stray under the factory whose implementation its clone runs", async () => {
     const w = await pipelineWorld()
-    const { earlier } = await addPasskey(w)
+    const { earlier } = await addPasskey(w, true)
     // As adoption files it: the factory's intent, no origin.
     await w.saved(earlier, { phase: "broadcast", intent: "add-passkey", amount: "0" })
     w.l1.cloneImplementation.set(earlier.address.toLowerCase(), EARLIER_IMPL)
-    blessedListDown(w)
     swept(w, earlier)
 
     expect((await w.pass()).claimed).toMatchObject({ claimed: 1, failed: 0 })
     expect(await w.get(earlier.address)).toMatchObject({
       phase: "claimed",
       intent: "add-passkey",
-      origin: expect.objectContaining({ implementation: EARLIER_IMPL }),
+      origin: expect.objectContaining({
+        sipaFactory: EARLIER_FACTORY,
+        implementation: EARLIER_IMPL,
+      }),
     })
   })
 
-  it("follows a recorded add-passkey's origin without reading the blessed list", async () => {
+  it("follows a recorded add-passkey's origin without reading the add-passkey factories", async () => {
     const w = await pipelineWorld()
     const { earlier } = await addPasskey(w)
     await w.saved(earlier, {
       phase: "broadcast",
       intent: "add-passkey",
       amount: "0",
-      origin: { implementation: EARLIER_IMPL } as never,
+      origin: {
+        protocol: "account",
+        sipaFactory: EARLIER_FACTORY,
+        implementation: EARLIER_IMPL,
+        forwardingTable: TABLE,
+      } as never,
     })
     swept(w, earlier)
 
     expect((await w.pass()).claimed).toMatchObject({ claimed: 1, failed: 0 })
-    expect(w.l1.count({ method: "eth_getLogs" })).toBe(3)
+    expect(w.l1.calls.filter(factoryRead)).toHaveLength(0)
   })
 
-  it("backfills a recorded add-passkey's origin from the blessed implementation that derives it", async () => {
+  it("backfills a recorded add-passkey's origin from the add-passkey factory that derives it", async () => {
     const w = await pipelineWorld()
     const { earlier } = await addPasskey(w, true)
     await w.saved(earlier, { phase: "broadcast", intent: "add-passkey", amount: "0" })

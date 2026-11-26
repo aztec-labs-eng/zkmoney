@@ -189,7 +189,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       db: deps.db,
       tuple: inputs.tuple,
       recipient,
-      stealthPublicKey: keys.stealthKey.publicKey,
       recoveryAccount: keys.recoveryAccount,
       rows: inputs.rows,
       l1ChainId: inputs.config.l1ChainId,

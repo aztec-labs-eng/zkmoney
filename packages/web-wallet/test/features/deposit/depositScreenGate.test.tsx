@@ -126,7 +126,6 @@ describe("DepositScreen — claiming gate", () => {
       l1ChainId: 11155111,
       sipaAddress: `0x${"5a".repeat(20)}`,
       fee: String(RANDOM.fee),
-      beneficiary: ACCOUNT as Hex,
       depositToken: `0x${"bb".repeat(20)}` as Hex,
       broadcast: true,
       phase: "awaiting_deposit",

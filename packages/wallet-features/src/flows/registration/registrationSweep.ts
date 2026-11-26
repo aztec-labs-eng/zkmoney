@@ -56,7 +56,6 @@ import {
   readSipaDeployed,
   revertedSweepError,
   submitSweep,
-  sweepManifestFrom,
 } from "@obsidion/front-core/headless"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
@@ -214,7 +213,6 @@ export async function runRegistrationSweep(
       nameHash: record.nameHash as Hex,
       l2Address: record.l2Address as Hex,
       fee: BigInt(record.fee),
-      beneficiary: record.beneficiary as Address,
       masterSecret: opts.keys.secretKey,
     },
     record.sipaAddress as Address,
@@ -324,13 +322,13 @@ export async function runRegistrationSweep(
     record.account as Address,
     env,
     reader,
+    derivation.sipaArgs.implementation,
     record.r1Key,
     record.credentialId,
   )
 
   const channel = await deps.channel()
   await assertScreened(opts.screen, channel.target)
-  const manifest = sweepManifestFrom(tuple)
   const deployed = await readSipaDeployed(publicClient, record.sipaAddress as Address)
   const call = buildRegistrationSelfSweepCall(
     {
@@ -351,7 +349,7 @@ export async function runRegistrationSweep(
       deployed,
       relayer: channel.target,
       manifest: {
-        sipaFactory: manifest.sipaFactory,
+        sipaFactory: requireTupleField(tuple, "registrationSIPAFactory") as Address,
         token: token.address,
       },
     },

@@ -1,10 +1,10 @@
 // @vitest-environment node
 /**
- * Legacy SIPA parity for the ERC-1167 clone derivation, intent shape. Deploys the legacy SIPAFactory and its
- * DepositSIPA implementation (the end-to-end fixture's bytecode) on an L1 sim of its own, and asserts three
- * derivations agree for two intents, a deposit-shaped `intentHash` and a registration commitment
- * (`keccak256(registrationData)`): the offline `computeSIPAAddress`, an independent viem CREATE2 over the OZ 5.6.1
- * clone init code, and the factory's own `predictSIPA`.
+ * SIPA parity for the ERC-1167 clone derivation, on an L1 sim of its own. For the legacy SIPAFactory and its
+ * DepositSIPA implementation (the end-to-end fixture's bytecode), three derivations agree for a deposit-shaped
+ * `intentHash` and a registration commitment (`keccak256(registrationData)`): the offline `computeSIPAAddress`, an
+ * independent viem CREATE2 over the OZ 5.6.1 clone init code, and the factory's own `predictSIPA`. For the deposit
+ * and registration factories, the offline account derivation agrees with each factory's `predictSIPA`.
  */
 
 import { readFileSync } from "node:fs"
@@ -26,10 +26,22 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { deployContract, deployMockLegacyDepositPool } from "@oxide/l1-contracts"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import {
+  deployContract,
+  deployDepositSIPAFactory,
+  deployForwardingTable,
+  deployMockLegacyDepositPool,
+  deployRegistrationSIPAFactory,
+  predictSIPA,
+  readSIPAImplementation,
+} from "@oxide/l1-contracts"
 import { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
 import { startL1Sim } from "@obsidion/l1-sim"
-import { computeSIPAAddress } from "../../../../src/core/services/deposits/sipa"
+import {
+  computeAccountSIPAAddress,
+  computeSIPAAddress,
+} from "../../../../src/core/services/deposits/sipa"
 import {
   encodeRegistrationData,
   registrationCommitment,
@@ -56,7 +68,6 @@ const RECORD: RegistrationIntent = {
     resolverOperator: "0x00000000000000000000000000000000000000e0",
   },
   fee: 1n,
-  beneficiary: "0x00000000000000000000000000000000000000b5",
   recipientCommitment: `0x${"ef".repeat(32)}`,
   namePortalRecipient: `0x${"00".repeat(32)}`,
 }
@@ -91,6 +102,8 @@ let stop: (() => Promise<void>) | undefined
 let client: PublicClient
 let registry: Address
 let implementation: Address
+let depositSIPAFactory: Address
+let registrationSIPAFactory: Address
 
 beforeAll(async () => {
   const l1 = await startL1Sim({ hardfork: "osaka" })
@@ -138,6 +151,20 @@ beforeAll(async () => {
       functionName: "bless",
       args: [implementation],
     }),
+  })
+  // The factories check only that their constructor args are non-zero.
+  const forwardingTable = await deployForwardingTable(wallet, client, {
+    owner: deployer.address,
+    rollupVersion: BASE.rollupVersion,
+    beneficiary: deployer.address,
+    rows: [],
+  })
+  depositSIPAFactory = await deployDepositSIPAFactory(wallet, client, forwardingTable)
+  registrationSIPAFactory = await deployRegistrationSIPAFactory(wallet, client, {
+    accountFactory: deployer.address,
+    nameRegistry: deployer.address,
+    namePortal: deployer.address,
+    forwardingTable,
   })
 }, 120_000)
 afterAll(async () => {
@@ -190,4 +217,36 @@ describe("legacy SIPA parity against a deployed SIPAFactory", () => {
     expect(offline).toBe(viem)
     expect(offline).toBe(onChain)
   })
+})
+
+describe("account SIPA parity against the per-intent factories", () => {
+  const recoveryCommitment = new Fr(0xabcdefn)
+  it.each([
+    [
+      "deposit",
+      () => depositSIPAFactory,
+      true,
+      "2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171",
+    ],
+    ["registration", () => registrationSIPAFactory, false, registrationCommitment(RECORD).slice(2)],
+  ] as const)(
+    "offline == predictSIPA for a %s SIPA",
+    async (_, factoryOf, resweepable, intentHash) => {
+      const sipaFactory = factoryOf()
+      const factoryImplementation = await readSIPAImplementation(client, sipaFactory)
+      const offline = computeAccountSIPAAddress({
+        sipaFactory: EthAddress.fromString(sipaFactory),
+        implementation: EthAddress.fromString(factoryImplementation),
+        intentHash: Buffer.from(intentHash, "hex"),
+        recoveryCommitment,
+        resweepable,
+      }).toString()
+      const onChain = await predictSIPA(client, sipaFactory, {
+        intentHash: `0x${intentHash}`,
+        recoveryCommitment: recoveryCommitment.toString() as Hex,
+        resweepable,
+      })
+      expect(offline.toLowerCase()).toBe(onChain.toLowerCase())
+    },
+  )
 })

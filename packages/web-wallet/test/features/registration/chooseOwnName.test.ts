@@ -32,7 +32,6 @@ async function seed(patch: Partial<PendingRegistrationRecord> = {}) {
     l1ChainId: 11155111,
     sipaAddress: OLD,
     fee: "1",
-    beneficiary: OWNER,
     depositToken: TOKEN,
     broadcast: false,
     phase: "awaiting_deposit",

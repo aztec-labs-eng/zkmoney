@@ -19,14 +19,5 @@ export async function predictSipaCandidate(
   }
   return candidate.protocol === "legacy-eoa"
     ? predictLegacySIPA(publicClient, candidate.sipaFactory, candidate.args)
-    : predictSIPA(
-        publicClient as never,
-        candidate.sipaFactory,
-        candidate.args.implementation,
-        candidate.args.intentHash,
-        candidate.args.recoveryCommitment,
-        candidate.args.rollupVersion,
-        candidate.args.resweepable,
-        candidate.args.forwardingTable,
-      )
+    : predictSIPA(publicClient as never, candidate.sipaFactory, candidate.args)
 }

@@ -132,8 +132,6 @@ export default {
   "registration.nameLocked":
     "Your first deposit has reached your address, so your name cannot change here.",
   "registration.nameConfirmed": "Your name is confirmed and cannot change during registration.",
-  "registration.noBeneficiary":
-    "the registration controller allowlists no fee beneficiary, so a registration cannot be priced",
   "registration.ticketBelowThreshold": "this payment is below the amount that waives the tag price",
   "registration.ticketCannotCover": "this payment cannot cover the account deposit",
   "registration.restartWrongWallet": "Use the original wallet to restart this registration.",

@@ -41,7 +41,7 @@ const tuple = {
   deployedAtBlock: "100",
   sipaResolver: `0x${"66".repeat(20)}`,
   ensDomain: "sandbox.oxide",
-  sipaFactory: `0x${"55".repeat(20)}`,
+  depositSIPAFactory: `0x${"55".repeat(20)}`,
   forwardingTable: `0x${"99".repeat(20)}`,
   portal: PORTAL,
   rollupVersion: "4127419662",
@@ -447,7 +447,7 @@ describe("linkDeployment", () => {
 describe("resolveAccountlessRequest deployment", () => {
   beforeEach(() => resolveSipaAddressMock.mockClear())
 
-  it("re-predicts the link's address from the active factory, implementation, rollup and table", async () => {
+  it("re-predicts the link's address on the active deposit factory", async () => {
     const calls: unknown[][] = []
     const result = await resolveAccountlessRequest(
       packet({ sipaAddress: SIPA, sipaPreimage: PREIMAGE }),
@@ -460,15 +460,7 @@ describe("resolveAccountlessRequest deployment", () => {
       },
     )
     expect(calls).toEqual([
-      [
-        tuple.sipaFactory,
-        IMPLEMENTATION,
-        PREIMAGE.intentHash,
-        PREIMAGE.recovery,
-        4127419662n,
-        true,
-        tuple.forwardingTable,
-      ],
+      [tuple.depositSIPAFactory, PREIMAGE.intentHash, PREIMAGE.recovery, true],
     ])
     expect(result.deployment).toBe("active")
   })
@@ -483,6 +475,17 @@ describe("resolveAccountlessRequest deployment", () => {
     )
     expect(result).toMatchObject({ deployment: "expired", sipaAddress: SIPA })
     expect(resolveSipaAddressMock).not.toHaveBeenCalled()
+  })
+
+  it("reads a legacy-eoa preimage as expired: no deposit factory derives its address", async () => {
+    const predict = vi.fn(() => SIPA)
+    const legacy = { ...PREIMAGE, recovery: `0x${"5f".repeat(20)}` }
+    const result = await resolveAccountlessRequest(
+      packet({ sipaAddress: SIPA, sipaPreimage: legacy }),
+      { ...deps(), publicClient: l1(6, {}, predict) },
+    )
+    expect(result).toMatchObject({ deployment: "expired", sipaAddress: SIPA })
+    expect(predict).not.toHaveBeenCalled()
   })
 
   it("leaves a link without a preimage unproven, and an address resolved now active", async () => {

@@ -3,14 +3,16 @@ import { newestPortal, readable } from "./sandboxManifest.js"
 
 export const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
+/**
+ * The L1 contracts every generation of a sandbox shares. The SIPA factories pin one generation's
+ * forwarding table and the Resolver binds the deposit factory, so each generation deploys its own.
+ */
 export interface SharedAddresses {
   token: string
   registry: string
   accountMetadataRegistry: string
   accountFactory: string
   paymaster: string
-  sipaFactory: string
-  sipaResolver: string
   resolverProofVerifier: string
   nitroValidator: string
   zkTranscriptLib?: string
@@ -24,8 +26,6 @@ const REQUIRED_FIELDS = {
   accountMetadataRegistry: "accountMetadataRegistry",
   accountFactory: "accountFactory",
   paymaster: "paymaster",
-  sipaFactory: "sipaFactory",
-  sipaResolver: "sipaResolver",
   resolverProofVerifier: "resolverProofVerifier",
   nitroValidator: "nitroValidator",
 } as const
@@ -47,6 +47,16 @@ function entryOf(manifest: unknown, portal: string | undefined): Record<string, 
 
 export function extractSharedAddresses(manifest: unknown, portal?: string): SharedAddresses {
   const entry = entryOf(manifest, portal)
+  // Its registration controller keeps a beneficiary allowlist and allows no registration factory.
+  if (!isLiveAddress(entry.depositSIPAFactory)) {
+    throw new Error(
+      "adopt-shared: the source deployment has no per-intent SIPA factories" +
+        (entry.sipaFactory
+          ? ` (it names the single sipaFactory ${String(entry.sipaFactory)})`
+          : "") +
+        "; redeploy the source at this pin",
+    )
+  }
   const required = Object.fromEntries(
     Object.entries(REQUIRED_FIELDS).map(([out, key]) => {
       const value = entry[key]

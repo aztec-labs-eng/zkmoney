@@ -58,7 +58,6 @@ function carried(value: unknown): PendingRegistrationRecord {
     !strings.every((k) => typeof value[k] === "string") ||
     !numbers.every((k) => typeof value[k] === "number") ||
     typeof value.fee !== "string" ||
-    typeof value.beneficiary !== "string" ||
     typeof value.broadcast !== "boolean" ||
     !PHASES.has(value.phase as PendingRegistrationPhase)
   )

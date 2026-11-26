@@ -4,14 +4,15 @@
  * rather than keeping them for the life of a deposit.
  */
 import type { Address, PublicClient } from "viem"
-import { OxidePortalAbi, readForwardingTableRow, type SipaIntent } from "@oxide/l1-contracts"
+import { OxidePortalAbi, readForwardingTableRow } from "@oxide/l1-contracts"
 
 /** The forwarding-table row a sweep routes through. */
 export interface SipaRoute {
   forwardingTable: Address
   /** The token the sweep settles in: the row's key. */
   token: Address
-  intent: SipaIntent
+  /** The factory of the SIPA: the row's other key. */
+  sipaFactory: Address
 }
 
 export interface SipaPortalTerms {
@@ -33,11 +34,11 @@ export async function readSipaPortalTerms(
     client as never,
     route.forwardingTable,
     route.token,
-    route.intent,
+    route.sipaFactory,
   )
   if (!row) {
     throw new Error(
-      `Forwarding table ${route.forwardingTable} routes no sweep of ${route.token} for this intent`,
+      `Forwarding table ${route.forwardingTable} routes no sweep of ${route.token} for factory ${route.sipaFactory}`,
     )
   }
   const txAmountCap = await client.readContract({

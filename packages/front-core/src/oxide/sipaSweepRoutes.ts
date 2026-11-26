@@ -27,10 +27,8 @@ export function sipaSweepRoutes(
   }
   return accepted.map(({ token, row }) => {
     const { tuple } = row.bridge
-    const forwardingTable = table.deployment.forwardingTable
     const depositSubsidy =
-      (sipaFactory && sipaGenerationOf(tuple, { sipaFactory, forwardingTable })?.depositSubsidy) ||
-      tuple.depositSubsidy
+      (sipaFactory && sipaGenerationOf(tuple, sipaFactory)?.depositSubsidy) || tuple.depositSubsidy
     if (!depositSubsidy || isAllZeroHex(depositSubsidy)) {
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(`Bridge ${row.bridge.key ?? row.bridge.portal} publishes no deposit subsidy`)

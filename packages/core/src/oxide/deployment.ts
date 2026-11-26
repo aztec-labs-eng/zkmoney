@@ -1,14 +1,15 @@
 // The pinned deployment as a table: its bridges, one per forwarding-table row, and the rows' on-chain terms. Every
 // token list the wallet shows or sweeps comes from here, keyed by bridge and row, so a new row needs no release.
 //
-// The manifest names the bridges. The terms (each intent's sweep tip and beneficiary fee, the portal's cap) live on
-// L1; sdk's `readDeploymentTable` reads them into an {@link OxideDeploymentTable}.
+// The manifest names the bridges. The terms (each intent factory's sweep tip and beneficiary fee, the portal's cap)
+// live on L1; sdk's `readDeploymentTable` reads them into an {@link OxideDeploymentTable}.
 
 import type { OxideEnvTuple, OxideFeature } from "../types/index.js"
+import { sipaFactoryOf } from "./sipaGenerations.js"
 
 export type { OxideFeature }
 
-/** The intents a forwarding-table row prices, by the name a SIPA record carries. */
+/** The intents a forwarding-table row prices, one per SIPA factory, by the name a SIPA record carries. */
 export type SipaIntentName = "deposit" | "registration" | "add-passkey"
 
 export const SIPA_INTENT_NAMES: readonly SipaIntentName[] = [
@@ -38,8 +39,10 @@ export interface OxideDeployment {
   label: string
   chainId?: string
   rollupVersion: string
-  /** The table every SIPA of the deployment commits to; absent on a bridge-only deployment. */
+  /** The table the SIPA factories pin; absent on a bridge-only deployment. */
   forwardingTable?: string
+  /** The factory of each intent; the table prices a row per token and factory. */
+  sipaFactories?: Partial<Record<SipaIntentName, string>>
   /** The token registrations, metadata updates and passkey additions settle in. */
   feeToken?: string
   /** In manifest order. */
@@ -98,11 +101,17 @@ export function deploymentOfTuples(
   tuples: readonly [OxideEnvTuple, ...OxideEnvTuple[]],
 ): OxideDeployment {
   const [first] = tuples
+  const sipaFactories: Partial<Record<SipaIntentName, string>> = {}
+  for (const intent of SIPA_INTENT_NAMES) {
+    const factory = sipaFactoryOf(first, intent)
+    if (factory) sipaFactories[intent] = factory
+  }
   return {
     label: first.version,
     ...(first.chainId ? { chainId: first.chainId } : {}),
     rollupVersion: first.rollupVersion,
     ...(first.forwardingTable ? { forwardingTable: first.forwardingTable } : {}),
+    ...(Object.keys(sipaFactories).length ? { sipaFactories } : {}),
     ...(first.feeToken ? { feeToken: first.feeToken } : {}),
     bridges: tuples.map(bridgeOfTuple),
     ...(first.features?.length ? { features: first.features } : {}),

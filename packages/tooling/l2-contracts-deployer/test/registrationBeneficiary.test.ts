@@ -1,33 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("@oxide/l1-contracts", () => ({
-  NameRegistryAbi: [],
-  readRegistrationController: vi.fn(),
-  readIsBeneficiary: vi.fn(),
-}))
+vi.mock("@oxide/l1-contracts", () => ({ ForwardingTableAbi: [] }))
 vi.mock("viem", async (importOriginal) => ({
   ...(await importOriginal<typeof import("viem")>()),
   createPublicClient: vi.fn(),
 }))
 
-import { readIsBeneficiary, readRegistrationController } from "@oxide/l1-contracts"
 import { createPublicClient } from "viem"
 import { beneficiaryPlan, ensureFunderBeneficiary } from "../src/registrationBeneficiary.js"
 
 const FUNDER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
-const REGISTRY = "0x" + "1".repeat(40)
-const CONTROLLER = "0x" + "2".repeat(40)
+const TABLE = "0x" + "1".repeat(40)
+const OTHER = "0x" + "2".repeat(40)
 const OWNER = "0x" + "3".repeat(40)
 
 describe("beneficiaryPlan", () => {
   it("skips a manifest without a funder", () => {
-    expect(beneficiaryPlan(undefined, false)).toBe("no-funder")
-    expect(beneficiaryPlan("0x0000000000000000000000000000000000000000", false)).toBe("no-funder")
+    expect(beneficiaryPlan(undefined, FUNDER)).toBe("no-funder")
+    expect(beneficiaryPlan("0x0000000000000000000000000000000000000000", FUNDER)).toBe("no-funder")
   })
 
-  it("flags only a funder that is missing", () => {
-    expect(beneficiaryPlan(FUNDER, true)).toBe("allowlisted")
-    expect(beneficiaryPlan(FUNDER, false)).toBe("missing")
+  it("flags a funder that is not the table's beneficiary", () => {
+    expect(beneficiaryPlan(FUNDER, FUNDER.toLowerCase())).toBe("beneficiary")
+    expect(beneficiaryPlan(FUNDER, OTHER)).toBe("missing")
   })
 })
 
@@ -36,32 +31,32 @@ describe("ensureFunderBeneficiary", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(createPublicClient).mockReturnValue({ readContract } as never)
-    vi.mocked(readRegistrationController).mockResolvedValue(CONTROLLER)
-    readContract.mockResolvedValue(OWNER)
   })
 
+  const reads = (beneficiary: string) =>
+    readContract.mockImplementation(({ functionName }: { functionName: string }) =>
+      Promise.resolve(functionName === "owner" ? OWNER : beneficiary),
+    )
   const check = (fpcFunder: string | undefined) =>
-    ensureFunderBeneficiary({ l1RpcUrl: "http://l1", nameRegistry: REGISTRY, fpcFunder, log() {} })
+    ensureFunderBeneficiary({ l1RpcUrl: "http://l1", forwardingTable: TABLE, fpcFunder, log() {} })
 
   it("returns no-funder without touching the chain", async () => {
     expect(await check(undefined)).toBe("no-funder")
     expect(createPublicClient).not.toHaveBeenCalled()
   })
 
-  it("passes a listed funder", async () => {
-    vi.mocked(readIsBeneficiary).mockResolvedValue(true)
-    expect(await check(FUNDER)).toBe("allowlisted")
-    expect(readIsBeneficiary).toHaveBeenCalledWith(expect.anything(), CONTROLLER, FUNDER)
-    expect(readContract).not.toHaveBeenCalled()
+  it("passes the table's beneficiary", async () => {
+    reads(FUNDER)
+    expect(await check(FUNDER)).toBe("beneficiary")
+    expect(readContract).toHaveBeenCalledWith(
+      expect.objectContaining({ address: TABLE, functionName: "$beneficiary" }),
+    )
   })
 
-  it("refuses a missing funder, naming the registry owner and the call to make", async () => {
-    vi.mocked(readIsBeneficiary).mockResolvedValue(false)
+  it("refuses another beneficiary, naming the table owner and the call to make", async () => {
+    reads(OTHER)
     await expect(check(FUNDER)).rejects.toThrow(
-      `only the NameRegistry owner ${OWNER} can add it: cast send ${CONTROLLER} 'addBeneficiary(address)' ${FUNDER}`,
-    )
-    expect(readContract).toHaveBeenCalledWith(
-      expect.objectContaining({ address: REGISTRY, functionName: "owner" }),
+      `only the table owner ${OWNER} can set it: cast send ${TABLE} 'setBeneficiary(address)' ${FUNDER}`,
     )
   })
 })

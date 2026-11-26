@@ -9,7 +9,7 @@ import type { Address } from "viem"
 import type { SipaDeposit, SIPASweep } from "../engine/deposits/sipaDeposits"
 import { depositTokenRoutes } from "./depositTokenRoutes"
 import type { SipaFundingToken } from "./sipaFunding"
-import { sipaIntentName, sipaRecordIntent } from "./sipaRoute"
+import { sipaRecordIntent } from "./sipaRoute"
 
 /** A forwarding-table row as the deposit sync reads it: where its sweeps land and what they credit. */
 export interface SipaRow {
@@ -107,7 +107,7 @@ export function sipaRowFundingTokens(rows: readonly SipaRow[]): SipaFundingToken
 
 /** The rows a sweep for the record's intent settles on: a registration's is the fee token's alone. */
 export function sipaIntentRows(rows: readonly SipaRow[], intent: SipaDeposit["intent"]): SipaRow[] {
-  const name = sipaIntentName(sipaRecordIntent(intent))
+  const name = sipaRecordIntent(intent)
   return rows.filter((row) => row.intents.includes(name))
 }
 
@@ -122,7 +122,7 @@ export function sipaDefaultRow(
 ): SipaRow {
   const settling = sipaIntentRows(rows, intent)
   return (
-    (sipaIntentName(sipaRecordIntent(intent)) === "deposit" &&
+    (sipaRecordIntent(intent) === "deposit" &&
       sipaRowByFunding(settling, bridgeUnderlying(tuple))) ||
     settling[0] ||
     rows[0]!

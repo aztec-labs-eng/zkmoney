@@ -33,7 +33,6 @@ import {
   type Session,
   type SignupStash,
 } from "@obsidion/front-core/headless"
-import { OxideSipaIntent } from "@obsidion/sdk"
 import type { PublicClient } from "viem"
 import { signedSchedule } from "../../registration/registrationAsk"
 
@@ -104,7 +103,7 @@ export async function buildDetectionDeps(
     pace: session.page.pace,
     deposits: createRegistrationDepositReader({
       publicClient,
-      registrationRoute: deploymentSipaRoute(tuple, OxideSipaIntent.Registration),
+      registrationRoute: deploymentSipaRoute(tuple, "registration"),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.

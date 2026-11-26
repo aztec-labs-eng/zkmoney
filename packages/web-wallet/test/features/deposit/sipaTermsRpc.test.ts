@@ -4,7 +4,6 @@
  * the forwarding-table row and the portal's cap, and nothing for the deposit-token list.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { SipaIntent } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 import {
   createPortalCapacityRegistry,
@@ -53,7 +52,7 @@ const pending: SipaDeposit = {
   recipientHash: "0x" + "33".repeat(32),
   recoveryAddress: "0x" + "44".repeat(20),
   origin: {
-    sipaFactory: `0x${"fa".repeat(20)}` as Address,
+    sipaFactory: DEMO_OXIDE_TUPLE.depositSIPAFactory as Address,
     implementation: `0x${"0e".repeat(20)}` as Address,
     intentHash: `0x${"55".repeat(32)}` as Hex,
     rollupVersion: "1",
@@ -114,7 +113,8 @@ describe("a pending deposit's reason on a cold page", () => {
           .sipaPortalTerms(
             {
               forwardingTable: DEMO_OXIDE_TUPLE.forwardingTable as Address,
-              intent: SipaIntent.Deposit,
+              sipaFactory: DEMO_OXIDE_TUPLE.depositSIPAFactory as Address,
+              intent: "deposit",
             },
             DEMO_L1_TOKEN,
           )

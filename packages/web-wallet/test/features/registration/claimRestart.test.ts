@@ -49,7 +49,6 @@ const old: PendingRegistrationRecord = {
   l1ChainId: 11155111,
   sipaAddress: OLD,
   fee: String(PAID.fee),
-  beneficiary: OWNER,
   depositToken: TOKEN,
   broadcast: true,
   phase: "awaiting_deposit",

@@ -1,5 +1,5 @@
 import type { Address } from "viem"
-import type { SipaIntentName } from "@obsidion/core/oxide"
+import { sipaGenerationOf, type SipaIntentName } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { SipaSweepRoute } from "@obsidion/sdk"
 import type { ChainFacts } from "../../oxide/chainFacts"
@@ -8,8 +8,8 @@ import type { PageChainConfig } from "../page/pageChain"
 import { requireTupleField } from "../registration/registrationFacts"
 
 /**
- * The sweeps a SIPA needs for `intent`: every token the table it commits to accepts, each through its settling row's
- * subsidy. A legacy SIPA commits to no table and sweeps `legacyToken` on `tuple`'s bridge alone.
+ * The sweeps a SIPA needs for `intent`: every token the table its factory pins accepts, each through its settling row's
+ * subsidy. A legacy SIPA has no table and sweeps `legacyToken` on `tuple`'s bridge alone.
  */
 export async function getSipaSweepRoutes(
   page: {
@@ -17,11 +17,11 @@ export async function getSipaSweepRoutes(
     chain: Pick<ChainFacts, "sipaDeploymentTable">
   },
   tuple: OxideEnvTuple,
-  sipaArgs: { forwardingTable: string } | { recoveryAddress: string },
+  sipaArgs: { recoveryCommitment: string } | { recoveryAddress: string },
   intent: SipaIntentName,
   legacyToken: string,
-  /** The SIPA's factory, when it is an earlier set's. */
-  sipaFactory?: string,
+  /** The factory that deploys the SIPA. */
+  sipaFactory: string,
 ): Promise<SipaSweepRoute[]> {
   if ("recoveryAddress" in sipaArgs) {
     return [
@@ -32,6 +32,9 @@ export async function getSipaSweepRoutes(
       },
     ]
   }
-  const table = await page.chain.sipaDeploymentTable(sipaArgs.forwardingTable).read()
+  const forwardingTable =
+    sipaGenerationOf(tuple, sipaFactory)?.forwardingTable ??
+    requireTupleField(tuple, "forwardingTable")
+  const table = await page.chain.sipaDeploymentTable(forwardingTable).read()
   return sipaSweepRoutes(table, page.config.l1ChainId, intent, sipaFactory)
 }

@@ -459,7 +459,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
           source: o.runtime.identity,
           destination: [
             o.destination.portal,
-            o.destination.factory,
+            o.destination.depositSIPAFactory,
             String(o.destination.rollupVersion),
             o.destinationAsset,
             o.registered.user.toString(),

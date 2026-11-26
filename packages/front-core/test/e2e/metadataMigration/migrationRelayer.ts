@@ -14,7 +14,6 @@ export interface RelayerDeployment {
   rollupVersion: bigint
   nameRegistry?: string
   accountMetadataRegistry?: string
-  sipaFactory?: string
   l2Broadcaster?: string
   depositSubsidy?: string
   withdrawalSubsidy?: string
@@ -58,7 +57,6 @@ const entry = (d: RelayerDeployment) => ({
   enclaveUrl: "",
   nameRegistry: ZERO,
   accountMetadataRegistry: ZERO,
-  sipaFactory: ZERO,
   l2Broadcaster: `0x${"00".repeat(32)}`,
   depositSubsidy: ZERO,
   withdrawalSubsidy: ZERO,

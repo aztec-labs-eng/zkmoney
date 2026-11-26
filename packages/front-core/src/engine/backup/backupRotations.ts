@@ -113,9 +113,7 @@ export interface StoredDeployArgs {
   implementation: Address
   intentHash: Hex
   recoveryCommitment: Hex
-  rollupVersion: string
   resweepable: boolean
-  forwardingTable: Address
 }
 
 /**
@@ -173,7 +171,12 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
       metadata,
     })),
     implementation: rotation.implementation,
-    deployArgs: { ...deployArgs, rollupVersion: deployArgs.rollupVersion.toString() },
+    deployArgs: {
+      implementation: deployArgs.implementation,
+      intentHash: deployArgs.intentHash,
+      recoveryCommitment: deployArgs.recoveryCommitment,
+      resweepable: deployArgs.resweepable,
+    },
     sipa: rotation.sipa,
     add: {
       pubkey: { qx: rotation.add.pubkey.qx, qy: rotation.add.pubkey.qy },
@@ -191,20 +194,25 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
  */
 export function rotationDepositOrigin(
   rotation: Pick<BackupRotationStored, "owner" | "deployArgs">,
-  factories: { sipaFactory: Address; accountFactory: Address },
+  deployment: {
+    sipaFactory: Address
+    accountFactory: Address
+    forwardingTable: Address
+    rollupVersion: string
+  },
 ): SipaOrigin {
   const { deployArgs } = rotation
   return {
     protocol: "account",
-    sipaFactory: factories.sipaFactory,
+    sipaFactory: deployment.sipaFactory,
     implementation: deployArgs.implementation,
     intentHash: deployArgs.intentHash,
     recoveryCommitment: deployArgs.recoveryCommitment,
-    rollupVersion: deployArgs.rollupVersion,
+    rollupVersion: deployment.rollupVersion,
     resweepable: deployArgs.resweepable,
-    forwardingTable: deployArgs.forwardingTable,
+    forwardingTable: deployment.forwardingTable,
     recoveryAccount: rotation.owner,
-    accountFactory: factories.accountFactory,
+    accountFactory: deployment.accountFactory,
   }
 }
 
@@ -249,7 +257,12 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
     },
     expectedKeys: stored.expectedKeys.map(({ key, metadata }) => ({ key: { ...key }, metadata })),
     implementation: stored.implementation,
-    deployArgs: { ...deployArgs, rollupVersion: BigInt(deployArgs.rollupVersion) },
+    deployArgs: {
+      implementation: deployArgs.implementation,
+      intentHash: deployArgs.intentHash,
+      recoveryCommitment: deployArgs.recoveryCommitment,
+      resweepable: deployArgs.resweepable,
+    },
     sipa: stored.sipa,
     add: {
       pubkey: { ...stored.add.pubkey },
@@ -554,9 +567,7 @@ function isDeployArgs(v: unknown): v is StoredDeployArgs {
     isAddress(v.implementation) &&
     isWord(v.intentHash) &&
     isWord(v.recoveryCommitment) &&
-    isDecimal(v.rollupVersion) &&
-    isBool(v.resweepable) &&
-    isAddress(v.forwardingTable)
+    isBool(v.resweepable)
   )
 }
 

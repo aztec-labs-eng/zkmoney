@@ -28,7 +28,7 @@ const holdingOn = (address: string) => ({ held: { underlying: address } } as Pic
  * vaults whose price it is answering at once.
  */
 function vaultL1(vaults: Address[], now: bigint, then = ONE, head = 1_000_000n) {
-  const l1 = new FakeL1({ factory: zeroAddress, table: zeroAddress, portals: [] })
+  const l1 = new FakeL1({ factories: [], table: zeroAddress, portals: [] })
   l1.head = head
   l1.token(ASSET, "USDC", 6)
   for (const v of vaults) {

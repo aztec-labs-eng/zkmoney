@@ -35,7 +35,8 @@ export interface MetadataDestination {
   nameRegistry: Address
   metadataRegistry: Address
   controller: Address
-  factory: Address
+  depositSIPAFactory: Address
+  addPasskeySIPAFactory: Address
   /** Routes the SIPA's sweeps; its rows must name `portal`. */
   forwardingTable: Address
   portal: Address
@@ -115,7 +116,8 @@ export function bridgeDestination(tuple: OxideEnvTuple): MetadataDestination {
     nameRegistry: address(tuple.registry, "nameRegistry"),
     metadataRegistry: address(tuple.accountMetadataRegistry, "accountMetadataRegistry"),
     controller: address(tuple.registrationController, "registrationController"),
-    factory: address(tuple.sipaFactory, "sipaFactory"),
+    depositSIPAFactory: address(tuple.depositSIPAFactory, "depositSIPAFactory"),
+    addPasskeySIPAFactory: address(tuple.addPasskeySIPAFactory, "addPasskeySIPAFactory"),
     forwardingTable: address(tuple.forwardingTable, "forwardingTable"),
     portal: address(tuple.portal, "portal"),
     namePortal: address(tuple.namePortal, "namePortal"),

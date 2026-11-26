@@ -58,7 +58,9 @@ const REQUIRED_ENTRY_FIELDS = [
   "nameRegistry",
   "accountMetadataRegistry",
   "namePortal",
-  "sipaFactory",
+  "depositSIPAFactory",
+  "registrationSIPAFactory",
+  "addPasskeySIPAFactory",
   "sipaResolver",
   "token",
   "resolverProofVerifier",
@@ -82,7 +84,9 @@ const outputs = (n: string): OxideSandboxOutputs => ({
   accountMetadataRegistry: L1("f"),
   accountFactory: L1("4"),
   paymaster: L1("5"),
-  sipaFactory: L1("6"),
+  depositSIPAFactory: L1("6"),
+  registrationSIPAFactory: "0x" + "6a".repeat(20),
+  addPasskeySIPAFactory: "0x" + "6b".repeat(20),
   sipaResolver: L1("e"),
   resolverProofVerifier: L1("8"),
   registrationController: L1("d"),
@@ -183,6 +187,9 @@ describe("sandboxDeployment", () => {
     expect(tuple.plainWithdrawalExecutor).toBe(L1("7"))
     expect(tuple.l2Broadcaster).toBe(L2("b"))
     expect(tuple.forwardingTable).toBe("0x" + "fb".repeat(20))
+    expect(tuple.depositSIPAFactory).toBe(L1("6"))
+    expect(tuple.registrationSIPAFactory).toBe("0x" + "6a".repeat(20))
+    expect(tuple.addPasskeySIPAFactory).toBe("0x" + "6b".repeat(20))
     expect(tuple.feeToken).toBe(L1("2"))
   })
 })

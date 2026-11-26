@@ -2,7 +2,7 @@
 /** The funding probe: what an unswept address holds, how it is priced, and where its exit is. */
 import { describe, expect, it } from "vitest"
 import { erc20Abi, getAddress, zeroAddress, type Abi, type Address } from "viem"
-import { CAP, DAI, DAI_ROW, FEE, pipelineWorld, salt, USDC } from "./world"
+import { CAP, DAI, DAI_ROW, DEPOSIT_FACTORY, FEE, pipelineWorld, salt, USDC } from "./world"
 
 const ONE = 10n ** 18n
 const TARGET = "0x00000000000000000000000000000000000000ee" as Address
@@ -83,7 +83,8 @@ describe("funding", () => {
 
   it("targets the largest normalized balance for recovery when no token is sweepable", async () => {
     const w = await pipelineWorld()
-    for (const t of [DAI, USDC]) w.l1.row(t, 1, { portal: DAI_ROW.portal, sweepTip: ONE })
+    for (const t of [DAI, USDC])
+      w.l1.row(t, DEPOSIT_FACTORY, { portal: DAI_ROW.portal, sweepTip: ONE })
     const sipa = await w.announced(1)
     w.pay(sipa.address, 10n ** 12n)
     w.pay(sipa.address, 500_000n, USDC)

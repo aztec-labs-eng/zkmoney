@@ -85,7 +85,12 @@ describe("publishInputsFromRecord", () => {
         },
       }),
     )
-    expect(inputs!.sipaArgs).toMatchObject({ recoveryCommitment: commitment, rollupVersion: 7n })
+    expect(inputs!.sipaArgs).toEqual({
+      implementation: IMPL,
+      intentHash: INTENT.intentHash,
+      recoveryCommitment: commitment,
+      resweepable: true,
+    })
     expect("recoveryAddress" in inputs!.sipaArgs).toBe(false)
   })
 
@@ -113,12 +118,14 @@ describe("isKnownSipaSet", () => {
   const TABLE = getAddress(`0x${"77".repeat(20)}`)
   const OLD_FACTORY = getAddress(`0x${"88".repeat(20)}`)
   const OLD_TABLE = getAddress(`0x${"99".repeat(20)}`)
+  const REGISTRATION_FACTORY = getAddress(`0x${"89".repeat(20)}`)
   const tuple = {
-    sipaFactory: FACTORY,
+    depositSIPAFactory: FACTORY,
+    registrationSIPAFactory: REGISTRATION_FACTORY,
     forwardingTable: TABLE,
-    priorSipaGenerations: [{ sipaFactory: OLD_FACTORY, forwardingTable: OLD_TABLE }],
+    priorSipaGenerations: [{ depositSIPAFactory: OLD_FACTORY, forwardingTable: OLD_TABLE }],
   } as unknown as OxideEnvTuple
-  const candidate = (sipaFactory: string, forwardingTable: string) =>
+  const candidate = (sipaFactory: string, forwardingTable = TABLE) =>
     publishInputsFromRecord(
       record({
         origin: {
@@ -135,11 +142,10 @@ describe("isKnownSipaSet", () => {
       }),
     )!.candidate
 
-  it("publishes an address of the current factory, or of an earlier set by factory and table", () => {
-    expect(isKnownSipaSet(candidate(FACTORY, TABLE), tuple)).toBe(true)
-    expect(isKnownSipaSet(candidate(FACTORY, OLD_TABLE), tuple)).toBe(true)
+  it("publishes an address of any factory of the current or an earlier SIPA set", () => {
+    expect(isKnownSipaSet(candidate(FACTORY), tuple)).toBe(true)
+    expect(isKnownSipaSet(candidate(REGISTRATION_FACTORY), tuple)).toBe(true)
     expect(isKnownSipaSet(candidate(OLD_FACTORY, OLD_TABLE), tuple)).toBe(true)
-    expect(isKnownSipaSet(candidate(OLD_FACTORY, TABLE), tuple)).toBe(false)
-    expect(isKnownSipaSet(candidate(getAddress(`0x${"aa".repeat(20)}`), TABLE), tuple)).toBe(false)
+    expect(isKnownSipaSet(candidate(getAddress(`0x${"aa".repeat(20)}`)), tuple)).toBe(false)
   })
 })

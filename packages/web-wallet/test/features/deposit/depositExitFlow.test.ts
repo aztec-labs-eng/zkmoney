@@ -234,7 +234,6 @@ describe("a registration-backed deposit", () => {
       l1ChainId: 11155111,
       sipaAddress: STUCK.sipaAddress,
       fee: "1",
-      beneficiary: ACCOUNT,
       depositToken: "0x00000000000000000000000000000000000000d4" as Hex,
       broadcast: true,
       phase: "awaiting_deposit",

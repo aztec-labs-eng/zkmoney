@@ -23,7 +23,7 @@ import { savingsHolding, savingsHoldings } from "../engine/balances/holdings"
 import type { QueryEntry, QueryFactory } from "../engine/runtime/query"
 import type { ChainFacts } from "./chainFacts"
 import type { DeploymentScans } from "./resolverOperatorRecords"
-import { sipaIntentName, type SipaRecordRoute } from "./sipaRoute"
+import type { SipaRecordRoute } from "./sipaRoute"
 
 /**
  * How long a failed SIPA terms read waits before it reads again, while a deposit's reason is
@@ -176,7 +176,7 @@ export function createChainReads(
         const pinned = await deployment.read(signal)
         return readSipaPortalTerms(client(), {
           ...route,
-          token: await deps.recordedRowToken(pinned, sipaIntentName(route.intent), token),
+          token: await deps.recordedRowToken(pinned, route.intent, token),
         })
       },
       retry: { baseMs: TERMS_RETRY_MS, maxMs: TERMS_RETRY_MS },
@@ -185,7 +185,14 @@ export function createChainReads(
 
   const reads: ChainReads = {
     sipaPortalTerms: (route, token) =>
-      portalTerms({ forwardingTable: route.forwardingTable, intent: route.intent }, token),
+      portalTerms(
+        {
+          forwardingTable: route.forwardingTable,
+          sipaFactory: route.sipaFactory,
+          intent: route.intent,
+        },
+        token,
+      ),
     bridgeChainClient: deps.bridgeChainClient,
     originChain: rpcOriginChain(deps.bridgeChainClient),
     holdings,

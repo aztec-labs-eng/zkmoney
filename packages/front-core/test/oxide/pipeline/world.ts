@@ -33,7 +33,9 @@ export const SUSDS = "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd" as Address
 export const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address
 export const PORTAL = "0x92308ce04e2416f20b03e941a14f9238c3603334" as Address
 export const SAVINGS_PORTAL = "0x92308ce04e2416f20b03e941a14f9238c3603335" as Address
-export const FACTORY = "0x239474855dff1eb58dca3ee877d599e3c6bd0bd2" as Address
+export const DEPOSIT_FACTORY = "0x239474855dff1eb58dca3ee877d599e3c6bd0bd2" as Address
+export const REGISTRATION_FACTORY = "0x0000000000000000000000000000000000000fa2" as Address
+export const ADD_PASSKEY_FACTORY = "0x0000000000000000000000000000000000000fa4" as Address
 export const TABLE = "0x00000000000000000000000000000000000000d1" as Address
 export const DEPOSIT_IMPL = "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4" as Address
 export const REGISTRATION_IMPL = "0x0000000000000000000000000000000000000c02" as Address
@@ -45,16 +47,21 @@ export const NETWORK = "0x00000000000000000000000000000000000000e1"
 /** The deposit fee every row charges and the cap on one sweep, raw DAI. */
 export const FEE = 10n ** 17n
 export const CAP = 10n ** 24n
-export const DEPOSIT = 1n
-export const REGISTRATION = 2n
-export const ADD_PASSKEY = 4n
+/** Each factory and the implementation it clones. */
+export const SOURCES: readonly (readonly [Address, Address])[] = [
+  [DEPOSIT_FACTORY, DEPOSIT_IMPL],
+  [REGISTRATION_FACTORY, REGISTRATION_IMPL],
+  [ADD_PASSKEY_FACTORY, ADD_PASSKEY_IMPL],
+]
 
 export const MSK = new Fr(7n)
 export const RECIPIENT = AztecAddress.fromBigIntUnsafe(0xbeefn)
 export const RECOVERY_ACCOUNT = "0x00000000000000000000000000000000000000ac" as Address
 
 export const TUPLE = {
-  sipaFactory: FACTORY,
+  depositSIPAFactory: DEPOSIT_FACTORY,
+  registrationSIPAFactory: REGISTRATION_FACTORY,
+  addPasskeySIPAFactory: ADD_PASSKEY_FACTORY,
   portal: PORTAL,
   forwardingTable: TABLE,
   token: DAI,
@@ -85,19 +92,24 @@ export const SAVINGS_ROW: SipaRow = {
 export const salt = (n: number) => new Fr(BigInt(n) * 0x1000n + 0x7n)
 
 export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
-  const l1 = new FakeL1({ factory: FACTORY, table: TABLE, portals: [PORTAL, SAVINGS_PORTAL] })
+  const l1 = new FakeL1({
+    factories: SOURCES.map(([factory]) => factory),
+    table: TABLE,
+    portals: [PORTAL, SAVINGS_PORTAL],
+  })
   const l2 = new FakeL2()
   for (const t of [DAI_ROW.token, SAVINGS_ROW.token, ...DAI_ROW.swapped])
     l1.token(t.address, t.symbol, t.decimals)
-  l1.implementations.set(1, DEPOSIT_IMPL)
-  l1.implementations.set(2, REGISTRATION_IMPL)
-  l1.bless(4, ADD_PASSKEY_IMPL, 1n)
+  for (const [factory, implementation] of SOURCES)
+    l1.factory(factory).implementation = implementation
   for (const row of rows) {
     l1.caps.set(row.portal.toLowerCase(), CAP)
     for (const t of [row.token, ...row.swapped])
-      for (const intent of [1, 2, 4])
-        l1.row(t.address, intent, { portal: row.portal, sweepTip: FEE })
+      for (const [factory] of SOURCES)
+        l1.row(t.address, factory, { portal: row.portal, sweepTip: FEE })
   }
+  /** The deployment the pass and the claim read; a test swaps in one with earlier SIPA sets. */
+  let tuple = TUPLE
   const db = openDatabase(memoryBackend())
   const store = createSipaDeposits({ db, account: true, now: () => Date.now() })
   const stealth = deriveStealthKey(MSK)
@@ -110,7 +122,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       implementation?: Address
       resweepable?: boolean
       recipient?: AztecAddress
-      /** An earlier SIPA set's factory and table. */
+      /** The implementation's factory by default; an earlier SIPA set's. */
       sipaFactory?: Address
       forwardingTable?: Address
     } = {},
@@ -127,18 +139,21 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       resweepable: opts.resweepable ?? true,
       implementation: opts.implementation ?? DEPOSIT_IMPL,
     }
+    const sipaFactory =
+      opts.sipaFactory ??
+      SOURCES.find(([, implementation]) => implementation === clone.implementation)?.[0] ??
+      DEPOSIT_FACTORY
     const address = computeSIPAAddress({
-      sipaFactory: EthAddress.fromString(opts.sipaFactory ?? FACTORY),
+      sipaFactory: EthAddress.fromString(sipaFactory),
       implementation: EthAddress.fromString(clone.implementation),
       intentHash: Buffer.from(intentHash.slice(2), "hex"),
-      rollupVersion: BigInt(TUPLE.rollupVersion),
       resweepable: clone.resweepable,
       recoveryCommitment,
-      forwardingTable: EthAddress.fromString(clone.forwardingTable),
-    } as never)
+    })
     return {
       salt: s,
       recipient,
+      sipaFactory,
       address: address.toString() as Address,
       commitment: commitment.toString() as Hex,
       intentHash,
@@ -153,6 +168,9 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
     store,
     stealth,
     derive,
+    useTuple(next: OxideEnvTuple) {
+      tuple = next
+    },
     /** A deposit address the account's PXE learned of from its `SIPA` event. */
     async announced(n: number, opts: Parameters<typeof derive>[1] & { l2Token?: string } = {}) {
       const sipa = await derive(salt(n), opts)
@@ -221,9 +239,8 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
         discover: true,
         store,
         db,
-        tuple: TUPLE,
+        tuple,
         recipient: RECIPIENT,
-        stealthPublicKey: stealth.publicKey,
         recoveryAccount: RECOVERY_ACCOUNT,
         rows,
         l1ChainId: 1,
@@ -242,7 +259,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
         store,
         node: l2.node as never,
         recipient: RECIPIENT,
-        tuple: TUPLE,
+        tuple,
         rows,
         tokenServiceFor: async (l2Token) => l2.tokenService(l2Token),
         ...over,

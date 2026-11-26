@@ -1,48 +1,48 @@
 /**
- * Registration fees pay only a beneficiary of the RegistrationController the NameRegistry names,
- * and only the NameRegistry owner adds one. Oxide's name-core deploy lists its FPC funder; the
- * wallet deploy verifies the pinned tuple's funder is listed and refuses otherwise.
+ * Registration fees pay the beneficiary of the forwarding table the SIPA factories pin, and only the
+ * table owner sets it. Oxide makes the FPC funder of the fee token's bridge that beneficiary; the
+ * wallet deploy verifies the pinned tuple's funder is it and refuses otherwise.
  */
-import { NameRegistryAbi, readIsBeneficiary, readRegistrationController } from "@oxide/l1-contracts"
+import { ForwardingTableAbi } from "@oxide/l1-contracts"
 import { type Address, createPublicClient, http, isAddressEqual, zeroAddress } from "viem"
 
-export type BeneficiaryPlan = "no-funder" | "allowlisted" | "missing"
+export type BeneficiaryPlan = "no-funder" | "beneficiary" | "missing"
 
 export function beneficiaryPlan(
   fpcFunder: string | undefined,
-  allowlisted: boolean,
+  tableBeneficiary: string | undefined,
 ): BeneficiaryPlan {
   if (!fpcFunder || isAddressEqual(fpcFunder as Address, zeroAddress)) return "no-funder"
-  return allowlisted ? "allowlisted" : "missing"
+  return tableBeneficiary && isAddressEqual(fpcFunder as Address, tableBeneficiary as Address)
+    ? "beneficiary"
+    : "missing"
 }
 
 export async function ensureFunderBeneficiary(opts: {
   l1RpcUrl: string
-  nameRegistry: Address
+  forwardingTable: Address
   fpcFunder: string | undefined
   log?: (line: string) => void
 }): Promise<Exclude<BeneficiaryPlan, "missing">> {
   const log = opts.log ?? console.log
-  if (beneficiaryPlan(opts.fpcFunder, false) === "no-funder") {
+  if (beneficiaryPlan(opts.fpcFunder, undefined) === "no-funder") {
     log("oxide manifest names no FPC funder; no registration-fee beneficiary to check")
     return "no-funder"
   }
   const funder = opts.fpcFunder as Address
+  const table = opts.forwardingTable
   const publicClient = createPublicClient({ transport: http(opts.l1RpcUrl) })
-  const controller = await readRegistrationController(publicClient, opts.nameRegistry)
-  const plan = beneficiaryPlan(funder, await readIsBeneficiary(publicClient, controller, funder))
-  if (plan === "allowlisted") {
-    log(`FPC funder ${funder} is a registration-fee beneficiary of ${controller}`)
-    return plan
+  const read = (functionName: "$beneficiary" | "owner") =>
+    publicClient.readContract({ address: table, abi: ForwardingTableAbi, functionName })
+  const current = (await read("$beneficiary")) as Address
+  if (beneficiaryPlan(funder, current) === "beneficiary") {
+    log(`FPC funder ${funder} is the registration-fee beneficiary of ${table}`)
+    return "beneficiary"
   }
-  const owner = (await publicClient.readContract({
-    address: opts.nameRegistry,
-    abi: NameRegistryAbi,
-    functionName: "owner",
-  })) as Address
+  const owner = (await read("owner")) as Address
   throw new Error(
-    `FPC funder ${funder} is not a registration-fee beneficiary of ${controller}; only the ` +
-      `NameRegistry owner ${owner} can add it: cast send ${controller} 'addBeneficiary(address)' ` +
+    `FPC funder ${funder} is not the registration-fee beneficiary of ${table} (${current}); ` +
+      `only the table owner ${owner} can set it: cast send ${table} 'setBeneficiary(address)' ` +
       `${funder} --rpc-url <l1 rpc> <signer of ${owner}>`,
   )
 }

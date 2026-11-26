@@ -14,7 +14,6 @@ import {
 import { queries } from "../../src/engine/runtime/query"
 import { createSipaProcessingObserver } from "../../src/oxide/sipaProcessingObserver"
 import type { SipaRecordRoute } from "../../src/oxide/sipaRoute"
-import { SipaIntent } from "@oxide/l1-contracts"
 
 const E18 = 10n ** 18n
 const CHAIN = 11155111
@@ -34,10 +33,13 @@ const TERMS: Record<string, SipaPortalTerms> = {
   [OLD_TABLE]: { portal: OLD_PORTAL, token: DAI, depositFee: E18, txAmountCap: TX_CAP },
 }
 
+const FACTORY = `0x${"fa".repeat(20)}` as Address
+
 /** A deposit's row in `forwardingTable`. */
 const route = (forwardingTable: Address): SipaRecordRoute => ({
   forwardingTable,
-  intent: SipaIntent.Deposit,
+  sipaFactory: FACTORY,
+  intent: "deposit",
 })
 
 function snapshot(portal: Address, availableAtomic: bigint): PortalCapacitySnapshot {
@@ -65,7 +67,7 @@ function fallback(over: Partial<SipaDeposit> = {}): SipaDeposit {
     recipientHash: "0x" + "33".repeat(32),
     recoveryAddress: "0x" + "44".repeat(20),
     origin: {
-      sipaFactory: `0x${"fa".repeat(20)}` as Address,
+      sipaFactory: FACTORY,
       implementation: `0x${"0e".repeat(20)}` as Address,
       intentHash: `0x${"55".repeat(32)}` as Hex,
       rollupVersion: "1",

@@ -7,74 +7,66 @@ import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 
-import {
-  computeAccountSIPAAddress,
-  computeSIPAAddress,
-  computeStealthRecipientHash,
-  deriveRecoveryAddress,
-  type SipaK1Point,
-} from "./sipa"
+import { computeAccountSIPAAddress, computeStealthRecipientHash } from "./sipa"
 import type { RefundableSipaEvent, RefundableSipaSource } from "./refundableDeposits"
 
 /**
  * This helper is intentionally intra-rollup: the events, tuple, deposit implementation and address
  * formula must all belong to the same deployed version.
  *
- * The implementations and the forwarding table come from the tuple and nowhere else.
- * `SIPAFactory.implementationFor` names the implementation the owner points new SIPAs at, not the
- * one a retired generation's addresses commit to — reading it here would derive an address no
- * deposit was ever sent to. A tuple that publishes no implementation has SIPAs with a different
- * address preimage, not derivable by this formula either: fail loudly rather than report zero
- * balances.
- *
- * The tuple's `sipaRecoveryProtocol` selects the address preimage: a legacy-eoa deployment commits
- * to the stealth recovery address, an account deployment commits to the recovery commitment of
- * the owner's L1 account, which the caller supplies as `recoveryAccount`, and to its forwarding
- * table.
+ * The factories and implementations come from the tuple and nowhere else, so an address derives
+ * under the set that version served. A tuple without per-intent factories has SIPAs with another
+ * address preimage, not derivable by this formula: fail loudly rather than report zero balances.
+ * Each address commits to the recovery commitment of the owner's L1 account, which the caller
+ * supplies as `recoveryAccount`.
  */
 export async function deriveRefundableSipaSources(args: {
   events: readonly RefundableSipaEvent[]
   recipientL2Address: string
-  stealthPublicKey: SipaK1Point
   tuple: OxideEnvTuple
   recoveryAccount?: string
 }): Promise<RefundableSipaSource[]> {
-  const { sipaFactory, rollupVersion, depositSIPAImplementation } = args.tuple
-  const accountProtocol = args.tuple.sipaRecoveryProtocol === "account"
-  if (accountProtocol && !args.recoveryAccount) {
+  const { tuple } = args
+  const { depositSIPAFactory, depositSIPAImplementation } = tuple
+  if (tuple.sipaRecoveryProtocol !== "account" || !args.recoveryAccount) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
-      `oxide tuple for portal ${args.tuple.portal} uses the account recovery protocol; SIPA ` +
-        "discovery needs the owner's recovery account",
+      `oxide tuple for portal ${tuple.portal}: SIPA discovery needs the account recovery ` +
+        "protocol and the owner's recovery account",
     )
   }
-  if (!sipaFactory || !/^\d+$/.test(rollupVersion)) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("oxide tuple lacks sipaFactory / numeric rollupVersion")
-  }
-  const { forwardingTable } = args.tuple
-  if (accountProtocol && (!forwardingTable || isAllZeroHex(forwardingTable))) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
-      `oxide tuple for portal ${args.tuple.portal} publishes no forwardingTable — its SIPA ` +
-        "addresses cannot be derived",
-    )
-  }
-  if (!depositSIPAImplementation || isAllZeroHex(depositSIPAImplementation)) {
+  if (
+    !depositSIPAFactory ||
+    isAllZeroHex(depositSIPAFactory) ||
+    !depositSIPAImplementation ||
+    isAllZeroHex(depositSIPAImplementation)
+  ) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
-      `oxide tuple for portal ${args.tuple.portal} publishes no depositSIPAImplementation — its ` +
-        "SIPA addresses cannot be derived, and the factory's version pointer names another " +
-        "generation's implementation",
+      `oxide tuple for portal ${tuple.portal} publishes no deposit SIPA factory and ` +
+        "implementation — its SIPA addresses cannot be derived",
     )
   }
-
+  const recoveryAccount = EthAddress.fromString(args.recoveryAccount)
   const recipient = AztecAddress.fromStringUnsafe(args.recipientL2Address)
-  const depositImplementation = EthAddress.fromString(depositSIPAImplementation)
+  const deposit = {
+    sipaFactory: EthAddress.fromString(depositSIPAFactory),
+    implementation: EthAddress.fromString(depositSIPAImplementation),
+  }
   // Registration is the other intent the wallet announces to itself.
-  const registration = args.tuple.registrationSIPAImplementation
-  const otherImplementations =
-    registration && !isAllZeroHex(registration) ? [EthAddress.fromString(registration)] : []
+  const { registrationSIPAFactory, registrationSIPAImplementation } = tuple
+  const others =
+    registrationSIPAFactory &&
+    registrationSIPAImplementation &&
+    !isAllZeroHex(registrationSIPAFactory) &&
+    !isAllZeroHex(registrationSIPAImplementation)
+      ? [
+          {
+            sipaFactory: EthAddress.fromString(registrationSIPAFactory),
+            implementation: EthAddress.fromString(registrationSIPAImplementation),
+          },
+        ]
+      : []
   const seen = new Set<string>()
   const out: RefundableSipaSource[] = []
   for (const event of args.events) {
@@ -87,39 +79,21 @@ export async function deriveRefundableSipaSources(args: {
       event.intentHash && !isAllZeroHex(event.intentHash)
         ? Buffer.from(event.intentHash.slice(2).padStart(64, "0"), "hex")
         : depositIntentHash
-    const derivations = carried.equals(depositIntentHash)
-      ? [depositImplementation]
-      : otherImplementations
+    const derivations = carried.equals(depositIntentHash) ? [deposit] : others
     if (!derivations.length) {
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
-        `oxide tuple for portal ${args.tuple.portal} publishes no registration SIPA ` +
-          "implementation, so a SIPA announced with another intent cannot be derived",
+        `oxide tuple for portal ${tuple.portal} publishes no registration SIPA factory, so a ` +
+          "SIPA announced with another intent cannot be derived",
       )
     }
-    for (const implementation of derivations) {
-      const common = {
-        sipaFactory: EthAddress.fromString(sipaFactory),
-        implementation,
+    for (const source of derivations) {
+      const sipaAddress = computeAccountSIPAAddress({
+        ...source,
         intentHash: carried,
-        rollupVersion: BigInt(rollupVersion),
+        recoveryCommitment: deriveRecoveryCommitment(secret, recoveryAccount),
         resweepable: event.resweepable,
-      }
-      const sipaAddress = (
-        accountProtocol
-          ? computeAccountSIPAAddress({
-              ...common,
-              recoveryCommitment: deriveRecoveryCommitment(
-                secret,
-                EthAddress.fromString(args.recoveryAccount!),
-              ),
-              forwardingTable: EthAddress.fromString(forwardingTable!),
-            })
-          : computeSIPAAddress({
-              ...common,
-              recoveryAddress: deriveRecoveryAddress(args.stealthPublicKey, secret),
-            })
-      ).toString()
+      }).toString()
       if (seen.has(sipaAddress.toLowerCase())) continue
       seen.add(sipaAddress.toLowerCase())
       out.push({

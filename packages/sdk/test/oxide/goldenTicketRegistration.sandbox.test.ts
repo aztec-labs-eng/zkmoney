@@ -30,6 +30,7 @@ import {
   encodeRegistrationRecord,
   predictAccountAddressLocally,
   predictSIPA,
+  readR1InstallGas,
   readRegistrationController,
   readUserAddress,
   MintableTokenAbi,
@@ -66,10 +67,7 @@ import {
   encodePaylinkInline,
 } from "../../src/services/paylink/link/paylinkInlineCodec.js"
 import { buildRegistrationSweepCall, readDepositFee } from "../../src/services/sipa/sipaClaim.js"
-import {
-  OxideSipaIntent,
-  readRegistrationSIPAImplementation,
-} from "../../src/services/sipa/sipaIntents.js"
+import { readRegistrationSIPAImplementation } from "../../src/services/sipa/sipaIntents.js"
 import { SipaSelfResolver } from "../../src/services/sipa/sipaSelfResolve.js"
 import { TokenService } from "../../src/services/token/TokenService.js"
 import { epochDay, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
@@ -236,7 +234,7 @@ describe.skipIf(!dockerAvailable())(
       sweepFee = await readDepositFee(sandbox.oxideStack.publicClient, {
         forwardingTable: l1.forwardingTable,
         token: l1.testToken,
-        intent: OxideSipaIntent.Registration,
+        sipaFactory: l1.registrationSIPAFactory,
       })
 
       // The creator: a registered account with an allowance on the registered rail, as in production.
@@ -489,7 +487,6 @@ describe.skipIf(!dockerAvailable())(
         const resolver = new SipaSelfResolver({ stealthScalar, selfSipaKey: Fr.random() })
         const day = epochDay((await publicClient.getBlock()).timestamp)
         const resolution = await resolver.resolve(l2Address, day, 7, EthAddress.fromString(owner))
-        const beneficiary = privateKeyToAccount(CREATOR_BOOTSTRAP_PK).address
         const intent: RegistrationIntent = {
           owner,
           nameHash,
@@ -500,7 +497,6 @@ describe.skipIf(!dockerAvailable())(
             resolverOperator: domainOwner.address,
           },
           fee: BigInt(claim.terms.fee),
-          beneficiary,
           recipientCommitment: resolution.recipientHash.toString() as Hex,
           namePortalRecipient: toHex(fpc.fpcAddress.toBuffer(), { size: 32 }),
         }
@@ -509,26 +505,15 @@ describe.skipIf(!dockerAvailable())(
         const intentHash = keccak256(registrationData)
         const implementation = await readRegistrationSIPAImplementation(
           publicClient,
-          l1.sipaFactory,
+          l1.registrationSIPAFactory,
         )
         const sipaArgs: SipaDeployArgs = {
           implementation,
           intentHash,
           recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
-          rollupVersion: sandbox.rollupVersion,
           resweepable: false,
-          forwardingTable: l1.forwardingTable,
         }
-        const sipaAddress = await predictSIPA(
-          publicClient,
-          l1.sipaFactory,
-          implementation,
-          intentHash,
-          sipaArgs.recoveryCommitment,
-          sandbox.rollupVersion,
-          false,
-          l1.forwardingTable,
-        )
+        const sipaAddress = await predictSIPA(publicClient, l1.registrationSIPAFactory, sipaArgs)
         const consentSig = await bootstrap.sign({
           hash: keccak256(
             encodeAbiParameters(
@@ -603,18 +588,24 @@ describe.skipIf(!dockerAvailable())(
           const receipt = await publicClient.waitForTransactionReceipt({ hash })
           expect(receipt.status).toBe("success")
         }
-        await send(l1.sipaFactory, encodeDeploySIPA(sipaArgs))
+        await send(l1.registrationSIPAFactory, encodeDeploySIPA(sipaArgs))
+        // The wallet installs the one device passkey, with the gas limits the SIPA rebuilds the op with.
         const r1PublicKey = p256.getPublicKey(p256.utils.randomPrivateKey(), false)
         const r1Key = { qx: toHex(r1PublicKey.slice(1, 33)), qy: toHex(r1PublicKey.slice(33, 65)) }
-        const metadata = toHex("golden-ticket-e2e-credential")
-        const installOp = buildR1InstallUserOp(owner, 0n, r1Key, metadata)
+        const keys = [{ key: r1Key, metadata: toHex("golden-ticket-e2e-credential") }]
+        const installOp = buildR1InstallUserOp(
+          owner,
+          0n,
+          keys,
+          await readR1InstallGas(publicClient, implementation),
+        )
         const signature = await bootstrap.sign({
           hash: await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, installOp),
         })
         const sweep = buildRegistrationSweepCall({
-          r1Install: { ...r1Key, metadata, signature },
+          r1Install: { keys, signature },
           deployed: true,
-          sipaFactory: l1.sipaFactory,
+          sipaFactory: l1.registrationSIPAFactory,
           sipa: sipaAddress,
           deployArgs: sipaArgs,
           registrationData,
@@ -636,7 +627,7 @@ describe.skipIf(!dockerAvailable())(
           relayer: relayerAddress,
         })
         await send(sweep.to, sweep.data)
-        expect(await getAuthKeys(publicClient, owner)).toContainEqual({ key: r1Key, metadata })
+        expect(await getAuthKeys(publicClient, owner)).toEqual(keys)
 
         expect((await readUserAddress(publicClient, l1.nameRegistry, nameHash)).toLowerCase()).toBe(
           owner.toLowerCase(),

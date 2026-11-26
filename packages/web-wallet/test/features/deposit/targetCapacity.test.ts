@@ -10,7 +10,7 @@ import {
   type Address,
   type Hex,
 } from "viem"
-import { ForwardingTableAbi, OxidePortalAbi, SipaIntent } from "@oxide/l1-contracts"
+import { ForwardingTableAbi, OxidePortalAbi } from "@oxide/l1-contracts"
 import type { OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { defaultConfig, testPage } from "../../support/page"
@@ -30,8 +30,13 @@ const freshTable = (): Address => getAddress(`0x${(next++).toString(16).padStart
 
 const selector = (data: Hex) => data.slice(0, 10)
 const ROW_FOR = selector(
-  encodeFunctionData({ abi: ForwardingTableAbi, functionName: "rowFor", args: [DAI, 0] } as never),
+  encodeFunctionData({
+    abi: ForwardingTableAbi,
+    functionName: "rowFor",
+    args: [DAI, DAI],
+  } as never),
 )
+const FACTORY = `0x${"f1".repeat(20)}` as const
 const TX_AMOUNT_CAP = selector(
   encodeFunctionData({ abi: OxidePortalAbi, functionName: "TX_AMOUNT_CAP" }),
 )
@@ -128,7 +133,11 @@ afterEach(() => vi.unstubAllGlobals())
 describe("the page chain's sipaPortalTerms", () => {
   it("reads the row a recorded SIPA's token settles on, once per row", async () => {
     const { calls } = node()
-    const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
+    const route = {
+      forwardingTable: freshTable(),
+      sipaFactory: FACTORY,
+      intent: "deposit" as const,
+    }
 
     const terms = await page.chain.sipaPortalTerms(route, DAI).read()
 
@@ -148,7 +157,11 @@ describe("the page chain's sipaPortalTerms", () => {
 
   it("reads each recorded token's own row", async () => {
     node()
-    const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
+    const route = {
+      forwardingTable: freshTable(),
+      sipaFactory: FACTORY,
+      intent: "deposit" as const,
+    }
     const [dai, susds] = await Promise.all([
       page.chain.sipaPortalTerms(route, DAI).read(),
       page.chain.sipaPortalTerms(route, SUSDS).read(),
@@ -160,13 +173,20 @@ describe("the page chain's sipaPortalTerms", () => {
   it("settles on the intent's default row while no token is recorded", async () => {
     node()
     const terms = await page.chain
-      .sipaPortalTerms({ forwardingTable: freshTable(), intent: SipaIntent.Deposit }, undefined)
+      .sipaPortalTerms(
+        { forwardingTable: freshTable(), sipaFactory: FACTORY, intent: "deposit" as const },
+        undefined,
+      )
       .read()
     expect(terms.token).toBe(DAI)
   })
 
   it("keeps no failed read, so the next start reads again", async () => {
-    const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
+    const route = {
+      forwardingTable: freshTable(),
+      sipaFactory: FACTORY,
+      intent: "deposit" as const,
+    }
     node(Infinity)
     await expect(page.chain.sipaPortalTerms(route, DAI).read()).rejects.toThrow()
 

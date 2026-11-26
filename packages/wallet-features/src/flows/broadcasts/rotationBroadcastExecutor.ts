@@ -45,7 +45,6 @@ import {
   claimFpcSponsoredFee,
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
-  OxideSipaIntent,
   type ObsidionWallet,
   type PersistedRotation,
 } from "@obsidion/sdk"
@@ -137,6 +136,7 @@ export function rotationExecutor(
       const sponsorDeps = { session, wallet, account: keys.account, contractService }
       const tuple = await chain.feeTokenBridgeTuple.read()
       const sipa = rotation.sipa
+      const sipaFactory = requireTupleField(tuple, "addPasskeySIPAFactory") as Address
       const [sponsor, token, broadcaster, deployed, routes] = await Promise.all([
         sponsorDeps.session.page.sponsors.context(sponsorDeps, RAIL_REGISTERED),
         getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
@@ -148,6 +148,7 @@ export function rotationExecutor(
           rotation.deployArgs,
           "add-passkey",
           bridgeUnderlying(tuple),
+          sipaFactory,
         ),
       ])
       const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
@@ -157,8 +158,7 @@ export function rotationExecutor(
         intentHash: rotation.deployArgs.intentHash,
         sipa,
         deployed,
-        sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-        intent: OxideSipaIntent.AddPasskey,
+        sipaFactory,
         deployArgs: rotation.deployArgs,
         intentData: encodeAddPasskeyIntentData(rotation.intent),
         proofs: encodeAddPasskeyProofs(rotation.signature),

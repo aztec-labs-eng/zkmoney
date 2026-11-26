@@ -61,9 +61,7 @@ const stored = (over: Partial<BackupRotationStored> = {}): BackupRotationStored 
     implementation: addr(16),
     intentHash: word(17),
     recoveryCommitment: word(18),
-    rollupVersion: "6",
     resweepable: false,
-    forwardingTable: addr(19),
   },
   sipa: addr(20),
   add: { pubkey: { qx: word(21), qy: word(22) }, credentialId: "0x2324", envelope: "0x25" },
@@ -618,7 +616,6 @@ describe("the stored rotation", () => {
     expect(persisted.builtOver.publicKey).toEqual({ x: 11n, y: 12n })
     expect(persisted.sharedSecretSalt).toBeInstanceOf(Fr)
     expect(persisted.sharedSecretSalt.toString()).toBe(word(9))
-    expect(persisted.deployArgs.rollupVersion).toBe(6n)
     expect(JSON.parse(JSON.stringify(storeRotation(persisted)))).toEqual(stored())
   })
 

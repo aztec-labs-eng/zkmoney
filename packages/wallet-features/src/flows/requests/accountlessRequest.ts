@@ -71,49 +71,37 @@ export type LinkDeployment = "active" | "expired" | "unproven"
 
 export async function linkDeployment(
   packet: Pick<RequestInlinePacket, "sipaAddress" | "sipaPreimage" | "sipaDeployment">,
-  predict: (preimage: SipaLinkPreimage) => Promise<Address>,
+  predict: (preimage: SipaLinkPreimage) => Promise<Address | undefined>,
   activeTag: string,
 ): Promise<LinkDeployment> {
   if (packet.sipaAddress && packet.sipaDeployment)
     return packet.sipaDeployment === activeTag ? "active" : "expired"
   if (!packet.sipaAddress || !packet.sipaPreimage) return "unproven"
   const predicted = await predict(packet.sipaPreimage)
-  return predicted.toLowerCase() === packet.sipaAddress.toLowerCase() ? "active" : "expired"
+  return predicted?.toLowerCase() === packet.sipaAddress.toLowerCase() ? "active" : "expired"
 }
 
-/** The self-broadcast deposit SIPA `preimage` names under the active deployment. */
-function predictActiveSipa(
+/**
+ * The self-broadcast deposit SIPA `preimage` names under the active deployment. Undefined for a
+ * 20-byte recovery: a legacy-eoa address, which no deposit factory derives.
+ */
+async function predictActiveSipa(
   publicClient: PublicClient,
   tuple: OxideEnvTuple,
   implementation: Address,
   preimage: SipaLinkPreimage,
-): Promise<Address> {
-  const sipaFactory = requireTupleField(tuple, "sipaFactory") as Address
-  const common = {
-    implementation,
-    intentHash: preimage.intentHash as Hex,
-    rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
-    resweepable: SELF_BROADCAST_RESWEEPABLE,
-  }
-  // A 20-byte recovery is a legacy-eoa address; 32 bytes an account commitment.
-  return predictSipaCandidate(
-    publicClient,
-    preimage.recovery.length === 42
-      ? {
-          protocol: "legacy-eoa",
-          sipaFactory,
-          args: { ...common, recoveryAddress: preimage.recovery as Address },
-        }
-      : {
-          protocol: "account",
-          sipaFactory,
-          args: {
-            ...common,
-            recoveryCommitment: preimage.recovery as Hex,
-            forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
-          },
-        },
-  )
+): Promise<Address | undefined> {
+  if (preimage.recovery.length === 42) return undefined
+  return predictSipaCandidate(publicClient, {
+    protocol: "account",
+    sipaFactory: requireTupleField(tuple, "depositSIPAFactory") as Address,
+    args: {
+      implementation,
+      intentHash: preimage.intentHash as Hex,
+      recoveryCommitment: preimage.recovery as Hex,
+      resweepable: SELF_BROADCAST_RESWEEPABLE,
+    },
+  })
 }
 
 export async function resolveAccountlessRequest(
@@ -134,7 +122,7 @@ export async function resolveAccountlessRequest(
   const [implementation, feeAtomic, decimals] = await Promise.all([
     readDepositSIPAImplementation(
       deps.publicClient,
-      requireTupleField(deps.tuple, "sipaFactory") as Address,
+      requireTupleField(deps.tuple, "depositSIPAFactory") as Address,
     ),
     readDepositFee(deps.publicClient, deploymentSipaRoute(deps.tuple)),
     deps.publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
@@ -150,7 +138,7 @@ export async function resolveAccountlessRequest(
   let sipaAddress = packet.sipaAddress as Address | undefined
   // A failed check leaves the address as unproven as a link without a preimage.
   const activeTag = sipaDeploymentTag({
-    sipaFactory: requireTupleField(deps.tuple, "sipaFactory"),
+    sipaFactory: requireTupleField(deps.tuple, "depositSIPAFactory"),
     implementation,
     rollupVersion: requireTupleField(deps.tuple, "rollupVersion"),
   })

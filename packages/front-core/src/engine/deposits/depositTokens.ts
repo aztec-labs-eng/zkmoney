@@ -10,7 +10,7 @@ import {
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
-import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
+import { readSipaPortalTerms } from "@obsidion/sdk"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import { depositRows, depositTokenRoutes } from "../../oxide/depositTokenRoutes"
 import type { SipaFundingToken } from "../../oxide/sipaFunding"
@@ -204,14 +204,15 @@ export async function loadDepositDisplayFacts(
   const { deployment, pinned } = await chain.oxideDeployment.read()
   const settlesIn = (token?.settlesIn ?? pinned.underlying) as Address
   const bridge = bridgeByToken(deployment, settlesIn)
-  if (!bridge || !deployment.forwardingTable) {
+  const sipaFactory = deployment.sipaFactories?.[intent]
+  if (!bridge || !deployment.forwardingTable || !sipaFactory) {
     throw new WalletError("config.invalid", `The deployment has no ${intent} row for ${settlesIn}`)
   }
   const [terms, { decimals }] = await Promise.all([
     readSipaPortalTerms(l1PublicClient(config), {
       forwardingTable: deployment.forwardingTable as Address,
       token: settlesIn,
-      intent: sipaIntentOf(intent),
+      sipaFactory: sipaFactory as Address,
     }),
     tokenMetadata({ chain }, settlesIn),
   ])

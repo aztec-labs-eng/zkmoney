@@ -6,7 +6,7 @@
 import { expect, it } from "vitest"
 import { createPublicClient, http, type Address } from "viem"
 import { foundry } from "viem/chains"
-import { SipaIntent, readForwardingTableRow } from "@oxide/l1-contracts"
+import { readForwardingTableRow } from "@oxide/l1-contracts"
 import {
   feeTokenBridge,
   featureBridge,
@@ -23,9 +23,11 @@ it("lists one row for each bridge of the newest deployment, in one table", async
   const manifest: unknown = await response.json()
   const newest = String(oxideManifestGroups(manifest).at(-1)?.[0]?.portal)
   const { deployment } = pinnedOxideDeployment(manifest, { portal: newest })
-  const { bridges, forwardingTable: table } = deployment
+  const { bridges, forwardingTable: table, sipaFactories } = deployment
   expect(bridges.length).toBeGreaterThanOrEqual(2)
   expect(table).toBeDefined()
+  expect(sipaFactories?.deposit).toBeDefined()
+  expect(sipaFactories?.registration).toBeDefined()
   const subsidies = new Set(bridges.map((bridge) => bridge.tuple.depositSubsidy?.toLowerCase()))
   expect(subsidies.size).toBe(bridges.length)
 
@@ -33,10 +35,15 @@ it("lists one row for each bridge of the newest deployment, in one table", async
     chain: foundry,
     transport: http(process.env.L1_RPC_URL ?? "http://localhost:8545"),
   })
-  const rowOf = (token: string, intent: SipaIntent) =>
-    readForwardingTableRow(client as never, table as Address, token as Address, intent)
+  const rowOf = (token: string, sipaFactory: string | undefined) =>
+    readForwardingTableRow(
+      client as never,
+      table as Address,
+      token as Address,
+      sipaFactory as Address,
+    )
   const rows = await Promise.all(
-    bridges.map((bridge) => rowOf(bridge.underlying, SipaIntent.Deposit)),
+    bridges.map((bridge) => rowOf(bridge.underlying, sipaFactories?.deposit)),
   )
   rows.forEach((row, i) => {
     expect(row?.portal.toLowerCase()).toBe(bridges[i]!.portal.toLowerCase())
@@ -50,9 +57,9 @@ it("lists one row for each bridge of the newest deployment, in one table", async
   // Names register in the fee token alone.
   const feeBridge = feeTokenBridge(deployment)
   expect(feeBridge).toBeDefined()
-  expect(await rowOf(feeBridge!.underlying, SipaIntent.Registration)).toBeDefined()
+  expect(await rowOf(feeBridge!.underlying, sipaFactories?.registration)).toBeDefined()
   for (const bridge of bridges.filter((b) => b !== feeBridge)) {
-    expect(await rowOf(bridge.underlying, SipaIntent.Registration)).toBeUndefined()
+    expect(await rowOf(bridge.underlying, sipaFactories?.registration)).toBeUndefined()
   }
 
   // A feature binds bridges of its own deployment.

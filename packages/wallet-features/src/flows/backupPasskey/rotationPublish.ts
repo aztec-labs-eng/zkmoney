@@ -21,7 +21,10 @@ export interface RotationDepositInput {
   /** The wallet's network, stamped on the deposit record. */
   networkId: string
   token: Address
+  /** The add-passkey SIPA factory, and the table and rollup version of its deployment. */
   sipaFactory: Address
+  forwardingTable: Address
+  rollupVersion: string
   /** The factory that predicts the account from its bootstrap key. */
   accountFactory: Address
 }

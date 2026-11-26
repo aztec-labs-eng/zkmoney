@@ -11,17 +11,18 @@ import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
 import {
   DAI,
   DAI_ROW,
+  DEPOSIT_FACTORY,
   FEE,
   L2_TOKEN,
+  pipelineWorld,
   PORTAL,
   RECIPIENT,
+  salt,
   SAVINGS_L2_TOKEN,
   SAVINGS_PORTAL,
   SAVINGS_ROW,
   SUSDS,
   USDC,
-  pipelineWorld,
-  salt,
 } from "./world"
 
 const SAVINGS_FEE = 10n ** 16n
@@ -29,7 +30,7 @@ const ONE = 10n ** 18n
 
 async function twoRows() {
   const w = await pipelineWorld([DAI_ROW, SAVINGS_ROW])
-  w.l1.row(SUSDS, 1, { portal: SAVINGS_PORTAL, sweepTip: SAVINGS_FEE })
+  w.l1.row(SUSDS, DEPOSIT_FACTORY, { portal: SAVINGS_PORTAL, sweepTip: SAVINGS_FEE })
   return w
 }
 
@@ -222,7 +223,7 @@ describe("across two rows", () => {
 
   it("drops a fee priced on another row when the sweep lands on a row it cannot price", async () => {
     const w = await twoRows()
-    w.l1.rows.delete(`${SUSDS.toLowerCase()}:1`)
+    w.l1.rows.delete(`${SUSDS}:${DEPOSIT_FACTORY}`.toLowerCase())
     const sipa = await w.announced(1)
     await w.saved(sipa, { phase: "sweeping", tokenSymbol: "DAI", fee: FEE.toString(), amount: "1" })
     w.pay(sipa.address, 5n * ONE, SUSDS)

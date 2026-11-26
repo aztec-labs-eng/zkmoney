@@ -28,7 +28,7 @@ import { deployContracts } from "../src/deploy.js"
 const ENV_KEYS = ["ADMIN_SECRET_KEY", "GOOGLE_CLIENT_ID"] as const
 const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]))
 
-describe("an unlisted FPC funder gates the deploy before any chain call", () => {
+describe("an FPC funder that is not the table's beneficiary gates the deploy before any chain call", () => {
   beforeEach(() => {
     process.env.ADMIN_SECRET_KEY = "0x" + "1".repeat(64)
     process.env.GOOGLE_CLIENT_ID = "client.apps.googleusercontent.com"
@@ -37,12 +37,13 @@ describe("an unlisted FPC funder gates the deploy before any chain call", () => 
         registry: "0x" + "1".repeat(40),
         namePortal: "0x" + "2".repeat(40),
         accountFactory: "0x" + "4".repeat(40),
+        forwardingTable: "0x" + "6".repeat(40),
         fpcFunder: "0x" + "5".repeat(40),
       } as unknown as OxideEnvTuple,
       manifestUrl: "manifest.json",
     })
     vi.mocked(ensureFunderBeneficiary).mockRejectedValue(
-      new Error("FPC funder is not a registration-fee beneficiary"),
+      new Error("FPC funder is not the registration-fee beneficiary"),
     )
   })
   afterEach(() => {
@@ -55,13 +56,13 @@ describe("an unlisted FPC funder gates the deploy before any chain call", () => 
 
   it("stops the run with no factory check, no bootstrap, no deployment and no envelope", async () => {
     await expect(deployContracts({ network: Network.SANDBOX, version: "0.0.3" })).rejects.toThrow(
-      /not a registration-fee beneficiary/,
+      /not the registration-fee beneficiary/,
     )
 
     expect(ensureFunderBeneficiary).toHaveBeenCalledTimes(1)
     expect(ensureFunderBeneficiary).toHaveBeenCalledWith(
       expect.objectContaining({
-        nameRegistry: "0x" + "1".repeat(40),
+        forwardingTable: "0x" + "6".repeat(40),
         fpcFunder: "0x" + "5".repeat(40),
       }),
     )

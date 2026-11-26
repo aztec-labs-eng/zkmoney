@@ -27,28 +27,30 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import {
-  blessSIPAImplementation,
+  addForwardingTableRow,
+  defaultForwardingTableFees,
+  deployAddPasskeySIPAFactory,
   deployContract,
+  deployDepositSIPAFactory,
   deployForwardingTable,
   deployMockPortal,
   deployNameRegistry,
-  deploySIPAFactory,
-  deploySIPAImplementations,
-  deployAddPasskeySIPA,
-  DEFAULT_FORWARDING_TABLE_INTENTS,
+  deployRegistrationSIPAFactory,
   MintableTokenAbi,
   MintableTokenBytecode,
   readForwardingTableRow,
-  SipaIntent,
+  readSIPAImplementation,
+  sipaFactoryList,
+  type SIPAFactories,
 } from "@oxide/l1-contracts"
 import { MockSUsdsAbi, MockSUsdsBytecode } from "@oxide/l1-contracts/abis/MockSUsds.js"
 import {
-  readBlessedImplementations,
+  readAddPasskeySIPAImplementation,
   readDepositSIPAImplementation,
   readRegistrationSIPAImplementation,
   readSipaCloneImplementation,
+  readSipaFactoryOfClone,
   readSipaHoldingsAtHead,
-  readSipaIntent,
   readSipaPortalTerms,
   readSweepEmitters,
   readTokenTransfers,
@@ -67,12 +69,9 @@ let chain: PublicClient
 let wallet: WalletClient
 let fake: FakeL1
 let token: Address
-let factory: Address
+let factories: SIPAFactories
 let table: Address
 let portal: Address
-let implementations: Awaited<ReturnType<typeof deploySIPAImplementations>>
-let firstUserOp: Address
-let laterUserOp: Address
 let vault: Address
 /** The vault's blocks before and after its share price rose. */
 let priced: [bigint, bigint]
@@ -100,31 +99,27 @@ beforeAll(async () => {
   ])
   portal = await deployMockPortal(wallet, chain, token, 7n)
   const nameRegistry = await deployNameRegistry(wallet, chain, deployer.address, deployer.address)
-  factory = await deploySIPAFactory(wallet, chain, deployer.address)
-  const rows = [{ token, portal, intents: DEFAULT_FORWARDING_TABLE_INTENTS }]
   table = await deployForwardingTable(wallet, chain, {
     owner: deployer.address,
     rollupVersion: 7n,
     beneficiary: deployer.address,
-    rows,
+    rows: [],
   })
-  implementations = await deploySIPAImplementations(wallet, chain, {
-    sipaFactory: factory,
-    forwardingTable: table,
+  // The registration and add-passkey implementations only refuse zero addresses; the deployer
+  // stands in for the two targets this chain has no contract for.
+  const targets = {
+    accountFactory: deployer.address,
     nameRegistry,
-  })
-  // The add-passkey implementation only refuses zero addresses; the deployer stands in for the two
-  // targets this chain has no contract for.
-  const addPasskey = () =>
-    deployAddPasskeySIPA(wallet, chain, {
-      accountFactory: deployer.address,
-      nameRegistry,
-      namePortal: deployer.address,
-    })
-  firstUserOp = await addPasskey()
-  await blessSIPAImplementation(wallet, chain, factory, firstUserOp)
-  laterUserOp = await addPasskey()
-  await blessSIPAImplementation(wallet, chain, factory, laterUserOp)
+    namePortal: deployer.address,
+    forwardingTable: table,
+  }
+  factories = {
+    depositSIPAFactory: await deployDepositSIPAFactory(wallet, chain, table),
+    registrationSIPAFactory: await deployRegistrationSIPAFactory(wallet, chain, targets),
+    addPasskeySIPAFactory: await deployAddPasskeySIPAFactory(wallet, chain, targets),
+  }
+  const fees = defaultForwardingTableFees(factories)
+  await addForwardingTableRow(wallet, chain, table, { token, portal, factories: fees })
   // The funder's money moves: into the SIPA twice, and once elsewhere; ETH reaches the SIPA.
   const write = async (functionName: "mint" | "transfer", to: Address, amount: bigint) =>
     send(
@@ -171,23 +166,13 @@ beforeAll(async () => {
   priced = [before, await chain.getBlockNumber()]
 
   // The fake, built from the same inputs.
-  fake = new FakeL1({ factory, table, portals: [portal] })
+  fake = new FakeL1({ factories: sipaFactoryList(factories), table, portals: [portal] })
   fake.head = await chain.getBlockNumber()
   fake.token(token, "DAI", 18)
-  const blessed = [
-    [SipaIntent.Deposit, implementations.depositSIPAImplementation],
-    [SipaIntent.Registration, implementations.registrationSIPAImplementation],
-    [SipaIntent.AddPasskey, firstUserOp],
-    [SipaIntent.AddPasskey, laterUserOp],
-  ] as const
-  for (const [intent, implementation] of blessed) fake.bless(intent, implementation, 1n)
-  for (const row of rows)
-    for (const fees of row.intents)
-      fake.row(row.token, fees.intent, {
-        portal: row.portal,
-        beneficiary: deployer.address,
-        ...fees,
-      })
+  for (const factory of sipaFactoryList(factories))
+    fake.factory(factory).implementation = await readSIPAImplementation(chain, factory)
+  for (const { sipaFactory, ...terms } of fees)
+    fake.row(token, sipaFactory, { portal, beneficiary: deployer.address, ...terms })
   fake.setBalance(deployer.address, token, parseEther("10"))
   fake.transfer(token, deployer.address, SIPA, parseEther("3"))
   fake.transfer(token, deployer.address, OTHER, parseEther("1"))
@@ -217,13 +202,14 @@ const placeless = <T extends { blockNumber: bigint; txHash: string; logIndex: nu
 ) => logs.map((log) => ({ ...log, blockNumber: undefined, txHash: undefined, logIndex: undefined }))
 
 describe("the fake L1 against the L1 sim", () => {
-  it("answers the factory's implementations and blessed list as the factory does", async () => {
+  it("answers each factory's implementation, its vouching and a clone's code as the factories do", async () => {
+    const { depositSIPAFactory, registrationSIPAFactory, addPasskeySIPAFactory } = factories
     for (const read of [
-      (c: PublicClient) => readDepositSIPAImplementation(c, factory),
-      (c: PublicClient) => readRegistrationSIPAImplementation(c, factory),
-      (c: PublicClient) => readBlessedImplementations(c, factory, SipaIntent.AddPasskey, 0n),
-      (c: PublicClient) => readSipaIntent(c, factory, SIPA),
-      (c: PublicClient) => readSipaCloneImplementation(c, factory, SIPA),
+      (c: PublicClient) => readDepositSIPAImplementation(c, depositSIPAFactory),
+      (c: PublicClient) => readRegistrationSIPAImplementation(c, registrationSIPAFactory),
+      (c: PublicClient) => readAddPasskeySIPAImplementation(c, addPasskeySIPAFactory),
+      (c: PublicClient) => readSipaFactoryOfClone(c, sipaFactoryList(factories), SIPA),
+      (c: PublicClient) => readSipaCloneImplementation(c, depositSIPAFactory, SIPA),
     ]) {
       const [real, faked] = await both(read)
       expect(faked).toEqual(real)
@@ -231,19 +217,19 @@ describe("the fake L1 against the L1 sim", () => {
   })
 
   it("answers the table's rows, and refuses a token it does not list", async () => {
-    for (const intent of [SipaIntent.Deposit, SipaIntent.Registration, SipaIntent.AddPasskey]) {
-      const [real, faked] = await both((c) => readForwardingTableRow(c, table, token, intent))
+    for (const factory of sipaFactoryList(factories)) {
+      const [real, faked] = await both((c) => readForwardingTableRow(c, table, token, factory))
       expect(faked).toEqual(real)
     }
     const [real, faked] = await both((c) =>
-      readForwardingTableRow(c, table, UNLISTED, SipaIntent.Deposit),
+      readForwardingTableRow(c, table, UNLISTED, factories.depositSIPAFactory),
     )
     expect(real).toBeUndefined()
     expect(faked).toBeUndefined()
   })
 
   it("fails the portal terms where the portal has no cap", async () => {
-    const route = { forwardingTable: table, token, intent: SipaIntent.Deposit }
+    const route = { forwardingTable: table, token, sipaFactory: factories.depositSIPAFactory }
     await expect(readSipaPortalTerms(chain, route)).rejects.toThrow()
     await expect(readSipaPortalTerms(fake.client, route)).rejects.toThrow()
   })

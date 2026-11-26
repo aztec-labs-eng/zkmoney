@@ -166,43 +166,35 @@ export async function deriveSipa(
   const { config } = page
   const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(keys.msk))
   const user = keys.recipient
-  const sipaFactory = requireTupleField(tuple, "sipaFactory") as Address
+  if (tuple.sipaRecoveryProtocol !== "account")
+    throw new WalletError("config.invalid", "the manifest's SIPAs are not account-recovered")
+  const sipaFactory = requireTupleField(tuple, "depositSIPAFactory") as Address
   const {
     sipaAddress: address,
     sipaArgs,
     intent,
     resolution,
   } = await selfResolver.resolveAddress({
-    protocol: tuple.sipaRecoveryProtocol ?? "legacy-eoa",
     user,
     recoveryAccount: keys.recoveryAccount,
     day,
     nonce,
     publicClient: l1PublicClient(config),
     sipaFactory,
-    forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
-    rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
   })
   const meta = await pinnedToken(page, tuple)
   const fields: SipaDepositFields = {
     sipaAddress: address,
     phase: "resolved",
-    origin:
-      "recoveryAddress" in sipaArgs
-        ? {
-            protocol: "legacy-eoa",
-            sipaFactory,
-            ...sipaArgs,
-            rollupVersion: sipaArgs.rollupVersion.toString(),
-          }
-        : {
-            protocol: "account",
-            sipaFactory,
-            ...sipaArgs,
-            rollupVersion: sipaArgs.rollupVersion.toString(),
-            recoveryAccount: resolution.recoveryAccount.toString() as Address,
-            accountFactory: requireTupleField(tuple, "accountFactory") as Address,
-          },
+    origin: {
+      protocol: "account",
+      sipaFactory,
+      ...sipaArgs,
+      rollupVersion: requireTupleField(tuple, "rollupVersion"),
+      forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
+      recoveryAccount: resolution.recoveryAccount.toString() as Address,
+      accountFactory: requireTupleField(tuple, "accountFactory") as Address,
+    },
     recipientL2Address: user.toString(),
     messageSecret: resolution.messageSecret.toString(),
     recipientHash: resolution.recipientHash.toString(),
@@ -438,7 +430,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     async recordShown(sipa: Address): Promise<boolean> {
       const [wallet, keys] = await Promise.all([deps.wallet.ready(), deps.keys.ready()])
       const tuple = await deps.page.chain.oxideTuple.read()
-      const factory = requireTupleField(tuple, "sipaFactory") as Address
+      const factory = requireTupleField(tuple, "depositSIPAFactory") as Address
       const implementation = await readDepositSIPAImplementation(
         l1PublicClient(deps.page.config),
         factory,

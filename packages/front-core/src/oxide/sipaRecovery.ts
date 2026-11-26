@@ -89,7 +89,6 @@ export function sipaDeployArgCandidates(
     const args = {
       implementation: origin.implementation,
       intentHash: origin.intentHash,
-      rollupVersion: BigInt(origin.rollupVersion),
       resweepable: origin.resweepable,
     }
     return [
@@ -97,16 +96,16 @@ export function sipaDeployArgCandidates(
         ? {
             protocol: "account",
             sipaFactory: origin.sipaFactory,
-            args: {
-              ...args,
-              recoveryCommitment: origin.recoveryCommitment,
-              forwardingTable: origin.forwardingTable,
-            },
+            args: { ...args, recoveryCommitment: origin.recoveryCommitment },
           }
         : {
             protocol: "legacy-eoa",
             sipaFactory: origin.sipaFactory,
-            args: { ...args, recoveryAddress: origin.recoveryAddress },
+            args: {
+              ...args,
+              rollupVersion: BigInt(origin.rollupVersion),
+              recoveryAddress: origin.recoveryAddress,
+            },
           },
     ]
   }

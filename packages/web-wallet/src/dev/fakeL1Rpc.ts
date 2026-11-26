@@ -32,7 +32,7 @@ export const DEMO_PORTAL = "0xde1100000000000000000000000000000000da01" as Addre
 /** The portal's `TX_AMOUNT_CAP()`: the most one sweep may deposit. */
 export const DEMO_TX_AMOUNT_CAP = 5166n * 10n ** 18n
 
-/** What `SIPAFactory.implementationFor` answers for every intent; only its shape matters here. */
+/** What every SIPA factory's `IMPLEMENTATION` answers; only its shape matters here. */
 const DEMO_SIPA_IMPLEMENTATION = 0x5117a0000000000000000000000000000000119en
 
 /**
@@ -66,7 +66,7 @@ const GAS_PRICE = 1_500_000_000n
 const BLOCK_TIME_MS = 2_000
 
 const SELECTOR = {
-  rowFor: toFunctionSelector("rowFor(address,uint8)"),
+  rowFor: toFunctionSelector("rowFor(address,address)"),
   withdrawalFee: toFunctionSelector("FEE()"),
   feeBeneficiary: toFunctionSelector("BENEFICIARY()"),
   executorPortal: toFunctionSelector("PORTAL()"),
@@ -74,8 +74,8 @@ const SELECTOR = {
   underlying: toFunctionSelector("UNDERLYING()"),
   teeRegistry: toFunctionSelector("TEE_REGISTRY()"),
   name: toFunctionSelector("name()"),
-  implementationFor: toFunctionSelector("implementationFor(uint8)"),
-  predictSIPA: toFunctionSelector("predictSIPA(address,bytes32,bytes32,uint256,bool,address)"),
+  implementation: toFunctionSelector("IMPLEMENTATION()"),
+  predictSIPA: toFunctionSelector("predictSIPA(bytes32,bytes32,bool)"),
   predictLegacySIPA: toFunctionSelector("predictSIPA(address,bytes32,address,uint256,bool)"),
   isWithdrawalSpent: toFunctionSelector("$isWithdrawalSpent(bytes32)"),
   decimals: toFunctionSelector("decimals()"),
@@ -150,7 +150,7 @@ function contractRead(predictions: SipaPredictions, data?: Hex, to?: string): He
       return encodeAbiParameters([{ type: "string" }], [token.symbol])
     if (selector === SELECTOR.balanceOf) return word(token.balance)
   }
-  // Every token and intent routes to the one portal, at the deposit tip and no beneficiary fee.
+  // Every token and factory routes to the one portal, at the deposit tip and no beneficiary fee.
   if (selector === SELECTOR.rowFor) {
     return encodeAbiParameters(
       [{ type: "address" }, { type: "address" }, { type: "uint128" }, { type: "uint128" }],
@@ -175,8 +175,7 @@ function contractRead(predictions: SipaPredictions, data?: Hex, to?: string): He
   if (selector === SELECTOR.name) {
     return encodeAbiParameters([{ type: "string" }], [DEMO_TOKEN_SYMBOL])
   }
-  // The demo serves one implementation for every intent, so the intent argument is not read.
-  if (selector === SELECTOR.implementationFor) return word(DEMO_SIPA_IMPLEMENTATION)
+  if (selector === SELECTOR.implementation) return word(DEMO_SIPA_IMPLEMENTATION)
   if (selector === SELECTOR.decimals) return word(BigInt(DEMO_TOKEN_DECIMALS))
   // A `string` return is head+tail, not a bare word — the balance default would decode as garbage.
   if (selector === SELECTOR.symbol) {
@@ -193,8 +192,9 @@ function contractRead(predictions: SipaPredictions, data?: Hex, to?: string): He
     return encodeAbiParameters([{ type: "address" }], [DEMO_INBOX_ADDRESS])
   }
   if (selector === SELECTOR.predictSIPA || selector === SELECTOR.predictLegacySIPA) {
-    // `intentHash` is the second argument: skip the selector and the `implementation` word.
-    const sipa = predictions.get(commitmentKey(data!.slice(74, 138)))
+    // `intentHash` leads a factory's arguments, and follows the implementation in a legacy one's.
+    const at = selector === SELECTOR.predictSIPA ? 10 : 74
+    const sipa = predictions.get(commitmentKey(data!.slice(at, at + 64)))
     return word(BigInt(sipa ?? `0x${"00".repeat(20)}`))
   }
   // `balanceOf`, and a harmless default for any other bare-uint256 read.

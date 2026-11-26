@@ -23,11 +23,11 @@ import {
 } from "viem"
 import { mainnet } from "viem/chains"
 import {
+  DepositSIPAFactoryAbi,
   ForwardingTableAbi,
   OxidePortalAbi,
   OxidePortalEventsAbi,
   SIPAAbi,
-  SIPAFactoryAbi,
 } from "@oxide/l1-contracts"
 
 export const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11" as Address
@@ -54,16 +54,20 @@ interface Log {
   index: number
 }
 
-/** What an extra factory or table answers. */
+/** What a SIPA factory or a forwarding table answers. */
 export interface ContractState {
-  implementations: Map<number, Address>
-  intentOf: Map<string, number>
-  cloneImplementation: Map<string, Address>
+  /** A factory's `IMPLEMENTATION`; zero when unset. */
+  implementation?: Address
+  /** The clones a factory's `isSIPA` holds for. */
+  sipas: Set<string>
   rows: Map<string, TableRow>
-  row(token: Address, intent: number, row: TableRow): void
+  row(token: Address, sipaFactory: Address, row: TableRow): void
 }
 
-/** A deployed clone: the implementation its code delegates to and the arguments it reports. */
+/**
+ * A deployed clone: the implementation its code delegates to, the arguments it reports, and the
+ * table its implementation pins (`FORWARDING_TABLE`).
+ */
 export interface CloneArgs {
   implementation: Address
   intentHash: Hex
@@ -98,8 +102,7 @@ export class FakeL1 {
   before: (call: L1Call) => void | Promise<void> = () => {}
   /** Answers `true` to revert one contract read, inner calls of a multicall included. */
   reverts: (target: string, fn: string, args: readonly unknown[]) => boolean = () => false
-  readonly implementations = new Map<number, Address>()
-  readonly intentOf = new Map<string, number>()
+  /** What any factory's `cloneImplementation` reads from a clone's code, over the clone's own. */
   readonly cloneImplementation = new Map<string, Address>()
   readonly rows = new Map<string, TableRow>()
   readonly caps = new Map<string, bigint>()
@@ -118,8 +121,10 @@ export class FakeL1 {
   private readonly clones = new Map<string, CloneArgs>()
   private txs = 0
 
-  constructor(readonly contracts: { factory: Address; table: Address; portals: Address[] }) {
-    this.abis.set(lower(contracts.factory), SIPAFactoryAbi as Abi)
+  constructor(
+    readonly contracts: { factories: readonly Address[]; table: Address; portals: Address[] },
+  ) {
+    for (const factory of contracts.factories) this.contract(factory, "factory")
     this.abis.set(lower(contracts.table), ForwardingTableAbi as Abi)
     for (const portal of contracts.portals) this.abis.set(lower(portal), OxidePortalAbi as Abi)
     this.client = createPublicClient({
@@ -130,19 +135,27 @@ export class FakeL1 {
   }
 
   /**
-   * Another SIPA factory or forwarding table, an earlier SIPA set's. It answers from its own state,
-   * which starts empty.
+   * A SIPA factory, or another forwarding table, an earlier SIPA set's. It answers from its own
+   * state, which starts empty.
    */
   contract(address: Address, kind: "factory" | "table"): ContractState {
-    this.abis.set(lower(address), (kind === "factory" ? SIPAFactoryAbi : ForwardingTableAbi) as Abi)
+    this.abis.set(
+      lower(address),
+      (kind === "factory" ? DepositSIPAFactoryAbi : ForwardingTableAbi) as Abi,
+    )
     const state: ContractState = {
-      implementations: new Map(),
-      intentOf: new Map(),
-      cloneImplementation: new Map(),
+      sipas: new Set(),
       rows: new Map(),
-      row: (token, intent, row) => state.rows.set(`${lower(token)}:${intent}`, row),
+      row: (token, factory, row) => state.rows.set(`${lower(token)}:${lower(factory)}`, row),
     }
     this.own.set(lower(address), state)
+    return state
+  }
+
+  /** A factory the fake was built with or {@link contract} added. */
+  factory(address: Address): ContractState {
+    const state = this.own.get(lower(address))
+    if (!state) throw new Error(`fake L1: no factory ${address}`)
     return state
   }
 
@@ -170,8 +183,9 @@ export class FakeL1 {
     this.vaultAssets.set(lower(address), asset)
   }
 
-  row(token: Address, intent: number, row: TableRow): void {
-    this.rows.set(`${lower(token)}:${intent}`, row)
+  /** The pinned table's row for `token` and the SIPAs of `sipaFactory`. */
+  row(token: Address, sipaFactory: Address, row: TableRow): void {
+    this.rows.set(`${lower(token)}:${lower(sipaFactory)}`, row)
   }
 
   balanceOf(holder: Address, token: Address = ETH): bigint {
@@ -303,17 +317,6 @@ export class FakeL1 {
     return { tx, key }
   }
 
-  bless(intent: number, implementation: Address, block = this.head): void {
-    this.implementations.set(intent, implementation)
-    this.emit(
-      this.contracts.factory,
-      SIPAFactoryAbi as Abi,
-      "ImplementationBlessed",
-      { implementation, intent },
-      { tx: this.tx(), block },
-    )
-  }
-
   /** How many requests matched `pick`. */
   count(pick: Partial<L1Call>): number {
     return this.calls.filter((c) =>
@@ -332,8 +335,9 @@ export class FakeL1 {
 
   private read(target: string, fn: string, args: readonly unknown[], block: bigint): unknown {
     if (this.reverts(target, fn, args)) throw new Reverted(fn)
-    const state = this.own.get(target) ?? this
+    const own = this.own.get(target)
     const clone = this.clones.get(target)
+    if (clone && fn === "FORWARDING_TABLE") return clone.forwardingTable
     if (clone && fn in clone) return clone[fn as keyof CloneArgs]
     switch (fn) {
       case "balanceOf":
@@ -352,18 +356,20 @@ export class FakeL1 {
         const priceAt = this.sharePrices.get(target)!
         return ((args[0] as bigint) * priceAt(block)) / 10n ** BigInt(this.decimals.get(target)!)
       }
-      case "implementationFor":
-        return state.implementations.get(Number(args[0])) ?? zeroAddress
-      case "sipaIntentOf":
-        return state.intentOf.get(lower(args[0] as string)) ?? 0
+      case "IMPLEMENTATION":
+        return own?.implementation ?? zeroAddress
+      case "isSIPA":
+        return !!own?.sipas.has(lower(args[0] as string))
       case "cloneImplementation":
         return (
-          state.cloneImplementation.get(lower(args[0] as string)) ??
+          this.cloneImplementation.get(lower(args[0] as string)) ??
           this.clones.get(lower(args[0] as string))?.implementation ??
           zeroAddress
         )
       case "rowFor": {
-        const row = state.rows.get(`${lower(args[0] as string)}:${Number(args[1])}`)
+        const row = (own ?? this).rows.get(
+          `${lower(args[0] as string)}:${lower(args[1] as string)}`,
+        )
         if (!row) throw new Reverted("no row")
         return [
           row.portal,

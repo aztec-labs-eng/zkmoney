@@ -57,7 +57,7 @@ const ENV = {
   entryPoint: "0x4337084d9e255ff0702461cf8895ce9e3b5ff108" as Address,
 }
 const TUPLE = {
-  sipaFactory: OWNER,
+  registrationSIPAFactory: OWNER,
   forwardingTable: TABLE,
   portal: PORTAL,
   rollupVersion: "1",
@@ -82,9 +82,7 @@ const DERIVATION = {
     implementation: IMPL,
     intentHash: HASH,
     recoveryCommitment: HASH,
-    rollupVersion: 1n,
     resweepable: false,
-    forwardingTable: TABLE,
   },
   origin: ORIGIN,
   recipient: L2,
@@ -163,6 +161,7 @@ const deps = (): RegistrationSweepDeps => ({
       verification: 50_000n,
       callBase: 85_000n,
       callPerWord: 30_000n,
+      batchCall: 10_000n,
     }),
     // The account has no code yet, so consent signs with the bootstrap key.
     getCode: async () => undefined,

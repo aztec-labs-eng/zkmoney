@@ -225,8 +225,13 @@ export interface OxideEnvTuple {
   paymaster?: string
   entryPoint?: string
   ensDomain?: string
-  /** SIPA stealth-deposit surface; `forwardingTable`, `depositSubsidy` and `l2Broadcaster` roll per deployment. */
-  sipaFactory?: string
+  /**
+   * The SIPA factory of each intent. Each deploys clones of one implementation and pins the forwarding table, so a
+   * factory alone fixes a SIPA's type and routing.
+   */
+  depositSIPAFactory?: string
+  registrationSIPAFactory?: string
+  addPasskeySIPAFactory?: string
   sipaRecoveryProtocol?: "legacy-eoa" | "account"
   /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string
@@ -245,15 +250,13 @@ export interface OxideEnvTuple {
    * on manifests that predate it.
    */
   resolverOperator?: string
-  /**
-   * The factory's SIPA implementation for each intent family. Every SIPA address commits to one, and the owner can
-   * point an intent at a new one, so a SIPA records the implementation it was derived against.
-   */
+  /** The implementation each SIPA factory clones. */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
+  addPasskeySIPAImplementation?: string
   /**
-   * The ForwardingTable every SIPA of the deployment commits to. Its row for a token and intent names the portal a
-   * sweep deposits into and the sweep tip and beneficiary fee it pays.
+   * The ForwardingTable the SIPA factories pin. Its row for a token and factory names the portal a sweep deposits
+   * into and the sweep tip and beneficiary fee it pays.
    */
   forwardingTable?: string
   /** The L1 token registrations and metadata updates settle in. */
@@ -307,14 +310,16 @@ export interface OxideEnvTuple {
 
 /**
  * One SIPA contract set of a deployment. An address derived under it stays this set's: it deploys
- * through this factory and sweeps for this subsidy, whatever the deployment serves later.
+ * through its intent's factory and sweeps for this subsidy, whatever the deployment serves later.
  */
 export interface SipaGeneration {
-  sipaFactory: string
-  /** Absent on a set from before the forwarding table. */
+  depositSIPAFactory: string
+  registrationSIPAFactory?: string
+  addPasskeySIPAFactory?: string
   forwardingTable?: string
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
+  addPasskeySIPAImplementation?: string
   /** The entry's bridge's subsidy. */
   depositSubsidy?: string
 }

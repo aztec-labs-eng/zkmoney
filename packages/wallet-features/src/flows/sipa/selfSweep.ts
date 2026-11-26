@@ -4,7 +4,7 @@
  * funding guard and the calldata, are front-core's `sipaSweep`.
  */
 import { createPublicClient, isAddress, type Address, type Hex, type PublicClient } from "viem"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
+import { bridgeUnderlying, requireNonZeroL1Address, sipaFactoryOf } from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
 import {
   depositAmounts,
@@ -14,7 +14,6 @@ import {
   recordedSweepRow,
   selfSweepDeposit,
   sipaAddressFromArgs,
-  sipaIntentName,
   sipaRecordIntent,
   sipaRecordRoute,
   sweepManifestFrom,
@@ -101,9 +100,11 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
   // A record that predates token tracking holds the pinned bridge's row token.
   const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }
   const recorded = sipaRecordRoute(record)
+  const intent = sipaRecordIntent(record.intent)
   const route = recorded ?? {
     forwardingTable: manifest.forwardingTable,
-    intent: sipaRecordIntent(record.intent),
+    sipaFactory: requireNonZeroL1Address(sipaFactoryOf(tuple, intent), "SIPA factory") as Address,
+    intent,
   }
   // The swept token's own row prices the sweep and caps it, in the table the address was made under.
   const token = record.tokenAddress ?? manifest.token
@@ -111,7 +112,7 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
     ? await recordedSweepRow(config.l1ChainId, token, (t) =>
         tokenMetadata(opts.session.page, t).then((m) => m.decimals),
       )
-    : sweepRowOf(await loadDepositTokens(opts.session.page, sipaIntentName(route.intent)), token)
+    : sweepRowOf(await loadDepositTokens(opts.session.page, route.intent), token)
   if (!row) {
     throw record.tokenSymbol
       ? new SweepRefusedError("sweep.noRoute", { symbol: record.tokenSymbol })
@@ -120,7 +121,7 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
   const [implementation, terms] = await Promise.all([
     record.origin
       ? Promise.resolve(record.origin.implementation)
-      : readDepositSIPAImplementation(publicClient, manifest.sipaFactory),
+      : readDepositSIPAImplementation(publicClient, manifest.depositSIPAFactory),
     readSipaPortalTerms(publicClient, { ...route, token: row.rowToken }),
   ])
   const cap = terms.txAmountCap
@@ -151,7 +152,7 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
       }),
     predict: (args) =>
       Promise.resolve(
-        sipaAddressFromArgs(record.origin?.sipaFactory ?? manifest.sipaFactory, args),
+        sipaAddressFromArgs(record.origin?.sipaFactory ?? manifest.depositSIPAFactory, args),
       ),
     store: opts.session.sipaDeposits,
     checkCapacity: (live) =>

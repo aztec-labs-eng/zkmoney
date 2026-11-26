@@ -139,7 +139,7 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
   unroutes.push(routeOrigin(PLACEHOLDERS.account, signalling(nodeHandler(account.app as never))))
   services.push({ name: "account-service", stop: () => account.shutdown() })
 
-  // ---- the resolver (watcher, CCIP gateway, sweeps) and the relayer (l1-operations) ----
+  // ---- the resolver's CCIP gateway and the relayer (l1-operations) ----
   services.push(
     await startResolver({
       envFile: join(snapshotDir, "env", "resolver.env"),

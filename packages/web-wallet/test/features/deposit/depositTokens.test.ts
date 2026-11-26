@@ -31,7 +31,7 @@ const ROWS: Record<string, { portal: Address; sweepTip: bigint }> = {
 }
 
 const L1 = parseAbi([
-  "function rowFor(address token, uint8 intent) view returns (address, address, uint128, uint128)",
+  "function rowFor(address token, address sipaFactory) view returns (address, address, uint128, uint128)",
   "function TX_AMOUNT_CAP() view returns (uint256)",
   "function symbol() view returns (string)",
   "function decimals() view returns (uint8)",
@@ -57,6 +57,9 @@ const manifest = (bridges: ReturnType<typeof bridge>[], extra: Record<string, un
       rollupVersion: "1",
       enclaveUrl: "https://enclave.example/rpc",
       forwardingTable: TABLE,
+      depositSIPAFactory: `0x${"d1".repeat(20)}`,
+      registrationSIPAFactory: `0x${"d2".repeat(20)}`,
+      addPasskeySIPAFactory: `0x${"d3".repeat(20)}`,
       feeToken: TEST,
       ...extra,
       bridges,

@@ -4,8 +4,13 @@ import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Buffer32 } from "@aztec-labs/foundation/buffer"
 import {
-  deployNamePortal,
+  addForwardingTableRow,
+  defaultForwardingTableFees,
+  deployAddPasskeySIPAFactory,
   deployNameRegistryStack,
+  readSIPAImplementation,
+  readSIPAImplementations,
+  setRegistrationFactory,
   updateDomainOwner,
   updateRegistrationController,
   deployFrozenDepositsRefundVerifier,
@@ -15,14 +20,9 @@ import {
   deployPortalFactory,
   deployStablecoinWithdrawalExecutor,
   deployTeeRegistry,
-  ADD_PASSKEY_SWEEP_FEE,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
-  SipaIntent,
-  blessSIPAImplementation,
-  deployAddPasskeySIPA,
   deployForwardingTable,
-  deploySIPAImplementations,
   deployRegistrationController,
   deployUnprocessedDepositRefundVerifier,
   MockV3AggregatorAbi,
@@ -117,9 +117,10 @@ export interface TEEDraftKeys {
 
 /**
  * Registration payment policy (registration-by-deposit). Given, the harness deploys a fresh
- * `OxideAccountFactory` plus a RegistrationController with these args (feeToken = the test token,
- * `feeBeneficiary` = beneficiary id 0) and blesses it on the registry, so registration sweeps run;
- * omitted, no controller exists and only the plain deposit + broadcast paths work.
+ * `OxideAccountFactory` plus a RegistrationController with these args (feeToken = the test token)
+ * that allows the registration factory, and blesses it on the registry, so registration sweeps run;
+ * `feeBeneficiary` is the forwarding table's beneficiary, which takes the registration fee. Omitted,
+ * no controller exists and only the plain deposit + broadcast paths work.
  */
 export type RegistrationDeployOpts = {
   domainOwner: Address
@@ -148,17 +149,17 @@ export interface DeploymentResultWithNitro {
   nameRegistry: Address
   /** Where user records live; the NameRegistry holds only the name → owner mapping. */
   accountMetadataRegistry: Address
-  /**
-   * The permanent CREATE2 deployer of every SIPA, and the registry of blessed implementations it
-   * will clone. A SIPA deployed anywhere else derives a different address, so tests must use it.
-   */
-  sipaFactory: Address
+  /** The CREATE2 deployer of each intent's SIPAs. A SIPA deployed anywhere else derives a different
+   *  address, so tests must use these. */
+  depositSIPAFactory: Address
+  registrationSIPAFactory: Address
+  addPasskeySIPAFactory: Address
   /** The CCIP resolution module blessed as the registry's `latestResolver`. */
   sipaResolver: Address
   /** The `OxideAccountFactory` register() predicts owners from + deploys — present only with `registration`. */
   accountFactory?: Address
-  /** The NamePortal the controller notifies a claimed name through — present only with `registration`. */
-  namePortal?: Address
+  /** The NamePortal a registration SIPA notifies a claimed name through. */
+  namePortal: Address
   /** A plain withdrawal settles into it; it takes `HARNESS_WITHDRAWAL_FEE` to `HARNESS_FEE_BENEFICIARY`,
    *  pays the relayer tip and forwards the rest. */
   plainWithdrawalExecutor: Address
@@ -167,7 +168,7 @@ export interface DeploymentResultWithNitro {
   registrationController?: Address
   /** Routes this stack's SIPAs to `portal`; its registration row charges the heavier tip. */
   forwardingTable: Address
-  /** Blessed on `sipaFactory` for `forwardingTable`. */
+  /** What each factory clones. */
   depositSIPAImplementation: Address
   registrationSIPAImplementation: Address
   addPasskeySIPAImplementation: Address
@@ -251,14 +252,14 @@ export async function deploySandboxOxidePortalStack(
     registry: aztec.registry,
     rollupVersion: aztec.rollupVersion,
   })
-  // Without `registration` opts nothing here resolves or REGISTERS a name, so the verifier /
-  // factory slots take the owner address (the constructor only rejects a zero factory) and no
-  // payment policy exists. With them, deploy a real register()-capable stack over a fresh
+  // Without `registration` opts nothing here resolves or REGISTERS a name, so the verifier and
+  // account-factory slots take the owner address (the constructors only reject zero) and no payment
+  // policy exists. With them, deploy a real register()-capable stack over a fresh
   // OxideAccountFactory: registration sweeps resolve the payment policy live via
-  // `nameRegistry.registrationController()`, so a RegistrationController (test token as fee token,
-  // `feeBeneficiary` seeded as beneficiary id 0) is deployed and blessed. The NameRegistry is
-  // deployed with the DEPLOYER as domain owner so the bless needs no extra key, then ownership is
-  // handed to `reg.domainOwner` before any claim is signed.
+  // `nameRegistry.registrationController()`, so a RegistrationController (test token as fee token)
+  // is deployed, allows the registration factory, and is blessed. The NameRegistry is deployed with
+  // the DEPLOYER as domain owner so the bless needs no extra key, then ownership is handed to
+  // `reg.domainOwner` before any claim is signed.
   // Deploy through `extendedClient`, the same relayer-key client the surrounding stack deploys use;
   // a `walletClient` tx here would advance the relayer nonce out from under it (later txs revert
   // "nonce too low").
@@ -276,31 +277,50 @@ export async function deploySandboxOxidePortalStack(
     ) as Address
   }
   const reg = options.registration
-  const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } =
-    await deployNameRegistryStack(walletClient, publicClient, account.address, account.address)
-  let namePortal: Address | undefined
+  // Each factory pins the table, so the table comes first and lists its row once the portal exists.
+  const forwardingTable = await deployForwardingTable(walletClient, publicClient, {
+    owner: account.address,
+    rollupVersion: aztec.rollupVersion,
+    beneficiary: reg?.feeBeneficiary ?? account.address,
+    rows: [],
+  })
+  const {
+    nameRegistry,
+    namePortal,
+    accountMetadataRegistry,
+    depositSIPAFactory,
+    registrationSIPAFactory,
+    sipaResolver,
+  } = await deployNameRegistryStack(walletClient, publicClient, {
+    verifier: account.address,
+    domainOwner: account.address,
+    forwardingTable,
+    accountFactory: accountFactory ?? account.address,
+    aztecRegistry: aztec.registry.toString() as Address,
+  })
+  const addPasskeySIPAFactory = await deployAddPasskeySIPAFactory(walletClient, publicClient, {
+    accountFactory: accountFactory ?? account.address,
+    nameRegistry,
+    namePortal,
+    forwardingTable,
+  })
+  const sipaFactories = { depositSIPAFactory, registrationSIPAFactory, addPasskeySIPAFactory }
   let registrationController: Address | undefined
   if (reg) {
-    // Bound to the NameRegistry and the Aztec Registry it resolves a rollup version's Inbox
-    // through; the controller binds it immutably, so it is deployed first.
-    namePortal = await deployNamePortal(
-      walletClient,
-      publicClient,
-      nameRegistry,
-      aztec.registry.toString() as Address,
-      accountFactory ?? account.address,
-    )
     registrationController = await deployRegistrationController(
       walletClient,
       publicClient,
       nameRegistry,
-      sipaFactory,
-      accountFactory ?? account.address,
-      namePortal,
       testToken,
       reg.registrationMin,
       reg.registrationFee,
-      reg.feeBeneficiary,
+    )
+    await setRegistrationFactory(
+      walletClient,
+      publicClient,
+      registrationController,
+      registrationSIPAFactory,
+      true,
     )
     await updateRegistrationController(
       walletClient,
@@ -351,44 +371,16 @@ export async function deploySandboxOxidePortalStack(
     waitForReceipt: true,
   })
 
-  const forwardingTable = await deployForwardingTable(walletClient, publicClient, {
-    owner: account.address,
-    rollupVersion: aztec.rollupVersion,
-    beneficiary: account.address,
-    rows: [
-      {
-        token: testToken,
-        portal: portal.address.toString() as Address,
-        intents: [
-          { intent: SipaIntent.Deposit, beneficiaryFee: 0n, sweepTip: HARNESS_DEPOSIT_FEE },
-          {
-            intent: SipaIntent.Registration,
-            beneficiaryFee: 0n,
-            sweepTip: HARNESS_REGISTRATION_FEE,
-          },
-          { intent: SipaIntent.AddPasskey, beneficiaryFee: 0n, sweepTip: ADD_PASSKEY_SWEEP_FEE },
-        ],
-      },
-    ],
+  await addForwardingTableRow(walletClient, publicClient, forwardingTable, {
+    token: testToken,
+    portal: portal.address.toString() as Address,
+    factories: defaultForwardingTableFees(sipaFactories),
   })
-  const { depositSIPAImplementation, registrationSIPAImplementation } =
-    await deploySIPAImplementations(walletClient, publicClient, {
-      sipaFactory,
-      forwardingTable,
-      nameRegistry,
-    })
-  // The implementation only refuses zero addresses: without `registration` the deployer stands in.
-  const addPasskeySIPAImplementation = await deployAddPasskeySIPA(walletClient, publicClient, {
-    accountFactory: accountFactory ?? account.address,
-    nameRegistry,
-    namePortal: namePortal ?? account.address,
-  })
-  await blessSIPAImplementation(
-    walletClient,
-    publicClient,
-    sipaFactory,
-    addPasskeySIPAImplementation,
-  )
+  const [{ depositSIPAImplementation, registrationSIPAImplementation }, addPasskeyImplementation] =
+    await Promise.all([
+      readSIPAImplementations(publicClient, sipaFactories),
+      readSIPAImplementation(publicClient, addPasskeySIPAFactory),
+    ])
   // The executor's own subsidy prices its payout off an ETH/USD feed: 8 decimals, $3000.
   const { address: priceFeed } = await deployL1Contract(
     extendedClient,
@@ -418,7 +410,7 @@ export async function deploySandboxOxidePortalStack(
     registryAddress: aztec.registry.toString() as Address,
     nameRegistry,
     accountMetadataRegistry,
-    sipaFactory,
+    ...sipaFactories,
     sipaResolver,
     accountFactory,
     namePortal,
@@ -428,7 +420,7 @@ export async function deploySandboxOxidePortalStack(
     forwardingTable,
     depositSIPAImplementation,
     registrationSIPAImplementation,
-    addPasskeySIPAImplementation,
+    addPasskeySIPAImplementation: addPasskeyImplementation,
     portal,
     l2Token,
     immutables,

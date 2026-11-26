@@ -35,7 +35,6 @@ import {
   buildSipaDeployAndSweepOperation,
   encodeDeploySIPA,
   encodeSweep,
-  SipaIntent,
 } from "@oxide/l1-contracts"
 import { BroadcasterContract, getHardcodedArtifact } from "@obsidion/contracts"
 import {
@@ -46,7 +45,6 @@ import {
   epochDay,
   fetchSipaEvents,
   getBroadcasterArtifact,
-  OxideSipaIntent,
   readDepositFee,
   type SelfResolvedSipa,
 } from "../../src/index.js"
@@ -117,8 +115,8 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   let registrant: TestRegistrant
   /** A second one, so a `sponsor`-carried broadcast has a fresh (single-use) address. */
 
-  /** Self-resolve `(day, nonce)` into the deposit intent and its SIPAFactory prediction — the shape
-   * a broadcast publishes and the relayer sweeps. */
+  /** Self-resolve `(day, nonce)` into the deposit intent and its deposit factory's prediction — the
+   * shape a broadcast publishes and the relayer sweeps. */
   function resolveSipa(nonce: number): Promise<SelfResolvedSipa> {
     return resolver.resolveAddress({
       user: user.getAddress(),
@@ -127,8 +125,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       nonce,
       publicClient: sandbox.oxideStack.publicClient,
       sipaFactory,
-      forwardingTable: sandbox.oxideStack.l1Deployment.forwardingTable,
-      rollupVersion: sandbox.rollupVersion,
     })
   }
 
@@ -148,7 +144,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         buildSipaDeployAndSweepOperation({
           sipa: sipa.sipaAddress,
           sipaFactory,
-          intent: SipaIntent.Deposit,
           deployArgs: sipa.sipaArgs,
           sweepArgs: {
             token: sandbox.oxideStack.l1Deployment.testToken,
@@ -234,10 +229,10 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     const broadcasterInstance = await node.getContract(broadcaster.address)
     await wallet.registerContract(broadcasterInstance!, broadcasterArtifact)
 
-    // L1: the SIPA periphery around the already-deployed portal + token. The stack's SIPAFactory
-    // holds the portal's blessed deposit implementation, so resolutions predict against it.
+    // L1: the SIPA periphery around the already-deployed portal + token. Resolutions predict
+    // against the stack's deposit factory.
     const { l1Deployment } = sandbox.oxideStack
-    sipaFactory = l1Deployment.sipaFactory
+    sipaFactory = l1Deployment.depositSIPAFactory
 
     resolver = new SipaSelfResolver({
       stealthScalar: Fr.random().toBigInt(),
@@ -494,7 +489,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       const fee = await readDepositFee(publicClient, {
         forwardingTable: l1Deployment.forwardingTable,
         token: l1Deployment.testToken,
-        intent: OxideSipaIntent.Deposit,
+        sipaFactory: l1Deployment.depositSIPAFactory,
       })
       expect(sweeps[0]!.amount).toBe(DEPOSIT_AMOUNT - fee)
 

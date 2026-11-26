@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
 import type { PublicClient } from "viem"
-import { SipaIntent } from "@oxide/l1-contracts"
 import { createRegistrationDepositReader } from "../../src/oxide/oxideRegistrationDeps"
 
 const REGISTRY = "0x0000000000000000000000000000000000000e40"
@@ -10,7 +9,11 @@ const TOKEN = "0x00000000000000000000000000000000000000da"
 const DAI = 10n ** 18n
 /** The registration row's sweep tip: the relayer's take on a sweep. */
 const SWEEP = DAI / 2n
-const ROUTE = { forwardingTable: TABLE, token: TOKEN, intent: SipaIntent.Registration } as const
+const ROUTE = {
+  forwardingTable: TABLE,
+  token: TOKEN,
+  sipaFactory: `0x${"f2".repeat(20)}`,
+} as const
 /** The rail's store; the floor never reads it. */
 const STORE = { load: async () => {}, get: () => null }
 

@@ -435,7 +435,7 @@ describe("recovery scenario", () => {
     const { sweepManifestFrom } = await import("@obsidion/front-core")
     const tuple = await seeded.chain.oxideTuple.read()
     // Thin fixtures would fail here, naming the field — not at the wallet prompt.
-    expect(sweepManifestFrom(tuple).sipaFactory).toBe(tuple.sipaFactory)
+    expect(sweepManifestFrom(tuple).depositSIPAFactory).toBe(tuple.depositSIPAFactory)
   })
 
   it("derives each recovery address from the record's own secret", async () => {
@@ -833,10 +833,9 @@ describe("fake L1", () => {
     )
     expect(
       await read(
-        DEMO_OXIDE_TUPLE.sipaFactory!,
-        "function implementationFor(uint8 intent) view returns (address)",
+        DEMO_OXIDE_TUPLE.depositSIPAFactory!,
+        "function IMPLEMENTATION() view returns (address)",
         "address",
-        [1],
       ),
     ).not.toBe(`0x${"00".repeat(20)}`)
     const row = decodeAbiParameters(
@@ -845,9 +844,9 @@ describe("fake L1", () => {
         DEMO_OXIDE_TUPLE.forwardingTable!,
         encodeFunctionData({
           abi: parseAbi([
-            "function rowFor(address token, uint8 intent) view returns (address, address, uint128, uint128)",
+            "function rowFor(address token, address sipaFactory) view returns (address, address, uint128, uint128)",
           ]),
-          args: [DEMO_L1_TOKEN, 1],
+          args: [DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE.depositSIPAFactory as `0x${string}`],
         }),
       ),
     )
@@ -929,7 +928,7 @@ describe("fake L1", () => {
     const uint = (hex: `0x${string}`) => decodeAbiParameters([{ type: "uint256" }], hex)[0]
 
     const rowAbi = parseAbi([
-      "function rowFor(address token, uint8 intent) view returns (address, address, uint128, uint128)",
+      "function rowFor(address token, address sipaFactory) view returns (address, address, uint128, uint128)",
     ])
     const balanceAbi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
     const predictAbi = parseAbi([
@@ -939,7 +938,7 @@ describe("fake L1", () => {
     // Balance strictly above the sweep fee — the funding guard reads the deposit as sweepable.
     const [, , beneficiaryFee, sweepTip] = decodeAbiParameters(
       [{ type: "address" }, { type: "address" }, { type: "uint128" }, { type: "uint128" }],
-      await call(encodeFunctionData({ abi: rowAbi, args: [DEMO_L1_TOKEN, 1] })),
+      await call(encodeFunctionData({ abi: rowAbi, args: [DEMO_L1_TOKEN, DEMO_L1_TOKEN] })),
     )
     const fee = beneficiaryFee + sweepTip
     const balance = uint(

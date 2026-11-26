@@ -13,15 +13,15 @@ import {
 } from "../../../src/oxide/resolverPayments"
 import {
   DAI,
+  DEPOSIT_FACTORY,
   DEPOSIT_IMPL,
-  FACTORY,
   pipelineWorld,
+  type PipelineWorld,
   PORTAL,
   RECIPIENT,
   RECOVERY_ACCOUNT,
   TABLE,
   TUPLE,
-  type PipelineWorld,
 } from "./world"
 
 const ONE = 10n ** 18n
@@ -29,7 +29,7 @@ const RESOLVER = secp256k1.ProjectivePoint.BASE.multiply(0x0a0b0c0dn).toAffine()
 
 const deployment: ResolverDeployment = {
   portal: PORTAL,
-  sipaFactory: FACTORY,
+  sipaFactory: DEPOSIT_FACTORY,
   forwardingTable: TABLE,
   implementation: DEPOSIT_IMPL,
   rollupVersion: BigInt(TUPLE.rollupVersion),

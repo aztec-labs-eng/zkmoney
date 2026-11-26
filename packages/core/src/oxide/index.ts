@@ -41,7 +41,12 @@ export { OxideManifestValidationError } from "./validation.js"
 export * from "./deployment.js"
 export * from "./holdings.js"
 export * from "./profileHoldings.js"
-export { sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
+export {
+  sipaFactoryOf,
+  sipaGenerationOf,
+  sipaGenerations,
+  sipaIntentOfFactory,
+} from "./sipaGenerations.js"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -133,10 +138,8 @@ export function assertProdOxideTuple(
     // withdrawals settle into plainWithdrawalExecutor; token/portal/l2Token are the base tuple. All
     // must be well-formed and non-zero on mainnet.
     //
-    // The deposit fee is NOT gated here. It is an immutable on the intent implementation the
-    // `sipaFactory` serves, and the live mainnet document publishes no `sipaFactory` — gating it
-    // would reject prod.json rather than describe it. A mainnet manifest without one has no
-    // priceable SIPA rail at all, which the deposit reads report where they run.
+    // The SIPA factories are NOT gated here. A mainnet manifest without them has no SIPA rail at
+    // all, which the deposit reads report where they run.
     requireNonZeroL1Address(tuple.registry, "registry")
     requireNonZeroL1Address(tuple.plainWithdrawalExecutor, "plainWithdrawalExecutor")
     requireNonZeroL2Address(tuple.l2Broadcaster, "l2Broadcaster")
@@ -308,7 +311,9 @@ export function parseDeployment(entry: Record<string, unknown>): {
     paymaster: optionalString(entry.paymaster),
     entryPoint: optionalString(entry.entryPoint),
     ensDomain: optionalString(entry.ensDomain),
-    sipaFactory: optionalString(entry.sipaFactory),
+    depositSIPAFactory: optionalString(entry.depositSIPAFactory),
+    registrationSIPAFactory: optionalString(entry.registrationSIPAFactory),
+    addPasskeySIPAFactory: optionalString(entry.addPasskeySIPAFactory),
     sipaRecoveryProtocol: sipaRecoveryProtocol(entry.sipaRecoveryProtocol),
     sipaResolver: optionalString(entry.sipaResolver),
     resolverProofVerifier: optionalString(entry.resolverProofVerifier),
@@ -316,6 +321,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     resolverOperator: optionalString(entry.resolverOperator),
     depositSIPAImplementation: optionalString(entry.depositSIPAImplementation),
     registrationSIPAImplementation: optionalString(entry.registrationSIPAImplementation),
+    addPasskeySIPAImplementation: optionalString(entry.addPasskeySIPAImplementation),
     forwardingTable: optionalString(entry.forwardingTable),
     feeToken: optionalString(entry.feeToken),
     depositSubsidy: optionalString(entry.depositSubsidy),

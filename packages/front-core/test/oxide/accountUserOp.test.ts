@@ -39,7 +39,6 @@ const OWNER = addr(0xa1)
 const REGISTRY = addr(0xa2)
 const PORTAL = addr(0xa3)
 const FACTORY = addr(0xa4)
-const TABLE = addr(0xa5)
 const IMPL = addr(0xa6)
 const NAME_REGISTRY = addr(0xa9)
 const CHAIN_ID = 11_155_111
@@ -107,17 +106,16 @@ function fakeClient(state: { nonce: bigint; keys: AuthKeyEntry[] }): PublicClien
         return PORTAL
       case "accountMetadataRegistry":
         return REGISTRY
+      case "IMPLEMENTATION":
+        return IMPL
       case "predictSIPA": {
-        const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable, table] =
-          params.args as [Address, Hex, Hex, bigint, boolean, Address]
+        const [intentHash, recoveryCommitment, resweepable] = params.args as [Hex, Hex, boolean]
         return computeSIPAAddress({
           sipaFactory: EthAddress.fromString(FACTORY),
-          implementation: EthAddress.fromString(implementation),
+          implementation: EthAddress.fromString(IMPL),
           intentHash: Buffer.from(hexToBytes(intentHash)),
           recoveryCommitment: Fr.fromHexString(recoveryCommitment),
-          rollupVersion,
           resweepable,
-          forwardingTable: EthAddress.fromString(table),
         }).toString()
       }
       default:
@@ -145,9 +143,7 @@ let rotation: AddPasskeySipa
 /** Oxide's addition of `ADD` with `encryptedWalletKey` behind its metadata prefix. */
 const build = (encryptedWalletKey: Hex) =>
   buildAddPasskeySipa(fakeClient({ nonce: 7n, keys: [] }), {
-    sipaFactory: FACTORY,
-    implementation: IMPL,
-    forwardingTable: TABLE,
+    addPasskeySIPAFactory: FACTORY,
     metadataRegistry: REGISTRY,
     namePortal: PORTAL,
     rollupVersion: 6n,
