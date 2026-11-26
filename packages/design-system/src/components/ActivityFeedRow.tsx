@@ -32,6 +32,11 @@ export interface ActivityFeedRowProps {
   actions?: readonly TransactionRowAction[]
   /** Small buttons just before the amount, in place of `actions` where the row has room. */
   trailingActions?: readonly TransactionRowAction[]
+  /**
+   * "afterAmount" puts `trailingActions` after the amount at the full button size, for a list
+   * whose rows are mostly their actions, as Paylinks' Cancel and Copy link. Default "beforeAmount".
+   */
+  trailingActionsPlacement?: "beforeAmount" | "afterAmount"
   onClick?: () => void
   ariaLabel?: string
   testId?: string
@@ -101,6 +106,7 @@ export function ActivityFeedRow({
   badgeLabel,
   actions = [],
   trailingActions = [],
+  trailingActionsPlacement = "beforeAmount",
   onClick,
   ariaLabel,
   testId,
@@ -139,7 +145,17 @@ export function ActivityFeedRow({
     )
   return (
     <div className="zkm-feed-row" data-testid={testId}>
-      {trailingActions.length > 0 ? (
+      {trailingActions.length > 0 && trailingActionsPlacement === "afterAmount" ? (
+        <div className="zkm-feed-row__line">
+          {main(lead)}
+          {figure}
+          <span className="zkm-feed-row__pills zkm-feed-row__pills--after">
+            {trailingActions.map((a) => (
+              <ActionButton key={a.title} action={a} />
+            ))}
+          </span>
+        </div>
+      ) : trailingActions.length > 0 ? (
         <div className="zkm-feed-row__line">
           {main(lead)}
           <span className="zkm-feed-row__pills">

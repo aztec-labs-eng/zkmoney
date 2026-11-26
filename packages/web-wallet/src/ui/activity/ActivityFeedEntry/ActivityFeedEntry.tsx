@@ -138,9 +138,21 @@ export function SavingsFeedEntry({ item, vaults }: { item: MoveItem; vaults: Vau
   return <Entry item={item} words={{ ...words, amount: rowFigure(words.amount) }} type="moves" />
 }
 
-/** An unpaid request on the Requests page, with its actions under it. */
+/**
+ * An unpaid request on the Requests page. On a phone its actions sit under it; on desktop they sit
+ * after the amount. A request to you offers View, which opens it to pay, beside Decline. Nothing has
+ * moved yet, so the amount is unsigned and uncolored.
+ */
 export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
-  const { open, actions, link, tag, counterparty, status, amount } = useRequestRow(item)
+  const row = useRequestRow(item)
+  const { open, link, tag, counterparty, status, amount } = row
+  const phone = usePhoneLayout()
+  const actions =
+    item.role === "incoming"
+      ? row.actions.map((action, i) =>
+          i === 1 ? { ...action, title: copy.view, onClick: open } : action,
+        )
+      : row.actions
   return (
     <ActivityFeedRow
       title={rowTitle(counterparty)}
@@ -150,10 +162,11 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
           : fmt(copy.withTime, { status: rowCopy.badge.requested, time: status }),
         time: rowTimestamp(item.ts),
       })}
-      amount={rowFigure(amount)}
-      amountTone={amount.startsWith("+") ? "in" : "out"}
+      amount={rowFigure(amount).replace(/^[+-]/, "")}
       icon={link ? "link" : undefined}
-      tone={link ? "move" : "out"}
+      tone={link ? "wait" : "out"}
+      badge="waiting"
+      badgeLabel={status}
       leading={
         !link && tag ? (
           <GradientInitialAvatar
@@ -163,7 +176,9 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
           />
         ) : undefined
       }
-      actions={actions}
+      actions={phone ? actions : []}
+      trailingActions={phone ? undefined : actions}
+      trailingActionsPlacement="afterAmount"
       onClick={open}
       ariaLabel={rowCopy.aria.request}
     />

@@ -15,3 +15,7 @@ export const TwoDigits: Story = { args: { count: 12, label: "12 requests" } }
 
 /** The 11px capsule inside a pill, as "Filters 3". */
 export const Small: Story = { args: { count: 3, label: "3 filters", size: "sm" } }
+
+export const Neutral: Story = {
+  args: { count: 2, label: "2 received", size: "sm", tone: "neutral" },
+}

@@ -1,27 +1,23 @@
-import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   ActivityFeedSkeleton,
-  BalanceHeroCard,
-  InviteCard,
+  CountBadge,
   LiquidGlassPill,
+  MenuList,
+  MenuListRow,
   PageHeader,
   PrimaryGradientButton,
   ProgressSpinner,
   SectionHeader,
-  SegmentedControl,
   Spinner,
-  type HomeQuickAction,
 } from "@obsidion/web-ds"
 import { selectHome, selectRequests } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
-import { BackupNudge } from "../../backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
-import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
-import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
+import { InviteRow } from "../../invite/InviteRow/InviteRow"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../migration/OldVersionLeftoversNotice"
 import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
@@ -35,42 +31,29 @@ import { useNameClaimPending } from "@obsidion/wallet-features/flows/registratio
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { useNonContactInbox } from "../../requests/NonContactRequestsScreen"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
-import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
 import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
 import { DepositArt } from "../../../ui/DepositArt"
 import { customEndpointsLabel } from "../../../ui/EndpointsModal"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
-import { useLinkSharing } from "../../../ui/hooks"
 import { ACTIVITY_PATH } from "../../../ui/navPaths"
-import { ActivityListSkeleton } from "../../../ui/Skeletons"
-import {
-  ActivityFeedEntry,
-  RequestFeedEntry,
-} from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
+import { ActivityFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { useVaultFaces } from "../../savings/vaultFaces"
+import { isOutstandingLink } from "../../paylink/unclaimedLink"
+import { PAYLINKS_PATH } from "../../paylink/PaylinksScreen/PaylinksScreen"
 import { fmt } from "../../../lib/fmt"
+import { BalanceHero } from "../../portfolio/BalanceHero/BalanceHero"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
 
 /** Rows each section shows before its "View all". */
 const PREVIEW_ROWS = 3
 
-/** A dollar figure split at its cents, as the hero sets them. */
-const splitCents = (text: string) => {
-  const dot = text.lastIndexOf(".")
-  return dot < 0 ? { amount: text } : { amount: text.slice(0, dot), fraction: text.slice(dot) }
-}
-
-type RequestBox = "received" | "sent"
-
-/** The spending account: its balance and actions, the invite link, recent transactions and requests. */
+/** The spending account: its balance and actions, the invite link, recent transactions, then the ways into Requests and Paylinks. */
 export function WalletScreen() {
   return (
     <ActivityDetailHost>
@@ -93,22 +76,13 @@ function Wallet() {
     session.page.demo.active(),
   )
   const oldHoldings = useOldVersionHoldings(session, session.page.demo.active())
-  const savings = useSavings(session)
   const claimPending = useNameClaimPending(session)
-  const [moving, setMoving] = useState(false)
-  const [box, setBox] = useState<RequestBox>("received")
-  const { code: inviteCode } = useInvite(session)
-  const inviteUrl = inviteCode && `https://${inviteLink(inviteCode, location.hostname)}`
-  const {
-    copied: inviteCopied,
-    copy: copyInvite,
-    share: shareInvite,
-  } = useLinkSharing(inviteUrl, copy.invite.title)
   const { feed, movePrice } = useActivityHost()
   const { hydrated, requestsUnavailable } = feed
   const totals = useAccountTotals(feed)
   const others = useNonContactInbox().requests.length
-  const requests = selectRequests(feed, others)
+  const { receivedCount } = selectRequests(feed, others)
+  const unclaimedLinks = feed.items.filter(isOutstandingLink).length
   const transactions = selectHome(feed).feed
   const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({
@@ -130,38 +104,6 @@ function Wallet() {
     !oldHoldings.pending &&
     oldHoldings.total === 0n
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))
-  const visibleRequests = (box === "received" ? requests.received : requests.sent).slice(
-    0,
-    PREVIEW_ROWS,
-  )
-
-  const actions: HomeQuickAction[] = [
-    { title: copy.actions.deposit, icon: "arrow-down-line", onClick: openDeposit },
-    {
-      title: copy.actions.request,
-      icon: "arrow-left-down-line",
-      onClick: () => guard("receive", () => navigate("/receive")),
-    },
-    {
-      title: copy.actions.send,
-      icon: "arrow-right-up-line",
-      onClick: () => guard("send", () => navigate("/send")),
-    },
-    ...(savings.available
-      ? [
-          {
-            title: copy.actions.move,
-            icon: "arrow-left-right-fill",
-            onClick: () => guard("savings", () => setMoving(true)),
-          },
-        ]
-      : []),
-    {
-      title: copy.actions.withdraw,
-      icon: "expand-right-line",
-      onClick: () => guard("withdraw", () => navigate("/withdraw")),
-    },
-  ]
 
   if (claimPending)
     return (
@@ -229,31 +171,18 @@ function Wallet() {
             )
           }
         />
-        <BalanceHeroCard
-          {...splitCents(figure)}
+        <BalanceHero
+          figure={figure}
           loading={!hidden && !known}
           busy={syncing || updating}
           amountTestId="wallet-balance"
           caption={copy.caption}
-          actions={actions}
         >
           <UpgradeBanner />
-          <BackupNudge />
           {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
           <MovedAccountLine />
-        </BalanceHeroCard>
-        {inviteCode && (
-          <InviteCard
-            layout="row"
-            title={copy.invite.title}
-            body={copy.invite.body}
-            link={inviteLink(inviteCode, location.hostname)}
-            copyLabel={inviteCopied ? copy.invite.copied : copy.invite.copy}
-            onCopy={() => void copyInvite()}
-            shareLabel={copy.invite.share}
-            onShare={() => void shareInvite()}
-          />
-        )}
+        </BalanceHero>
+        <InviteRow />
         {hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
         {/* Until the account is upgraded, the upgrade still moves these funds. */}
         {hydrated && lock.state === "released" && (
@@ -288,44 +217,32 @@ function Wallet() {
             </div>
           )}
         </section>
-        <section className={styles.section}>
-          <SectionHeader
-            title={copy.requests.title}
-            accessory={
-              <SegmentedControl
-                ariaLabel={copy.requests.title}
-                options={[
-                  { value: "received", label: copy.requests.received },
-                  { value: "sent", label: copy.requests.sent },
-                ]}
-                value={box}
-                onChange={setBox}
-              />
-            }
-            action={{ label: copy.viewAll, onClick: () => navigate(REQUESTS_PATH) }}
-          />
-          {!hydrated ? (
-            <ActivityListSkeleton rows={2} />
-          ) : (
-            <div className={styles.rows}>
-              {visibleRequests.map((item) =>
-                item.kind === "request" ? (
-                  <RequestFeedEntry key={item.id} item={item} />
-                ) : (
-                  <ActivityRow key={item.id} item={item} />
-                ),
-              )}
-              {visibleRequests.length === 0 && (
-                <span className={styles.empty}>
-                  {box === "received" ? copy.requests.emptyReceived : copy.requests.emptySent}
-                </span>
-              )}
-            </div>
-          )}
-        </section>
+        <div className={styles.cards}>
+          <MenuList ariaLabel={copy.requests.title}>
+            <MenuListRow
+              icon="arrow-up-down-line"
+              title={copy.requests.title}
+              subtitle={copy.requests.body}
+              value={receivedCount > 0 ? <CountBadge count={receivedCount} /> : undefined}
+              wrap
+              onClick={() => navigate(REQUESTS_PATH)}
+              testId="wallet-requests"
+            />
+          </MenuList>
+          <MenuList ariaLabel={copy.paylinks.title}>
+            <MenuListRow
+              icon="link"
+              title={copy.paylinks.title}
+              subtitle={copy.paylinks.body}
+              value={unclaimedLinks > 0 ? <CountBadge count={unclaimedLinks} /> : undefined}
+              wrap
+              onClick={() => navigate(PAYLINKS_PATH)}
+              testId="wallet-paylinks"
+            />
+          </MenuList>
+        </div>
       </div>
       <ClaimLinkPrompt />
-      {moving && <MoveFundsSheet direction="in" onClose={() => setMoving(false)} />}
     </>
   )
 }

@@ -18,6 +18,8 @@ export function activePath(pathname: string): string {
   // A new request (/receive) belongs with Requests, a contact's page with Contacts.
   if (pathname.startsWith("/receive") || pathname.startsWith(REQUESTS_PATH)) return REQUESTS_PATH
   if (pathname.startsWith(CONTACTS_PATH) || pathname.startsWith("/connect")) return CONTACTS_PATH
+  // Paylinks opens from the Wallet page and has no entry of its own in the navigation.
+  if (pathname.startsWith("/paylinks")) return WALLET_PATH
   for (const p of [
     WALLET_PATH,
     PAYMENTS_PATH,

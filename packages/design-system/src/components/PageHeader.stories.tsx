@@ -39,3 +39,8 @@ export const Hidden: Story = {
     hideBalance: { hidden: true, onToggle: () => {}, label: "Show balance" },
   },
 }
+
+/** A page reached from another, as New request: a back button before the title. */
+export const WithBack: Story = {
+  args: { title: "New request", back: { label: "Back", onClick: () => {} } },
+}

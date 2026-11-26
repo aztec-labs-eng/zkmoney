@@ -4,12 +4,6 @@ export default {
   currency: "USD",
   toggleBalance: "Toggle balance visibility",
   totalCaption: "Across all accounts",
-  actions: {
-    deposit: "Deposit",
-    send: "Send",
-    move: "Move",
-    withdraw: "Withdraw",
-  },
   accounts: "Accounts",
   wallet: { title: "Wallet", subtitle: "Available to spend" },
   savings: {
@@ -20,14 +14,6 @@ export default {
   invest: { title: "Invest", subtitle: "Ether, bitcoin and gold" },
   pots: { title: "Pots", subtitle: "Set funds aside for a goal" },
   comingSoon: "Coming soon",
-  invite: {
-    title: "Invite friends",
-    body: "Share your link so they can join zk.money.",
-    copy: "Copy link",
-    copied: "Copied!",
-    share: "Share",
-    shared: "Link copied!",
-  },
   explore: "Explore",
   promos: {
     label: "Explore zk.money",

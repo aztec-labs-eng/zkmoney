@@ -21,7 +21,9 @@ secondary color.
 A row that needs the user, such as a withdrawal to finalize, takes `actions` under it, styled as
 `ActivityListRow`'s. On a desktop, pass the actions as `trailingActions` instead: small capsules
 just before the amount, 8px apart, while the rest of the row still opens the entry. Give a second
-action the neutral style. Group rows under `SectionHeader tone="muted"` date labels with 6px between
+action the neutral style. `trailingActionsPlacement="afterAmount"` moves them after the amount at
+the full button size, for a list whose rows are mostly their actions, as Paylinks' Cancel and Copy
+link. Group rows under `SectionHeader tone="muted"` date labels with 6px between
 rows and 24px between groups.
 
 `ActivityFeedSkeleton` stands in for the feed while it loads: a date label over `rows` placeholders
