@@ -885,7 +885,6 @@
   align-items: flex-start;
   gap: 4px;
   width: 100%;
-  min-height: 184px;
   padding: 24px;
   box-sizing: border-box;
   overflow: hidden;
@@ -914,10 +913,15 @@
   line-height: 1.2;
 }
 .ww-past-user > span {
-  max-width: 170px;
   font-size: 12px;
   line-height: 1.3;
   opacity: 0.75;
+}
+/* A narrow banner keeps its text clear of the art. */
+@media (max-width: 640px) {
+  .ww-past-user > span {
+    max-width: 170px;
+  }
 }
 .zkm-btn-reset.ww-past-user__verify {
   display: inline-flex;
