@@ -14,6 +14,7 @@ import {
   updateSavedL1WalletContact,
   type Contact,
   type SipaDeposit,
+  peerRows,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
@@ -37,7 +38,6 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
-import { peerRows } from "@obsidion/wallet-features/flows/feedSources"
 import { useFeed } from "../useFeed"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import {

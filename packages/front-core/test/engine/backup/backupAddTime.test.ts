@@ -4,16 +4,16 @@
  * or for the funding that landed in a given L2 block, and read again at the offer's cadence.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  type BurnDurations,
-  type BurnLanding,
-  type WithdrawalSpeedupEstimate,
-  SWAP_QUOTE_REFRESH_MS,
-  memoryStore,
-  queries,
-} from "@obsidion/front-core/headless"
+import type {
+  BurnLanding,
+  WithdrawalSpeedupEstimate,
+} from "../../../src/core/services/bridge/withdrawalSpeedup"
+import { queries } from "../../../src/engine/runtime/query"
+import { memoryStore } from "../../../src/engine/store/store"
+import type { BurnDurations } from "../../../src/engine/withdrawals/burnDurations"
+import { SWAP_QUOTE_REFRESH_MS } from "../../../src/engine/withdrawals/swapQuotes"
 import { createPace } from "@obsidion/core/cadence"
-import { backupAddReleases, fundingBlock } from "../../../src/flows/backupPasskey/backupAddTime"
+import { backupAddReleases, fundingBlock } from "../../../src/engine/backup/backupAddTime"
 
 const testQuery = () =>
   queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })

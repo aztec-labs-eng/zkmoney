@@ -15,8 +15,8 @@ import {
   type Contact,
   type HandshakeInlinePacket,
   type QRHandshakePreview,
+  type ConnectStash,
 } from "@obsidion/front-core/headless"
-import type { ConnectStash } from "../../connectStash"
 
 /**
  * Rebuild the canonical scan payload from the stash so the shared parser re-validates the packet

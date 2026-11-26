@@ -3,7 +3,7 @@
  * gate redirect can drop it, and contacts' /connect flow takes it once the wallet unlocks. Any
  * screen that must keep a pending connect asks here.
  */
-import type { TabStash } from "@obsidion/front-core/headless"
+import type { TabStash } from "../page/page"
 
 export const CONNECT_STASH_KEY = "obsidion.pending-connect"
 

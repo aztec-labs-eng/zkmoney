@@ -42,6 +42,8 @@ import {
   type ExecutorReads,
   type PageChainCore,
   type SponsorParts,
+  readBackupAddTakesMs,
+  type SpeedupPage,
 } from "@obsidion/front-core/headless"
 import {
   assertBackupSweepProfitable,
@@ -98,7 +100,6 @@ import {
   withdrawalOptions,
   type BurnSession,
 } from "../withdraw/withdrawGateway"
-import { readBackupAddTakesMs, type SpeedupPage } from "./backupAddTime"
 import {
   backupMoveTokens,
   moveCap,

@@ -37,6 +37,8 @@ import {
   readL1DepositTokenBalance,
   registrationFunnel,
   pageSpeedupEstimator,
+  networkReadiness,
+  type NetworkReady,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -114,10 +116,6 @@ import type { TabState } from "../platform/storage/activeTab"
 import { createFreshOrigin, type FreshOrigin } from "../platform/storage/freshOrigin"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { chainClock, type ChainClock } from "@obsidion/front-core"
-import {
-  networkReadiness,
-  type NetworkReady,
-} from "@obsidion/wallet-features/flows/cutover/networkReadiness"
 import {
   SAVINGS_ESTIMATE_TICK_MS,
   savingsMoveTimings,

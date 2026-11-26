@@ -2,10 +2,10 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { describe, expect, it } from "vitest"
 import { UpgradeBanner } from "../../../../src/ui/migration/UpgradeIntro"
-import type { UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeState"
 import { useMigrationDialogRequest } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { setUpgradeStatus } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
 import { finishingCopy, upgradePhaseLabel } from "@obsidion/wallet-features/migration/upgradeCopy"
+import type { UpgradeStatus } from "@obsidion/front-core"
 
 describe("Home's upgrade banner", () => {
   async function banner(status: UpgradeStatus) {

@@ -11,6 +11,7 @@ import {
   type Transaction,
   type Session,
   rotationView,
+  feedSources,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { selectBackupShares } from "@obsidion/front-core"
@@ -22,7 +23,6 @@ import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { useSession } from "../../session/session"
-import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
 export function feedRows(

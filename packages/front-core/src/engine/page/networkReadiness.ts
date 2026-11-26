@@ -1,4 +1,5 @@
-import type { QueryEntry, QueryFactory, Service } from "@obsidion/front-core/headless"
+import type { QueryEntry, QueryFactory } from "../runtime/query"
+import type { Service } from "../runtime/service"
 
 const POLL_MS = 30_000
 

@@ -2,38 +2,28 @@
  * The records the activity feed reads, as stores over the session's domain stores, the records not
  * yet moved onto persistent stores, and the shared clock.
  */
-import {
-  bestEffort,
-  derived,
-  OPEN,
-  PENDING,
-  legacyStore,
-  mergedRows,
-  operationRows,
-  syncCatchUp,
-  type BackupRotationRecord,
-  type BridgeIns,
-  type Transfers,
-  type ContactActivitySources,
-  type FeedBase,
-  type FeedSources,
-  type Loaded,
-  type OldVersionWithdrawal,
-  type Operations,
-  type PaylinkRecord,
-  type Paylinks,
-  type ReadonlyStore,
-  type RecordSet,
-  type Requests,
-  type MoveStore,
-  type SipaDeposits,
-  type SipaProcessingState,
-  type Sourced,
-  type Transaction,
-  type TransferOperation,
-  type UpgradeActivity,
-  type Withdrawals,
-} from "@obsidion/front-core/headless"
+import { bestEffort } from "@obsidion/core/errors"
+import type { OldVersionWithdrawal } from "../../core/migration/OldVersionWithdrawalStorage"
+import type { UpgradeActivity } from "../../core/migration/upgradeActivity"
+import type { SipaProcessingState } from "../../core/services/deposits/sipaProcessing"
+import type { Transaction } from "../../types/transactions"
+import type { ContactActivitySources } from "../../utils/recentContacts"
+import type { BackupRotationRecord } from "../backup/backupRotations"
+import type { BridgeIns } from "../deposits/bridgeIns"
+import type { SipaDeposits } from "../deposits/sipaDeposits"
+import type { Requests } from "../messaging/requests"
+import type { MoveStore } from "../moves/moves"
+import { operationRows, type Operations, type TransferOperation } from "../operations/operations"
+import type { PaylinkRecord } from "../paylinks/paylinkTransition"
+import { OPEN, type Paylinks } from "../paylinks/paylinks"
+import { syncCatchUp } from "../store/catchUp"
+import { legacyStore, type Sourced } from "../store/legacyStore"
+import type { RecordSet } from "../store/persistentStore"
+import type { Loaded } from "../store/recordSource"
+import { derived, type ReadonlyStore } from "../store/store"
+import { PENDING, type Transfers } from "../transfers/transfers"
+import type { Withdrawals } from "../withdrawals/withdrawals"
+import { mergedRows, type FeedBase, type FeedSources } from "./activityFeed"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const NO_UPGRADES: FeedSources["upgrades"] = { items: [], recipients: new Set(), loaded: false }
@@ -216,14 +206,4 @@ export function contactActivity(
       withdrawals: burns.records,
     }),
   )
-}
-
-declare module "@obsidion/front-core/headless" {
-  interface SessionParts {
-    reads: ActivityReads
-    feedBase: ReturnType<typeof feedBase>
-    homeRows: ReadonlyStore<RecordSet<Transaction>>
-    feed: ReadonlyStore<FeedSources>
-    contactActivity: ReadonlyStore<ContactActivitySources>
-  }
 }

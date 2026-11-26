@@ -1,6 +1,5 @@
 /** Where the account's upgrade stands: `MigrationDetectionMount` derives it and nothing persists it. */
-import { memoryStore } from "@obsidion/front-core/headless"
-import type { UpgradeStatus } from "../../migration/upgradeState"
+import { memoryStore, type UpgradeStatus } from "@obsidion/front-core/headless"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const status = memoryStore<UpgradeStatus>({ state: "checking", registration: false })

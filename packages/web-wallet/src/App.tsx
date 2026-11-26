@@ -1,7 +1,14 @@
 import { setPerfLogFlag } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
-import { serviceStatus, type ReadonlyStore, type ServiceState } from "@obsidion/front-core"
+import {
+  serviceStatus,
+  type ReadonlyStore,
+  type ServiceState,
+  type WalletAction,
+  hasConnectStash,
+  stashInboundConnect,
+} from "@obsidion/front-core"
 import { ScreeningProvider, useStartAssets, useStore } from "@obsidion/front-core/react"
 import {
   BrowserRouter,
@@ -24,7 +31,6 @@ import { NameRequiredScreen } from "./ui/shell/NameRequiredScreen"
 import { BalanceMovingScreen } from "./ui/backupPasskey/BalanceMovingScreen"
 import { LinkWaitsScreen } from "./ui/backupPasskey/LinkWaitsScreen"
 import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
-import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { UnlockGate } from "./ui/identity/UnlockGate/UnlockGate"
 import { EnterAppScreen } from "./ui/onboarding/EnterAppScreen/EnterAppScreen"
@@ -52,7 +58,6 @@ import { SendScreen } from "./ui/contacts/SendScreen/SendScreen"
 import { ContactDetailScreen } from "./ui/activity/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./ui/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./ui/contacts/ConnectReceiveScreen"
-import { hasConnectStash, stashInboundConnect } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawMethodScreen } from "./ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { OldVersionWithdrawScreen } from "./ui/withdraw/OldVersionWithdrawScreen"

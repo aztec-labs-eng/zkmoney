@@ -1,19 +1,15 @@
 // @vitest-environment node
 /** What the recent people read: the newest transfers merged with the feed's, and every request. */
 import { describe, expect, it, vi } from "vitest"
-import {
-  memoryStore,
-  type PaymentRequest,
-  type RecordSet,
-  type Requests,
-  type SipaDeposit,
-  type SipaDeposits,
-  type Transaction,
-  type Transfers,
-  type WithdrawalRecord,
-  type Withdrawals,
-} from "@obsidion/front-core"
-import { contactActivity } from "../../src/flows/feedSources"
+import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import type { SipaDeposit, SipaDeposits } from "../../../src/engine/deposits/sipaDeposits"
+import type { PaymentRequest, Requests } from "../../../src/engine/messaging/requests"
+import type { RecordSet } from "../../../src/engine/store/persistentStore"
+import { memoryStore } from "../../../src/engine/store/store"
+import type { Transfers } from "../../../src/engine/transfers/transfers"
+import type { Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import type { Transaction } from "../../../src/types/transactions"
+import { contactActivity } from "../../../src/engine/feed/feedSources"
 
 const set = <R>(records: R[], loaded = true) => ({ records, loaded, failed: false })
 const row = (id: string) => ({ id } as Transaction)

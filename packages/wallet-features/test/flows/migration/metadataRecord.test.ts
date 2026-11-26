@@ -1,6 +1,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import {
   fixed,
+  metadataRecordStates,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -10,10 +11,7 @@ import {
 } from "@obsidion/front-core/headless"
 import type { AccountRecordState, ObsidionAccount } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import {
-  metadataRecordStates,
-  oldVersionsByRecord,
-} from "../../../src/flows/migration/metadataRecord"
+import { oldVersionsByRecord } from "../../../src/flows/migration/metadataRecord"
 
 async function boot(state: AccountRecordState) {
   const pace = createPace()

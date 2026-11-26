@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { actionVerdict, actionWaitNotice } from "../src/actionGate"
-import {
-  balanceMovingCopy,
-  linkWaitsCopy,
-  savingsWaitsCopy,
-} from "../src/backupPasskey/backupPasskeyCopy"
+import { actionVerdict } from "../../../src/engine/account/actionGate"
 
 type State = Parameters<typeof actionVerdict>[1]
 type Action = Parameters<typeof actionVerdict>[0]
@@ -164,23 +159,5 @@ describe("whether an action may start", () => {
     expect(actionVerdict("send", { ...ready, railPending: true, upgrade: "offered" })).toBe(
       "upgrade",
     )
-  })
-
-  it("says why a press waits on a backup passkey, and nothing for any other verdict", () => {
-    expect(actionWaitNotice("send", "moving")).toBe(balanceMovingCopy)
-    expect(actionWaitNotice("savings", "moving")).toBe(balanceMovingCopy)
-    expect(actionWaitNotice("savings", "backup")).toBe(savingsWaitsCopy)
-    expect(actionWaitNotice("link", "backup")).toBe(linkWaitsCopy)
-    for (const verdict of [
-      "open",
-      "name",
-      "home",
-      "upgrade",
-      "holding",
-      "checking",
-      "registering",
-      "refund",
-    ] as const)
-      expect(actionWaitNotice("link", verdict)).toBeUndefined()
   })
 })

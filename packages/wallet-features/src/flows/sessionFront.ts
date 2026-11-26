@@ -108,6 +108,17 @@ import {
   type RegistrationSeedStores,
   type TokenServices,
   type WithdrawalSpeedupEstimator,
+  backupAddReleases,
+  activityReads,
+  contactActivity,
+  feedBase,
+  feedSources,
+  metadataRecordStates,
+  type ActivityReads,
+  type ContactActivitySources,
+  type FeedSources,
+  type RecordSet,
+  type Transaction,
 } from "@obsidion/front-core/headless"
 import {
   PaylinkService,
@@ -118,11 +129,10 @@ import {
 } from "@obsidion/sdk"
 import type { AccountReads, AccountScan, FrontWork, SharedWork } from "./sessionTasks"
 import { selectAccountHistory, type AccountHistory } from "./backupPasskey/accountHistory"
-import { backupAddReleases } from "./backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
 import type { PreviousAccountDeps } from "./backupPasskey/previousAccount"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
-import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
+import { oldVersionsByRecord } from "./migration/metadataRecord"
 import {
   oweRegistrationBroadcast,
   registrationExecutor,
@@ -179,7 +189,6 @@ import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
 import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
 import type { PaylinkPage, PendingDepositsDevice } from "./paylink/sponsoredPaylink"
-import { activityReads, contactActivity, feedBase, feedSources } from "./feedSources"
 import type { CatchUpAuth, CatchUpDeps } from "./identity/movedAccountCatchUp"
 import type { UpgradeLockPage } from "./migration/upgradeLock"
 import type { ShownAddress } from "../sipa/depositTarget"
@@ -1238,6 +1247,11 @@ export function sessionFront(
 
 declare module "@obsidion/front-core/headless" {
   interface SessionParts {
+    reads: ActivityReads
+    feedBase: ReturnType<typeof feedBase>
+    homeRows: ReadonlyStore<RecordSet<Transaction>>
+    feed: ReadonlyStore<FeedSources>
+    contactActivity: ReadonlyStore<ContactActivitySources>
     requests: Requests
     demoDepositAddress: ((tag: string) => ShownAddress) | undefined
     onboardingMock: (() => OnboardingMock | null) | undefined

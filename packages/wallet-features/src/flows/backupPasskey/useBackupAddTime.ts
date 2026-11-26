@@ -5,9 +5,9 @@ import {
   type BackupRotationRecord,
   type Session,
   type WithdrawalRecord,
+  type BackupAddReleases,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import type { BackupAddReleases } from "./backupAddTime"
 
 /**
  * The release for the funding that landed in `landedBlock`, or for one landing now, while a screen

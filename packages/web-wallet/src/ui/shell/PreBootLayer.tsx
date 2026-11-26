@@ -1,9 +1,13 @@
-import { type LandingRate, readDrawnOffer, stashClaimLink } from "@obsidion/front-core"
+import {
+  type LandingRate,
+  readDrawnOffer,
+  stashClaimLink,
+  hasConnectStash,
+} from "@obsidion/front-core"
 import { useState } from "react"
 import { createPortal } from "react-dom"
 import { Navigate, Router, useNavigate } from "react-router-dom"
 import { useDemoMode, type DemoMode } from "../../dev/demoFlag"
-import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { CreateWalletLanding } from "../onboarding/steps/CreateWalletStep/CreateWalletStep"
 import { useLandingRate } from "../onboarding/steps/LandingFeatureCards"

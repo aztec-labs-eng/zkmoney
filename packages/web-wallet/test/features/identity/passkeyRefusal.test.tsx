@@ -14,8 +14,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const { PasskeyRefusal } = await import("../../../src/ui/identity/PasskeyRefusal")
 type RouteRefusal = import("../../../src/ui/identity/PasskeyRefusal").RouteRefusal
 const errors = await import("@obsidion/passkey-web")
-const { stashClaimLink } = await import("@obsidion/front-core")
-const { CONNECT_STASH_KEY } = await import("@obsidion/wallet-features/connectStash")
+const { stashClaimLink, CONNECT_STASH_KEY } = await import("@obsidion/front-core")
 const { openTestSession } = await import("../../support/session")
 
 let container: HTMLDivElement

@@ -15,6 +15,7 @@ import {
   type BackupRotationRecord,
   type QueryState,
   type BackupRotationState,
+  fundingBlock,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
@@ -32,7 +33,6 @@ import {
   useSponsoredRailReadFailed,
 } from "@obsidion/wallet-features/flows/registration/useSponsoredRailPending"
 import { backupAddSheetOptions } from "../../../platform/auth/backupAddOptions"
-import { fundingBlock } from "@obsidion/wallet-features/flows/backupPasskey/backupAddTime"
 import {
   useBackupAddRelease,
   useFundingRow,

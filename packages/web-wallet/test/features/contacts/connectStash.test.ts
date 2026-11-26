@@ -1,19 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  CONNECT_STASH_KEY,
   ERR_INVALID,
   ERR_TAG_MISMATCH,
+  captureConnectStash,
   decodeInline,
   encodeInline,
-  type Contact,
-} from "@obsidion/front-core"
-import {
-  CONNECT_STASH_KEY,
-  captureConnectStash,
   hasConnectStash,
   stashInboundConnect,
   takeConnectStash,
   type ConnectStash,
-} from "@obsidion/wallet-features/connectStash"
+  type Contact,
+} from "@obsidion/front-core"
 import {
   confirmConnect,
   previewConnect,

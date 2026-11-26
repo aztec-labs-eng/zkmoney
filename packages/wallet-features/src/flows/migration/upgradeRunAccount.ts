@@ -10,7 +10,7 @@ import {
   type UpgradePricing,
 } from "@obsidion/front-core/headless"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
-import type { metadataRecordStates } from "./metadataRecord"
+import type { metadataRecordStates } from "@obsidion/front-core/headless"
 
 /** The account a run pays into: `webMetadataMigrationKey` saves its destination portal as its second segment. */
 export const upgradeRunAccount = (

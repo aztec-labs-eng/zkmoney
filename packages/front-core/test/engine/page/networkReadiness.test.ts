@@ -2,8 +2,10 @@
 /** The network's readiness polls only while subscribed, and stops for good once proven. */
 import { describe, expect, it } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
-import { fixed, memoryStore, queries } from "@obsidion/front-core/headless"
-import { networkReadiness } from "../../../src/flows/cutover/networkReadiness"
+import { queries } from "../../../src/engine/runtime/query"
+import { fixed } from "../../../src/engine/runtime/service"
+import { memoryStore } from "../../../src/engine/store/store"
+import { networkReadiness } from "../../../src/engine/page/networkReadiness"
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 

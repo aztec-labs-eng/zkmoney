@@ -41,6 +41,8 @@ import {
   paylinkRefundEligibility,
   type ResidualItem,
   type Session,
+  upgradeVerdict,
+  type UpgradeState,
 } from "@obsidion/front-core"
 import { useStore, useResource } from "@obsidion/front-core/react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -98,7 +100,6 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { upgradeVerdict } from "@obsidion/wallet-features/actionGate"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
@@ -161,7 +162,6 @@ import {
   type MigrationDialogReason,
 } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { setUpgradeStatus } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
-import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
 import {
   oldVersionWithdrawals,
   setWithdrawableSources,

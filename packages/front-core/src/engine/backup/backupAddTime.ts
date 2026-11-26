@@ -4,21 +4,20 @@
  */
 import { BlockNumber } from "@aztec-labs/aztec.js/fields"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
+import type { WithdrawalPhase } from "@obsidion/core/types"
+import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import {
-  backupAddTakesMs,
   DEFAULT_PROOF_LATENCY,
-  type BackupAddRelease,
-  type BurnDurations,
-  type QueryFactory,
-  type WithdrawalPhase,
-  type WithdrawalRecord,
   type WithdrawalSpeedupEstimator,
-  type Service,
-  burnLanding,
-  SWAP_QUOTE_REFRESH_MS,
-} from "@obsidion/front-core/headless"
+} from "../../core/services/bridge/withdrawalSpeedup"
+import type { QueryFactory } from "../runtime/query"
+import type { Service } from "../runtime/service"
+import type { BurnDurations } from "../withdrawals/burnDurations"
+import { burnLanding } from "../withdrawals/burnTiming"
+import { SWAP_QUOTE_REFRESH_MS } from "../withdrawals/swapQuotes"
+import { backupAddTakesMs, type BackupAddRelease } from "./backupAddQuote"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { withTimeout } from "@obsidion/front-core/headless"
+import { withTimeout } from "../../utils/withTimeout"
 
 /** The page's withdrawal speed-up estimator, which the front builds. */
 export type SpeedupPage = { speedupEstimator: Service<WithdrawalSpeedupEstimator> }

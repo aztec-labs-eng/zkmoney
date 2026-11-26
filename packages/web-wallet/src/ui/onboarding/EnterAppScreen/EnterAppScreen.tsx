@@ -22,9 +22,9 @@ import {
   PASSKEY_NOT_ON_DEVICE,
   SET_UNREAD,
   STORED_ADDRESS_MISMATCH,
+  hasConnectStash,
 } from "@obsidion/front-core"
 import { GateStep } from "../../identity/PhoneSteps"
-import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
 import { peekClaimStash } from "@obsidion/front-core"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { InvitationChrome } from "../InvitationChrome"

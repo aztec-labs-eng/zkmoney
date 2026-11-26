@@ -30,6 +30,7 @@ import {
   createSignupStash,
   depositCapacityRegistry,
   l1Balances,
+  networkReadiness,
 } from "@obsidion/front-core"
 import { createNode, Network } from "@obsidion/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
@@ -90,7 +91,6 @@ import { webStorage } from "../../src/platform/storage/WebStorageAdapter"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { chainClock } from "@obsidion/front-core"
 import { SAVINGS_ESTIMATE_TICK_MS } from "@obsidion/front-core"
-import { networkReadiness } from "@obsidion/wallet-features/flows/cutover/networkReadiness"
 import { l1PublicClient } from "../../src/config/oxideTuple"
 import { pageBackupReminder } from "@obsidion/wallet-features/flows/backupPasskey/backupReminderState"
 import { createWalletPrompt } from "@obsidion/front-core"

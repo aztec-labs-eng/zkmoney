@@ -6,7 +6,7 @@ import {
   type Session,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import type { metadataRecordStates } from "./metadataRecord"
+import type { metadataRecordStates } from "@obsidion/front-core/headless"
 import { oldVersionHoldings, oldVersionReads, savedOldSavingsSources } from "./oldVersionBalance"
 import type { UpgradeLockPage } from "./upgradeLock"
 import { useRecordState } from "./useRecordState"

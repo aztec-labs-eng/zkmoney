@@ -20,10 +20,10 @@ import {
   type Session,
   type WalletPlatform,
   generationAddresses,
+  type backupAddReleases,
 } from "@obsidion/front-core/headless"
 import type { Address } from "viem"
 import type { AccountHistory } from "./accountHistory"
-import type { backupAddReleases } from "./backupAddTime"
 
 export type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
 

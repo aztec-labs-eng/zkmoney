@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Card } from "@obsidion/web-ds"
-import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "../../platform/storage/tabStash"
+import { hasConnectStash } from "@obsidion/front-core"
 
 /**
  * Signup and sign-in context for a visitor who opened a connect link: the link waits in this tab

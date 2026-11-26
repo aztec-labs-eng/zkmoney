@@ -1,4 +1,4 @@
-import type { MetadataMigrationPhase } from "@obsidion/front-core/headless"
+import type { MetadataMigrationPhase } from "../../core/migration/metadataMigrationFlow"
 
 /**
  * - `checking`: what the account holds on old versions, or whether it must upgrade, is not known yet.

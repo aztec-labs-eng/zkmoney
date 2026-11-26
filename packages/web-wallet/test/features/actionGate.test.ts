@@ -2,8 +2,7 @@ import { act, createElement } from "react"
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
 import { closeTestSession, pageRoot } from "../support/page"
 import { setIdentity } from "../support/identity"
-import type { WalletAction as Action } from "@obsidion/wallet-features/actionGate"
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore, type WalletAction as Action } from "@obsidion/front-core"
 
 vi.mock(
   "../../../wallet-features/src/flows/registration/useOpenRegistration",

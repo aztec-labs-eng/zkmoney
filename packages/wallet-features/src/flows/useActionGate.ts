@@ -3,15 +3,16 @@
  * that starts one. The policy is `actionGate`.
  */
 import { useCallback, useEffect, useRef } from "react"
-import type { RailQuery, WalletPlatform } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
 import {
+  type RailQuery,
+  type WalletPlatform,
   actionVerdict,
-  actionWaitNotice,
   type ActionState,
   type ActionVerdict,
   type WalletAction,
-} from "../actionGate"
+} from "@obsidion/front-core/headless"
+import { useStore } from "@obsidion/front-core/react"
+import { actionWaitNotice } from "../actionGate"
 import { useBalanceMoving, useRerootPending } from "./backupPasskey/useBackupRotations"
 import { accountCurrent, type UpgradeLockPage } from "./migration/upgradeLock"
 import { useRecordState } from "./migration/useRecordState"

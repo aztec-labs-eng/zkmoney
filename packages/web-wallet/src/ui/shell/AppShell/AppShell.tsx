@@ -11,7 +11,6 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
-import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { useTagUnpicked } from "@obsidion/wallet-features/flows/onboarding/useTagUnpicked"
 import { TagSearchBar } from "../../contacts/TagSearchBar"
 import { enteredIdentity } from "../../../session/account"
@@ -22,6 +21,7 @@ import {
   NO_SERVICE,
   serviceStatus,
   WalletError,
+  type WalletAction,
 } from "@obsidion/front-core"
 import { useTagPresentationPending } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
 import { useOpenSession, useSession } from "../../../session/session"
