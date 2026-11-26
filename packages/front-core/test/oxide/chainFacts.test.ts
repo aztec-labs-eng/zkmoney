@@ -27,6 +27,7 @@ const manifest = {
       rollupVersion: "1",
       chainId: "11155111",
       forwardingTable: address("fb"),
+      depositSIPAFactory: address("f1"),
       feeToken: FEE_TOKEN,
       bridges: [{ token: FEE_TOKEN, portal: PORTAL, l2Token: `0x${"a1".repeat(32)}` }],
     },
