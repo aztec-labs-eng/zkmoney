@@ -38,7 +38,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { fireEvent, reportLanding } from "../../lib/analytics"
+import { useAnalytics, type Analytics } from "../../lib/analytics"
 import { usdBalance } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
@@ -120,11 +120,12 @@ function tagWarningCopy(warning: TagWarning, tag: string): string {
  * identity the boot would: L1's, with the default node standing in when L1 gives no answer.
  */
 async function rollupAddressOf(
+  analytics: Analytics,
   config: WebWalletConfig,
   node: AztecNode,
   identity?: ChainIdentity,
 ): Promise<string> {
-  return (identity ?? (await verifiedIdentity(config, node))).rollupAddress
+  return (identity ?? (await verifiedIdentity(analytics, config, node))).rollupAddress
 }
 
 /** 31 random bytes: a valid field, so it can ride in the transfer's request reference. */
@@ -286,7 +287,7 @@ function SignedInRequest({
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
   const { page } = useSession()
-  const { config, chain } = page
+  const { config, chain, analytics } = page
   const [problem, setProblem] = useState<PayProblem | null>(null)
   const [error, setError] = useState<string>()
 
@@ -296,7 +297,7 @@ function SignedInRequest({
     ;(async () => {
       try {
         const [rollupAddress, tuple, payeeProblem] = await Promise.all([
-          rollupAddressOf(config, node, chainIdentity),
+          rollupAddressOf(analytics, config, node, chainIdentity),
           chain.oxideTuple.read(),
           standing ? standingProblem(resolveTagForCommit({ chain }, packet.requesterTag)) : null,
         ])
@@ -407,6 +408,7 @@ function AccountlessRequest({
   start?: PayStart
   resolveRequest?: typeof resolveAccountlessRequest
 }) {
+  const analytics = useAnalytics()
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
   const { page } = useSession()
@@ -440,7 +442,7 @@ function AccountlessRequest({
   // The signed-in path reports its open from the contact send screen; this covers the
   // accountless surface (usually a no-op — a visitor with no account granted no consent).
   useOpened(() => {
-    if (!own && !signedIn) reportLanding(standing ? "pay_page" : "request_link")
+    if (!own && !signedIn) analytics.reportLanding(standing ? "pay_page" : "request_link")
     if (!own)
       fireRequestOpened(
         page.platform.telemetry,
@@ -481,7 +483,7 @@ function AccountlessRequest({
           // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
           early?.catch(() => {})
           const [rollupAddress, tuple, payeeProblem] = await Promise.all([
-            rollupAddressOf(config, node, chainIdentity),
+            rollupAddressOf(analytics, config, node, chainIdentity),
             tupleRead,
             payee ? standingProblem(payee) : null,
           ])
@@ -730,7 +732,7 @@ function AccountlessRequest({
             own
               ? undefined
               : () =>
-                  fireEvent("request_paid", {
+                  analytics.fireEvent("request_paid", {
                     source,
                     route: "ethereum",
                     amount_bucket: requestAmountBucket(amount),

@@ -19,21 +19,15 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { SqliteCorruptionError, type AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { Hex } from "viem"
 import { useLocation } from "react-router-dom"
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useSyncExternalStore,
-} from "react"
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo } from "react"
 import type { WebWalletConfig } from "../config/env"
+import { useBootScreen } from "../app/bootScreen"
 import { l1PublicClient } from "../config/oxideTuple"
 import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
-import { openedSession } from "../session/session"
+import { useOpenSession } from "../session/session"
 import { networkHasSwapStack } from "@obsidion/front-core"
-import { fireEvent } from "../lib/analytics"
+import type { Analytics } from "../lib/analytics"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { NodeUnreachableError } from "../platform/wallet"
 
@@ -107,10 +101,14 @@ class ProfileRollupSkewError extends Error {
 }
 
 /** Refuses a pinned identity the profile disagrees with, and reports the skew. */
-function assertProfileAgrees(config: WebWalletConfig, identity: ChainIdentity): ChainIdentity {
+function assertProfileAgrees(
+  analytics: Analytics,
+  config: WebWalletConfig,
+  identity: ChainIdentity,
+): ChainIdentity {
   const skew = profileRollupSkew(config.profileRollupVersion, identity)
   if (!skew) return identity
-  fireEvent("profile_rollup_skew", {
+  analytics.fireEvent("profile_rollup_skew", {
     profile_version: Number(skew.profile),
     l1_version: Number(skew.l1),
   })
@@ -164,6 +162,7 @@ export function identityReads(config: WebWalletConfig, node: AztecNode) {
  * it is, and a custom node refuses on anything but agreement.
  */
 export async function verifiedIdentity(
+  analytics: Analytics,
   config: WebWalletConfig,
   node: AztecNode,
   reads = identityReads(config, node),
@@ -174,7 +173,7 @@ export async function verifiedIdentity(
   if (info.status === "rejected") throw new NodeUnreachableError(info.reason)
   if (l1.status === "fulfilled") {
     verifyNodeIdentity({ nodeInfo: info.value, expected: l1.value })
-    return assertProfileAgrees(config, l1.value)
+    return assertProfileAgrees(analytics, config, l1.value)
   }
   const failure: unknown = l1.reason
   if (!(failure instanceof L1IdentityUnavailableError) || !config.endpoints.node.isDefault) {
@@ -189,8 +188,8 @@ export async function verifiedIdentity(
     })
   }
   console.error("L1 identity read failed; the default node boots on its own answers", failure.cause)
-  fireEvent("node_identity_unverified", { call: failure.call })
-  return assertProfileAgrees(config, identityFromNode(info.value))
+  analytics.fireEvent("node_identity_unverified", { call: failure.call })
+  return assertProfileAgrees(analytics, config, identityFromNode(info.value))
 }
 
 /** Default RPCs are checked at build and publish; custom RPCs must pass at boot. */
@@ -295,12 +294,13 @@ export function describeBootError(e: unknown, config: WebWalletConfig): BootErro
  * is unset when the boot failed before it began; `attempts` counts the opens of the PXE store it took.
  */
 export function reportBootFailure(
+  analytics: Analytics,
   e: unknown,
   config: WebWalletConfig,
   { bootStartedAt, attempts }: { bootStartedAt?: number; attempts: number },
 ): void {
   const { kind, title } = describeBootError(e, config)
-  fireEvent("pxe_boot_failed", {
+  analytics.fireEvent("pxe_boot_failed", {
     duration_ms:
       bootStartedAt === undefined ? undefined : Math.round(performance.now() - bootStartedAt),
     code: kind,
@@ -338,7 +338,7 @@ export const isPayPath = (pathname: string): boolean =>
 const NO_IDENTITY = memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly
 
 /** The open session's identity; none before the active tab opens one. */
-const useOpenIdentity = () => useStore(openedSession)?.identity ?? NO_IDENTITY
+const useOpenIdentity = () => useOpenSession()?.identity ?? NO_IDENTITY
 
 /**
  * A signed-out visitor on a pay page shows nothing the PXE serves, so the boot waits until a screen
@@ -351,19 +351,19 @@ export function bootWaitsForStart(identity: IdentityView, pathname = location.pa
 /** Reports a failed boot of the page wallet; `pxeBoot` is the store the active tab opened. */
 export function PxeBootProvider({
   pxeBoot,
-  page: { config, wallet },
+  page: { config, wallet, analytics },
   children,
 }: {
   pxeBoot: PxeBootTarget
-  page: BootPage
+  page: BootPage & Pick<Session["page"], "analytics">
   children: ReactNode
 }) {
   const state = useStore(wallet)
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (state.status === "failed" && pxeBoot.kind === "pxe")
-      reportBootFailure(state.error, config, pxeBoot)
-  }, [state, pxeBoot, config])
+      reportBootFailure(analytics, state.error, config, pxeBoot)
+  }, [state, pxeBoot, config, analytics])
   return <PxeBootContext.Provider value={pxeBoot}>{children}</PxeBootContext.Provider>
 }
 
@@ -379,31 +379,6 @@ export function BootStarter({ wantWallet }: Pick<BootPage, "wantWallet">) {
   return null
 }
 
-const mountedSplashes: { inShell: boolean; covers: boolean }[] = []
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let bootScreenShown = false
-/** The app has drawn its first screen, so a screen standing in for it must go. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const firstScreen = memoryStore(false)
-
-export function useFirstScreenShown(): boolean {
-  return useSyncExternalStore(firstScreen.subscribe, firstScreen.get)
-}
-
-const rootShowsText = () => {
-  const root = document.getElementById("root")
-  return (root?.innerText ?? root?.textContent ?? "").trim() !== ""
-}
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let splashWatch: number | undefined
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let splashLeaving: ReturnType<typeof setTimeout> | undefined
-
-/** The splash's fade in index.html. */
-const SPLASH_FADE_MS = 200
-/** Longest the splash waits, with no copy mounted, for the next screen to show anything. */
-const SPLASH_MAX_WAIT_MS = 3_000
-
 const VISUALLY_HIDDEN = {
   position: "absolute",
   width: 1,
@@ -412,55 +387,6 @@ const VISUALLY_HIDDEN = {
   clipPath: "inset(50%)",
   whiteSpace: "nowrap",
 } as const
-
-function showSplash(): void {
-  cancelAnimationFrame(splashWatch ?? 0)
-  clearTimeout(splashLeaving)
-  delete document.body.dataset.bootLeaving
-  // Until the first screen, every wait is the boot screen; after it, a shell's wait keeps the shell.
-  const full = !bootScreenShown || mountedSplashes.some((copy) => !copy.inShell)
-  document.body.dataset.booting = full ? "full" : "shell"
-  if (mountedSplashes.some((copy) => copy.covers)) document.body.dataset.bootCovers = ""
-  else delete document.body.dataset.bootCovers
-}
-
-/**
- * The last copy has gone, but the next stage may still be a render or a redirect away from showing
- * anything. The splash stays until the page has text to show, then fades.
- */
-function releaseSplash(): void {
-  const since = performance.now()
-  delete document.body.dataset.bootCovers
-  // Once this commit has settled, before it paints: a screen that replaced the last copy takes over
-  // from a stand-in at once, so the two never show together. The stand-in hid the boot screen, so
-  // it ends with no fade.
-  queueMicrotask(() => {
-    if (mountedSplashes.length > 0 || !rootShowsText()) return
-    if (document.getElementById("pre-boot")?.hasChildNodes()) {
-      cancelAnimationFrame(splashWatch ?? 0)
-      bootScreenShown = true
-      delete document.body.dataset.booting
-      delete document.body.dataset.bootLeaving
-    }
-    firstScreen.set(true)
-  })
-  const watch = () => {
-    const shown = rootShowsText()
-    if (!shown && performance.now() - since < SPLASH_MAX_WAIT_MS) {
-      splashWatch = requestAnimationFrame(watch)
-      return
-    }
-    bootScreenShown = true
-    firstScreen.set(true)
-    document.body.dataset.bootLeaving = ""
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
-    splashLeaving = setTimeout(() => {
-      delete document.body.dataset.booting
-      delete document.body.dataset.bootLeaving
-    }, SPLASH_FADE_MS)
-  }
-  splashWatch = requestAnimationFrame(watch)
-}
 
 /**
  * The wait before any screen exists. It draws nothing itself: while any copy is mounted, the document
@@ -476,17 +402,9 @@ export function BootSplash({
   inShell?: boolean
   covers?: boolean
 }) {
+  const screen = useBootScreen()
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useLayoutEffect(() => {
-    const copy = { inShell, covers }
-    mountedSplashes.push(copy)
-    showSplash()
-    return () => {
-      mountedSplashes.splice(mountedSplashes.indexOf(copy), 1)
-      if (mountedSplashes.length > 0) showSplash()
-      else releaseSplash()
-    }
-  }, [inShell, covers])
+  useLayoutEffect(() => screen.hold({ inShell, covers }), [screen, inShell, covers])
   return (
     <span style={VISUALLY_HIDDEN} data-testid="boot-splash">
       Loading zk.money…

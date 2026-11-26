@@ -122,12 +122,21 @@ describe("transfer scan run lifecycle", () => {
 
   it("a refresh issued before the runtime starts settles with its first pass", async () => {
     const h = harness()
-    const early = WalletSyncCoordinator.refresh()
+    const early = h.scan.refresh()
     expect(await settled(early)).toBe(false)
     run(h)
     expect(await settled(early)).toBe(true)
     expect(h.reads.count).toBe(1)
     expect(h.catchingUp()).toBe(false)
+  })
+
+  it("a refresh with no pass ever running settles at its cap", async () => {
+    const h = harness()
+    const early = h.scan.refresh()
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(await settled(early)).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await settled(early)).toBe(true)
   })
 
   it.each([
@@ -143,7 +152,7 @@ describe("transfer scan run lifecycle", () => {
         run(h)
         await flush()
       }
-      const early = WalletSyncCoordinator.refresh()
+      const early = h.scan.refresh()
       if (hide) h.visible.set(true)
       else run(h)
       await flush()

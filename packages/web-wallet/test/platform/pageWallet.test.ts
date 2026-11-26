@@ -3,10 +3,11 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { createPageWallet } from "@obsidion/front-core"
+import { testDemo } from "../support/demo"
+import { createPageWallet, memoryStore } from "@obsidion/front-core"
+import type { TabState } from "../../src/platform/storage/activeTab"
 import type { CreateWallet, PxeTarget } from "../../src/platform/wallet"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
-import { resetModulesAsActiveTab } from "../support/activeTab"
 import { testWalletDbs } from "../support/fakeWalletDb"
 
 const TARGET: PxeTarget = {
@@ -57,19 +58,23 @@ afterEach(() => vi.unstubAllGlobals())
 
 /** One page load: fresh modules, as the active tab, booting with `create`. */
 async function page(create: CreateWallet) {
-  await resetModulesAsActiveTab()
+  vi.resetModules()
   // `reloadPage` flushes the wallet store before it reloads.
   const storage = await import("../../src/platform/storage/walletStorage")
   storage.__setWalletDbBackendForTests(testWalletDbs())
   await storage.openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: false })
   const wallet = await import("../../src/platform/wallet")
-  const tab = await import("../../src/platform/storage/activeTab")
+  const { revokeTab } = await import("../../src/platform/storage/activeTab")
+  const { createAnalytics } = await import("../../src/lib/analytics")
+  const tab = memoryStore<TabState>("active")
   const pageWallet = createPageWallet({ contractService: {} as never })
-  pageWallet.openWallet(wallet.pxeBoot({} as AztecNode, TARGET, create))
+  pageWallet.openWallet(
+    wallet.pxeBoot({} as AztecNode, TARGET, create, tab, createAnalytics({} as never, testDemo())),
+  )
   pageWallet.wantWallet()
   return {
     built: pageWallet.wallet,
-    revokeTab: tab.revokeTab,
+    revokeTab: () => revokeTab(tab),
     NodeUnreachableError: wallet.NodeUnreachableError,
   }
 }

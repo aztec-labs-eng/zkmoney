@@ -4,8 +4,15 @@
  * runs. The view decides all three, so they are pinned here.
  */
 import { act, type ReactNode } from "react"
-import { seedDeviceKeys, testPage, testCore } from "../support/page"
-import { createRoot, type Root } from "react-dom/client"
+import {
+  seedDeviceKeys,
+  testPage,
+  testCore,
+  closeTestSession,
+  pageRoot,
+  openedTestSession,
+} from "../support/page"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
@@ -80,7 +87,6 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   ZkMoneyRoot: ({ children }: { children: ReactNode }) => children,
 }))
-vi.mock("../../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
 const fakeAuth = () => ({ getSecretKey: async () => new Uint8Array([1]) })
 vi.mock("../../src/platform/desktopBridge", () => ({
   getDesktopL1Bridge: () => (state.launcher ? { l1SubmitPath: "/bridge" } : null),
@@ -127,12 +133,7 @@ vi.mock("../../src/ui/LogoutBlockedModal", () => ({
   ),
 }))
 import { SidebarLayout } from "../../src/ui/AppShell/AppShell"
-import {
-  activeNamespace,
-  closeSession,
-  openedSession,
-  switchSession,
-} from "../../src/session/session"
+import { activeNamespace, switchSession } from "../../src/session/session"
 import shellCopy from "../../src/ui/AppShell/AppShell.copy"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
@@ -229,7 +230,7 @@ beforeEach(async () => {
   }
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = pageRoot(host)
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -237,7 +238,7 @@ afterEach(() => {
   document.documentElement.style.overflow = ""
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  closeSession()
+  closeTestSession()
 })
 
 describe("logout gate", () => {
@@ -318,7 +319,7 @@ describe("logout gate", () => {
 describe("theme control", () => {
   it("switches the page theme from the phone menu, naming the theme it switches to", () => {
     render()
-    const theme = openedSession.get()!.page.theme.current
+    const theme = openedTestSession()!.page.theme.current
     click(shellCopy.openMenu)
     click(shellCopy.theme.light)
     expect(theme.get()).toBe("light")

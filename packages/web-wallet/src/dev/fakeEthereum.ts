@@ -3,7 +3,12 @@
  * recovery flow through `injectedWalletChannel` — `isDesktopL1SubmitActive()` goes false the
  * moment an injected provider exists — so the demo exercises the same path a browser user takes.
  */
-import { createL1RpcHandler, DEMO_L1_ACCOUNT, type RpcHandler } from "./fakeL1Rpc"
+import {
+  createL1RpcHandler,
+  DEMO_L1_ACCOUNT,
+  type RpcHandler,
+  type SipaPredictions,
+} from "./fakeL1Rpc"
 
 export interface FakeEthereumProvider {
   /** Marks the provider as ours, so a reload can tell it from a real extension. */
@@ -23,8 +28,8 @@ export function createFakeEthereum(handle: RpcHandler): FakeEthereumProvider {
 }
 
 /** Returns the handler so the app's own HTTP L1 client can share it. */
-export function installFakeEthereum(chainId: number): RpcHandler {
-  const handle = createL1RpcHandler(chainId)
+export function installFakeEthereum(chainId: number, predictions?: SipaPredictions): RpcHandler {
+  const handle = createL1RpcHandler(chainId, predictions)
   Object.defineProperty(window, "ethereum", {
     value: createFakeEthereum(handle),
     configurable: true,

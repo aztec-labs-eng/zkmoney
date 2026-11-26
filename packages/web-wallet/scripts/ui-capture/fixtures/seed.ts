@@ -1,9 +1,8 @@
 import { seedDemo as actual } from "../../../src/dev/seedDemo"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
-import { isDemoMode } from "../../../src/dev/demoFlag"
 import { installFakeEthereum } from "../../../src/dev/fakeEthereum"
 import { installL1RpcStub } from "../../../src/dev/fakeL1Rpc"
-import { captureOn, captureSession, fixtureState } from "./control"
+import { captureDemo, captureOn, captureSession, fixtureState } from "./control"
 import { seedRegistration } from "./registration-seed"
 import { seedProcessing } from "./processing-seed"
 import { entryPath, TOKEN, SIPA } from "./data"
@@ -30,7 +29,7 @@ import {
   seedSavings,
 } from "./savings-seed"
 export * from "../../../src/dev/seedDemo"
-export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => {
+export const seedDemo: typeof actual = async (scenario, boot, demo, _primed, pace) => {
   // The swap stack's contracts, so the withdrawal offers its swapped coins and gas step.
   const tuple = {
     ...DEMO_OXIDE_TUPLE,
@@ -56,11 +55,13 @@ export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => 
   const seeded = await actual(
     scenario,
     opened,
+    demo,
     fixtureState() ? { tuple, deployment } : undefined,
     pace,
   )
   if (seeded) captureOn(seeded)
-  if (!seeded || !isDemoMode() || !fixtureState()) return seeded
+  else captureDemo.disable()
+  if (!seeded || !demo.active() || !fixtureState()) return seeded
   const session = captureSession()
   const { config } = boot
   if (scenario === "onboarding")

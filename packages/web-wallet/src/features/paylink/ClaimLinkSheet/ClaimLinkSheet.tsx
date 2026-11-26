@@ -6,7 +6,6 @@ import { useStore } from "@obsidion/front-core/react"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { isDemoMode } from "../../../dev/demoFlag"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useActionGuard, useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import { balanceMovingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
@@ -76,8 +75,8 @@ export function ClaimLinkSheet({
   const session = useSession()
   const claimDeps = usePaylinkDeps(session)
   const chainNow = usePolledChainSeconds(session)
-  const guard = useActionGuard(session, isDemoMode())
-  const claimVerdict = useActionVerdict(session, "claim", isDemoMode())
+  const guard = useActionGuard(session, session.page.demo.active())
+  const claimVerdict = useActionVerdict(session, "claim", session.page.demo.active())
   const navigate = useNavigate()
   const decimals = tokenDecimalsForNetwork(session.page.config.network)
   const inputs: ClaimInputs = {

@@ -21,7 +21,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
+import { failureCode, lapTimer, useAnalytics } from "../../../lib/analytics"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
@@ -45,7 +45,6 @@ import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
-import { isDemoMode } from "../../../dev/demoFlag"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
@@ -86,6 +85,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 }
 
 function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
+  const analytics = useAnalytics()
   const navigate = useNavigate()
   const { idOrTag } = useParams()
   const routerState = useLocation().state as PayScreenState | null
@@ -150,7 +150,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         request.tag,
       )
     } else if (mode === "send") {
-      fireEvent("send_contact_selected")
+      analytics.fireEvent("send_contact_selected")
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943 mount-only funnel entry
   }, [])
@@ -182,7 +182,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // Found at send time, from a fresh manifest the chat's cached read may not agree with: the sheet
   // says why itself.
   const [refused, setRefused] = useState(false)
-  const railReady = useActionVerdict(session, "send", isDemoMode()) === "open"
+  const railReady = useActionVerdict(session, "send", session.page.demo.active()) === "open"
   const ready = isSend ? railReady && allBuilt : tokenBuilt
   const busy = useUserFlowActive(useSession())
   // Paying a request saves an unsaved payee; a sender the wallet added from a transfer is approved by
@@ -215,13 +215,13 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const toConfirm = () => {
     // Plain sends only: a fulfilling send belongs to the request funnel, and letting it enter the
     // contact-send funnel mid-way would fabricate step-2/3 conversions with no step 1.
-    if (isSend && !request) fireEvent("send_amount_confirmed")
+    if (isSend && !request) analytics.fireEvent("send_amount_confirmed")
     setPhase("confirm")
   }
 
   // Range only — never the exact amount or tag.
   const fireSendSubmitted = (props: { duration_ms: number } | { in_flight: true }) =>
-    fireEvent("send_submitted", {
+    analytics.fireEvent("send_submitted", {
       ...props,
       amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       // Lets the contact-send funnel exclude fulfilling sends (they enter via request_opened,
@@ -230,7 +230,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     })
 
   const submit = async () => {
-    if (failedOnce) fireEvent("retry_clicked", { flow: isSend ? "send" : "request" })
+    if (failedOnce) analytics.fireEvent("retry_clicked", { flow: isSend ? "send" : "request" })
     if (isSend) outcome.start("resolving")
     setPhase("working")
     setStage("resolving")
@@ -278,14 +278,14 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       if (result.txHash) {
         fireSendSubmitted({ duration_ms: elapsed() })
         if (request) {
-          fireEvent("request_paid", {
+          analytics.fireEvent("request_paid", {
             source: requestSource,
             amount_bucket: requestAmountBucket(parsed),
           })
         }
       }
       if (!isSend) {
-        fireEvent("request_created", {
+        analytics.fireEvent("request_created", {
           source: "contact",
           amount_bucket: requestAmountBucket(parsed),
         })
@@ -311,7 +311,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         setPhase("confirm")
         return
       }
-      fireEvent("action_failed", {
+      analytics.fireEvent("action_failed", {
         action: isSend ? "contact:send" : "contact:request",
         code: failureCode(e),
       })

@@ -1,6 +1,6 @@
 /** Which button each tracker screen offers for its props, what it runs, and what it announces. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   failureLine,
@@ -19,10 +19,10 @@ import { DoneScreen } from "../../../src/features/backupPasskey/screens/DoneScre
 import { FinishScreen } from "../../../src/features/backupPasskey/screens/FinishScreen/FinishScreen"
 import finishCopy from "@obsidion/wallet-features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
-import { closeSession } from "../../../src/session/session"
 import stepsCopy from "../../../src/ui/MoveSteps/MoveSteps.copy"
 import { PLAN } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const DAI = 10n ** 18n
 const at = (step: 2 | 3 | 4, stage: Tracked["progress"]["stage"]): Tracked => ({
@@ -85,7 +85,7 @@ function unmount() {
   act(() => root!.unmount())
   container.remove()
   root = undefined
-  closeSession()
+  closeTestSession()
 }
 
 function render(screen: BackupScreen) {
@@ -97,7 +97,7 @@ function render(screen: BackupScreen) {
   }) as unknown as BackupActions
   container = document.createElement("div")
   document.body.appendChild(container)
-  const at = createRoot(container)
+  const at = pageRoot(container)
   root = at
   act(() => {
     switch (screen.id) {

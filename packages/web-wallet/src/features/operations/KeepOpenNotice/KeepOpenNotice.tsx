@@ -1,9 +1,9 @@
-import { useStore } from "@obsidion/front-core/react"
 import { SAFE_SHOWN_MS } from "@obsidion/wallet-features/operations/operations"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { useState, type CSSProperties } from "react"
 import { fmt } from "../../../lib/fmt"
-import { openedSession, useSession } from "../../../session/session"
+import { useOpenSession } from "../../../session/session"
+import { useSession } from "../../../session/session"
 import { useDomEffect } from "../../../ui/useDomEffect"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
@@ -20,7 +20,7 @@ const shown = { "--shown": `${SAFE_SHOWN_MS}ms` } as CSSProperties
  * a desktop gets a tab hanging from the window's top edge; the browser tab's title says it too.
  */
 export function KeepOpenNotice() {
-  return useStore(openedSession) ? <Notice /> : null
+  return useOpenSession() ? <Notice /> : null
 }
 
 function Notice() {

@@ -89,10 +89,10 @@ export function flowFixturePlugin(walletDir) {
       ) {
         return path.join(fixtures, "passkey-keys.ts")
       }
-      // The session prices a move through the savings fixture.
+      // The session's front prices a move and a swap through the savings fixture.
       if (
-        source === "@obsidion/front-core" &&
-        owner === path.join(walletDir, "src/app/sessionTasks.ts")
+        source === "@obsidion/front-core/headless" &&
+        owner === path.join(walletDir, "../wallet-features/src/flows/sessionFront.ts")
       ) {
         return path.join(fixtures, "savings-quotes.ts")
       }

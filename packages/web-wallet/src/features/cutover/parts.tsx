@@ -19,8 +19,7 @@ import { TipRow } from "../../ui/TipRow"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { usePickerDismiss } from "../../ui/usePickerDismiss"
-import { useStore } from "@obsidion/front-core/react"
-import { openedSession } from "../../session/session"
+import { useOpenSession } from "../../session/session"
 import type { CutoverAccount } from "@obsidion/wallet-features/flows/cutover/cutoverAccount"
 import "./cutover.css"
 
@@ -45,7 +44,7 @@ function PillBody({ account, phone }: { account: CutoverAccount; phone: boolean 
 export function AccountPill({ account, phone }: { account: CutoverAccount; phone: boolean }) {
   const [open, setOpen] = useState(false)
   const [prompt, setPrompt] = useState<null | "confirm" | "blocked">(null)
-  const session = useStore(openedSession)
+  const session = useOpenSession()
   const anchor = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   usePickerDismiss(open, setOpen, anchor, trigger)

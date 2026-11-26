@@ -10,8 +10,7 @@ import {
   type FeaturesDocument,
 } from "@obsidion/config-client"
 import { useLeavingLosesTransaction } from "@obsidion/wallet-features/flows/operations/useOperations"
-import { useStore } from "@obsidion/front-core/react"
-import { openedSession } from "../session/session"
+import { useOpenSession } from "../session/session"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { Modal, PageModal, PageModalPanel } from "../ui/Modal"
 import { assertProfilePolicy, parseNetwork } from "../config/profilePolicy"
@@ -168,7 +167,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
   const [savedDraft] = useState(
     () => !!PROFILE_URL && configDraft(spec.kind, PROFILE_URL) !== undefined,
   )
-  const losesTransaction = useLeavingLosesTransaction(useStore(openedSession))
+  const losesTransaction = useLeavingLosesTransaction(useOpenSession())
 
   const selectText = () => {
     userSelectedText.current = true

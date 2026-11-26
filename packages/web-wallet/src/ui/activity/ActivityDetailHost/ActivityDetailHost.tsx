@@ -65,7 +65,6 @@ import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailMod
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
-import { isDemoMode } from "../../../dev/demoFlag"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
@@ -267,7 +266,7 @@ export function ActivityDetailHost({
 }) {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, isDemoMode())
+  const guard = useActionGuard(session, session.page.demo.active())
   const pauseForMove = useBalanceMovingPause(session)
   const tokenAddress = useStore(session.mainToken)?.address
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
@@ -351,7 +350,11 @@ export function ActivityDetailHost({
     copiedTimer.current = setTimeout(() => setCopiedLinkId(null), 2000)
   }, [])
 
-  const { remind, stateOf } = useRemind(session, tokenAddress, import.meta.env.DEV && isDemoMode())
+  const { remind, stateOf } = useRemind(
+    session,
+    tokenAddress,
+    import.meta.env.DEV && session.page.demo.active(),
+  )
   const requests = feed.csv.requests
   const requestById = (id: string) => requests.find((r) => r.id === id)
   const send = (request: PaymentRequest) =>

@@ -20,8 +20,8 @@ import { useStore } from "@obsidion/front-core/react"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent } from "../../lib/analytics"
-import { isDemoMode } from "../../dev/demoFlag"
+import { failureCode, useAnalytics } from "../../lib/analytics"
+import type { DemoMode } from "../../dev/demoFlag"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { ManualExitSheet } from "./ManualExitSheet"
 import {
@@ -51,8 +51,11 @@ const SWAP_EXPLAINER =
  * The dev demo's calldata, which has no node or enclave to derive it from. `import.meta.env.DEV` is
  * a build-time literal, so a production build drops this body and the dynamic import with it.
  */
-async function demoFinalizationStub(portal: Address): Promise<FinalizationBuilder | undefined> {
-  if (!import.meta.env.DEV || !isDemoMode()) return undefined
+async function demoFinalizationStub(
+  demo: Pick<DemoMode, "active">,
+  portal: Address,
+): Promise<FinalizationBuilder | undefined> {
+  if (!import.meta.env.DEV || !demo.active()) return undefined
   return (await import("../../dev/demoFinalization")).demoFinalizationBuilder(portal)
 }
 
@@ -66,6 +69,7 @@ export function WithdrawalExitModal({
   deployment?: () => Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }>
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const amount = `${record.amount} ${displayTokenSymbol(record.tokenSymbol)}`
   const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
   const { release, viaEscrow } = withdrawalRecipients(record)
@@ -122,15 +126,21 @@ export function WithdrawalExitModal({
           from,
           onHelperOpened,
           onStage,
-          stubBuilder: demoFinalizationStub,
+          stubBuilder: (portal) => demoFinalizationStub(session.page.demo, portal),
         })
       }}
       // Timing only — the recipient is as identifying as the withdrawal itself.
       onSent={(duration_ms) =>
-        fireEvent("withdrawal_self_finalized", { duration_ms, kind: withdrawKind(record) })
+        analytics.fireEvent("withdrawal_self_finalized", {
+          duration_ms,
+          kind: withdrawKind(record),
+        })
       }
       onError={(e) => {
-        fireEvent("action_failed", { action: "withdrawal:self-finalize", code: failureCode(e) })
+        analytics.fireEvent("action_failed", {
+          action: "withdrawal:self-finalize",
+          code: failureCode(e),
+        })
         showReportableError(e, "withdrawal:finalize", { title: "Finalization failed" })
       }}
       done={
