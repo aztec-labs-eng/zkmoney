@@ -1,12 +1,7 @@
 /** The transactions sheet over the wallet's activity feed. */
 import { useMemo } from "react"
-import {
-  transferPages,
-  formatDateLabel,
-  mergedRows,
-  type TransferPages,
-  type FeedItem,
-} from "@obsidion/front-core"
+import { transferPages, mergedRows, type TransferPages, type FeedItem } from "@obsidion/front-core"
+import { formatDateLabel } from "@obsidion/wallet-features/dateLabels"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
 import {

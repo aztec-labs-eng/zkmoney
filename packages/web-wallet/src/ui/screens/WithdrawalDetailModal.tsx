@@ -11,13 +11,13 @@
 import {
   swapWithdrawalAmounts,
   withdrawalOutput,
-  WITHDRAWAL_PHASE_COPY,
   withdrawalAmounts,
   type BackupFee,
   type FundingRecovery,
   type WithdrawalRecord,
   withdrawalWait,
 } from "@obsidion/front-core"
+import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import { formatUnits } from "viem"
 import {

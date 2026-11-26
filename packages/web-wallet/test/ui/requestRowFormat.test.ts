@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** The one timestamp shape every activity row shows, and the short address. */
-import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
+import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
 import { describe, expect, it } from "vitest"
 import { rowTimestamp, shortAddr } from "../../src/ui/format"
 

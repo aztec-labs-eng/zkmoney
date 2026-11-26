@@ -1,7 +1,7 @@
 /**
  * The rungs a withdrawal climbs, in order. One table so every presenter names the same steps and
- * advances them on the same phases. The names follow `WITHDRAWAL_PHASE_COPY`: everything between the
- * burn and the payout is one rung.
+ * advances them on the same phases. The names follow wallet-features' `WITHDRAWAL_PHASE_COPY`:
+ * everything between the burn and the payout is one rung.
  */
 
 import type { WithdrawalPhase } from "./types"

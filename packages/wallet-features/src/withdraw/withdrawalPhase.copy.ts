@@ -5,41 +5,29 @@
  * "Releasing to Ethereum": the proof on Ethereum is never called "proven" or "finalized", words
  * that read as the proof the device makes.
  */
-import type { WithdrawalPhase } from "./types"
-
-export interface WithdrawalPhaseCopy {
-  /** Activity pill. Undefined where the row carries no status. */
-  pill?: string
-  /** Detail sheet status line. */
-  status: string
-  /** The status line while the device still proves it, before the burn has a hash. */
-  proving?: string
-  /** Live notification row, after the amount. Undefined where no live row is shown. */
-  live?: string
-}
-
-const RELEASING: WithdrawalPhaseCopy = {
+const releasing = {
   pill: "Releasing",
   status: "Releasing to Ethereum",
   live: "Releasing to Ethereum",
-}
+} as const
 
-export const WITHDRAWAL_PHASE_COPY: Readonly<Record<WithdrawalPhase, WithdrawalPhaseCopy>> = {
-  submitting: {
-    pill: "Pending",
-    status: "Waiting for Aztec confirmation",
-    proving: "Proving privately",
+export default {
+  phase: {
+    submitting: {
+      pill: "Pending",
+      status: "Waiting for Aztec confirmation",
+      proving: "Proving privately",
+    },
+    l2_mined: releasing,
+    awaiting_proven: releasing,
+    finalizing_l1: releasing,
+    swapping: { pill: "Swapping", status: "Waiting for the swap", live: "Swapping" },
+    bridging: { pill: "Bridging", status: "Waiting for the bridge", live: "Bridging" },
+    recoverable: { pill: "Needs recovery", status: "Needs recovery" },
+    recovered: { pill: "Recovered", status: "Recovered" },
+    done: { status: "Paid" },
+    failed: { pill: "Failed", status: "Failed" },
   },
-  l2_mined: RELEASING,
-  awaiting_proven: RELEASING,
-  finalizing_l1: RELEASING,
-  swapping: { pill: "Swapping", status: "Waiting for the swap", live: "Swapping" },
-  bridging: { pill: "Bridging", status: "Waiting for the bridge", live: "Bridging" },
-  recoverable: { pill: "Needs recovery", status: "Needs recovery" },
-  recovered: { pill: "Recovered", status: "Recovered" },
-  done: { status: "Paid" },
-  failed: { pill: "Failed", status: "Failed" },
-}
-
-/** A group whose gas went out and whose funds leg never followed. */
-export const WITHDRAWAL_FUNDS_UNSENT = "Funds not sent"
+  /** A group whose gas went out and whose funds leg never followed. */
+  fundsUnsent: "Funds not sent",
+} as const
