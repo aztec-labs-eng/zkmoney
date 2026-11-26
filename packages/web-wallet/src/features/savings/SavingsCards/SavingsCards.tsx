@@ -7,13 +7,15 @@ import styles from "./SavingsCards.module.css"
 export function SavingsCards({
   onVault,
   onCalculator,
+  vaultSwapping,
 }: {
   onVault: (holdingId: string) => void
   onCalculator: () => void
+  vaultSwapping: ReadonlyMap<string, bigint>
 }) {
   return (
     <>
-      <SavingsHoldings onOpen={onVault} />
+      <SavingsHoldings onOpen={onVault} vaultSwapping={vaultSwapping} />
       <button
         type="button"
         className={`zkm-btn-reset zkm-pressable ${styles.card} ${styles.calc}`}
