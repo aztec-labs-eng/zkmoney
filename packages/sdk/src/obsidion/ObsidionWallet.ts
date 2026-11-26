@@ -123,6 +123,8 @@ import {
   type IPendingTxStore,
   type PendingTxRecord,
 } from "./pending/index.js"
+import { registerOxideTokenWithArtifact } from "@oxide/oxide-client/token_registration.js"
+import type { OxideTokenImmutablesSource } from "../oxide/token/tokenRegistration.js"
 
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
@@ -156,6 +158,11 @@ export interface ObsidionWalletOptions {
   contractService?: ContractServiceFactory
   /** The page's prover: every send waits its turn on it. Turns in call order when absent. */
   prover?: SendTurns
+  /**
+   * Where the wallet reads a token's immutables, which the token's private functions read from the
+   * PXE. Absent, a token is called without storing them.
+   */
+  tokenImmutables?: OxideTokenImmutablesSource
 }
 
 /** `sendTx`'s options beside upstream's. */
@@ -275,6 +282,10 @@ export class ObsidionWallet extends BaseWallet {
   public readonly pace: Pick<Pace, "wait">
   /** Grants the anchor pin to one send at a time. */
   private readonly prover: SendTurns
+  /** Where token calls read a token's name, symbol, decimals and the immutables the PXE stores. */
+  public readonly tokenImmutables: OxideTokenImmutablesSource | undefined
+  /** Each token's immutables store in this PXE, by token address. */
+  private readonly storedTokenImmutables = new Map<string, Promise<void>>()
 
   /** The rollup's L1 address: the network the wallet's records belong to. */
   constructor(
@@ -289,12 +300,43 @@ export class ObsidionWallet extends BaseWallet {
     this.pace = opts?.pace ?? createPace()
     this.prover = opts?.prover ?? serialTurns()
     this.contractServiceFactory = opts?.contractService
+    this.tokenImmutables = opts?.tokenImmutables
   }
 
   /** Where account builds and contract services read artifacts and addresses. */
   get contractService(): ContractService {
     if (!this.contractServiceFactory) throw new Error("This wallet has no contract service")
     return (this.builtContractService ??= this.contractServiceFactory(this.node, this.pxe))
+  }
+
+  /**
+   * Stores `token`'s immutables in this PXE, once per token, from the artifact `contractService` finds
+   * on this wallet's rollup. A failed store is not kept. Without a source, nothing is stored.
+   */
+  async ensureTokenImmutablesStored(
+    contractService: ContractService,
+    token: AztecAddress,
+  ): Promise<void> {
+    const source = this.tokenImmutables
+    if (!source) return
+    const key = token.toString()
+    let stored = this.storedTokenImmutables.get(key)
+    if (!stored) {
+      const pending = (async () => {
+        const artifact = await contractService.getArtifactForContract(
+          DEFAULT_CONTRACTS.oxideToken,
+          token,
+          this,
+        )
+        await registerOxideTokenWithArtifact(this, artifact, await source(token), token)
+      })()
+      this.storedTokenImmutables.set(key, pending)
+      pending.catch(() => {
+        if (this.storedTokenImmutables.get(key) === pending) this.storedTokenImmutables.delete(key)
+      })
+      stored = pending
+    }
+    await stored
   }
 
   /** The pin as `Fr`s, else the base class's node snapshot; feeds every tx context and authwit. */

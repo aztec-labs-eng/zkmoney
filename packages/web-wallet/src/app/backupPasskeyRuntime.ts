@@ -63,6 +63,7 @@ export async function buildBackupAddDeps(input: {
     masterKey: () => new Uint8Array(keys.secretKey.toBuffer()),
     create: (save, signal) =>
       trackBackupPasskeyAdd(
+        input.session.page.analytics,
         async (ceremony, observe) =>
           save(
             await auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {

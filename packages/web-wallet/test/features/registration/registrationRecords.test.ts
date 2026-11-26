@@ -4,8 +4,7 @@
  * close that retracts the identity in the same write.
  */
 import { act, createElement } from "react"
-import { testCore, testPage, defaultConfig } from "../../support/page"
-import { createRoot } from "react-dom/client"
+import { testCore, testPage, defaultConfig, closeTestSession, pageRoot } from "../../support/page"
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import {
   WalletError,
@@ -21,7 +20,6 @@ import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { setIdentity } from "../../support/identity"
 import {
   activeNamespace,
-  closeSession,
   followSavedSession,
   switchSession,
   useSession,
@@ -74,7 +72,7 @@ async function open(blob?: string) {
 let unwatch = () => {}
 afterEach(() => {
   unwatch()
-  closeSession()
+  closeTestSession()
 })
 
 const seed = (over: Partial<PendingRegistrationRecord> = {}) =>
@@ -122,7 +120,7 @@ describe("a view over the registrations", () => {
     await switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
       .registrations.ready
     let pending: boolean | undefined
-    const root = createRoot(document.createElement("div"))
+    const root = pageRoot(document.createElement("div"))
     const Probe = () => {
       pending = useTagPresentationPending(useSession())
       return null
@@ -396,7 +394,7 @@ describe("openRegistration and custody", () => {
     await seed({ route: "random" })
     await holdAtSipa(SIPA, 10n ** 21n)
     let owed: ReturnType<typeof useOwedRegistration> = null
-    const root = createRoot(document.createElement("div"))
+    const root = pageRoot(document.createElement("div"))
     const Probe = () => {
       owed = useOwedRegistration(useSession())
       return null

@@ -447,8 +447,8 @@ export interface FrontPorts {
    * `catchUp` group needs them.
    */
   catchUp?: Pick<CatchUpDeps<FrontCatchUpSession>, "signInDeps" | "applySnapshot" | "reload">
-  /** Demo mode: a claim's verdict skips the upgrade lock; false when missing. */
-  demo?: boolean
+  /** The demo switch: a claim's verdict skips the upgrade lock while it is on; off when missing. */
+  demo?: { active(): boolean }
   /** The groups whose Tasks the session runs; every group when missing. */
   run?: ReadonlySet<TaskGroup>
   /** The front's own Tasks, listed after the shared ones. */
@@ -610,7 +610,7 @@ export function sessionFront(
               { page, rotationMarks: own.rotationMarks },
               address,
               own.backupRotations,
-              front.demo ?? false,
+              front.demo?.active() ?? false,
               named,
             )) === "open"
           )

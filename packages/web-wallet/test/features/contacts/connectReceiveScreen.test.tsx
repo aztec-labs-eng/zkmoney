@@ -1,8 +1,9 @@
 // Guard: closing during verification works, and a late error is ignored.
 import React, { act, StrictMode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { pageRoot } from "../../support/page"
 import type { RegistryTagResolution } from "@obsidion/front-core"
 
 const mocks = vi.hoisted(() => ({
@@ -66,7 +67,7 @@ beforeEach(async () => {
   captureConnectStash({ pathname: "/connect", hash: "#packet" }, tabStash)
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 afterEach(async () => {
   await act(async () => root.unmount())

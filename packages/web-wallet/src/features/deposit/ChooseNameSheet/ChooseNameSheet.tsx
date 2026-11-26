@@ -7,7 +7,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
 import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
-import { fireOnboardingEvent } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
 import { usdFigure } from "../../../ui/format"
 import {
   chooseOwnName,
@@ -46,6 +46,7 @@ export function ChooseNameSheet({
   claim: ChosenNameClaim
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const session = useSession()
@@ -69,7 +70,7 @@ export function ChooseNameSheet({
     ])
     const over = claimName(session, obsidionWallet, earned, REGISTRATION_ROUTES[route])
     await chooseOwnName(session, name, obsidionAccount, over)
-    fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
+    analytics.fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
     const open = openRegistration(session)?.record
     if (open && confirmsAtPick(route, pathname))
       void bestEffort("unknown", session.confirmTag(open))

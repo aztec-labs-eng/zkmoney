@@ -18,9 +18,10 @@ export interface Store<T> extends ReadonlyStore<T> {
   readonly readonly: ReadonlyStore<T>
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+// Every Store shares this one notification batch, so it sits beside the primitive rather than in a
+// Page or a Session. It holds nothing between batches: the outermost `batch` runs every queued job
+// and leaves `depth` at 0. front-core's ESLint config lets this file keep it.
 let depth = 0
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const queue = new Set<() => void>()
 
 function schedule(job: () => void): void {

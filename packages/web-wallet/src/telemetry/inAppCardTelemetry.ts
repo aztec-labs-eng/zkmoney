@@ -4,8 +4,7 @@
  * counts again, and leaving through the app's own menu sends nothing.
  */
 import { currentAppDropsOpenLink, currentUserAgentInfoSync } from "@obsidion/passkey-web"
-import { fireOnboardingEvent } from "../lib/analytics"
-import type { BrowserTelemetry } from "../platform/browserPlatform"
+import type { Analytics } from "../lib/analytics"
 
 /** The surfaces that count the card; any other report context sends nothing. */
 export const IN_APP_CARD_SCREENS = ["enter", "onboarding"] as const
@@ -39,12 +38,9 @@ export function currentInAppBrowser(): InAppBrowser {
 }
 
 /** The card's way out rendered. Once per page load per moment: a re-render or a second screen adds nothing. */
-export function inAppCardShown(
-  telemetry: Pick<BrowserTelemetry, "firstInPage">,
-  context: InAppCardContext,
-): void {
-  if (!telemetry.firstInPage(`onboarding_in_app_shown:${context.when}`)) return
-  fireOnboardingEvent("onboarding_in_app_shown", {
+export function inAppCardShown(analytics: Analytics, context: InAppCardContext): void {
+  if (!analytics.firstInPage(`in_app_shown:${context.when}`)) return
+  analytics.fireOnboardingEvent("onboarding_in_app_shown", {
     when: context.when,
     screen: context.screen,
     in_app: currentInAppBrowser(),
@@ -52,8 +48,12 @@ export function inAppCardShown(
 }
 
 /** One of the card's controls was activated. Every activation counts; a tap is not a departure. */
-export function inAppCardTapped(context: InAppCardContext, control: InAppCardControl): void {
-  fireOnboardingEvent("onboarding_in_app_exit", {
+export function inAppCardTapped(
+  analytics: Analytics,
+  context: InAppCardContext,
+  control: InAppCardControl,
+): void {
+  analytics.fireOnboardingEvent("onboarding_in_app_exit", {
     when: context.when,
     screen: context.screen,
     in_app: currentInAppBrowser(),

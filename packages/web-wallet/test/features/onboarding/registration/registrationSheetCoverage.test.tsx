@@ -1,9 +1,10 @@
 /** Guards: the sheet takes a deposit over the floor, asks the whole ask, then the shortfall. */
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
+import { closeTestSession, pageRoot } from "../../../support/page"
 
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
@@ -66,10 +67,9 @@ const { DEPOSIT_TERMS_PENDING } = await import(
 const { formatDepositDue, formatDepositSeen } = await import(
   "@obsidion/wallet-features/registration/depositAmounts"
 )
-const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 beforeEach(() => void openTestSession())
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 /** Figures are built from the formatters the sheet prices with, never from its sentences. */
@@ -108,7 +108,7 @@ const render = (over: Partial<typeof payment> & { received?: bigint }) =>
 beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(() => {

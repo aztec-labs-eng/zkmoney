@@ -33,6 +33,7 @@ import {
 } from "../../src/services/paylink/link/paylinkInlineCodec.js"
 import { getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import { sandboxTokenImmutables } from "../utils/oxide/sandboxTokenImmutables.js"
 import { TIMEOUT } from "../utils/constants.js"
 
 const CIRCUIT_PATH = resolve(
@@ -98,6 +99,7 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
   const openHolder = () =>
     ObsidionWalletTest.create(sandbox.node, { dataDirectory: HOLDER_DIR }, undefined, {
       contractService: () => sandbox.contractService,
+      tokenImmutables: sandboxTokenImmutables,
     })
 
   const escrowAddress = async () => {

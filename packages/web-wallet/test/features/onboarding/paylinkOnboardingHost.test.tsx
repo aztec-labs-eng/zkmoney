@@ -1,7 +1,8 @@
 /** Guards: the paylink host hands the wizard no kit while the layer still connects. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 vi.mock("../../../src/features/onboarding/OnboardingScreen/OnboardingScreen", () => ({
   OnboardingScreen: ({
@@ -20,7 +21,6 @@ vi.mock("../../../src/features/onboarding/OnboardingScreen/OnboardingScreen", ()
 const { PaylinkOnboardingScreen } = await import(
   "../../../src/features/paylink/PaylinkOnboardingScreen"
 )
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
 const wallet = { wallet: true, networkId: "0xrollup" }
@@ -30,10 +30,10 @@ let root: Root
 
 beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-  closeSession()
+  closeTestSession()
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(async () => {

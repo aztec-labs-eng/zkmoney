@@ -16,7 +16,7 @@ import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"
 import { TransactionReceiptNotFoundError } from "viem"
 import type { Address, PublicClient } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { seedDeviceKeys } from "../support/page"
+import { seedDeviceKeys, closeTestSession } from "../support/page"
 import { fakeReads } from "../support/fakeReads"
 import { holdingsOf } from "../support/holdings"
 import { openTestSession } from "../support/session"
@@ -25,7 +25,6 @@ import {
   DepositReadError,
   EmptyDepositError,
 } from "@obsidion/wallet-features/deposit/depositReadErrors"
-import { closeSession } from "../../src/session/session"
 import {
   OWNER as RECORD_OWNER,
   PLAN,
@@ -628,7 +627,7 @@ describe("the move's tokens", () => {
 
   it("plans the sends over Main Account's balance and Savings' shares, and the add's time over the rollup's epoch", async () => {
     // The suite's session outlives each test; a fresh one loads the identity this test saves.
-    closeSession()
+    closeTestSession()
     openReading()
     await setIdentity({ address: storedRotation().builtOver.l2Address })
     const deps = await flowDeps(Promise.resolve({ l2Token: SAVINGS_TOKEN }))
@@ -683,7 +682,7 @@ describe("the funding", () => {
 
   beforeEach(() => {
     // The suite's session outlives each test; the burn's operation needs one whose stores load.
-    closeSession()
+    closeTestSession()
     Object.assign(openSession({ auth: fakeAuth(), sponsors }).page.chain, READS)
     fakes.tokenService.exitToL1PrivateSponsored.mockClear()
   })

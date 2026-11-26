@@ -1,6 +1,7 @@
 // Guards: one handoff for racing inputs; no handoff after the scanner closes or unmounts.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
+import { uiRoot } from "../../support/uiRoot"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CameraState } from "../../../src/platform/scan/cameraSession"
 import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
@@ -61,7 +62,7 @@ beforeEach(() => {
   fixture.state = { kind: "requesting" }
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = uiRoot(host)
   props = {
     onClose: vi.fn(),
     onShare: vi.fn(),

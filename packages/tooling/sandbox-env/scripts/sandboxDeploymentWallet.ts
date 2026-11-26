@@ -6,6 +6,7 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   type ContractServiceFactory,
+  type OxideTokenImmutablesSource,
 } from "@obsidion/sdk"
 import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/test"
 
@@ -13,6 +14,7 @@ export interface DeploymentWalletOptions {
   /** Where the PXE keeps its store; a new one per run when absent. */
   dataDirectory?: string
   contractService?: ContractServiceFactory
+  tokenImmutables?: OxideTokenImmutablesSource
 }
 
 /**
@@ -37,7 +39,7 @@ export async function createAztecDeploymentWallet(
       proverEnabled: nodeInfo.realProofs,
     },
     undefined,
-    opts.contractService ? { contractService: opts.contractService } : undefined,
+    { contractService: opts.contractService, tokenImmutables: opts.tokenImmutables },
   )
   // A failed setup must not leave the PXE's store open.
   return prefunded(node, wallet).catch(async (error: unknown) => {

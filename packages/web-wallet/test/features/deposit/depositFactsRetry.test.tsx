@@ -1,12 +1,12 @@
 /** Guards: funding controls wait on the fee quote; a failed quote shows as failed, not blank. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
-import { testScreenings } from "../../support/page"
+import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const MANIFEST_TOKEN = vi.hoisted(() => "0x00000000000000000000000000000000000000bb" as Hex)
@@ -45,7 +45,6 @@ const FACTS = {
   txAmountCap: 5166n * 10n ** 18n,
 }
 
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { fakeL1Wallet, withL1Wallet } = await import("../../support/fakeL1Wallet")
 let wallet: ReturnType<typeof fakeL1Wallet>
@@ -55,7 +54,7 @@ beforeEach(() => {
   withL1Wallet(session, wallet.wallet)
   return session.registrations.ready
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("DepositScreen — deposit quote", () => {
   let container: HTMLDivElement
@@ -96,7 +95,7 @@ describe("DepositScreen — deposit quote", () => {
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {
