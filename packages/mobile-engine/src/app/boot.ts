@@ -33,8 +33,6 @@ import { mobilePage } from "./session"
  */
 const L1_REQUEST_TIMEOUT_MS = 7_500
 const L1_RETRIES = 1
-/** For log scans, which a public RPC answers slowly. */
-const L1_SCAN_TIMEOUT_MS = 15_000
 
 /** What the app that hosts the page gives it. A plain browser gives nothing. */
 export interface NativeDeps {
@@ -154,7 +152,6 @@ export async function bootWallet(
       {
         wallet,
         l1: quick,
-        l1Scans: l1({ timeout: L1_SCAN_TIMEOUT_MS }),
         l1RpcUrl,
         nodeUrl: profile.nodeUrl,
         network,
@@ -162,7 +159,6 @@ export async function bootWallet(
         rollupVersion: String(identity.rollupVersion),
         oxide,
         linkOrigin,
-        saved: engine.database,
         page: mobilePage(engine),
       },
       page,

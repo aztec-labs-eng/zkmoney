@@ -44,7 +44,7 @@ The page and the app exchange JSON text, so neither side converts a value on the
 
 A failure from a request to the network that got no answer, because the phone is offline or the network too slow, carries `unreachable` too (`src/app/reach.ts`), and a screen says so before it words the code. A screen turns a failure's code into its own words. A passkey refusal is the exception: passkey-web words its refusals itself, so the failure carries the refusal's name and those words, and a screen shows them as they are. A failure's `detail` is debug text, and only a development build shows it.
 
-In the page, `createEngine` builds the wallet as a front-core **Service** and derives the state as a **Store**, and `serve` puts both on the bridge. A failed boot retries with a backoff, because a phone loses its network often. Once the boot checks pass and the stores open, the boot opens front-core's **Page** over the page's own platform (`src/platform/mobilePlatform.ts`), and the **Page** builds the wallet. That platform gives the web host's capabilities the page has, such as its stores, its pace and its links. Each capability no flow of the page asks for, such as Google sign-in or an L1 wallet, refuses with `invariant`. A sign-in opens the account's front-core **Session** over that **Page** (`src/app/session.ts`), with the shared transfer scan, link sweep, reorg, operation and refuel **Tasks**, and the page's deposit replay. Front-core's withdrawal tracker runs too, and finds nothing to track. The **Session** keeps its records where the page kept the account's activity, and Activity reads the **Session**'s transfers, links and contacts. A sign-out closes the **Session** before it deletes the data. In the app, `createEngineClient` turns the native module into a store that a screen reads with `useSyncExternalStore`.
+In the page, `createEngine` builds the wallet as a front-core **Service** and derives the state as a **Store**, and `serve` puts both on the bridge. A failed boot retries with a backoff, because a phone loses its network often. Once the boot checks pass and the stores open, the boot opens front-core's **Page** over the page's own platform (`src/platform/mobilePlatform.ts`), and the **Page** builds the wallet. That platform gives the web host's capabilities the page has, such as its stores, its pace and its links. Each capability no flow of the page asks for, such as Google sign-in or an L1 wallet, refuses with `invariant`. A sign-in opens the account's front-core **Session** over that **Page** (`src/app/session.ts`), with the shared transfer scan, link sweep, deposit scan and claim, reorg, operation and refuel **Tasks**. Front-core's withdrawal tracker runs too, and finds nothing to track. The **Session** keeps its records where the page kept the account's activity, and Activity reads the **Session**'s transfers, links and contacts. A sign-out closes the **Session** before it deletes the data. In the app, `createEngineClient` turns the native module into a store that a screen reads with `useSyncExternalStore`.
 
 ### A flow on the bridge
 
@@ -120,15 +120,17 @@ The master key stays in the page's memory, and nothing saves it between launches
 
 ## The balance
 
-A PXE that never held the account reads a balance of zero until it has three things. The page sets them up after a sign-in (`src/app/account.ts`):
+A PXE that never held the account reads a balance of zero until it has three things. A sign-in stores the first (`src/app/account.ts`), and the **Session** sets up the other two (`src/app/session.ts`):
 
 - the token's immutables, read from its L1 portal and checked against the ones its bridge publishes (`portalTokenImmutables`, in front-core);
-- the senders the account's notes are tagged by (`setupSipaDiscovery`);
-- the account's swept deposits, which the PXE stores again from Ethereum. Storing one is a simulation and sends nothing. A deposit is stored on the token of the row it settled on, so a Savings deposit is stored too, though the state reports Main's balance alone.
+- the senders the account's notes are tagged by (front-core's `openSipaDiscovery`), which the **Session** starts registering as it opens;
+- the account's swept deposits, which the PXE stores again from Ethereum. Storing one is a simulation and sends nothing.
 
-A **Session** **Task** replays the deposits every minute with front-core's `scanSipaDeposits` and `claimSipaDeposits`. The shared transfer scan reads the balance with each PXE sync and stores it in the **Session**'s balance store, so a relaunch shows the last figure at once. The state's balance says `complete: true` only while the last pass stored every deposit and the stored figure was read after the last deposit stored. It says `false` while a pass fell short, and while a swept deposit has not reached L2, when the next pass comes after 15 seconds. The balance is read again after a deposit is stored and before `complete` turns true, so a complete figure never predates a stored deposit.
+The **Session** runs the web's deposit **Tasks** (wallet-features' `sipaPipeline`). The scan finds the account's deposits on Ethereum, and the claim stores each swept one. As on the web, both keep running every 12 seconds while the page is hidden. The shared transfer scan reads the balance with each PXE sync. It stores the figure in the **Session**'s balance store, so a relaunch shows the last figure at once.
 
-The page publishes nothing. A deposit sent to the account's name waits at its address until a wallet publishes that address, which the web wallet does and this page does not. Once it is published and swept, the page's next pass stores it.
+The state's balance says `complete: true` only after the claim replayed every deposit with nothing failing, while no swept deposit waits on L2, and for a figure read after the claim's last balance read. A deposit swept after that is not counted until the next scan finds it.
+
+The page publishes nothing. It builds no broadcast **Task**, so a deposit sent to the account's name waits at its address until the web wallet publishes it. Once it is published and swept, the page's claim stores it. The shared scan still records each broadcast it owes. If someone pays an address the page already claimed, its Activity row goes back to pending until the web wallet publishes the address again.
 
 ## Paying and requesting
 
@@ -289,7 +291,7 @@ A sandbox build cannot ask for a passkey, so a development build of one signs in
 These are not built:
 
 - **Creating an account.** The app can create a passkey ([Creating a passkey](#creating-a-passkey)), but no screen asks for one, and nothing opens an account with it yet. Create an account, on the sheets that offer it, says so.
-- **The rest of the Session's Tasks.** The account's **Session** runs only the transfer scan, link sweep, reorg, operation and refuel **Tasks**, the page's deposit replay and an idle withdrawal tracker. Requests, withdrawals, Savings moves, upgrades and the other domains of the web's **Session** have no **Tasks** in the page.
+- **The rest of the Session's Tasks.** The account's **Session** runs only the transfer scan, link sweep, reorg, operation and refuel **Tasks**, the deposit scan and claim, and an idle withdrawal tracker. Requests, withdrawals, Savings moves, upgrades and the other domains of the web's **Session** have no **Tasks** in the page.
 - **A request sent to a name.** The web wallet delivers one to the other wallet over XMTP. The page has no XMTP client: the web wallet's sits in `web-wallet/src`. That client registers a new installation in the account's XMTP inbox whenever it starts without its local database, and revokes the inbox's oldest once the inbox holds ten. The page deletes its data at every sign-out, so each sign-in would register one. A request from the app is a link.
 - **Taking a link back.** Activity lists the links an account made, but the app takes none back.
 - **Short request links.** A request link from the app is the whole code, where the web wallet can announce a short one.
@@ -308,6 +310,6 @@ A package below both fronts should own them, beside `passkey-web`.
 It also orders shared rules its own way in two places, where the web wallet's ordering lives in `web-wallet/src`:
 
 - `src/app/signIn.ts` is the fresh-device branch of the web wallet's `enterOnce` (`features/onboarding/oxideOnboarding.ts`), with the catalog's account factories as `features/registration/oxideGenerations.ts` lists them;
-- `src/app/account.ts` reads the deployment's facts as `app/pageChain.ts` does, builds the identity catalog as `oxideGenerations.ts` does, and derives the deposit keys and wires the scan as `features/deposit/sipaRail.ts` and `sipaTasks.ts` do, without the parts that publish or that a screen watches.
+- `src/app/account.ts` reads the deployment's facts as `app/pageChain.ts` does and builds the identity catalog as `oxideGenerations.ts` does.
 
 A rule that changes in front-core or passkey-web reaches both fronts. A step the web wallet adds to its own ordering does not reach the page. The page's bundle is also larger than it needs to be, about 80 MB: the page imports front-core through `./headless`, which re-exports all of front-core's React-free code, so importing its **Service** and **Store** brings in all of that.

@@ -6,16 +6,21 @@ import {
   createClock,
   createSubscriptionChecks,
   balanceScope,
+  bestEffort,
   derived,
   fixed,
   keyedService,
   memoryStore,
   mergedRows,
   openSession,
+  openSipaDiscovery,
+  openSipaKeys,
   operationRows,
   pageFpcRefuel,
   pageSpeedupEstimator,
+  pageTokenServices,
   reorg,
+  resolverDeployments,
   SAVINGS_ESTIMATE_TICK_MS,
   savingsMoveTimings,
   selectEntry,
@@ -23,6 +28,7 @@ import {
   syncCatchUp,
   task,
   UpgradeActivity,
+  type BalanceEntry,
   type Page,
   type ReadonlyStore,
   type RecordSet,
@@ -36,12 +42,12 @@ import {
 } from "@obsidion/front-core/headless"
 import { refuse } from "../platform/mobilePlatform"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
+import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { PendingDepositsDevice } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import type { WithdrawAuth } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import type { ObsidionAccount, RecoveredPaylinkParams, TokenService } from "@obsidion/sdk"
 import type { EngineBalance } from "../protocol"
-import { depositReplay, shownBalance, type DepositPass } from "./depositReplay"
 
 /** Front-core's page, with what a Session reads of it beside. */
 export type MobilePage = ReturnType<typeof mobilePage>
@@ -61,6 +67,7 @@ export interface AccountSync {
   /** The account's transfers, newest first, with this device's own sends as their Operations. */
   transactions: ReadonlyStore<RecordSet<Transaction>>
   balance: ReadonlyStore<EngineBalance | undefined>
+  /** Settles once the balance read lands, or at once while the page is hidden. */
   refresh(): Promise<void>
 }
 
@@ -72,7 +79,6 @@ export interface AccountSyncDeps {
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** A rebuilt link's address. */
   linkFor(params: RecoveredPaylinkParams): string
-  replayDeposits(signal: AbortSignal, reread: () => Promise<void>): Promise<DepositPass>
 }
 
 /** The signed-in passkey: its keys pay a sponsored send, and its secret makes a paylink. */
@@ -112,12 +118,46 @@ export function mobilePage(page: Page) {
     },
     savingsMoveTiming: savingsMoveTimings(query, () => ({ wallet, speedupEstimator })),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
+    tokenServices: pageTokenServices(wallet),
     fpcRefuel: pageFpcRefuel(wallet, {
       publicClient: page.chain.l1Client,
       threshold: CLAIM_FPC_FUNDING[config.network].refuelBelow,
     }),
   }
 }
+
+/**
+ * Main's stored read as the app shows it: complete once read after the deposits settled. A read
+ * stamped in the same millisecond may have started before it.
+ */
+export function shownBalance(
+  read: BalanceEntry | undefined,
+  settled: number | undefined,
+  token: { symbol: string; decimals: number },
+): EngineBalance | undefined {
+  if (!read) return undefined
+  return {
+    atomic: read.atomic.toString(),
+    ...token,
+    complete: settled !== undefined && (read.readAt ?? 0) > settled,
+  }
+}
+
+/**
+ * From when a balance read holds every swept deposit: once the claim replayed them all and none
+ * waits on L2, after the claim's last balance read.
+ */
+export function depositsSettled(
+  replayed: boolean,
+  deposits: { records: readonly { phase: string }[] },
+  claimReadAt: number | undefined,
+): number | undefined {
+  if (!replayed || deposits.records.some((d) => d.phase === "pendingClaim")) return undefined
+  return claimReadAt ?? 0
+}
+
+/** The page registers no name, so no signup holds funds. */
+const NO_CUSTODY = memoryStore(false).readonly
 
 /**
  * The page's part of each Session. The page detects no registrations, so the Task the core wakes
@@ -152,16 +192,46 @@ const mobileFront =
       secretKey: () => auth.getSecretKey(),
       linkFor: sync.linkFor,
     })
-    const deposits = depositReplay({
-      now: page.now,
-      replay: sync.replayDeposits,
-      refreshBalance: () => scan.refreshBalance(),
-      replayed: () => milestones.mark("depositsReplayed"),
+    // What the deposit Tasks tell the shown balance: a clean replay, and a read after a claim.
+    const replayed = memoryStore(false)
+    const claimReadAt = memoryStore<number | undefined>(undefined)
+    const sipaKeys = openSipaKeys(page, core.wallet, account, () => auth.getSecretKey())
+    const sipaDiscovery = openSipaDiscovery(page, core.wallet, core.contractService)
+    const deposits = sipaPipeline({
+      store: core.sipaDeposits,
+      registrations: core.registrations,
+      db: core.db,
+      wallet: core.wallet,
+      keys: sipaKeys,
+      discovery: sipaDiscovery,
+      deployments: resolverDeployments(page.query, page),
+      account,
+      token,
+      milestones: {
+        mark(milestone) {
+          if (milestone === "depositsReplayed") replayed.set(true)
+          milestones.mark(milestone)
+        },
+        progress: (of, done, total) => milestones.progress(of, done, total),
+      },
+      visible: page.visible,
+      catchUp: core.deps.catchUp,
+      custody: NO_CUSTODY,
+      upgrades: core.rollup.upgrades,
+      refreshBalance: () => {
+        claimReadAt.set(page.now())
+        return scan.refreshBalance()
+      },
+      // ponytail: the page publishes no address. Add sipaBroadcasts once a deposit to the name
+      // must reach the account without the web wallet.
+      wakeBroadcasts: () => {},
+      page,
     })
     return {
       tasks: [
         scan.task,
-        deposits.task,
+        deposits.scan,
+        deposits.claim,
         paylinks.task,
         reorg({
           wallet: core.wallet,
@@ -188,14 +258,22 @@ const mobileFront =
         subscriptionChecks: createSubscriptionChecks(page.query),
         // Only the web's e2e funding parks deposits.
         device: memoryStore<PendingDepositsDevice>({ pendingDeposits: null }).readonly,
+        sipaKeys,
+        sipaDiscovery,
+        sipaPipeline: deposits,
+        // The page shows no deposit address and funds none.
+        sipaAddresses: null,
+        fundDeposit: refuse("deposit funding"),
         accountSync: {
           transactions,
-          balance: derived([balanceStore.view, deposits.completeSince], (records, since) =>
-            shownBalance(
-              selectEntry(records, main.scope, main.token.metadata.address),
-              since,
-              sync.display,
-            ),
+          balance: derived(
+            [balanceStore.view, core.sipaDeposits.view, replayed.readonly, claimReadAt.readonly],
+            (records, deposits, done, readAt) =>
+              shownBalance(
+                selectEntry(records, main.scope, main.token.metadata.address),
+                depositsSettled(done, deposits, readAt),
+                sync.display,
+              ),
           ),
           async refresh() {
             void core.wake(paylinks.task)
@@ -207,8 +285,13 @@ const mobileFront =
       started: () => {
         milestones.mark("movesReplayed")
         milestones.mark("oldVersionsRead")
+        // A fresh PXE misses the notes of the senders discovery registers until it has them.
+        void bestEffort("scan.incomplete", sipaDiscovery().ready())
       },
-      close: () => {},
+      close: () => {
+        sipaKeys.close()
+        sipaDiscovery.close()
+      },
     }
   }
 
@@ -257,7 +340,7 @@ export async function openAccountSession(
     // No older build of the app kept records anywhere else.
     storagePrefixes: { root: "legacy/", sipaSlots: "legacy/sipa-slots/" },
     openedAddress: () => address,
-    custody: () => memoryStore(false).readonly,
+    custody: () => NO_CUSTODY,
     signIn: {
       storageId: address,
       auth: refuse("auth service"),
