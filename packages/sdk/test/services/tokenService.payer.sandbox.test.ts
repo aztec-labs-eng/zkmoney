@@ -36,6 +36,7 @@ import {
 } from "../../src/services/claimFpc/claimSponsor.js"
 import { getChainTimestamp, TIMEOUT, waitForPaylinkDepositMined } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import { sandboxTokenImmutables } from "../utils/oxide/sandboxTokenImmutables.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -278,6 +279,7 @@ describe("sponsored send paid by another account's note", () => {
               source: "local-ledger",
               oxideEnvProfile: null,
             }),
+          tokenImmutables: sandboxTokenImmutables,
         },
       )
       const payerHere = await fresh.createObsidionAccount(payerSecret, neverSigns(payerSigns))

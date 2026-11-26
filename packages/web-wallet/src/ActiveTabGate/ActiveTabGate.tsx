@@ -160,7 +160,13 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       )
       await page.auth.findRetiredSession()
       page.openWallet(
-        pxeBoot(opened.node, opened.pxeBoot, createWallet(config, page.pace, page.prover)),
+        pxeBoot(
+          opened.node,
+          opened.pxeBoot,
+          createWallet(config, page.pace, page.prover, (token) =>
+            page.chain.tokenImmutablesOf(token.toString()).read(),
+          ),
+        ),
       )
       bindWalletAuth(page.auth, page.wallet, accountsOfSession)
       const session = page.switchTo(activeNamespace(page.device))

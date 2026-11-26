@@ -7,7 +7,12 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import type { OpenWallet } from "@obsidion/front-core"
-import { ObsidionWallet, type ContractServiceFactory, type SendTurns } from "@obsidion/sdk"
+import {
+  ObsidionWallet,
+  type ContractServiceFactory,
+  type OxideTokenImmutablesSource,
+  type SendTurns,
+} from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { fireEvent } from "../lib/analytics"
 import { provingDevice } from "../lib/provingDevice"
@@ -45,11 +50,16 @@ function isNodeFetchFailure(e: unknown): boolean {
 }
 
 /**
- * The wallet pinned to the identity the active tab checked against L1, its waits on `pace` and its
- * sends on the page's `prover`.
+ * The wallet pinned to the identity the active tab checked against L1, its waits on `pace`, its
+ * sends on the page's `prover` and its tokens' immutables read from `tokenImmutables`.
  */
 export const createWallet =
-  (config: WebWalletConfig, pace: Pace, prover: SendTurns): CreateWallet =>
+  (
+    config: WebWalletConfig,
+    pace: Pace,
+    prover: SendTurns,
+    tokenImmutables: OxideTokenImmutablesSource,
+  ): CreateWallet =>
   (node, { store, identity }, bb, contractService) => {
     const pxeConfig = {
       proverEnabled: config.proverEnabled,
@@ -75,6 +85,7 @@ export const createWallet =
         pace,
         prover,
         contractService,
+        tokenImmutables,
       },
     )
   }

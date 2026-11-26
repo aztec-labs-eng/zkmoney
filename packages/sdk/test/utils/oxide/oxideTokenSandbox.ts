@@ -58,6 +58,7 @@ import {
 } from "../tee/registerTeeSigner.js"
 import { LocalEnclave } from "../tee/local_enclave.js"
 import { setupTest, testPxeDirectory } from "../helper.js"
+import { shareTokenImmutables } from "./sandboxTokenImmutables.js"
 import { lightWorld, memoSetup, snapshotKey } from "../../lightnode/snapshots.js"
 import { computeStealthRecipientHash } from "../../../src/oxide/token/contentHash.js"
 import {
@@ -218,36 +219,25 @@ export function linkSandboxTeeSigner(
   }
 }
 
-const publishedImmutables = new Map<string, OxideTokenImmutables>()
-
-/** Hands every token service the immutables of the tokens this harness published. */
+/** Hands every sandbox test wallet the immutables of a token this harness published. */
 export function shareSandboxTokenImmutables(
   token: AztecAddress,
   immutables: OxideTokenImmutables,
 ): void {
-  publishedImmutables.set(token.toString(), immutables)
-  TokenService.setImmutablesSource(async (address) => {
-    const found = publishedImmutables.get(address.toString())
-    if (!found) throw new Error(`The sandbox harness published no token ${address}`)
-    return found
-  })
+  shareTokenImmutables(token, async () => immutables)
 }
 
-/** Hands every token service the immutables of the shared stack's tokens, read from their L1 portals. */
+/** Hands every sandbox test wallet the immutables of the shared stack's tokens, read from their L1 portals. */
 export function shareStackTokenImmutables(
   client: PublicClient,
   ...tuples: { l2Token: string; portal: string }[]
 ): void {
-  const portals = new Map(
-    tuples.map((t) => [AztecAddress.fromStringUnsafe(t.l2Token).toString(), t.portal as Address]),
-  )
-  TokenService.setImmutablesSource(async (address) => {
-    const portal = portals.get(address.toString())
-    if (!portal) throw new Error(`The sandbox manifest names no token ${address}`)
-    return readOxideTokenImmutables(
-      new OxidePortalContract(client as unknown as ViemClient, portal),
+  for (const { l2Token, portal } of tuples)
+    shareTokenImmutables(AztecAddress.fromStringUnsafe(l2Token), () =>
+      readOxideTokenImmutables(
+        new OxidePortalContract(client as unknown as ViemClient, portal as Address),
+      ),
     )
-  })
 }
 
 /**
