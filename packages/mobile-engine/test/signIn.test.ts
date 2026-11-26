@@ -168,6 +168,23 @@ describe("signIn", () => {
       refusal: { name: "NoWalletForPasskeyError" },
     },
     {
+      // The account is registered, so a name claim would give it a second name.
+      name: "an account whose record moves between the key's pick and the name's read",
+      world: async (key: Passkey) => {
+        const full = chain(await accountOf(key))
+        const reader = full.identity.reader
+        let reads = 0
+        const moving = Object.assign(Object.create(reader) as OxideL1Reader, {
+          readUserRecord: async (registry: Address, a: Address) => {
+            const record = await reader.readUserRecord(registry, a)
+            return record && ++reads > 1 ? { ...record, l2Address: `0x${"cd".repeat(32)}` } : record
+          },
+        })
+        return { key, chain: { ...full, identity: { ...full.identity, reader: moving } } }
+      },
+      refusal: { name: "UnverifiedOxideIdentityError" },
+    },
+    {
       name: "another passkey than the account's",
       world: async (key: Passkey) => ({ key: passkey(), chain: chain(await accountOf(key)) }),
       refusal: { name: "NoWalletForPasskeyError" },

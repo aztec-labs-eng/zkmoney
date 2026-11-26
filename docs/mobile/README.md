@@ -108,7 +108,7 @@ The page runs the web wallet's rule for a device that has never held the account
 
 1. Each PRF slot gives a candidate master key, behind passkey-web's gates on the answer.
 2. The signature recovers to two possible public keys. The account a candidate predicts on Ethereum lists the keys installed on it. That list picks the passkey's key and gives the account's whole key set.
-3. The Registry's record must name the address a candidate derives with that set. The account's name is the one the passkey carries, when it hashes to the name that record registered.
+3. front-core's `signIn`, which the web wallet's sign-in runs too, picks the candidate the Registry's record names under that set. The account's name is the one the passkey carries, when it hashes to the name that record registered.
 
 The record holds only the name's hash, so a passkey that carries no name hashing to it leaves the page unable to name the account. The web wallet wrote 32 random bytes as a passkey's handle until 2026-09-27, so the passkeys of accounts made before then on v5 and moved to v6 carry no name, and a passkey made under a name the account did not register carries another one. The sign-in then waits at `needsTag` for `signInAction`. Its `confirmTag` gives the tag the person typed: the page checks it against the record's hash, sets the state's `wrongTag` when it is not the account's, and opens the account under it when it is. Its `cancel` ends the sign-in with `aborted`. The account opens only once it has its name, because Receive's request link and a send's sender name carry it: a send with none reaches the payee as Unknown sender, because the payee's wallet names a sender it holds no contact for only by the note's sender tag, and the record cannot turn an address back into a name. The page asks before it deletes another account's data, so a cancel there deletes nothing. The app asks on its own sheet, and answers by itself with the remembered tag when it asked for the remembered account's passkey (`rememberedTag`, in `src/logic/signIn/signIn.ts`), so a person types the tag once and the phone remembers it.
 
@@ -307,9 +307,9 @@ The page may not import `web-wallet`, so it repeats three small pieces of it:
 
 A package below both fronts should own them, beside `passkey-web`.
 
-It also orders shared rules its own way in two places, where the web wallet's ordering lives in `web-wallet/src`:
+It also orders shared rules its own way in two places, where the web wallet's ordering lives in its own sign-in and deposit flows:
 
-- `src/app/signIn.ts` is the fresh-device branch of the web wallet's `enterOnce` (`features/onboarding/oxideOnboarding.ts`), with the catalog's account factories as `features/registration/oxideGenerations.ts` lists them;
+- `src/app/signIn.ts` settles the passkey's key, and maps the sign-in's outcomes to its errors, as the fresh-device branch of the web wallet's `enterOnce` does (`wallet-features/src/flows/onboarding/oxideOnboarding.ts`);
 - `src/app/account.ts` reads the deployment's facts as `app/pageChain.ts` does and builds the identity catalog as `oxideGenerations.ts` does.
 
 A rule that changes in front-core or passkey-web reaches both fronts. A step the web wallet adds to its own ordering does not reach the page. The page's bundle is also larger than it needs to be, about 80 MB: the page imports front-core through `./headless`, which re-exports all of front-core's React-free code, so importing its **Service** and **Store** brings in all of that.
