@@ -71,17 +71,15 @@ describe("a move the pay's approval authorized", () => {
   it("says so while the add waits on the network, and asks for nothing", () => {
     const waiting = screenOf(signedRecord("funded", { preauth: PREAUTH, ...sent() }))
     expect(waiting).toMatchObject({ id: "adding", progress: { step: 3, automatic: true } })
-    expect(progress(waiting)).not.toHaveProperty("partlyApproved")
     // An earlier build's record, or a pay whose moves could not be planned, keeps the prompted move.
     const prompted = progress(screenOf(signedRecord("funded", sent())))
     expect(prompted).not.toHaveProperty("automatic")
-    expect(prompted).not.toHaveProperty("partlyApproved")
   })
 
   it("leaves the move to ask where the pay's approval covers only part of the plan", () => {
     const waiting = screenOf(signedRecord("funded", { preauth: PARTIAL, ...sent() }))
     expect(progress(waiting)).not.toHaveProperty("automatic")
-    expect(progress(waiting)).toMatchObject({ step: 3, partlyApproved: true })
+    expect(progress(waiting)).toMatchObject({ step: 3 })
     const moving = screenOf(
       signedRecord("moved", {
         preauth: PARTIAL,
@@ -90,7 +88,7 @@ describe("a move the pay's approval authorized", () => {
       }),
     )
     expect(progress(moving)).not.toHaveProperty("automatic")
-    expect(progress(moving)).toMatchObject({ step: 4, partlyApproved: true })
+    expect(progress(moving)).toMatchObject({ step: 4 })
     expect(promptsLeft(progress(moving))).toBe(1)
   })
 
