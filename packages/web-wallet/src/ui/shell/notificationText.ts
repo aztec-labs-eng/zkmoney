@@ -3,7 +3,6 @@ import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   depositAmounts,
-  depositPhaseCopy,
   isNativeEth,
   isZeroAddress,
   tokenAmount,
@@ -19,10 +18,12 @@ import {
   bridgeInReturned,
   INTERRUPTED_ERRORS,
   paylinkWindowRevert,
+  shownSipaPhase,
 } from "@obsidion/front-core"
 import { savingsMoveLabel } from "@obsidion/wallet-features/savings/savingsMoveLabel"
 import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
+import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/deposit/depositPhase"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import type { AcrossBridge } from "@obsidion/config-client"
 import { itemNote } from "@obsidion/wallet-features/flows/migration/residualNotes"
@@ -174,7 +175,7 @@ function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): 
     ? processingReasonCopy[reason].short
     : item.kind === "bridge.withdrawal"
     ? withdrawalLive(item.record.phase, bridgeOut?.chainName)
-    : depositPhaseCopy(item.record).live ?? ""
+    : DEPOSIT_PHASE_COPY[shownSipaPhase(item.record)].live ?? ""
   return { title, description: fmt(copy.bridge.live, { amount, label }) }
 }
 
