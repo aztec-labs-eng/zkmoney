@@ -854,6 +854,27 @@ describe("engine payment stage", () => {
     )
   })
 
+  it("posts a paylink's link as its create names it, before the node has it", async () => {
+    const node = gate()
+    const held = account({
+      createPaylink: async (_payment, linked) => {
+        linked?.(PAYLINK.url)
+        await node.passed
+        return { ...PAYLINK, included: MINED }
+      },
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const reply = page.request("createPaylink", '{"amount":"5"}')
+    await vi.waitFor(() =>
+      expect(slice(page)).toMatchObject({ step: "preparing", url: PAYLINK.url }),
+    )
+    node.pass()
+    expect(await reply).toEqual({ ok: true, value: PAYLINK })
+    await vi.waitFor(() => expect(slice(page)).toMatchObject({ step: "settled", url: PAYLINK.url }))
+  })
+
   it("names a send's payee in its registered form, however the request typed it", async () => {
     const page = (open = running(holding(account())))
     await page.settled()

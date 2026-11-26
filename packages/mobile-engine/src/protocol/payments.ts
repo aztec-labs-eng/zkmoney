@@ -63,6 +63,11 @@ export type EnginePayment = {
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
+  /**
+   * A paylink's link, from when its create names it, before the passkey asks. The app shows it
+   * once the passkey has answered, as the web wallet does.
+   */
+  url?: string
   /** When the step began, in ms since the epoch, by the phone's clock. */
   since: number
 } & (

@@ -12,6 +12,8 @@ export type Ending = Exclude<Inclusion, "unknown">
 /** What the page learns about a payment, in the order it runs. */
 export type PaymentEvent =
   | { kind: "begin"; work: BusyWork; amount: string; tag?: string }
+  /** A paylink's create named its link. It does so before the passkey asks. */
+  | { kind: "linked"; url: string }
   /** The page posted the transaction's hash for the passkey to sign. */
   | { kind: "asked" }
   /** The passkey's signature checked out. */
@@ -50,7 +52,12 @@ export const paymentHolds = (payment: EnginePayment | undefined) =>
 const FAILED: EngineFailure = { code: "tx.failed", detail: "the payment's Operation failed" }
 
 /** What the payment is, apart from where it stands. */
-const about = ({ kind, amount, tag }: EnginePayment) => ({ kind, amount, ...(tag && { tag }) })
+const about = ({ kind, amount, tag, url }: EnginePayment) => ({
+  kind,
+  amount,
+  ...(tag && { tag }),
+  ...(url && { url }),
+})
 
 /**
  * The payment after `event` at `at`. It returns `current` itself when the event does not apply: a
@@ -69,6 +76,8 @@ export function paymentTransition(
       const { work, amount, tag } = event
       return { kind: work, amount, ...(tag && { tag }), step: "preparing", since: at }
     }
+    case "linked":
+      return running?.kind === "createPaylink" ? { ...running, url: event.url } : current
     case "asked":
     case "signed":
     case "proved": {

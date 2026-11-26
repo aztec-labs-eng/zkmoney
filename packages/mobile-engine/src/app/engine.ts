@@ -474,7 +474,9 @@ export function createEngine(deps: EngineDeps): Engine {
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) => pay("send", payment, (held) => held.send(payment)),
     createPaylink: (payment) =>
-      pay("createPaylink", payment, (held) => held.createPaylink(payment)),
+      pay("createPaylink", payment, (held) =>
+        held.createPaylink(payment, (url) => deps.payment.hear({ kind: "linked", url })),
+      ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async savePrefs(changes) {
       const next = { ...prefs.get(), ...changes }

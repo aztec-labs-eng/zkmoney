@@ -65,7 +65,11 @@ export type Paid<T> = T & { included: Promise<Inclusion> }
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
   send(payment: Payment & TagQuery): Promise<Paid<Sent>>
-  createPaylink(payment: Payment): Promise<Paid<Sent & { url: string }>>
+  /** `linked` hears the link as the create names it, before the passkey asks. */
+  createPaylink(
+    payment: Payment,
+    linked?: (url: string) => void,
+  ): Promise<Paid<Sent & { url: string }>>
   createRequestLink(request: Payment): Promise<{ url: string }>
   /** How the Operation that sent `txHash` ended, with no time limit. */
   watch(txHash: string): Promise<Ending>
@@ -166,7 +170,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
       )
     },
 
-    async createPaylink({ amount, note }) {
+    async createPaylink({ amount, note }, linked) {
       // The create names the link before its passkey prompt, so it exists once the hash does.
       let link: PaymentLink | undefined
       const sent = await pay(async () => {
@@ -175,7 +179,10 @@ export function openPayments(deps: PaymentsDeps): Payments {
         return createSponsoredLink(linkDeps, amount, undefined, {
           ...(note && { memo: note }),
           senderTag: deps.tag,
-          onLink: (made) => (link = made),
+          onLink: (made) => {
+            link = made
+            linked?.(made.url)
+          },
           voucher: await voucherAvailable(linkDeps),
         })
       })

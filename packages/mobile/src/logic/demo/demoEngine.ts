@@ -93,7 +93,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
   let state: EngineState = demoState(clock.now())
   /** A payment runs until it lands or fails: the page takes one at a time. */
   let paying = false
-  /** Payments and links made so far, which number the next. */
+  /** Payments begun and links made so far, which number the next. */
   let made = 0
   const listeners = new Set<() => void>()
   const set = (next: EngineState) => {
@@ -125,6 +125,8 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     { amount, note }: { amount: string; note?: string },
     tag: string | undefined,
     listed: (at: number, figure: ActivityItem["amount"], id: number) => ActivityItem,
+    /** A paylink's link, which the payment carries from its start, as the page's does. */
+    link?: (id: number) => string,
   ) => {
     if (paying) refuse("operation.running", "a demo payment is on its way")
     const atomic = atomicOf(amount)
@@ -132,7 +134,8 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     if (atomic > BigInt(account().balance.atomic))
       refuse("tx.failed", "the demo account holds less than that")
     paying = true
-    const about = { kind, amount, ...(tag && { tag }) }
+    const id = ++made
+    const about = { kind, amount, ...(tag && { tag }), ...(link && { url: link(id) }) }
     for (const [running, ms] of STEPS) {
       step({ ...about, step: running, since: clock.now() })
       await clock.wait(ms)
@@ -143,7 +146,6 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       step({ ...about, step: "failed", since: clock.now(), during: "sending", failure })
       throw new Refusal(failure)
     }
-    const id = ++made
     const txHash = `0x${"de70".repeat(15)}${id.toString(16).padStart(4, "0")}`
     step({ ...about, step: "sent", since: clock.now(), txHash })
     void clock.wait(SETTLE_MS).then(() => {
@@ -194,20 +196,26 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       return { txHash }
     },
     async createPaylink(payment) {
-      const { txHash, id } = await pay("createPaylink", payment, undefined, (ts, figure, id) => ({
-        id: `demo-link-${id}`,
-        ts,
-        direction: "out",
-        pending: false,
-        amount: figure,
-        kind: "paylink",
-        state: "success",
-        created: true,
-        title: "Sent via paylink",
-        label: "Unclaimed",
-        url: demoLink("paylink", id),
-        claimableUntil: Math.floor((ts + CLAIMABLE_MS) / 1000),
-      }))
+      const { txHash, id } = await pay(
+        "createPaylink",
+        payment,
+        undefined,
+        (ts, figure, id) => ({
+          id: `demo-link-${id}`,
+          ts,
+          direction: "out",
+          pending: false,
+          amount: figure,
+          kind: "paylink",
+          state: "success",
+          created: true,
+          title: "Sent via paylink",
+          label: "Unclaimed",
+          url: demoLink("paylink", id),
+          claimableUntil: Math.floor((ts + CLAIMABLE_MS) / 1000),
+        }),
+        (id) => demoLink("paylink", id),
+      )
       return { txHash, url: demoLink("paylink", id) }
     },
     createRequestLink: async () => ({ url: demoLink("request", ++made) }),

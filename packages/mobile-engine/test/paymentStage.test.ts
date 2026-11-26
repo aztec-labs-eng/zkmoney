@@ -181,4 +181,46 @@ describe("payment stage", () => {
       since: AT + 5,
     })
   })
+
+  it("keeps a paylink's link from its create's naming to the payment's end", () => {
+    let now = AT
+    const stage = createPaymentStage(() => now)
+    const url = "https://wallet.test/link#p1"
+    stage.hear({ kind: "begin", work: "createPaylink", amount: "3" })
+    stage.hear({ kind: "linked", url })
+    const named = stage.payment.get()
+    expect(named).toEqual({ kind: "createPaylink", amount: "3", url, step: "preparing", since: AT })
+    const events: PaymentEvent[] = [
+      { kind: "asked" },
+      { kind: "signed" },
+      { kind: "proved" },
+      { kind: "sent", txHash: HASH },
+      { kind: "included", txHash: HASH, inclusion: "mined" },
+    ]
+    for (const event of events) {
+      now += 1
+      stage.hear(event)
+      expect(stage.payment.get()).toMatchObject({ url, since: now })
+    }
+    expect(stage.payment.get()).toMatchObject({ step: "settled", inBlock: true })
+  })
+
+  it("keeps the link through a failure, and names none for a send or no payment", () => {
+    const url = "https://wallet.test/link#p1"
+    const link = {
+      kind: "createPaylink",
+      amount: "3",
+      url,
+      step: "proving",
+      since: AT - 1,
+    } as const
+    expect(paymentTransition(link, { kind: "failed", failure: { code: "tx.failed" } }, AT)).toEqual(
+      { ...link, step: "failed", since: AT, during: "proving", failure: { code: "tx.failed" } },
+    )
+    const send = at("preparing")
+    expect(paymentTransition(send, { kind: "linked", url }, AT)).toBe(send)
+    expect(paymentTransition(undefined, { kind: "linked", url }, AT)).toBeUndefined()
+    const landed = { ...link, step: "settled", txHash: HASH, inBlock: true } as const
+    expect(paymentTransition(landed, { kind: "linked", url: "other" }, AT)).toBe(landed)
+  })
 })

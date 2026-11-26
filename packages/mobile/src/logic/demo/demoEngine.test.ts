@@ -103,6 +103,19 @@ test("a send runs its steps on timers, answers once the node would have it, then
   assert.equal(account().contacts!.recent[0], "ada-lumen")
 })
 
+test("a demo paylink carries its link from its first step, the one its reply holds", async () => {
+  const { client, tick, account } = demo()
+  const reply = client.requestSigned("createPaylink", { amount: "5.00" })
+  await tick()
+  const early = account().payment?.url
+  assert.ok(early)
+  assertDemoLink(early)
+  await tick(STEPS.length)
+  const answer = await reply
+  assert.ok(answer.ok)
+  assert.equal(answer.value.url, early)
+})
+
 test("the passkey step is simulated: the demo has no module to ask, and steps through it", async () => {
   assert.ok(STEPS.some(([step]) => step === "passkey"))
   const { client, tick, steps } = demo()
@@ -234,7 +247,11 @@ test("findTag reads the demo's own list of names", async () => {
     address: kai.address,
   })
   assert.deepEqual(await found("nobody-here"), { tag: "nobody-here", payable: false })
-  assert.deepEqual(await found(copy.tag), { tag: copy.tag, payable: true, address: ACCOUNT.address })
+  assert.deepEqual(await found(copy.tag), {
+    tag: copy.tag,
+    payable: true,
+    address: ACCOUNT.address,
+  })
   assert.equal(await found("not a name!"), "name.invalid")
 })
 
