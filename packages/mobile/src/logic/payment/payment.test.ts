@@ -24,6 +24,7 @@ import {
   paymentSince,
   queuePayment,
   SENT_NOTE_MS,
+  shownLink,
   sheetBeat,
   SLOW_PREPARING_MS,
   slowFor,
@@ -70,7 +71,7 @@ test("the sheet follows only a payment that began after it asked for one", () =>
   assert.equal(paymentSince(ours, NOW), ours)
 })
 
-test("Wallet carries a send once the passkey answered, and a paylink once the node has it", () => {
+test("Wallet carries a payment once the passkey answered", () => {
   const cases: [EnginePayment, boolean][] = [
     [at("preparing"), false],
     [at("passkey"), false],
@@ -83,10 +84,12 @@ test("Wallet carries a send once the passkey answered, and a paylink once the no
     [failed("passkey"), false],
     [failed("proving"), true],
     [failed("sent"), true],
-    [at("proving", {}, LINK), false],
-    [at("sending", {}, LINK), false],
+    [at("passkey", {}, LINK), false],
+    [at("proving", {}, LINK), true],
+    [at("sending", {}, LINK), true],
     [at("sent", { txHash: HASH }, LINK), true],
-    [failed("proving", LINK), false],
+    [failed("passkey", LINK), false],
+    [failed("proving", LINK), true],
     [failed("sent", LINK), true],
   ]
   for (const [payment, carried] of cases)
@@ -259,6 +262,24 @@ test("a paylink's sheet reads it pending until its block, and failed once the no
   assert.equal(linkConfirmation(undefined), undefined)
 })
 
+test("a paylink's sheet shows its link once the passkey answered, until it lands or fails", () => {
+  const URL = "https://wallet.test/link#p1"
+  const named = { ...LINK, url: URL }
+  for (const step of ["preparing", "passkey"] as const)
+    assert.equal(shownLink(at(step, {}, named)), undefined, step)
+  for (const step of ["proving", "sending"] as const)
+    assert.equal(shownLink(at(step, {}, named)), URL)
+  assert.equal(shownLink(at("sent", { txHash: HASH }, named)), URL)
+  assert.equal(shownLink(at("settled", { txHash: HASH, inBlock: true }, named)), URL)
+  // A failure after the passkey answered is the link's, which the sheet says didn't go through.
+  assert.equal(shownLink(failed("proving", named)), URL)
+  assert.equal(shownLink(failed("passkey", named)), undefined)
+  // A page that names no link early leaves the sheet waiting for its reply.
+  assert.equal(shownLink(at("proving", {}, LINK)), undefined)
+  assert.equal(shownLink(at("proving", { url: URL })), undefined)
+  assert.equal(shownLink(undefined), undefined)
+})
+
 test("a slow Preparing says how long it has run, from 20 s on", () => {
   const since = NOW - SLOW_PREPARING_MS
   assert.equal(slowFor("preparing", since + 1, NOW), undefined)
@@ -284,6 +305,14 @@ test("Wallet's notice names the beat while the page proves and sends", () => {
   })
   assert.equal(paymentNotice(at("passkey"), NOTHING, false, NOW), undefined)
   assert.equal(paymentNotice(undefined, NOTHING, false, NOW), undefined)
+  // A paylink's sheet can close once its link shows, and Wallet carries it from there, payee-less.
+  assert.deepEqual(paymentNotice(at("proving", {}, LINK), NOTHING, false, NOW), {
+    kind: "running",
+    beat: "proving",
+    paused: false,
+    amount: "$25.00",
+  })
+  assert.equal(paymentNotice(at("passkey", {}, LINK), NOTHING, false, NOW), undefined)
   // As the sheet showed it, with its thousands.
   const large = at("proving", {}, { ...SEND, amount: "1234.50" })
   assert.equal(paymentNotice(large, NOTHING, false, NOW)?.amount, "$1,234.50")

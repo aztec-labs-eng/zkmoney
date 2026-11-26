@@ -68,7 +68,7 @@ function wordsOf(notice: Said): { title: string; body?: string } {
   switch (notice.kind) {
     case "running":
       return {
-        title: fill(paymentCopy.sending, values),
+        title: fill(link ? paymentCopy.creating : paymentCopy.sending, values),
         body: [copy.beat[notice.beat], notice.paused && paymentCopy.paused]
           .filter(Boolean)
           .join(" "),

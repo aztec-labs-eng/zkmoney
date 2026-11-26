@@ -193,14 +193,20 @@ const reached = (payment: EnginePayment) =>
   payment.step === "failed" ? payment.during : payment.step
 
 /**
- * Wallet carries the payment, and its sheet has closed: a send once the passkey has answered, and
- * a paylink once the node has it, since its sheet holds the link until then.
+ * Wallet carries the payment once the passkey has answered: a send's sheet closes then, and a
+ * paylink's sheet shows its link and leaves the rest to Wallet once it closes.
  */
 export function onWallet(payment: EnginePayment): boolean {
   const step = reached(payment)
-  if (payment.kind === "createPaylink") return step === "sent" || step === "settled"
   return step !== "preparing" && step !== "passkey"
 }
+
+/**
+ * The link a paylink's sheet shows, from when the passkey has answered, as the web wallet does. The
+ * create named it before the passkey asked, and it stays the same link once the node has it.
+ */
+export const shownLink = (payment: EnginePayment | undefined) =>
+  payment?.kind === "createPaylink" && onWallet(payment) ? payment.url : undefined
 
 /**
  * The page takes no payment until the last one's transaction is in a block, or the payment failed.
