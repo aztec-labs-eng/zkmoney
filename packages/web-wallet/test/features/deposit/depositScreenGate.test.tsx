@@ -7,6 +7,7 @@ import {
   type PendingRegistrationRecord,
   type RegistrationTerms,
   passThroughScreener,
+  type DepositAddress,
 } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
@@ -61,13 +62,10 @@ const { backToMethod, openDepositSheet } = await import("../../support/depositFl
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { seedRegistration } = await import("../../support/registrationFixtures")
-const { AddressesPublishingError } = await import(
-  "@obsidion/wallet-features/deposit/addressesPublishing"
-)
+const { AddressesPublishingError } = await import("@obsidion/front-core")
 const { defaultConfig } = await import("../../support/page")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 import { PAID_ASK, RANDOM, usd } from "../../support/registrationPrices"
-import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the

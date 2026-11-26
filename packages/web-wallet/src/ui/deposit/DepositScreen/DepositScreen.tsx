@@ -21,6 +21,8 @@ import {
   depositValuation,
   bridgeRoutes,
   acrossBridge,
+  settledInCoin,
+  AddressesPublishingError,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -43,7 +45,6 @@ import {
 } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
 import type { ChosenNameClaim } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
-import { settledInCoin } from "@obsidion/wallet-features/sipa/depositTarget"
 import { RegistrationAskLine } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { ChooseNameSheet } from "../ChooseNameSheet/ChooseNameSheet"
@@ -104,7 +105,6 @@ import {
   type DepositSpottedProblem,
 } from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../../parts/CheckAgainPill/CheckAgainPill"
-import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import {
   openDepositScreenFlow,
   type DepositScreenInputs,

@@ -11,11 +11,9 @@ import {
   openDatabase,
   startRuntime,
   type SipaDeposit,
-} from "@obsidion/front-core"
-import {
   createSipaAddresses,
   sipaPoolDeployment,
-} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+} from "@obsidion/front-core"
 import { defaultConfig } from "../../../support/page"
 import { answered } from "../../../support/query"
 

@@ -15,18 +15,16 @@ import {
   service,
   type SipaDeposit,
   type SipaKeys,
+  AddressesPublishingError,
+  createSipaAddresses,
+  type SipaAddresses,
+  type DepositAddress,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
-import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import { openDepositHandOutFlow } from "@obsidion/wallet-features/flows/deposit/depositHandOutFlow"
-import {
-  createSipaAddresses,
-  type SipaAddresses,
-} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig, testPlatform } from "../../support/page"
 import { answered } from "../../support/query"
-import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
 const ADDRESS = "0x00000000000000000000000000000000000000c1" as Address

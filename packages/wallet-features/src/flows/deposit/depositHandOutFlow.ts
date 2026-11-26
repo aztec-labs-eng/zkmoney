@@ -8,11 +8,12 @@ import {
   type SipaDeposit,
   RegistrationPendingError,
   type WalletPlatform,
+  AddressesPublishingError,
+  addressesPublishing,
+  unpublishedSlots,
+  type SipaAddresses,
+  type ShownAddress,
 } from "@obsidion/front-core/headless"
-import { AddressesPublishingError, addressesPublishing } from "../../deposit/addressesPublishing"
-import { unpublishedSlots } from "./sipaAddresses"
-import type { SipaAddresses } from "./sipaAddresses"
-import type { ShownAddress } from "../../sipa/depositTarget"
 import type { DepositStage } from "../../deposit/depositStart"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */

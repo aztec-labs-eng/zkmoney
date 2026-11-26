@@ -14,6 +14,8 @@ import {
   type DepositTokenOption,
   amountExceedsBalance,
   type LimitProblem,
+  type DepositAddress,
+  type DepositTarget,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { CornerButton } from "../../parts/flow/CornerButton/CornerButton"
@@ -63,7 +65,6 @@ import {
   selectShortfall,
 } from "@obsidion/wallet-features/deposit/fundFromWalletView"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
-import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 

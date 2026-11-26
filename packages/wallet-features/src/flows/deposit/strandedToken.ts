@@ -17,6 +17,7 @@ import {
   type SipaDeposit,
   type SipaFundingToken,
   type openSipaKeys,
+  type SipaAddresses,
 } from "@obsidion/front-core/headless"
 import { WalletError } from "@obsidion/core/errors"
 import { EmptyDepositError } from "../../deposit/depositReadErrors"
@@ -30,7 +31,6 @@ import {
   type FrozenDepositSession,
 } from "./frozenDepositRefund"
 import copy from "../../deposit/recovery/sipaRecovery.copy"
-import type { SipaAddresses } from "./sipaAddresses"
 
 /** What the Settings recovery needs for a token stranded at one of this wallet's deposit addresses. */
 export interface StrandedToken {

@@ -126,6 +126,8 @@ import {
   type PageLoaders,
   type PageReads,
   type PageReadsConfig,
+  createSipaAddresses,
+  type ShownAddress,
 } from "@obsidion/front-core/headless"
 import {
   PaylinkService,
@@ -154,7 +156,6 @@ import { slotExecutor } from "./broadcasts/slotExecutor"
 import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
-import { createSipaAddresses } from "./deposit/sipaAddresses"
 import { sipaPipeline } from "./deposit/sipaTasks"
 import { sessionShortLinks } from "./requests/shortLinks"
 import { historicImports } from "./migration/historicActivityImport"
@@ -195,7 +196,6 @@ import { createContactsByL2 } from "./contacts/inboxPorts"
 import type { PaylinkPage, PendingDepositsDevice } from "./paylink/sponsoredPaylink"
 import type { CatchUpAuth, CatchUpDeps } from "./identity/movedAccountCatchUp"
 import type { UpgradeLockPage } from "./migration/upgradeLock"
-import type { ShownAddress } from "../sipa/depositTarget"
 import type { OnboardingMock } from "./onboarding/signupFlow"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(

@@ -3,9 +3,14 @@
  * registration's fee and needs its floor, and what is seen there feeds the registration.
  */
 import type { Address } from "viem"
-import { derived, type Page, type ReadonlyStore, type Session } from "@obsidion/front-core/headless"
+import {
+  derived,
+  type Page,
+  type ReadonlyStore,
+  type Session,
+  type DepositTarget,
+} from "@obsidion/front-core/headless"
 import { selectRegistrationAsk } from "../../registration/registrationAskView"
-import type { DepositTarget } from "../../sipa/depositTarget"
 
 export type RegistrationTargetReads = Pick<
   Session,

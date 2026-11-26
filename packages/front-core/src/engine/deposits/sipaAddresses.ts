@@ -20,41 +20,31 @@ import {
   SipaSelfResolver,
   type ObsidionWallet,
 } from "@obsidion/sdk"
+import { WalletError } from "@obsidion/core/errors"
+import { deriveSelfSipaKey, selfSipaResolverKeys } from "../../oxide/oxideAccountKeys"
 import {
-  broadcastJob,
-  broadcastJobs,
-  deriveSelfSipaKey,
-  findOwnSlot,
-  loadRecords,
   RESOLVER_LOOKBACK_DAYS,
   SELF_SLOTS,
+  findOwnSlot,
   selfDeployment,
-  selfSipaResolverKeys,
-  task,
-  WalletError,
-  watchJob,
-  type After,
-  type IdentityView,
-  type ReadonlyStore,
-  type SipaDeposit,
-  type SipaDepositFields,
-  type SipaDeposits,
-  type Task,
-  type Service,
-  pinnedToken,
-  windowKeys,
-  type SipaDiscovery,
-  type SipaKeys,
-  RegistrationPendingError,
-  railPendingOf,
-  type RailQuery,
-  l1PublicClient,
-  requireTupleField,
-  type Page,
-} from "@obsidion/front-core/headless"
-import { AddressesPublishingError, addressesPublishing } from "../../deposit/addressesPublishing"
-import type { DepositAddress } from "../../sipa/depositTarget"
-import type { DepositStage } from "../../deposit/depositStart"
+} from "../../oxide/resolverPayments"
+import type { IdentityView } from "../account/identity"
+import type { Page } from "../page/page"
+import { l1PublicClient } from "../page/pageChain"
+import { requireTupleField } from "../registration/registrationFacts"
+import type { After } from "../runtime/milestones"
+import { task, type Task } from "../runtime/runtime"
+import type { Service } from "../runtime/service"
+import { RegistrationPendingError } from "../sponsorship/registrationRail"
+import { railPendingOf, type RailQuery } from "../sponsorship/sponsoredRail"
+import { loadRecords } from "../store/persistentStore"
+import type { ReadonlyStore } from "../store/store"
+import { broadcastJob, broadcastJobs, watchJob } from "./sipaBroadcasts"
+import type { SipaDepositFields } from "./sipaDepositTransition"
+import type { SipaDeposit, SipaDeposits } from "./sipaDeposits"
+import { pinnedToken, windowKeys, type SipaDiscovery, type SipaKeys } from "./sipaRail"
+import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
+import type { DepositAddress } from "./depositTarget"
 
 /**
  * How many broadcast addresses the pool keeps ready. Each fill burns one sponsored-broadcast slot
@@ -355,25 +345,26 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
    * Settles once the address's broadcast landed. Rejects with the registration's wait while no rail
    * can pay for it, and with the attempt's error once one fails.
    */
-  const publish = (address: Address, onStage?: (stage: DepositStage) => void) => async () => {
-    if (broadcastJob(store.view.get().records, address)?.state === "landed") return
-    onStage?.("broadcasting")
-    let failures: number | undefined
-    const failed = await watchJob(store.view, address, (job): Error | null | undefined => {
-      failures ??= job?.failures ?? 0
-      if (!job) return new WalletError("deposit.addressUnpublished")
-      if (job.state === "landed") return null
-      if (job.state !== "queued") return undefined
-      if (job.wait === "registration")
-        return new RegistrationPendingError(
-          railPendingOf(deps.railPending.get()) || { pending: "message" },
-        )
-      if (job.failures > failures)
-        return new WalletError(job.failure?.code ?? "deposit.broadcastFailed")
-      return undefined
-    })
-    if (failed) throw failed
-  }
+  const publish =
+    (address: Address, onStage?: (stage: "resolving" | "broadcasting") => void) => async () => {
+      if (broadcastJob(store.view.get().records, address)?.state === "landed") return
+      onStage?.("broadcasting")
+      let failures: number | undefined
+      const failed = await watchJob(store.view, address, (job): Error | null | undefined => {
+        failures ??= job?.failures ?? 0
+        if (!job) return new WalletError("deposit.addressUnpublished")
+        if (job.state === "landed") return null
+        if (job.state !== "queued") return undefined
+        if (job.wait === "registration")
+          return new RegistrationPendingError(
+            railPendingOf(deps.railPending.get()) || { pending: "message" },
+          )
+        if (job.failures > failures)
+          return new WalletError(job.failure?.code ?? "deposit.broadcastFailed")
+        return undefined
+      })
+      if (failed) throw failed
+    }
 
   const pool: Task = task("sipaPool", {
     needs: { wallet: deps.wallet, keys: deps.keys },
@@ -397,7 +388,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     async depositAddress(
       tag: string,
       opts?: {
-        onStage?: (stage: DepositStage) => void
+        onStage?: (stage: "resolving" | "broadcasting") => void
         publishingLimit?: number
         signal?: AbortSignal
       },

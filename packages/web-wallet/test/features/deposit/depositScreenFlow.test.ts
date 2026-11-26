@@ -17,8 +17,10 @@ import {
   type DepositDisplayFacts,
   type DepositTokenOption,
   type SipaDeposit,
+  AddressesPublishingError,
+  type DepositAddress,
+  type DepositTarget,
 } from "@obsidion/front-core"
-import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import {
   COPIED_MS,
   openDepositScreenFlow,
@@ -34,7 +36,6 @@ import {
   selectEntrySheet,
   selectQuote,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
-import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 import type { L1WalletView } from "@obsidion/front-core"

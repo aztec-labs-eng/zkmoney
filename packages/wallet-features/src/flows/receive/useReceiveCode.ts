@@ -8,6 +8,7 @@ import {
   type Task,
   NO_SERVICE,
   serviceStatus,
+  type SipaAddresses,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -29,7 +30,6 @@ import {
   type PaidCode,
 } from "./watchRequestPayment"
 import { walletCodeDeps } from "./walletCodeDeps"
-import type { SipaAddresses } from "../deposit/sipaAddresses"
 import type { sipaPipeline } from "../deposit/sipaTasks"
 
 /** How often a failed or address-less code is retried. */

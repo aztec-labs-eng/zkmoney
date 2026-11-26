@@ -1,4 +1,4 @@
-import type { BroadcastJob } from "@obsidion/front-core/headless"
+import type { BroadcastJob } from "./sipaDeposits"
 
 /**
  * Addresses the user was shown that nobody funded and whose broadcast has not landed. One that

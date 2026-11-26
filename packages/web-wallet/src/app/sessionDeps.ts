@@ -49,6 +49,7 @@ import {
   type PageChain,
   type PageLoaders,
   type PageReads,
+  type ShownAddress,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -138,7 +139,6 @@ import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStar
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
-import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
 import { signInDeps } from "./signInDeps"
 import { signupFront } from "./signupFront"

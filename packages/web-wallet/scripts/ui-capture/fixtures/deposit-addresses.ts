@@ -1,8 +1,8 @@
-import * as actual from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import * as actual from "../../../../front-core/src/engine/deposits/sipaAddresses"
 import { fixtureState, operation, pause } from "./control"
 import { SIPA } from "./data"
 import { desktopState, nextPooledAddress } from "./desktop"
-export * from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+export * from "../../../../front-core/src/engine/deposits/sipaAddresses"
 
 const address = { address: SIPA, name: "demo.sandbox.oxide" }
 

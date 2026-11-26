@@ -50,6 +50,7 @@ import {
   type openSipaDiscovery,
   type openSipaKeys,
   type RegistrationReads,
+  type createSipaAddresses,
 } from "@obsidion/front-core/headless"
 import {
   migrationDirectCommitment,
@@ -61,7 +62,6 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { registrationScheduleForSipa } from "../registration/registrationDetection"
 import { l2TokenService } from "../../token/l2TokenService"
-import type { createSipaAddresses } from "./sipaAddresses"
 import type { fundDeposit, FundDepositParams } from "./fundDeposit"
 
 /** While a screen watches an address, L1 is read this often. */

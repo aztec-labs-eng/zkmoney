@@ -12,7 +12,7 @@ export function flowFixturePlugin(walletDir) {
       ["../../wallet-features/src/flows/paylink/paylinkExit.ts", "paylink-exit.ts"],
       ["../../wallet-features/src/flows/withdraw/withdrawGateway.ts", "withdraw.ts"],
       ["../../wallet-features/src/flows/deposit/fundDeposit.ts", "deposits.ts"],
-      ["../../wallet-features/src/flows/deposit/sipaAddresses.ts", "deposit-addresses.ts"],
+      ["../../front-core/src/engine/deposits/sipaAddresses.ts", "deposit-addresses.ts"],
       ["../../wallet-features/src/flows/broadcasts/slotExecutor.ts", "slot-executor.ts"],
       ["session/useL1Wallet.ts", "l1-wallet.ts"],
       ["../../front-core/src/engine/deposits/l1DepositTokenBalance.ts", "deposit-balance.ts"],

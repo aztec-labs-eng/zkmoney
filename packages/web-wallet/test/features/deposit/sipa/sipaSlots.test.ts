@@ -10,15 +10,13 @@ import {
   SELF_SLOTS,
   type IdentityView,
   type SipaDeposit,
-} from "@obsidion/front-core"
-import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
-import {
+  AddressesPublishingError,
   createSipaAddresses,
   inSipaPool,
   nextSipaSlot,
   sipaPoolDeployment,
   unpublishedSlots,
-} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+} from "@obsidion/front-core"
 import { defaultConfig } from "../../../support/page"
 import { answered } from "../../../support/query"
 

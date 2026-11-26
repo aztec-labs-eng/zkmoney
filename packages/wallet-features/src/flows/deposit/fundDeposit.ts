@@ -29,8 +29,8 @@ import {
   type L1Exits,
   type PageChainConfig,
   type WalletPlatform,
+  type DepositAddress,
 } from "@obsidion/front-core/headless"
-import type { DepositAddress } from "../../sipa/depositTarget"
 import type { DepositStage } from "../../deposit/depositStart"
 import copy from "../../deposit/fundDeposit.copy"
 

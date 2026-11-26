@@ -4,10 +4,10 @@ import {
   type Page,
   type Requests,
   type Session,
+  type SipaAddresses,
 } from "@obsidion/front-core/headless"
 import { createAndStoreRequestLink } from "../requests/requestLinkCreation"
 import { CODE_ADDRESS_MAX_AGE_MS, receiveCodeId, type CodeDeps } from "../../receive/receiveCode"
-import type { SipaAddresses } from "../deposit/sipaAddresses"
 
 /**
  * What Receive's live code reads and writes in the wallet: its saved code, the next ready address,

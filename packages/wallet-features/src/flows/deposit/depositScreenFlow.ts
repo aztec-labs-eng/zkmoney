@@ -14,6 +14,9 @@ import {
   type L1Wallet,
   type WalletPlatform,
   amountBucket,
+  settledInCoin,
+  type DepositTarget,
+  type ShownAddress,
 } from "@obsidion/front-core/headless"
 import { openDepositHandOutFlow, type HandOutInputs } from "./depositHandOutFlow"
 import {
@@ -27,7 +30,6 @@ import {
   type DepositScreenState,
   type DepositSheet,
 } from "./depositScreenTransition"
-import { settledInCoin, type DepositTarget, type ShownAddress } from "../../sipa/depositTarget"
 import type { WalletKind } from "../../deposit/depositStart"
 
 /** How long the sheet says "Address copied!" before it waits for the funds, to the next second. */

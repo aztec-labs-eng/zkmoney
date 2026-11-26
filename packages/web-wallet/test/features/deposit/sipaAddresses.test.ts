@@ -12,12 +12,10 @@ import {
   openDatabase,
   type SipaBroadcast,
   type SipaDeposit,
-} from "@obsidion/front-core"
-import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
-import {
+  AddressesPublishingError,
   createSipaAddresses,
   sipaPoolDeployment,
-} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+} from "@obsidion/front-core"
 import { defaultConfig, testPage } from "../../support/page"
 
 const NODE_DOWN = new Error("node down")
