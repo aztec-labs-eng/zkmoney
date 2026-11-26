@@ -22,23 +22,3 @@
   border-top: 1px solid var(--border-hairline);
   color: var(--purple-400);
 }
-.choices {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
-}
-.done {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  color: var(--text-secondary);
-}
-.done > svg {
-  flex: none;
-  color: var(--accent-green);
-}
-.later {
-  margin: 0;
-  text-align: center;
-  color: var(--text-secondary);
-}

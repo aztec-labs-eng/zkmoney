@@ -12,7 +12,7 @@ import type { UpgradeState } from "../../migration/upgradeState"
 import type { Address } from "viem"
 import { BackupStepError, LeftoverPasskeyError } from "./backupFailure"
 import type { BackupFlowDeps, BackupFlowInput } from "./backupFlowDeps"
-import type { BackupAddChoice } from "./backupScreen"
+import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
 
 /** What creating the backup passkey and saving the attempt needs. The rotation itself runs on the flow's deps. */
 export interface BackupAddDeps {

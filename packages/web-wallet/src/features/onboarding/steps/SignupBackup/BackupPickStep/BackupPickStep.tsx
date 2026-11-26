@@ -7,14 +7,14 @@ import {
   type BackupAddChoice,
 } from "@obsidion/passkey-web"
 import { ChoiceCard, Icon, InfoBox, SheetShell } from "@obsidion/web-ds"
-import { fmt } from "../../../../lib/fmt"
-import { useSession } from "../../../../session/session"
-import { backupAddSheetOptions } from "../../../../platform/auth/backupAddOptions"
-import { OnboardingCard } from "../../OnboardingCard"
+import { fmt } from "../../../../../lib/fmt"
+import { useSession } from "../../../../../session/session"
+import { backupAddSheetOptions } from "../../../../../platform/auth/backupAddOptions"
+import { OnboardingCard } from "../../../OnboardingCard"
 import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
-import copy from "./SignupBackup.copy"
-import styles from "./SignupBackup.module.css"
-import { signupPasskeyManager } from "./signupPasskeyRow"
+import copy from "../SignupBackup.copy"
+import styles from "./BackupPickStep.module.css"
+import { signupPasskeyManager } from "../signupPasskeyRow"
 
 function lead(root: SignupPasskey, manager: string | undefined): string {
   if (root.securityKey) return copy.backup.leadKey

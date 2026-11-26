@@ -3,7 +3,7 @@
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { PasskeyReadyStep } from "../../../src/features/onboarding/steps/SignupBackup/PasskeyReadyStep"
+import { PasskeyReadyStep } from "../../../src/features/onboarding/steps/SignupBackup/PasskeyReadyStep/PasskeyReadyStep"
 import { uiRoot } from "../../support/uiRoot"
 
 let host: HTMLDivElement

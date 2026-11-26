@@ -114,7 +114,7 @@ import {
   type SignupPasskey,
   type SignupState,
 } from "./signupTransition"
-import type { BackupAddChoice } from "../backupPasskey/backupScreen"
+import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
 
 /** Failures passkey_ceremony reports, which onboarding_failed leaves to it. */
 const PASSKEY_STEP_CODE = /^(passkey_|signin_|popup_blocked$)/

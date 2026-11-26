@@ -1,12 +1,12 @@
 import { protectionLevel } from "@obsidion/passkey-web"
 import { Icon, KeyStatusRow, ProtectionCard, SheetShell } from "@obsidion/web-ds"
-import levels from "../../../backupPasskey/protectionLevels.copy"
-import { protectionSentence } from "../../../backupPasskey/AccountProtection/AccountProtection"
-import { OnboardingCard } from "../../OnboardingCard"
+import levels from "../../../../identity/protectionLevels.copy"
+import { protectionSentence } from "../../../../identity/protectionSentence"
+import { OnboardingCard } from "../../../OnboardingCard"
 import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
-import copy from "./SignupBackup.copy"
-import styles from "./SignupBackup.module.css"
-import { signupPasskeyManager, signupPasskeyRow } from "./signupPasskeyRow"
+import copy from "../SignupBackup.copy"
+import styles from "./PasskeyReadyStep.module.css"
+import { signupPasskeyManager, signupPasskeyRow } from "../signupPasskeyRow"
 
 /**
  * A3s: the passkey the signup just made and how well it protects the account. A synced one goes

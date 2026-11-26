@@ -1,8 +1,8 @@
 import { KeyStatusRow, SheetCard, SheetShell } from "@obsidion/web-ds"
-import { OnboardingCard } from "../../OnboardingCard"
+import { OnboardingCard } from "../../../OnboardingCard"
 import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
-import copy from "./SignupBackup.copy"
-import { signupPasskeyRow } from "./signupPasskeyRow"
+import copy from "../SignupBackup.copy"
+import { signupPasskeyRow } from "../signupPasskeyRow"
 
 /** A4: the account opens with either passkey, both listed. */
 export function AccountReadyStep({
