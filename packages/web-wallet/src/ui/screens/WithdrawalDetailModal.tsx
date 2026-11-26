@@ -11,13 +11,13 @@
 import {
   swapWithdrawalAmounts,
   withdrawalOutput,
-  WITHDRAWAL_PHASE_COPY,
   withdrawalAmounts,
   type BackupFee,
   type FundingRecovery,
   type WithdrawalRecord,
   withdrawalWait,
 } from "@obsidion/front-core"
+import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import { formatUnits } from "viem"
 import {
@@ -31,7 +31,7 @@ import ethIcon from "../../assets/deposit/ethereum.webp"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import { ChainIcon } from "../ChainIcon/ChainIcon"
-import { costCopy, recoveryCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import backupFunding from "@obsidion/wallet-features/withdraw/backupFunding.copy"
 import { migrationAmounts } from "@obsidion/front-core"
 import { TabLine } from "../../features/operations/TabLine"
 import { waitingNote } from "@obsidion/wallet-features/withdraw/waitingNote"
@@ -163,7 +163,7 @@ export function WithdrawalDetailModal({
   const backup = intent === "backup"
   const dollars = (atomic: bigint) => usdFigure(formatUnits(atomic, record.tokenDecimals))
   const note = recovery
-    ? recoveryCopy.activity.line[recovery.state]
+    ? backupFunding.recovery.line[recovery.state]
     : backup
     ? backupNote({ record, fee, added, running, exit: !!exit })
     : waitingNote(record, withdrawalWait(record, now))
@@ -294,7 +294,7 @@ export function WithdrawalDetailModal({
       )}
       {recoveryTx && (
         <DepositHashFact
-          label={recoveryCopy.activity.recoveryTx}
+          label={backupFunding.recovery.recoveryTx}
           hash={recoveryTx}
           url={l1TxUrl(recoveryTx)}
         />
@@ -373,7 +373,7 @@ export function WithdrawalDetailModal({
                   <b>-{dollars(fee.amount)}</b>
                 </DepositFact>
                 {held && (
-                  <DepositFact label={fee.returned ? costCopy.returned : copy.backup.hold}>
+                  <DepositFact label={fee.returned ? backupFunding.returned : copy.backup.hold}>
                     <b>{held}</b>
                   </DepositFact>
                 )}
@@ -384,7 +384,7 @@ export function WithdrawalDetailModal({
               </DepositFact>
             )}
             {deposited && (
-              <DepositFact label={recoveryCopy.activity.sentBack}>
+              <DepositFact label={backupFunding.recovery.sentBack}>
                 <b>{dollars(BigInt(deposited))}</b>
               </DepositFact>
             )}
@@ -494,7 +494,7 @@ export function WithdrawalDetailModal({
       {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
       {onOpenPasskeys && (
         <PrimaryGradientButton
-          title={recoveryCopy.activity.openPasskeys}
+          title={backupFunding.recovery.openPasskeys}
           onClick={onOpenPasskeys}
         />
       )}

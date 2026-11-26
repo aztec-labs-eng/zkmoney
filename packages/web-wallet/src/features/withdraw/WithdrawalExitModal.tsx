@@ -9,13 +9,13 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegisteredTeeSigner } from "@obsidion/sdk"
 import type { Address } from "viem"
 import {
-  truncateMiddle,
   withdrawalRecipients,
   type WithdrawalRecord,
   NO_SERVICE,
   serviceStatus,
   withdrawKind,
 } from "@obsidion/front-core"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { useStore } from "@obsidion/front-core/react"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"

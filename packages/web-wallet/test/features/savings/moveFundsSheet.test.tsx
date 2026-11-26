@@ -34,8 +34,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   tokenAmount: (v: string) => v,
   AMOUNT_MAX_DECIMALS: 2,
   decimalPlaces: (v: string) => (v.split(".")[1] ?? "").length,
-  formatDateLabel: () => "Today",
-  formatTimeLabel: () => "14:32",
   isDecimalAmount: (v: string) => /^\d+(\.\d+)?$/.test(v),
   isSafeAmountNumber: () => true,
 }))

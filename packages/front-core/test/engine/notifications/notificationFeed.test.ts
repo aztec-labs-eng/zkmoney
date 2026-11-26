@@ -7,11 +7,7 @@ import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { PaylinkRecord } from "../../../src/engine/paylinks/paylinkTransition"
 import type { OperationRecord } from "../../../src/engine/operations/operationTransition"
 import type { PendingRegistrationRecord } from "../../../src/engine/registration/registrationRecord"
-import { WITHDRAWAL_PHASE_COPY } from "../../../src/core/services/bridge/withdrawalCopy"
-import {
-  LIVE_DEPOSIT_PHASES,
-  LIVE_WITHDRAWAL_PHASES,
-} from "../../../src/engine/notifications/notificationBridge"
+import { LIVE_DEPOSIT_PHASES } from "../../../src/engine/notifications/notificationBridge"
 import { isNativeEth } from "../../../src/oxide/sipaFunding"
 import {
   deriveNotifications,
@@ -566,8 +562,6 @@ describe("the bell's list", () => {
 
 describe("the live phases", () => {
   it("are the phases whose copy has a live line", () => {
-    for (const [phase, copy] of Object.entries(WITHDRAWAL_PHASE_COPY))
-      expect(LIVE_WITHDRAWAL_PHASES.has(phase as never)).toBe(copy.live !== undefined)
     for (const [phase, copy] of Object.entries(DEPOSIT_PHASE_COPY))
       expect(LIVE_DEPOSIT_PHASES.has(phase as never)).toBe(copy.live !== undefined)
   })

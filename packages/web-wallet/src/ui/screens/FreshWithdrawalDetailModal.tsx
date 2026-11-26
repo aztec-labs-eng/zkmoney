@@ -6,9 +6,7 @@
 import { Fragment } from "react"
 import {
   isFundsLegUnsent,
-  WITHDRAWAL_FUNDS_UNSENT,
   swapWithdrawalAmounts,
-  WITHDRAWAL_PHASE_COPY,
   withdrawalGroupAmount,
   withdrawalGroupTime,
   worstWithdrawalPhase,
@@ -16,6 +14,8 @@ import {
   type WithdrawalRecord,
   withdrawalWait,
 } from "@obsidion/front-core"
+import withdrawalPhaseCopy from "@obsidion/wallet-features/withdraw/withdrawalPhase.copy"
+import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useL1Links, whenLabel } from "../detailRows"
@@ -57,7 +57,7 @@ export function FreshWithdrawalDetailModal({
   // Only the gas reached the address: the funds never left the balance.
   const unsent = isFundsLegUnsent(group)
   const status = unsent
-    ? { label: WITHDRAWAL_FUNDS_UNSENT, badge: "failed" as const }
+    ? { label: withdrawalPhaseCopy.fundsUnsent, badge: "failed" as const }
     : withdrawalStatus({ phase: worst })
 
   return (

@@ -3,7 +3,6 @@ import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
-import { useActivityHost } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
 import { moveNowEta, selectHoldingRows, selectVaultSwappable } from "@obsidion/front-core"
 import type { HoldingWords } from "../../../config/env"
@@ -30,8 +29,10 @@ export function VaultDetails({
   onAdd,
   onMoveOut,
   onClose,
+  vaultSwapping,
 }: {
   holdingId: string
+  vaultSwapping: ReadonlyMap<string, bigint>
   onAdd: () => void
   onMoveOut: () => void
   onClose: () => void
@@ -45,8 +46,7 @@ export function VaultDetails({
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
     selectVaultSwappable(savings, targets, holdingId),
   )
-  const { arriving } = useActivityHost().feed
-  const row = selectHoldingRows(savings, page.config.holdingCopy, arriving.vaultSwapping).find(
+  const row = selectHoldingRows(savings, page.config.holdingCopy, vaultSwapping).find(
     (r) => r.id === holdingId,
   )
   if (!row) return null

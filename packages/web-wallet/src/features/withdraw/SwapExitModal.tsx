@@ -16,7 +16,6 @@ import { isAddress, type Address, type Hex } from "viem"
 import {
   escrowLeg,
   isBridgeRefund,
-  truncateMiddle,
   WalletError,
   type MoveRecord,
   type WithdrawalRecord,
@@ -25,6 +24,7 @@ import {
   type L1ExitStage,
   withdrawKind,
 } from "@obsidion/front-core"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   ConfirmationSheetDetailRow,

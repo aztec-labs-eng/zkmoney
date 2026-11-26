@@ -11,9 +11,10 @@ import { useStore } from "@obsidion/front-core/react"
 import { sourceChainOpener } from "../../../../platform/sourceChain"
 import { useSession } from "../../../../session/session"
 import { Modal } from "../../../../ui/Modal"
+import { useScreenFlow } from "../../../../ui/useScreenFlow"
 import { DepositExitModal } from "../../DepositExitModal/DepositExitModal"
 import { FrozenDepositRefundModal } from "../FrozenDepositRefundModal"
-import { readStrandedToken } from "@obsidion/wallet-features/flows/deposit/strandedToken"
+import { openStrandedRecoveryFlow } from "@obsidion/wallet-features/flows/deposit/strandedRecoveryFlow"
 import copy from "@obsidion/wallet-features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal.copy"
 import { errorMessage } from "../../../../errors/catalog"
 
@@ -25,11 +26,16 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
   const [sipa, setSipa] = useState("")
   const [token, setToken] = useState("")
   const [previousVersion, setPreviousVersion] = useState(false)
-  const [checking, setChecking] = useState(false)
-  const [error, setError] = useState<string>()
-  const [found, setFound] = useState<Awaited<ReturnType<typeof readStrandedToken>>>()
   const session = useSession()
   const networkId = useStore(session.page.networkId)
+  const flow = useScreenFlow({}, () =>
+    openStrandedRecoveryFlow({
+      session,
+      networkId: session.page.networkId,
+      previousVersion: () => sourceChainOpener(session.page, session.auth),
+    }),
+  )
+  const { checking, failure, found } = useStore(flow.state)
 
   if (found && "frozen" in found)
     return <FrozenDepositRefundModal found={found} onClose={onClose} />
@@ -46,26 +52,6 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
   }
 
   const valid = isAddress(sipa) && isAddress(token) && !!networkId
-  const check = async () => {
-    if (!networkId) return
-    setChecking(true)
-    setError(undefined)
-    try {
-      setFound(
-        await readStrandedToken(
-          session,
-          sipa as Address,
-          token as Address,
-          networkId,
-          previousVersion ? sourceChainOpener(session.page, session.auth) : undefined,
-        ),
-      )
-    } catch (e) {
-      setError(errorMessage(e))
-    } finally {
-      setChecking(false)
-    }
-  }
   const invalid = (v: string) => (v && !isAddress(v) ? copy.invalidAddress : undefined)
 
   return (
@@ -93,9 +79,9 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
           label={copy.previousVersion}
           trailing={<GradientToggle isOn={previousVersion} onChange={setPreviousVersion} />}
         />
-        {error && (
+        {failure !== undefined && (
           <p className="ww-feedback__error" role="alert" data-testid="stranded-error">
-            {error}
+            {errorMessage(failure)}
           </p>
         )}
       </div>
@@ -103,7 +89,9 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
         title={copy.next}
         isLoading={checking}
         isDisabled={!valid || checking}
-        onClick={() => void check()}
+        onClick={() =>
+          void flow.check({ sipa: sipa as Address, token: token as Address, previousVersion })
+        }
       />
       <PrimaryGradientButton title={copy.cancel} buttonStyle="secondary" onClick={onClose} />
     </Modal>
