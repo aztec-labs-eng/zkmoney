@@ -5,22 +5,20 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProvingStage } from "@obsidion/core/types"
-import {
-  createOperations,
-  createWithdrawals,
-  memoryBackend,
-  memoryStore,
-  openDatabase,
-  startRuntime,
-  type ProvingProgress,
-} from "@obsidion/front-core/headless"
+import { createOperations } from "../../../src/engine/operations/operations"
 import {
   interruptedSweep,
   operationsSettle,
   provingMarks,
   recoverInterrupted,
-} from "../../../src/flows/operations/operationsTasks"
-import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
+} from "../../../src/engine/operations/operationsTasks"
+import type { ProvingProgress } from "../../../src/engine/runtime/prover"
+import { startRuntime } from "../../../src/engine/runtime/runtime"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
+import { memoryStore } from "../../../src/engine/store/store"
+import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import { later, periodicSteps, sessions, table } from "../taskTable"
 
 const db = openDatabase(memoryBackend())
 const ends: (() => void)[] = []

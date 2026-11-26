@@ -5,6 +5,7 @@ import {
   type BackupLinkHold,
   type Page,
   type PaylinkRecord,
+  type PaylinkSweep,
   type ReadonlyStore,
   type RecordSet,
   type Session,
@@ -23,7 +24,6 @@ import {
   type ChainReads,
   type EntryFacts,
 } from "./backupPasskeyFacts"
-import type { PaylinkSweep } from "../paylink/paylinkTasks"
 
 type LinksSession = Pick<Session, "operations"> & {
   paylinkSweep: Omit<PaylinkSweep, "task">

@@ -2,17 +2,14 @@
 /** The refuel task's checks run as background proofs, and a burst of owed checks shares one. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
-import {
-  createProver,
-  fixed,
-  memoryBackend,
-  memoryStore,
-  openDatabase,
-  startRuntime,
-  type Runtime,
-} from "@obsidion/front-core"
 import type { FpcRefuelTarget } from "@obsidion/sdk"
-import { fpcRefuels, REFUEL_COOLDOWN_MS } from "../../../src/flows/fees/fpcRefuel"
+import { fpcRefuels, REFUEL_COOLDOWN_MS } from "../../../src/engine/fees/feeWork"
+import { createProver } from "../../../src/engine/runtime/prover"
+import { startRuntime, type Runtime } from "../../../src/engine/runtime/runtime"
+import { fixed } from "../../../src/engine/runtime/service"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
+import { memoryStore } from "../../../src/engine/store/store"
 
 const settle = () => vi.advanceTimersByTimeAsync(0)
 

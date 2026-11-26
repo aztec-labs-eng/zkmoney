@@ -3,14 +3,10 @@
  * the session's refuel task runs the checks as background proofs, so none starts while a user flow
  * runs and a user flow waits out one in flight.
  */
-import {
-  memoryStore,
-  task,
-  type Prover,
-  type Service,
-  type Store,
-  type Task,
-} from "@obsidion/front-core/headless"
+import type { Prover } from "../runtime/prover"
+import { task, type Task } from "../runtime/runtime"
+import type { Service } from "../runtime/service"
+import { memoryStore, type Store } from "../store/store"
 import type { FpcRefuelService, FpcRefuelTarget } from "@obsidion/sdk"
 
 /** The least time between two bursts of checks: the flows owing one meanwhile share the next. */
@@ -114,10 +110,4 @@ export function fpcRefuels(deps: {
       }
     },
   })
-}
-
-declare module "@obsidion/front-core/headless" {
-  interface SessionParts {
-    oweFpcRefuel: (fpc: FpcRefuelTarget) => void
-  }
 }

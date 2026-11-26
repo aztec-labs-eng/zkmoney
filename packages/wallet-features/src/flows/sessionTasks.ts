@@ -5,28 +5,27 @@
 import {
   WalletSyncCoordinator,
   balanceScope,
+  chainPass,
   createTagForwardResolver,
   createWalletSyncSource,
+  feeWork,
+  noSweep,
+  operationsWork,
+  paylinkSweep,
   transferScan,
+  type ChainPassDeps,
+  type FeesPage,
+  type FeeWork,
+  type OperationsPage,
+  type OperationsWork,
+  type PaylinkSweep,
   type RegistryTagResolution,
   type SessionCore,
   type SessionFeatures,
   type TransferScan,
   type WalletSyncCoordinatorOptions,
 } from "@obsidion/front-core/headless"
-import { feeWork, type FeesPage, type FeeWork } from "./fees/fpcRefuel"
-import {
-  operationsWork,
-  type OperationsPage,
-  type OperationsWork,
-} from "./operations/operationsTasks"
-import {
-  chainPass,
-  noSweep,
-  paylinkSweep,
-  type ChainPassDeps,
-  type PaylinkSweep,
-} from "./paylink/paylinkTasks"
+import type { FpcRefuelTarget } from "@obsidion/sdk"
 
 /** What the account's scan and link sweep read of the front that wires them. */
 export interface AccountReads
@@ -158,5 +157,7 @@ declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     /** A full transfer scan now, settled once a pass begun after the call ends; null for a visitor. */
     refreshTransfers: (() => Promise<void>) | null
+    paylinkSweep: Omit<PaylinkSweep, "task">
+    oweFpcRefuel: (fpc: FpcRefuelTarget) => void
   }
 }

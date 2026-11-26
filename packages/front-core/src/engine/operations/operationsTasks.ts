@@ -4,17 +4,13 @@
  * `sent` operations settle from the chain.
  */
 import { bestEffort } from "@obsidion/core/errors"
-import {
-  task,
-  type Operations,
-  type Prover,
-  type ProvingProgress,
-  type ReadonlyStore,
-  type Service,
-  type SessionCore,
-  type Task,
-  type Withdrawals,
-} from "@obsidion/front-core/headless"
+import type { Operations } from "./operations"
+import type { Prover, ProvingProgress } from "../runtime/prover"
+import { task, type Task } from "../runtime/runtime"
+import type { Service } from "../runtime/service"
+import type { SessionCore } from "../session/session"
+import type { ReadonlyStore } from "../store/store"
+import type { Withdrawals } from "../withdrawals/withdrawals"
 
 const RESOLVE_SENT_MS = 10_000
 

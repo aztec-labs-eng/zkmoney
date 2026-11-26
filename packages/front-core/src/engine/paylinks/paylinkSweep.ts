@@ -1,24 +1,19 @@
 import { bestEffort } from "@obsidion/core/errors"
+import { createTransferEventSource, PaylinkService } from "@obsidion/sdk"
 import {
   checkSpentViaPaylinkService,
-  createTransferEventSource,
-  memoryStore,
-  rebuildPaylinks,
   sweepLinks,
-  task,
-  within,
-  type After,
-  type Database,
-  type Operations,
-  type PaylinkRescanDeps,
-  type Paylinks,
-  type ReadonlyStore,
-  type Service,
-  type Task,
-  type TransferScanDeps,
-  type Transfers,
-} from "@obsidion/front-core/headless"
-import { PaylinkService } from "@obsidion/sdk"
+} from "../../core/services/paylink/PaylinkClaimReconciler"
+import { rebuildPaylinks, type PaylinkRescanDeps } from "../../core/services/paylink/paylinkRescan"
+import type { Operations } from "../operations/operations"
+import type { After } from "../runtime/milestones"
+import { task, within, type Task } from "../runtime/runtime"
+import type { Service } from "../runtime/service"
+import type { Database } from "../store/database"
+import { memoryStore, type ReadonlyStore } from "../store/store"
+import type { TransferScanDeps } from "../transfers/transferScan"
+import type { Transfers } from "../transfers/transfers"
+import type { Paylinks } from "./paylinks"
 
 const SWEEP_MS = 60_000
 const RESCAN_AFTER: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }
@@ -149,9 +144,3 @@ export const chainPass =
         ),
     }
   }
-
-declare module "@obsidion/front-core/headless" {
-  interface SessionParts {
-    paylinkSweep: Omit<PaylinkSweep, "task">
-  }
-}
