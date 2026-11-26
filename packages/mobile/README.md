@@ -82,7 +82,7 @@ The framework sets the app's minimum iOS, which `app.config.ts` (`ios.deployment
 
 The app has two builds, and `APP_VARIANT` picks one when `ios/` or `android/` is generated. `staging`, the default, is `money.zk.mobile.staging` and asks for passkeys of `staging.zk.money`. `production` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the production version](#build-the-production-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
 
-1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`). The node's key is the `Preview` environment's `WEB_WALLET_PREVIEW_NODE_API_KEY` variable. The L1 RPC is the `WEB_WALLET_L1_RPC_URL` secret, or the `Preview` environment's `WEB_WALLET_PREVIEW_L1_RPC_URL` variable when the secret is unset:
+1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`), except the node's key. That is the app's own staging gateway key, which the repository secret `MOBILE_STAGING_NODE_API_KEY` holds, separate from the web wallet's. The L1 RPC is the `WEB_WALLET_L1_RPC_URL` secret, or the `Preview` environment's `WEB_WALLET_PREVIEW_L1_RPC_URL` variable when the secret is unset:
 
    ```sh
    VITE_NETWORK=testnet
@@ -132,7 +132,7 @@ After step 1, `pnpm bootstrap:mobile:staging` from the repository root bootstrap
 
 The production build, `APP_VARIANT=production`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It cannot sign in yet: no build signs in on mainnet while the page cannot pay mainnet's fees ([why](../../docs/mobile/README.md#where-keys-rest)). On Android, the production build also needs `auth.zk.money` to name it, which #4284, a draft on `main`, does once it lists the fingerprints of the keys Google Play signs the production app with ([why](../../docs/mobile/android.md#signing-in)).
 
-1. Give the page mainnet's settings, in `packages/mobile-engine/.env.mainnet.local`. They are the web wallet's production settings. The `prod` target (`targets/prod.json`, as `packages/tooling/deployctl` resolves it) gives the network, the profile and the profile's ID. The deploy workflow (`.github/workflows/deploy-new-version.yml`) gives the passkey environment, and the node's key from its `WEB_WALLET_NODE_API_KEY` secret:
+1. Give the page mainnet's settings, in `packages/mobile-engine/.env.mainnet.local`. They are the web wallet's production settings. The `prod` target (`targets/prod.json`, as `packages/tooling/deployctl` resolves it) gives the network, the profile and the profile's ID. The deploy workflow (`.github/workflows/deploy-new-version.yml`) gives the passkey environment. The node's key is the app's own production gateway key, which the repository secret `MOBILE_PRODUCTION_NODE_API_KEY` holds, separate from the web wallet's:
 
    ```sh
    VITE_NETWORK=mainnet
@@ -142,7 +142,7 @@ The production build, `APP_VARIANT=production`, is the one App Store Connect tak
    VITE_NODE_API_KEY=…
    ```
 
-   Git ignores the file. The key ships in the page, as it ships in the web wallet. The web wallet's production build also takes its L1 RPC from the `WEB_WALLET_L1_RPC_URL` secret. Without `VITE_L1_RPC_URL`, the page reads the profile's.
+   Git ignores the file. The key ships in the page. The web wallet's production build also takes its L1 RPC from the `WEB_WALLET_L1_RPC_URL` secret. Without `VITE_L1_RPC_URL`, the page reads the profile's.
 
 2. Build the page in that mode and copy it into the production build:
 
@@ -186,7 +186,7 @@ EAS builds the release versions and sends them to the testers. [The mobile app](
 
 These steps hold secrets, so the person who holds the team's Apple and Google accounts runs them, from `packages/mobile` in a checkout of the branch.
 
-1. **The project.** The Expo account that `app.config.ts` names as `owner` owns the project, and `extra.eas.projectId` is its ID. The repository secret `EXPO_TOKEN` holds a robot token of that account, which the workflow builds with. The repository secret `MOBILE_PRODUCTION_NODE_API_KEY` holds the production page's node key: the `production` environment's `WEB_WALLET_NODE_API_KEY`.
+1. **The project.** The Expo account that `app.config.ts` names as `owner` owns the project, and `extra.eas.projectId` is its ID. The repository secret `EXPO_TOKEN` holds a robot token of that account, which the workflow builds with. The repository secrets `MOBILE_STAGING_NODE_API_KEY` and `MOBILE_PRODUCTION_NODE_API_KEY` hold the node gateway keys of the staging and production pages. They are the app's own keys, separate from the web wallet's, and the workflow stops when the one its page needs is empty.
 2. **iOS.** EAS makes the distribution certificate and each app ID's App Store provisioning profile through the team's App Store Connect API key. The key needs the Admin role, or App Manager with access to Certificates, Identifiers and Profiles. With the key in `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID` and `EXPO_ASC_ISSUER_ID`, and `EXPO_APPLE_TEAM_ID=YL5MS3Z639`, run `pnpm dlx eas-cli@27.11.0 credentials -p ios` for each build profile, and set up the same key there as the App Store Connect API key for submissions. Set up that submit key with the three `EXPO_ASC_*` variables unset: answer No when EAS offers to log in to Apple, then give the key's path, its ID and its issuer ID. With them set, EAS asks for an Apple ID login to look up the issuer ID. Each submit profile's `ios.ascAppId` in `eas.json` is the app's Apple ID in App Store Connect.
 3. **Android.** Each variant's upload key goes to EAS from the computer that keeps it. Run `pnpm dlx eas-cli@27.11.0 credentials -p android`, pick the build profile, then "Keystore: Manage everything needed to build your project" and "Set up a new keystore". Answer No to "Generate a new Android Keystore?", then give the keystore's absolute path, its password, the key's alias and the key's password:
    - **`staging`:** `~/zkmoney-keys/zkmoney-staging.jks`, alias `staging`, whose certificate's SHA-256 is `FA:AA:FD:87:…:CA:D6`.
