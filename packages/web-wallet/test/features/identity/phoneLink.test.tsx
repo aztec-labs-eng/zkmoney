@@ -3,15 +3,15 @@ import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Analytics } from "../../../src/lib/analytics"
-import type { PhoneLinkTarget } from "../../../src/features/identity/PhoneLink/phoneLinkFor"
+import type { PhoneLinkTarget } from "../../../src/ui/identity/PhoneLink/phoneLinkFor"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-const { PhoneSteps } = await import("../../../src/features/identity/PhoneSteps")
-const { phoneLinkFor } = await import("../../../src/features/identity/PhoneLink/phoneLinkFor")
+const { PhoneSteps } = await import("../../../src/ui/identity/PhoneSteps")
+const { phoneLinkFor } = await import("../../../src/ui/identity/PhoneLink/phoneLinkFor")
 const { tabStash } = await import("../../../src/platform/storage/tabStash")
 const { stashClaimLink } = await import("@obsidion/front-core")
 const { CONNECT_STASH_KEY } = await import("@obsidion/wallet-features/connectStash")

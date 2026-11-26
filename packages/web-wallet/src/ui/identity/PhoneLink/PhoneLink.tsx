@@ -3,9 +3,9 @@ import { OPEN_IN_BROWSER_COPY as COPY, PHONE_HELP_COPY } from "@obsidion/passkey
 import words from "@obsidion/wallet-features/identity/PhoneLink/PhoneLink.copy"
 import { useAnalytics } from "../../../lib/analytics"
 import { phoneHandoffTapped } from "../../../telemetry/phoneHandoffTelemetry"
-import { useCopy } from "../../../ui/hooks"
-import { StyledQr } from "../../../ui/StyledQr"
-import { useDomEffect } from "../../../ui/useDomEffect"
+import { useCopy } from "../../parts/hooks"
+import { StyledQr } from "../../parts/StyledQr"
+import { useDomEffect } from "../../parts/useDomEffect"
 import type { PhoneLinkTarget } from "./phoneLinkFor"
 import styles from "./PhoneLink.module.css"
 
