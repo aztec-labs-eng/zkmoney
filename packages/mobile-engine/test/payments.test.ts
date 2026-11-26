@@ -9,8 +9,8 @@ import {
   type OperationEvent,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
-import { describe, expect, it, vi } from "vitest"
-import { openPayments, type PaymentsDeps } from "../src/app/payments"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { FEE_READ_MS, openPayments, type PaymentsDeps } from "../src/app/payments"
 import { feeCap } from "./support/feeCap"
 
 const SENDER = AztecAddress.fromStringUnsafe(`0x${"1a".repeat(32)}`)
@@ -122,6 +122,8 @@ describe("a payment's reply", () => {
   })
 })
 
+afterEach(() => vi.useRealTimers())
+
 describe("a payment while network fees are high", () => {
   it.each(["send", "createPaylink"] as const)(
     "refuses a %s before its passkey while fees are above the ClaimFPC's cap",
@@ -137,6 +139,26 @@ describe("a payment while network fees are high", () => {
       expect(operations.live.get().size).toBe(0)
     },
   )
+
+  it("reads the fees again rather than trusting the last minute's read", async () => {
+    const fees = feeCap(false, true)
+    expect(await fees.read()).toBe(false)
+    const { made } = payments({ feesTooHigh: fees })
+    await expect(made.send({ amount: "1", tag: "bob" })).rejects.toMatchObject({
+      code: "sponsorship.feesTooHigh",
+    })
+  })
+
+  it("leaves a payment to the node when the fee read does not answer", async () => {
+    vi.useFakeTimers()
+    const { made } = payments({
+      feesTooHigh: feeCap("unanswered"),
+      prepare: () => Promise.reject(new Error("prepared")),
+    })
+    const paid = expect(made.send({ amount: "1", tag: "bob" })).rejects.toThrow("prepared")
+    await vi.advanceTimersByTimeAsync(FEE_READ_MS)
+    await paid
+  })
 
   it("leaves a payment to the node when the fee read fails", async () => {
     const { made } = payments({

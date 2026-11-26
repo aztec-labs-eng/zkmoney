@@ -239,7 +239,7 @@ export function createEngine(deps: EngineDeps): Engine {
   })
   const runtime = startRuntime([deposits, transfers, links], { ...deps.runtime, milestones })
 
-  /** A list of the signed-in account's, from its sign-in on. */
+  /** A store of the signed-in account's, from its sign-in on. */
   const listOf = <T>(pick: (held: OpenedAccount) => ReadonlyStore<T>) =>
     liveStore<T | undefined>(undefined, {
       whileSubscribed(set) {

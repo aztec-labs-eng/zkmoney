@@ -11,6 +11,7 @@ import {
   type QueryState,
   type ReadonlyStore,
   type RegistryTagResolution,
+  within,
 } from "@obsidion/front-core/headless"
 import {
   sendToContact,
@@ -38,6 +39,8 @@ import type { Ending, Inclusion } from "./paymentStage"
 const REQUEST_LASTS_MS = 7 * 86_400_000
 /** As long as the sdk holds a send for the one before it. */
 const INCLUDED_WAIT_MS = 5 * 60_000
+/** How long a payment waits on the fee read before it leaves the payment to the node. */
+export const FEE_READ_MS = 15_000
 
 export interface PaymentsDeps {
   account: Pick<ObsidionAccount, "getAddress">
@@ -116,9 +119,11 @@ export function openPayments(deps: PaymentsDeps): Payments {
    * reports.
    */
   const pay = async (flow: () => Promise<{ txHash: string }>): Promise<Paid<Sent>> => {
-    // The node would refuse it after the passkey and the proof. A failed read lets the node decide.
+    // The node would refuse it after the passkey and the proof. A failed or slow read lets the node
+    // decide.
     deps.feesTooHigh.refresh()
-    if (await bestEffort("unknown", deps.feesTooHigh.read()))
+    const above = within(deps.feesTooHigh.read(), "network fees", { ms: FEE_READ_MS })
+    if (await bestEffort("unknown", above))
       throw new WalletError("sponsorship.feesTooHigh", "network fees are above the ClaimFPC's cap")
     await deps.prepare()
     const before = operations.live.get()
